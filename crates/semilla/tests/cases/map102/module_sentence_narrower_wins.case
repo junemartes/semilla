@@ -84,6 +84,14 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   changed lines: 7; derived by Semilla: 0 (0 entries); stated: 7 (form: 0, sentence only: 7; 2 statements); remaining: 0 (0 hunks); changed nodes: 3 in 3 entries, 3 real edits, 0 not mapped; control-flow changes: 11 in entries (0 implicit), 0 in the section of R92.4-1
   a1 sentence on `depot::shop`: stated, not checked; only it explains 2 changed lines
   a2 sentence on `depot::shop::pick`: stated, not checked; only it explains 5 changed lines
+  what each statement proves:
+  #[change(depot::shop)] fn shop at .semilla/intent/step.rs:3 (a1): stated; only it explains 2 changed line(s): src/lib.rs:7, src/lib.rs:-10
+  check: a sentence (the behavior of existing code can change in each item)
+  judgment: not decided: a sentence has no form check
+  #[change(depot::shop::pick)] fn pick at .semilla/intent/step.rs:6 (a2): stated; only it explains 5 changed line(s): src/lib.rs:3, src/lib.rs:-3, src/lib.rs:-4, src/lib.rs:-5, src/lib.rs:-6
+  check: a sentence (the behavior of existing code can change in each item)
+  judgment: not decided: a sentence has no form check
+  remaining lines: 0 of 7 changed line(s) after the file
   real edits:
   item `depot::shop::pick`:
   ◆ f1 delete (a1, a2, i2; R90.2-3, 7 removed MIR elements): deleted statement `match o { Some(v) => v, None => 0, }` at `depot::shop::pick/S0` [semantics · code different]

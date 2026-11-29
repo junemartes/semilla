@@ -92,6 +92,8 @@ The decisions of batch 10n for each list of the audit are in design 65.3 and 65.
 | `crates/semilla-verify/src/lib.rs` | `fn line_counts "add-item"` | tool | the names of the claim operations of Semilla (its own options) |
 | `crates/semilla-verify/src/lib.rs` | `fn verify_core "no-io"` | tool | the names of the claim operations of Semilla (its own options) |
 | `crates/semilla-verify/src/linediff.rs` | `const REMOVED_ENV` | tool | the environment variables of git that change the repository of a command |
+| `crates/semilla-verify/src/methods.rs` | `fn apply "rewrite"` | tool | the attributes of the intent language whose check needs the compiled intent file (design 105, R105.7-3: such a statement is "not checked" after a compiler error) |
+| `crates/semilla-verify/src/methods.rs` | `const KEEPS` | tool | the two labels of the case table of Semilla that keep the behavior (design 105, R105.5-1: `Same` holds when each case has one of them) |
 | `crates/semilla-verify/src/opaque.rs` | `const DOC_FEATURES` | tool | the features of the compiler that change only the documentation |
 | `crates/semilla-verify/src/opaque.rs` | `const NUMERIC` | language | the numeric types of the Rust language |
 | `crates/semilla-verify/src/opaque.rs` | `const PLAIN` | language | the primitive types of the Rust language with no drop code |

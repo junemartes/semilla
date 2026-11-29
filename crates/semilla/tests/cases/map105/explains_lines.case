@@ -1,0 +1,69 @@
+note: the same statement on a hunk that only it explains gives the count and the places
+rule-: R105.6-3
+option: --intent
+option: .semilla/intent/step.rs
+must_match: only it explains 3 changed line\(s\): src/lib\.rs:2
+=== both Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+=== both .gitignore
+/.semilla/
+=== old src/lib.rs
+pub fn total(x: u32) -> u32 {
+    x.wrapping_mul(2)
+}
+=== new src/lib.rs
+pub fn total(x: u32) -> u32 {
+    if x > 100 {
+        return 200;
+    }
+    x.wrapping_mul(2)
+}
+=== new .semilla/intent/step.rs
+/// A limit.
+fn limit(s: &mut Step) {
+    s.changed("src/lib.rs", "The file.");
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
+  ✓ a1 change: `src/lib.rs` "The file." (holds: the behavior of existing code can change in each item; covers 1 fact(s) in 1 item(s) with 3 changed line(s))
+      places: shop::total/S0
+      entries, in the list below: f1
+  intent (1 claim(s); a claim is a proof only if it is proved):
+  · i1 `#[change(src/lib.rs)] fn limit__changed_1()` (.semilla/intent/step.rs:3) (reason = "The file."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of its scope that nothing else explains (design 102)
+  semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
+    changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
+      MIR changes with no claim: `shop::total` (src/lib.rs:1): the full compare: `#[same(shop::total)] fn total_same() {}`; a difference: `#[change(shop::total)] fn total_change(x: u32) -> bool { … }` or `#[different(shop::total)] fn total_different() -> bool { … }`
+  changed lines: 3; derived by Semilla: 0 (0 entries); stated: 3 (form: 0, sentence only: 3; 1 statement); remaining: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 5 in entries (0 implicit), 0 in the section of R92.4-1
+  a1 sentence on `src/lib.rs`: stated, not checked; only it explains 3 changed lines
+  what each statement proves:
+  s.changed at .semilla/intent/step.rs:3 (group `limit`, a1): stated; only it explains 3 changed line(s): src/lib.rs:2, src/lib.rs:3, src/lib.rs:4
+  check: a sentence (the behavior of existing code can change in each item)
+  judgment: not decided: a sentence has no form check
+  remaining lines: 0 of 3 changed line(s) after the file
+  real edits:
+  item `shop::total`:
+  ◆ f1 add (a1; R90.2-3, 4 new MIR elements): added early exit `if x > 100 { return 200; }` at `shop::total/S0` [semantics · code different]
+      stated by a1, not checked (a sentence on a scope); Semilla alone: a new shape of the control flow: the added statement brings `+1 branch (`x > 100`)`
+      affected bodies: shop::total
+      graph: +1 branch (`x > 100`), +3 arrows, −1 arrow
+      control flow: + branch `x > 100` (src/lib.rs:2): false → call `num::<impl u32>::wrapping_mul`, true → return
+      control flow: + arrow entry (src/lib.rs:1) → branch `x > 100` (src/lib.rs:2)
+      control flow: − arrow entry (src/lib.rs:-1) → call `num::<impl u32>::wrapping_mul` (src/lib.rs:-2)
+      equivalence: MIR changes
+  cover: each of the 3 changed line(s) is in a fact
+  control flow: 1 body
+    shop::total (src/lib.rs:1): graph changes: +1 branch, +3 arrows, −1 arrow; MIR changes
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+remaining diff: 0 hunk(s), 0 of 3 changed line(s)
+=== positions
+◆ f1 add (a1; R90.2-3, 4 new MIR elements): added early exit `if x > 100 { return 200; }` at `shop::total/S0` [semantics · code different]
+    lines: src/lib.rs:2-4

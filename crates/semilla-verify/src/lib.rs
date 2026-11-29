@@ -48,6 +48,7 @@ pub mod sites;
 pub mod template;
 pub mod rewrites;
 pub mod cases;
+pub mod methods;
 pub mod remaining;
 pub mod transforms;
 pub mod typepair;
@@ -727,6 +728,13 @@ pub trait BodyOracle {
         None
     }
 
+    /// [R105.7-3] The messages of an error of the compiler in the intent files of a step: the
+    /// file, the line in the file of the agent, and the text as the compiler renders it (the
+    /// code, the place, the text, the help). Empty: no error, or no compiled claims.
+    fn intent_messages(&self, _step: &Step) -> Vec<(String, usize, String)> {
+        Vec::new()
+    }
+
     /// [R87.1-1] The gate of the claim templates of a step (design 87): the check of
     /// `semilla intent check` on the templates, with `true` in place of each `…`, in one intent
     /// file. One verdict for each template: the form that the check accepts, or the first error.
@@ -1068,6 +1076,16 @@ fn verify_step_records<'a>(input: &StepInput<'_, 'a>, bodies: &dyn BodyOracle, e
     // the statements of the intent files.
     step.agent.same = std::mem::take(&mut step.agent.same).iter().map(|text| intent::read_option("same", text).0).collect();
     step.agent.change = std::mem::take(&mut step.agent.change).iter().map(|text| intent::read_option("change", text).0).collect();
+    // [R105.3-2] Each item argument of a call of the method form names the definition that rustc
+    // resolves (R103.6-1): the statements of the calls get the definition path in place of a
+    // path through a re-export (design 105).
+    if step.agent.intent.iter().any(|file| semilla_intent::methods::is_method_form(&file.text))
+        && let Some(Ok(compiled)) = bodies.intent_anchors(&step)
+    {
+        for file in &mut step.agent.intent {
+            file.text = methods::definition_paths(&file.path, &file.text, &compiled.links);
+        }
+    }
     // Design 67: a claim of the forms of `--same` in an intent file is a `same` fact.
     for text in intent::same_facts(&step.agent.intent) {
         if !step.agent.same.contains(&text) {
@@ -1113,6 +1131,9 @@ fn verify_step_records<'a>(input: &StepInput<'_, 'a>, bodies: &dyn BodyOracle, e
         semilla_core::timing::phase(itempairs::PHASE, || itempairs::impl_moves(input, &mut plain));
         codemap::finish(&mut plain);
         // [R102.1-1] The state of each entry and the remaining diff (design 102).
+        // [R105.5-1] The result and the judgment of each statement (design 105), after the state of
+        // each pair (R104.1-3) and before the remaining diff.
+        methods::apply(input, bodies, &mut plain);
         semilla_core::timing::phase(remaining::PHASE, || remaining::apply(input, &mut plain));
         return plain;
     }
@@ -1153,6 +1174,9 @@ fn verify_step_records<'a>(input: &StepInput<'_, 'a>, bodies: &dyn BodyOracle, e
     });
     codemap::finish(&mut outcome);
     // [R102.1-1] The state of each entry and the remaining diff (design 102).
+    // [R105.5-1] The result and the judgment of each statement (design 105), after the state of
+    // each pair (R104.1-3) and before the remaining diff.
+    methods::apply(input, bodies, &mut outcome);
     semilla_core::timing::phase(remaining::PHASE, || remaining::apply(input, &mut outcome));
     outcome
 }

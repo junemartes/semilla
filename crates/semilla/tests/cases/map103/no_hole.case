@@ -43,6 +43,11 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       MIR changes with no claim: `shop::a` (src/lib.rs:2): a type of the signature changes (the type `Ev` changes: `shop::Ev`: `enum Ev { }` → `enum Ev { }`): `#[same(shop::a)] fn a(x: u32) -> bool { let old = before::shop::a(x); let new = after::shop::a(x); true }`; a difference: `#[change(shop::a)] fn a_change() -> bool { … }` or `#[different(shop::a)] fn a_different() -> bool { … }`
       MIR changes with no claim: `shop::b` (src/lib.rs:3): a type of the signature changes (the type `Ev` changes: `shop::Ev`: `enum Ev { }` → `enum Ev { }`): `#[same(shop::b)] fn b(x: u32) -> bool { let old = before::shop::b(x); let new = after::shop::b(x); true }`; a difference: `#[change(shop::b)] fn b_change() -> bool { … }` or `#[different(shop::b)] fn b_different() -> bool { … }`
   changed lines: 6; derived by Semilla: 0 (0 entries); stated: 4 (form: 4, sentence only: 0; 1 statement); remaining: 2 (1 hunk); changed nodes: 5 in 3 entries, 3 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 3 in the section of R92.4-1
+  what each statement proves:
+  #[rewrite] fn open at .semilla/intent/step.rs:3 (a1): the form holds; only it explains 4 changed line(s): src/lib.rs:2, src/lib.rs:3, src/lib.rs:-2, src/lib.rs:-3
+  check: the closure pair fits 2 site(s), each with one binding (R97.2-2): `shop::a` (src/lib.rs:2), `shop::b` (src/lib.rs:3); case table: 1 changed
+  judgment: different: f3: case 1 (each input): changed (the result: `adt Ev variant Open fields {}` → `adt Ev variant Open fields {Open.0: const &str = [00000000000000000500000000000000 @0=memory [736d616c6c] align 1 Not] align 8 Mut}`)
+  remaining lines: 2 of 6 changed line(s) after the file
   real edits:
   item `shop::Ev::Open`:
   ◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies; 2 nodes): the tuple fields of `shop::Ev::Open` changed: `()` → `(& 'static str)` (the public API can change: a different crate can use the item) [declaration · code different]

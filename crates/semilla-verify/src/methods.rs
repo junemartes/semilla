@@ -1,0 +1,597 @@
+//! Design 105: the statements of the method form in the check of a step.
+//!
+//! - [R105.3-2] Each item argument names the definition that rustc resolves (R103.6-1): the
+//!   statement of a call gets the definition path in place of a path through a re-export.
+//! - [R105.3-8] A string names a thing that is present on its side: `added` in the new tree only,
+//!   `removed` in the old tree only, each other method in one of the two trees.
+//! - [R105.5-1] The behavior of a statement against its check: `confirmed`, `not confirmed`,
+//!   `contradicted` (a `Same` with a case that changes), or `false`. A contradicted or a false
+//!   statement is a false statement of the step: the step is rejected.
+//! - [R105.6-2] Each call has one statement of the report: no statement goes away with no
+//!   message.
+//!
+//! The statements of a call are the attribute statements of today (R105.4-1): each result here
+//! reads the facts of the agent and the claims that the one check of the step gives.
+
+use std::collections::BTreeMap;
+
+use semilla_core::report::MethodStatement;
+use semilla_core::{IntentResult, StepReport};
+use semilla_intent::methods::Call;
+use semilla_syntax::Workspace;
+
+use crate::{StepInput, StepOutcome};
+
+/// The labels of the case table that keep the behavior (R105.5-1).
+const KEEPS: [&str; 2] = ["equal code", "undefined on the two sides"];
+
+/// [R105.3-2] The full text of a file of the method form with the definition path of each item
+/// argument in its statement (the link of rustc, R78.1-3 and R103.6-1). Each other file, and each
+/// path with no link or with a link to the same text, stays.
+pub fn definition_paths(path: &str, text: &str, links: &BTreeMap<String, Option<String>>) -> String {
+    let Some(lowered) = semilla_intent::methods::lower(path, text) else { return text.to_string() };
+    let mut lines: Vec<String> = lowered.text.lines().map(str::to_string).collect();
+    for call in &lowered.calls {
+        for item in &call.items {
+            if item.starts_with('"') || item.contains('<') || item.contains(' ') {
+                continue;
+            }
+            let Some(Some(resolved)) = links.get(item.as_str()) else { continue };
+            if resolved == item || resolved.contains('<') || !(resolved.starts_with("before::") || resolved.starts_with("after::")) {
+                continue;
+            }
+            for line in lines.iter_mut().take(call.lines.1).skip(call.lines.0.saturating_sub(1)) {
+                *line = replace_path(line, item, resolved);
+            }
+        }
+    }
+    let mut out = lines.join("\n");
+    out.push('\n');
+    out
+}
+
+/// The text with each whole occurrence of the path `from` replaced (a path is whole when no
+/// name character or `::` goes on after it).
+fn replace_path(text: &str, from: &str, to: &str) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(at) = rest.find(from) {
+        let after = &rest[at + from.len()..];
+        let before_ok = rest[..at].chars().last().is_none_or(|c| !(c.is_alphanumeric() || c == '_' || c == ':'));
+        let after_ok = after.chars().next().is_none_or(|c| !(c.is_alphanumeric() || c == '_' || c == ':'));
+        out.push_str(&rest[..at]);
+        out.push_str(if before_ok && after_ok { to } else { from });
+        rest = after;
+    }
+    out.push_str(rest);
+    out
+}
+
+/// The record text of a scope (no version prefix).
+fn plain(scope: &str) -> String {
+    semilla_intent::heads::string_value(scope).unwrap_or_else(|| semilla_intent::heads::record_text(scope))
+}
+
+/// The texts of the fact of the agent that a call gives: the reader of R90.4-1 and R67.4-1 on
+/// the attribute statement of the call (with the definition paths of R105.3-2).
+fn fact_texts(call: &Call, file: &semilla_intent::File) -> Vec<String> {
+    let mut out = Vec::new();
+    for claim in file.claims().filter(|claim| claim.func.name == call.function) {
+        if let Some(text) = crate::intent::same_text(claim) {
+            out.push(text);
+        } else if claim.kind == semilla_intent::ClaimKind::Change {
+            let names: Vec<String> = claim.targets.iter().map(|target| target.name()).collect();
+            out.push(format!("{}={}", names.join(","), claim.options.reason.clone().unwrap_or_default()));
+        }
+    }
+    // Two targets of one `change` statement are one fact (R90.4-1).
+    if out.len() > 1 && out.iter().all(|text| text.contains('=')) {
+        let reason = out[0].split_once('=').map(|(_, reason)| reason.to_string()).unwrap_or_default();
+        let names: Vec<String> = out.iter().filter_map(|text| text.split_once('=').map(|(names, _)| names.to_string())).collect();
+        out.push(format!("{}={reason}", names.join(",")));
+    }
+    out
+}
+
+/// [R105.3-8] True if the thing of a string is present in a tree: a file, a manifest key
+/// (`FILE: TABLE.KEY`), or an item path of the syntax tree (a module, an impl block, a test).
+fn present(tree: &Workspace, text: &str) -> bool {
+    if let Some((file, key)) = text.split_once(": ") {
+        let Some(content) = tree.other_files.get(file.trim()).or_else(|| tree.rust_files.get(file.trim())) else { return false };
+        return manifest_has(content, key.trim());
+    }
+    let name = text.trim().trim_start_matches("./");
+    tree.files.contains_key(name) || tree.items.get(name).is_some_and(|item| item.kind != semilla_syntax::ItemKind::Use)
+}
+
+/// True if a manifest text has the key `TABLE.KEY` (a line `KEY …` in the table `[TABLE]`, or
+/// a table `[TABLE.KEY]`).
+fn manifest_has(content: &str, key: &str) -> bool {
+    let (table, name) = key.rsplit_once('.').unwrap_or(("", key));
+    let mut current = String::new();
+    for line in content.lines() {
+        let line = line.trim();
+        if let Some(head) = line.strip_prefix('[').and_then(|rest| rest.strip_suffix(']')) {
+            current = head.trim_matches(['[', ']']).trim().to_string();
+            if current == key {
+                return true;
+            }
+            continue;
+        }
+        let word = line.split(['=', '.', ' ']).next().unwrap_or("").trim().trim_matches('"');
+        if current == table && word == name {
+            return true;
+        }
+    }
+    false
+}
+
+/// The paths that a text calls (each path right before a `(`), with no generic arguments:
+/// `RefMut::<'_, K, V>::reserve_entries(&mut m, n)` calls `RefMut::reserve_entries`.
+fn callees(text: &str) -> Vec<String> {
+    let mut plain = String::new();
+    let mut depth = 0usize;
+    for c in text.chars() {
+        match c {
+            '<' => depth += 1,
+            '>' if depth > 0 => depth -= 1,
+            _ if depth == 0 => plain.push(c),
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    let mut word = String::new();
+    for c in plain.chars() {
+        if c.is_alphanumeric() || c == '_' || c == ':' {
+            word.push(c);
+            continue;
+        }
+        let bare = word.trim_start_matches(':');
+        if c == '(' && bare.chars().next().is_some_and(|first| first.is_alphabetic() || first == '_') && bare != "const" {
+            let mut name = word.clone();
+            while name.contains(":::") {
+                name = name.replace("::::", "::").replace(":::", "::");
+            }
+            out.push(name.trim_matches(':').to_string());
+        }
+        word.clear();
+    }
+    out
+}
+
+/// [R105.5-1] The class of one case line of the table: `None` when the case keeps the behavior;
+/// `Some(Ok(()))` for a difference that the form shows for sure (a case with no partner,
+/// "accepts more", "accepts less", a result or an effect that differs with the same calls, an
+/// end of another kind); `Some(Err(cause))` for a case that the form cannot decide (the two
+/// sides call other functions, or only the drops differ).
+fn case_class(label: &str, text: &str) -> Option<Result<(), String>> {
+    if KEEPS.contains(&label) {
+        return None;
+    }
+    if label != "changed" {
+        return Some(Ok(()));
+    }
+    // The parts of the line: `(the result: A → B; the effects: C → D; the drops: E → F)`.
+    let inner = text.split_once(" (").map(|(_, rest)| rest.trim_end_matches(')')).unwrap_or(text);
+    let mut sure = false;
+    let mut calls: Option<(Vec<String>, Vec<String>)> = None;
+    for part in inner.split("; the ") {
+        let part = part.trim_start_matches("the ");
+        let Some((name, sides)) = part.split_once(": ") else { continue };
+        let Some((old, new)) = sides.split_once(" → ") else { continue };
+        match name {
+            "end" => sure = true,
+            "result" | "effects" => {
+                let (a, b) = (callees(old), callees(new));
+                if a == b {
+                    sure = true;
+                } else if calls.is_none() {
+                    calls = Some((a, b));
+                }
+            }
+            _ => {}
+        }
+    }
+    let list = |names: &[String]| if names.is_empty() { "no function".to_string() } else { names.iter().map(|name| format!("`{name}`")).collect::<Vec<_>>().join(", ") };
+    match (sure, calls) {
+        (true, _) => Some(Ok(())),
+        (false, Some((old, new))) => Some(Err(format!("the form cannot decide; the two sides call {} and {}", list(&old), list(&new)))),
+        (false, None) => Some(Err("the form cannot decide; only the drops differ".into())),
+    }
+}
+
+/// The short form of the case table of the entries of a statement: the labels, the first case
+/// that differs for sure, the first case that the form cannot decide, and the binding of the
+/// holes at the first site.
+fn cases_of(report: &StepReport, id: &str) -> (Vec<String>, Option<String>, Option<String>, String) {
+    let mut labels: Vec<String> = Vec::new();
+    let mut first_other = None;
+    let mut undecided = None;
+    let mut binding = String::new();
+    // The entries of the statement: its own list (the facts of the agent fact), or the source of
+    // the entry.
+    let own: Vec<String> = report.agent_facts.iter().filter(|fact| fact.id == id).flat_map(|fact| fact.facts.iter().chain(&fact.partial).map(|text| text.split([' ', ':']).next().unwrap_or("").to_string())).collect();
+    for fact in report.facts.iter().filter(|fact| own.contains(&fact.id) || fact.source.iter().any(|source| source == id)) {
+        if binding.is_empty()
+            && let Some((_, rest)) = fact.check.split_once("at the first site ")
+        {
+            binding = rest.split("; ").next().unwrap_or("").split_whitespace().collect::<Vec<_>>().join(" ");
+        }
+        for line in &fact.cases {
+            let Some((_, rest)) = line.split_once("): ") else { continue };
+            let label = KEEPS.iter().chain(["changed", "accepts more", "accepts less", "new", "removed"].iter()).find(|label| rest.starts_with(*label)).copied().unwrap_or("");
+            if label.is_empty() {
+                continue;
+            }
+            labels.push(label.to_string());
+            match case_class(label, rest) {
+                Some(Ok(())) if first_other.is_none() => first_other = Some(format!("{}: {line}", fact.id)),
+                Some(Err(cause)) if undecided.is_none() => undecided = Some(format!("{cause} ({}: {})", fact.id, line.split(" (").next().unwrap_or(line))),
+                _ => {}
+            }
+        }
+    }
+    (labels, first_other, undecided, binding)
+}
+
+fn count_text(labels: &[String]) -> String {
+    let mut order: Vec<&String> = Vec::new();
+    for label in labels {
+        if !order.contains(&label) {
+            order.push(label);
+        }
+    }
+    order.iter().map(|label| format!("{} {label}", labels.iter().filter(|known| known == label).count())).collect::<Vec<_>>().join(", ")
+}
+
+/// [R105.6-2] A statement whose form does not hold for a cause that its fact of the agent does
+/// not have (a string that is not present, an error of the compiler at its call): its claim is
+/// false, so the step is rejected as for each false statement.
+fn reject(report: &mut StepReport, place: &str, cause: &str) {
+    for claim in report.intent_claims.iter_mut().filter(|claim| claim.place == place) {
+        claim.result = IntentResult::False;
+        claim.detail = cause.to_string();
+    }
+}
+
+/// A real edit of the new item of a pair: an entry of the item that is not the pair itself and
+/// that can change the behavior.
+fn other_edit(report: &StepReport, call: &Call) -> Option<String> {
+    let new = plain(call.items.get(1)?);
+    report
+        .facts
+        .iter()
+        .find(|fact| {
+            fact.at.as_ref().is_some_and(|at| at.item == new)
+                && !matches!(fact.kind, Some(semilla_core::EntryKind::Rename | semilla_core::EntryKind::Move | semilla_core::EntryKind::SameCode))
+                && !fact.syntax_only
+                && fact.category.can_change_behavior()
+        })
+        .map(|fact| format!("{} ({} at `{}`)", fact.id, fact.kind.map(|kind| kind.name()).unwrap_or("an edit"), fact.at.as_ref().map(|at| at.to_string()).unwrap_or_default()))
+}
+
+/// [R105.4-3] The judgment of a pair from its state (R104.1-3): "equal code", "different: N
+/// other entries: …", or "not decided: not compared: CAUSE". `None`: the check has no state.
+fn pair_state(check: &str) -> Option<String> {
+    let rule = "(R104.1-3)";
+    let at = check.find(rule)?;
+    let head = check[..at].rsplit("; ").next().unwrap_or("").trim();
+    let rest = check[at + rule.len()..].trim_start_matches(':').trim_start_matches(';').trim();
+    if head.starts_with("equal code") {
+        return Some(format!("equal code ({rest})"));
+    }
+    if head.starts_with("not compared") {
+        return Some(format!("not decided: not compared: {rest}"));
+    }
+    if let Some(count) = head.strip_prefix("a pair with ").and_then(|tail| tail.strip_suffix(" other entries")) {
+        let list = rest.split("; ").next().unwrap_or("");
+        let code = rest.split_once("; ").map(|(_, code)| format!("; {code}")).unwrap_or_default();
+        return Some(format!("different: {count} other entries: {list}{code}"));
+    }
+    Some(format!("not decided: {head} ({rest})"))
+}
+
+/// [R105.4-4] The judgment of a map of code (R104.6-1, design 94) from its check: "equal code"
+/// when each element place is moved code; "not decided" with the real edits inside the map
+/// (R104.4-2), each with its own entry.
+fn map_judgment(report: &StepReport, result: &str) -> String {
+    let number = |marker: &str| result.split(marker).next().filter(|head| head.len() < result.len()).and_then(|head| head.rsplit(' ').next()).map(str::to_string);
+    let moved = number(" element place(s) of moved code");
+    let differ = number(" element place(s) differ");
+    let edits: Vec<String> = report.facts.iter().filter(|fact| fact.check.contains("a real edit inside the map")).map(|fact| fact.id.clone()).collect();
+    match (moved, differ) {
+        (_, Some(count)) => format!("not decided: {count} element place(s) differ: the real edits inside the map{}", if edits.is_empty() { String::new() } else { format!(" ({})", edits.join(", ")) }),
+        (Some(count), None) => format!("equal code ({count} element place(s) are moved code, equal under the maps)"),
+        (None, None) => "equal code (the moved code is equal code with the call put in)".into(),
+    }
+}
+
+/// [R105.6-1] The statements of one intent file: the calls of the method form, or each claim of
+/// the attribute form as a call (the head line names it as the file writes it).
+fn statements_of(file: &semilla_core::IntentFile) -> Vec<(Call, String)> {
+    if let Some(lowered) = semilla_intent::methods::lower(&file.path, &file.text) {
+        return lowered.calls.into_iter().map(|call| {
+            let label = format!("s.{}", call.method);
+            (call, label)
+        }).collect();
+    }
+    let Ok(parsed) = crate::intent::parse_files(std::slice::from_ref(file)) else { return Vec::new() };
+    let mut out: Vec<(Call, String)> = Vec::new();
+    for item in parsed.iter().flat_map(|file| &file.items) {
+        let blank = |kind: &str, function: &str, line: usize| Call { group: String::new(), method: String::new(), function: function.to_string(), kind: kind.to_string(), line, column: 1, start: 0, end: 0, end_line: line, why: String::new(), items: Vec::new(), strings: Vec::new(), one_side: Vec::new(), lines: (0, 0), sentence: String::new(), error: None };
+        match item {
+            semilla_intent::Item::Intent(_, place) => out.push((blank("intent", "", place.line), "intent!(…)".to_string())),
+            semilla_intent::Item::Claim(claim) => {
+                if let Some((known, label)) = out.iter_mut().find(|(known, _)| !known.function.is_empty() && known.function == claim.func.name && known.kind == claim.attribute) {
+                    known.items.extend(claim.targets.iter().map(|target| target.text()));
+                    *label = format!("#[{}({})] fn {}", claim.attribute, known.items.join(", "), claim.func.name);
+                    continue;
+                }
+                let mut call = blank(&claim.attribute, &claim.func.name, claim.place.line);
+                call.items = claim.targets.iter().map(|target| target.text()).collect();
+                let label = if call.items.is_empty() { format!("#[{}] fn {}", claim.attribute, claim.func.name) } else { format!("#[{}({})] fn {}", claim.attribute, call.items.join(", "), claim.func.name) };
+                out.push((call, label));
+            }
+            semilla_intent::Item::Relation(_) => {}
+        }
+    }
+    // A statement of the attribute form ends at the line before the next statement.
+    let lines = file.text.lines().count();
+    let starts: Vec<usize> = out.iter().map(|(call, _)| call.line).collect();
+    for (call, _) in &mut out {
+        call.end_line = starts.iter().copied().filter(|line| *line > call.line).min().map_or(lines, |next| next - 1);
+    }
+    out
+}
+
+/// [R105.5-1] The judgment of a pair of code: from its case table only.
+fn table_judgment(report: &StepReport, id: &str) -> (String, String) {
+    let (labels, sure, undecided, binding) = cases_of(report, id);
+    let judgment = match (labels.is_empty(), sure, undecided) {
+        (true, _, _) => {
+            let cause = report.facts.iter().filter(|fact| fact.source.iter().any(|source| source == id)).flat_map(|fact| fact.cases.iter()).find_map(|line| line.strip_prefix("no case table: ")).map(str::to_string);
+            format!("not decided: no case table{}", cause.map(|cause| format!(" ({cause})")).unwrap_or_default())
+        }
+        (false, Some(case), _) => format!("different: {case}"),
+        (false, None, Some(cause)) => format!("not decided: {cause}"),
+        (false, None, None) => format!("equal code (case table: {})", count_text(&labels)),
+    };
+    (judgment, binding)
+}
+
+/// [R105.5-1] [R105.6-1] [R105.6-2] The statement of each call of the method form and of each
+/// claim of the attribute form, with the result of its form check and the judgment that Semilla
+/// derives. A judgment never makes a statement false: only a form that does not hold does.
+pub(crate) fn apply(input: &StepInput, bodies: &dyn crate::BodyOracle, outcome: &mut StepOutcome) {
+    if input.step.agent.intent.is_empty() {
+        return;
+    }
+    // [R105.7-3] The messages of an error of the compiler in the intent crate: the output prints
+    // them, a statement at their place is false, and a statement that needs the compiled file is
+    // not checked.
+    let broken = matches!(bodies.intent_anchors(input.step), Some(Err(_)));
+    let messages = if broken { bodies.intent_messages(input.step) } else { Vec::new() };
+    let report = &mut outcome.report;
+    report.intent_messages = messages.iter().map(|(_, _, text)| text.clone()).collect();
+    let mut found: Vec<MethodStatement> = Vec::new();
+    for file in &input.step.agent.intent {
+        let method_form = semilla_intent::methods::is_method_form(&file.text);
+        let parsed = semilla_intent::heads::as_file(&file.path, &semilla_intent::methods::full_text(&file.path, &file.text));
+        for (call, label) in statements_of(file) {
+            let call = &call;
+            let mut entry = MethodStatement { method: label, file: file.path.clone(), line: call.line, column: call.column, group: call.group.clone(), ..Default::default() };
+            for (name, old) in &call.one_side {
+                entry.notes.push(format!("a hole of one side: the {} code reads `{name}` (R105.3-3)", if *old { "old" } else { "new" }));
+            }
+            let place = format!("{}:{}", file.path, call.line);
+            if let Some(error) = &call.error {
+                entry.result = "false".into();
+                entry.cause = format!("{error} (an error of the form: the call has no statement)");
+                found.push(entry);
+                continue;
+            }
+            let claim = report.intent_claims.iter().position(|claim| claim.place == place && (claim.kind == call.kind || (call.kind == "intent" && claim.result == IntentResult::Shown)));
+            if call.kind == "intent" {
+                entry.result = "shown".into();
+                entry.id = claim.map(|at| report.intent_claims[at].id.clone()).unwrap_or_default();
+                entry.check = "the intent of the step: Semilla does not check it".into();
+                found.push(entry);
+                continue;
+            }
+            let texts = fact_texts(call, &parsed);
+            let agent = report.agent_facts.iter().position(|fact| fact.options.iter().any(|option| texts.iter().any(|text| text.split_whitespace().eq(option.split_whitespace()))) || texts.iter().any(|text| text.split_whitespace().eq(fact.text.split_whitespace())));
+            entry.id = agent.map(|at| report.agent_facts[at].id.clone()).or_else(|| claim.map(|at| report.intent_claims[at].id.clone())).unwrap_or_default();
+            // [R105.7-3] A compiler error: at the call, the statement is false; else a statement
+            // that needs the compiled file is not checked.
+            if broken {
+                let end = call.end_line.max(call.line);
+                if let Some((_, _, text)) = messages.iter().find(|(path, line, _)| *path == file.path && (call.line..=end).contains(line)) {
+                    entry.result = "false".into();
+                    entry.cause = format!("the compiler gives an error at this statement: {}", text.lines().next().unwrap_or(""));
+                    // A claim of the attribute form keeps its result of today (an error of the claim).
+                    if method_form {
+                        reject(report, &place, &entry.cause);
+                    }
+                    found.push(entry);
+                    continue;
+                }
+                let compiled = matches!(call.kind.as_str(), "rewrite" | "relation" | "same" | "different" | "new" | "removed" | "invariant" | "contract" | "lemma") || (call.kind == "change" && claim.is_some_and(|at| !matches!(report.intent_claims[at].result, IntentResult::Stated)));
+                if compiled {
+                    entry.result = "not checked".into();
+                    entry.cause = format!("the file has a compiler error (above), and this statement needs the compiled file: `semilla intent check {}` gives each error", file.path);
+                    found.push(entry);
+                    continue;
+                }
+            }
+            match (agent, claim) {
+                (Some(at), _) => {
+                    let fact = &report.agent_facts[at];
+                    let (holds, result, sentence) = (fact.holds, fact.result.clone(), fact.kind == "change");
+                    let nearest: Vec<String> = fact.notes.iter().take(2).cloned().collect();
+                    // [R105.3-8] A string: present on its side only.
+                    let mut side_cause = None;
+                    for text in &call.strings {
+                        let (old, new) = (present(input.before, text), present(input.after, text));
+                        side_cause = match call.method.as_str() {
+                            "added" if !new => Some(format!("`{text}` is not in the new tree")),
+                            "added" if old => Some(format!("`{text}` is in the old tree too: an added thing has no old partner (write `s.changed`)")),
+                            "removed" if !old => Some(format!("`{text}` is not in the old tree")),
+                            "removed" if new => Some(format!("`{text}` is in the new tree too: a removed thing has no new partner (write `s.changed`)")),
+                            _ if !old && !new => Some(format!("`{text}` names nothing of the two trees")),
+                            _ => None,
+                        };
+                        if side_cause.is_some() {
+                            break;
+                        }
+                    }
+                    if let Some(cause) = side_cause {
+                        let fact = &mut report.agent_facts[at];
+                        fact.holds = false;
+                        fact.result = format!("false: {cause} (R105.3-8)");
+                        entry.result = "false".into();
+                        entry.cause = cause;
+                    } else if !holds {
+                        entry.result = "false".into();
+                        entry.cause = std::iter::once(result.trim_start_matches("false: ").to_string()).chain(nearest).collect::<Vec<_>>().join("; ");
+                    } else if sentence {
+                        entry.result = "stated".into();
+                        entry.check = format!("a sentence ({})", result.trim_start_matches("holds: "));
+                        entry.judgment = "not decided: a sentence has no form check".into();
+                    } else {
+                        entry.result = "the form holds".into();
+                        let id = entry.id.clone();
+                        match call.kind.as_str() {
+                            "rewrite" => {
+                                let (judgment, binding) = table_judgment(report, &id);
+                                let (labels, _, _, _) = cases_of(report, &id);
+                                let binding = if binding.is_empty() { String::new() } else { format!("; at the first site {binding}") };
+                                let table = if labels.is_empty() { String::new() } else { format!("; case table: {}", count_text(&labels)) };
+                                entry.check = format!("{}{binding}{table}", result.trim_start_matches("holds: "));
+                                entry.judgment = judgment;
+                            }
+                            "rename" | "moved" => {
+                                entry.check = result.trim_start_matches("holds: ").to_string();
+                                // [R105.4-3] The state of the pair (R104.1-3) in the check of its entry.
+                                let own: Vec<String> = report.agent_facts[at].facts.iter().map(|text| text.split([' ', ':']).next().unwrap_or("").to_string()).collect();
+                                let state = report.facts.iter().filter(|fact| own.contains(&fact.id) && matches!(fact.kind, Some(semilla_core::EntryKind::Rename | semilla_core::EntryKind::Move))).find_map(|fact| pair_state(&fact.check));
+                                entry.judgment = match state {
+                                    Some(judgment) => judgment,
+                                    None => match other_edit(report, call) {
+                                        Some(edit) => format!("not decided: the new item has another edit: {edit}"),
+                                        None => "not decided: the entry of the pair has no state".into(),
+                                    },
+                                };
+                            }
+                            "extract" | "inlined" => {
+                                entry.check = result.trim_start_matches("holds: ").to_string();
+                                entry.judgment = map_judgment(report, &result);
+                            }
+                            "relation" => {
+                                entry.check = result.trim_start_matches("holds: ").to_string();
+                                entry.judgment = "equal code under the map for each use that follows (R103.3-1); not decided for each other use".into();
+                            }
+                            _ => {
+                                entry.check = result.trim_start_matches("holds: ").to_string();
+                                entry.judgment = "not decided: no compare of this statement".into();
+                            }
+                        }
+                    }
+                }
+                (None, Some(at)) => {
+                    let claim = &mut report.intent_claims[at];
+                    let detail = claim.detail.clone();
+                    match claim.result {
+                        IntentResult::Proved => {
+                            entry.result = "the form holds".into();
+                            entry.check = format!("the claim is proved ({detail})");
+                            entry.judgment = if call.kind == "same" { format!("equal code (the compare proves the two versions equal: {detail})") } else { "not decided: a property claim is not a compare".into() };
+                        }
+                        IntentResult::False => {
+                            entry.result = "false".into();
+                            entry.cause = detail.clone();
+                            if call.kind == "same" {
+                                entry.judgment = format!("different: {detail}");
+                            }
+                        }
+                        IntentResult::Error => {
+                            entry.result = "false".into();
+                            entry.cause = detail;
+                        }
+                        _ => {
+                            // [R105.3-8] An added or a removed item: on its side only.
+                            let item = call.items.first().map(|item| plain(item)).unwrap_or_default();
+                            let (old, new) = (input.before.items.contains_key(&item), input.after.items.contains_key(&item));
+                            let wrong = match call.kind.as_str() {
+                                "new" if !new || old => Some(format!("`{item}` is {}: it is not an item that the step adds", if new { "in the old tree too" } else { "not in the new tree" })),
+                                "removed" if !old || new => Some(format!("`{item}` is {}: it is not an item that the step removes", if old { "in the new tree too" } else { "not in the old tree" })),
+                                _ => None,
+                            };
+                            match wrong {
+                                Some(cause) => {
+                                    claim.result = IntentResult::False;
+                                    claim.detail = format!("{cause} (R105.3-8)");
+                                    entry.result = "false".into();
+                                    entry.cause = cause;
+                                }
+                                None if matches!(call.kind.as_str(), "new" | "removed") => {
+                                    entry.result = "the form holds".into();
+                                    entry.check = format!("the step {} `{item}`", if call.kind == "new" { "adds" } else { "removes" });
+                                    entry.judgment = format!("not decided: {} code with no {} partner", if call.kind == "new" { "new" } else { "removed" }, if call.kind == "new" { "old" } else { "new" });
+                                }
+                                None => {
+                                    entry.result = "stated".into();
+                                    entry.check = format!("{}: {detail}", claim.result.word());
+                                    entry.judgment = "not decided: the claim is not checked".into();
+                                }
+                            }
+                        }
+                    }
+                }
+                (None, None) => {
+                    entry.result = "false".into();
+                    entry.cause = "Semilla gives no result for this statement (a defect of Semilla: it has no fact and no claim)".into();
+                }
+            }
+            found.push(entry);
+        }
+    }
+    report.method_calls = found;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // rule+ R105.4-11
+    // rule- R105.4-11
+    #[test]
+    fn the_judgment_of_a_pair_and_of_a_map_comes_from_their_checks() {
+        let state = pair_state("R90.2-5, the pair check holds; a pair with 2 other entries (R104.1-3): f2, f3; the compiled code of 1 of 1 body(ies) differs under the name map");
+        assert_eq!(state.as_deref(), Some("different: 2 other entries: f2, f3; the compiled code of 1 of 1 body(ies) differs under the name map"));
+        assert_eq!(pair_state("the pair check holds; not compared (R104.1-3): the compare has 2 body(ies) of the pair on one side only").as_deref(), Some("not decided: not compared: the compare has 2 body(ies) of the pair on one side only"));
+        assert_eq!(pair_state("the pair check holds; equal code (R104.1-3): the compiled code of 1 body(ies) is equal under the name map").as_deref(), Some("equal code (the compiled code of 1 body(ies) is equal under the name map)"));
+        assert_eq!(pair_state("the pair check holds"), None);
+        let report = StepReport::default();
+        assert_eq!(map_judgment(&report, "holds: the map check finds 3 element place(s) of moved code (equal under the maps); 2 element place(s) differ: real edits inside the map (R104.4-2) (R104.4-1)"), "not decided: 2 element place(s) differ: the real edits inside the map");
+        assert_eq!(map_judgment(&report, "holds: the map check finds 4 element place(s) of moved code (equal under the maps) (R104.4-1)"), "equal code (4 element place(s) are moved code, equal under the maps)");
+    }
+
+    // rule+ R105.5-2
+    // rule- R105.5-2
+    #[test]
+    fn a_case_with_other_calls_is_not_decided_and_a_case_with_other_values_is_a_difference() {
+        let calls = "changed (the result: `RefMut::<'_, K, V>::reserve_entries(&mut IndexMapCore::<K, V>::borrow_mut(&mut (*m)), n)` → `IndexMapCore::<K, V>::reserve_entries(&mut (*m), n)`)";
+        let found = case_class("changed", calls).unwrap().unwrap_err();
+        assert!(found.contains("`RefMut::reserve_entries`, `IndexMapCore::borrow_mut` and `IndexMapCore::reserve_entries`"), "{found}");
+        assert!(case_class("changed", "changed (the drops: none → `const u32 = 0`)").unwrap().is_err());
+        let clone = "changed (the result: `<T as Clone>::clone(&shared (*x))` → `<T as ToOwned>::to_owned(&shared (*x))`; the effects: call `<T as Clone>::clone(&shared (*x))` → call `<T as ToOwned>::to_owned(&shared (*x))`)";
+        assert_eq!(callees("`<T as Clone>::clone(&shared (*x))`"), ["clone"]);
+        assert_eq!(case_class("changed", clone), Some(Err("the form cannot decide; the two sides call `clone` and `to_owned`".into())));
+        // Negative: the same calls with another value, an end of another kind, and a case with no
+        // partner are differences for sure.
+        assert_eq!(case_class("changed", "changed (the result: `f(x, const 1_u32)` → `f(x, const 2_u32)`)"), Some(Ok(())));
+        assert_eq!(case_class("changed", "changed (the end: returns `x` → a panic (`fail()`))"), Some(Ok(())));
+        assert_eq!(case_class("new", "new (after: returns `x`)"), Some(Ok(())));
+        assert_eq!(case_class("equal code", "equal code (both returns `x`)"), None);
+    }
+}

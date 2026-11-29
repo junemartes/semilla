@@ -1,0 +1,53 @@
+note: `reshaped` with a conversion that is not a closure is the error S0144
+rule-: R105.4-6
+option: --intent
+option: .semilla/intent/step.rs
+exit: 2
+must_match: S0144
+=== both Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+=== both .gitignore
+/.semilla/
+=== old src/lib.rs
+pub fn start(input: u32) -> (u32, usize) {
+    (input, 0)
+}
+
+pub fn offset(b: &(u32, usize)) -> usize {
+    b.1
+}
+
+pub fn run(input: u32) -> usize {
+    let b = start(input);
+    offset(&b)
+}
+=== new src/lib.rs
+pub struct Bits(pub u32, pub usize);
+
+pub fn start(input: u32) -> Bits {
+    Bits(input, 0)
+}
+
+pub fn offset(b: &Bits) -> usize {
+    b.1
+}
+
+pub fn run(input: u32) -> usize {
+    let b = start(input);
+    offset(&b)
+}
+=== new .semilla/intent/step.rs
+/// Wrong.
+fn bits(s: &mut Step) {
+    s.reshaped(after::shop::start, "Not a closure.");
+}
+=== expected
+exit: 2
+=== stderr
+error: the intent file has errors:
+    .semilla/intent/step.rs:3:16: [S0144] the conversion is a closure from the old type to the new type (`|old: before::shop::Pair| after::shop::Span { … }`), not `after::shop::start`
+=== positions
+none: the runner has no accepted step for this case

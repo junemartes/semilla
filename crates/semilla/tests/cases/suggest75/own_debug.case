@@ -54,6 +54,11 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     changed bodies: 0 equal MIR, 0 explained by claims, 0 MIR changes with no claim, 1 MIR changes that the claims on the item do not explain
       not explained by its claims: `depot::walk` (src/lib.rs:9): MIR changes
   changed lines: 2; derived by Semilla: 2 (1 entry); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
+  what each statement proves:
+  #[same(depot::walk)] fn same_0 at .semilla/intent/step.rs:3 (i1): false; only it explains 0 changed line(s)
+  cause: for x = 8: before returns Meters { 4 }, after returns Meters { 2 } (suggested test `semilla_test_walk_10a69b`)
+  judgment: different: for x = 8: before returns Meters { 4 }, after returns Meters { 2 } (suggested test `semilla_test_walk_10a69b`)
+  remaining lines: 0 of 2 changed line(s) after the file
   real edits:
   item `depot::walk`:
   ◆ f1 replace (i1; R90.2-2, 2 changed MIR elements): changed operator `x / 2` → `x >> 2` at `depot::walk/tail/args[0]` [semantics · code different]

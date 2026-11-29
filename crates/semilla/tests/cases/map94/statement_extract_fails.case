@@ -51,6 +51,10 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       MIR changes with no claim: `depot::part` (src/lib.rs:6): an added body: `#[new(depot::part)] fn part_new(a: u32, b: u32) -> bool { let new = after::depot::part(a, b); true }`
       MIR changes with no claim: `depot::total` (src/lib.rs:1): the full compare: `#[same(depot::total)] fn total_same() {}`; a difference: `#[change(depot::total)] fn total_change(a: u32, b: u32) -> bool { … }` or `#[different(depot::total)] fn total_different() -> bool { … }`
   changed lines: 6; derived by Semilla: 4 (1 entry); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 2 (1 hunk); changed nodes: 2 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 18 in entries (12 implicit), 0 in the section of R92.4-1
+  what each statement proves:
+  #[extract(depot::total, depot::part)] fn total_into_part at .semilla/intent/step.rs:3 (a1): false; only it explains 0 changed line(s)
+  cause: the check of the extract does not hold (R94.6-1): the MIR of `depot::part` put in at the call explains 0 element(s); 0 of 1 element place(s) of the callee are equal, and the check needs at least one explained element, half of the callee, and a partner of each element of the callee that differs; the elements that differ: old `a * 3`, old `a * 3`, old `a * 3 + b`, new `s + 1`, new `a ^ b`; the map check (R104.4-1): the map check finds no moved code: no element of the old `depot::total` into the new `depot::part` is equal under the maps (R104.4-1)
+  remaining lines: 2 of 6 changed line(s) after the file
   real edits:
   item `depot::part`:
   ◆ f2 add (Semilla; R90.2-3, a body of the new MIR only): added `depot::part` [added · code different]

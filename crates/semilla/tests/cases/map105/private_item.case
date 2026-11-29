@@ -1,0 +1,82 @@
+note: a private item is a path argument
+rule+: R105.3-10
+option: --intent
+option: .semilla/intent/step.rs
+must_match: remaining: 0 \(0 hunks\)
+must_not_match: a1\): false
+=== both Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+=== both .gitignore
+/.semilla/
+=== old src/lib.rs
+mod inner {
+    pub(crate) fn hidden(x: u32) -> u32 {
+        x
+    }
+}
+
+pub fn total(x: u32) -> u32 {
+    inner::hidden(x)
+}
+=== new src/lib.rs
+mod inner {
+    pub(crate) fn hidden(x: u32) -> u32 {
+        if x > 9 {
+            return 9;
+        }
+        x
+    }
+}
+
+pub fn total(x: u32) -> u32 {
+    inner::hidden(x)
+}
+=== new .semilla/intent/step.rs
+/// A limit.
+fn limit(s: &mut Step) {
+    s.changed(after::shop::inner::hidden, "A limit of 9.");
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
+  ✓ a1 change: `shop::inner::hidden` "A limit of 9." (holds: the behavior of existing code can change in each item; covers 1 fact(s) in 1 item(s) with 3 changed line(s))
+      places: shop::inner::hidden/S0
+      entries, in the list below: f1
+  intent (1 claim(s); a claim is a proof only if it is proved):
+  · i1 `#[change(shop::inner::hidden)] fn limit__changed_1()` (.semilla/intent/step.rs:3) (reason = "A limit of 9."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of its scope that nothing else explains (design 102)
+  semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
+    changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
+      MIR changes with no claim: `shop::inner::hidden` (src/lib.rs:2): the full compare: `#[same(shop::inner::hidden)] fn hidden_same() {}`; a difference: `#[change(shop::inner::hidden)] fn hidden_change(x: u32) -> bool { … }` or `#[different(shop::inner::hidden)] fn hidden_different() -> bool { … }`
+  changed lines: 3; derived by Semilla: 0 (0 entries); stated: 3 (form: 0, sentence only: 3; 1 statement); remaining: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 5 in entries (0 implicit), 0 in the section of R92.4-1
+  a1 sentence on `shop::inner::hidden`: stated, not checked; only it explains 3 changed lines
+  what each statement proves:
+  s.changed at .semilla/intent/step.rs:3 (group `limit`, a1): stated; only it explains 3 changed line(s): src/lib.rs:3, src/lib.rs:4, src/lib.rs:5
+  check: a sentence (the behavior of existing code can change in each item)
+  judgment: not decided: a sentence has no form check
+  remaining lines: 0 of 3 changed line(s) after the file
+  real edits:
+  item `shop::inner::hidden`:
+  ◆ f1 add (a1, i1; R90.2-3, 4 new MIR elements): added early exit `if x > 9 { return 9; }` at `shop::inner::hidden/S0` [semantics · code different]
+      stated by a1, not checked (a sentence on a scope); Semilla alone: a new shape of the control flow: the added statement brings `+1 branch (`x > 9`)`
+      affected bodies: shop::inner::hidden
+      graph: +1 branch (`x > 9`), +3 arrows, −1 arrow
+      control flow: + branch `x > 9` (src/lib.rs:3): false → return, true → return
+      control flow: + arrow entry (src/lib.rs:2) → branch `x > 9` (src/lib.rs:3)
+      control flow: − arrow entry (src/lib.rs:-2) → return (src/lib.rs:-4)
+      equivalence: MIR changes
+  cover: each of the 3 changed line(s) is in a fact
+  control flow: 1 body
+    shop::inner::hidden (src/lib.rs:2): graph changes: +1 branch, +3 arrows, −1 arrow; MIR changes
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+remaining diff: 0 hunk(s), 0 of 3 changed line(s)
+=== positions
+◆ f1 add (a1, i1; R90.2-3, 4 new MIR elements): added early exit `if x > 9 { return 9; }` at `shop::inner::hidden/S0` [semantics · code different]
+    lines: src/lib.rs:3-5

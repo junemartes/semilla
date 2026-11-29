@@ -264,6 +264,53 @@ pub struct StepReport {
     /// explains, with its cause and the statements that explain it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub remaining: Vec<crate::explain::RemainingHunk>,
+    /// [R105.6-1] The statements of the method form (design 105): one for each call, with its
+    /// result. The block "what it proves" reads them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub method_calls: Vec<MethodStatement>,
+    /// [R105.7-3] The messages of an error of the compiler in the intent files (rustc and
+    /// Semilla), as the compiler renders them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub intent_messages: Vec<String>,
+}
+
+/// [R105.6-1] One statement of an intent file (the method form or the attribute form) and what
+/// its check gives (design 105).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MethodStatement {
+    /// The statement as the file writes it: `s.became`, or `#[rename(…)] fn NAME`.
+    pub method: String,
+    /// The intent file and the line and the column of the call.
+    pub file: String,
+    pub line: usize,
+    pub column: usize,
+    /// The group: the function of the call.
+    pub group: String,
+    /// The statement of the step that the call gives (`a1`, `i3`); empty for none.
+    pub id: String,
+    /// [R105.6-1] The result of the form check: `the form holds`, `stated`, `false`,
+    /// `not checked`, or `shown`.
+    pub result: String,
+    /// [R105.5-1] What Semilla derives about the behavior: `equal code (…)`, `different: …`, or
+    /// `not decided: …`.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub judgment: String,
+    /// The check: the sites, the pair, the case table in short form.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub check: String,
+    /// For a false or a not checked statement: the cause and the nearest candidate.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub cause: String,
+    /// A note (for example: a hole of one side only).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<String>,
+}
+
+impl MethodStatement {
+    /// True for a result that rejects the step.
+    pub fn rejects(&self) -> bool {
+        self.result == "false"
+    }
 }
 
 /// [R90.2-1] The MIR evidence of one changed node of the syntax diff (design 90): the elements
@@ -2500,6 +2547,10 @@ impl StepReport {
                 let mut line = format!("{}; {}", crate::explain::coverage_line(self, &explained), nodes);
                 for sentence in crate::explain::sentence_lines(self, &explained) {
                     line.push_str(&format!("\n  {sentence}"));
+                }
+                // [R105.6-1] The block "what it proves" of each statement of the method form.
+                for proves in crate::explain::proves_lines(self, None) {
+                    line.push_str(&format!("\n{proves}"));
                 }
                 Some(line)
             }

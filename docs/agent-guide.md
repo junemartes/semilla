@@ -255,6 +255,30 @@ The loop:
 
 A step with a remaining diff is still accepted. The reviewer then reads the remaining diff as the part that nothing explains.
 
+### The method form (design 105)
+
+Write a new intent file in the method form: plain Rust with no macro. Each function `fn NAME(s: &mut Step)` is a group (its doc comment is its sentence), and each line in it is one call of a method of `Step`. Rustc checks each name, type, and closure; Semilla reads the calls and never runs the file. `semilla intent doc` prints the full documentation of each method (what it means, what Semilla checks, what the output shows, and an example), with no network.
+
+```rust
+/// The intent of the step.
+pub fn step(s: &mut Step) {
+    s.intent("Clamp the input of the total, and pick with `unwrap_or`");
+}
+
+/// The total clamps its input first.
+fn clamp_first(s: &mut Step) {
+    s.rewritten_in(
+        after::shop::total,
+        |x: u32| before::shop::double(x),
+        |x: u32| after::shop::double(after::shop::clamp(x)),
+        "A large input gives the total of 200.",
+    );
+    s.changed(after::shop::pick, "`pick` uses `unwrap_or`.");
+}
+```
+
+`semilla remaining --intent FILE` (on the stored step) and `semilla step --intent FILE` print one block "what it proves" for each statement of each form: the result of its form check (`the form holds`, `stated`, `false`, `not checked`), the changed lines that only it explains, its sites with their bindings, the cause of a false statement, and the judgment that Semilla derives (`equal code`, `different: …`, `not decided: …`). A statement never says if the behavior stays the same: Semilla derives it. After a compiler error, the output prints each message of rustc. The attribute form below stays as input, with the same meaning and the same block.
+
 ### An example
 
 The old code (`src/lib.rs` of the crate `shop`):

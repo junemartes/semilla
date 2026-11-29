@@ -490,6 +490,10 @@ enum IntentAction {
         #[arg(long)]
         json: bool,
     },
+    /// The documentation of the method form of the intent file (design 105): the guide, the type
+    /// `Behavior`, and each method of `Step` with its meaning, its check, its output, and an
+    /// example. Plain text: no network and no browser.
+    Doc,
     /// The long text of a code: a code of Semilla (`S0107`) or of rustc (`E0425`).
     Explain {
         /// The code.
@@ -715,6 +719,11 @@ fn run(cli: Cli) -> Result<ExitCode> {
     // [R83.1-1] A removed option of the mode is one error line, before each other work.
     if let Some(line) = removed_option(&cli.command) {
         anyhow::bail!("{line}");
+    }
+    // [R105.2-1] The documentation of the method form needs no repository.
+    if matches!(cli.command, Command::Intent { action: IntentAction::Doc }) {
+        print!("{}", semilla_intent::methods::documentation());
+        return Ok(ExitCode::SUCCESS);
     }
     if matches!(cli.command, Command::Mcp) {
         mcp::serve(&dir)?;
@@ -985,6 +994,9 @@ fn run(cli: Cli) -> Result<ExitCode> {
             }
         },
         Command::Index => println!("{}", app.index()?),
+        Command::Intent { action: IntentAction::Doc } => {
+            print!("{}", semilla_intent::methods::documentation());
+        }
         Command::Intent { action: IntentAction::Explain { code } } => {
             print!("{}", app::intent_explain(&code)?);
         }

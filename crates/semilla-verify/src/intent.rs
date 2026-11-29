@@ -70,6 +70,32 @@ pub fn parse_files(files: &[IntentFile]) -> Result<Vec<semilla_intent::File>, Ve
     let mut parsed = Vec::new();
     let mut errors = Vec::new();
     for file in files {
+        // [R105.4-1] A file of the method form: its statements are the attribute statements after
+        // the marker, and the heads read them (the reader of batch 10r1 does not read a call).
+        if semilla_intent::methods::is_method_form(&file.text) {
+            let full = semilla_intent::methods::full_text(&file.path, &file.text);
+            let mut found = semilla_intent::heads::as_file(&file.path, &full);
+            // Each statement has the place of its call (the agent never sees a generated line).
+            if let Some(lowered) = semilla_intent::methods::lower(&file.path, &full) {
+                // [R105.1-2] An error of the method form is an error of the file (the step stops).
+                for finding in lowered.findings.iter().filter(|finding| finding.error) {
+                    errors.push(semilla_intent::Error { place: semilla_intent::Place { file: file.path.clone(), line: finding.line, column: finding.column }, message: format!("[{}] {}", finding.code, finding.message) });
+                }
+                for item in &mut found.items {
+                    let place = match item {
+                        semilla_intent::Item::Claim(claim) => &mut claim.place,
+                        semilla_intent::Item::Intent(_, place) => place,
+                        _ => continue,
+                    };
+                    if let Some(call) = semilla_intent::methods::call_at(&lowered.calls, place.line).filter(|_| place.line > lowered.user_lines) {
+                        place.line = call.line;
+                        place.column = call.column;
+                    }
+                }
+            }
+            parsed.push(found);
+            continue;
+        }
         match semilla_intent::parse_file(&file.path, &file.text) {
             Ok(found) => parsed.push(found),
             // [R78.3-5] A file in a form of the compiled language: its claims come from the

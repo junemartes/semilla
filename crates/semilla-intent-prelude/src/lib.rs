@@ -1,12 +1,131 @@
-//! The prelude of the intent language (design 78): `use semilla_intent::prelude::*;`.
+//! The intent language of Semilla: you tell Semilla what your change does, and Semilla checks it.
 //!
-//! An intent file is Rust that rustc compiles against the two versions of the code: `before::`
-//! names the crates of the old tree and `after::` the crates of the new tree. Semilla compiles
-//! this crate as `semilla_intent` for each intent crate. Rustc checks the names and the types of
-//! each claim; Semilla checks the meaning of the attributes and the truth of each claim.
+//! An intent file is plain Rust with no macro: each function `fn NAME(s: &mut Step)` is a group,
+//! and each line in it is one call of a method of [`Step`], one statement about the diff.
+//! Rustc compiles the file against the two versions of the code (`before::` is the old tree,
+//! `after::` is the new tree), so each name, type, and closure is checked as normal Rust.
+//! Semilla reads the calls from the compiled file and checks each statement against the diff;
+//! it never runs the file.
 //!
-//! Each function of this crate has its meaning from Semilla, by its definition in this crate
-//! (never by a list of names). Its Rust body only gives the types; Semilla never runs it.
+//! # How to write an intent file
+//!
+//! 1. Put the file outside the production code, for example `.semilla/intent/step.rs`.
+//! 2. Write one group function for each part of your change. Its doc comment is the sentence of
+//!    the group. Its generic parameters are the type holes of the statements in it.
+//! 3. In each group, write one call `s.METHOD(…);` for each change that you know. The last
+//!    argument of each method is `why`: one sentence for the reviewer.
+//! 4. Run `semilla remaining --intent .semilla/intent/step.rs` on the stored step (no build), or
+//!    `semilla step "<intent>" --intent .semilla/intent/step.rs`. The output gives, for each
+//!    statement, the block "what it proves" (see below). Correct a false statement, add a
+//!    statement for each hunk of the remaining diff that is part of your intent, and run again.
+//! 5. Stop when the remaining diff is empty.
+//!
+//! A body holds only these calls. An `if`, a loop, a `let`, a call of a helper, or a macro is an
+//! error (`S0140`): Semilla reads this file and does not run it.
+//!
+//! ```
+//! # extern crate semilla_intent_prelude as semilla_intent;
+//! # use semilla_intent::prelude::*;
+//! # mod before { pub mod shop {
+//! #     pub fn double(x: u32) -> u32 { x.wrapping_mul(2) }
+//! #     pub fn total(x: u32) -> u32 { double(x) }
+//! # } }
+//! # mod after { pub mod shop {
+//! #     pub fn double(x: u32) -> u32 { x.wrapping_mul(2) }
+//! #     pub fn clamp(x: u32) -> u32 { x.min(100) }
+//! #     pub fn total(x: u32) -> u32 { double(clamp(x)) }
+//! # } }
+//! /// The intent of the step.
+//! pub fn step(s: &mut Step) {
+//!     s.intent("Clamp the input of the total to 100.");
+//! }
+//!
+//! /// The total clamps its input first.
+//! pub fn clamp_first(s: &mut Step) {
+//!     s.added(after::shop::clamp, "The new limit of an input.");
+//!     s.rewritten(
+//!         |x: u32| before::shop::double(x),
+//!         |x: u32| after::shop::double(after::shop::clamp(x)),
+//!         "A large input now gives the total of 200.",
+//!     );
+//! }
+//! # fn main() {}
+//! ```
+//!
+//! Semilla adds `use semilla_intent::prelude::*;` to each intent file: [`Step`] needs no `use`
+//! line.
+//!
+//! A statement says only what the change is (the old code and the new code, or the old item and
+//! the new item) and why. It never says if the behavior stays the same: Semilla derives that
+//! judgment from its own checks, and the output gives it for each statement.
+//!
+//! # How a statement names a thing
+//!
+//! | The thing | How you write it | What rustc checks |
+//! |---|---|---|
+//! | a function, a method, a constant, a static, a variant | its path as a normal argument: `after::shop::total`, `<after::shop::Cart as core::fmt::Display>::fmt` | the path names an item, with correct type arguments |
+//! | a generic item | its path with the generic parameters of the group as type arguments: `fn g<K, V>(s: &mut Step)`, then `after::shop::Map::<K, V>::get` | the bounds of the item hold for the holes |
+//! | a type | a closure that takes it and gives `()`: `\|_: &after::shop::Cart\| ()` | the type exists |
+//! | a field | a closure that reads it: `\|c: &after::shop::Cart\| c.count` | the field exists |
+//! | a piece of code | the two closures of [`Step::rewritten`] | the full type check of the code |
+//! | a module, a macro, a test function, an `impl` block, a file, a manifest key | a string: `"shop::util"`, `"tests/clamp.rs"`, `"Cargo.toml: dependencies.serde"` | nothing; Semilla checks that it is present |
+//!
+//! - Each path starts with its version: `after::` for an item of the new tree and `before::` for
+//!   an item of the old tree. A path with no version is the error `S0146`. An item that changes
+//!   in its place has the same path in the two trees: write `after::`.
+//! - Write the definition path of an item: the path of the module where the item is defined. A
+//!   path through a re-export names the same item: Semilla reads the definition that rustc
+//!   resolves, and the output names the item by its definition path.
+//! - A private item, an item behind a feature of the build, and a method of a trait impl
+//!   (`<after::shop::Cart as core::fmt::Display>::fmt`) are paths as each other item.
+//! - An argument that is not an item (`s.became(1, 2, …)`) is the error `S0142`.
+//! - An error of rustc in the file (a missing bound, a wrong type) makes each statement that
+//!   needs the compiled file `false`, with the cause; `semilla intent check FILE` gives each
+//!   error of rustc with its place.
+//!
+//! # What it proves: the output of each statement
+//!
+//! For each statement, the output has one block of at most four lines:
+//!
+//! ```text
+//! what each statement proves:
+//!   s.rewritten at .semilla/intent/step.rs:10 (group `clamp_first`, a1): the form holds; only it explains 2 changed line(s): src/lib.rs:14, src/lib.rs:-14
+//!     check: the closure pair fits 1 site(s), each with one binding (R97.2-2): `shop::total` (src/lib.rs:14); at the first site the parameter `x` binds to `x`; case table: 1 changed
+//!     judgment: different: case 1 (each input): changed (the result: `double(x)` → `double(clamp(x))`)
+//!   s.became at .semilla/intent/step.rs:18 (group `names`, a2): false; only it explains 0 changed line(s)
+//!     cause: Semilla derives no rename `shop::sum` → `shop::summe` from the syntax tree
+//! remaining lines: 7 of 9 changed line(s) before the file, 0 after it
+//! step 0: changed lines: 9; derived by Semilla: 2 (1 entry); stated: 7 (…); remaining: 0 (0 hunks)
+//! ```
+//!
+//! - The first line: the statement (`s.METHOD` and its group, or the attribute as the file
+//!   writes it), its place, its number in the step (`a1` or `i1`), the result of its form check,
+//!   and the changed lines that only this statement explains.
+//! - The result of the form check: `the form holds` (the sites fit, the pair holds, the thing is
+//!   present); `stated` (a sentence: Semilla has no form check for it); `false` (the form does
+//!   not hold: no site, not a pair, not present); `not checked` (the file has a compiler error
+//!   that does not touch this statement, and Semilla has no data for it); `shown` (the intent).
+//!   A `false` statement rejects the step. Semilla never drops a statement with no message.
+//! - `judgment:` is what Semilla derives about the behavior, only from its checks:
+//!   `equal code` (the compiled code was compared and is equal under the maps: each case is
+//!   "equal code" or "undefined on the two sides"); `different: …` (each case that differs for
+//!   sure: a case with no partner, "accepts more", "accepts less", another constant or place, an
+//!   exit of another kind); `not decided: …` (the cause, for example "the two sides call A and
+//!   B", or "a sentence has no form check"). A judgment never makes a statement false.
+//! - `check:` gives each site with its file and line, the binding of the holes at the first site,
+//!   the pair, and the case table in short form; `cause:` gives the cause of a false statement
+//!   and the nearest candidate. Read the sites: a site that you did not intend shows here.
+//! - "Only it explains" counts the changed lines that this statement explains and nothing else
+//!   explains (`src/lib.rs:14` is line 14 of the new tree, `src/lib.rs:-14` is line 14 of the old
+//!   tree). A statement that explains 0 lines is not an error: Semilla derives those lines alone.
+//! - After a compiler error, the output prints each message of rustc (the code, the place in
+//!   your file, the text, the help) above the blocks.
+//! - The last lines: the remaining diff before and after the file, and the count line.
+//!
+//! # The attribute form (it stays as input for one batch)
+//!
+//! The method form says the same as these attributes, and Semilla gives the same result and the
+//! same block for the two forms. Use the method form for new files.
 //!
 //! # The claims (attributes on a function)
 //!
@@ -91,8 +210,369 @@ pub fn old<T>(value: T) -> T {
     value
 }
 
+/// The statements of an intent file. Each method is one kind of statement; a group function
+/// `fn NAME(s: &mut Step)` calls them on `s`.
+///
+/// Semilla never makes a value of this type and never runs a method: it reads each call from
+/// the compiled intent file. The signature of a method is the shape of the statement, so rustc
+/// refuses a call with a missing argument, an argument of a wrong type, or a closure with a
+/// type error.
+///
+/// Which method to use:
+///
+/// | Your change | The method |
+/// |---|---|
+/// | the intent of the whole step | [`Step::intent`] |
+/// | an item changes in its place | [`Step::changed`] |
+/// | an item has a new name or a new place (or the two) | [`Step::became`] |
+/// | code moves between functions (an extract, an inline, a split, a merge) | [`Step::moved_code`] |
+/// | one conversion of code at one or more places | [`Step::rewritten`], [`Step::rewritten_in`] |
+/// | a type becomes another type | [`Step::reshaped`] |
+/// | an item, a test, a file, or a manifest key is new | [`Step::added`] |
+/// | an item, a test, a file, or a manifest key is gone | [`Step::removed`] |
+///
+/// Write a statement only for what Semilla does not derive alone. Semilla derives same code,
+/// layout and comments, a rename or a move with equal code, an added or a removed item with no
+/// partner, and an edit that keeps the shape of the control flow. The remaining diff shows what
+/// stays, each hunk with its cause.
+pub struct Step(());
+
+impl Step {
+    /// The intent of the step: one or more sentences for the reviewer.
+    ///
+    /// **What it means.** The goal of the whole change. Write it one time, in the first group.
+    ///
+    /// **What Semilla checks.** Nothing: the text is free. The argument is a string literal.
+    ///
+    /// **What the output shows.** The text, above the results of the step. The intent explains
+    /// no changed line: each line needs a statement or a derived entry.
+    ///
+    /// ```
+    /// # extern crate semilla_intent_prelude as semilla_intent;
+    /// # use semilla_intent::prelude::*;
+    /// /// The intent of the step.
+    /// pub fn step(s: &mut Step) {
+    ///     s.intent("Clamp the input of the total to 100.");
+    /// }
+    /// # fn main() {}
+    /// ```
+    pub fn intent(&mut self, text: &str) {
+        let _ = text;
+    }
+
+    /// The item `item` changes in its place: the same path in the two trees.
+    ///
+    /// **What it means.** Each edit inside the item that no other statement covers is a part of
+    /// this statement. Use it for an edit that Semilla does not derive alone (a new shape of the
+    /// control flow, a body that it pairs with low confidence), or to give the reason of an edit.
+    /// You do not type the code again: for one edit, this statement is complete. Use
+    /// [`Step::rewritten_in`] only to select one of several edits of one item.
+    ///
+    /// **What Semilla checks.** The item is present in the two trees, and it has an edit that can
+    /// change the behavior (else `false`). The statement is a sentence on the item: the result is
+    /// `stated`.
+    ///
+    /// **What the output shows.** The lines of the item that only this statement explains, the
+    /// result, and the judgment `not decided: a sentence has no form check`.
+    ///
+    /// `item` is a path (`after::shop::total`), a type or a field as a closure
+    /// (`|c: &after::shop::Cart| c.count`; a field statement covers its type), or a string for a
+    /// thing that Rust cannot name (`"shop::util"`, `"src/util.rs"`).
+    ///
+    /// ```
+    /// # extern crate semilla_intent_prelude as semilla_intent;
+    /// # use semilla_intent::prelude::*;
+    /// # mod after { pub mod shop { pub fn total(x: u32) -> u32 { x.min(100) } } }
+    /// /// The total has a limit.
+    /// fn limit(s: &mut Step) {
+    ///     s.changed(after::shop::total, "The total clamps its input to 100.");
+    /// }
+    /// # fn main() {}
+    /// ```
+    pub fn changed<Item>(&mut self, item: Item, why: &str) {
+        let _ = (item, why);
+    }
+
+    /// The item `old` of the old tree is the item `new` of the new tree: a rename, a move, or the
+    /// two.
+    ///
+    /// **What it means.** The two items are one pair. Semilla names the kind from the two
+    /// paths: a rename (a new name in the same module), a move (the same name in another
+    /// module), or a move with a new name.
+    ///
+    /// **What Semilla checks.** The pair check of the step: the two items are one pair (a rename, a
+    /// move, or the two; also with a new `cfg` gate), and each use of the old item is a use of the
+    /// new item. A pair that Semilla cannot make is `false`, with the cause. The judgment is the
+    /// state of the pair: `equal code` (each compiled body of the pair is equal under the name
+    /// map), `different: N other entries: …` (each other difference has its own entry), or `not
+    /// decided: not compared: …` (a body of the pair is on one side of the compare only).
+    ///
+    /// **What the output shows.** The pair, its kind, the judgment, and the lines that only this
+    /// statement explains (the old item, the new item, and each use).
+    ///
+    /// Use it only where Semilla does not find the pair alone: a tie (the remaining diff lists
+    /// each candidate), or a pair with low confidence.
+    ///
+    /// ```
+    /// # extern crate semilla_intent_prelude as semilla_intent;
+    /// # use semilla_intent::prelude::*;
+    /// # mod before { pub mod shop { pub fn sum(x: u32) -> u32 { x } } }
+    /// # mod after { pub mod shop { pub fn total(x: u32) -> u32 { x } } }
+    /// /// The names follow the words of the shop.
+    /// fn names(s: &mut Step) {
+    ///     s.became(before::shop::sum, after::shop::total, "The function has a new name.");
+    /// }
+    /// # fn main() {}
+    /// ```
+    pub fn became<Old, New>(&mut self, old: Old, new: New, why: &str) {
+        let _ = (old, new, why);
+    }
+
+    /// Code moves between the functions `old` (of the old tree) and the functions `new` (of the
+    /// new tree): an extract, an inline, a split, or a merge.
+    ///
+    /// **What it means.** `old` and `new` are tuples of paths: the bodies of the old tree and the
+    /// bodies of the new tree that the code moves between. The shapes:
+    /// - `(A,)` and `(A, B)`: a part of `A` is now the function `B` (an extract);
+    /// - `(A,)` and `(A, B, C)` or `(B, C)`: `A` is split into `B` and `C` (a split);
+    /// - `(A, B)` and `(A,)`, or `(B, C)` and `(A,)`: the code of the others is now in `A` (an inline,
+    ///   a merge);
+    /// - `(A,)` and `(B,)`: a block of `A` moves into `B` (a move between two bodies).
+    ///
+    /// **What Semilla checks.** The map check of the step (each inner function goes in at its calls;
+    /// an element that is equal on the two sides is moved code). A map with no moved code is
+    /// `false`, with the cause. The judgment: `equal code` when each element place is moved code;
+    /// else `not decided`, with the count of the places that differ (the real edits inside the
+    /// map, each with its own entry).
+    ///
+    /// **What the output shows.** The count of the moved element places, the result, the judgment,
+    /// and the lines that only this statement explains.
+    ///
+    /// Semilla finds most extracts and inlines alone. Use this statement for a tie, or to give
+    /// the reason.
+    ///
+    /// ```
+    /// # extern crate semilla_intent_prelude as semilla_intent;
+    /// # use semilla_intent::prelude::*;
+    /// # mod before { pub mod shop { pub fn total(x: u32) -> u32 { x.min(100) * 2 } } }
+    /// # mod after { pub mod shop {
+    /// #     pub fn clamp(x: u32) -> u32 { x.min(100) }
+    /// #     pub fn total(x: u32) -> u32 { clamp(x) * 2 }
+    /// # } }
+    /// /// The limit gets a name.
+    /// fn limit(s: &mut Step) {
+    ///     s.moved_code(
+    ///         (before::shop::total,),
+    ///         (after::shop::total, after::shop::clamp),
+    ///         "The clamp moves into its own function.",
+    ///     );
+    /// }
+    /// # fn main() {}
+    /// ```
+    pub fn moved_code<Old, New>(&mut self, old: Old, new: New, why: &str) {
+        let _ = (old, new, why);
+    }
+
+    /// One conversion of code: each changed place whose old code fits the closure `old` now
+    /// has the code of the closure `new`.
+    ///
+    /// **What it means.** "This old code became this new code", at each place where it occurs.
+    /// A parameter of a closure is a hole for a value. A hole pairs by its name: a parameter with
+    /// the same name in the two closures is one hole, with one type and one value at each site.
+    /// Each closure has only the parameters that its code reads: a parameter on one side only is
+    /// a value that only that side reads (for example a new condition). The generic parameters
+    /// of the group function are holes for types.
+    ///
+    /// **How it finds its places (the sites).**
+    /// 1. A site is only a changed place: the old region fits the old closure, the region that
+    ///    the map of the diff pairs with it fits the new closure, and each shared hole binds one
+    ///    value. Code that has the form and does not change is never a site.
+    /// 2. A changed place that fits only one of the two closures is not a site.
+    /// 3. This method has no limit: each changed body of the step can have a site. To limit the
+    ///    statement to one item, use [`Step::rewritten_in`].
+    /// 4. To select one of two changed places with one form in one item, put more of the code
+    ///    around the place into the two closures.
+    /// 5. The output lists each site with its file, its line, and its binding: check that each
+    ///    site is a place that you intend.
+    ///
+    /// **What Semilla checks.** The sites (a statement with no site is `false`, with the nearest
+    /// candidates), then the case table of the two closures: one case for each path of a closure
+    /// (an arm of a `match`, a side of an `if`), with the labels "equal code", "changed",
+    /// "undefined on the two sides", "accepts more", "accepts less", "new", and "removed". The
+    /// judgment comes from the table: `equal code`, `different` (with each case that differs for
+    /// sure), or `not decided` (for example: the two sides call two other functions). A closure calls the items of its version: `before::` in `old`,
+    /// `after::` in `new`. Two closures can have no parameter (a pair of code with no hole).
+    ///
+    /// **What the output shows.** Each site with its binding, the case table in short form, the
+    /// result, the judgment, and the lines that only this statement explains.
+    ///
+    /// ```
+    /// # extern crate semilla_intent_prelude as semilla_intent;
+    /// # use semilla_intent::prelude::*;
+    /// # mod before { pub mod shop { pub fn fee(x: u32) -> u32 { x / 10 } } }
+    /// # mod after { pub mod shop {
+    /// #     pub fn fee(x: u32) -> u32 { x / 10 }
+    /// #     pub fn low_fee(x: u32) -> u32 { x / 20 }
+    /// # } }
+    /// /// A customer with a card pays the low fee.
+    /// fn card_fee(s: &mut Step) {
+    ///     s.rewritten(
+    ///         |x: u32| before::shop::fee(x),
+    ///         |x: u32, card: bool| if card { after::shop::low_fee(x) } else { after::shop::fee(x) },
+    ///         "The new code reads `card`; with no card the fee stays the same.",
+    ///     );
+    /// }
+    /// # fn main() {}
+    /// ```
+    ///
+    /// A generic form with a type hole:
+    ///
+    /// ```
+    /// # extern crate semilla_intent_prelude as semilla_intent;
+    /// # use semilla_intent::prelude::*;
+    /// /// Replace each `unreachable_unchecked` pattern by `unwrap_unchecked`.
+    /// fn ok_or_unreachable<T, E>(s: &mut Step) {
+    ///     s.rewritten(
+    ///         |r: Result<T, E>| match r {
+    ///             Ok(v) => v,
+    ///             Err(_) => unsafe { core::hint::unreachable_unchecked() },
+    ///         },
+    ///         |r: Result<T, E>| unsafe { r.unwrap_unchecked() },
+    ///         "The `Err` arm cannot occur. `unwrap_unchecked` says the same.",
+    ///     );
+    /// }
+    /// # fn main() {}
+    /// ```
+    pub fn rewritten<Old, New>(&mut self, old: Old, new: New, why: &str) {
+        let _ = (old, new, why);
+    }
+
+    /// The same statement as [`Step::rewritten`], with its sites only in the item `at`.
+    ///
+    /// **What it means.** One conversion of code in one item. Use it when the same old form
+    /// changes in other items in another way, or to make the statement narrow.
+    ///
+    /// **What Semilla checks.** The rules of [`Step::rewritten`], with each site in `at`. The item
+    /// `at` is a path (`after::shop::total`).
+    ///
+    /// **What the output shows.** The same block as [`Step::rewritten`].
+    ///
+    /// ```
+    /// # extern crate semilla_intent_prelude as semilla_intent;
+    /// # use semilla_intent::prelude::*;
+    /// # mod before { pub mod shop { pub fn fee(x: u32) -> u32 { x / 10 } pub fn web(x: u32) -> u32 { fee(x) } } }
+    /// # mod after { pub mod shop {
+    /// #     pub fn fee(x: u32) -> u32 { x / 10 }
+    /// #     pub fn low_fee(x: u32) -> u32 { x / 20 }
+    /// #     pub fn web(x: u32) -> u32 { low_fee(x) }
+    /// # } }
+    /// /// The web shop pays the low fee.
+    /// fn web_fee(s: &mut Step) {
+    ///     s.rewritten_in(
+    ///         after::shop::web,
+    ///         |x: u32| before::shop::fee(x),
+    ///         |x: u32| after::shop::low_fee(x),
+    ///         "Only the web shop gets the low fee.",
+    ///     );
+    /// }
+    /// # fn main() {}
+    /// ```
+    pub fn rewritten_in<At, Old, New>(&mut self, at: At, old: Old, new: New, why: &str) {
+        let _ = (at, old, new, why);
+    }
+
+    /// The type `Old` becomes the type `New`; the closure converts an old value to a new value.
+    ///
+    /// **What it means.** A change of the shape of the data: a tuple becomes a struct, a field
+    /// is added, removed, or has a new type. The closure says which old part becomes which new
+    /// part.
+    ///
+    /// **What Semilla checks.** The pair of types (design 103): the field table of the conversion
+    /// (each field of the new type maps an old field, or is new, or is computed), and each use of
+    /// the old type whose new code is only the conversion ("follows"). A conversion that does
+    /// not fit the two types is `false`, with the cause. Give the new type as the return type of
+    /// the closure (`-> after::shop::Bits<I>`) when the body does not name it, and the type holes
+    /// as generic parameters of the group.
+    ///
+    /// **What the output shows.** The two types, the count of the field lines and of the nodes
+    /// that follow, the result, and the lines that only this statement explains.
+    ///
+    /// ```
+    /// # extern crate semilla_intent_prelude as semilla_intent;
+    /// # use semilla_intent::prelude::*;
+    /// # mod before { pub mod shop { pub struct Pair(pub u32, pub u32); } }
+    /// # mod after { pub mod shop { pub struct Span { pub start: u32, pub end: u32 } } }
+    /// /// A span names its two ends.
+    /// fn span(s: &mut Step) {
+    ///     s.reshaped(
+    ///         |old: before::shop::Pair| after::shop::Span { start: old.0, end: old.1 },
+    ///         "The tuple becomes a struct with named fields.",
+    ///     );
+    /// }
+    /// # fn main() {}
+    /// ```
+    pub fn reshaped<Old, New>(&mut self, convert: impl Fn(Old) -> New, why: &str) {
+        let _ = (convert, why);
+    }
+
+    /// The item, the test, the file, or the manifest key `what` is new: it has no old partner.
+    ///
+    /// **What it means.** New code with no counterpart in the old tree, with its members (for a
+    /// type: its fields and its impl blocks).
+    ///
+    /// **What Semilla checks.** The thing is in the new tree and not in the old tree; else the
+    /// statement is `false`, with the cause. A string names a file (`"tests/clamp.rs"`), a
+    /// manifest key (`"Cargo.toml: dependencies.serde"`), or an item path of the syntax tree (a
+    /// module, a test function, an `impl` block).
+    ///
+    /// **What the output shows.** The lines that only this statement explains, and the result.
+    ///
+    /// Semilla derives most added items alone. Use it to give the reason, or for an added item
+    /// that Semilla shows in the remaining diff.
+    ///
+    /// ```
+    /// # extern crate semilla_intent_prelude as semilla_intent;
+    /// # use semilla_intent::prelude::*;
+    /// # mod after { pub mod shop { pub fn clamp(x: u32) -> u32 { x.min(100) } } }
+    /// /// The limit of an input.
+    /// fn limit(s: &mut Step) {
+    ///     s.added(after::shop::clamp, "The new limit of an input.");
+    ///     s.added("tests/clamp.rs", "Tests of the limit.");
+    /// }
+    /// # fn main() {}
+    /// ```
+    pub fn added<What>(&mut self, what: What, why: &str) {
+        let _ = (what, why);
+    }
+
+    /// The item, the test, the file, or the manifest key `what` is gone: it has no new partner.
+    ///
+    /// **What it means.** Old code with no counterpart in the new tree.
+    ///
+    /// **What Semilla checks.** The thing is in the old tree and not in the new tree; else the
+    /// statement is `false`, with the cause. A path starts with `before::`.
+    ///
+    /// **What the output shows.** The lines that only this statement explains, and the result.
+    ///
+    /// ```
+    /// # extern crate semilla_intent_prelude as semilla_intent;
+    /// # use semilla_intent::prelude::*;
+    /// # mod before { pub mod shop { pub fn legacy(x: u32) -> u32 { x } } }
+    /// /// The old API goes.
+    /// fn cleanup(s: &mut Step) {
+    ///     s.removed(before::shop::legacy, "No caller uses it.");
+    ///     s.removed("Cargo.toml: dependencies.atomic", "No code uses this dependency.");
+    /// }
+    /// # fn main() {}
+    /// ```
+    pub fn removed<What>(&mut self, what: What, why: &str) {
+        let _ = (what, why);
+    }
+}
+
 /// The prelude: each item of this crate.
 pub mod prelude {
+    pub use crate::Step;
     pub use crate::{Effects, assume, change, contract, different, effects, extract, inlined, invariant, lemma, loop_relation, moved, new, old, panics, panics_with, relation, removed, rename, returns, rewrite, same, same_effects, same_outcome};
     pub use crate::{intent, loop_state};
 }

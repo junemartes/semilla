@@ -2321,6 +2321,21 @@ impl BodyOracle for NormalOracle {
         })
     }
 
+    fn intent_messages(&self, step: &Step) -> Vec<(String, usize, String)> {
+        if step.agent.intent.is_empty() {
+            return Vec::new();
+        }
+        let sources: Vec<semilla_normal::intent::Source> = step.agent.intent.iter().map(|file| semilla_normal::intent::Source { path: file.path.clone(), text: file.text.clone() }).collect();
+        let compiled = self.intent_compile(step, &sources);
+        let Ok(check) = compiled.as_ref() else { return Vec::new() };
+        let mut out: Vec<(String, usize, String)> = check.compiled.diagnostics.iter().filter(|d| d.level == "error").map(|d| (d.file.clone().unwrap_or_default(), d.line, d.rendered.clone())).collect();
+        for finding in check.findings.iter().filter(|finding| finding.error) {
+            let text = sources.iter().find(|source| source.path == finding.file).map(|source| source.text.as_str()).unwrap_or("");
+            out.push((finding.file.clone(), finding.line, crate::intentcrate::render_finding(finding, text)));
+        }
+        out
+    }
+
     fn compare(&self, step: &Step, renames: &BTreeMap<String, String>, added: &[String]) -> Result<Vec<BodyComparison>> {
         self.compare_with(step, renames, added, &AllOpaque)
     }

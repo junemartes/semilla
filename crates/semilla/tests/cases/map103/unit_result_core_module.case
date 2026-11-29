@@ -70,6 +70,11 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       MIR changes with no claim: `shop::map::core::Core::reserve_entries` (src/lib.rs:7): an added body: `#[new(shop::map::core::Core::reserve_entries)] fn reserve_entries_new(mut this: after::shop::map::core::Core, n: usize) -> bool { let new = after::shop::map::core::Core::reserve_entries(&mut this, n); true }`
       MIR changes with no claim: `shop::map::core::RefMut::<'_>::reserve_entries` (no place): no result of the equivalence check; the full compare: `#[same(shop::map::core::RefMut::reserve_entries)] fn reserve_entries_same() {}`; a difference: `#[change(shop::map::core::RefMut::reserve_entries)] fn reserve_entries_change() -> bool { … }` or `#[different(shop::map::core::RefMut::reserve_entries)] fn reserve_entries_different() -> bool { … }`
   changed lines: 3; derived by Semilla: 0 (0 entries); stated: 3 (form: 3, sentence only: 0; 1 statement); remaining: 0 (0 hunks); changed nodes: 2 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 13 in entries (0 implicit), 0 in the section of R92.4-1
+  what each statement proves:
+  #[rewrite] fn reserve_on_core at .semilla/intent/step.rs:3 (a1): the form holds; only it explains 3 changed line(s): src/lib.rs:7, src/lib.rs:15, src/lib.rs:-14
+  check: the closure pair fits 1 site(s), each with one binding (R97.2-2): `shop::grow` (src/lib.rs:14); at the first site the parameter `m` binds to `m`, the parameter `n` binds to `n`; case table: 1 changed
+  judgment: not decided: the form cannot decide; the two sides call `RefMut::reserve_entries`, `borrow_mut` and `reserve_entries` (f1: case 1)
+  remaining lines: 0 of 3 changed line(s) after the file
   real edits:
   item `shop::grow`:
   ◆ f1 replace (a1; R97.3-1, the form of `fn reserve_on_core` holds at 1 site(s): `shop::grow` (src/lib.rs:14); 1 case(s): 1 changed (form); at the first site the parameter `m` binds to `m`, the parameter `n` binds to `n`; a real edit that the statement states (statement 1); 2 nodes; one change (R92.6-1)): changed expression `m.borrow_mut()` → `m` at `shop::grow/S0/recv`; added `shop::map::core::Core::reserve_entries` (the public API changes: a different crate can now use the item) [semantics · code different]

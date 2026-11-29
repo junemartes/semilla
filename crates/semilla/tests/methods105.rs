@@ -1,0 +1,165 @@
+//! Design 105: the method form of the intent file in the commands.
+//!
+//! - [R105.4-1] A method file and the attribute file of the same meaning give the same entries,
+//!   the same states, and the same counts.
+//! - [R105.7-1] `semilla remaining --intent FILE` on a stored step gives the result of
+//!   `semilla step --intent FILE` for each statement (one check, one result), also for a false
+//!   statement.
+
+mod common;
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+fn workspace_root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().unwrap()
+}
+
+fn run(repo: &Path, args: &[&str]) -> (i32, String) {
+    let root = workspace_root();
+    let output = Command::new(env!("CARGO_BIN_EXE_semilla")).current_dir(repo).args(args).env("SEMILLA_MIR_DRIVER", root.join("target/debug/semilla-mir-driver")).env("SEMILLA_CACHE_DIR", repo.parent().unwrap().join("cache")).output().unwrap();
+    (output.status.code().unwrap_or(-1), format!("{}{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr)))
+}
+
+fn git(repo: &Path, args: &[&str]) {
+    let output = Command::new("git").current_dir(repo).args(args).output().unwrap();
+    assert!(output.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&output.stderr));
+}
+
+fn write(repo: &Path, path: &str, text: &str) {
+    let full = repo.join(path);
+    std::fs::create_dir_all(full.parent().unwrap()).unwrap();
+    std::fs::write(full, text).unwrap();
+}
+
+const OLD: &str = "pub fn pick(o: Option<u32>) -> u32 {\n    match o {\n        Some(v) => v,\n        None => 0,\n    }\n}\n\npub fn double(x: u32) -> u32 {\n    x.wrapping_mul(2)\n}\n\npub fn clamp(x: u32) -> u32 {\n    x.min(100)\n}\n\npub fn total(x: u32) -> u32 {\n    double(x)\n}\n\npub fn sum(x: u32) -> u32 {\n    x.wrapping_add(3)\n}\n";
+const NEW: &str = "pub fn pick(o: Option<u32>) -> u32 {\n    o.unwrap_or(0)\n}\n\npub fn double(x: u32) -> u32 {\n    x.wrapping_mul(2)\n}\n\npub fn clamp(x: u32) -> u32 {\n    x.min(100)\n}\n\npub fn total(x: u32) -> u32 {\n    double(clamp(x))\n}\n\npub fn summe(x: u32) -> u32 {\n    x.wrapping_add(3)\n}\n";
+
+const METHODS: &str = "/// Clamp first.\nfn clamp_first(s: &mut Step) {\n    s.rewritten_in(\n        after::shop::total,\n        |x: u32| before::shop::double(x),\n        |x: u32| after::shop::double(after::shop::clamp(x)),\n        \"A large input gives 200.\",\n    );\n    s.changed(after::shop::pick, \"Pick with unwrap_or.\");\n    s.became(before::shop::sum, after::shop::summe, \"A new name.\");\n}\n";
+const ATTRIBUTES: &str = "use semilla_intent::prelude::*;\n\n#[rewrite(after::shop::total)]\nfn clamp_first() {\n    (|x: u32| before::shop::double(x), |x: u32| after::shop::double(after::shop::clamp(x)))\n}\n\n#[change(after::shop::pick, reason = \"Pick with unwrap_or.\")]\nfn pick() {}\n\n#[rename(before::shop::sum, after::shop::summe)]\nfn renamed() {}\n";
+
+fn repo(dir: &Path) -> PathBuf {
+    let repo = dir.join("repo");
+    write(&repo, "Cargo.toml", "[package]\nname = \"shop\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n");
+    write(&repo, ".gitignore", "/target\n/.semilla/\n");
+    write(&repo, "src/lib.rs", OLD);
+    git(&repo, &["init", "-q", "-b", "main"]);
+    git(&repo, &["add", "-A"]);
+    git(&repo, &["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "base"]);
+    write(&repo, "src/lib.rs", NEW);
+    repo
+}
+
+/// The lines of the entries and their states, with the names of the statements and the places in
+/// the intent file masked (the two files have other function names and other lines).
+fn entries(text: &str) -> Vec<String> {
+    let mask = |line: &str| {
+        let mut out = String::new();
+        let mut words = line.split('`').enumerate();
+        while let Some((at, part)) = words.next() {
+            if at % 2 == 1 && part.starts_with("fn ") {
+                out.push_str("`fn NAME`");
+            } else if at % 2 == 1 {
+                out.push('`');
+                out.push_str(part);
+                out.push('`');
+            } else {
+                out.push_str(part);
+            }
+        }
+        out
+    };
+    text.lines().filter(|line| line.trim_start().starts_with("◆ ") || line.trim_start().starts_with("stated by ") || line.trim_start().starts_with("derived by ") || line.trim_start().starts_with("changed lines: ") || line.trim_start().starts_with("remaining: ")).map(mask).collect()
+}
+
+// rule+ R105.4-1
+// rule- R105.4-1
+// rule+ R105.6-4
+#[test]
+fn a_method_file_and_the_attribute_file_of_the_same_meaning_give_the_same_entries() {
+    let dir = common::TestDir::new();
+    let repo = repo(dir.path());
+    write(&repo, ".semilla/intent/methods.rs", METHODS);
+    write(&repo, ".semilla/intent/attributes.rs", ATTRIBUTES);
+    let (code, first) = run(&repo, &["step", "clamp", "--intent", ".semilla/intent/methods.rs"]);
+    assert_eq!(code, 0, "{first}");
+    let (code, _) = run(&repo, &["undo"]);
+    assert_eq!(code, 0);
+    let (code, second) = run(&repo, &["step", "clamp", "--intent", ".semilla/intent/attributes.rs"]);
+    assert_eq!(code, 0, "{second}");
+    // The names of the generated statements and the file names are the only other texts.
+    let first = first.replace("clamp_first__rewritten_in_1", "clamp_first").replace("clamp_first__changed_2", "pick").replace("clamp_first__became_3", "renamed").replace("methods.rs", "attributes.rs");
+    let (a, b) = (entries(&first), entries(&second));
+    assert!(a.len() > 5, "{first}");
+    let differ: Vec<String> = a.iter().zip(&b).filter(|(x, y)| x != y).map(|(x, y)| format!("methods:    {x}\nattributes: {y}")).collect();
+    assert!(differ.is_empty() && a.len() == b.len(), "{}\n--- attributes\n{second}", differ.join("\n"));
+    // [R105.6-4] The two files get the same block: the same result and the same judgment for
+    // each statement (the head names the statement as each file writes it).
+    let results = |text: &str| proves(text).iter().filter_map(|line| line.split_once(": ").map(|(_, rest)| rest.split("; only").next().unwrap_or("").to_string()).filter(|_| line.contains(" at .semilla/"))).collect::<Vec<_>>();
+    let judgments = |text: &str| proves(text).into_iter().filter(|line| line.starts_with("judgment:")).collect::<Vec<_>>();
+    assert_eq!(results(&first), results(&second), "--- methods\n{first}\n--- attributes\n{second}");
+    assert_eq!(judgments(&first), judgments(&second));
+    assert!(judgments(&first).len() == 3, "{first}");
+    // Negative: a method file with another meaning (a sentence on `total` in place of the pair of
+    // code) gives other entries.
+    let (code, _) = run(&repo, &["undo"]);
+    assert_eq!(code, 0);
+    write(&repo, ".semilla/intent/other.rs", "/// Other.\nfn other(s: &mut Step) {\n    s.changed(after::shop::total, \"A sentence.\");\n    s.changed(after::shop::pick, \"Pick.\");\n    s.became(before::shop::sum, after::shop::summe, \"A new name.\");\n}\n");
+    let (_, third) = run(&repo, &["step", "clamp", "--intent", ".semilla/intent/other.rs"]);
+    assert_ne!(entries(&third), b, "{third}");
+}
+
+/// The statement lines of the block "what it proves" (each line but the counts at the end).
+fn proves(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut inside = false;
+    for line in text.lines() {
+        let line = line.trim();
+        if line == "what each statement proves:" {
+            inside = true;
+            continue;
+        }
+        if inside && line.starts_with("remaining lines: ") {
+            break;
+        }
+        if inside {
+            out.push(line.to_string());
+        }
+    }
+    out
+}
+
+// rule+ R105.7-1
+// rule- R105.7-1
+// rule- R105.6-2
+#[test]
+fn the_check_on_a_stored_step_gives_the_result_of_the_step_for_each_statement() {
+    let dir = common::TestDir::new();
+    let repo = repo(dir.path());
+    write(&repo, ".semilla/intent/step.rs", METHODS);
+    let (code, step) = run(&repo, &["step", "clamp", "--intent", ".semilla/intent/step.rs"]);
+    assert_eq!(code, 0, "{step}");
+    let (code, _) = run(&repo, &["undo"]);
+    assert_eq!(code, 0);
+    let (code, plain) = run(&repo, &["step", "clamp"]);
+    assert_eq!(code, 0, "{plain}");
+    let (code, remaining) = run(&repo, &["remaining", "--intent", ".semilla/intent/step.rs"]);
+    assert_eq!(code, 0, "{remaining}");
+    let (a, b) = (proves(&step), proves(&remaining));
+    assert!(a.len() >= 6 && a.iter().any(|line| line.starts_with("judgment: ")), "{step}");
+    assert_eq!(a, b, "--- step\n{step}\n--- remaining\n{remaining}");
+    assert!(remaining.contains("changed line(s) before the file, 0 after it"), "{remaining}");
+    // Negative: a false statement is false in the two commands, with its cause; it never goes
+    // away with no message (T2 of trial 2).
+    let wrong = METHODS.replace("|x: u32| before::shop::double(x),", "|x: u32| before::shop::clamp(x),");
+    write(&repo, ".semilla/intent/wrong.rs", &wrong);
+    let (code, remaining) = run(&repo, &["remaining", "--intent", ".semilla/intent/wrong.rs"]);
+    assert_eq!(code, 0, "{remaining}");
+    let (code, _) = run(&repo, &["undo"]);
+    assert_eq!(code, 0);
+    let (code, step) = run(&repo, &["step", "clamp", "--intent", ".semilla/intent/wrong.rs"]);
+    assert_eq!(code, 1, "{step}");
+    let (a, b) = (proves(&step), proves(&remaining));
+    assert!(a.iter().any(|line| line.starts_with("s.rewritten_in at .semilla/intent/wrong.rs:3 (group `clamp_first`, a1): false;")), "{step}");
+    assert_eq!(a, b, "--- step\n{step}\n--- remaining\n{remaining}");
+}

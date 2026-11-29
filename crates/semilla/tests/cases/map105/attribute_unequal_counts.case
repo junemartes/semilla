@@ -1,0 +1,53 @@
+note: the attribute form keeps the error S0114 for two counts of parameters (the method form has no such error)
+rule-: R105.7-2
+option: --intent
+option: .semilla/intent/step.rs
+exit: 2
+must_match: S0114
+=== both Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+=== both .gitignore
+/.semilla/
+=== old src/lib.rs
+pub fn fee(x: u32) -> u32 {
+    x / 10
+}
+
+pub fn low_fee(x: u32) -> u32 {
+    x / 20
+}
+
+pub fn charge(x: u32, vip: bool) -> u32 {
+    let _ = vip;
+    fee(x)
+}
+=== new src/lib.rs
+pub fn fee(x: u32) -> u32 {
+    x / 10
+}
+
+pub fn low_fee(x: u32) -> u32 {
+    x / 20
+}
+
+pub fn charge(x: u32, vip: bool) -> u32 {
+    let _ = vip;
+    if vip { low_fee(x) } else { fee(x) }
+}
+=== new .semilla/intent/step.rs
+use semilla_intent::prelude::*;
+
+#[rewrite]
+fn vip_fee() {
+    (|x: u32| before::shop::fee(x), |x: u32, vip: bool| if vip { after::shop::low_fee(x) } else { after::shop::fee(x) })
+}
+=== expected
+exit: 2
+=== stderr
+error: the intent file has errors:
+    .semilla/intent/step.rs:4:14: [S0114] the old closure has 1 parameter(s) and the new closure has 2: a parameter binds to one place of the two bodies, so the counts are equal
+=== positions
+none: the runner has no accepted step for this case

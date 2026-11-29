@@ -62,6 +62,11 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       MIR changes with no claim: `shop::View::<'a>::size` (src/lib.rs:6): the full compare: `#[same(shop::View::size)] fn size_same() {}`; a difference: `#[change(shop::View::size)] fn size_change() -> bool { … }` or `#[different(shop::View::size)] fn size_different() -> bool { … }`
       MIR changes with no claim: `shop::other` (src/lib.rs:11): the full compare: `#[same(shop::other)] fn other_same() {}`; a difference: `#[change(shop::other)] fn other_change(text: &str) -> bool { … }` or `#[different(shop::other)] fn other_different() -> bool { … }`
   changed lines: 4; derived by Semilla: 0 (0 entries); stated: 2 (form: 2, sentence only: 0; 1 statement); remaining: 2 (1 hunk); changed nodes: 2 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 10 in entries (0 implicit), 0 in the section of R92.4-1
+  what each statement proves:
+  #[rewrite(shop::other)] fn count_chars at .semilla/intent/step.rs:3 (a1): the form holds; only it explains 2 changed line(s): src/lib.rs:12, src/lib.rs:-12
+  check: the closure pair fits 1 site(s), each with one binding (R97.2-2): `shop::other` (src/lib.rs:12); at the first site the parameter `s` binds to `text`; case table: 1 changed
+  judgment: not decided: the form cannot decide; the two sides call `PtrMetadata` and `count`, `Offset`, `PtrMetadata` (f2: case 1)
+  remaining lines: 2 of 4 changed line(s) after the file
   real edits:
   item `shop::View::size`:
   ◆ f1 replace (Semilla; R90.2-2, 2 changed MIR elements): changed method_call: `self.text.len()` → `self.text.chars().count()` at `shop::View::size/tail` [semantics · code different]

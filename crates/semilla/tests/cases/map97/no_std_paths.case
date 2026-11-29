@@ -43,6 +43,11 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
       MIR changes with no claim: `shop::f` (src/lib.rs:2): the full compare: `#[same(shop::f)] fn f_same() {}`; a difference: `#[change(shop::f)] fn f_change(r: core::ops::Range<usize>) -> bool { … }` or `#[different(shop::f)] fn f_different() -> bool { … }`
   changed lines: 2; derived by Semilla: 0 (0 entries); stated: 2 (form: 2, sentence only: 0; 1 statement); remaining: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 4 in entries (0 implicit), 0 in the section of R92.4-1
+  what each statement proves:
+  #[rewrite(shop::f)] fn end at .semilla/intent/step.rs:3 (a1): the form holds; only it explains 2 changed line(s): src/lib.rs:3, src/lib.rs:-3
+  check: the closure pair fits 1 site(s), each with one binding (R97.2-2): `shop::f` (src/lib.rs:3); at the first site the parameter `r` binds to `r`; case table: 1 changed
+  judgment: not decided: the form cannot decide; the two sides call `len` and no function (f1: case 1)
+  remaining lines: 0 of 2 changed line(s) after the file
   real edits:
   item `shop::f`:
   ◆ f1 replace (a1; R97.3-1, the form of `fn end` holds at 1 site(s): `shop::f` (src/lib.rs:3); 1 case(s): 1 changed (form); at the first site the parameter `r` binds to `r`; a real edit that the statement states (statement 1)): changed field: `r.len()` → `r.end` at `shop::f/tail` [semantics · code different]

@@ -66,6 +66,11 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       not explained by its claims: `<depot::error::Error as std::fmt::Display>::fmt` (src/lib.rs:11): MIR changes
   changed lines: 2; derived by Semilla: 2 (1 entry); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 1 in entries (1 implicit), 0 in the section of R92.4-1
   i1 `#[same(<depot::Error as core::fmt::Display>::fmt)] fn display()` (claimed): stated, not checked; note: it explains no line (each changed line of its anchors has another explanation)
+  what each statement proves:
+  #[same(<depot::Error as core::fmt::Display>::fmt)] fn display at .semilla/intent/step.rs:3 (i1): stated; only it explains 0 changed line(s)
+  check: claimed: an array
+  judgment: not decided: the claim is not checked
+  remaining lines: 0 of 2 changed line(s) after the file
   real edits:
   item `depot::error::<Error as core::fmt::Display>::fmt`:
   ◆ f1 replace (i1; R90.2-2, 4 changed MIR elements): changed literal `"error {}"` → `"the error {}"` at `depot::error::<Error as core::fmt::Display>::fmt/tail/args[1]` [semantics · code different]

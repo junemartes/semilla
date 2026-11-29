@@ -121,6 +121,23 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
       MIR changes with no claim: `shop::tier` (src/lib.rs:1): the full compare: `#[same(shop::tier)] fn tier_same() {}`; a difference: `#[change(shop::tier)] fn tier_change(k: u8) -> bool { … }` or `#[different(shop::tier)] fn tier_different() -> bool { … }`
   changed lines: 2; derived by Semilla: 2 (1 entry); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
+  what each statement proves:
+  #[same(shop::cost)] fn same_0 at .semilla/intent/step.rs:3 (i1): false; only it explains 0 changed line(s)
+  cause: for k = 1, n = 1: before returns 4, after returns 5 (suggested test `semilla_test_cost_c448e3`)
+  judgment: different: for k = 1, n = 1: before returns 4, after returns 5 (suggested test `semilla_test_cost_c448e3`)
+  #[same(shop::quote)] fn same_1 at .semilla/intent/step.rs:6 (i2): false; only it explains 0 changed line(s)
+  cause: for k = 1, n = 1: before returns 5, after returns 6 (suggested test `semilla_test_quote_d39fcf`)
+  judgment: different: for k = 1, n = 1: before returns 5, after returns 6 (suggested test `semilla_test_quote_d39fcf`)
+  #[same(shop::bill)] fn same_2 at .semilla/intent/step.rs:9 (i3): false; only it explains 0 changed line(s)
+  cause: for n = 1: before returns 5, after returns 6 (suggested test `semilla_test_bill_ab52c4`)
+  judgment: different: for n = 1: before returns 5, after returns 6 (suggested test `semilla_test_bill_ab52c4`)
+  #[same(shop::base)] fn same_3 at .semilla/intent/step.rs:12 (i4): the form holds; only it explains 0 changed line(s)
+  check: the claim is proved (equivalent by SMT after inlining `core::num::<impl u32>::wrapping_mul`, `shop::tier`)
+  judgment: equal code (the compare proves the two versions equal: equivalent by SMT after inlining `core::num::<impl u32>::wrapping_mul`, `shop::tier`)
+  #[same(shop::base_twice)] fn same_4 at .semilla/intent/step.rs:15 (i5): the form holds; only it explains 0 changed line(s)
+  check: the claim is proved (equivalent by equal MIR)
+  judgment: equal code (the compare proves the two versions equal: equivalent by equal MIR)
+  remaining lines: 0 of 2 changed line(s) after the file
   real edits:
   item `shop::tier`:
   ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `4` → `5` at `shop::tier/S0/arm[1].body` [semantics · code different]

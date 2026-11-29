@@ -71,6 +71,11 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       MIR changes with no claim: `depot::step` (src/lib.rs:1): the full compare: `#[same(depot::step)] fn step_same() {}`; a difference: `#[change(depot::step)] fn step_change(x: u32) -> bool { … }` or `#[different(depot::step)] fn step_different() -> bool { … }`
       MIR changes with no claim: `depot::two` (src/lib.rs:10): the full compare: `#[same(depot::two)] fn two_same() {}`; a difference: `#[change(depot::two)] fn two_change(x: u32) -> bool { … }` or `#[different(depot::two)] fn two_different() -> bool { … }`
   changed lines: 3; derived by Semilla: 0 (0 entries); stated: 2 (form: 2, sentence only: 0; 1 statement); remaining: 1 (1 hunk); changed nodes: 3 in 5 entries, 1 real edits, 0 not mapped; control-flow changes: 12 in entries (0 implicit, 8 explained by the check of a transformation), 0 in the section of R92.4-1
+  what each statement proves:
+  #[extract(depot::step, depot::one,depot::two,depot::three)] fn check_to_callers at .semilla/intent/step.rs:3 (a1): the form holds; only it explains 2 changed line(s): src/lib.rs:6, src/lib.rs:11
+  check: the map check finds 6 element place(s) of moved code (equal under the maps); 3 element place(s) differ: real edits inside the map (R104.4-2) (R104.4-1)
+  judgment: not decided: 3 element place(s) differ: the real edits inside the map
+  remaining lines: 1 of 3 changed line(s) after the file
   real edits:
   item `depot::step`:
   ◆ f2 delete (Semilla; R90.2-3, 1 removed MIR element): deleted statement `let x = x.min(100);` at `depot::step/S0` [semantics · code different]

@@ -76,6 +76,11 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       MIR changes with no claim: `shop::first` (src/lib.rs:1): the full compare: `#[same(shop::first)] fn first_same() {}`; a difference: `#[change(shop::first)] fn first_change(r: Result<u32, ()>) -> bool { … }` or `#[different(shop::first)] fn first_different() -> bool { … }`
       MIR changes with no claim: `shop::second` (src/lib.rs:5): the full compare: `#[same(shop::second)] fn second_same() {}`; a difference: `#[change(shop::second)] fn second_change(r: Result<u8, ()>) -> bool { … }` or `#[different(shop::second)] fn second_different() -> bool { … }`
   changed lines: 12; derived by Semilla: 0 (0 entries); stated: 12 (form: 12, sentence only: 0; 1 statement); remaining: 0 (0 hunks); changed nodes: 4 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 16 in entries (0 implicit), 0 in the section of R92.4-1
+  what each statement proves:
+  #[rewrite] fn ok_or_unreachable at .semilla/intent/step.rs:3 (a1): the form holds; only it explains 12 changed line(s): src/lib.rs:2, src/lib.rs:6, src/lib.rs:-2, src/lib.rs:-3, src/lib.rs:-4, src/lib.rs:-5, and 6 more
+  check: the closure pair fits 2 site(s), each with one binding (R97.2-2): `shop::first` (src/lib.rs:2), `shop::second` (src/lib.rs:10); at the first site the parameter `r` binds to `r`; case table: 1 undefined on the two sides, 1 equal code
+  judgment: equal code (case table: 1 undefined on the two sides, 1 equal code)
+  remaining lines: 0 of 12 changed line(s) after the file
   real edits:
   item `shop::first`:
   ◆ f1 replace (a1; R97.3-1, the form of `fn ok_or_unreachable` holds at 2 site(s): `shop::first` (src/lib.rs:2), `shop::second` (src/lib.rs:10); 2 case(s): 1 undefined on the two sides, 1 equal code (form); at the first site the parameter `r` binds to `r`; a real edit that the statement states (statement 1); 4 nodes; one change (R92.6-1)): deleted statement [1] at `shop::first/S0`; added `unsafe` `unsafe { r.unwrap_unchecked() }` at `shop::first/S0`; added statement `r.unwrap_unchecked()` at `shop::second/S0/body/tail`; deleted statement `match r { Ok(v) => v, Err(_) => core::hint::unreachable_unchecked(), }` at `shop::second/S0/body/S0` [semantics · code different]

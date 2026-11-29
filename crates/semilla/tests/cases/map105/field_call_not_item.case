@@ -1,0 +1,41 @@
+note: a closure with a call is not a field: S0142
+rule-: R105.3-13
+option: --intent
+option: .semilla/intent/step.rs
+exit: 2
+must_match: S0142
+=== both Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+=== both .gitignore
+/.semilla/
+=== old src/lib.rs
+pub struct Cart {
+    pub count: u32,
+}
+
+pub fn size(c: &Cart) -> u32 {
+    c.count
+}
+=== new src/lib.rs
+pub struct Cart {
+    pub count: u64,
+}
+
+pub fn size(c: &Cart) -> u32 {
+    c.count as u32
+}
+=== new .semilla/intent/step.rs
+/// A larger count.
+fn count(s: &mut Step) {
+    s.changed(|c: &after::shop::Cart| after::shop::size(c), "x");
+}
+=== expected
+exit: 2
+=== stderr
+error: the intent file has errors:
+    .semilla/intent/step.rs:3:15: [S0142] `|c: &after::shop::Cart| after::shop::size(c)` is not an item: a closure names a type (`|_: &after::shop::Cart| ()`) or a field (`|c: &after::shop::Cart| c.count`) of a type of a version
+=== positions
+none: the runner has no accepted step for this case
