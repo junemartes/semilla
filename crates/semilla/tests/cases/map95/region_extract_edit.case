@@ -33,10 +33,10 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
     MIR changes with no claim: `depot::part` (src/lib.rs:8): an added body: `#[new(depot::part)] fn part_new(x: u32, y: u32) -> bool { let new = after::depot::part(x, y); true }`
     MIR changes with no claim: `depot::total` (src/lib.rs:1): the full compare: `#[same(depot::total)] fn total_same() {}`; a difference: `#[change(depot::total)] fn total_change(a: u32, b: u32) -> bool { … }` or `#[different(depot::total)] fn total_different() -> bool { … }`
-  changed lines: 8; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 8; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 8 (2 statements); no proposal: 0 (0 hunks); changed nodes: 3 in 3 entries, 1 real edits, 0 not mapped; control-flow changes: 11 in entries (0 implicit, 6 explained by the check of a transformation), 0 in the section of R92.4-1
+  changed lines: 8; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 8; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 8 (2 statements); no proposal: 0 (0 hunks); changed nodes: 3 in 4 entries, 1 real edits, 0 not mapped; control-flow changes: 11 in entries (0 implicit, 6 explained by the check of a transformation), 0 in the section of R92.4-1
   real edits:
   item `depot::total`:
-  ◆ f3 replace (Semilla; R94.1-2, 2 MIR element place(s) that differ after the callee is put in at the call): the code of the extract of `depot::part` that the MIR does not explain: `x.wrapping_mul(3)` → `x.wrapping_mul(5)` [semantics · code different]
+  ◆ f4 replace (Semilla; R94.1-2, 2 MIR element place(s) that differ after the callee is put in at the call): the code of the extract of `depot::part` that the MIR does not explain: `x.wrapping_mul(3)` → `x.wrapping_mul(5)` [semantics · code different]
       proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 1 point(s) go away and 1 point(s) come in (graph: +1 call (`num::<impl u32>::wrapping_mul`), −1 call (`num::<impl u32>::wrapping_mul`), +1 arrow, −2 arrows); to confirm it: `s.changed("depot::part", ""); s.changed(after::depot::total, "");`
       affected bodies: depot::total
       graph: +1 call (`num::<impl u32>::wrapping_mul`), −1 call (`num::<impl u32>::wrapping_mul`), +1 arrow, −2 arrows
@@ -44,27 +44,34 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: − call `num::<impl u32>::wrapping_mul` (src/lib.rs:-4): return → call `num::<impl u32>::rotate_left`
       control flow: − arrow entry (src/lib.rs:-1) → call `num::<impl u32>::wrapping_mul` (src/lib.rs:-4)
   transformations:
+  item `depot::part`:
+  ◆ f3 extract (Semilla; R94.1-1, the new callee of the extract in `depot::total`; the compiled code of this entry and of f2 is one extract that Semilla derives (R106.13-1)): added `depot::part` [added · code different]
+      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.changed("depot::part", "");`
+      affected bodies: depot::part
+      graph: no change after the check: the check of the extract explains 3 graph change(s)
   item `depot::total`:
   ◆ f1 reorder (Semilla; R95.1-1, the statements in another order; the parts are independent (1 pair(s) of MIR elements change order); the check reads the region: the other edits of the body are real edits): moved statement `let x = a ^ 2;` from `depot::total/S0` to `depot::total/S1` [semantics · code different]
       proposed by Semilla, not confirmed by the agent: a reorder whose check holds; pair chosen by Semilla: the reorder that the check finds; to confirm it: `s.changed(after::depot::total, "");`
       affected bodies: depot::total (with 1 other edit of this body)
       equivalence: equivalent alone (proved by equal MIR); the body: MIR changes
-  ◆ f2 extract (Semilla; R94.1-1, the MIR of `depot::part` put in at the call explains 1 element place(s); 2 element place(s) differ: a real edit of its own (R94.1-2); 2 nodes; one change (R92.6-1)): changed expression `x.wrapping_mul(3) ^ y` → `part(x, y)` at `depot::total/S2/init`; added `depot::part` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.changed(after::depot::total, ""); s.changed("depot::part", "");`
-      affected bodies: depot::total, depot::part
-      graph: no change after the check: the check of the extract explains 6 graph change(s)
+  ◆ f2 extract (Semilla; R94.1-1, the MIR of `depot::part` put in at the call explains 1 element place(s); 2 element place(s) differ: a real edit of its own (R94.1-2); the compiled code of this entry and of f3 is one extract that Semilla derives (R106.13-1)): changed expression `x.wrapping_mul(3) ^ y` → `part(x, y)` at `depot::total/S2/init` [semantics · code different]
+      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.changed(after::depot::total, "");`
+      affected bodies: depot::total (with 1 other edit of this body)
+      graph: no change after the check: the check of the extract explains 3 graph change(s)
       equivalence: not checked alone (the variant with only this edit does not compile); the body: MIR changes
   cover: each of the 8 changed line(s) is in a fact
   control flow: 2 bodies
-    depot::part (src/lib.rs:8): graph added: +1 call (`num::<impl u32>::wrapping_mul`), +1 arrow; explained by f2 (3 graph changes)
+    depot::part (src/lib.rs:8): graph added: +1 call (`num::<impl u32>::wrapping_mul`), +1 arrow; explained by f3 (3 graph changes)
     depot::total (src/lib.rs:1): graph changes: −1 call (`num::<impl u32>::wrapping_mul`), −2 arrows; explained by f2 (3 graph changes); MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 remaining diff: 0 hunk(s), 0 of 8 changed line(s) with no proposal; 8 proposed by Semilla (2 statements)
 === positions
-◆ f3 replace (Semilla; R94.1-2, 2 MIR element place(s) that differ after the callee is put in at the call): the code of the extract of `depot::part` that the MIR does not explain: `x.wrapping_mul(3)` → `x.wrapping_mul(5)` [semantics · code different]
+◆ f4 replace (Semilla; R94.1-2, 2 MIR element place(s) that differ after the callee is put in at the call): the code of the extract of `depot::part` that the MIR does not explain: `x.wrapping_mul(3)` → `x.wrapping_mul(5)` [semantics · code different]
     lines: src/lib.rs:9, src/lib.rs:-4
+◆ f3 extract (Semilla; R94.1-1, the new callee of the extract in `depot::total`; the compiled code of this entry and of f2 is one extract that Semilla derives (R106.13-1)): added `depot::part` [added · code different]
+    lines: src/lib.rs:7-10
 ◆ f1 reorder (Semilla; R95.1-1, the statements in another order; the parts are independent (1 pair(s) of MIR elements change order); the check reads the region: the other edits of the body are real edits): moved statement `let x = a ^ 2;` from `depot::total/S0` to `depot::total/S1` [semantics · code different]
     lines: src/lib.rs:3-4, src/lib.rs:-2, src/lib.rs:-4
-◆ f2 extract (Semilla; R94.1-1, the MIR of `depot::part` put in at the call explains 1 element place(s); 2 element place(s) differ: a real edit of its own (R94.1-2); 2 nodes; one change (R92.6-1)): changed expression `x.wrapping_mul(3) ^ y` → `part(x, y)` at `depot::total/S2/init`; added `depot::part` [semantics · code different]
-    lines: src/lib.rs:4, src/lib.rs:7-10, src/lib.rs:-4
+◆ f2 extract (Semilla; R94.1-1, the MIR of `depot::part` put in at the call explains 1 element place(s); 2 element place(s) differ: a real edit of its own (R94.1-2); the compiled code of this entry and of f3 is one extract that Semilla derives (R106.13-1)): changed expression `x.wrapping_mul(3) ^ y` → `part(x, y)` at `depot::total/S2/init` [semantics · code different]
+    lines: src/lib.rs:4, src/lib.rs:-4

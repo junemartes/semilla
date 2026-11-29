@@ -436,6 +436,61 @@ fn an_entry_with_nodes_of_two_compiled_kinds_stays_one_entry_with_a_label() {
     assert!(!same.report.facts[0].check.contains("R106.12-2"), "{:#?}", same.report.facts[0]);
 }
 
+/// The facts of two changed nodes in two functions after the shape and the fields of the one
+/// fact, with a join of a transformation from the second node to the first, and with the two
+/// nodes stated or not.
+fn joined(stated: bool) -> StepOutcome {
+    let old = "pub fn a(x: u32) -> u32 {\n    x + 2\n}\npub fn b(x: u32) -> u32 {\n    x * 5\n}\n";
+    let new = old.replace("x + 2", "x + 3").replace("x * 5", "x * 6");
+    let (mut outcome, trees, _, _dirs) = run(old, &new, AgentFacts::default());
+    let indices: Vec<usize> = outcome
+        .edits
+        .iter()
+        .enumerate()
+        .filter(|(_, edit)| astmap::is_node(edit))
+        .map(|(index, _)| index)
+        .collect();
+    assert_eq!((indices.len(), outcome.report.facts.len()), (2, 2), "{:#?}", outcome.report.facts);
+    for index in &indices {
+        let kind = crate::diffmap::NodeKind {
+            kind: EntryKind::Extract,
+            syntax_only: false,
+            rule: "R94.1-1",
+            check: "a part of the extract".into(),
+            order: None,
+        };
+        if stated {
+            outcome.transforms.take(*index, kind);
+        } else {
+            outcome.transforms.nodes.insert(*index, kind);
+        }
+    }
+    outcome.transforms.joins.push((indices[1], indices[0]));
+    let mut map = outcome.report.ast.clone().unwrap();
+    diffmap::shape(&mut outcome, [&trees[0], &trees[1]], &mut map, &indices);
+    outcome.report.ast = Some(map);
+    diffmap::entries(&mut outcome, [&trees[0], &trees[1]]);
+    outcome
+}
+
+#[test]
+fn a_transformation_that_semilla_derives_joins_no_entries_and_is_a_label() {
+    let derived = joined(false);
+    assert_eq!(derived.report.facts.len(), 2, "{:#?}", derived.report.facts);
+    for (fact, other) in derived.report.facts.iter().zip(["f2", "f1"]) {
+        assert!(
+            fact.check.contains(&format!(
+                "the compiled code of this entry and of {other} is one extract that Semilla derives (R106.13-1)"
+            )) && !fact.check.contains("R92.6-1"),
+            "{fact:#?}"
+        );
+    }
+    // Negative: the join of a statement of the agent makes one entry, with no label.
+    let stated = joined(true);
+    assert_eq!(stated.report.facts.len(), 1, "{:#?}", stated.report.facts);
+    assert!(!stated.report.facts[0].check.contains("R106.13-1"), "{:#?}", stated.report.facts[0]);
+}
+
 #[test]
 fn a_node_that_is_not_mapped_makes_its_entry_not_mapped() {
     let old = "pub fn a(x: u32) -> u32 {\n    x + 2\n}\npub fn b(x: u32) -> u32 {\n    x + 2\n}\n";

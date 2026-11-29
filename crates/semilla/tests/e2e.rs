@@ -12012,7 +12012,9 @@ fn has_stated(text: &str) -> bool {
 
 /// [R97.7-1] The entry of the edit `c.total` → `c.total()` at `a` and `b` and of `e.total` →
 /// `e.total()` at `d`: one edit of the MIR (design 97), one entry.
-const FACTS_F1: &str = "◆ f1 replace (Semilla; R97.7-1, the same edit at 3 sites: the old and the new MIR are equal after a rename of the locals: `shop_core::facts::a` (crates/shop-core/src/facts.rs:11), `shop_core::facts::b` (crates/shop-core/src/facts.rs:14), `shop_core::facts::d` (crates/shop-core/src/facts.rs:17); 3 nodes; one change (R92.6-1)): 2 site(s): changed expression `c.total` → `c.total()`; changed expression `e.total` → `e.total()` at `shop_core::facts::d/tail/rhs` [semantics · code different]";
+const FACTS_F1: &str = "◆ f1 replace (Semilla; R97.7-1, the same edit at 3 sites: the old and the new MIR are equal after a rename of the locals: `shop_core::facts::a` (crates/shop-core/src/facts.rs:11), `shop_core::facts::b` (crates/shop-core/src/facts.rs:14), `shop_core::facts::d` (crates/shop-core/src/facts.rs:17); 2 nodes; the compiled code of this entry and of f2 is one replace that Semilla derives (R106.13-1)): 2 site(s): changed expression `c.total` → `c.total()` [semantics · code different]";
+/// [R106.13-1] The entry of the site of `d`: the group of the repeated edits is a label of pass B.
+const FACTS_F2: &str = "◆ f2 replace (Semilla; R97.7-1, the same edit at 3 sites: the old and the new MIR are equal after a rename of the locals: `shop_core::facts::a` (crates/shop-core/src/facts.rs:11), `shop_core::facts::b` (crates/shop-core/src/facts.rs:14), `shop_core::facts::d` (crates/shop-core/src/facts.rs:17); the compiled code of this entry and of f1 is one replace that Semilla derives (R106.13-1)): changed expression `e.total` → `e.total()` at `shop_core::facts::d/tail/rhs` [semantics · code different]";
 
 // rule+ R48.2-1
 #[test]
@@ -12026,14 +12028,16 @@ fn a_step_with_no_agent_fact_is_valid_and_prints_the_gap_list_with_one_command()
     // the other entries of the group (design 92).
     // [R106.4-4] An edit with a new shape of the control flow is a proposal; [R106.5-1] its
     // statement names each item of its lines (design 106).
-    let list = format!("  {FACTS_F1}\n      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 3 point(s) come in");
+    let list = format!("  {FACTS_F1}\n      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 2 point(s) come in");
     assert!(
-        out.contains("to confirm it: `s.changed(after::shop_core::facts::a, \"\"); s.changed(\"shop_core::facts::b\", \"\"); s.changed(\"shop_core::facts::d\", \"\");`"),
+        out.contains("to confirm it: `s.changed(after::shop_core::facts::a, \"\"); s.changed(\"shop_core::facts::b\", \"\");`")
+            && out.contains("to confirm it: `s.changed(after::shop_core::facts::d, \"\");`"),
         "{out}"
     );
     assert!(out.contains(&list), "{out}");
-    // [R97.7-1] The edit of `d` is a site of the entry f1 (one edit of the MIR), so no entry f2.
-    assert!(!out.contains("◆ f2 "), "{out}");
+    // [R106.13-1] The edit of `d` is the entry f2 of the syntax diff; the group of the repeated
+    // edits (R97.7-1) is its label.
+    assert!(out.contains(&format!("  {FACTS_F2}\n")), "{out}");
     // [R106.5-1] A proposal has the statement that confirms it, not a hint of the remaining diff.
     assert!(
         out.contains("to confirm it: `s.changed(after::shop_core::facts::idle, \"\");`\n") && !out.contains("to explain it"),
@@ -12065,14 +12069,14 @@ fn a_step_with_no_agent_fact_is_valid_and_prints_the_gap_list_with_one_command()
     // The status and the review have one line with the count.
     let (_, status) = tree_mode(repo, &["status"]);
     assert!(
-        status.contains("  remaining diff: 0 hunk(s), 0 of 18 changed line(s) with no proposal; 18 proposed by Semilla (6 statements)\n"),
+        status.contains("  remaining diff: 0 hunk(s), 0 of 18 changed line(s) with no proposal; 18 proposed by Semilla (7 statements)\n"),
         "{status}"
     );
     let md = repo.join(".semilla/review.md");
     tree_mode(repo, &["review", "--md", md.to_str().unwrap()]);
     let report = std::fs::read_to_string(&md).unwrap();
     assert!(
-        report.contains("remaining diff: 0 hunk(s), 0 of 18 changed line(s) with no proposal; 18 proposed by Semilla (6 statements)")
+        report.contains("remaining diff: 0 hunk(s), 0 of 18 changed line(s) with no proposal; 18 proposed by Semilla (7 statements)")
             && report.contains("## Remaining diff"),
         "{report}"
     );
@@ -12099,7 +12103,7 @@ fn a_step_with_no_agent_fact_is_valid_and_prints_the_gap_list_with_one_command()
     );
     let (code, tag) = tree_mode(repo, &["tag"]);
     assert!(
-        code == Some(0) && tag.contains("remaining diff: 0 hunk(s), 0 of 18 changed line(s) with no proposal; 18 proposed by Semilla (6 statements)"),
+        code == Some(0) && tag.contains("remaining diff: 0 hunk(s), 0 of 18 changed line(s) with no proposal; 18 proposed by Semilla (7 statements)"),
         "{tag}"
     );
 }
@@ -12121,7 +12125,7 @@ fn the_fact_command_adds_facts_to_the_stored_step_with_no_second_build_check() {
         "{out}{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    assert!(out.contains("  ✓ a1 same: rewrite `$a.total` => `$a.total()` (the form holds: 3 site(s) have exactly this edit. Semilla does not check that the behavior is the same)\n      places: shop_core::facts::a/tail/lhs, shop_core::facts::b/tail/lhs, shop_core::facts::d/tail/rhs\n      entries, in the list below: f1\n") && out.contains(&format!("{}\n", FACTS_F1.replace("(Semilla; ", "(a1; "))), "{out}");
+    assert!(out.contains("  ✓ a1 same: rewrite `$a.total` => `$a.total()` (the form holds: 3 site(s) have exactly this edit. Semilla does not check that the behavior is the same)\n      places: shop_core::facts::a/tail/lhs, shop_core::facts::b/tail/lhs, shop_core::facts::d/tail/rhs\n      entries, in the list below: f1, f2\n") && out.contains(&format!("{}\n", FACTS_F1.replace("(Semilla; ", "(a1; "))), "{out}");
     // A partial fact set: the other items are in the gap list.
     // [R90.5-3] The coverage line replaces the count line; the gap list follows it.
     assert!(
@@ -12606,7 +12610,7 @@ fn a_tag_groups_the_facts_of_a_step_and_changes_no_fact() {
     assert_eq!(code, Some(0), "{out}");
     assert!(
         out.contains(&format!(
-            "  tag `method calls` ({file}:11-17): 1 fact(s): 1 semantics; 6 changed line(s)\n  {FACTS_F1}\n"
+            "  tag `method calls` ({file}:11-17): 2 fact(s): 2 semantics; 6 changed line(s)\n  {FACTS_F1}\n"
         )),
         "{out}"
     );
@@ -12692,8 +12696,8 @@ fn a_tag_groups_the_facts_of_a_step_and_changes_no_fact() {
     let (_, verbose) = tree_mode(repo, &["status", "--verbose"]);
     assert!(verbose.contains("      facts, in the groups of the tags below: f3, f4\n"), "{verbose}");
     // The lines of the compiled check come between the fact line and its line `lines:`.
-    // [R97.7-1] The edit of `d` is a site of f1 (design 97).
-    let f1 = verbose.find(&format!("  {FACTS_F1}\n")).expect("the line of f1");
+    // [R106.13-1] The edit of `d` is the entry f2 (the group of R97.7-1 is a label).
+    let f1 = verbose.find(&format!("  {FACTS_F2}\n")).expect("the line of f2");
     let next = verbose[f1 + 1..].find("  ◆ ").map_or(verbose.len(), |at| f1 + 1 + at);
     assert!(
         verbose[f1..next]
@@ -12714,7 +12718,7 @@ fn a_tag_groups_the_facts_of_a_step_and_changes_no_fact() {
     assert!(
         report.contains("#### Tags of the agent (3)\n")
             && report.contains(&format!(
-                "Step 0, tag `method calls` ({file}:11-17): 1 fact(s): 1 semantics; 6 changed line(s):\n\n- step 0: f1 replace (Semilla; "
+                "Step 0, tag `method calls` ({file}:11-17): 2 fact(s): 2 semantics; 6 changed line(s):\n\n- step 0: f1 replace (Semilla; "
             )),
         "{report}"
     );
@@ -12733,8 +12737,8 @@ fn a_tag_groups_the_facts_of_a_step_and_changes_no_fact() {
         !report.contains("#### Derived facts") && report.contains("  - facts, in the groups of the tags below: f3, f4\n"),
         "{report}"
     );
-    // [R97.7-1] f2 is a site of f1 (design 97).
-    for id in ["f1", "f3", "f4", "f5", "f6", "f7"] {
+    // [R106.13-1] f2 is the entry of the site of `d` (the group of R97.7-1 is a label).
+    for id in ["f1", "f2", "f3", "f4", "f5", "f6", "f7"] {
         assert_eq!(report.matches(&format!("- step 0: {id} ")).count(), 1, "{id}\n{report}");
     }
     // Negative test: the review of the step with no tag has no tag section.
@@ -12743,7 +12747,7 @@ fn a_tag_groups_the_facts_of_a_step_and_changes_no_fact() {
     tree_mode(&plain_repo, &["review", "--md", md.to_str().unwrap()]);
     let report = std::fs::read_to_string(&md).unwrap();
     assert!(
-        !report.contains("Tags of the agent") && !report.contains("not in a tag") && report.contains("#### Entries of the map of the diff (6)"),
+        !report.contains("Tags of the agent") && !report.contains("not in a tag") && report.contains("#### Entries of the map of the diff (7)"),
         "{report}"
     );
 }
@@ -12782,7 +12786,7 @@ fn the_mcp_tools_and_a_plan_step_take_tags() {
         !calls[1].1
             && calls[1].0.contains("accepted: step 0")
             && calls[1].0.contains(&format!(
-                "  tag `method calls` ({file}:11-17): 1 fact(s): 1 semantics; 6 changed line(s)\n"
+                "  tag `method calls` ({file}:11-17): 2 fact(s): 2 semantics; 6 changed line(s)\n"
             )),
         "{}",
         calls[1].0
@@ -12805,7 +12809,7 @@ fn the_mcp_tools_and_a_plan_step_take_tags() {
     assert!(
         calls[4]
             .0
-            .contains("  remaining diff: 0 hunk(s), 0 of 18 changed line(s) with no proposal; 18 proposed by Semilla (6 statements)\n")
+            .contains("  remaining diff: 0 hunk(s), 0 of 18 changed line(s) with no proposal; 18 proposed by Semilla (7 statements)\n")
             && calls[4].0.contains("result: accepted"),
         "{}",
         calls[4].0
@@ -12903,7 +12907,7 @@ fn the_step_output_names_the_command_that_gives_the_hunks_of_a_tag() {
     assert!(out.contains("\n  cover: each of the 18 changed line(s) is in a fact\n"), "{out}");
     let (code, out) = tree_mode(repo, &["fact", "--tag", &format!("{}=each hunk", places.join(","))]);
     assert_eq!(code, Some(0), "{out}");
-    assert!(out.contains("): 6 fact(s): 6 semantics; 18 changed line(s)\n"), "{out}");
+    assert!(out.contains("): 7 fact(s): 7 semantics; 18 changed line(s)\n"), "{out}");
     assert!(
         !out.contains("not in a tag") && !out.contains("in part") && !out.contains("facts with no position"),
         "{out}"

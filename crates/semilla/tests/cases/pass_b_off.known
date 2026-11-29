@@ -20,26 +20,17 @@ agent3/x_conflict  # count, owner, entries
 agent3/x_field  # count, owner, entries
 agent3/x_move_false  # count, owner, entries
 agent3/x_two_new  # count, owner, entries
-compiled/closure_call  # entries
-compiled/equiv_extract_fn  # entries
-compiled/equiv_extract_fn_bug  # entries
 compiled/equiv_quote  # owner, entries, remaining
 compiled/expand_attr_one_owner  # owner, entries, remaining
 compiled/reach_closure  # owner
-map100/extract_leaves_check  # entries
 map101/arm_with_more_edit  # owner, entries, remaining
 map101/if_err_to_call  # owner, entries, remaining
 map101/match_to_call  # entries
-map101/template_type_hole  # entries
-map101/template_type_hole_refused  # entries
 map102/module_sentence_narrower_wins  # owner
-map102/move_across_methods  # entries
 map102/new_maps_members  # owner
 map102/qualified_trait_path  # owner
 map102/sentence_explains_no_line  # owner
-map103/conversion_two_params  # entries
 map103/derived_tie  # remaining
-map103/derived_tuple  # entries
 map103/follows_and_more  # entries
 map103/generic_hole  # entries
 map103/nested_field  # entries
@@ -48,9 +39,7 @@ map103/tuple_to_struct  # entries
 map103/unit_result_core_module  # entries
 map103/variant_gets_field  # entries
 map104/block_between_methods  # entries
-map104/map_track_caller  # entries
 map104/merge_two  # entries
-map104/move_derived_alone  # entries
 map104/move_new_gate_stated  # count, owner, entries, remaining
 map104/rename_and_move  # count, owner, entries
 map104/split_changed_element  # entries
@@ -89,40 +78,20 @@ map106p3/proposal_attribute_form  # count, owner, entries
 map106p3/proposal_confirmed  # count, owner, entries
 map106p3/scope_function_not_type  # owner
 map106p3/sentence_on_guarantee  # owner
-map106p4/pass_a_entry_from_compiled_code  # entries
 map107/count_line  # owner
 map107/feature_forms  # owner, entries
 map107/statement_numbers  # owner
-map94/extract_closure  # entries
-map94/extract_fn  # entries
-map94/extract_method  # entries
-map94/extract_operand_change  # entries
 map94/extract_tie  # remaining
 map94/extract_tie_stated  # entries
-map94/generic_callee  # entries
-map94/inline_fn_goes  # entries
 map94/statement_extract_holds  # entries
-map95/closure_by_ref  # entries
-map95/closure_inline  # entries
-map95/const_parameter  # entries
-map95/early_return  # entries
-map95/generic_helper  # entries
 map95/generic_two_impls  # owner, entries, remaining
-map95/region_extract_edit  # entries
-map95/region_extract_reorder  # entries
-map95/result_in_place  # entries
 map95/trait_object_call  # owner, entries, remaining
-map95/written_parameter  # entries
-map97/repeated_edit  # entries
 map97/scope_keeps_other_nodes  # entries
 map97/scope_no_old_form  # entries
 map97/tie_two_bindings  # remaining
-map98/extract_branch  # entries
-map98/extract_branch_edit  # entries
 names70/pub_use_through_use_name  # entries
 r68/u4_pub_use_same_type  # entries
 r68/u9_std_core_impl  # count, owner, entries
-r71/g7_added_deleted_statement_in_full  # entries
 rules/each_option_in_one_command  # count, owner, entries
 suggest75/confirmed  # owner
 suggest75/mut_write  # owner

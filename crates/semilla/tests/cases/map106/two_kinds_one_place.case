@@ -66,7 +66,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     ✗ false: i2 `#[rewrite()] fn row()`: the check of `--same 'rewrite fn row in .semilla/intent/step.rs'` fails (fact a2 of the agent: false: the place in `shop::line` is a place of `fn row` and of `fn pos`, with the same scope and the same region: one place has one statement (R106.2-5))
     changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
       MIR changes with no claim: `shop::line` (src/lib.rs:3): a type of the signature changes (the type `Pos` changes: `shop::Pos`: − `line: u32`, + `row: u32`): `#[same(shop::line)] fn line(p_before: &before::shop::Pos, p_after: &after::shop::Pos) -> bool { !(same(p_before, p_after)) || after::shop::line(p_after) == before::shop::line(p_before) }`; a difference: `#[change(shop::line)] fn line_change() -> bool { … }` or `#[different(shop::line)] fn line_different() -> bool { … }`
-  changed lines: 4; stated: 0 (form: 0, sentence only: 0; 2 statements, 2 explain no line); for Semilla: 4; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 4 (1 statement); no proposal: 0 (0 hunks); changed nodes: 4 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
+  changed lines: 4; stated: 0 (form: 0, sentence only: 0; 2 statements, 2 explain no line); for Semilla: 4; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 4 (3 statements); no proposal: 0 (0 hunks); changed nodes: 4 in 3 entries, 3 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
   what each statement proves:
   #[relation] fn pos at .semilla/intent/step.rs:3 (a1): false; only it explains 0 changed line(s)
   cause: the place in `shop::line` is a place of `fn row` and of `fn pos`, with the same scope and the same region: one place has one statement (R106.2-5)
@@ -74,13 +74,21 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   cause: the place in `shop::line` is a place of `fn row` and of `fn pos`, with the same scope and the same region: one place has one statement (R106.2-5)
   no proposal: 0 of 4 changed line(s) after the file
   real edits:
-  item `shop::Pos`:
-  ◆ f1 type change (Semilla; R103.4-1, the pair of types that Semilla derives (`shop::Pos` (a new shape of one type)) holds: `shop::Pos` (a new shape of one type); 2 field line(s): 2 maps; 1 node(s) follow in 1 body(ies); equal code under the map: 1 body(ies) (a guarantee for each body: the table has only "maps" lines); 0 use(s) that do more (R103.5-1); 4 nodes; one change (R92.6-1)): changed members `shop::Pos`: `line\ncol` → `row\ncol`; removed field `shop::Pos.line`: `pub struct Pos { pub line: u32, pub col: u32 }`; changed statement `shop::line/tail`: `p . line` → `p . row`; added field `shop::Pos.row`: `pub struct Pos { pub row: u32, pub col: u32 }` [removed · code different]
-      proposed by Semilla, not confirmed by the agent: a pair of types that Semilla derives (`shop::Pos` → `shop::Pos`): each node follows the field map (R103.5-1); pair chosen by Semilla: the pair of types `shop::Pos` → `shop::Pos`; to confirm it: `#[change(shop::Pos, reason = "")] fn pos_sentence() {}`
+  item `shop::Pos.line`:
+  ◆ f1 type change (Semilla; R103.4-1, the pair of types that Semilla derives (`shop::Pos` (a new shape of one type)) holds: `shop::Pos` (a new shape of one type); 2 field line(s): 2 maps; 1 node(s) follow in 1 body(ies); equal code under the map: 1 body(ies) (a guarantee for each body: the table has only "maps" lines); 0 use(s) that do more (R103.5-1); the compiled code of this entry and of f2 is one type change that Semilla derives (R106.13-1)): field `shop::Pos.line` removed: `u32` (the public API can change: a different crate can use the item) [removed · no code]
+      proposed by Semilla, not confirmed by the agent: a pair of types that Semilla derives (`shop::Pos` → `shop::Pos`): each node follows the field map (R103.5-1); pair chosen by Semilla: the pair of types `shop::Pos` → `shop::Pos`; to confirm it: `#[change("shop::Pos.line", reason = "")] fn line_sentence() {}`
+      ! public API: the compare does not cover the code of a different crate
+  item `shop::Pos.row`:
+  ◆ f2 type change (Semilla; R103.4-1, the pair of types that Semilla derives (`shop::Pos` (a new shape of one type)) holds: `shop::Pos` (a new shape of one type); 2 field line(s): 2 maps; 1 node(s) follow in 1 body(ies); equal code under the map: 1 body(ies) (a guarantee for each body: the table has only "maps" lines); 0 use(s) that do more (R103.5-1); 2 nodes; the compiled code of this entry and of f1, f3 is one type change that Semilla derives (R106.13-1)): field `shop::Pos.row` added: `u32` (the public API can change: a different crate can use the item) [added · no code]
+      proposed by Semilla, not confirmed by the agent: a pair of types that Semilla derives (`shop::Pos` → `shop::Pos`): each node follows the field map (R103.5-1); pair chosen by Semilla: the pair of types `shop::Pos` → `shop::Pos`; to confirm it: `#[change("shop::Pos.row", reason = "")] fn row_sentence() {}`
       field 1 (`shop::Pos.col`): maps `shop::Pos.col`
       field 2 (`shop::Pos.row`): maps `shop::Pos.line`
       follows (R103.3-1): 1 node(s) in 1 body(ies): `shop::line`
       equal code under the map (a guarantee for each body: the table has only "maps" lines): `shop::line`
+      ! public API: the compare does not cover the code of a different crate
+  item `shop::line`:
+  ◆ f3 type change (Semilla; R103.4-1, the pair of types that Semilla derives (`shop::Pos` (a new shape of one type)) holds: `shop::Pos` (a new shape of one type); 2 field line(s): 2 maps; 1 node(s) follow in 1 body(ies); equal code under the map: 1 body(ies) (a guarantee for each body: the table has only "maps" lines); 0 use(s) that do more (R103.5-1); the compiled code of this entry and of f2 is one type change that Semilla derives (R106.13-1)): changed field: `p.line` → `p.row` at `shop::line/tail` [semantics · code different]
+      proposed by Semilla, not confirmed by the agent: a pair of types that Semilla derives (`shop::Pos` → `shop::Pos`): each node follows the field map (R103.5-1); pair chosen by Semilla: the pair of types `shop::Pos` → `shop::Pos`; to confirm it: `#[change(shop::line, reason = "")] fn line_sentence_2() {}`
       affected bodies: shop::line
       graph: same graph (the edit keeps the control flow)
       equivalence: MIR changes

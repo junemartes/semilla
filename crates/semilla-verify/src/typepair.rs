@@ -2633,7 +2633,9 @@ pub(crate) fn split_pairs(outcome: &mut StepOutcome, trees: [&Workspace; 2], map
         .transforms
         .types
         .iter()
-        .filter(|pair| pair.error.is_none())
+        // [R106.13-1] A pair of types that Semilla derives from the compiled code makes no entry
+        // of its own: its nodes keep the entries of the syntax diff.
+        .filter(|pair| pair.error.is_none() && !pair.derived)
         .map(|pair| pair.edits.iter().copied().collect())
         .filter(|set: &BTreeSet<usize>| !set.is_empty())
         .collect();

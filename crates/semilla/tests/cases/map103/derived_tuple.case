@@ -39,22 +39,40 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     MIR changes with no claim: `bits::Bits` (src/lib.rs:1): no template: error[S0112]: the scope path `before::bits::Bits` names no item of the version; candidates: `before::bits::std`
     MIR changes with no claim: `bits::offset` (src/lib.rs:7): the signature changes (`fn offset (b : & (u32 , usize)) -> usize` → `fn offset (b : & Bits) -> usize`): a difference: `#[change(bits::offset)] fn offset_change() -> bool { … }` or `#[different(bits::offset)] fn offset_different() -> bool { … }`
     MIR changes with no claim: `bits::start` (src/lib.rs:3): the signature changes (`fn start (input : u32) -> (u32 , usize)` → `fn start (input : u32) -> Bits`): `#[same(bits::start)] fn start(input: u32) -> bool { let old = before::bits::start(input); let new = after::bits::start(input); true }`; a difference: `#[change(bits::start)] fn start_change() -> bool { … }` or `#[different(bits::start)] fn start_different() -> bool { … }`
-  changed lines: 8; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 8; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 8 (1 statement); no proposal: 0 (0 hunks); changed nodes: 6 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 3 in entries (0 implicit), 0 in the section of R92.4-1
+  changed lines: 8; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 8; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 8 (4 statements); no proposal: 0 (0 hunks); changed nodes: 6 in 4 entries, 4 real edits, 0 not mapped; control-flow changes: 3 in entries (0 implicit), 0 in the section of R92.4-1
   real edits:
+  item `bits::Bits`:
+  ◆ f4 type change (Semilla; R103.4-1, the pair of types that Semilla derives (`(u32, usize)` → `bits::Bits`) holds: `(u32, usize)` → `bits::Bits`; 2 field line(s): 2 maps; 3 node(s) follow in 2 body(ies); equal code under the map: 2 body(ies) (a guarantee for each body: the table has only "maps" lines); 0 use(s) that do more (R103.5-1); 3 nodes; the compiled code of this entry and of f1 is one type change that Semilla derives (R106.13-1)): added `bits::Bits` (the public API changes: a different crate can now use the item) [added · code different]
+      proposed by Semilla, not confirmed by the agent: a pair of types that Semilla derives (`(u32, usize)` → `bits::Bits`): each node follows the field map (R103.5-1); pair chosen by Semilla: the pair of types `(u32, usize)` → `bits::Bits`; to confirm it: `s.changed("bits::Bits", "");`
+      affected bodies: bits::Bits, bits::offset
+      through: `bits::Bits` (1 body), `bits::Bits.1` (1 body), `bits::offset` (1 body)
+      graph: +1 body, +1 return, +1 arrow
+      control flow: + graph of `bits::Bits`: 2 points, 1 arrow (semilla expand --step 0)
+      ! public API: the compare does not cover the code of a different crate
   item `bits::offset`:
-  ◆ f1 type change (Semilla; R103.4-1, the pair of types that Semilla derives (`(u32, usize)` → `bits::Bits`) holds: `(u32, usize)` → `bits::Bits`; 2 field line(s): 2 maps; 3 node(s) follow in 2 body(ies); equal code under the map: 2 body(ies) (a guarantee for each body: the table has only "maps" lines); 0 use(s) that do more (R103.5-1); 6 nodes; one change (R92.6-1)): changed signature `bits::offset/sig/param[b]`: `b : & (u32 , usize)` → `b : & Bits`; changed signature `bits::start/sig/ret`: `-> (u32 , usize)` → `-> Bits`; changed statement `bits::start/tail`: `(input , 0)` → `Bits (input , 0)`; added struct `bits::Bits`: `pub struct Bits(pub u32, pub usize);`; added field `bits::Bits.0`: `pub struct Bits(pub u32, pub usize);`; added field `bits::Bits.1`: `pub struct Bits(pub u32, pub usize);` [declaration · code different]
-      proposed by Semilla, not confirmed by the agent: a pair of types that Semilla derives (`(u32, usize)` → `bits::Bits`): each node follows the field map (R103.5-1); pair chosen by Semilla: the pair of types `(u32, usize)` → `bits::Bits`; to confirm it: `s.changed("bits::Bits", ""); s.changed("bits::start", ""); s.changed(after::bits::offset, "");`
+  ◆ f1 type change (Semilla; R103.4-1, the pair of types that Semilla derives (`(u32, usize)` → `bits::Bits`) holds: `(u32, usize)` → `bits::Bits`; 2 field line(s): 2 maps; 3 node(s) follow in 2 body(ies); equal code under the map: 2 body(ies) (a guarantee for each body: the table has only "maps" lines); 0 use(s) that do more (R103.5-1); the compiled code of this entry and of f2, f3, f4 is one type change that Semilla derives (R106.13-1)): parameter of `bits::offset` `b: &(u32, usize)` → `b: &Bits` (the public API can change: a different crate can use the item) [declaration · code different]
+      proposed by Semilla, not confirmed by the agent: a pair of types that Semilla derives (`(u32, usize)` → `bits::Bits`): each node follows the field map (R103.5-1); pair chosen by Semilla: the pair of types `(u32, usize)` → `bits::Bits`; to confirm it: `s.changed(after::bits::offset, "");`
       field 1 (`bits::Bits.0`): maps `(u32, usize).0`
       field 2 (`bits::Bits.1`): maps `(u32, usize).1`
       follows (R103.3-1): 3 node(s) in 2 body(ies): `bits::offset`, `bits::start`
       equal code under the map (a guarantee for each body: the table has only "maps" lines): `bits::offset`, `bits::start`
-      affected bodies: bits::offset, bits::start, bits::Bits
-      through: `bits::Bits` (1 body), `bits::Bits.1` (1 body), `bits::offset` (1 body)
-      graph: +1 body, +1 return, +1 arrow
-      control flow: + graph of `bits::Bits`: 2 points, 1 arrow (semilla expand --step 0)
+      affected bodies: bits::offset
+      through: `bits::offset` (1 body)
+      graph: same graph (the edit keeps the control flow)
       equivalence: MIR changes
-      equivalence: equivalent alone (proved by equal MIR); the body: MIR changes
+      ! public API: the compare does not cover the code of a different crate
+  item `bits::start`:
+  ◆ f3 type change (Semilla; R103.4-1, the pair of types that Semilla derives (`(u32, usize)` → `bits::Bits`) holds: `(u32, usize)` → `bits::Bits`; 2 field line(s): 2 maps; 3 node(s) follow in 2 body(ies); equal code under the map: 2 body(ies) (a guarantee for each body: the table has only "maps" lines); 0 use(s) that do more (R103.5-1); the compiled code of this entry and of f1 is one type change that Semilla derives (R106.13-1)): changed call: `(input, 0)` → `Bits(input, 0)` at `bits::start/tail` [semantics · code different]
+      proposed by Semilla, not confirmed by the agent: a pair of types that Semilla derives (`(u32, usize)` → `bits::Bits`): each node follows the field map (R103.5-1); pair chosen by Semilla: the pair of types `(u32, usize)` → `bits::Bits`; to confirm it: `s.changed(after::bits::start, "");`
+      affected bodies: bits::start (with 1 other edit of this body)
+      graph: same graph (the edit keeps the control flow)
       equivalence: not checked alone (the variant with only this edit does not compile); the body: MIR changes
+  ◆ f2 type change (Semilla; R103.4-1, the pair of types that Semilla derives (`(u32, usize)` → `bits::Bits`) holds: `(u32, usize)` → `bits::Bits`; 2 field line(s): 2 maps; 3 node(s) follow in 2 body(ies); equal code under the map: 2 body(ies) (a guarantee for each body: the table has only "maps" lines); 0 use(s) that do more (R103.5-1); the compiled code of this entry and of f1 is one type change that Semilla derives (R106.13-1)): return type of `bits::start` `-> (u32, usize)` → `-> Bits` (the public API can change: a different crate can use the item) [declaration · code different]
+      proposed by Semilla, not confirmed by the agent: a pair of types that Semilla derives (`(u32, usize)` → `bits::Bits`): each node follows the field map (R103.5-1); pair chosen by Semilla: the pair of types `(u32, usize)` → `bits::Bits`; to confirm it: `s.changed(after::bits::start, "");`
+      affected bodies: bits::start (with 1 other edit of this body)
+      graph: same graph (the edit keeps the control flow)
+      equivalence: equivalent alone (proved by equal MIR); the body: MIR changes
+      ! public API: the compare does not cover the code of a different crate
   cover: each of the 8 changed line(s) is in a fact
   control flow: 3 bodies
     bits::Bits (src/lib.rs:1): graph added: 2 points, 1 arrow
@@ -62,7 +80,13 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     bits::start (src/lib.rs:3): same graph (the edit keeps the control flow); MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 8 changed line(s) with no proposal; 8 proposed by Semilla (1 statement)
+remaining diff: 0 hunk(s), 0 of 8 changed line(s) with no proposal; 8 proposed by Semilla (4 statements)
 === positions
-◆ f1 type change (Semilla; R103.4-1, the pair of types that Semilla derives (`(u32, usize)` → `bits::Bits`) holds: `(u32, usize)` → `bits::Bits`; 2 field line(s): 2 maps; 3 node(s) follow in 2 body(ies); equal code under the map: 2 body(ies) (a guarantee for each body: the table has only "maps" lines); 0 use(s) that do more (R103.5-1); 6 nodes; one change (R92.6-1)): changed signature `bits::offset/sig/param[b]`: `b : & (u32 , usize)` → `b : & Bits`; changed signature `bits::start/sig/ret`: `-> (u32 , usize)` → `-> Bits`; changed statement `bits::start/tail`: `(input , 0)` → `Bits (input , 0)`; added struct `bits::Bits`: `pub struct Bits(pub u32, pub usize);`; added field `bits::Bits.0`: `pub struct Bits(pub u32, pub usize);`; added field `bits::Bits.1`: `pub struct Bits(pub u32, pub usize);` [declaration · code different]
-    lines: src/lib.rs:1-4, src/lib.rs:7, src/lib.rs:-1-2, src/lib.rs:-5
+◆ f4 type change (Semilla; R103.4-1, the pair of types that Semilla derives (`(u32, usize)` → `bits::Bits`) holds: `(u32, usize)` → `bits::Bits`; 2 field line(s): 2 maps; 3 node(s) follow in 2 body(ies); equal code under the map: 2 body(ies) (a guarantee for each body: the table has only "maps" lines); 0 use(s) that do more (R103.5-1); 3 nodes; the compiled code of this entry and of f1 is one type change that Semilla derives (R106.13-1)): added `bits::Bits` (the public API changes: a different crate can now use the item) [added · code different]
+    lines: src/lib.rs:1
+◆ f1 type change (Semilla; R103.4-1, the pair of types that Semilla derives (`(u32, usize)` → `bits::Bits`) holds: `(u32, usize)` → `bits::Bits`; 2 field line(s): 2 maps; 3 node(s) follow in 2 body(ies); equal code under the map: 2 body(ies) (a guarantee for each body: the table has only "maps" lines); 0 use(s) that do more (R103.5-1); the compiled code of this entry and of f2, f3, f4 is one type change that Semilla derives (R106.13-1)): parameter of `bits::offset` `b: &(u32, usize)` → `b: &Bits` (the public API can change: a different crate can use the item) [declaration · code different]
+    lines: src/lib.rs:7, src/lib.rs:-5
+◆ f3 type change (Semilla; R103.4-1, the pair of types that Semilla derives (`(u32, usize)` → `bits::Bits`) holds: `(u32, usize)` → `bits::Bits`; 2 field line(s): 2 maps; 3 node(s) follow in 2 body(ies); equal code under the map: 2 body(ies) (a guarantee for each body: the table has only "maps" lines); 0 use(s) that do more (R103.5-1); the compiled code of this entry and of f1 is one type change that Semilla derives (R106.13-1)): changed call: `(input, 0)` → `Bits(input, 0)` at `bits::start/tail` [semantics · code different]
+    lines: src/lib.rs:4, src/lib.rs:-2
+◆ f2 type change (Semilla; R103.4-1, the pair of types that Semilla derives (`(u32, usize)` → `bits::Bits`) holds: `(u32, usize)` → `bits::Bits`; 2 field line(s): 2 maps; 3 node(s) follow in 2 body(ies); equal code under the map: 2 body(ies) (a guarantee for each body: the table has only "maps" lines); 0 use(s) that do more (R103.5-1); the compiled code of this entry and of f1 is one type change that Semilla derives (R106.13-1)): return type of `bits::start` `-> (u32, usize)` → `-> Bits` (the public API can change: a different crate can use the item) [declaration · code different]
+    lines: src/lib.rs:2-3, src/lib.rs:-1
