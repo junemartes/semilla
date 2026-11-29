@@ -15,6 +15,7 @@ pub mod agent;
 pub mod astmap;
 mod bounds;
 pub mod cases;
+mod causes;
 pub mod cfgcond;
 pub mod checks;
 pub mod codemap;
@@ -1269,6 +1270,8 @@ fn verify_step_records<'a>(
         // [R105.5-1] The result and the judgment of each statement (design 105), after the state of
         // each pair (R104.1-3) and before the remaining diff.
         methods::apply(input, bodies, &mut plain);
+        // [R106.22-1] The cause of each compiled difference, after the map and the statements.
+        semilla_core::timing::phase(causes::PHASE, || causes::apply(input, &mut plain));
         semilla_core::timing::phase(remaining::PHASE, || remaining::apply(input, &mut plain));
         return (plain, false);
     }
@@ -1313,6 +1316,8 @@ fn verify_step_records<'a>(
     // [R105.5-1] The result and the judgment of each statement (design 105), after the state of
     // each pair (R104.1-3) and before the remaining diff.
     methods::apply(input, bodies, &mut outcome);
+    // [R106.22-1] The cause of each compiled difference, after the map and the statements.
+    semilla_core::timing::phase(causes::PHASE, || causes::apply(input, &mut outcome));
     semilla_core::timing::phase(remaining::PHASE, || remaining::apply(input, &mut outcome));
     // [R106.2-3] The caller runs the step again when a false pair of types took candidates.
     // [R106.19-1] In phase 1 (no MIR) no stated pair of types has its compiled conversion: the

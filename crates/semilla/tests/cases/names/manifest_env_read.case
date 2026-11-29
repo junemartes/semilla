@@ -35,6 +35,8 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       note: this body uses `env!("CARGO_PKG_DESCRIPTION")`, which Semilla did not check (`shop::about`)
       ! spotlight: a build input: the MIR of 1 body changed with no edit of its text, and this change can reach its crate; it needs a reason: --reason 'Cargo.toml:package.description=…'
   cover: each of the 2 changed line(s) is in a fact
+  compiled differences: 1: 0 direct, 0 indirect, 1 with no cause in the source
+    no cause in the source: `shop::about` (src/lib.rs:1): a manifest, a lock file, or a tool chain file changes (f1)
   control flow: 1 body
     shop::about (src/lib.rs:1): same graph; no edit in the body; MIR changes; the expansion of `env!("CARGO_PKG_DESCRIPTION")` changes (semilla expand src/lib.rs:2 --step 0)
   expansions: 1 changed

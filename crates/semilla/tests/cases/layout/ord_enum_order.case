@@ -65,6 +65,9 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       graph: same graph (the edit keeps the control flow)
       ! spotlight: an order change in a type with `#[repr]`, a derive, or an attribute macro (`PartialEq`, `PartialOrd`): the code that it makes reads the members in order; it needs a reason: --reason 'depot::Level=…'
   cover: each of the 2 changed line(s) is in a fact
+  compiled differences: 2: 0 direct, 2 indirect, 0 with no cause in the source
+    indirect: `<depot::Level as std::cmp::PartialEq>::eq` (src/lib.rs:3): possible cause f1 (the body names a changed symbol; an affected body of the entry)
+    indirect: `<depot::Level as std::cmp::PartialOrd>::partial_cmp` (src/lib.rs:3): possible cause f1 (the body names a changed symbol; an affected body of the entry)
   control flow: 2 bodies
     <depot::Level as std::cmp::PartialEq>::eq (src/lib.rs:3): same graph; no edit in the body; MIR changes
     <depot::Level as std::cmp::PartialOrd>::partial_cmp (src/lib.rs:3): same graph; no edit in the body; MIR changes

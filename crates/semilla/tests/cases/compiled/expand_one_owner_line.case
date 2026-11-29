@@ -93,6 +93,11 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: + entry (src/lib.rs:4): → return
       control flow: + return (src/lib.rs:6)
   cover: each of the 8 changed line(s) is in a fact
+  compiled differences: 5: 0 direct, 5 indirect, 0 with no cause in the source
+    indirect: `<shop::Meters as std::convert::From<u32>>::from` (src/lib.rs:4): possible cause f1, f2 (an affected body of the entry)
+    indirect: `<shop::Meters as std::convert::From<u64>>::from` (src/lib.rs:4): possible cause f1, f2 (an affected body of the entry)
+    indirect: `shop::Meters` (src/lib.rs:1): possible cause f1 (an affected body of the entry)
+    … 2 more indirect (semilla expand --step 0)
   control flow: 5 bodies
     <shop::Meters as std::convert::From<u32>>::from (src/lib.rs:4): graph removed: 2 points, 1 arrow; no edit in the body
     <shop::Meters as std::convert::From<u64>>::from (src/lib.rs:4): graph added: 2 points, 1 arrow; no edit in the body

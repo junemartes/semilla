@@ -59,6 +59,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   #[rewrite] fn ok_or_unreachable at .semilla/intent/step.rs:3 (a1): the form holds; only it explains 6 changed line(s): src/lib.rs:2, src/lib.rs:3, src/lib.rs:4, src/lib.rs:-2, src/lib.rs:-3, src/lib.rs:-4
   check: the closure pair fits 1 site(s), each with one binding (R97.2-2): `shop::store` (src/lib.rs:-2); at the first site the parameter `r` binds to `r`; case table: 1 undefined on the two sides, 1 equal code
   judgment: equal code (case table: 1 undefined on the two sides, 1 equal code)
+  causes: control flow: +1 call (`Result::<String, ()>::unwrap_unchecked`), −1 branch (`r`), −1 panic, +2 arrows, −3 arrows; 0 indirect difference(s) name it as a possible cause
   no proposal: 0 of 6 changed line(s) after the file
   real edits:
   item `shop::store`:
@@ -88,6 +89,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       ! unsafe code: the changed body has an `unsafe` block
       note: lines 6; lines before the step 2; the cause: the edit of this body at src/lib.rs:2 (the step changes no other input of the body)
   cover: each of the 6 changed line(s) is in a fact
+  compiled differences: 1: 1 direct, 0 indirect, 0 with no cause in the source
   control flow: 1 body
     shop::store (src/lib.rs:1): graph changes: +1 call, −1 branch, −1 panic, +2 arrows, −3 arrows; MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`

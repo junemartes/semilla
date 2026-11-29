@@ -57,6 +57,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   #[same(depot::step)] fn same_0 at .semilla/intent/step.rs:3 (i1): false; only it explains 0 changed line(s)
   cause: for x = 1: before returns 2, after returns 3 (suggested test `semilla_test_step_ff0c56`)
   judgment: different: for x = 1: before returns 2, after returns 3 (suggested test `semilla_test_step_ff0c56`)
+  causes: hidden effects: 1 changed check (`overflow: x * 2` → `overflow: x * 3`, implicit); 0 indirect difference(s) name it as a possible cause
   #[same(depot::caller)] fn same_1 at .semilla/intent/step.rs:6 (i2): false; only it explains 0 changed line(s)
   cause: for x = 1: before returns 3, after returns 4 (suggested test `semilla_test_caller_6ebe60`)
   judgment: different: for x = 1: before returns 3, after returns 4 (suggested test `semilla_test_caller_6ebe60`)
@@ -70,6 +71,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: ~ check `overflow: x * 2` → `overflow: x * 3` (src/lib.rs:-2, src/lib.rs:2)
       equivalence: MIR changes
   cover: each of the 2 changed line(s) is in a fact
+  compiled differences: 1: 1 direct, 0 indirect, 0 with no cause in the source
   control flow: 1 body
     depot::step (src/lib.rs:1): same structure: 1 changed check; MIR changes
   suggested tests: 2 (design 75: each one passes on the old code and fails on the new code; Semilla does not run them)

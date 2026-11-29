@@ -68,6 +68,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
           | //! The tax tools.
           | //! The tax is 10 percent.
   cover: each of the 4 changed line(s) is in a fact
+  compiled differences: 1: 1 direct, 0 indirect, 0 with no cause in the source
   control flow: 1 body
     shop::rules::base (src/rules.rs:4): graph changes: +1 check, +1 panic, +3 arrows, −1 arrow; MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`

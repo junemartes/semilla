@@ -58,6 +58,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       equivalence: MIR changes
       expansion: `vec![ Rule { name: 1, level: 2, }, Rule { name: 3, level: 5, }, ]` at `depot::rules/tail` (src/lib.rs:6): expansion changed: changed literal `4` → `5` at `expansion/args[0]/args[1]/elems[1]/fields[level]` [semantics]
   cover: each of the 4 changed line(s) is in a fact
+  compiled differences: 1: 1 direct, 0 indirect, 0 with no cause in the source
   control flow: 1 body
     depot::rules (src/lib.rs:5): same structure: 1 changed panic call; MIR changes
   expansions: 1 changed

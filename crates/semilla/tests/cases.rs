@@ -1319,6 +1319,37 @@ fn partition_problems(work: &mut Work, folder: &Path, output: &str, state: &str)
     Ok(problems)
 }
 
+/// Property 21 (R106.22-1, design 106.22): each compiled difference has one class. The line
+/// `compiled differences: N: D direct, I indirect, C with no cause in the source[, U with no
+/// class]` has the sum N = D + I + C + U, and U is zero, or a `must_match` line of the case
+/// names each difference with no class (an alarm that the case keeps on purpose).
+fn class_problems(output: &str, named: &[String]) -> Result<Vec<String>, String> {
+    let Some(rest) = output.lines().find_map(|line| line.trim_start().strip_prefix("compiled differences: ")) else {
+        return Ok(Vec::new());
+    };
+    let counts: Vec<usize> = rest.split([':', ',', ' ']).filter_map(|word| word.parse::<usize>().ok()).collect();
+    let (total, classes) = counts.split_first().map_or((0, &[][..]), |(total, classes)| (*total, classes));
+    let mut problems = Vec::new();
+    if classes.iter().sum::<usize>() != total || !(3..=4).contains(&classes.len()) {
+        problems.push(format!("the counts of the line `compiled differences: {rest}` do not sum"));
+    }
+    let patterns = named
+        .iter()
+        .map(|pattern| Pattern::new(pattern))
+        .collect::<Result<Vec<Pattern>, String>>()?;
+    let alone: Vec<&str> = output
+        .lines()
+        .map(str::trim_start)
+        .filter(|line| line.starts_with("no class: `") && !patterns.iter().any(|pattern| pattern.finds(line)))
+        .collect();
+    problems.extend(
+        alone
+            .iter()
+            .map(|line| format!("a compiled difference has no class, and no `must_match` line of the case names it: {line}")),
+    );
+    Ok(problems)
+}
+
 /// [R106.11-1] The view of pass A in the output of a step: the count of the changed nodes, the
 /// owner of each node (`claim IDS`, `Semilla`, or `not mapped`), the nodes of each entry, and
 /// the lines of the remaining diff.
@@ -2835,6 +2866,10 @@ fn check(case: &Case) -> Result<Outcome, String> {
                 work.fail("partition", problem);
             }
         }
+        // Property 21 (R106.22-1): each compiled difference has one class.
+        for problem in class_problems(&output, &case.must_match)? {
+            work.fail("classes", problem);
+        }
         // Property 20 (R106.11-1): pass B never changes the entries, the owners, and the
         // remaining diff of pass A.
         pass_b = Some(pass_b_problems(&mut work, &first, &case.options)?);
@@ -3631,6 +3666,19 @@ fn a_case_file_gives_the_two_trees_and_the_checks() {
 
 #[test]
 fn the_helpers_of_the_properties_read_the_output() {
+    assert_eq!(
+        class_problems("  compiled differences: 3: 1 direct, 1 indirect, 1 with no cause in the source", &[]),
+        Ok(Vec::new())
+    );
+    let unknown = "  compiled differences: 2: 1 direct, 0 indirect, 0 with no cause in the source, 1 with no class\n    no class: `a::f` (x)";
+    assert_eq!(class_problems(unknown, &[]).unwrap().len(), 1);
+    assert_eq!(class_problems(unknown, &["no class: `a::f`".to_string()]), Ok(Vec::new()));
+    assert_eq!(
+        class_problems("  compiled differences: 3: 1 direct, 0 indirect, 0 with no cause in the source", &[])
+            .unwrap()
+            .len(),
+        1
+    );
     assert_eq!(
         empty_change("◆ f1 derived: changed macro call `t!( A = 1, )` → `t!( A = 1, )` (makes items) [declaration]").as_deref(),
         Some("t!( A = 1, )")

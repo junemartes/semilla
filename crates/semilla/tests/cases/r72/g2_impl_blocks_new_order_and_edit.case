@@ -46,6 +46,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: … 1 more (semilla expand --step 0)
       equivalence: MIR changes
   cover: each of the 6 changed line(s) is in a fact
+  compiled differences: 1: 1 direct, 0 indirect, 0 with no cause in the source
   control flow: 1 body
     shop::W::<u8>::get (src/lib.rs:6): graph changes: +1 check, +1 panic, +3 arrows, −1 arrow; MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`

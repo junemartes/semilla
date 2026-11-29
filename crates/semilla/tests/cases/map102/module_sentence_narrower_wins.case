@@ -88,9 +88,11 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   #[change(depot::shop)] fn shop at .semilla/intent/step.rs:3 (a1): stated; only it explains 2 changed line(s): src/lib.rs:7, src/lib.rs:-10
   check: a sentence (the behavior of existing code can change in each item)
   judgment: not decided: a sentence has no form check
+  causes: control flow: −1 branch (`o`), −3 arrows, +1 call (`Option::<u32>::unwrap_or`), +2 arrows, +1 call (`clamp`), +2 arrows, −1 arrow; 0 indirect difference(s) name it as a possible cause
   #[change(depot::shop::pick)] fn pick at .semilla/intent/step.rs:6 (a2): stated; only it explains 5 changed line(s): src/lib.rs:3, src/lib.rs:-3, src/lib.rs:-4, src/lib.rs:-5, src/lib.rs:-6
   check: a sentence (the behavior of existing code can change in each item)
   judgment: not decided: a sentence has no form check
+  causes: control flow: −1 branch (`o`), −3 arrows, +1 call (`Option::<u32>::unwrap_or`), +2 arrows; 0 indirect difference(s) name it as a possible cause
   no proposal: 0 of 7 changed line(s) after the file
   real edits:
   item `depot::shop::pick`:
@@ -118,6 +120,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: − arrow entry (src/lib.rs:-9) → call `double` (src/lib.rs:-10)
       equivalence: MIR changes
   cover: each of the 7 changed line(s) is in a fact
+  compiled differences: 2: 2 direct, 0 indirect, 0 with no cause in the source
   control flow: 2 bodies
     depot::shop::pick (src/lib.rs:2): graph changes: +1 call, −1 branch, +2 arrows, −3 arrows; MIR changes
     depot::shop::total (src/lib.rs:6): graph changes: +1 call, +2 arrows, −1 arrow; MIR changes

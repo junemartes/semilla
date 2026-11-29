@@ -115,12 +115,15 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   s.changed at .semilla/intent/step.rs:3 (group `extra`, a1): stated; only it explains 2 changed line(s): src/lib.rs:27, src/lib.rs:-25
   check: a sentence (the behavior of existing code can change in each item)
   judgment: not decided: a sentence has no form check
+  causes: hidden effects: +1 overflow check (implicit), +1 panic (implicit), +3 arrows (implicit), −1 arrow (implicit); 0 indirect difference(s) name it as a possible cause
   s.rewritten_in at .semilla/intent/step.rs:4 (group `extra`, a2): the form holds; only it explains 2 changed line(s): src/lib.rs:22, src/lib.rs:-20
   check: the closure pair fits 1 site(s), each with one binding (R97.2-2): `shop::extra::web` (src/lib.rs:-20); at the first site the parameter `x` binds to `x`; case table: 1 changed
   judgment: not decided: the form cannot decide; the old code calls `fee`, and the new code calls `low_fee` (f5: case 1)
+  causes: hidden effects: 1 changed call target (`fee` → `low_fee`); 0 indirect difference(s) name it as a possible cause
   s.reshaped at .semilla/intent/step.rs:5 (group `extra`, a3): the form holds; only it explains 8 changed line(s): src/lib.rs:11, src/lib.rs:12, src/lib.rs:13, src/lib.rs:14, src/lib.rs:17, src/lib.rs:-11, and 2 more
   check: `(u32, usize)` → `shop::extra::Bits`, 2 field line(s); 3 node(s) follow in 3 body(ies) (R103.3-1)
   judgment: equal code under the map for each use that follows (R103.3-1); not decided for each other use
+  causes: control flow: +1 body, +1 return, +1 arrow; 1 indirect difference(s) name it as a possible cause
   no proposal: 0 of 12 changed line(s) after the file
   real edits:
   item `shop::extra::Bits`:
@@ -176,6 +179,8 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: ~ call `fee` → `low_fee` (src/lib.rs:-20, src/lib.rs:22)
       equivalence: MIR changes
   cover: each of the 12 changed line(s) is in a fact
+  compiled differences: 5: 4 direct, 1 indirect, 0 with no cause in the source
+    indirect: `shop::extra::offset` (src/lib.rs:17): possible cause f1, f6 (the body names a changed symbol; an affected body of the entry)
   control flow: 5 bodies
     shop::extra::Bits (src/lib.rs:11): graph added: 2 points, 1 arrow
     shop::extra::offset (src/lib.rs:17): same graph; no edit in the body; MIR changes

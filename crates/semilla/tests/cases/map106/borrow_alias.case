@@ -81,9 +81,11 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   #[relation] fn pair at .semilla/intent/step.rs:3 (a1): the form holds; only it explains 5 changed line(s): src/lib.rs:-5, src/lib.rs:-6, src/lib.rs:-7, src/lib.rs:-8, src/lib.rs:-9
   check: `shop::Pair<'_>` → `shop::Core`, 2 field line(s); 0 node(s) follow in 0 body(ies) (R103.3-1)
   judgment: equal code under the map for each use that follows (R103.3-1); not decided for each other use
+  causes: no control-flow change; 0 indirect difference(s) name it as a possible cause
   #[moved(shop::Pair::second, shop::Core::second)] fn second_moved at .semilla/intent/step.rs:8 (a2): the form holds; only it explains 0 changed line(s)
   check: Semilla derives the move from the syntax tree
   judgment: different: 1 other entries: f4; the compiled code of 1 of 1 body(ies) differs under the name map
+  causes: no control-flow change; 0 indirect difference(s) name it as a possible cause
   no proposal: 0 of 11 changed line(s) after the file
   real edits:
   item `shop::Core::get`:
@@ -116,6 +118,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       graph: same structure: 1 changed check (`overflow: *self.b + 1` → `overflow: self.n + 1`, implicit)
       control flow: ~ check `overflow: *self.b + 1` → `overflow: self.n + 1` (src/lib.rs:-18, src/lib.rs:11)
   cover: each of the 11 changed line(s) is in a fact
+  compiled differences: 2: 2 direct, 0 indirect, 0 with no cause in the source
   control flow: 3 bodies
     shop::Core::get (src/lib.rs:6): same graph (the edit keeps the control flow); MIR changes
     shop::Core::second (src/lib.rs:10): same structure: 1 changed check; MIR changes

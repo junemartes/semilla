@@ -1,6 +1,7 @@
 note: batch 10c2, a limit of R63.9-8 (design 63.9): a macro of the workspace whose code is only `line!()`; a doc line moves the call; the literal of `line!()` has the span of the call and no syntax context of `here!`, so `here!` has no record and no expansion line, and the body keeps its indirect fact and its spotlight
 must_match: the compiled code of `depot::f` changes with no edit at its place: `here!\(\)`
 must_not_match: expansions:
+must_match: no class: `depot::f` \(src/lib.rs:6\): no edit in the body
 === both Cargo.toml
 [package]
 name = "depot"
@@ -41,6 +42,8 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): added docs `/// Doc.` [docs · no code]
       guaranteed by Semilla: syntax only: no MIR element (docs)
   cover: each of the 1 changed line(s) is in a fact
+  compiled differences: 1: 0 direct, 0 indirect, 0 with no cause in the source, 1 with no class
+    no class: `depot::f` (src/lib.rs:6): no edit in the body, and the dependence data names no entry and no build input (R106.22-1)
   control flow: 1 body
     depot::f (src/lib.rs:6): same graph; no edit in the body; MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`

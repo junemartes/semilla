@@ -721,6 +721,10 @@ pub fn proves_lines(report: &StepReport, before: Option<usize>) -> Vec<String> {
         below.extend(statement.notes.iter().map(|note| format!("    {note}")));
         below.truncate(3);
         out.extend(below);
+        // [R106.22-2] What the statement causes: after the three lines, so it never hides one.
+        if !statement.causes.is_empty() {
+            out.push(format!("    causes: {}", statement.causes));
+        }
     }
     let remaining = explained.count(crate::explain::Group::Remaining);
     let total = explained.lines.len();

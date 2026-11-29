@@ -71,6 +71,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   #[extract(depot::Shop::load, depot::Shop::save)] fn load_to_save at .semilla/intent/step.rs:3 (a1): the form holds; only it explains 2 changed line(s): src/lib.rs:13, src/lib.rs:-8
   check: the map check finds 8 element place(s) of moved code (equal under the maps) (R104.4-1)
   judgment: equal code (8 element place(s) are moved code, equal under the maps)
+  causes: no control-flow change; 0 indirect difference(s) name it as a possible cause
   no proposal: 0 of 2 changed line(s) after the file
   transformations:
   item `depot::Shop::load`:
@@ -80,6 +81,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       graph: no change after the check: the check of the extract explains 12 graph change(s)
       equivalence: MIR changes
   cover: each of the 2 changed line(s) is in a fact
+  compiled differences: 2: 2 direct, 0 indirect, 0 with no cause in the source
   control flow: 2 bodies
     depot::Shop::load (src/lib.rs:6): graph changes: explained by f1 (6 graph changes); MIR changes
     depot::Shop::save (src/lib.rs:11): graph changes: explained by f1 (6 graph changes); MIR changes

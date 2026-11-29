@@ -33,6 +33,8 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       equivalence: MIR changes
       ! public API: the compare does not cover the code of a different crate
   cover: each of the 2 changed line(s) is in a fact
+  compiled differences: 1: 0 direct, 1 indirect, 0 with no cause in the source
+    indirect: `depot::total` (src/lib.rs:1): possible cause f1 (the body names a changed symbol; an affected body of the entry)
   control flow: 1 body
     depot::total (src/lib.rs:1): same graph; no edit in the body; MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`

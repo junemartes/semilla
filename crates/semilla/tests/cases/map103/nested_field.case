@@ -52,6 +52,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   #[relation] fn pos at .semilla/intent/step.rs:3 (a1): the form holds; only it explains 5 changed line(s): src/lib.rs:1, src/lib.rs:2, src/lib.rs:5, src/lib.rs:-1, src/lib.rs:-4
   check: `shop::Pos` → `shop::Pos`, 2 field line(s); 3 node(s) follow in 1 body(ies) (R103.3-1)
   judgment: equal code under the map for each use that follows (R103.3-1); not decided for each other use
+  causes: hidden effects: 1 changed check (`overflow: p.line + p.col` → `overflow: p.at.line + p.col`, implicit); 0 indirect difference(s) name it as a possible cause
   no proposal: 0 of 5 changed line(s) after the file
   real edits:
   item `shop::Inner`:
@@ -80,6 +81,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: ~ check `overflow: p.line + p.col` → `overflow: p.at.line + p.col` (src/lib.rs:-4, src/lib.rs:5)
       equivalence: MIR changes
   cover: each of the 5 changed line(s) is in a fact
+  compiled differences: 1: 1 direct, 0 indirect, 0 with no cause in the source
   control flow: 1 body
     shop::sum (src/lib.rs:4): same structure: 1 changed check; MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`

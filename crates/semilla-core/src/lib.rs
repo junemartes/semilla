@@ -9,6 +9,7 @@
 
 pub mod anchor;
 pub mod budget;
+pub mod causes;
 pub mod claim;
 pub mod explain;
 pub mod matcher;

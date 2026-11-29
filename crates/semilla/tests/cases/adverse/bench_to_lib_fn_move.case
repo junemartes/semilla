@@ -96,6 +96,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   ◆ f1 move (Semilla; R90.2-5, the pair check holds; a pair with 1 other entries (R104.1-3): f2; the compiled code of 1 of 1 body(ies) differs under the name map): moved `depot (bench "list")::extra` → `depot::list::extra` [move · code equal]
       proposed by Semilla, not confirmed by the agent: a move whose check holds, with each use; to refuse it: `semilla pair refuse depot (bench "list")::extra depot::list::extra --reason '…'` (R104.3-4); pair chosen by Semilla: `depot (bench "list")::extra` → `depot::list::extra` (by similarity); to confirm it: `s.became("depot (bench \"list\")::extra", after::depot::list::extra, "");`
   cover: each of the 10 changed line(s) is in a fact
+  compiled differences: 1: 1 direct, 0 indirect, 0 with no cause in the source
   control flow: 1 body
     depot::list::extra (src/list.rs:16): graph added: 6 points, 5 arrows (in dev; 1 more result(s) in other configurations: semilla expand --step 0)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`

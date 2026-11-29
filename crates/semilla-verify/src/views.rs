@@ -2128,6 +2128,14 @@ fn text_report_lists(steps: &[StepReport], short_failures: bool, names: bool, fu
         for line in step.cover_lines() {
             text::put_line(&mut out, &format!("  {line}"));
         }
+        // [R106.22-1] The class of the cause of each compiled difference.
+        for line in step
+            .compiled
+            .iter()
+            .flat_map(|compiled| compiled.lines(!names, &semilla_core::budget::step_text_command(step.step)))
+        {
+            text::put_line(&mut out, &format!("  {line}"));
+        }
         // [R102.7-1] The remaining diff of the step (design 102): the full text has each hunk.
         for line in semilla_core::explain::remaining_lines(step, (!names).then_some(REMAINING_LIMIT), &remaining_command(step.step)) {
             text::put_line(&mut out, &format!("  {line}"));

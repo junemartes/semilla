@@ -73,9 +73,11 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   #[rewrite] fn everywhere at .semilla/intent/step.rs:3 (a1): the form holds; only it explains 2 changed line(s): src/lib.rs:11, src/lib.rs:-11
   check: the closure pair fits 1 site(s), each with one binding (R97.2-2): `shop::second` (src/lib.rs:-11); 1 site(s) belong to another statement (R106.2-4): `shop::first` (src/lib.rs:7) belongs to `fn in_first` (the narrower scope); at the first site the parameter `c` binds to `c`; case table: 1 changed
   judgment: different: f2: case 1 (each input): changed (the result: `(((*c).Cart.items: Vec<u32>).Vec.len: usize)` → `((*c).Cart.count: usize)`; the effects: assume(Le((((*c).Cart.items: Vec<u32>).Vec.len: usize), const usize = unevaluated MAX_SLICE_LEN::<T> @MAX_SLICE_LEN)) → none)
+  causes: hidden effects: 1 changed check (`overflow: c.items.len() * 2` → `overflow: c.count * 2`, implicit); control flow: −1 call (`Vec::<u32>::len`), +1 arrow, −2 arrows; 0 indirect difference(s) name it as a possible cause
   #[rewrite(shop::first)] fn in_first at .semilla/intent/step.rs:8 (a2): the form holds; only it explains 2 changed line(s): src/lib.rs:7, src/lib.rs:-7
   check: the closure pair fits 1 site(s), each with one binding (R97.2-2): `shop::first` (src/lib.rs:-7); at the first site the parameter `c` binds to `c`; case table: 1 changed
   judgment: different: f1: case 1 (each input): changed (the result: `(((*c).Cart.items: Vec<u32>).Vec.len: usize)` → `((*c).Cart.count: usize)`; the effects: assume(Le((((*c).Cart.items: Vec<u32>).Vec.len: usize), const usize = unevaluated MAX_SLICE_LEN::<T> @MAX_SLICE_LEN)) → none)
+  causes: hidden effects: 1 changed check (`overflow: c.items.len() + 1` → `overflow: c.count + 1`, implicit); control flow: −1 call (`Vec::<u32>::len`), +1 arrow, −2 arrows; 0 indirect difference(s) name it as a possible cause
   no proposal: 0 of 4 changed line(s) after the file
   real edits:
   item `shop::first`:
@@ -101,6 +103,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: + arrow entry (src/lib.rs:10) → check `overflow: c.count * 2` (src/lib.rs:11)
       control flow: … 1 more (semilla expand --step 0)
   cover: each of the 4 changed line(s) is in a fact
+  compiled differences: 2: 2 direct, 0 indirect, 0 with no cause in the source
   control flow: 2 bodies
     shop::first (src/lib.rs:6): graph changes: −1 call, 1 changed check, +1 arrow, −2 arrows; MIR changes
     shop::second (src/lib.rs:10): graph changes: −1 call, 1 changed check, +1 arrow, −2 arrows; MIR changes

@@ -62,6 +62,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       ! public API: the compare does not cover the code of a different crate
   ! cover: 3 of the 12 changed line(s) are in no fact (a defect of Semilla: read these lines in the diff)
   ! changed lines with no fact: src/lib.rs:3, src/lib.rs:-5, src/lib.rs:-7
+  compiled differences: 3: 3 direct, 0 indirect, 0 with no cause in the source
   remaining diff (nothing explains these lines; each hunk has its cause and a statement that explains it):
   --- a/src/lib.rs
   +++ b/src/lib.rs

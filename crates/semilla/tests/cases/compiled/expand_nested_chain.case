@@ -37,6 +37,8 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: ~ check `overflow: v + 10` → `overflow: v + 12` (src/lib.rs:-4, src/lib.rs:4)
       expansion: `fee!(v)` at `shop::price/tail` (src/lib.rs:4): expansion changed: changed literal `10` → `12` at `expansion/lhs/rhs` [semantics]
   cover: each of the 2 changed line(s) is in a fact
+  compiled differences: 1: 0 direct, 1 indirect, 0 with no cause in the source
+    indirect: `shop::price` (src/lib.rs:4): possible cause f1 (the code of a changed macro definition; the expansion of a macro call; an affected body of the entry)
   control flow: 1 body
     shop::price (src/lib.rs:4): same structure: 2 changed checks; no edit in the body; MIR changes; the expansion of `fee!(v)` changes (semilla expand src/lib.rs:4 --step 0)
   expansions: 1 changed

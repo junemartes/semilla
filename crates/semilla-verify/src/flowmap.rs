@@ -186,8 +186,16 @@ fn anchor_places(element: &Element) -> impl Iterator<Item = &(usize, MirPlace)> 
 pub(crate) fn apply(input: &crate::StepInput, outcome: &mut crate::StepOutcome) {
     let bodies: Vec<BodyChanges> = std::mem::take(&mut outcome.flow_changes);
     if bodies.is_empty() || outcome.report.flow.is_none() {
+        outcome.flow_changes = bodies;
         return;
     }
+    place_all(input, outcome, &bodies);
+    // [R106.22-1] The causes of the compiled differences read the bodies after the map.
+    outcome.flow_changes = bodies;
+}
+
+/// The entry of each graph change of the bodies, and the graph part of each entry.
+fn place_all(input: &crate::StepInput, outcome: &mut crate::StepOutcome, bodies: &[BodyChanges]) {
     let facts = &outcome.report.facts;
     let full_step = semilla_core::budget::step_text_command(outcome.report.step);
     // The owners of each element place: the edits whose nodes own it (design 90).
@@ -220,7 +228,7 @@ pub(crate) fn apply(input: &crate::StepInput, outcome: &mut crate::StepOutcome) 
     };
     // The entry of each element of each body.
     let mut placed: Vec<Vec<Option<Placed>>> = Vec::with_capacity(bodies.len());
-    for body in &bodies {
+    for body in bodies {
         let mut list: Vec<Option<Placed>> = Vec::with_capacity(body.elements.len());
         for element in &body.elements {
             if element.parts.is_empty() {
@@ -490,6 +498,8 @@ pub(crate) fn apply(input: &crate::StepInput, outcome: &mut crate::StepOutcome) 
             Some(EntryGraph {
                 word: if only_changed { "same structure".into() } else { "graph changes".into() },
                 summary: summary(own.expect("parts")),
+                hidden: own.map_or_default(|list| hidden_summary(list, true)),
+                shown: own.map_or_default(|list| hidden_summary(list, false)),
                 changes,
                 implicit,
                 explained: count,
@@ -613,6 +623,23 @@ pub(crate) fn apply(input: &crate::StepInput, outcome: &mut crate::StepOutcome) 
             .count();
         flow.pairing.insert(body.name.clone(), [alone, body.points[0] + body.points[1]]);
     }
+}
+
+/// [R106.22-2] True for a graph change that the source does not show: an implicit change (no
+/// source node), a drop, an unwind path, or a new target of the same call.
+fn hidden(part: &Part, implicit: bool) -> bool {
+    implicit || part.label == "changed call target" || part.label.contains("drop") || part.label.contains("unwind")
+}
+
+/// [R106.22-2] The short form of the hidden graph changes (`true`) or of the other graph
+/// changes (`false`) of an entry.
+fn hidden_summary(parts: &[(Part, bool)], which: bool) -> String {
+    let chosen: Vec<(Part, bool)> = parts
+        .iter()
+        .filter(|(part, implicit)| hidden(part, *implicit) == which)
+        .cloned()
+        .collect();
+    summary(&chosen)
 }
 
 /// True for the line of a body that one tree has (`graph added: 6 points, 5 arrows`).

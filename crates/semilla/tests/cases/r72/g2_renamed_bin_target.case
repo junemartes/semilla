@@ -57,6 +57,9 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   ◆ f1 move (Semilla; R90.2-5, the pair check holds; equal code (R104.1-3): the compiled code of 1 body(ies) is equal under the name map): moved `shop (bin "tool")::main` → `shop (bin "toolbox")::main` [move · code equal]
       proposed by Semilla, not confirmed by the agent: a move whose check holds, with each use; to refuse it: `semilla pair refuse shop (bin "tool")::main shop (bin "toolbox")::main --reason '…'` (R104.3-4); pair chosen by Semilla: `shop (bin "tool")::main` → `shop (bin "toolbox")::main` (by similarity)
   cover: each of the 2 changed line(s) is in a fact
+  compiled differences: 2: 0 direct, 0 indirect, 2 with no cause in the source
+    no cause in the source: `tool::{test-harness-main}` (no place): a manifest, a lock file, or a tool chain file changes (f2)
+    no cause in the source: `toolbox::{test-harness-main}` (no place): a manifest, a lock file, or a tool chain file changes (f2)
   control flow: 3 bodies
     tool::{test-harness-main} (no place): no graph data: a record of the driver has no graph; no edit in the body
     toolbox::main (src/main.rs:1): graph added: 16 points, 16 arrows (in dev; 1 more result(s) in other configurations: semilla expand --step 0); no edit in the body

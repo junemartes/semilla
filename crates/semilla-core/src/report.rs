@@ -277,6 +277,10 @@ pub struct StepReport {
     /// Semilla), as the compiler renders them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub intent_messages: Vec<String>,
+    /// [R106.22-1] The compiled differences of the step, each with its cause (design 106.22).
+    /// `None`: no compiled code (`--fast`, or a record of an earlier version).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub compiled: Option<crate::causes::CompiledCauses>,
 }
 
 /// [R105.6-1] One statement of an intent file (the method form or the attribute form) and what
@@ -309,6 +313,10 @@ pub struct MethodStatement {
     /// A note (for example: a hole of one side only).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<String>,
+    /// [R106.22-2] What the statement causes: the control-flow changes of its entries (the
+    /// hidden effects first) and the count of the indirect differences that name it.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub causes: String,
 }
 
 impl MethodStatement {
@@ -442,6 +450,13 @@ pub struct EntryGraph {
     /// [R102.3-1] The count of the arrow changes of the entry.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub arrows: usize,
+    /// [R106.22-2] The short form of the hidden graph changes of the entry (a change that the
+    /// source does not show: an implicit point, a drop, an unwind path, a new call target),
+    /// and of the other graph changes.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub hidden: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub shown: String,
 }
 
 impl EntryGraph {

@@ -52,6 +52,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   #[extract(depot::total, depot::part)] fn total_into_part at .semilla/intent/step.rs:3 (a1): the form holds; only it explains 6 changed line(s): src/lib.rs:2, src/lib.rs:5, src/lib.rs:6, src/lib.rs:7, src/lib.rs:8, src/lib.rs:-2
   check: the MIR of `depot::part` put in at the call explains 3 element place(s) of the old body (R94.6-1)
   judgment: equal code (the moved code is equal code with the call put in)
+  causes: no control-flow change; 0 indirect difference(s) name it as a possible cause
   no proposal: 0 of 6 changed line(s) after the file
   transformations:
   item `depot::total`:
@@ -61,6 +62,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       graph: no change after the check: the check of the extract explains 31 graph change(s)
       equivalence: MIR changes
   cover: each of the 6 changed line(s) is in a fact
+  compiled differences: 2: 2 direct, 0 indirect, 0 with no cause in the source
   control flow: 2 bodies
     depot::part (src/lib.rs:6): graph added: 6 points, 5 arrows; explained by f1 (11 graph changes)
     depot::total (src/lib.rs:1): graph changes: explained by f1 (20 graph changes); MIR changes

@@ -51,6 +51,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   s.rewritten at .semilla/intent/step.rs:3 (group `text`, a1): the form holds; only it explains 2 changed line(s): src/lib.rs:6, src/lib.rs:-6
   check: the closure pair fits 1 site(s), each with one binding (R97.2-2): `shop::report` (src/lib.rs:-6); at the first site the parameter `x` binds to `x`; case table: 1 changed
   judgment: different: f1: case 1 (each input): changed (the result: `note(&shared (*"big"), x)` → `note(&shared (*"too big"), x)`; the effects: call `note(&shared (*"big"), x)` → call `note(&shared (*"too big"), x)`)
+  causes: no control-flow change; 0 indirect difference(s) name it as a possible cause
   no proposal: 0 of 2 changed line(s) after the file
   real edits:
   item `shop::report`:
@@ -61,6 +62,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       graph: same graph (the edit keeps the control flow)
       equivalence: MIR changes
   cover: each of the 2 changed line(s) is in a fact
+  compiled differences: 1: 1 direct, 0 indirect, 0 with no cause in the source
   control flow: 1 body
     shop::report (src/lib.rs:5): same graph (the edit keeps the control flow); MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`

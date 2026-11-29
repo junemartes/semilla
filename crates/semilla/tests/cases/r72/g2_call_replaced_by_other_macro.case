@@ -55,6 +55,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: … 6 more (semilla expand --step 0)
       equivalence: no result alone (the body has 2 edits; the edit adds or removes a node); the body: MIR changes
   cover: each of the 4 changed line(s) is in a fact
+  compiled differences: 1: 1 direct, 0 indirect, 0 with no cause in the source
   control flow: 1 body
     shop::make (src/lib.rs:1): graph changes: +1 call, +4 checks, +3 panics, −1 call, −1 construct, 2 changed call targets, +11 arrows, −4 arrows; MIR changes
   expansions: 1 added, 1 removed

@@ -105,6 +105,9 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       guaranteed by Semilla: syntax only: no MIR element (import)
   ! cover: 7 of the 14 changed line(s) are in no fact (a defect of Semilla: read these lines in the diff)
   ! changed lines with no fact: src/lib.rs:3-5, src/lib.rs:15, src/lib.rs:-3, src/lib.rs:-13, src/lib.rs:-15
+  compiled differences: 3: 1 direct, 2 indirect, 0 with no cause in the source
+    indirect: `depot::a::<impl depot::Coin>::twice` (src/lib.rs:7): possible cause f5 (an affected body of the entry)
+    indirect: `depot::b::<impl depot::Coin>::twice` (src/lib.rs:9): possible cause f6 (an affected body of the entry)
   remaining diff (nothing explains these lines; each hunk has its cause and a statement that explains it):
   --- a/src/lib.rs
   +++ b/src/lib.rs

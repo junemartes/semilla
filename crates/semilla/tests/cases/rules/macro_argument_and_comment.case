@@ -102,6 +102,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): changed comment `// the text of the cart` → `// the full text of the cart` [docs · no code]
       guaranteed by Semilla: syntax only: no MIR element (docs)
   cover: each of the 4 changed line(s) is in a fact
+  compiled differences: 1: 1 direct, 0 indirect, 0 with no cause in the source
   control flow: 1 body
     depot::show (src/lib.rs:20): graph changes: +2 checks, +2 panics, +6 arrows, −2 arrows; MIR changes
   expansions: 1 changed, 3 equal

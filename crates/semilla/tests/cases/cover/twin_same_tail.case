@@ -174,6 +174,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: + graph of `<depot::Third as depot::Draw<depot::Small>>::sample::{constant#0} { assert!(true); }`: 2 points, 1 arrow (semilla expand --step 0)
       ! public API: the compare does not cover the code of a different crate
   cover: each of the 50 changed line(s) is in a fact
+  compiled differences: 6: 6 direct, 0 indirect, 0 with no cause in the source
   control flow: 6 bodies
     <depot::Other as depot::Draw<depot::Small>>::sample (src/lib.rs:34): graph added: 3 points, 2 arrows
     <depot::Other as depot::Draw<depot::Small>>::sample::{constant#0} { assert!(true); } (src/lib.rs:35): graph added: 2 points, 1 arrow

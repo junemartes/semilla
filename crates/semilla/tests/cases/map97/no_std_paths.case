@@ -47,6 +47,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   #[rewrite(shop::f)] fn end at .semilla/intent/step.rs:3 (a1): the form holds; only it explains 2 changed line(s): src/lib.rs:3, src/lib.rs:-3
   check: the closure pair fits 1 site(s), each with one binding (R97.2-2): `shop::f` (src/lib.rs:-3); at the first site the parameter `r` binds to `r`; case table: 1 changed
   judgment: not decided: the form cannot decide; the old code calls `len`, and the new code calls no function (f1: case 1)
+  causes: control flow: −1 call (`<Range<usize> as ExactSizeIterator>::len (trait default)`), +1 arrow, −2 arrows; 0 indirect difference(s) name it as a possible cause
   no proposal: 0 of 2 changed line(s) after the file
   real edits:
   item `shop::f`:
@@ -60,6 +61,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: − arrow entry (src/lib.rs:-2) → call `<Range<usize> as ExactSizeIterator>::len (trait default)` (src/lib.rs:-3)
       equivalence: MIR changes
   cover: each of the 2 changed line(s) is in a fact
+  compiled differences: 1: 1 direct, 0 indirect, 0 with no cause in the source
   control flow: 1 body
     shop::f (src/lib.rs:2): graph changes: −1 call, +1 arrow, −2 arrows; MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`

@@ -62,6 +62,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       graph: no change after the check: the check of the extract explains 7 graph change(s)
       equivalence: no result alone (the body has 2 edits; an edit of the fact adds or removes a node); the body: MIR changes
   cover: each of the 7 changed line(s) is in a fact
+  compiled differences: 2: 2 direct, 0 indirect, 0 with no cause in the source
   control flow: 2 bodies
     depot::Cart::subtotal (src/lib.rs:11): graph added: 5 points, 4 arrows; explained by f3 (9 graph changes)
     depot::Cart::total (src/lib.rs:7): graph changes: explained by f1, f2 (11 graph changes); MIR changes

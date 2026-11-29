@@ -68,6 +68,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   #[rewrite(shop::View::size)] fn count_chars at .semilla/intent/step.rs:3 (a1): the form holds; only it explains 2 changed line(s): src/lib.rs:7, src/lib.rs:-7
   check: the closure pair fits 1 site(s), each with one binding (R97.2-2): `shop::View::<'a>::size` (src/lib.rs:-7); at the first site the parameter `s` binds to `&self`; case table: 1 changed
   judgment: not decided: the form cannot decide; the old code calls `PtrMetadata`, and the new code calls `count`, `Offset`, `PtrMetadata` (f1: case 1)
+  causes: hidden effects: 1 changed call target (`str::<impl str>::len` → `<Chars<'_> as Iterator>::count`); control flow: +1 call (`str::<impl str>::chars`), +2 arrows, −1 arrow; 0 indirect difference(s) name it as a possible cause
   no proposal: 0 of 4 changed line(s) after the file
   real edits:
   item `shop::View::size`:
@@ -92,6 +93,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: … 1 more (semilla expand --step 0)
       equivalence: MIR changes
   cover: each of the 4 changed line(s) is in a fact
+  compiled differences: 2: 2 direct, 0 indirect, 0 with no cause in the source
   control flow: 2 bodies
     shop::View::<'a>::size (src/lib.rs:6): graph changes: +1 call, 1 changed call target, +2 arrows, −1 arrow; MIR changes
     shop::other (src/lib.rs:11): graph changes: +1 call, 1 changed call target, +2 arrows, −1 arrow; MIR changes
