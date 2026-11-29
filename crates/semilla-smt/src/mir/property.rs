@@ -21,8 +21,10 @@ use std::cell::RefCell;
 use std::fmt::Write as _;
 
 use super::claim::ClaimVerdict;
+use query::{ClaimInputs, ClaimQuery, claimed};
 use trace::trace_case;
 
+mod query;
 mod trace;
 use super::{
     Answer, Arc, BTreeMap, BTreeSet, CLAIM_RUN, Decls, Exit, Instant, Ir, IrTermKind, IrTy, Loc, PathOut, Paths, Side, Solver, Step, Stop, T,
@@ -251,7 +253,6 @@ fn run_claim(
     (verdict, inlined)
 }
 
-#[allow(clippy::too_many_arguments)]
 fn run_claim_in(
     solver: &Solver,
     property: &Property,
@@ -261,7 +262,6 @@ fn run_claim_in(
     queries: &mut usize,
     inlined: &mut BTreeSet<String>,
 ) -> ClaimVerdict {
-    let claimed = |cause: String| ClaimVerdict::Claimed { cause };
     if let Some(cause) = &property.ir.u {
         return claimed(format!("Semilla has no form of the claim ({cause})"));
     }
@@ -279,14 +279,7 @@ fn run_claim_in(
         cache.borrow_mut().insert(name.to_string(), form.clone());
         form
     };
-    let mut std: BTreeMap<String, Arc<Ir>> = property.std.clone();
-    for (prefix, version) in [(BEFORE, old), (AFTER, new)] {
-        for (key, form) in version.std {
-            std.insert(format!("{prefix}{key}"), Arc::new(prefixed(form, prefix)));
-            // A small callee of the standard library: one form for the two trees (one toolchain).
-            std.entry(key.clone()).or_insert_with(|| form.clone());
-        }
-    }
+    let std = prefixed_std(property.std, old, new);
     let changed = |name: &str| match record_name(name) {
         (BEFORE, rest) => (old.changed)(rest),
         (AFTER, rest) => (new.changed)(rest),
@@ -311,24 +304,10 @@ fn run_claim_in(
         changed_names: &[],
     };
     let mut decls = Decls::default();
-    let (mut slots, mut types, mut muts, mut inputs) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
-    for local in 1..=property.ir.a {
-        let Some(id) = property.ir.l.get(local) else {
-            return claimed("the form of the claim has no type for a parameter".into());
-        };
-        let name = property.ir.n.get(local - 1).cloned().unwrap_or_else(|| format!("_{local}"));
-        let ty = Ty {
-            ir: property.ir.clone(),
-            id: *id,
-        };
-        match input(&mut decls, &ty, &name, &mut slots, &mut types, &mut muts, 0) {
-            Ok(value) => {
-                decls.inputs.push((name, value.clone(), ty));
-                inputs.push(value);
-            }
-            Err(Stop(cause)) => return claimed(cause),
-        }
-    }
+    let ClaimInputs { slots, types, muts, inputs } = match ClaimInputs::declare(property, &mut decls) {
+        Ok(declared) => declared,
+        Err(cause) => return claimed(cause),
+    };
     let outer = CLAIM_RUN.with(|cell| cell.replace(true));
     // [R80.1-3] The inputs of the two types of a relation: the claim is about each pair of them
     // that the relation holds for (the k-th old value with the k-th new value).
@@ -348,8 +327,6 @@ fn run_claim_in(
     if let Some(cause) = crate::budget::stop() {
         return claimed(cause.into());
     }
-    // The query: an input and a path that returns `false`, panics, or aborts.
-    let mut fails = Vec::new();
     // [R78.4-7] A drop of a value of the claim is not a panic of the claim (as in the model of
     // 10r1, which has no drops): the engine forks an inexact panic for each drop of a value with
     // a destructor. A destructor that panics is outside the model.
@@ -358,109 +335,19 @@ fn run_claim_in(
         .iter()
         .filter(|out| !matches!(&out.exit, Exit::Panic { kind, .. } if kind.starts_with("call `drop ")))
         .collect();
-    for out in outs.iter().copied() {
-        let fail = match &out.exit {
-            Exit::Return(V::Bool(value)) => and(&[out.pc.clone(), not(value)]),
-            Exit::Return(_) => return claimed("the claim does not return a `bool` value that the check models".into()),
-            Exit::Panic { .. } | Exit::Abort => out.pc.clone(),
-            Exit::Cut => return claimed("a loop in the claim".into()),
-        };
-        fails.push(fail);
-    }
-    let mut body = String::new();
-    for line in &decls.lines {
-        body.push_str(line);
-        body.push('\n');
-    }
-    for (index, fail) in fails.iter().enumerate() {
-        let _ = writeln!(body, "(define-fun |f{index}| () Bool {})", fail.s);
-    }
-    for line in &decls.assume {
-        let _ = writeln!(body, "(assert {line})");
-    }
-    if decls.consts.len() > 1 {
-        let _ = writeln!(body, "(assert (distinct {}))", decls.consts.join(" "));
-    }
-    for (_, term) in &related {
-        let _ = writeln!(body, "(assert {})", term.s);
-    }
-    // [R80.1-5] A relation is a hint, never an assumption: a relation that holds for no pair of
-    // the inputs makes each claim true, so such a claim proves nothing.
-    if let Some(cause) = vacuous(solver, &body, &related, queries) {
-        return claimed(cause);
-    }
-    let names: Vec<String> = (0..fails.len()).map(|index| format!("|f{index}|")).collect();
-    let _ = writeln!(body, "(assert (or {} false))", names.join(" "));
-    let mut symbols: Vec<String> = Vec::new();
-    for (_, value, _) in &decls.inputs {
-        terms_of(value, &mut symbols);
-        if let V::Ptr(loc) = value
-            && let Some(target) = slots.get(loc.slot)
-        {
-            terms_of(target, &mut symbols);
-        }
-    }
-    symbols.extend(names.iter().cloned());
-    *queries += 1;
-    let answer = match solver.check(&body, &symbols) {
-        Ok((_, answer)) => answer,
-        Err(error) => return claimed(format!("the solver failed: {error}")),
+    let fails = match ClaimQuery::fails_of(&outs) {
+        Ok(fails) => fails,
+        Err(cause) => return claimed(cause),
     };
-    match answer {
-        Answer::Unsat => ClaimVerdict::Proved {
-            method: if paths.inlined.is_empty() {
-                "SMT".into()
-            } else {
-                format!(
-                    "SMT after inlining {}",
-                    paths.inlined.iter().map(|name| format!("`{name}`")).collect::<Vec<_>>().join(", ")
-                )
-            },
-        },
-        Answer::Unknown(reason) => claimed(format!("the solver gave no answer ({reason})")),
-        Answer::Sat(model) => {
-            let model: BTreeMap<String, String> = model.into_iter().collect();
-            // [R61.4-2] The failed path must be exact: its condition and its failure use only
-            // the inputs and the literals.
-            let failed = outs
-                .iter()
-                .copied()
-                .zip(&fails)
-                .enumerate()
-                .find(|(index, _)| model.get(&format!("|f{index}|")).map(String::as_str) == Some("true"));
-            let no_exact = || no_exact_cause(&decls);
-            let Some((_, (out, fail))) = failed else { return claimed(no_exact()) };
-            // [R80.1-3] The relation of the inputs must be exact too: else the input of the
-            // model can be a pair that the relation does not hold for.
-            if !fail.x || !out.pc.x || related.iter().any(|(_, term)| !term.x) {
-                return claimed(no_exact());
-            }
-            let input = decls
-                .inputs
-                .iter()
-                .map(|(name, value, ty)| format!("{name} = {}", value_text(value, Some(ty), &model)))
-                .collect::<Vec<_>>()
-                .join(", ");
-            let detail = match &out.exit {
-                Exit::Panic { .. } => format!("the claim panics ({})", panic_text(&out.exit)),
-                Exit::Abort => "the claim aborts".to_string(),
-                _ => "the claim returns `false`".to_string(),
-            };
-            // [R82.3-1] The calls of a version on the failed path, in order: the suggested test.
-            let mut list = Vec::new();
-            for entry in &out.trace {
-                for (value, _, target) in &entry.args {
-                    list.push(value.clone());
-                    list.extend(target.iter().cloned());
-                }
-                list.extend(entry.result.iter().cloned());
-                list.extend(entry.after.iter().map(|(_, value)| value.clone()));
-            }
-            let values = model_values(solver, &decls, &related, &symbols, &model, &list, queries);
-            let run = trace_case(out, &values).map(Box::new);
-            ClaimVerdict::False { input, detail, run }
-        }
-    }
+    let query = ClaimQuery {
+        solver,
+        decls: &decls,
+        related: &related,
+        slots: &slots,
+        outs,
+        fails,
+    };
+    query.verdict(&paths.inlined, queries)
 }
 
 /// [R82.2-3] The cause of a check that can fail only for an input that is not exact. It names

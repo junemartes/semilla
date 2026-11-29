@@ -51,15 +51,19 @@ use serde::Deserialize;
 
 use crate::solver::{Answer, Solver};
 
+mod call;
 mod calls;
 pub mod claim;
+mod decide;
 mod inputs;
 pub mod property;
 mod seq;
 mod terminator;
 mod text;
 
+use call::CallSite;
 use calls::call_value;
+use decide::Decide;
 use inputs::input;
 use seq::SeqOp;
 use text::value_text;
@@ -2135,29 +2139,10 @@ impl Run<'_, '_> {
         let dest_ty = Self::place_ty(state, dest);
         let dest_loc = Self::loc(state, dest)?;
         Self::trace_call(state, callee, args, &values, &dest_loc, dest_ty.as_ref());
-        // [R69.3-1] The message of a panic is a value of its literal pieces: two messages with
-        // other pieces are two different values, and one text gives one value. The call has no
-        // effect (a `const fn` with constant arguments).
         if callee.a
             && let Some(target) = target
         {
-            let mut exact = true;
-            let mut key = Vec::new();
-            let mut pieces = Vec::new();
-            for (arg, value) in args.iter().zip(&values) {
-                for (_, term) in flatten(value) {
-                    exact &= term.x;
-                    key.push(term.s);
-                }
-                if let IrOp::K(IrConst::O(text, ..)) = arg {
-                    pieces.push(literal_text(text).unwrap_or_else(|| "…".to_string()));
-                }
-            }
-            let symbol = self.opaque_const(&format!("message {}", key.join(" ")));
-            self.decls.messages.insert(symbol.clone(), pieces.join(""));
-            self.write(state, &dest_loc, V::Opq(tx(symbol, exact)))?;
-            self.jump(state, target)?;
-            return Ok(Next::Continue);
+            return self.message_call(state, args, &values, &dest_loc, target);
         }
         // An intrinsic that the check models.
         if let Some(name) = &callee.k
@@ -2214,261 +2199,16 @@ impl Run<'_, '_> {
             }
             return next;
         }
-        // [R74.2-1] A call of a version of the item of a claim that the check gives a free
-        // behavior: never inlined; its result, its stop, and its effect are free functions of its
-        // inputs, other functions for each version.
-        let free = callee.w.as_ref().is_some_and(|name| free_callee(name, self.old));
-        // The inline step.
-        let depth = state.frames.len();
-        // A generic callee has the form of its instance (in `std`, by the callee text): the
-        // generic form does not know the type arguments.
-        let instance_form = if callee.g { self.side.std.get(&callee.p).cloned() } else { None };
-        let workspace_form = if callee.g {
-            instance_form
-        } else {
-            callee.w.as_ref().and_then(|name| (self.side.workspace)(name))
+        let site = CallSite {
+            callee,
+            args,
+            values,
+            dest_ty,
+            dest_loc,
+            target,
+            unwind,
         };
-        let changed = !free && callee.w.as_ref().is_some_and(|name| (self.step.changed)(name));
-        let std_form = if callee.w.is_none() && callee.k.is_none() && callee.m.is_none() {
-            self.side.std.get(&callee.p).cloned()
-        } else {
-            None
-        };
-        if free && let Some(name) = &callee.w {
-            // [R82.1-1] The free behavior writes a free value through each `&mut` argument: a
-            // proof that needs the write of the version depends on the version.
-            let mut places = Vec::new();
-            for (arg, value) in args.iter().zip(&values) {
-                let ty = match arg {
-                    IrOp::C(place) | IrOp::M(place) => Self::place_ty(state, place),
-                    IrOp::K(_) | IrOp::R(_) => None,
-                };
-                if let (V::Ptr(loc), Some(ty)) = (value, ty)
-                    && let Some(IrTy::Ref(true, inner)) = ty.get()
-                {
-                    places.push((loc.clone(), ty.at(*inner)));
-                }
-            }
-            return self.free_call(state, name, &values, &places, &dest_loc, dest_ty.as_ref(), target, unwind);
-        }
-        let form = if changed {
-            workspace_form.clone()
-        } else if self.inline_all {
-            workspace_form.clone().or(std_form)
-        } else {
-            // The first try inlines a small helper of the standard library that the check
-            // models fully (design 66, part C), unless its inlined body stopped an earlier run
-            // of this check (R66.10-4).
-            std_form.filter(|form| small_std(form) && !skipped_helper(&callee.p))
-        };
-        if let Some(form) = form {
-            let name = callee.w.clone().unwrap_or_else(|| callee.p.clone());
-            if let Some(cause) = &form.u {
-                return Err(Stop(format!("the callee `{name}` has no form ({cause})")));
-            }
-            if depth > MAX_DEPTH {
-                if changed {
-                    return Err(Stop(format!("the callee `{name}` changes in the step, and the inline step is too deep")));
-                }
-            } else if state.frames.iter().any(|frame| frame.name == name) {
-                return Err(Stop(format!("a recursive callee `{name}`")));
-            } else if let Some(target) = target {
-                self.inlined.insert(name.clone());
-                let base = state.slots.len();
-                for (index, ty) in form.l.iter().enumerate() {
-                    state.slots.push(V::Undef);
-                    state.types.push(Some(Ty { ir: form.clone(), id: *ty }));
-                    let _ = index;
-                }
-                for (index, value) in values.into_iter().enumerate() {
-                    if let Some(slot) = state.slots.get_mut(base + 1 + index) {
-                        *slot = value;
-                    }
-                }
-                state.serial += 1;
-                state.visits.push((state.serial, 0));
-                let helper = !changed && !self.inline_all;
-                state.frames.push(Frame {
-                    ir: form,
-                    base,
-                    block: 0,
-                    stmt: 0,
-                    ret: Some((dest_loc, target, unwind.clone())),
-                    name,
-                    id: state.serial,
-                    helper,
-                    catch: None,
-                });
-                return Ok(Next::Continue);
-            }
-        }
-        if changed {
-            let name = callee.w.clone().unwrap_or_default();
-            return Err(Stop(match workspace_form {
-                // [R77.3-2] The cause names the reason: no MIR form of the body in this tree.
-                None => format!(
-                    "the callee `{name}` changes in the step, and this tree has no MIR form of it (no record of the body in this unit, or a record with no form), so the check cannot inline it"
-                ),
-                Some(_) => format!("the callee `{name}` changes in the step and never returns"),
-            }));
-        }
-        // A call of a trait method that the MIR does not resolve: an impl of the method can
-        // change in the step.
-        if matches!(callee.m.as_deref(), Some("param" | "dyn"))
-            && let Some(method) = trait_method(&callee.p)
-            && let Some(name) = self
-                .step
-                .changed_names
-                .iter()
-                .find(|name| trait_method(name).is_some_and(|other| other == method))
-        {
-            return Err(Stop(format!("the impl `{name}` of the trait method changes in the step")));
-        }
-        // A call that the check does not inline: an effect, or a value (design 64, parts A and B).
-        // A reference inside an argument value: the callee can write through it, unless the
-        // summary has no effect on the world. The driver gives the world to each argument with
-        // a `&mut` reference inside its value and to each argument with interior mutability,
-        // so a call with no such effect only reads through these references (design 66, part
-        // A: a closure that captures by shared reference).
-        if values.iter().any(contains_mut_ref_inside) && callee.e.as_ref().is_none_or(|summary| summary.w.is_some()) {
-            return Err(Stop("a reference inside an argument of a call".into()));
-        }
-        let mut renamed = (self.side.rename)(&callee.p);
-        // The inputs of the call: each argument, and the value behind each reference in it
-        // (the read set of the call).
-        let mut deep: Vec<V> = values.clone();
-        // A call through a function pointer (design 66, part A): the pointer is an input. A
-        // pointer to a closure of the body: the check inlines the closure.
-        if let Some(pointer) = &callee.f {
-            let pointer = self.operand(state, pointer)?;
-            if let Some(found) = self.pointer_closure(state, &pointer, &values, &dest_loc, target, unwind)? {
-                return Ok(found);
-            }
-            deep.insert(0, pointer);
-        }
-        for value in &values {
-            Self::behind(state, value, &mut deep, 0)?;
-        }
-        // The closure types in the generic arguments of the callee (design 66, part A): the
-        // identity of each body is an input of the call, so the name of the callee does not
-        // need to name them. Two closures with other bodies give other inputs.
-        renamed = without_closure_places(&renamed);
-        let mut keys = callee.q.clone();
-        keys.sort_by_key(|(_, name)| std::cmp::Reverse(name.len()));
-        for (key, name) in &keys {
-            let identity = self.closure_identity(key, name, key != name);
-            deep.push(V::Opq(identity));
-            renamed = renamed.replace(&(self.side.rename)(name), "{closure}");
-        }
-        let world = match &callee.e {
-            Some(summary) => summary.w.clone(),
-            None => Some("no effect summary".to_string()),
-        };
-        let stops = callee.e.as_ref().is_none_or(|summary| summary.p);
-        let index = state.effects.len();
-        let mut effect_args = deep.clone();
-        let key = if world.is_some() {
-            // An effect on the world: the k-th effect of the two sides has a result that is a
-            // function of the callee, of k, and of the inputs. The two sides must make the same
-            // calls of this kind in the same order.
-            let drops = Self::unwind_values(state, unwind)?;
-            effect_args.extend(drops);
-            state.effects.push(Effect {
-                callee: renamed.clone(),
-                args: effect_args.clone(),
-            });
-            format!("{}_{index}", sym_name(&renamed))
-        } else {
-            // A value: an uninterpreted function of the callee and of its inputs, the same on
-            // the two sides and at each place of the call (R64.2-1).
-            format!("{}_v", sym_name(&renamed))
-        };
-        self.calls += 1;
-        let flat: Vec<T> = effect_args.iter().flat_map(flatten).map(|(_, term)| term).collect();
-        let sorts: Vec<String> = effect_args.iter().flat_map(flatten).map(|(sort, _)| sort).collect();
-        // The places that the call writes: the target of each `&mut` argument (R64.3-2).
-        let mut writes: Vec<(usize, Ty, Loc)> = Vec::new();
-        for (position, arg) in args.iter().enumerate() {
-            let Some(arg_ty) = (match arg {
-                IrOp::C(place) | IrOp::M(place) => Self::place_ty(state, place),
-                IrOp::K(_) | IrOp::R(_) => None,
-            }) else {
-                continue;
-            };
-            let Some(IrTy::Ref(true, inner)) = arg_ty.get().cloned() else { continue };
-            let Some(V::Ptr(target_loc)) = values.get(position).cloned() else {
-                continue;
-            };
-            writes.push((position, arg_ty.at(inner), target_loc));
-        }
-        if world.is_some() || !writes.is_empty() || stops {
-            // The key: the direct values of the arguments (a value behind a reference can be
-            // the write of an earlier call, so it differs in another order).
-            state.calls.push((
-                renamed.clone(),
-                values.iter().flat_map(flatten).map(|(_, term)| term.s).collect::<Vec<_>>().join(";"),
-            ));
-        }
-        // A call that can stop (a panic, a loop, an exit): a second path stops at the call. Its
-        // condition and its payload are functions of the inputs (and of the history of the
-        // effects on the world for such a call). A write of an earlier call is visible at the
-        // stop, so a call that can stop has an order with each call that writes (R64.2-3).
-        if stops && target.is_some() {
-            let condition = self.result_value(
-                &Ty {
-                    ir: Arc::new(Ir {
-                        t: vec![IrTy::Bool],
-                        ..Ir::default()
-                    }),
-                    id: 0,
-                },
-                &format!("s_{key}"),
-                &flat,
-                &sorts,
-                0,
-            )?;
-            let V::Bool(condition) = condition else {
-                return Err(Stop("a condition with no `bool` value".into()));
-            };
-            let mut stopped = state.clone();
-            stopped.pc.push(condition.clone());
-            self.panic(&mut stopped, format!("call `{renamed}`"), deep.clone(), unwind);
-            // The path on which the call returns keeps the reading of design 61.4: a model of
-            // it is exact if its other parts are exact. The path that stops is never exact (the
-            // check does not know if the callee stops for this input).
-            state.pc.push(tx(not(&condition).s, true));
-        }
-        for (position, inner_ty, target_loc) in writes {
-            // [R82.2-3] A writer of a type that the check does not model: the place gets a value
-            // with no meaning (a free function of the call), and the claim names the write.
-            if INTENT_MODEL.with(std::cell::Cell::get) && has_opaque(&inner_ty, 0) {
-                let text = format!("`{renamed}` writes a place of the type `{}`", short_type(&type_name(Some(&inner_ty))));
-                if !self.decls.unmodeled.contains(&text) {
-                    self.decls.unmodeled.push(text);
-                }
-            }
-            let new = self.result_value(&inner_ty, &format!("w{position}_{key}"), &flat, &sorts, 0)?;
-            self.write(state, &target_loc, new)?;
-        }
-        match target {
-            None => {
-                let mut probe = state.clone();
-                if world.is_some() {
-                    probe.effects.pop();
-                }
-                self.panic(&mut probe, format!("call `{renamed}`"), deep, unwind);
-                Ok(Next::Done)
-            }
-            Some(target) => {
-                let result = match &dest_ty {
-                    Some(ty) => self.result_value(ty, &format!("r_{key}"), &flat, &sorts, 0)?,
-                    None => return Err(Stop("a call result with no type".into())),
-                };
-                self.write(state, &dest_loc, result)?;
-                self.jump(state, target)?;
-                Ok(Next::Continue)
-            }
-        }
+        self.workspace_call(state, site)
     }
 
     /// [R82.3-1] Puts a call of a version that a claim makes into the trace of the path: a call
@@ -3884,19 +3624,19 @@ impl LoopCheck<'_> {
         if !a.stops.is_empty() || !b.stops.is_empty() || a.outs.is_empty() || b.outs.is_empty() {
             return None;
         }
-        let (verdict, more) = decide(
-            self.solver,
-            self.old,
-            self.new,
-            self.inline_all,
-            queries,
-            &decls,
-            &a,
-            &b,
-            self.slots,
-            self.types,
-            self.muts,
-        );
+        let (verdict, more) = Decide {
+            solver: self.solver,
+            old: self.old,
+            new: self.new,
+            inline_all: self.inline_all,
+            decls: &decls,
+            a: &a,
+            b: &b,
+            slots: self.slots,
+            types: self.types,
+            muts: self.muts,
+        }
+        .decide(queries);
         inlined.extend(more);
         let Verdict::Different { input, before, after, run } = verdict else {
             return None;
@@ -4959,26 +4699,44 @@ fn check_once(solver: &Solver, old: &Side, new: &Side, step: &Step, inline_all: 
     if past_deadline() {
         return not_decided(stop_cause().into());
     }
-    let (verdict, inlined) = decide(solver, old, new, inline_all, queries, &decls, &a, &b, &slots, &types, &muts);
-    // A difference that depends on a constant whose definition changes: the cause names the
-    // constant and the changed items (design 66, part B). [R66.11-4] A constant whose definition
-    // has a part that the driver cannot compute is not known to change: the cause says that the
-    // check cannot compare it, with the cause of the part.
-    match verdict {
-        Verdict::NotDecided { cause } if cause.starts_with("the difference depends on") && !(changed.is_empty() && unknown.is_empty()) => {
-            let mut parts = Vec::new();
-            if !changed.is_empty() {
-                parts.push(format!(
-                    "a constant that the compiler does not evaluate here changes: {}",
-                    changed.join("; ")
-                ));
+    let (verdict, inlined) = Decide {
+        solver,
+        old,
+        new,
+        inline_all,
+        decls: &decls,
+        a: &a,
+        b: &b,
+        slots: &slots,
+        types: &types,
+        muts: &muts,
+    }
+    .decide(queries);
+    (verdict.with_changed_constants(&changed, &unknown), inlined)
+}
+
+impl Verdict {
+    /// A difference that depends on a constant whose definition changes: the cause names the
+    /// constant and the changed items (design 66, part B). [R66.11-4] A constant whose definition
+    /// has a part that the driver cannot compute is not known to change: the cause says that the
+    /// check cannot compare it, with the cause of the part.
+    fn with_changed_constants(self, changed: &[String], unknown: &[String]) -> Self {
+        match self {
+            Verdict::NotDecided { cause } if cause.starts_with("the difference depends on") && !(changed.is_empty() && unknown.is_empty()) => {
+                let mut parts = Vec::new();
+                if !changed.is_empty() {
+                    parts.push(format!(
+                        "a constant that the compiler does not evaluate here changes: {}",
+                        changed.join("; ")
+                    ));
+                }
+                if !unknown.is_empty() {
+                    parts.push(format!("{CANNOT_COMPARE}: {}", unknown.join("; ")));
+                }
+                Verdict::NotDecided { cause: parts.join("; ") }
             }
-            if !unknown.is_empty() {
-                parts.push(format!("{CANNOT_COMPARE}: {}", unknown.join("; ")));
-            }
-            (Verdict::NotDecided { cause: parts.join("; ") }, inlined)
+            other => other,
         }
-        other => (other, inlined),
     }
 }
 
@@ -5180,372 +4938,6 @@ fn closure_links(solver: &Solver, old: &Side, new: &Side, step: &Step, decls: &m
             if !decls.links.contains(&text) {
                 decls.links.push(text);
             }
-        }
-    }
-}
-
-/// The query of a check after the runs of the two sides: an input and a pair of paths with
-/// different outcomes.
-#[allow(clippy::too_many_arguments)]
-fn decide(
-    solver: &Solver,
-    old: &Side,
-    new: &Side,
-    inline_all: bool,
-    queries: &mut usize,
-    decls: &Decls,
-    a: &Paths,
-    b: &Paths,
-    slots: &[V],
-    types: &[Option<Ty>],
-    muts: &[usize],
-) -> (Verdict, BTreeSet<String>) {
-    let mut inlined = a.inlined.clone();
-    inlined.extend(b.inlined.iter().cloned());
-    // The query: an input and a pair of paths with different outcomes.
-    let mut defines = Vec::new();
-    let mut pairs = Vec::new();
-    for (at_a, x) in a.outs.iter().enumerate() {
-        defines.push(format!("(define-fun |pa{at_a}| () Bool {})", x.pc.s));
-    }
-    for (at_b, y) in b.outs.iter().enumerate() {
-        defines.push(format!("(define-fun |pb{at_b}| () Bool {})", y.pc.s));
-    }
-    let mut differs: Vec<Vec<T>> = Vec::new();
-    for (at_a, x) in a.outs.iter().enumerate() {
-        let mut row = Vec::new();
-        for (at_b, y) in b.outs.iter().enumerate() {
-            let d = outcome_differs(x, y);
-            if lit_bool(&d) != Some(false) {
-                pairs.push(format!("(and |pa{at_a}| |pb{at_b}| {})", d.s));
-            }
-            row.push(d);
-        }
-        differs.push(row);
-    }
-    let mut body = String::new();
-    for line in &decls.lines {
-        body.push_str(line);
-        body.push('\n');
-    }
-    for line in &defines {
-        body.push_str(line);
-        body.push('\n');
-    }
-    for line in &decls.assume {
-        let _ = writeln!(body, "(assert {line})");
-    }
-    if decls.consts.len() > 1 {
-        let _ = writeln!(body, "(assert (distinct {}))", decls.consts.join(" "));
-    }
-    let _ = writeln!(body, "(assert (or {} false))", pairs.join(" "));
-    let mut symbols: Vec<String> = Vec::new();
-    for (_, value, _) in &decls.inputs {
-        terms_of(value, &mut symbols);
-        // The target of a reference input.
-        if let V::Ptr(loc) = value
-            && let Some(target) = slots.get(loc.slot)
-        {
-            terms_of(target, &mut symbols);
-        }
-    }
-    symbols.extend((0..a.outs.len()).map(|at_a| format!("|pa{at_a}|")));
-    symbols.extend((0..b.outs.len()).map(|at_b| format!("|pb{at_b}|")));
-    *queries += 1;
-    let answer = match solver.check(&body, &symbols) {
-        Ok((_, answer)) => answer,
-        Err(error) => {
-            return (
-                Verdict::NotDecided {
-                    cause: format!("the solver failed: {error}"),
-                },
-                inlined,
-            );
-        }
-    };
-    match answer {
-        Answer::Unsat => {
-            // The closure bodies that the check proved equivalent (design 66, part A).
-            let method = if decls.links.is_empty() {
-                method(&inlined)
-            } else {
-                format!("{} and equivalent closure bodies {}", method(&inlined), decls.links.join(", "))
-            };
-            (Verdict::Equivalent { method }, inlined)
-        }
-        // [R77.2-1] A query that the budget or the safety time limit stops stops the check.
-        Answer::Unknown(reason) if crate::budget::is_stop(&reason) => (Verdict::NotDecided { cause: reason }, inlined),
-        Answer::Unknown(reason) => (
-            Verdict::NotDecided {
-                cause: format!("the solver gave no answer ({reason})"),
-            },
-            inlined,
-        ),
-        Answer::Sat(model) => {
-            let mut model: BTreeMap<String, String> = model.into_iter().collect();
-            // A small input if one exists (an input with small numbers is easier to read).
-            // The numbers of the inputs, and of the target of each reference input.
-            let targets: Vec<V> = decls
-                .inputs
-                .iter()
-                .filter_map(|(_, value, _)| if let V::Ptr(loc) = value { slots.get(loc.slot).cloned() } else { None })
-                .collect();
-            let numbers: Vec<(String, u32)> = decls
-                .inputs
-                .iter()
-                .map(|(_, value, _)| value)
-                .chain(targets.iter())
-                .flat_map(flatten)
-                .filter_map(|(sort, term)| {
-                    let w: u32 = sort.strip_prefix("(_ BitVec ")?.trim_end_matches(')').parse().ok()?;
-                    (w > 8 && !term.s.ends_with(".d|")).then_some((term.s, w))
-                })
-                .collect();
-            // A sequence input has at most 2, 3, or 4 elements in the three narrow tries (design
-            // 64, part C: a short list is easier to read).
-            // A sequence input has at most `most` elements, each at most `bound` (design 64,
-            // part C: a short list with small numbers is easier to read).
-            let short = |most: usize, bound: u128| -> Vec<String> {
-                let mut list = Vec::new();
-                for (symbol, e) in &decls.seqs {
-                    list.push(format!("(<= (seq.len {symbol}) {most})"));
-                    if let SeqE::Bv(w) = e {
-                        for index in 0..most {
-                            list.push(format!(
-                                "(=> (< {index} (seq.len {symbol})) (bvule (seq.nth {symbol} {index}) {}))",
-                                bv_lit(bound, *w).s
-                            ));
-                        }
-                    }
-                }
-                list
-            };
-            let upto = |bound: u128, most: usize| -> Vec<String> {
-                let mut list: Vec<String> = numbers
-                    .iter()
-                    .map(|(term, w)| format!("(bvule {term} {})", bv_lit(bound, *w).s))
-                    .collect();
-                list.extend(short(most, bound));
-                list
-            };
-            let mut tries = vec![upto(1, 2), upto(10, 3), upto(1000, 4)];
-            if !decls.seqs.is_empty() {
-                // The shortest sequences first.
-                tries.insert(0, upto(1, 1));
-                tries.insert(0, upto(1, 0));
-            }
-            let mut small: Vec<String> = numbers
-                .iter()
-                .map(|(term, w)| {
-                    format!(
-                        "(or (bvule {term} {}) (bvuge {term} {}))",
-                        bv_lit(1000, *w).s,
-                        bv_lit(u128::MAX - 999, *w).s
-                    )
-                })
-                .collect();
-            small.extend(short(4, 1000));
-            tries.push(small.clone());
-            if !small.is_empty() {
-                // First the smallest numbers that are not negative (at most 1, 10, 1000), then
-                // small numbers of each sign (Decided by Claude, 61.10: a small input is easier
-                // to read).
-                for list in &tries {
-                    if past_deadline() {
-                        return (Verdict::NotDecided { cause: stop_cause().into() }, inlined);
-                    }
-                    let narrow = format!("{body}(assert (and {}))\n", list.join(" "));
-                    *queries += 1;
-                    if let Ok((_, Answer::Sat(found))) = solver.check(&narrow, &symbols) {
-                        model = found.into_iter().collect();
-                        break;
-                    }
-                }
-            }
-            let pick =
-                |prefix: &str, count: usize| (0..count).find(|index| model.get(&format!("|{prefix}{index}|")).map(String::as_str) == Some("true"));
-            let (Some(at_a), Some(at_b)) = (pick("pa", a.outs.len()), pick("pb", b.outs.len())) else {
-                return (
-                    Verdict::NotDecided {
-                        cause: "the model of the solver has no pair of paths".into(),
-                    },
-                    inlined,
-                );
-            };
-            let (x, y) = (&a.outs[at_a], &b.outs[at_b]);
-            // The model is a real input only if the two path conditions and the difference use
-            // only the modeled inputs.
-            if !(x.pc.x && y.pc.x && differs[at_a][at_b].x) {
-                // The same calls in a different order (design 61.12, C3).
-                // The pair of the model first, then each pair of paths that return (the model can
-                // select a pair of paths that stop at different calls).
-                let returns = |paths: &[PathOut]| {
-                    paths
-                        .iter()
-                        .filter(|out| matches!(out.exit, Exit::Return(_)))
-                        .map(|out| out.calls.clone())
-                        .collect::<Vec<_>>()
-                };
-                let others = returns(&a.outs)
-                    .into_iter()
-                    .flat_map(|p| returns(&b.outs).into_iter().map(move |q| (p.clone(), q)));
-                let names = |list: &[(String, String)]| list.iter().map(|(name, _)| (name.clone(), String::new())).collect::<Vec<_>>();
-                let pairs: Vec<(CallList, CallList)> = std::iter::once((x.calls.clone(), y.calls.clone())).chain(others).collect();
-                // The names first (two calls that read each other's write have other inputs on
-                // the two sides), then the names with the inputs (one callee with other inputs).
-                let by_name = pairs.iter().find_map(|(p, q)| call_order(&names(p), &names(q)));
-                if let Some(moved) = by_name.or_else(|| pairs.iter().find_map(|(p, q)| call_order(p, q))) {
-                    return (
-                        Verdict::NotDecided {
-                            cause: format!("the order of the calls changes: {}", moved.join(", ")),
-                        },
-                        inlined,
-                    );
-                }
-                let base = "the difference depends on the result of a call or on a value that the check does not model";
-                let cause = if inline_all {
-                    base.to_string()
-                } else if inlined.is_empty() {
-                    format!("{base} (no callee inlined)")
-                } else {
-                    format!("{base} (only the changed callees and the small helpers of the standard library inlined)")
-                };
-                return (Verdict::NotDecided { cause }, inlined);
-            }
-            // The values of the two outcomes: a second query with the inputs of the model.
-            let mut wanted = Vec::new();
-            for out in [x, y] {
-                if let Exit::Return(value) = &out.exit {
-                    terms_of(value, &mut wanted);
-                }
-                for value in &out.after {
-                    terms_of(value, &mut wanted);
-                }
-            }
-            let mut fixed = String::new();
-            for line in &decls.lines {
-                fixed.push_str(line);
-                fixed.push('\n');
-            }
-            // The assumptions fix the parts of an input that the model does not give (the length
-            // of a sequence, design 64).
-            for line in &decls.assume {
-                let _ = writeln!(fixed, "(assert {line})");
-            }
-            for symbol in &symbols {
-                // A value of an opaque sort (`Opaque!val!0`) has no text for an assertion.
-                if let Some(value) = model.get(symbol)
-                    && symbol.starts_with("|in ")
-                    && !value.contains("!val!")
-                {
-                    let _ = writeln!(fixed, "(assert (= {symbol} {value}))");
-                }
-            }
-            let mut values = model.clone();
-            if past_deadline() {
-                return (Verdict::NotDecided { cause: stop_cause().into() }, inlined);
-            }
-            if !wanted.is_empty() {
-                // A name for each term: the solver gives the value of a name.
-                let mut names = Vec::new();
-                for (index, term) in wanted.iter().enumerate() {
-                    let sort_text = [x, y].iter().find_map(|out| {
-                        let mut all: Vec<(String, T)> = out.after.iter().flat_map(flatten).collect();
-                        if let Exit::Return(value) = &out.exit {
-                            all.extend(flatten(value));
-                        }
-                        all.into_iter().find(|(_, found)| found.s == *term).map(|(sort_text, _)| sort_text)
-                    });
-                    let Some(sort_text) = sort_text else { continue };
-                    let _ = writeln!(fixed, "(define-fun |w{index}| () {sort_text} {term})");
-                    names.push((format!("|w{index}|"), term.clone()));
-                }
-                *queries += 1;
-                let request: Vec<String> = names.iter().map(|(name, _)| name.clone()).collect();
-                if let Ok((_, Answer::Sat(found))) = solver.check(&fixed, &request) {
-                    let found: BTreeMap<String, String> = found.into_iter().collect();
-                    for (name, term) in &names {
-                        if let Some(value) = found.get(name) {
-                            values.insert(term.clone(), value.clone());
-                        }
-                    }
-                }
-            }
-            let ret_ty = Ty {
-                ir: new.ir.clone(),
-                id: new.ir.l[0],
-            };
-            // A reference input shows its target: `x = &5`.
-            let shown = |value: &V, ty: &Ty| -> String {
-                match (value, ty.get()) {
-                    (V::Ptr(loc), Some(IrTy::Ref(_, inner))) if loc.path.is_empty() => {
-                        format!("&{}", value_text(&slots[loc.slot], Some(&ty.at(*inner)), &values))
-                    }
-                    _ => value_text(value, Some(ty), &values),
-                }
-            };
-            let input = decls
-                .inputs
-                .iter()
-                .map(|(name, value, ty)| format!("{name} = {}", shown(value, ty)))
-                .collect::<Vec<_>>()
-                .join(", ");
-            let input = if input.is_empty() { "each input".to_string() } else { input };
-            let mut_names: Vec<(String, Option<Ty>)> = muts
-                .iter()
-                .map(|slot| {
-                    (
-                        decls
-                            .mut_names
-                            .iter()
-                            .find(|(at, _)| at == slot)
-                            .map_or_else(|| "*_".into(), |(_, name)| name.clone()),
-                        types[*slot].clone(),
-                    )
-                })
-                .collect();
-            let before = outcome_text(
-                x,
-                Some(&Ty {
-                    ir: old.ir.clone(),
-                    id: old.ir.l[0],
-                }),
-                &values,
-                y,
-                &mut_names,
-            );
-            let after = outcome_text(y, Some(&ret_ty), &values, x, &mut_names);
-            let (before, after) = if before == after {
-                (format!("{before} (a different effect or value behind a reference)"), after)
-            } else {
-                (before, after)
-            };
-            // [R75.1-1] The calls of the suggested test of the difference: the input as Rust
-            // expressions, and the pattern of the outcome of each version.
-            let run = run_case(
-                decls,
-                slots,
-                types,
-                muts,
-                (
-                    x,
-                    &Ty {
-                        ir: old.ir.clone(),
-                        id: old.ir.l[0],
-                    },
-                ),
-                (y, &ret_ty),
-                &values,
-            );
-            (
-                Verdict::Different {
-                    input,
-                    before,
-                    after,
-                    run: Some(Box::new(run)),
-                },
-                inlined,
-            )
         }
     }
 }
