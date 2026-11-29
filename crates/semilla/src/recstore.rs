@@ -19,6 +19,10 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
+#[path = "recstore_resolve.rs"]
+mod resolve;
+use resolve::{Resolved, last_line_start, read_from, write_resolved};
+
 /// The key of a folder in memory: the folder and the time of its `.complete` file.
 pub(crate) type FolderKey = (PathBuf, std::time::SystemTime);
 
@@ -746,34 +750,10 @@ impl std::error::Error for MissingBody {}
 /// the file go to `keys` (the pointer list of the file). A file with no keys line (a fresh
 /// unit, or a build with no keys) does not change.
 pub(crate) fn resolve_bodies(db: &Arc<Db>, file: &Path, keys: &Path) -> Result<()> {
-    use std::io::{BufRead as _, Write as _};
     // [R93.7-1] A stream of the lines: the file is read two times (the place of the last line,
     // then each line), and no text of the whole file is in memory.
-    let mut last_seen = 0u64;
-    let mut count = 0usize;
-    {
-        let mut reader = std::io::BufReader::new(std::fs::File::open(file)?);
-        let mut line = Vec::new();
-        let mut at = 0u64;
-        loop {
-            line.clear();
-            let read = reader.read_until(b'\n', &mut line)?;
-            if read == 0 {
-                break;
-            }
-            last_seen = at;
-            at += read as u64;
-            count += 1;
-        }
-    }
-    let tail = {
-        use std::io::{Read as _, Seek as _};
-        let mut handle = std::fs::File::open(file)?;
-        handle.seek(std::io::SeekFrom::Start(last_seen))?;
-        let mut text = String::new();
-        handle.read_to_string(&mut text)?;
-        text
-    };
+    let (last_seen, count) = last_line_start(file)?;
+    let tail = read_from(file, last_seen)?;
     let Ok(serde_json::Value::Object(tail)) = serde_json::from_str::<serde_json::Value>(tail.trim_end()) else {
         return Ok(());
     };
@@ -794,58 +774,13 @@ pub(crate) fn resolve_bodies(db: &Arc<Db>, file: &Path, keys: &Path) -> Result<(
         anyhow::bail!("the keys line of {} does not have one key for each body line", file.display());
     }
     let temporary = file.with_extension("resolve");
-    let mut out = std::io::BufWriter::new(std::fs::File::create(&temporary)?);
-    let mut reader = std::io::BufReader::new(std::fs::File::open(file)?);
-    // [R99.8-1] The new records with a key, for the store.
-    let mut fresh: Vec<(String, String)> = Vec::new();
-    let (mut from_store, mut new, mut written, mut moved) = (0u64, 0u64, 0u64, 0u64);
-    let mut line = String::new();
-    for at in 0..count - 1 {
-        line.clear();
-        reader.read_line(&mut line)?;
-        let text = line.trim_end_matches('\n');
-        let key = at.checked_sub(1).and_then(|at| list[at].clone());
-        let pointer = text
-            .starts_with(&format!("{{\"{POINTER_MEMBER}\""))
-            .then(|| {
-                serde_json::from_str::<serde_json::Value>(text)
-                    .ok()
-                    .and_then(|value| value.get(POINTER_MEMBER).and_then(|key| key.as_str()).map(str::to_string))
-            })
-            .flatten();
-        match (pointer, key) {
-            (Some(pointer), _) => {
-                // [R99.8-1] The stored record, with each place moved by the move of its item.
-                let found = db.get(Kind::Body, &format!("{BODY_PHASE} {pointer}"), BODY_FORMAT, |payload| {
-                    let text = std::str::from_utf8(payload).ok()?;
-                    let (head, record) = text.split_once('\n')?;
-                    let used: crate::relocate::Used = serde_json::from_str(head).ok()?;
-                    match crate::relocate::relocate(record, &used, &table) {
-                        Ok(None) => out.write_all(record.as_bytes()).ok().map(|()| false),
-                        Ok(Some(moved)) => out.write_all(moved.as_bytes()).ok().map(|()| true),
-                        Err(_) => None,
-                    }
-                });
-                let Some(was_moved) = found else {
-                    drop(out);
-                    let _ = std::fs::remove_file(&temporary);
-                    return Err(MissingBody(pointer).into());
-                };
-                from_store += 1;
-                moved += u64::from(was_moved);
-            }
-            (None, Some(key)) => {
-                out.write_all(text.as_bytes())?;
-                fresh.push((key, text.to_string()));
-                new += 1;
-                written += text.len() as u64;
-            }
-            (None, None) => out.write_all(text.as_bytes())?,
-        }
-        out.write_all(b"\n")?;
-    }
-    out.flush()?;
-    drop(out);
+    let Resolved {
+        fresh,
+        from_store,
+        new,
+        written,
+        moved,
+    } = write_resolved(db, file, &temporary, &list, &table, count)?;
     std::fs::rename(&temporary, file)?;
     if let Some(parent) = keys.parent() {
         std::fs::create_dir_all(parent)?;

@@ -307,6 +307,105 @@ fn kind(verdict: &Verdict) -> &'static str {
     }
 }
 
+// Each pair: the body, the kind of its result, and a part of the cause or the input.
+const EXPECTED: &[(&str, &str, &str)] = &[
+    ("shop::pure_pair", "equivalent", ""),
+    ("shop::two_muts", "equivalent", ""),
+    ("shop::one_mut", "different", "a = &"),
+    (
+        "shop::one_mut_loop",
+        "not decided",
+        "the order of the calls changes: shop::spin, shop::twist",
+    ),
+    ("shop::read_other", "equivalent", ""),
+    ("shop::read_same", "different", "a = &"),
+    // R69.3-1: the message of a panic is a part of its outcome, so two panics in another
+    // order are a sure difference when their messages differ.
+    (
+        "shop::two_panics",
+        "different",
+        "before: \"panics (`std::rt::panic_fmt` with the message \\\"too large\\\")\", after: \"panics (`std::rt::panic_fmt` with the message \\\"odd\\\")",
+    ),
+    ("shop::panic_and_pure", "equivalent", ""),
+    (
+        "shop::panic_and_write",
+        "different",
+        "with `*a` = 3\", after: \"panics (`std::rt::panic_fmt` with the message \\\"too large\\\") with `*a` = 4",
+    ),
+    ("shop::two_cells", "not decided", "the order of the calls changes: shop::touch"),
+    ("shop::static_hits", "equivalent", ""),
+    ("shop::static_twice", "not decided", ""),
+    ("shop::static_table", "equivalent", ""),
+    ("shop::static_mut", "not decided", "the order of the calls changes"),
+    ("shop::io", "not decided", "the order of the calls changes"),
+    ("shop::io_pure", "equivalent", ""),
+    ("shop::dyn_call", "not decided", "the order of the calls changes"),
+    ("shop::pointer_call", "equivalent", ""),
+    ("shop::raw", "not decided", "the order of the calls changes: shop::put"),
+    ("shop::exit_pure", "equivalent", ""),
+    ("shop::exit_io", "not decided", ""),
+    ("shop::behind_ref", "not decided", ""),
+    (
+        "shop::push_two",
+        "different",
+        "returns () with `*v` = [1, 2]\", after: \"returns () with `*v` = [2, 1]",
+    ),
+    ("shop::push_same", "equivalent", ""),
+    ("shop::push_pair", "equivalent", ""),
+    ("shop::len_other", "equivalent", ""),
+    ("shop::len_same", "different", ""),
+    ("shop::make", "equivalent", ""),
+    ("shop::make_n", "different", "capacity overflow"),
+    ("shop::pop_one", "equivalent", ""),
+    ("shop::pop_more", "different", ""),
+    ("shop::empty", "equivalent", ""),
+    ("shop::empty_wrong", "different", ""),
+    ("shop::clear_all", "equivalent", ""),
+    ("shop::clear_wrong", "different", ""),
+    ("shop::insert_end", "equivalent", ""),
+    ("shop::insert_one", "different", "insertion index"),
+    ("shop::remove_first", "equivalent", ""),
+    ("shop::remove_guard", "different", "removal index"),
+    ("shop::swap_two", "equivalent", ""),
+    ("shop::swap_wrong", "different", ""),
+    ("shop::get_or", "equivalent", ""),
+    ("shop::get_wrong", "different", ""),
+    ("shop::first_or", "equivalent", ""),
+    ("shop::last_or", "different", ""),
+    ("shop::index_vec", "equivalent", ""),
+    ("shop::index_guard", "different", "bounds"),
+    ("shop::extend_two", "equivalent", ""),
+    ("shop::extend_wrong", "different", ""),
+    ("shop::array_at", "different", "i = 2"),
+    ("shop::pick", "different", "bounds"),
+    ("shop::slice_at", "equivalent", ""),
+    ("shop::extend_slice", "different", "`*v` = [0, 1]"),
+    ("shop::after_stop", "different", "x = 0"),
+    ("shop::scope_drop", "not decided", "the order of the calls changes"),
+    ("shop::free_drop", "equivalent", ""),
+    ("shop::cells", "not decided", "the order of the calls changes: shop::mark, shop::touch"),
+    (
+        "shop::pairs",
+        "not decided",
+        "the order of the calls changes: std::vec::Vec::<(u32, u32)>::push",
+    ),
+    ("shop::total", "not decided", ""),
+    // R65.3-8: a panic is a callee that never returns and has `#[track_caller]`, not a name
+    // prefix. `catch_unwind` runs its closure (`hit()` writes a static), so the order of the
+    // two calls stays; the old prefix `std::panicking::` made it a stop with no effect, and
+    // the check gave "equivalent" (a false proof). `set_hook` and `take_hook` write the
+    // global hook: a world effect.
+    ("shop::caught_order", "not decided", "the order of the calls changes"),
+    // Two calls of `catch_unwind(hit)` give two values (the counter changes): the old prefix
+    // rule made each one a value of its arguments, so `a - b` was `a - a` ("equivalent").
+    ("shop::caught_twice", "not decided", ""),
+    ("shop::hook_order", "not decided", "the order of the calls changes"),
+    ("shop::set_order", "not decided", ""),
+    ("shop::hook_pure", "equivalent", ""),
+    // A function of the workspace that never returns and has `#[track_caller]` is a stop.
+    ("shop::fail_order", "equivalent", ""),
+];
+
 // rule+ R64.2-1
 // rule- R64.2-1
 // rule+ R64.2-2
@@ -341,106 +440,8 @@ fn each_effect_keeps_the_order_of_a_call_and_a_call_with_no_effect_is_a_value() 
         records(&scratch, "old", &format!("{HELPERS}{OLD}")),
         records(&scratch, "new", &format!("{HELPERS}{NEW}")),
     );
-    // Each pair: the body, the kind of its result, and a part of the cause or the input.
-    let expected: &[(&str, &str, &str)] = &[
-        ("shop::pure_pair", "equivalent", ""),
-        ("shop::two_muts", "equivalent", ""),
-        ("shop::one_mut", "different", "a = &"),
-        (
-            "shop::one_mut_loop",
-            "not decided",
-            "the order of the calls changes: shop::spin, shop::twist",
-        ),
-        ("shop::read_other", "equivalent", ""),
-        ("shop::read_same", "different", "a = &"),
-        // R69.3-1: the message of a panic is a part of its outcome, so two panics in another
-        // order are a sure difference when their messages differ.
-        (
-            "shop::two_panics",
-            "different",
-            "before: \"panics (`std::rt::panic_fmt` with the message \\\"too large\\\")\", after: \"panics (`std::rt::panic_fmt` with the message \\\"odd\\\")",
-        ),
-        ("shop::panic_and_pure", "equivalent", ""),
-        (
-            "shop::panic_and_write",
-            "different",
-            "with `*a` = 3\", after: \"panics (`std::rt::panic_fmt` with the message \\\"too large\\\") with `*a` = 4",
-        ),
-        ("shop::two_cells", "not decided", "the order of the calls changes: shop::touch"),
-        ("shop::static_hits", "equivalent", ""),
-        ("shop::static_twice", "not decided", ""),
-        ("shop::static_table", "equivalent", ""),
-        ("shop::static_mut", "not decided", "the order of the calls changes"),
-        ("shop::io", "not decided", "the order of the calls changes"),
-        ("shop::io_pure", "equivalent", ""),
-        ("shop::dyn_call", "not decided", "the order of the calls changes"),
-        ("shop::pointer_call", "equivalent", ""),
-        ("shop::raw", "not decided", "the order of the calls changes: shop::put"),
-        ("shop::exit_pure", "equivalent", ""),
-        ("shop::exit_io", "not decided", ""),
-        ("shop::behind_ref", "not decided", ""),
-        (
-            "shop::push_two",
-            "different",
-            "returns () with `*v` = [1, 2]\", after: \"returns () with `*v` = [2, 1]",
-        ),
-        ("shop::push_same", "equivalent", ""),
-        ("shop::push_pair", "equivalent", ""),
-        ("shop::len_other", "equivalent", ""),
-        ("shop::len_same", "different", ""),
-        ("shop::make", "equivalent", ""),
-        ("shop::make_n", "different", "capacity overflow"),
-        ("shop::pop_one", "equivalent", ""),
-        ("shop::pop_more", "different", ""),
-        ("shop::empty", "equivalent", ""),
-        ("shop::empty_wrong", "different", ""),
-        ("shop::clear_all", "equivalent", ""),
-        ("shop::clear_wrong", "different", ""),
-        ("shop::insert_end", "equivalent", ""),
-        ("shop::insert_one", "different", "insertion index"),
-        ("shop::remove_first", "equivalent", ""),
-        ("shop::remove_guard", "different", "removal index"),
-        ("shop::swap_two", "equivalent", ""),
-        ("shop::swap_wrong", "different", ""),
-        ("shop::get_or", "equivalent", ""),
-        ("shop::get_wrong", "different", ""),
-        ("shop::first_or", "equivalent", ""),
-        ("shop::last_or", "different", ""),
-        ("shop::index_vec", "equivalent", ""),
-        ("shop::index_guard", "different", "bounds"),
-        ("shop::extend_two", "equivalent", ""),
-        ("shop::extend_wrong", "different", ""),
-        ("shop::array_at", "different", "i = 2"),
-        ("shop::pick", "different", "bounds"),
-        ("shop::slice_at", "equivalent", ""),
-        ("shop::extend_slice", "different", "`*v` = [0, 1]"),
-        ("shop::after_stop", "different", "x = 0"),
-        ("shop::scope_drop", "not decided", "the order of the calls changes"),
-        ("shop::free_drop", "equivalent", ""),
-        ("shop::cells", "not decided", "the order of the calls changes: shop::mark, shop::touch"),
-        (
-            "shop::pairs",
-            "not decided",
-            "the order of the calls changes: std::vec::Vec::<(u32, u32)>::push",
-        ),
-        ("shop::total", "not decided", ""),
-        // R65.3-8: a panic is a callee that never returns and has `#[track_caller]`, not a name
-        // prefix. `catch_unwind` runs its closure (`hit()` writes a static), so the order of the
-        // two calls stays; the old prefix `std::panicking::` made it a stop with no effect, and
-        // the check gave "equivalent" (a false proof). `set_hook` and `take_hook` write the
-        // global hook: a world effect.
-        ("shop::caught_order", "not decided", "the order of the calls changes"),
-        // Two calls of `catch_unwind(hit)` give two values (the counter changes): the old prefix
-        // rule made each one a value of its arguments, so `a - b` was `a - a` ("equivalent").
-        ("shop::caught_twice", "not decided", ""),
-        ("shop::hook_order", "not decided", "the order of the calls changes"),
-        ("shop::set_order", "not decided", ""),
-        ("shop::hook_pure", "equivalent", ""),
-        // A function of the workspace that never returns and has `#[track_caller]` is a stop.
-        ("shop::fail_order", "equivalent", ""),
-    ];
     let mut problems = Vec::new();
-    for (name, want, part) in expected {
+    for (name, want, part) in EXPECTED {
         let found = verdict(&old, &new, name);
         let text = format!("{found:?}");
         if kind(&found) != *want || !text.contains(part) {

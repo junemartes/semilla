@@ -19,6 +19,22 @@ mod intent;
 #[path = "suggest.rs"]
 pub(crate) mod suggest;
 
+#[path = "oracle_predict.rs"]
+mod predict;
+
+#[path = "oracle_pair.rs"]
+mod pair;
+
+#[path = "oracle_checked.rs"]
+mod checked;
+
+#[path = "oracle_instances.rs"]
+mod instances;
+
+#[path = "oracle_merge.rs"]
+mod merge;
+use checked::with_hint;
+
 /// Runs the MIR driver on the snapshots, and compares the bodies with the normal forms.
 ///
 /// Each level has one fixed build folder. Semilla updates it to each tree by delta, so cargo
@@ -644,98 +660,21 @@ impl NormalOracle {
         let truths = trees.map(|tree| self.truth(tree, base));
         let metadata = trees.map(|tree| self.metadata(tree));
         let features: Vec<String> = self.feature_names(&step.tree_after).into_iter().take(MOST_FEATURES).collect();
-        let mut candidates: Vec<Configuration> = Vec::new();
-        candidates.extend(
-            features
-                .iter()
-                .map(|name| Configuration::new(false, Features::Listed(vec![name.clone()]))),
-        );
-        candidates.push(Configuration::new(true, Features::Default));
-        candidates.extend(features.iter().map(|name| Configuration::new(true, Features::Listed(vec![name.clone()]))));
-        candidates.extend([false, true].map(|release| Configuration::new(release, Features::NoDefault)));
-        for set in self
-            .feature_sets(&[&step.tree_before, &step.tree_after])?
-            .into_iter()
-            .filter(|set| !set.is_empty())
-        {
-            candidates.extend([false, true].map(|release| Configuration::new(release, Features::Listed(set.clone()))));
-        }
-        candidates.extend([false, true].map(|release| Configuration::new(release, Features::All)));
-        let names: Vec<String> = checked.iter().map(semilla_normal::Configuration::name).collect();
-        candidates.retain(|config| !names.contains(&config.name()));
-        candidates.dedup();
+        let sets = self.feature_sets(&[&step.tree_before, &step.tree_after])?;
+        let candidates = predict::candidates(&features, sets, &checked);
         let mut out = Vec::new();
         for config in candidates {
             let mut predicted: [semilla_verify::ConfigTruth; 2] = Default::default();
             for side in 0..2 {
                 let Some(data) = &metadata[side] else { continue };
-                let state = semilla_normal::cargo::feature_state(data, &config.features);
-                let folders = package_folders(data);
-                let truth = &truths[side];
-                predicted[side] = semilla_verify::ConfigTruth {
-                    name: config.name(),
-                    known: truth.known,
-                    units: truth
-                        .units
-                        .iter()
-                        .map(|unit| {
-                            let mut cfg: std::collections::BTreeSet<String> = unit
-                                .cfg
-                                .iter()
-                                .filter(|atom| !atom.starts_with("feature=") && *atom != "debug_assertions")
-                                .cloned()
-                                .collect();
-                            let on = folders.get(&unit.package).and_then(|name| state.get(name));
-                            cfg.extend(
-                                on.into_iter()
-                                    .flatten()
-                                    .filter(|name| !name.contains([':', '/', '?']))
-                                    .map(|name| format!("feature=\"{name}\"")),
-                            );
-                            if !config.release {
-                                cfg.insert("debug_assertions".to_string());
-                            }
-                            semilla_verify::Unit { cfg, ..unit.clone() }
-                        })
-                        .collect(),
-                };
+                predicted[side] = predict::predicted_truth(&config, data, &truths[side]);
             }
             // The root file of each target whose `required-features` the configuration has and
             // no checked configuration has.
             let mut roots: [std::collections::BTreeSet<String>; 2] = Default::default();
             for side in 0..2 {
                 let Some(data) = &metadata[side] else { continue };
-                let state = semilla_normal::cargo::feature_state(data, &config.features);
-                let checked_states: Vec<_> = checked
-                    .iter()
-                    .map(|known| semilla_normal::cargo::feature_state(data, &known.features))
-                    .collect();
-                let root = std::path::Path::new(data["workspace_root"].as_str().unwrap_or(""));
-                for package in data["packages"].as_array().into_iter().flatten() {
-                    let name = package["name"].as_str().unwrap_or("");
-                    let has = |state: &BTreeMap<String, std::collections::BTreeSet<String>>, target: &serde_json::Value| {
-                        target["required-features"].as_array().is_some_and(|list| {
-                            !list.is_empty()
-                                && list
-                                    .iter()
-                                    .filter_map(|f| f.as_str())
-                                    .all(|feature| state.get(name).is_some_and(|on| on.contains(feature)))
-                        })
-                    };
-                    for target in package["targets"].as_array().into_iter().flatten() {
-                        if has(&state, target)
-                            && !checked_states.iter().any(|known| has(known, target))
-                            && let Some(path) = target["src_path"].as_str().and_then(|path| {
-                                std::path::Path::new(path)
-                                    .strip_prefix(root)
-                                    .ok()
-                                    .map(|path| path.to_string_lossy().to_string())
-                            })
-                        {
-                            roots[side].insert(path);
-                        }
-                    }
-                }
+                roots[side] = predict::new_target_roots(&config, &checked, data);
             }
             let states = [0, 1].map(|side| metadata[side].as_ref().map_or_default(|data| by_folder(data, &config.features)));
             out.push(semilla_verify::OtherConfig {
@@ -2214,211 +2153,26 @@ type PreparedSets = Vec<(SetState, BTreeMap<String, (String, usize)>)>;
 /// configurations. `prepared` has the state of each configuration and its spans; `many` has
 /// the names with two places in one configuration.
 fn merge_prepared(prepared: PreparedSets, many: &std::collections::BTreeSet<String>) -> Vec<BodyComparison> {
-    let mut spans: BTreeMap<String, (String, usize)> = BTreeMap::new();
-    let mut combined: BTreeMap<BodyKey, BodyStatus> = BTreeMap::new();
-    // The configurations of each body: those that compile it, and those where it is not equal.
-    let mut compiled: BTreeMap<BodyKey, Vec<String>> = BTreeMap::new();
-    let mut differs: BTreeMap<BodyKey, Vec<String>> = BTreeMap::new();
-    let mut config: BTreeMap<BodyKey, std::collections::BTreeSet<String>> = BTreeMap::new();
-    // The MIR elements that differ, over the configurations (design 40.3). `None`: a
-    // configuration has no element data for a changed body.
-    let mut elements: BTreeMap<BodyKey, Option<semilla_normal::elements::ElementDiff>> = BTreeMap::new();
-    // The control flow graphs of each body, for each configuration (design 60).
-    let mut graphs: BTreeMap<BodyKey, Vec<semilla_verify::flow::GraphPair>> = BTreeMap::new();
-    // The byte range of each body by its name and place (design 40.2): the "after" records win.
-    let mut ranges: BTreeMap<(String, (String, usize)), (usize, usize)> = BTreeMap::new();
-    for (state, _) in &prepared {
-        for levels in [&state.sides.before, &state.sides.after] {
-            for record in levels.get("n0").into_iter().flatten() {
-                if let Some((span, range)) = record.span.as_ref().and_then(|span| Some((span, span.range?))) {
-                    ranges.insert((record.name.clone(), (span.file.clone(), span.line_start)), range);
-                }
-            }
-        }
-    }
+    let mut merged = merge::Merged::new(merge::body_ranges(&prepared));
     // The names with N0 records in two files in one tree of a checked configuration: each
     // file is a source body (R61.14-1). In each configuration, each comparison of such a name
     // has the key of the file of its records, also in a configuration that compiles only one
     // of them (R61.16-1). Before, such a comparison had the name as its key and the span of
     // the name, so the records of one file went to the body of the other file.
     let two_files: std::collections::BTreeSet<String> = prepared.iter().flat_map(|(state, _)| state.sides.two_files.iter().cloned()).collect();
-    // The keys of a name of `two_files` with no source file: no span (see `key_of`).
-    let mut no_file: std::collections::BTreeSet<BodyKey> = std::collections::BTreeSet::new();
     for (state, own) in prepared {
-        // The place of each source body of a name with more than one (R61.14-1): the span
-        // of its record in its file; the "after" records win, then the first place.
-        let mut source_places: BTreeMap<(&str, &str), (String, usize)> = BTreeMap::new();
-        // The one file of the records of each name of `two_files` in this configuration:
-        // the "after" records win. `None`: the records of a tree are in two files.
-        let mut one_file: BTreeMap<&str, Option<&str>> = BTreeMap::new();
-        for levels in [&state.sides.after, &state.sides.before] {
-            let records: Vec<&semilla_normal::BodyRecord> = levels.get("n0").into_iter().flatten().collect();
-            let mut places: BTreeMap<(&str, &str), (String, usize)> = BTreeMap::new();
-            let mut files: BTreeMap<&str, std::collections::BTreeSet<&str>> = BTreeMap::new();
-            for (name, targets) in target_files(levels) {
-                if two_files.contains(name) {
-                    files.insert(name, targets.into_values().collect());
-                }
-            }
-            for record in &records {
-                let Some(span) = &record.span else { continue };
-                let place = (span.file.clone(), span.line_start);
-                match places.get_mut(&(record.name.as_str(), span.file.as_str())) {
-                    Some(known) if place < *known => *known = place,
-                    Some(_) => {}
-                    None => {
-                        places.insert((record.name.as_str(), span.file.as_str()), place);
-                    }
-                }
-            }
-            for (key, place) in places {
-                source_places.entry(key).or_insert(place);
-            }
-            for (name, files) in files {
-                one_file
-                    .entry(name)
-                    .or_insert_with(|| if files.len() == 1 { files.first().copied() } else { None });
-            }
-        }
-        let key_of = |comparison: &semilla_normal::BodyComparison| -> BodyKey {
-            let name = &comparison.name;
-            if let Some(file) = &comparison.place {
-                return (
-                    name.clone(),
-                    source_places
-                        .get(&(name.as_str(), file.as_str()))
-                        .cloned()
-                        .or_else(|| Some((file.clone(), 0))),
-                );
-            }
-            if two_files.contains(name) {
-                // A comparison of a name with two source bodies that is not split: its
-                // records are in one file in this configuration. Records in two files of
-                // one tree with no split (records with no target) give no source body.
-                let file = one_file.get(name.as_str()).copied().flatten();
-                return (name.clone(), file.and_then(|file| source_places.get(&(name.as_str(), file)).cloned()));
-            }
-            (name.clone(), if many.contains(name) { None } else { own.get(name).cloned() })
+        let (source_places, one_file) = merge::source_files(&state, &two_files);
+        let keys = merge::KeyOf {
+            source_places: &source_places,
+            one_file: &one_file,
+            two_files: &two_files,
+            many,
+            own: &own,
         };
-        let name = state.config.name();
-        // The N0 record of each name and target of each side (design 64, part D).
-        let by_key = |levels: &'_ semilla_normal::Levels| -> std::collections::HashMap<(String, String), usize> {
-            levels
-                .get("n0")
-                .into_iter()
-                .flatten()
-                .enumerate()
-                .map(|(index, record)| ((record.name.clone(), record.target.clone()), index))
-                .collect()
-        };
-        let (before_keys, after_keys) = (by_key(&state.sides.before), by_key(&state.sides.after));
-        let record_of = |levels: &'_ semilla_normal::Levels,
-                         keys: &std::collections::HashMap<(String, String), usize>,
-                         key: &Option<(String, String)>|
-         -> Option<Vec<(String, String)>> {
-            let index = *keys.get(key.as_ref()?)?;
-            // Only the constant values: the rest of a record is large.
-            Some(levels.get("n0")?.get(index)?.cv.clone())
-        };
-        // R73.2-1: the initial values of the statics with interior mutability.
-        let statics_of = |levels: &'_ semilla_normal::Levels,
-                          keys: &std::collections::HashMap<(String, String), usize>,
-                          key: &Option<(String, String)>|
-         -> Option<Vec<(String, String)>> {
-            let index = *keys.get(key.as_ref()?)?;
-            Some(levels.get("n0")?.get(index)?.sv.clone())
-        };
-        for comparison in state.comparisons.iter() {
-            let key = key_of(comparison);
-            if key.1.is_none() && two_files.contains(&key.0) {
-                no_file.insert(key.clone());
-            }
-            if !comparison.graphs.is_empty() {
-                graphs.entry(key.clone()).or_default().extend(comparison.graphs.iter().map(|pair| {
-                    let consts = changed_consts(
-                        record_of(&state.sides.before, &before_keys, &pair.old_key).as_ref(),
-                        record_of(&state.sides.after, &after_keys, &pair.new_key).as_ref(),
-                    );
-                    let statics = changed_consts(
-                        statics_of(&state.sides.before, &before_keys, &pair.old_key).as_ref(),
-                        statics_of(&state.sides.after, &after_keys, &pair.new_key).as_ref(),
-                    );
-                    graph_pair(&name, pair, consts, statics)
-                }));
-            }
-            if !comparison.config.is_empty() {
-                config.entry(key.clone()).or_default().extend(comparison.config.iter().cloned());
-            }
-            let status = match comparison.status.clone() {
-                semilla_normal::BodyStatus::Equal { level, proof } => BodyStatus::Equal { level, proof },
-                semilla_normal::BodyStatus::Different { cfg_changed } => BodyStatus::Different { cfg_changed },
-                semilla_normal::BodyStatus::BeforeOnly => BodyStatus::BeforeOnly,
-                semilla_normal::BodyStatus::AfterOnly => BodyStatus::AfterOnly,
-            };
-            let found = match &status {
-                BodyStatus::Equal { .. } => Some(semilla_normal::elements::ElementDiff::default()),
-                BodyStatus::Different { .. } => comparison.elements.clone(),
-                _ => None,
-            };
-            let entry = elements
-                .entry(key.clone())
-                .or_insert_with(|| Some(semilla_normal::elements::ElementDiff::default()));
-            match (entry.as_mut(), found) {
-                (Some(known), Some(found)) => known.merge(found),
-                _ => *entry = None,
-            }
-            compiled.entry(key.clone()).or_default().push(name.clone());
-            if !matches!(status, BodyStatus::Equal { .. }) {
-                differs.entry(key.clone()).or_default().push(name.clone());
-            }
-            let merged = match combined.remove(&key) {
-                Some(old) => combine(old, status),
-                None => status,
-            };
-            combined.insert(key, merged);
-        }
-        spans.extend(own);
+        merged.add_comparisons(&state, &keys);
+        merged.spans.extend(own);
     }
-    combined
-        .into_iter()
-        .map(|(key, status)| {
-            // The output names the configurations if the body is equal in one or more of
-            // them, and not equal in one or more (batch 5u, part A). The combined status is
-            // not `Equal`, so the note cannot make a fact neutral.
-            let all = compiled.remove(&key).unwrap_or_default();
-            let differs_in = differs.remove(&key).filter(|list| list.len() < all.len()).unwrap_or_default();
-            let equal_in = if differs_in.is_empty() {
-                Vec::new()
-            } else {
-                all.into_iter().filter(|config| !differs_in.contains(config)).collect()
-            };
-            let config = config.remove(&key).into_iter().flatten().collect();
-            let found = elements
-                .remove(&key)
-                .flatten()
-                .filter(|_| matches!(status, BodyStatus::Different { .. }))
-                .map(mir_diff);
-            let graphs = graphs.remove(&key).unwrap_or_default();
-            // A name with two source bodies gets no span by its name only (R61.16-1): the span
-            // of the name can be the span of the other body.
-            let by_name = !no_file.contains(&key);
-            let (name, place) = key;
-            let span = place.or_else(|| spans.get(&name).filter(|_| by_name).cloned());
-            let range = span.as_ref().and_then(|span| ranges.get(&(name.clone(), span.clone())).copied());
-            BodyComparison {
-                graphs,
-                span,
-                status,
-                config,
-                differs_in,
-                equal_in,
-                stopped: Vec::new(),
-                name,
-                range,
-                elements: found,
-            }
-        })
-        .collect()
+    merged.into_comparisons()
 }
 
 /// A graph of a record in the form of the verifier.
@@ -2820,70 +2574,26 @@ impl NormalOracle {
         // An equal text is a proof only if each constant item that the two texts name by its
         // path has the same values (design 64, part D, R64.5-2).
         if equal_proof && rename_text(&a.text) == b.text && changed_consts(Some(&a.cv), Some(&b.cv)).is_empty() {
-            return Answer {
-                verdict: Verdict::Equivalent("equal MIR".into()),
-                inlined: Vec::new(),
-                queries: 0,
-                millis: 0,
-                local: None,
-            };
+            return pair::answer(Verdict::Equivalent("equal MIR".into()));
         }
         // [R66.10-5] The budget stops only the costly part: the compare of two equal MIR texts
         // above needs no solver, so it gives its proof also past the budget (R77.2-2: a budget of
         // 0 solver steps).
-        if let Some(budget) = budget {
-            let cause = if budget.safety.is_some_and(|safety| std::time::Instant::now() >= safety) {
-                Some(semilla_smt::budget::SAFETY_CAUSE)
-            } else {
-                (budget.steps == 0).then_some(semilla_verify::equiv::BUDGET_CAUSE)
-            };
-            if let Some(cause) = cause {
-                return Answer {
-                    verdict: Verdict::NotChecked(cause.into()),
-                    inlined: Vec::new(),
-                    queries: 0,
-                    millis: 0,
-                    local: None,
-                };
-            }
+        if let Some(cause) = budget.as_ref().and_then(pair::budget_stop) {
+            return pair::answer(Verdict::NotChecked(cause.into()));
         }
         let form_started = std::time::Instant::now();
         let forms = (record_form(a), record_form(b));
         FORM_TIME.add(form_started);
         let (Some(form_a), Some(form_b)) = forms else {
-            return Answer {
-                verdict: Verdict::NotDecided("a record has no form (an old record)".into()),
-                inlined: Vec::new(),
-                queries: 0,
-                millis: 0,
-                local: None,
-            };
+            return pair::answer(Verdict::NotDecided("a record has no form (an old record)".into()));
         };
         let changed_names: Vec<String> = changed.iter().cloned().collect();
         // The forms of the standard library and of the instances: of the body and of each
         // changed body that the check can inline (each changed callee, to the inline depth).
-        let with_changed = |side: &EquivSide<'_>, record: &semilla_normal::BodyRecord| -> BTreeMap<String, std::sync::Arc<semilla_smt::mir::Ir>> {
-            let mut list = vec![record];
-            let mut at = 0;
-            while at < list.len() && list.len() < 32 {
-                let current = list[at];
-                at += 1;
-                // The callees of the body, changed or not: the second try of the check inlines
-                // each callee with a form, and the callees of the standard library of an
-                // inlined body need their forms too (design 64).
-                for callee in &current.callees {
-                    if let Some(found) = side.find(callee, &record.target, &record.unit)
-                        && !list.iter().any(|known| std::ptr::eq(*known, found))
-                    {
-                        list.push(found);
-                    }
-                }
-            }
-            std_forms(&list)
-        };
         let std_started = std::time::Instant::now();
-        let std_a = with_changed(old, a);
-        let std_b = with_changed(new, b);
+        let std_a = pair::with_changed(old, a);
+        let std_b = pair::with_changed(new, b);
         STD_FORM_TIME.add(std_started);
         let target_a = a.target.clone();
         let target_b = b.target.clone();
@@ -2912,44 +2622,8 @@ impl NormalOracle {
         let checked = semilla_smt::mir::check_bodies_until(solver, &side_a, &side_b, &step, budget);
         SOLVE_TIME.add(solve_started);
         // A body check over 1 s (design 66, part D): one line with `SEMILLA_TIMING`.
-        if std::env::var_os("SEMILLA_TIMING").is_some() && (solve_started.elapsed() > std::time::Duration::from_secs(1) || checked.steps > 10_000_000)
-        {
-            eprintln!(
-                "[timing] the body check of {}: {:.2} s ({} solver queries, {} solver steps)",
-                b.name,
-                solve_started.elapsed().as_secs_f64(),
-                checked.queries,
-                checked.steps
-            );
-        }
-        let verdict = match checked.verdict {
-            semilla_smt::mir::Verdict::Equivalent { method } => Verdict::Equivalent(method),
-            // [R75.1-1] The calls of the suggested test get the record names, the targets, and
-            // the places of the two bodies (design 75).
-            semilla_smt::mir::Verdict::Different { input, before, after, run } => {
-                let test = match run {
-                    Some(mut case) => {
-                        for call in &mut case.calls {
-                            let record = if call.side == semilla_core::run::RunSide::Before { a } else { b };
-                            call.name.clone_from(&record.name);
-                            call.target.clone_from(&record.target);
-                            call.value = record.value;
-                            if let Some(span) = &record.span {
-                                call.file.clone_from(&span.file);
-                                call.line = span.line_start;
-                            }
-                        }
-                        semilla_verify::equiv::TestNote::Open(case)
-                    }
-                    None => semilla_verify::equiv::TestNote::None,
-                };
-                Verdict::Different { input, before, after, test }
-            }
-            // A check that its budget stops (R66.9-2, R77.2-2): not checked, as a check that the
-            // budget of the step does not start. The safety time limit has its own cause.
-            semilla_smt::mir::Verdict::NotDecided { cause } if semilla_smt::budget::is_stop(&cause) => Verdict::NotChecked(cause),
-            semilla_smt::mir::Verdict::NotDecided { cause } => Verdict::NotDecided(cause),
-        };
+        pair::note_slow_check(&b.name, solve_started, &checked);
+        let verdict = pair::verdict_of(checked.verdict, a, b);
         Answer {
             verdict,
             inlined: checked.inlined,
@@ -3127,157 +2801,28 @@ impl BodyOracle for NormalOracle {
     }
 
     fn instances(&self, step: &Step, renames: &BTreeMap<String, String>) -> Vec<semilla_verify::equiv::InstanceLine> {
-        use semilla_verify::equiv::{InstanceLine, type_names};
         let Ok(checked) = self.checked(step) else { return Vec::new() };
         let renames: Vec<(String, String)> = renames.iter().map(|(old, new)| (old.clone(), new.clone())).collect();
         let rename = |text: &str| semilla_normal::paths::rename(text, &renames);
-        let mut out: Vec<InstanceLine> = Vec::new();
-        let mut push = |line: InstanceLine| {
-            if !out.iter().any(|known| known.text == line.text) {
-                out.push(line);
-            }
-        };
-        let short = |text: &str| {
-            text.rsplit_once("::<").map_or(text.to_string(), |(path, args)| {
-                format!("{}::<{args}", path.rsplit("::").next().unwrap_or(path))
-            })
-        };
+        let mut lines = instances::InstanceLines::default();
         for config in &checked {
-            // The instances by the root, the generic body (the names of the new tree), and the
-            // source body of the root: its file, if the root name has more than one source
-            // body (two packages can each have a target with one kind and one name, R61.14-1).
-            type Instances = BTreeMap<(String, String, String), BTreeMap<String, Vec<(String, String)>>>;
             let Ok(sides) = self.sides(step, config) else { continue };
             let empty = semilla_normal::Records::default();
             let (old, new) = (sides.before.get("n0").unwrap_or(&empty), sides.after.get("n0").unwrap_or(&empty));
-            let collect = |records: &[semilla_normal::BodyRecord], map: &dyn Fn(&str) -> String| -> Instances {
-                let file_of = |record: &semilla_normal::BodyRecord| record.span.as_ref().map_or_default(|span| span.file.clone());
-                let mut files: BTreeMap<&str, std::collections::BTreeSet<String>> = BTreeMap::new();
-                for record in records.iter().filter(|record| !record.inst.is_empty()) {
-                    files.entry(record.name.as_str()).or_default().insert(file_of(record));
-                }
-                let mut found: Instances = BTreeMap::new();
-                for record in records {
-                    let file = if files.get(record.name.as_str()).is_some_and(|set| set.len() > 1) {
-                        file_of(record)
-                    } else {
-                        String::new()
-                    };
-                    for instance in &record.inst {
-                        found
-                            .entry((map(&record.name), file.clone(), map(&instance.g)))
-                            .or_default()
-                            .insert(map(&instance.t), instance.c.iter().map(|(a, b)| (map(a), map(b))).collect());
-                    }
-                }
-                found
-            };
-            let (a, b) = (collect(old, &rename), collect(new, &|text: &str| text.to_string()));
-            let keys: std::collections::BTreeSet<&(String, String, String)> = a.keys().chain(b.keys()).collect();
-            let empty_map = BTreeMap::new();
-            for key in keys {
-                let (x, y) = (a.get(key).unwrap_or(&empty_map), b.get(key).unwrap_or(&empty_map));
-                let generic = &key.2;
-                // An instance on the two sides with a changed resolved callee.
-                for (text, calls) in y {
-                    if let Some(before) = x.get(text)
-                        && before != calls
-                    {
-                        for (call, target) in calls.iter().filter(|call| !before.contains(call)) {
-                            let was = before
-                                .iter()
-                                .find(|(other, _)| other == call)
-                                .map_or_default(|(_, target)| format!(" (before: `{target}`)"));
-                            push(InstanceLine {
-                                body: generic.clone(),
-                                text: format!("instance {}: call `{call}` resolves to `{target}`{was}", short(text)),
-                                names: [
-                                    type_names(&before.iter().map(|(_, b)| b.as_str()).collect::<Vec<_>>().join(" ")),
-                                    type_names(target),
-                                ],
-                            });
-                        }
-                    }
-                }
-                let removed: Vec<&String> = x.keys().filter(|text| !y.contains_key(*text)).collect();
-                let added: Vec<&String> = y.keys().filter(|text| !x.contains_key(*text)).collect();
-                if removed.len() == 1 && added.len() == 1 {
-                    // The instance of one root changes: name the old instance.
-                    let (was, now) = (removed[0], added[0]);
-                    let names = [
-                        type_names(was).into_iter().filter(|name| !type_names(now).contains(name)).collect(),
-                        type_names(now).into_iter().filter(|name| !type_names(was).contains(name)).collect(),
-                    ];
-                    let calls = &y[now];
-                    if calls.is_empty() {
-                        push(InstanceLine {
-                            body: generic.clone(),
-                            text: format!("instance {} (before: the instance {})", short(now), short(was)),
-                            names: names.clone(),
-                        });
-                    }
-                    for (call, target) in calls {
-                        push(InstanceLine {
-                            body: generic.clone(),
-                            text: format!(
-                                "instance {}: call `{call}` resolves to `{target}` (before: the instance {})",
-                                short(now),
-                                short(was)
-                            ),
-                            names: names.clone(),
-                        });
-                    }
-                } else {
-                    for text in removed {
-                        push(InstanceLine {
-                            body: generic.clone(),
-                            text: format!("− instance {}", short(text)),
-                            names: [type_names(text), Vec::new()],
-                        });
-                    }
-                    for text in added {
-                        push(InstanceLine {
-                            body: generic.clone(),
-                            text: format!("+ instance {}", short(text)),
-                            names: [Vec::new(), type_names(text)],
-                        });
-                    }
-                }
-            }
+            let (a, b) = (
+                instances::collect_instances(old, rename),
+                instances::collect_instances(new, |text: &str| text.to_string()),
+            );
+            lines.instance_changes(&a, &b);
             // The candidates of the `dyn` calls (B3): the types that the workspace converts to
             // `dyn Trait`.
-            let casts =
-                |records: &[semilla_normal::BodyRecord], map: &dyn Fn(&str) -> String| -> BTreeMap<String, std::collections::BTreeSet<String>> {
-                    let mut found: BTreeMap<String, std::collections::BTreeSet<String>> = BTreeMap::new();
-                    for record in records {
-                        for (name, ty) in &record.dyn_casts {
-                            found.entry(map(name)).or_default().insert(map(ty));
-                        }
-                    }
-                    found
-                };
-            let (a, b) = (casts(old, &rename), casts(new, &|text: &str| text.to_string()));
-            let traits: std::collections::BTreeSet<&String> = a.keys().chain(b.keys()).collect();
-            let none = std::collections::BTreeSet::new();
-            for name in traits {
-                let (x, y) = (a.get(name).unwrap_or(&none), b.get(name).unwrap_or(&none));
-                if x == y {
-                    continue;
-                }
-                let mut parts: Vec<String> = y.difference(x).map(|ty| format!("+`{ty}`")).collect();
-                parts.extend(x.difference(y).map(|ty| format!("−`{ty}`")));
-                let names = [
-                    x.difference(y).flat_map(|ty| type_names(ty)).collect(),
-                    y.difference(x).flat_map(|ty| type_names(ty)).collect(),
-                ];
-                push(InstanceLine {
-                    body: format!("dyn {name}"),
-                    text: format!("the candidates of a call through `dyn {name}`: {}", parts.join(", ")),
-                    names,
-                });
-            }
+            let (a, b) = (
+                instances::collect_casts(old, rename),
+                instances::collect_casts(new, |text: &str| text.to_string()),
+            );
+            lines.cast_changes(&a, &b);
         }
-        out
+        lines.out
     }
 
     fn equivalence(
@@ -3822,22 +3367,9 @@ impl NormalOracle {
         let list = self.list_of(step)?;
         // The feature selections that the verifier added for a proof in this step (batch 5u,
         // part C). An added configuration is a configuration of the list as each other one.
-        let (extra, hint) = {
-            let mut state = self.added.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-            let extra = state.selections.get(&key).cloned().unwrap_or_default();
-            if let Some((_, _, checked, log)) = state.memo.iter().find(|(step, list, _, _)| *step == key && *list == extra) {
-                if let Ok(mut all) = self.log.lock() {
-                    all.insert(key, log.clone());
-                }
-                return Ok(checked.clone());
-            }
-            // The hint: only with the first builds of a step, and only with the full list.
-            let hint = if list.is_none() && state.hinted.insert(key.clone()) {
-                std::fs::read_to_string(self.repo.cache_dir().join(HINT_FILE)).map_or_default(|text| parse_hint(&text))
-            } else {
-                Vec::new()
-            };
-            (extra, hint)
+        let (extra, hint) = match self.added_and_hint(&key, list.is_none()) {
+            std::ops::ControlFlow::Break(checked) => return Ok(checked),
+            std::ops::ControlFlow::Continue(found) => found,
         };
         let (listed, same) = match &list {
             None => self.configurations_with(&step.tree_before, &step.tree_after, &extra)?,
@@ -3860,15 +3392,7 @@ impl NormalOracle {
         let configs: Vec<Configuration> = listed.iter().map(|(config, _)| config.clone()).collect();
         // The builds of the hint run with the builds of the list. Their results, and their
         // errors, have no use: only the list decides the checked configurations.
-        let mut all = configs.clone();
-        for features in hint {
-            all.extend(
-                [false, true]
-                    .map(|release| Configuration::new(release, features.clone()))
-                    .into_iter()
-                    .filter(|config| !configs.contains(config)),
-            );
-        }
+        let all = with_hint(&configs, hint);
         let mut built = self.build_each(step, &all);
         built.truncate(configs.len());
         let built: Vec<Option<String>> = built.into_iter().collect::<Result<_>>()?;
@@ -3887,77 +3411,12 @@ impl NormalOracle {
             partial: list.is_some(),
             ..StepConfigs::default()
         };
-        let mut checked = Vec::new();
-        for ((config, added), error) in listed.into_iter().zip(built) {
-            // The error of the smaller build is not in the output: the error of the build of
-            // each target is the cause that the reader can repair.
-            let (config, error) = match error {
-                Some(error) => match smaller.next() {
-                    Some(None) => (config.narrowed(), None),
-                    _ => (config, Some(error)),
-                },
-                None => (config, None),
-            };
-            match error {
-                None => {
-                    log.checked.push(config.name());
-                    if added {
-                        log.added.push(config.name());
-                    }
-                    log.truth[0].push(self.truth(&step.tree_before, &config));
-                    log.truth[1].push(self.truth(&step.tree_after, &config));
-                    if log.target.is_empty() {
-                        log.target = self.target(&step.tree_after, &config);
-                    }
-                    checked.push(config);
-                }
-                Some(cause) => log.not_checked.push((config.name(), cause)),
-            }
-        }
+        let checked = self.record_checked(step, listed, built, &mut smaller, &mut log);
         for (config, _) in &one_sided {
             log.not_checked.push((config.name(), one_side(config).unwrap_or_default()));
         }
-        if checked.is_empty() && list.is_some() {
-            // [R85.8-1] No configuration of the list of the step builds: the error names each
-            // one with its cause, and gives the option that selects another one.
-            let causes: Vec<String> = log.not_checked.iter().map(|(name, cause)| format!("`{name}`: {cause}")).collect();
-            let names: Vec<String> = self
-                .configurations_with(&step.tree_before, &step.tree_after, &[])
-                .map_or_default(|(list, _)| {
-                    list.into_iter()
-                        .map(|(config, _)| format!("`{}`", config.name()))
-                        .filter(|name| !log.not_checked.iter().any(|(gap, _)| format!("`{gap}`") == *name))
-                        .collect()
-                });
-            let side = if self.after_commit {
-                "before the step and after it"
-            } else {
-                "before the step"
-            };
-            anyhow::bail!(
-                "no configuration of the list of the step builds {side} ({}). To check another configuration, give `--configuration NAME`{} or `--configuration full`",
-                causes.join("; "),
-                if names.is_empty() {
-                    String::new()
-                } else {
-                    format!(" (the other configurations: {})", names.join(", "))
-                }
-            );
-        }
-        if checked.is_empty() && self.after_commit {
-            // Design 62: no configuration builds on the two sides of the step. Each cause is in
-            // the error of the step.
-            let causes: Vec<String> = log.not_checked.iter().map(|(name, cause)| format!("`{name}`: {cause}")).collect();
-            anyhow::bail!(
-                "no configuration of the default list builds before the step and after it ({})",
-                causes.join("; ")
-            );
-        }
         if checked.is_empty() {
-            // No configuration builds before the step: the error of the first one is the result.
-            let config = Configuration::DEV;
-            self.records_with(&step.tree_before, "n0", &config)?;
-            anyhow::bail!("no configuration of the default list builds before the step");
+            return Err(self.none_checked(step, list.is_some(), &log));
         }
         if let Ok(mut all) = self.log.lock() {
             all.insert(key.clone(), log.clone());

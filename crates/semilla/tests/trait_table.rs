@@ -37,10 +37,20 @@ fn name_of(item: &str) -> &str {
     item.split_once(' ').map_or(item, |(_, name)| name)
 }
 
-#[test]
-fn the_table_of_known_traits_agrees_with_the_compiler() {
-    let dir = tempfile::tempdir().unwrap();
-    let root = dir.path().join("probe");
+/// The texts of a JSON list of texts.
+fn list(value: &serde_json::Value) -> Vec<String> {
+    value
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|item| item.as_str().unwrap().to_string())
+        .collect::<Vec<_>>()
+}
+
+/// Writes the probe crate into `dir` with a lock file that cargo can resolve with no network,
+/// and gives the root folder of the crate.
+fn make_probe(dir: &Path) -> std::path::PathBuf {
+    let root = dir.join("probe");
     std::fs::create_dir_all(root.join("src")).unwrap();
     std::fs::write(root.join("Cargo.toml"), MANIFEST).unwrap();
     std::fs::write(root.join("src/lib.rs"), SOURCE).unwrap();
@@ -66,20 +76,21 @@ fn the_table_of_known_traits_agrees_with_the_compiler() {
     }
     let done = update.output().unwrap();
     assert!(done.status.success(), "{}", String::from_utf8_lossy(&done.stderr));
-    let out = dir.path().join("out");
+    root
+}
+
+/// Builds the probe with the driver and reads the trait table that the driver writes.
+fn read_trait_table(dir: &Path, root: &Path) -> serde_json::Value {
+    let out = dir.join("out");
     std::fs::create_dir_all(&out).unwrap();
     // The build can write only its target folder and the folder of the records.
-    semilla_normal::run_cargo_check_with_trait_table(&root, "n0", &out, &dir.path().join("target")).unwrap();
+    semilla_normal::run_cargo_check_with_trait_table(root, "n0", &out, &dir.join("target")).unwrap();
     let text = std::fs::read_to_string(out.join("trait_probe.json")).expect("the driver writes the trait table");
-    let table: serde_json::Value = serde_json::from_str(&text).unwrap();
-    let list = |value: &serde_json::Value| {
-        value
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|item| item.as_str().unwrap().to_string())
-            .collect::<Vec<_>>()
-    };
+    serde_json::from_str(&text).unwrap()
+}
+
+/// The traits of the table by path: the items of each trait and the bounds of each blanket impl.
+fn traits_of(table: &serde_json::Value) -> BTreeMap<String, (Vec<String>, Vec<Vec<String>>)> {
     // The path of a trait, to its items and to the bounds of each blanket impl. A trait that
     // is not `pub` gives no blanket impl to the test: code outside its crate cannot name the
     // trait, so it cannot call a method of the trait and cannot write a path to an item.
@@ -92,6 +103,15 @@ fn the_table_of_known_traits_agrees_with_the_compiler() {
         };
         traits.insert(entry["path"].as_str().unwrap().to_string(), (list(&entry["items"]), blanket));
     }
+    traits
+}
+
+#[test]
+fn the_table_of_known_traits_agrees_with_the_compiler() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = make_probe(dir.path());
+    let table = read_trait_table(dir.path(), &root);
+    let traits = traits_of(&table);
     let known: BTreeSet<&str> = semilla_verify::KNOWN_TRAITS.iter().map(|row| row.path).collect();
     let mut wrong = Vec::new();
     for row in &semilla_verify::KNOWN_TRAITS {

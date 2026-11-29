@@ -20,6 +20,10 @@ use anyhow::{Context, Result};
 use semilla_syntax::Workspace;
 use serde::{Deserialize, Serialize};
 
+#[path = "buildcode_host.rs"]
+mod host;
+use host::{PackageScan, host_edges, lock_checksums};
+
 /// The cause of a changed file of a host package.
 pub(crate) const HOST_FILE: &str = "a file of a host package (a proc macro crate, or a crate that a proc macro crate or a build script uses)";
 
@@ -142,107 +146,16 @@ impl HostInfo {
             .and_then(|r| r.get("nodes"))
             .and_then(|n| n.as_array())
             .context("the cargo metadata has no dependency graph")?;
-        let text = |value: &serde_json::Value, key: &str| value.get(key).and_then(|v| v.as_str()).unwrap_or("").to_string();
-        let relative = |path: &str| {
-            Path::new(path)
-                .strip_prefix(root)
-                .ok()
-                .map(|rel| rel.to_string_lossy().replace('\\', "/"))
-        };
-        // The checksum of each registry package, from the lock file.
-        let mut checksums: BTreeMap<String, String> = BTreeMap::new();
-        if let Some(lock) = lock.and_then(|text| text.parse::<toml::Table>().ok()) {
-            for package in lock.get("package").and_then(|p| p.as_array()).into_iter().flatten() {
-                let field = |key: &str| package.get(key).and_then(|v| v.as_str()).unwrap_or("").to_string();
-                if package.get("checksum").is_some() {
-                    checksums.insert(format!("{} {} {}", field("name"), field("version"), field("source")), field("checksum"));
-                }
-            }
-        }
+        let checksums = lock_checksums(lock);
         let mut info = HostInfo::default();
-        // The key, the folder in the tree, and the target lists of each package, by its id.
-        let mut keys: BTreeMap<String, String> = BTreeMap::new();
-        let mut folders: BTreeMap<String, String> = BTreeMap::new();
-        let mut seeds: Vec<String> = Vec::new();
-        let mut with_script: BTreeSet<String> = BTreeSet::new();
-        let mut roots: BTreeMap<String, Vec<String>> = BTreeMap::new();
-        for package in packages {
-            let id = text(package, "id");
-            let manifest = text(package, "manifest_path");
-            let source = package.get("source").and_then(|s| s.as_str());
-            let folder = Path::new(&manifest).parent().map_or_default(|dir| dir.to_string_lossy().into_owned());
-            let key = match source {
-                Some(source) => format!("{} {} {source}", text(package, "name"), text(package, "version")),
-                None => {
-                    if let Some(dir) = relative(&folder) {
-                        folders.insert(id.clone(), dir.clone());
-                        format!("{} {} path:{dir}", text(package, "name"), text(package, "version"))
-                    } else {
-                        info.outside.push(format!("{} ({folder})", text(package, "name")));
-                        format!("{} {} outside:{folder}", text(package, "name"), text(package, "version"))
-                    }
-                }
-            };
-            for target in package.get("targets").and_then(|t| t.as_array()).into_iter().flatten() {
-                let kinds: Vec<&str> = target
-                    .get("kind")
-                    .and_then(|k| k.as_array())
-                    .into_iter()
-                    .flatten()
-                    .filter_map(|k| k.as_str())
-                    .collect();
-                let file = text(target, "src_path");
-                if kinds.contains(&"proc-macro") {
-                    seeds.push(id.clone());
-                }
-                if kinds.contains(&"custom-build") {
-                    with_script.insert(id.clone());
-                    let path = Path::new(&file)
-                        .strip_prefix(&folder)
-                        .map(|rel| rel.to_string_lossy().replace('\\', "/"))
-                        .unwrap_or(file.clone());
-                    info.scripts.insert(key.clone(), path);
-                }
-                if let Some(file) = relative(&file).filter(|_| source.is_none()) {
-                    roots.entry(id.clone()).or_default().push(file);
-                }
-            }
-            keys.insert(id, key);
-        }
-        // The edges of the graph that a build of the host side follows: the normal dependencies
-        // and the build dependencies. A graph with no dependency kinds gives each edge.
-        let mut edges: BTreeMap<String, Vec<String>> = BTreeMap::new();
-        let mut features: BTreeMap<String, Vec<String>> = BTreeMap::new();
-        for node in nodes {
-            let id = text(node, "id");
-            let mut list: Vec<String> = node
-                .get("features")
-                .and_then(|f| f.as_array())
-                .into_iter()
-                .flatten()
-                .filter_map(|f| f.as_str().map(str::to_string))
-                .collect();
-            list.sort();
-            features.insert(id.clone(), list);
-            for dep in node.get("deps").and_then(|d| d.as_array()).into_iter().flatten() {
-                let kinds: Option<Vec<Option<&str>>> = dep
-                    .get("dep_kinds")
-                    .and_then(|k| k.as_array())
-                    .map(|kinds| kinds.iter().map(|kind| kind.get("kind").and_then(|k| k.as_str())).collect());
-                let package = text(dep, "pkg");
-                let (build, normal) = match &kinds {
-                    Some(kinds) => (kinds.contains(&Some("build")), kinds.contains(&None)),
-                    None => (true, true),
-                };
-                // The build dependency of a package with a build script is a host package.
-                if build && with_script.contains(&id) {
-                    seeds.push(package.clone());
-                }
-                if build || normal {
-                    edges.entry(id.clone()).or_default().push(package);
-                }
-            }
-        }
+        let PackageScan {
+            keys,
+            folders,
+            mut seeds,
+            with_script,
+            roots,
+        } = PackageScan::of(packages, root, &mut info);
+        let (edges, features) = host_edges(nodes, &with_script, &mut seeds);
         let mut host: BTreeSet<String> = BTreeSet::new();
         while let Some(id) = seeds.pop() {
             if host.insert(id.clone()) {

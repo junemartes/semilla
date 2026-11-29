@@ -19,7 +19,10 @@ use semilla_syntax::Workspace;
 use serde::{Deserialize, Serialize};
 
 use crate::app::App;
-use crate::git::{Hunk, apply_hunks};
+use crate::git::Hunk;
+
+#[path = "plan_take.rs"]
+mod take;
 
 /// A whole replay plan.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -732,144 +735,20 @@ impl App {
     /// first the takes (all hunks of one file come from one diff), then the hand edits. Returns
     /// the problems too (a take that matches no hunk, a `find` text that is not unique).
     pub(crate) fn step_contents(&mut self, before: &str, target: &str, step: &PlanStep) -> StepContents {
-        enum Range {
-            New(usize, usize),
-            Old(usize, usize),
-            Whole,
-        }
         let mut problems = Vec::new();
         let (before_ws, target_ws) = (self.workspace(before)?, self.workspace(target)?);
-        let mut by_file: BTreeMap<String, Vec<(String, Range)>> = BTreeMap::new();
-        for spec in &step.take {
-            let spec = spec.trim_start_matches("./");
-            let (file, range) = if spec.contains("::") && !spec.contains('/') {
-                match (target_ws.items.get(spec), before_ws.items.get(spec)) {
-                    (Some(item), _) => (item.file.clone(), Range::New(item.line_start, item.line_end)),
-                    (None, Some(item)) => (item.file.clone(), Range::Old(item.line_start, item.line_end)),
-                    (None, None) => {
-                        problems.push(format!("take {spec}: no item {spec} before the step or in the target"));
-                        continue;
-                    }
-                }
-            } else {
-                match spec.rsplit_once(':') {
-                    Some((file, lines)) if lines.chars().next().is_some_and(|c| c.is_ascii_digit()) => {
-                        let parsed = match lines.split_once('-') {
-                            Some((a, b)) => a.parse::<usize>().ok().zip(b.parse::<usize>().ok()),
-                            None => lines.parse::<usize>().ok().map(|l| (l, l)),
-                        };
-                        let Some((lo, hi)) = parsed else {
-                            problems.push(format!("take {spec}: use FILE:LINE or FILE:START-END"));
-                            continue;
-                        };
-                        (file.to_string(), Range::New(lo, hi))
-                    }
-                    _ => (spec.to_string(), Range::Whole),
-                }
-            };
-            by_file.entry(file).or_default().push((spec.to_string(), range));
-        }
+        let by_file = take::take_ranges(&step.take, &before_ws, &target_ws, &mut problems);
         let before_dir = self.repo.materialize(before)?;
         let target_dir = self.repo.materialize(target)?;
-        let mut contents: BTreeMap<String, Option<String>> = BTreeMap::new();
-        for (file, specs) in by_file {
-            let old = std::fs::read_to_string(before_dir.join(&file)).ok();
-            let new = std::fs::read_to_string(target_dir.join(&file)).ok();
-            if specs.iter().any(|(_, range)| matches!(range, Range::Whole)) {
-                if old.is_none() && new.is_none() {
-                    problems.push(format!("take {file}: no such file before the step or in the target"));
-                }
-                contents.insert(file, new);
-                continue;
-            }
-            let hunks = self.repo.hunks(before, target, Some(&file))?;
-            let mut chosen: Vec<&Hunk> = Vec::new();
-            for (spec, range) in &specs {
-                let matching: Vec<&Hunk> = hunks
-                    .iter()
-                    .filter(|h| match range {
-                        Range::New(lo, hi) => overlaps(h.new_range(), (*lo, *hi)),
-                        Range::Old(lo, hi) => overlaps(h.old_range(), (*lo, *hi)),
-                        Range::Whole => false,
-                    })
-                    .collect();
-                if matching.is_empty() {
-                    problems.push(format!("take {spec}: no remaining hunk matches; `semilla replay status` lists the hunks"));
-                }
-                for hunk in matching {
-                    if !chosen.contains(&hunk) {
-                        chosen.push(hunk);
-                    }
-                }
-            }
-            if chosen.is_empty() {
-                continue;
-            }
-            let content = if chosen.len() == hunks.len() {
-                new
-            } else {
-                Some(apply_hunks(old.as_deref().unwrap_or(""), new.as_deref().unwrap_or(""), &chosen))
-            };
-            contents.insert(file, content);
-        }
+        let sides = take::Sides {
+            before,
+            target,
+            before_dir: &before_dir,
+            target_dir: &target_dir,
+        };
+        let mut contents = take::take_contents(&self.repo, &sides, by_file, &mut problems)?;
         // The hand edits work on the result of the takes.
-        for edit in &step.edits {
-            let files: Vec<String> = if edit.file == "*" {
-                before_ws
-                    .rust_files
-                    .keys()
-                    .cloned()
-                    .chain(contents.keys().filter(|f| f.as_bytes().ends_with(b".rs")).cloned())
-                    .collect::<BTreeSet<_>>()
-                    .into_iter()
-                    .collect()
-            } else {
-                vec![edit.file.clone()]
-            };
-            let mut total = 0;
-            for file in files {
-                let current = match contents.get(&file) {
-                    Some(content) => content.clone(),
-                    None => std::fs::read_to_string(before_dir.join(&file)).ok(),
-                };
-                let Some(current) = current else {
-                    if edit.file != "*" {
-                        problems.push(format!("edit {file}: no such file"));
-                    }
-                    continue;
-                };
-                if edit.word || edit.field {
-                    let (changed, count) = if edit.field {
-                        replace_field(&current, &edit.find, &edit.replace)
-                    } else {
-                        replace_word(&current, &edit.find, &edit.replace)
-                    };
-                    if count > 0 {
-                        total += count;
-                        contents.insert(file, Some(changed));
-                    }
-                } else {
-                    match current.matches(&edit.find).count() {
-                        1 => {
-                            total += 1;
-                            contents.insert(file, Some(current.replacen(&edit.find, &edit.replace, 1)));
-                        }
-                        0 => problems.push(format!("edit {file}: the `find` text is not in the file")),
-                        count => problems.push(format!(
-                            "edit {file}: the `find` text occurs {count} times; make it unique, or set `word: true`"
-                        )),
-                    }
-                }
-            }
-            if (edit.word || edit.field) && total == 0 {
-                problems.push(format!(
-                    "edit {}: no {} `{}`",
-                    edit.file,
-                    if edit.field { "field use of" } else { "whole-word" },
-                    edit.find
-                ));
-            }
-        }
+        take::apply_edits(&step.edits, &before_ws, &before_dir, &mut contents, &mut problems);
         Ok((contents, problems))
     }
 
