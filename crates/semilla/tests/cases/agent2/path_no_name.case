@@ -119,6 +119,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       `<Price as Display>::fmtx` names no item, no module, and no file of the old tree or the new tree
   changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
     MIR changes with no claim: `<depot::money::Price as std::fmt::Display>::fmt` (src/lib.rs:6): the full compare: `#[same(<depot::money::Price as core::fmt::Display>::fmt)] fn fmt_same() {}`; a difference: `#[change(<depot::money::Price as core::fmt::Display>::fmt)] fn fmt_change() -> bool { … }` or `#[different(<depot::money::Price as core::fmt::Display>::fmt)] fn fmt_different() -> bool { … }`
+  phases: the statements explain 0 of 2 changed line(s); Semilla gives the other 2 below, under the maps of the statements that hold (R106.1-2)
   changed lines: 2; derived by Semilla: 2 (1 entry); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 1 in entries (1 implicit), 0 in the section of R92.4-1
   real edits:
   item `depot::money::<Price as fmt::Display>::fmt`:

@@ -273,10 +273,16 @@ fn other_edit(report: &StepReport, call: &Call) -> Option<String> {
 /// [R105.4-3] The judgment of a pair from its state (R104.1-3): "equal code", "different: N
 /// other entries: …", or "not decided: not compared: CAUSE". `None`: the check has no state.
 fn pair_state(check: &str) -> Option<String> {
-    let rule = "(R104.1-3)";
-    let at = check.find(rule)?;
+    // The rule mark has the rule of the state, and [R106.3-1] also the rule of all maps together:
+    // `(R104.1-3, R106.3-1)`.
+    let at = check.find("(R104.1-3")?;
+    let close = at + check[at..].find(')')?;
     let head = check[..at].rsplit("; ").next().unwrap_or("").trim();
-    let rest = check[at + rule.len()..].trim_start_matches(':').trim_start_matches(';').trim();
+    let rest = check[close + 1..].trim_start_matches(':').trim_start_matches(';').trim();
+    // [R106.3-1] The pair is equal code under the name map and a pair of types (design 106).
+    if head.starts_with("equal code under the maps") {
+        return Some(format!("equal code under the maps ({rest})"));
+    }
     if head.starts_with("equal code") {
         return Some(format!("equal code ({rest})"));
     }
@@ -571,6 +577,8 @@ mod tests {
         assert_eq!(pair_state("the pair check holds; not compared (R104.1-3): the compare has 2 body(ies) of the pair on one side only").as_deref(), Some("not decided: not compared: the compare has 2 body(ies) of the pair on one side only"));
         assert_eq!(pair_state("the pair check holds; equal code (R104.1-3): the compiled code of 1 body(ies) is equal under the name map").as_deref(), Some("equal code (the compiled code of 1 body(ies) is equal under the name map)"));
         assert_eq!(pair_state("the pair check holds"), None);
+        // [R106.3-1] The state of all maps together (design 106).
+        assert_eq!(pair_state("the pair check holds; equal code under the maps (R104.1-3, R106.3-1): the compiled code of 1 body(ies) is equal under the name map and the pair of types `fn view`").as_deref(), Some("equal code under the maps (the compiled code of 1 body(ies) is equal under the name map and the pair of types `fn view`)"));
         let report = StepReport::default();
         assert_eq!(map_judgment(&report, "holds: the map check finds 3 element place(s) of moved code (equal under the maps); 2 element place(s) differ: real edits inside the map (R104.4-2) (R104.4-1)"), "not decided: 2 element place(s) differ: the real edits inside the map");
         assert_eq!(map_judgment(&report, "holds: the map check finds 4 element place(s) of moved code (equal under the maps) (R104.4-1)"), "equal code (4 element place(s) are moved code, equal under the maps)");

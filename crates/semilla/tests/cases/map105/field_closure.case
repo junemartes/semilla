@@ -47,6 +47,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
     changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
       MIR changes with no claim: `shop::size` (src/lib.rs:5): a type of the signature changes (the type `Cart` changes: `shop::Cart`: `count: u32` → `count: u64`): `#[same(shop::size)] fn size(c_before: &before::shop::Cart, c_after: &after::shop::Cart) -> bool { !(same(c_before, c_after)) || after::shop::size(c_after) == before::shop::size(c_before) }`; a difference: `#[change(shop::size)] fn size_change() -> bool { … }` or `#[different(shop::size)] fn size_different() -> bool { … }`
+  phases: the statements explain 2 of 4 changed line(s); Semilla gives the other 2 below, under the maps of the statements that hold (R106.1-2)
   changed lines: 4; derived by Semilla: 2 (1 entry); stated: 2 (form: 0, sentence only: 2; 1 statement); remaining: 0 (0 hunks); changed nodes: 2 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
   a1 sentence on `shop::Cart`: stated, not checked; only it explains 2 changed lines
   what each statement proves:

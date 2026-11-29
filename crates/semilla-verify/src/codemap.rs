@@ -251,6 +251,7 @@ pub(crate) fn plan(input: &StepInput, bodies: &dyn BodyOracle, outcome: &mut Ste
             let kind = if *inline { EntryKind::Inline } else { EntryKind::Extract };
             for edit in &edits {
                 outcome.transforms.nodes.insert(*edit, NodeKind { kind, syntax_only: false, rule: RULE_MAP, check: check.clone(), order: None });
+                outcome.transforms.stated.insert(*edit);
             }
             for edit in edits.iter().skip(1) {
                 outcome.transforms.joins.push((*edit, edits[0]));
@@ -274,6 +275,12 @@ pub(crate) fn plan(input: &StepInput, bodies: &dyn BodyOracle, outcome: &mut Ste
             outcome.transforms.maps.push(MapEntry { inline: *inline, body: body.clone(), callee: callee.clone(), first: edits[0], inside, source: String::new() });
         }
     }
+}
+
+/// [R106.1-1] The maps of code that Semilla derives alone (R104.7-1): phase 3 of a step, after
+/// each statement of phase 1 took its nodes (design 106).
+pub(crate) fn plan_derived(input: &StepInput, bodies: &dyn BodyOracle, outcome: &mut StepOutcome) {
+    let renames = crate::checks::body_renames(&outcome.renames.items, input.before, input.after);
     derive_moves(input, bodies, &renames, outcome);
 }
 

@@ -86,6 +86,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     MIR changes with no claim: `depot::b` (src/lib.rs:7): the full compare: `#[same(depot::b)] fn b_same() {}`; a difference: `#[change(depot::b)] fn b_change(c_before: &before::depot::Cart, c_after: &after::depot::Cart) -> bool { … }` or `#[different(depot::b)] fn b_different() -> bool { … }`
     MIR changes with no claim: `depot::wrap` (src/lib.rs:9): the full compare: `#[same(depot::wrap)] fn wrap_same() {}`; a difference: `#[change(depot::wrap)] fn wrap_change(x: u32) -> bool { … }` or `#[different(depot::wrap)] fn wrap_different() -> bool { … }`
     equal MIR: `depot::uses_limit` (src/lib.rs:12)
+  phases: the statements explain 18 of 18 changed line(s); Semilla gives the other 0 below, under the maps of the statements that hold (R106.1-2)
   changed lines: 18; derived by Semilla: 0 (0 entries); stated: 18 (form: 16, sentence only: 2; 4 statements); remaining: 0 (0 hunks); changed nodes: 3 in 6 entries, 1 real edits, 0 not mapped; control-flow changes: 16 in entries (8 implicit, 10 explained by the check of a transformation), 1 in the section of R92.4-1
   a4 sentence on `wrap`: stated, not checked; only it explains 2 changed lines
   real edits:

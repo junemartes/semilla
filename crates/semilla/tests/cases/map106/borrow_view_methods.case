@@ -1,0 +1,327 @@
+note: the statements of `map106/borrow_view_moves` as method calls: the conversion in the other direction with `reshaped`, and the moves with `became`; the results are equal to the attribute form
+known_failure: full_text: the tag after the commit cuts the list of the changed bodies with no claim, and its command `semilla status --verbose` has no open change set after the tag (a defect of design 84 that this batch does not change)
+option: --intent
+option: .semilla/intent/step.rs
+must_match: field 2 \(`shop::View.items`\): maps `shop::Core.items`, through a borrow \(R106.3-2\)
+must_match: ◆ f[0-9]+ move \(a[0-9]; R90.2-5, the pair check holds; equal code under the maps \(R104.1-3, R106.3-1\).*: moved `shop::View::push_item`
+must_match: ◆ f[0-9]+ move \(a[0-9]; R90.2-5, the pair check holds; equal code under the maps \(R104.1-3, R106.3-1\).*: moved `shop::View::clear_all`
+must_match: ◆ f[0-9]+ move \(a[0-9]; R90.2-5, the pair check holds; equal code under the maps \(R104.1-3, R106.3-1\).*: moved `shop::View::clear_and_push`
+must_match: judgment: equal code under the maps \(the compiled code of 1 body\(ies\) is equal under the name map and the pair of types
+must_match: the statement gives the conversion from the new value to the old value, R106.3-3
+=== both Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+=== both .gitignore
+/.semilla/
+=== old src/lib.rs
+pub struct Core {
+    pub items: Vec<u32>,
+    pub count: usize,
+}
+
+struct View<'a> {
+    items: &'a mut Vec<u32>,
+    count: &'a mut usize,
+}
+
+impl Core {
+    fn view(&mut self) -> View<'_> {
+        View { items: &mut self.items, count: &mut self.count }
+    }
+
+    pub fn add(&mut self, x: u32) {
+        self.view().push_item(x)
+    }
+
+    pub fn reset(&mut self) {
+        self.view().clear_all()
+    }
+
+    pub fn total(&mut self) -> u32 {
+        self.view().sum_items()
+    }
+
+    pub fn again(&mut self, x: u32) {
+        self.view().clear_and_push(x)
+    }
+}
+
+impl<'a> View<'a> {
+    fn push_item(&mut self, x: u32) {
+        self.items.push(x);
+        *self.count += 1;
+    }
+
+    fn clear_all(&mut self) {
+        self.items.clear();
+        *self.count = 0;
+    }
+
+    fn sum_items(&mut self) -> u32 {
+        self.items.iter().sum::<u32>()
+    }
+
+    fn clear_and_push(&mut self, x: u32) {
+        self.clear_all();
+        self.push_item(x);
+    }
+}
+=== new src/lib.rs
+pub struct Core {
+    pub items: Vec<u32>,
+    pub count: usize,
+}
+
+impl Core {
+    pub fn add(&mut self, x: u32) {
+        self.push_item(x)
+    }
+
+    pub fn reset(&mut self) {
+        self.clear_all()
+    }
+
+    pub fn total(&mut self) -> u32 {
+        self.sum_items()
+    }
+
+    pub fn again(&mut self, x: u32) {
+        self.clear_and_push(x)
+    }
+
+    fn push_item(&mut self, x: u32) {
+        self.items.push(x);
+        self.count += 1;
+    }
+
+    fn clear_all(&mut self) {
+        self.items.clear();
+        self.count = 0;
+    }
+
+    fn sum_items(&mut self) -> u32 {
+        self.items.iter().sum::<u32>().wrapping_add(1)
+    }
+
+    fn clear_and_push(&mut self, x: u32) {
+        self.clear_all();
+        self.push_item(x);
+    }
+}
+=== new .semilla/intent/step.rs
+/// The view of the two fields of `Core` goes away: its methods are methods of `Core`.
+fn view<'a>(s: &mut Step) {
+    s.reshaped(
+        |new: &'a mut after::shop::Core| before::shop::View { items: &mut new.items, count: &mut new.count },
+        "The view of two fields goes away.",
+    );
+    s.became(before::shop::View::push_item, after::shop::Core::push_item, "The method moves to the type that it views.");
+    s.became(before::shop::View::clear_all, after::shop::Core::clear_all, "The method moves to the type that it views.");
+    s.became(before::shop::View::sum_items, after::shop::Core::sum_items, "The method moves, and the sum gets one more.");
+    s.became(before::shop::View::clear_and_push, after::shop::Core::clear_and_push, "The method moves to the type that it views.");
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
+  ✓ a1 same: relation `fn view__reshaped_1` (the pair of types, .semilla/intent/step.rs) (holds: `shop::View<'_>` → `shop::Core`, 2 field line(s); 3 node(s) follow in 3 body(ies) (R103.3-1))
+      places: shop::View, shop::View.count, shop::View.items, shop::Core::clear_all/S1/lhs, shop::Core::push_item/S1/lhs, shop::impl View
+      entries, in the list below: f7
+  ✓ a2 same: move shop::View::push_item shop::Core::push_item (holds: Semilla derives the move from the syntax tree)
+      places: shop::View::push_item
+      entries, in the list below: f3
+  ✓ a3 same: move shop::View::clear_all shop::Core::clear_all (holds: Semilla derives the move from the syntax tree)
+      places: shop::View::clear_all
+      entries, in the list below: f1
+  ✓ a4 same: move shop::View::sum_items shop::Core::sum_items (holds: Semilla derives the move from the syntax tree)
+      places: shop::View::sum_items
+      entries, in the list below: f4
+  ✓ a5 same: move shop::View::clear_and_push shop::Core::clear_and_push (holds: Semilla derives the move from the syntax tree)
+      places: shop::View::clear_and_push
+      entries, in the list below: f2
+  intent (0 claim(s), 5 hint(s); a claim is a proof only if it is proved):
+  · i1 `#[relation()] fn view__reshaped_1(new: &'a mut after::shop::Core)` (.semilla/intent/step.rs:3): hint: the pair of types holds (fact a1 of the agent: holds: `shop::View<'_>` → `shop::Core`, 2 field line(s); 3 node(s) follow in 3 body(ies) (R103.3-1)); the form check reads the field table and the code that follows; it proves nothing alone
+  · i2 `#[moved(shop::View::push_item, shop::Core::push_item)] fn view__became_2()` (.semilla/intent/step.rs:7): hint: the check of `--same 'move shop::View::push_item shop::Core::push_item'` holds (fact a2 of the agent: holds: Semilla derives the move from the syntax tree); a hint pairs the old and the new code and explains no body: a claim states the behavior
+  · i3 `#[moved(shop::View::clear_all, shop::Core::clear_all)] fn view__became_3()` (.semilla/intent/step.rs:8): hint: the check of `--same 'move shop::View::clear_all shop::Core::clear_all'` holds (fact a3 of the agent: holds: Semilla derives the move from the syntax tree); a hint pairs the old and the new code and explains no body: a claim states the behavior
+  · i4 `#[moved(shop::View::sum_items, shop::Core::sum_items)] fn view__became_4()` (.semilla/intent/step.rs:9): hint: the check of `--same 'move shop::View::sum_items shop::Core::sum_items'` holds (fact a4 of the agent: holds: Semilla derives the move from the syntax tree); a hint pairs the old and the new code and explains no body: a claim states the behavior
+  · i5 `#[moved(shop::View::clear_and_push, shop::Core::clear_and_push)] fn view__became_5()` (.semilla/intent/step.rs:10): hint: the check of `--same 'move shop::View::clear_and_push shop::Core::clear_and_push'` holds (fact a5 of the agent: holds: Semilla derives the move from the syntax tree); a hint pairs the old and the new code and explains no body: a claim states the behavior
+  semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
+    changed bodies: 0 equal MIR, 0 explained by claims, 13 MIR changes with no claim
+      MIR changes with no claim: `shop::Core::add` (src/lib.rs:7): the full compare: `#[same(shop::Core::add)] fn add_same() {}`; a difference: `#[change(shop::Core::add)] fn add_change(mut this_before: before::shop::Core, mut this_after: after::shop::Core, x: u32) -> bool { … }` or `#[different(shop::Core::add)] fn add_different() -> bool { … }`
+      MIR changes with no claim: `shop::Core::again` (src/lib.rs:19): the full compare: `#[same(shop::Core::again)] fn again_same() {}`; a difference: `#[change(shop::Core::again)] fn again_change(mut this_before: before::shop::Core, mut this_after: after::shop::Core, x: u32) -> bool { … }` or `#[different(shop::Core::again)] fn again_different() -> bool { … }`
+      MIR changes with no claim: `shop::Core::clear_all` (src/lib.rs:28): no template: the step pairs `shop::View::clear_all` with `shop::Core::clear_all` (a rename or a twin pair), and one scope path names one item in the two versions: claim each version with its own claim
+      MIR changes with no claim: `shop::Core::clear_and_push` (src/lib.rs:37): no template: the step pairs `shop::View::clear_and_push` with `shop::Core::clear_and_push` (a rename or a twin pair), and one scope path names one item in the two versions: claim each version with its own claim
+      MIR changes with no claim: `shop::Core::push_item` (src/lib.rs:23): no template: the step pairs `shop::View::push_item` with `shop::Core::push_item` (a rename or a twin pair), and one scope path names one item in the two versions: claim each version with its own claim
+      MIR changes with no claim: `shop::Core::reset` (src/lib.rs:11): the full compare: `#[same(shop::Core::reset)] fn reset_same() {}`; a difference: `#[change(shop::Core::reset)] fn reset_change(mut this_before: before::shop::Core, mut this_after: after::shop::Core) -> bool { … }` or `#[different(shop::Core::reset)] fn reset_different() -> bool { … }`
+      MIR changes with no claim: `shop::Core::sum_items` (src/lib.rs:33): no template: the step pairs `shop::View::sum_items` with `shop::Core::sum_items` (a rename or a twin pair), and one scope path names one item in the two versions: claim each version with its own claim
+      MIR changes with no claim: `shop::Core::total` (src/lib.rs:15): the full compare: `#[same(shop::Core::total)] fn total_same() {}`; a difference: `#[change(shop::Core::total)] fn total_change(mut this_before: before::shop::Core, mut this_after: after::shop::Core) -> bool { … }` or `#[different(shop::Core::total)] fn total_different() -> bool { … }`
+      MIR changes with no claim: `shop::Core::view` (src/lib.rs:12): a removed body: `#[removed(shop::Core::view)] fn view_removed_2(mut this: before::shop::Core) -> bool { let old = before::shop::Core::view(&mut this); true }`
+      MIR changes with no claim: `shop::View::<'a>::push_item` (no place): no result of the equivalence check; no template: error[S0112]: the scope path `after::shop::View::push_item` names no item of the version
+      … 3 more (semilla status --verbose)
+  phases: the statements explain 10 of 25 changed line(s); Semilla gives the other 15 below, under the maps of the statements that hold (R106.1-2)
+  changed lines: 25; derived by Semilla: 4 (1 entry); stated: 10 (form: 10, sentence only: 0; 1 statement); remaining: 11 (2 hunks); changed nodes: 12 in 8 entries, 4 real edits, 0 not mapped; control-flow changes: 24 in entries (1 implicit), 0 in the section of R92.4-1
+  what each statement proves:
+  s.reshaped at .semilla/intent/step.rs:3 (group `view`, a1): the form holds; only it explains 10 changed line(s): src/lib.rs:25, src/lib.rs:30, src/lib.rs:-6, src/lib.rs:-7, src/lib.rs:-8, src/lib.rs:-9, and 4 more
+  check: `shop::View<'_>` → `shop::Core`, 2 field line(s); 3 node(s) follow in 3 body(ies) (R103.3-1)
+  judgment: equal code under the map for each use that follows (R103.3-1); not decided for each other use
+  s.became at .semilla/intent/step.rs:7 (group `view`, a2): the form holds; only it explains 0 changed line(s)
+  check: Semilla derives the move from the syntax tree
+  judgment: equal code under the maps (the compiled code of 1 body(ies) is equal under the name map and the pair of types `fn view__reshaped_1`)
+  s.became at .semilla/intent/step.rs:8 (group `view`, a3): the form holds; only it explains 0 changed line(s)
+  check: Semilla derives the move from the syntax tree
+  judgment: equal code under the maps (the compiled code of 1 body(ies) is equal under the name map and the pair of types `fn view__reshaped_1`)
+  s.became at .semilla/intent/step.rs:9 (group `view`, a4): the form holds; only it explains 0 changed line(s)
+  check: Semilla derives the move from the syntax tree
+  judgment: different: 1 other entries: f9; the compiled code of 1 of 1 body(ies) differs under the name map
+  s.became at .semilla/intent/step.rs:10 (group `view`, a5): the form holds; only it explains 0 changed line(s)
+  check: Semilla derives the move from the syntax tree
+  judgment: equal code under the maps (the compiled code of 1 body(ies) is equal under the name map and the pair of types `fn view__reshaped_1`)
+  remaining lines: 11 of 25 changed line(s) after the file
+  real edits:
+  item `shop::Core::add`:
+  ◆ f5 replace (Semilla; R90.2-2, 3 changed MIR elements; 4 nodes): 4 site(s): changed expression `self.view()` → `self` [semantics · code different]
+      remaining: a new shape of the control flow: 4 point(s) go away (graph: −4 calls, +4 arrows, −8 arrows)
+      in: shop::Core::add, shop::Core::again, shop::Core::reset, shop::Core::total
+      affected bodies: shop::Core::add, shop::Core::again, shop::Core::reset, shop::Core::total
+      graph: −4 calls, +4 arrows, −8 arrows
+      control flow: − call `Core::view` (src/lib.rs:-17): return → call `Core::push_item`
+      control flow: + arrow entry (src/lib.rs:7) → call `Core::push_item` (src/lib.rs:8)
+      control flow: − arrow entry (src/lib.rs:-16) → call `Core::view` (src/lib.rs:-17)
+      control flow: … 9 more (semilla expand --step 0)
+      equivalence: `shop::Core::add`: MIR changes
+      equivalence: `shop::Core::again`: MIR changes
+      equivalence: `shop::Core::reset`: MIR changes
+      equivalence: `shop::Core::total`: MIR changes
+  item `shop::Core::sum_items`:
+  ◆ f9 replace (Semilla; R90.2-2, 4 changed MIR elements): changed method_call: `self.items.iter().sum::<u32>()` → `self.items.iter().sum::<u32>().wrapping_add(1)` at `shop::Core::sum_items/tail` [semantics · code different]
+      remaining: a new shape of the control flow: 1 point(s) come in (graph: +1 call (`num::<impl u32>::wrapping_add`), +2 arrows, −1 arrow)
+      affected bodies: shop::Core::sum_items
+      graph: +1 call (`num::<impl u32>::wrapping_add`), +2 arrows, −1 arrow
+      control flow: + call `num::<impl u32>::wrapping_add` (src/lib.rs:34): return → return
+      control flow: + arrow call `<Iter<'_, u32> as Iterator>::sum::<u32> (trait default)` (src/lib.rs:34) → call `num::<impl u32>::wrapping_add` (src/lib.rs:34) (return)
+      control flow: − arrow call `<Iter<'_, u32> as Iterator>::sum::<u32> (trait default)` (src/lib.rs:-45) → return (src/lib.rs:-46) (return)
+      equivalence: MIR changes
+  item `shop::Core::view`:
+  ◆ f6 delete (Semilla; R90.2-3, 0 removed or changed MIR elements): removed `shop::Core::view` [removed · code different]
+      derived by Semilla: removed code with no partner: the item `shop::Core::view`
+      affected bodies: shop::Core::add, shop::Core::again, shop::Core::clear_and_push, shop::Core::reset, shop::Core::total, shop::Core::view
+      through: `shop::Core` (5 bodies)
+      graph: −1 body, −1 return, −1 arrow
+      control flow: − graph of `shop::Core::view`: 2 points, 1 arrow (semilla expand --step 0)
+  item `shop::View`:
+  ◆ f7 type change (a1; R103.4-1, the pair of types `fn view__reshaped_1` holds: `shop::View<'_>` → `shop::Core` (the statement gives the conversion from the new value to the old value, R106.3-3); 2 field line(s): 2 maps; 3 node(s) follow in 3 body(ies); equal code under the map: 3 body(ies) (a guarantee for each body: the table has only "maps" lines); 6 use(s) that do more (statement 1); 6 nodes; one change (R92.6-1)): removed struct `shop::View`: `struct View<'a> {\n    items: &'a mut Vec<u32>,\n    count: &'a mut usize,\n}`; removed field `shop::View.count`: `    count: &'a mut usize,`; removed field `shop::View.items`: `    items: &'a mut Vec<u32>,`; changed expression `shop::Core::clear_all/S1/lhs`: `* self . count` → `self . count`; changed expression `shop::Core::push_item/S1/lhs`: `* self . count` → `self . count`; removed impl `shop::impl View`: `impl<'a> View<'a> {\n    fn push_item(&mut self, x: u32) {\n        self.items.push(x);\n        *self.count += 1;\n    }\n\n    fn clear_all(&mut self) {\n        self.items.clear();\n        *self.count = 0;\n    }\n\n    fn sum_items(&mut self) -> u32 {\n        self.items.iter().sum::<u32>()\n    }\n\n    fn clear_and_push(&mut self, x: u32) {\n        self.clear_all();\n        self.push_item(x);\n    }\n}` [removed · code different]
+      stated by a1: the form holds (`--same 'relation `fn view__reshaped_1` (the pair of types, .semilla/intent/step.rs)'`)
+      field 1 (`shop::View.count`): maps `shop::Core.count`, through a borrow (R106.3-2)
+      field 2 (`shop::View.items`): maps `shop::Core.items`, through a borrow (R106.3-2)
+      follows (R103.3-1): 3 node(s) in 3 body(ies): `shop::Core::clear_all`, `shop::Core::clear_and_push`, `shop::Core::push_item`
+      equal code under the map (a guarantee for each body: the table has only "maps" lines): `shop::Core::clear_all`, `shop::Core::clear_and_push`, `shop::Core::push_item`
+      uses that do more (R103.3-2): f5 (one more change), f6 (one more change), f9 (one more change)
+      in: shop::Core::clear_all, shop::Core::push_item
+      affected bodies: shop::Core::clear_all, shop::Core::push_item, shop::Core::clear_and_push
+      graph: same structure: 1 changed check (`overflow: *self.count += 1` → `overflow: self.count += 1`, implicit)
+      control flow: ~ check `overflow: *self.count += 1` → `overflow: self.count += 1` (src/lib.rs:-36, src/lib.rs:25)
+      equivalence: `shop::Core::clear_all`: MIR changes
+      equivalence: `shop::Core::push_item`: MIR changes
+  transformations:
+  item `shop::View::clear_all`:
+  ◆ f1 move (a3; R90.2-5, the pair check holds; equal code under the maps (R104.1-3, R106.3-1): the compiled code of 1 body(ies) is equal under the name map and the pair of types `fn view__reshaped_1`): moved `shop::View::clear_all` → `shop::Core::clear_all` [move · code equal]
+      stated by a3: the form holds (`--same 'move shop::View::clear_all shop::Core::clear_all'`)
+  item `shop::View::clear_and_push`:
+  ◆ f2 move (a5; R90.2-5, the pair check holds; equal code under the maps (R104.1-3, R106.3-1): the compiled code of 1 body(ies) is equal under the name map and the pair of types `fn view__reshaped_1`): moved `shop::View::clear_and_push` → `shop::Core::clear_and_push` [move · code different]
+      stated by a5: the form holds (`--same 'move shop::View::clear_and_push shop::Core::clear_and_push'`)
+      ! the compiled code changes: shop::Core::clear_and_push
+  item `shop::View::push_item`:
+  ◆ f3 move (a2; R90.2-5, the pair check holds; equal code under the maps (R104.1-3, R106.3-1): the compiled code of 1 body(ies) is equal under the name map and the pair of types `fn view__reshaped_1`): moved `shop::View::push_item` → `shop::Core::push_item` [move · code equal]
+      stated by a2: the form holds (`--same 'move shop::View::push_item shop::Core::push_item'`)
+  item `shop::View::sum_items`:
+  ◆ f4 move (a4; R90.2-5, the pair check holds; a pair with 1 other entries (R104.1-3): f9; the compiled code of 1 of 1 body(ies) differs under the name map): moved `shop::View::sum_items` → `shop::Core::sum_items` [move · code equal]
+      stated by a4: the form holds (`--same 'move shop::View::sum_items shop::Core::sum_items'`)
+  cover: each of the 25 changed line(s) is in a fact
+  remaining diff (nothing explains these lines; each hunk has its cause and a statement that explains it):
+  --- a/src/lib.rs
+  +++ b/src/lib.rs
+  @@ -5,21 +5,20 @@ `shop::Core::add`
+   
+   impl Core {
+       pub fn add(&mut self, x: u32) {
+  -        self.view().push_item(x)
+  +        self.push_item(x)
+       }
+   
+       pub fn reset(&mut self) {
+  -        self.view().clear_all()
+  +        self.clear_all()
+       }
+   
+       pub fn total(&mut self) -> u32 {
+  -        self.view().sum_items()
+  +        self.sum_items()
+       }
+   
+       pub fn again(&mut self, x: u32) {
+  -        self.view().clear_and_push(x)
+  +        self.clear_and_push(x)
+       }
+  -}
+   
+       fn push_item(&mut self, x: u32) {
+           self.items.push(x);
+    cause (f5): a new shape of the control flow: 4 point(s) go away (graph: −4 calls, +4 arrows, −8 arrows)
+    to explain it: the check did not decide if the behavior changes: if it changes, --change 'shop::Core::add,shop::Core::again,shop::Core::reset,shop::Core::total=TEXT'; if it does not change, --same 'rewrite $a.view() => self' (one statement for 4 places: f5)
+    to explain it: `#[change(shop::Core::add, reason = "…")] fn add_sentence() {}` (a sentence: stated, not checked)
+  @@ -42,7 +31,7 @@ `shop::View::sum_items`
+       }
+   
+       fn sum_items(&mut self) -> u32 {
+  -        self.items.iter().sum::<u32>()
+  +        self.items.iter().sum::<u32>().wrapping_add(1)
+       }
+   
+       fn clear_and_push(&mut self, x: u32) {
+    cause (f9): a new shape of the control flow: 1 point(s) come in (graph: +1 call (`num::<impl u32>::wrapping_add`), +2 arrows, −1 arrow)
+    nearest statement: i4 `#[moved(shop::View::sum_items, shop::Core::sum_items)] fn view__became_4()`: hint (a claim that is not proved does not state the entry)
+    to explain it: the check did not decide if the behavior changes: if it changes, --change 'shop::Core::sum_items=TEXT'; if it does not change, --same 'rewrite $a.sum::<u32>() => $a.sum::<u32>().wrapping_add(1)'
+    to explain it: --change 'shop::Core::sum_items=…' (a sentence: stated, not checked)
+  control flow: 13 bodies
+    shop::Core::add (src/lib.rs:7): graph changes: −1 call, +1 arrow, −2 arrows; MIR changes
+    shop::Core::again (src/lib.rs:19): graph changes: −1 call, +1 arrow, −2 arrows; MIR changes
+    shop::Core::clear_all (src/lib.rs:28): same graph (the edit keeps the control flow); MIR changes
+    shop::Core::clear_and_push (src/lib.rs:37): same graph; no edit in the body; MIR changes
+    shop::Core::push_item (src/lib.rs:23): same structure: 1 changed check; MIR changes
+    shop::Core::reset (src/lib.rs:11): graph changes: −1 call, +1 arrow, −2 arrows; MIR changes
+    shop::Core::sum_items (src/lib.rs:33): graph changes: +1 call, +2 arrows, −1 arrow; MIR changes
+    shop::Core::total (src/lib.rs:15): graph changes: −1 call, +1 arrow, −2 arrows; MIR changes
+    shop::Core::view (src/lib.rs:12): graph removed: 2 points, 1 arrow
+    shop::View::<'a>::push_item (no place): − instance View::<'_>::push_item
+    shop::View::<'a>::clear_all (no place): − instance View::<'_>::clear_all
+    shop::View::<'a>::clear_and_push (no place): − instance View::<'_>::clear_and_push
+    shop::View::<'a>::sum_items (no place): − instance View::<'_>::sum_items
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+  note: `shop::Core::add` → `shop::Core::view` is no inline: the callee cannot go in at the call: the caller borrows the local of the result, or passes it to the call (R94.5-1)
+  note: `shop::Core::again` → `shop::Core::view` is no inline: the callee cannot go in at the call: the caller borrows the local of the result, or passes it to the call (R94.5-1)
+  note: `shop::Core::reset` → `shop::Core::view` is no inline: the callee cannot go in at the call: the caller borrows the local of the result, or passes it to the call (R94.5-1)
+  note: `shop::Core::total` → `shop::Core::view` is no inline: the callee cannot go in at the call: the caller borrows the local of the result, or passes it to the call (R94.5-1)
+
+remaining diff: 2 hunk(s), 11 of 25 changed line(s) (`semilla remaining --step 0` prints it)
+=== positions
+◆ f5 replace (Semilla; R90.2-2, 3 changed MIR elements; 4 nodes): 4 site(s): changed expression `self.view()` → `self` [semantics · code different]
+    lines: src/lib.rs:8, src/lib.rs:12, src/lib.rs:16, src/lib.rs:20, src/lib.rs:-17, src/lib.rs:-21, src/lib.rs:-25, src/lib.rs:-29, src/lib.rs:-31
+◆ f9 replace (Semilla; R90.2-2, 4 changed MIR elements): changed method_call: `self.items.iter().sum::<u32>()` → `self.items.iter().sum::<u32>().wrapping_add(1)` at `shop::Core::sum_items/tail` [semantics · code different]
+    lines: src/lib.rs:34, src/lib.rs:-45
+◆ f6 delete (Semilla; R90.2-3, 0 removed or changed MIR elements): removed `shop::Core::view` [removed · code different]
+    lines: src/lib.rs:-12-15
+◆ f7 type change (a1; R103.4-1, the pair of types `fn view__reshaped_1` holds: `shop::View<'_>` → `shop::Core` (the statement gives the conversion from the new value to the old value, R106.3-3); 2 field line(s): 2 maps; 3 node(s) follow in 3 body(ies); equal code under the map: 3 body(ies) (a guarantee for each body: the table has only "maps" lines); 6 use(s) that do more (statement 1); 6 nodes; one change (R92.6-1)): removed struct `shop::View`: `struct View<'a> {\n    items: &'a mut Vec<u32>,\n    count: &'a mut usize,\n}`; removed field `shop::View.count`: `    count: &'a mut usize,`; removed field `shop::View.items`: `    items: &'a mut Vec<u32>,`; changed expression `shop::Core::clear_all/S1/lhs`: `* self . count` → `self . count`; changed expression `shop::Core::push_item/S1/lhs`: `* self . count` → `self . count`; removed impl `shop::impl View`: `impl<'a> View<'a> {\n    fn push_item(&mut self, x: u32) {\n        self.items.push(x);\n        *self.count += 1;\n    }\n\n    fn clear_all(&mut self) {\n        self.items.clear();\n        *self.count = 0;\n    }\n\n    fn sum_items(&mut self) -> u32 {\n        self.items.iter().sum::<u32>()\n    }\n\n    fn clear_and_push(&mut self, x: u32) {\n        self.clear_all();\n        self.push_item(x);\n    }\n}` [removed · code different]
+    lines: src/lib.rs:25, src/lib.rs:30, src/lib.rs:-6-10, src/lib.rs:-33, src/lib.rs:-36, src/lib.rs:-41, src/lib.rs:-45
+◆ f1 move (a3; R90.2-5, the pair check holds; equal code under the maps (R104.1-3, R106.3-1): the compiled code of 1 body(ies) is equal under the name map and the pair of types `fn view__reshaped_1`): moved `shop::View::clear_all` → `shop::Core::clear_all` [move · code equal]
+    no position
+◆ f2 move (a5; R90.2-5, the pair check holds; equal code under the maps (R104.1-3, R106.3-1): the compiled code of 1 body(ies) is equal under the name map and the pair of types `fn view__reshaped_1`): moved `shop::View::clear_and_push` → `shop::Core::clear_and_push` [move · code different]
+    no position
+◆ f3 move (a2; R90.2-5, the pair check holds; equal code under the maps (R104.1-3, R106.3-1): the compiled code of 1 body(ies) is equal under the name map and the pair of types `fn view__reshaped_1`): moved `shop::View::push_item` → `shop::Core::push_item` [move · code equal]
+    no position
+◆ f4 move (a4; R90.2-5, the pair check holds; a pair with 1 other entries (R104.1-3): f9; the compiled code of 1 of 1 body(ies) differs under the name map): moved `shop::View::sum_items` → `shop::Core::sum_items` [move · code equal]
+    no position

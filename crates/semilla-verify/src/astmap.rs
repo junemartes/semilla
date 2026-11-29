@@ -219,12 +219,15 @@ pub(crate) fn apply(input: &StepInput, bodies: &dyn BodyOracle, outcome: &mut St
     semilla_core::timing::phase(crate::codemap::PHASE, || crate::codemap::plan(input, bodies, outcome));
     // [R97.2-2] The sites of the closure forms of `#[rewrite]`, then [R97.7-1] the groups of
     // the repeated edits (design 97): the kinds of their nodes, before the projection.
-    semilla_core::timing::phase(crate::rewrites::PHASE, || {
-        crate::rewrites::plan(input, outcome, &closures, &crate::cases::Callees::with_variants(&callees, &variant_fields), &links);
-        crate::rewrites::groups(input, outcome);
-    });
+    semilla_core::timing::phase(crate::rewrites::PHASE, || crate::rewrites::plan(input, outcome, &closures, &crate::cases::Callees::with_variants(&callees, &variant_fields), &links));
     // [R103.4-1] The pairs of types (design 103): the kinds of the nodes of their entries.
     semilla_core::timing::phase(crate::typepair::PHASE, || crate::typepair::plan(input, outcome, &conversions));
+    // [R106.1-1] Phase 3 (design 106): the parts that Semilla derives alone come after each
+    // statement of phase 1, and take no node of a statement: the moves of code across methods
+    // (R104.7-1), the groups of the repeated edits (R97.7-1), and the pairs of types (R103.5-1).
+    semilla_core::timing::phase(crate::codemap::PHASE, || crate::codemap::plan_derived(input, bodies, outcome));
+    semilla_core::timing::phase(crate::rewrites::PHASE, || crate::rewrites::groups(input, outcome));
+    semilla_core::timing::phase(crate::typepair::PHASE, || crate::typepair::plan_derived(input, outcome));
     let nodes: Vec<&Edit> = outcome.edits.iter().filter(|edit| is_node(edit)).collect();
     for note in outcome.transforms.notes.clone() {
         if !outcome.report.notes.contains(&note) {

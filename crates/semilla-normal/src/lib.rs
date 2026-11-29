@@ -1290,6 +1290,21 @@ fn generic_renames(before: &Levels, after: &Levels, usable: &[(String, String)],
             continue;
         }
         let (new, new_plain) = fits(&new_names, to);
+        // [R106.3-1] The owner loses its list of generic parameters (a method of `View::<'a>`
+        // becomes a method of a type with no parameter): the exact pair of the old body name and
+        // the plain new path, so that the compare reads the two bodies (design 106).
+        if new_plain && new.iter().all(|start| start == to) {
+            if let Some(old_start) = old.first()
+                && old_start != to
+            {
+                out.push((old_start.clone(), to.clone()));
+                let erased = erase_lifetimes(old_start);
+                if erased != *old_start {
+                    out.push((erased, to.clone()));
+                }
+            }
+            continue;
+        }
         if new.len() > 1 || new_plain {
             continue;
         }
@@ -1315,8 +1330,33 @@ fn generic_renames(before: &Levels, after: &Levels, usable: &[(String, String)],
             && paths::rename(old_start, &[(key.clone(), to.clone())]) != *new_start
         {
             out.push((old_start.clone(), new_start.clone()));
+            // [R106.3-1] A call in a body names the item with each lifetime erased (`'_`), and the
+            // body name has the lifetime of the definition (`'a`): the mention gets the exact pair
+            // too, so a call of the moved item is a call of its new name.
+            let erased = erase_lifetimes(old_start);
+            if erased != *old_start {
+                out.push((erased, new_start.clone()));
+            }
         }
         out.push((key, to.clone()));
+    }
+    out
+}
+
+/// [R106.3-1] A path with each named lifetime of its generic lists as `'_` (`T::<'a, K>::f` gives
+/// `T::<'_, K>::f`), as the printer writes the path of a callee.
+fn erase_lifetimes(path: &str) -> String {
+    let mut out = String::with_capacity(path.len());
+    let mut chars = path.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\'' && chars.peek().is_some_and(|next| next.is_alphabetic()) {
+            out.push_str("'_");
+            while chars.peek().is_some_and(|next| next.is_alphanumeric() || *next == '_') {
+                chars.next();
+            }
+            continue;
+        }
+        out.push(c);
     }
     out
 }

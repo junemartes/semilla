@@ -66,6 +66,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
       MIR changes with no claim: `depot::Shop::load` (src/lib.rs:6): the full compare: `#[same(depot::Shop::load)] fn load_same() {}`; a difference: `#[change(depot::Shop::load)] fn load_change(mut this_before: before::depot::Shop, mut this_after: after::depot::Shop, x: u32) -> bool { … }` or `#[different(depot::Shop::load)] fn load_different() -> bool { … }`
       MIR changes with no claim: `depot::Shop::save` (src/lib.rs:11): the full compare: `#[same(depot::Shop::save)] fn save_same() {}`; a difference: `#[change(depot::Shop::save)] fn save_change(mut this_before: before::depot::Shop, mut this_after: after::depot::Shop, x: u32) -> bool { … }` or `#[different(depot::Shop::save)] fn save_different() -> bool { … }`
+  phases: the statements explain 2 of 2 changed line(s); Semilla gives the other 0 below, under the maps of the statements that hold (R106.1-2)
   changed lines: 2; derived by Semilla: 0 (0 entries); stated: 2 (form: 2, sentence only: 0; 1 statement); remaining: 0 (0 hunks); changed nodes: 2 in 1 entries, 0 real edits, 0 not mapped; control-flow changes: 12 in entries (0 implicit, 12 explained by the check of a transformation), 0 in the section of R92.4-1
   what each statement proves:
   #[extract(depot::Shop::load, depot::Shop::save)] fn load_to_save at .semilla/intent/step.rs:3 (a1): the form holds; only it explains 2 changed line(s): src/lib.rs:13, src/lib.rs:-8

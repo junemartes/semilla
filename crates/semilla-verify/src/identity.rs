@@ -501,7 +501,7 @@ pub(crate) fn pair_diff_result(report: &semilla_core::StepReport, fact_of: &[Opt
 ///
 /// Batch 9b2, F2: a stated pair has no limit of the search (the count of one kind in one owner,
 /// the similar score). A stated pair that does not pass gives its cause.
-pub(crate) fn plan(input: &StepInput) -> Plan {
+pub(crate) fn plan(input: &StepInput, relations: bool) -> Plan {
     let (mut stated, mut causes) = crate::agent::stated_pairs(input);
     // The order of the options is not important: the pairs have the order of their paths.
     stated.sort_by(|a, b| (&a.1.old, &a.1.new).cmp(&(&b.1.old, &b.1.new)));
@@ -520,6 +520,24 @@ pub(crate) fn plan(input: &StepInput) -> Plan {
         }
         limited_ties.retain(|tie| tie.len() > 1);
     }
+    // [R106.2-2] A statement `#[relation]` owns its two types: the field map of the statement is
+    // the map of their members, so the matcher pairs no member of the two types, and no other
+    // partner of a type (design 106, F2). The pair of the two types themselves stays a candidate.
+    // With `relations` false (a stated pair of types is false, R106.2-3), no statement owns them.
+    let typed = if relations { crate::typepair::stated_type_paths(input) } else { Vec::new() };
+    let pairs_before = pairs.len() + limited_ties.iter().map(Vec::len).sum::<usize>();
+    let relation_owns = |pair: &Candidate| {
+        typed.iter().any(|(old, new)| {
+            let exact = pair.old == *old && pair.new == *new;
+            !exact && (crate::typepair::member_of_type(&pair.old, old) || crate::typepair::member_of_type(&pair.new, new) || (!old.is_empty() && pair.old == *old) || (!new.is_empty() && pair.new == *new))
+        })
+    };
+    pairs.retain(|pair| !relation_owns(pair));
+    for tie in &mut limited_ties {
+        tie.retain(|pair| !relation_owns(pair));
+    }
+    limited_ties.retain(|tie| tie.len() > 1);
+    let mut relation_owned = pairs.len() + limited_ties.iter().map(Vec::len).sum::<usize>() < pairs_before;
     // [R90.8-1] A use that follows a pair is an anchor of the one map: the paths that the syntax
     // diff of the step changes (no rename map).
     let follows = if pairs.is_empty() { BTreeSet::new() } else { followed_names(&semilla_syntax::diff(input.before, input.after, &Default::default())) };
@@ -564,7 +582,9 @@ pub(crate) fn plan(input: &StepInput) -> Plan {
     // The children of each pair (batch 9b2, F2): one map of the matcher for each round.
     let mut owners: BTreeMap<Candidate, Candidate> = BTreeMap::new();
     loop {
-        let pairs: Vec<Candidate> = children(input.before, input.after, &map).into_iter().filter(|pair| !map.contains(pair)).collect();
+        let all_children: Vec<Candidate> = children(input.before, input.after, &map).into_iter().filter(|pair| !map.contains(pair)).collect();
+        let pairs: Vec<Candidate> = all_children.iter().filter(|pair| !relation_owns(pair)).cloned().collect();
+        relation_owned |= pairs.len() < all_children.len();
         if pairs.is_empty() {
             break;
         }
@@ -592,7 +612,14 @@ pub(crate) fn plan(input: &StepInput) -> Plan {
         notes.push(format!("{} show(s) as removed and added: a tie of the one map ({} candidates, and a rename plus a move or a pair above the limit of a group needs the one candidate, {RULE_LIMITED_TIE})", pair_text(tie), tie.len()));
         templates.extend(tie.iter().cloned());
     }
-    Plan { map, own, options, owners, notes, templates, causes, candidates: !pairs.is_empty() || !limited_ties.is_empty(), gates }
+    Plan { map, own, options, owners, notes, templates, causes, candidates: !pairs.is_empty() || !limited_ties.is_empty(), gates, relation_owned }
+}
+
+impl Plan {
+    /// [R106.2-2] True if a stated pair of types took a candidate from the matcher.
+    pub(crate) fn relation_owned(&self) -> bool {
+        self.relation_owned
+    }
 }
 
 /// [R92.2-1] The pairs of a step before its check (see [`plan`]).
@@ -616,6 +643,8 @@ pub(crate) struct Plan {
     candidates: bool,
     /// [R104.1-2] The pairs whose `cfg` conditions on the path change, with the text.
     gates: Vec<(String, String, String)>,
+    /// [R106.2-2] True if a stated pair of types took a candidate from the matcher.
+    relation_owned: bool,
 }
 
 /// [R104.1-2] The `cfg` conditions on the path of a moved item: the text of the change, if they
@@ -649,7 +678,7 @@ pub(crate) fn first_run<'a>(input: &StepInput<'_, 'a>, bodies: &dyn BodyOracle, 
 /// pair: one more run with the pairs that pass gives the result (it checks no pair a second
 /// time). A child of a pair that does not pass does not pass.
 pub(crate) fn settle<'a>(input: &StepInput<'_, 'a>, bodies: &dyn BodyOracle, exprs: &dyn ExprOracle, plan: Plan, claims: Vec<Claim>, first: StepOutcome, bases: &crate::joint::OpaqueBases<'a>) -> StepOutcome {
-    let Plan { map, own, options, owners, mut notes, mut templates, mut causes, candidates, gates } = plan;
+    let Plan { map, own, options, owners, mut notes, mut templates, mut causes, candidates, gates, .. } = plan;
     let finish = |mut outcome: StepOutcome, notes: Vec<String>, templates: &[Candidate], causes: BTreeMap<usize, String>| {
         outcome.report.identity_candidates |= candidates;
         outcome.pair_gates = gates.clone();

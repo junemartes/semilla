@@ -105,6 +105,7 @@ pub fn remaining_json(report: &semilla_core::report::StepReport) -> serde_json::
         "form": explained.count(Group::Form),
         "sentence_only": explained.count(Group::Sentence),
         "remaining_lines": explained.count(Group::Remaining),
+        "after_intent": semilla_core::explain::after_intent(&explained),
         "sentences": report.sentences.iter().map(|sentence| serde_json::json!({"id": sentence.id, "scope": sentence.scope, "text": sentence.text, "only": explained.lines.iter().filter(|line| line.group == Group::Sentence && line.by == sentence.id).count()})).collect::<Vec<_>>(),
         "entries": entries,
         "remaining": report.remaining,

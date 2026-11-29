@@ -205,6 +205,33 @@ pub fn same<A: ?Sized, B: ?Sized>(first: &A, second: &B) -> bool {
     false
 }
 
+/// [R106.3-4] A value of a type of one version as the value of the same type of the other version,
+/// in a conversion of `reshaped` or `#[relation]` (design 106): `same_item(&mut new.entries)`
+/// gives the field of the new value to a field of the old type when the two types have one path
+/// and the step does not change their declarations. Rustc sees two types (`before::shop::Bucket`
+/// and `after::shop::Bucket`), and the function gives one as the other. Semilla checks the paths
+/// and the declarations (else the statement is false, with the cause); it never runs the
+/// function.
+///
+/// ```
+/// # extern crate semilla_intent_prelude as semilla_intent;
+/// # use semilla_intent::prelude::*;
+/// # mod before { pub mod shop { pub struct Bucket(pub u32); pub struct View<'a> { pub entries: &'a mut Vec<Bucket> } } }
+/// # mod after { pub mod shop { pub struct Bucket(pub u32); pub struct Core { pub entries: Vec<Bucket> } } }
+/// /// The view goes away; `Bucket` is the same type in the two versions.
+/// fn view<'a>(s: &mut Step) {
+///     s.reshaped(
+///         |new: &'a mut after::shop::Core| before::shop::View { entries: same_item(&mut new.entries) },
+///         "The view of the entries goes away.",
+///     );
+/// }
+/// # fn main() {}
+/// ```
+pub fn same_item<A, B>(value: A) -> B {
+    let _ = value;
+    unreachable!("Semilla never runs an intent file")
+}
+
 /// The value of an argument before the call, in an `ensures` of a contract (batch 13d).
 pub fn old<T>(value: T) -> T {
     value
@@ -511,6 +538,28 @@ impl Step {
     /// }
     /// # fn main() {}
     /// ```
+    ///
+    /// **The other direction** (design 106, R106.3-3). When the old type holds references to the
+    /// fields of the new type (a view that goes away), no closure makes the new value from the
+    /// old value. Give the closure from a reference to the new value to the old value, with the
+    /// lifetime as a generic parameter of the group. Each field line says "maps, through a
+    /// borrow", and a moved method whose only difference is the access through the reference is
+    /// equal code under the maps.
+    ///
+    /// ```
+    /// # extern crate semilla_intent_prelude as semilla_intent;
+    /// # use semilla_intent::prelude::*;
+    /// # mod before { pub mod shop { pub struct View<'a> { pub items: &'a mut Vec<u32>, pub count: &'a mut usize } } }
+    /// # mod after { pub mod shop { pub struct Core { pub items: Vec<u32>, pub count: usize } } }
+    /// /// The view of the two fields goes away: its methods are methods of `Core`.
+    /// fn view<'a>(s: &mut Step) {
+    ///     s.reshaped(
+    ///         |new: &'a mut after::shop::Core| before::shop::View { items: &mut new.items, count: &mut new.count },
+    ///         "The view of two fields goes away.",
+    ///     );
+    /// }
+    /// # fn main() {}
+    /// ```
     pub fn reshaped<Old, New>(&mut self, convert: impl Fn(Old) -> New, why: &str) {
         let _ = (convert, why);
     }
@@ -573,6 +622,6 @@ impl Step {
 /// The prelude: each item of this crate.
 pub mod prelude {
     pub use crate::Step;
-    pub use crate::{Effects, assume, change, contract, different, effects, extract, inlined, invariant, lemma, loop_relation, moved, new, old, panics, panics_with, relation, removed, rename, returns, rewrite, same, same_effects, same_outcome};
+    pub use crate::{Effects, assume, change, contract, different, effects, extract, inlined, invariant, lemma, loop_relation, moved, new, old, panics, panics_with, relation, removed, rename, returns, rewrite, same, same_effects, same_item, same_outcome};
     pub use crate::{intent, loop_state};
 }

@@ -52,6 +52,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   · i1 `#[moved(before::depot::a::far, after::depot::b::far)] fn far_moved()` (.semilla/intent/step.rs:3): hint: the check of `--same 'move depot::a::far depot::b::far'` holds (fact a1 of the agent: holds: Semilla derives the move from the syntax tree); a hint pairs the old and the new code and explains no body: a claim states the behavior
   semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
     changed bodies: no changed body
+  phases: the statements explain 6 of 7 changed line(s); Semilla gives the other 1 below, under the maps of the statements that hold (R106.1-2)
   changed lines: 7; derived by Semilla: 1 (1 entry); stated: 6 (form: 6, sentence only: 0; 1 statement); remaining: 0 (0 hunks); changed nodes: 1 in 3 entries, 0 real edits, 0 not mapped
   what each statement proves:
   #[moved(before::depot::a::far, after::depot::b::far)] fn far_moved at .semilla/intent/step.rs:3 (a1): the form holds; only it explains 6 changed line(s): src/lib.rs:1, src/lib.rs:2, src/lib.rs:4, src/lib.rs:-1, src/lib.rs:-6, src/lib.rs:-7

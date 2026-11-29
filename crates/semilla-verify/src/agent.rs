@@ -183,7 +183,9 @@ fn closure_statement(check: &Check, plan: &crate::transforms::Plan, name: &str, 
     let sites: Vec<String> = statement.sites.iter().map(|site| format!("`{}` ({}:{})", site.body, site.file, site.line)).collect();
     let kept = if statement.kept.is_empty() { String::new() } else { format!("; {} place(s) keep the old form with no edit ({})", statement.kept.len(), crate::rewrites::RULE_KEPT) };
     let same = if same == 0 { String::new() } else { format!("; {same} with the same compiled code ({})", crate::rewrites::RULE_ENTRY) };
-    result.result = format!("holds: the closure pair fits {} site(s), each with one binding ({}): {}{same}{kept}", statement.sites.len(), crate::rewrites::RULE_SITE, sites.join(", "));
+    // [R106.2-4] A site of two statements belongs to one of them.
+    let given = if statement.given.is_empty() { String::new() } else { format!("; {} site(s) belong to another statement (R106.2-4): {}", statement.given.len(), statement.given.join("; ")) };
+    result.result = format!("holds: the closure pair fits {} site(s), each with one binding ({}): {}{same}{kept}{given}", statement.sites.len(), crate::rewrites::RULE_SITE, sites.join(", "));
     (0..check.units.len()).filter(|unit| check.units[*unit].edit.is_some_and(|edit| statement.edits.contains(&edit))).collect()
 }
 

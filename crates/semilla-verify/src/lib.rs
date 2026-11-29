@@ -1030,13 +1030,19 @@ pub fn verify_step_with(input: &StepInput, bodies: &dyn BodyOracle, exprs: &dyn 
         // No data and no cause: the workspaces keep their state (a virtual crate has none).
         NameState::None => None,
     };
-    let mut outcome = verify_step_records(input, bodies, exprs, derive_edits, &guessed);
+    let (mut outcome, again) = verify_step_records(input, bodies, exprs, derive_edits, &guessed, true);
+    // [R106.2-3] A false statement covers no place: when a stated pair of types that took the
+    // members of its types from the matcher (R106.2-2) is false, the step runs again with no such
+    // statement in the matcher, so the matcher pairs these members as it does with no statement.
+    if again {
+        outcome = verify_step_records(input, bodies, exprs, derive_edits, &guessed, false).0;
+    }
     outcome.report.names_gap = names_gap;
     outcome
 }
 
 /// [`verify_step_with`] after the name records are in the two workspaces.
-fn verify_step_records<'a>(input: &StepInput<'_, 'a>, bodies: &dyn BodyOracle, exprs: &dyn ExprOracle, derive_edits: bool, guessed: &joint::OpaqueBases<'a>) -> StepOutcome {
+fn verify_step_records<'a>(input: &StepInput<'_, 'a>, bodies: &dyn BodyOracle, exprs: &dyn ExprOracle, derive_edits: bool, guessed: &joint::OpaqueBases<'a>, relations: bool) -> (StepOutcome, bool) {
     // Design 38.3: an item that gets a twin keeps its key for the twin with its text.
     let twins = semilla_core::timing::phase("the identity pairs of the trees", || identity::twin_keys(input.before, input.after));
     let input = match &twins {
@@ -1135,13 +1141,14 @@ fn verify_step_records<'a>(input: &StepInput<'_, 'a>, bodies: &dyn BodyOracle, e
         // each pair (R104.1-3) and before the remaining diff.
         methods::apply(input, bodies, &mut plain);
         semilla_core::timing::phase(remaining::PHASE, || remaining::apply(input, &mut plain));
-        return plain;
+        return (plain, false);
     }
     // [R92.2-1] The pairs of the renamed and the moved items come before the check of the step
     // (design 92): the plan reads the two trees, the check of the step runs one time with the
     // claims of the pairs, and the result of each pair comes from that check. A pair that does
     // not pass gives one more run with the pairs that pass.
-    let plan = semilla_core::timing::phase(IDENTITY_PHASE, || identity::plan(input));
+    let plan = semilla_core::timing::phase(IDENTITY_PHASE, || identity::plan(input, relations));
+    let owned = plan.relation_owned();
     let (claims, first) = semilla_core::timing::phase(CORE_PHASE, || identity::first_run(input, bodies, exprs, &plan, &bases));
     let mut outcome = semilla_core::timing::phase(IDENTITY_PHASE, || identity::settle(input, bodies, exprs, plan, claims, first, &bases));
     // The search for an identity does more checks, and each check sets its own list of added
@@ -1178,7 +1185,9 @@ fn verify_step_records<'a>(input: &StepInput<'_, 'a>, bodies: &dyn BodyOracle, e
     // each pair (R104.1-3) and before the remaining diff.
     methods::apply(input, bodies, &mut outcome);
     semilla_core::timing::phase(remaining::PHASE, || remaining::apply(input, &mut outcome));
-    outcome
+    // [R106.2-3] The caller runs the step again when a false pair of types took candidates.
+    let again = owned && outcome.transforms.types.iter().any(|pair| !pair.derived && pair.error.is_some() && !pair.two_owners);
+    (outcome, again)
 }
 
 /// The key of an earlier version for a macro call with a path (`depot::crate :: table!#0`), in
@@ -4052,3 +4061,5 @@ mod tests98;
 mod tests99;
 #[cfg(test)]
 mod tests104;
+#[cfg(test)]
+mod tests106;

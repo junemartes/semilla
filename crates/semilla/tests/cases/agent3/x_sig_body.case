@@ -119,6 +119,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     MIR changes with no claim: `depot::cap` (src/lib.rs:25): an added body: `#[new(depot::cap)] fn cap_new(x: u64, y: &str) -> bool { let new = after::depot::cap(x, y); true }`
     MIR changes with no claim: `depot::limit` (src/lib.rs:25): a removed body: `#[removed(depot::limit)] fn limit_removed() -> bool { let old = before::depot::limit(); true }`
     MIR changes with no claim: `depot::uses_limit` (src/lib.rs:26): the full compare: `#[same(depot::uses_limit)] fn uses_limit_same() {}`; a difference: `#[change(depot::uses_limit)] fn uses_limit_change() -> bool { … }` or `#[different(depot::uses_limit)] fn uses_limit_different() -> bool { … }`
+  phases: the statements explain 0 of 4 changed line(s); Semilla gives the other 4 below, under the maps of the statements that hold (R106.1-2)
   changed lines: 4; derived by Semilla: 2 (2 entries); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 2 (1 hunk); changed nodes: 4 in 3 entries, 3 real edits, 0 not mapped; control-flow changes: 22 in entries (10 implicit), 0 in the section of R92.4-1
   real edits:
   item `depot::cap`:

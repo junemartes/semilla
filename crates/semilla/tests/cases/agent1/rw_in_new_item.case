@@ -61,6 +61,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       no edit of the step has the old form or the new form; the old tree has the form `$a.total` at 5 place(s)
   changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
     MIR changes with no claim: `depot::fresh` (src/lib.rs:10): an added body: `#[new(depot::fresh)] fn fresh_new(c: &after::depot::Cart) -> bool { let new = after::depot::fresh(c); true }`
+  phases: the statements explain 0 of 1 changed line(s); Semilla gives the other 1 below, under the maps of the statements that hold (R106.1-2)
   changed lines: 1; derived by Semilla: 1 (1 entry); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 5 in entries (0 implicit), 0 in the section of R92.4-1
   real edits:
   item `depot::fresh`:

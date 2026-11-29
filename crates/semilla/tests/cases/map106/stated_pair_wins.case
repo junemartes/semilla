@@ -1,0 +1,108 @@
+note: the matcher prefers `total` → `sum_all` (equal text), but the statement pairs `total` with `sum_b`: the statement wins, `sum_all` is an added item, and Semilla proposes no pair for the two stated items
+option: --intent
+option: .semilla/intent/step.rs
+must_match: ✓ a1 same: rename shop::total shop::sum_b
+must_not_match: ! pair: .*shop::total
+must_not_match: R106.2-3
+=== both Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+=== both .gitignore
+/.semilla/
+=== old src/lib.rs
+pub fn total(v: &[u32]) -> u32 {
+    v.iter().sum()
+}
+=== new src/lib.rs
+pub fn sum_all(v: &[u32]) -> u32 {
+    v.iter().sum()
+}
+
+pub fn sum_b(v: &[u32]) -> u32 {
+    v.iter().sum::<u32>() + 1
+}
+=== new .semilla/intent/step.rs
+use semilla_intent::prelude::*;
+
+#[rename(before::shop::total, after::shop::sum_b)]
+fn total_is_sum_b() {}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
+  ✓ a1 same: rename shop::total shop::sum_b (holds: Semilla derives the rename from the syntax tree)
+      places: shop::total, shop::sum_b
+      entries, in the list below: f1, f4
+  intent (0 claim(s), 1 hint(s); a claim is a proof only if it is proved):
+  · i1 `#[rename(before::shop::total, after::shop::sum_b)] fn total_is_sum_b()` (.semilla/intent/step.rs:3): hint: the check of `--same 'rename shop::total shop::sum_b'` holds (fact a1 of the agent: holds: Semilla derives the rename from the syntax tree); a hint pairs the old and the new code and explains no body: a claim states the behavior
+  semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
+    changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
+      MIR changes with no claim: `shop::sum_all` (src/lib.rs:1): an added body: `#[new(shop::sum_all)] fn sum_all_new(v: &[u32]) -> bool { let new = after::shop::sum_all(v); true }`
+      MIR changes with no claim: `shop::sum_b` (src/lib.rs:5): no template: the step pairs `shop::total` with `shop::sum_b` (a rename or a twin pair), and one scope path names one item in the two versions: claim each version with its own claim
+  phases: the statements explain 3 of 6 changed line(s); Semilla gives the other 3 below, under the maps of the statements that hold (R106.1-2)
+  changed lines: 6; derived by Semilla: 2 (1 entry); stated: 3 (form: 3, sentence only: 0; 1 statement); remaining: 1 (1 hunk); changed nodes: 2 in 4 entries, 2 real edits, 0 not mapped; control-flow changes: 13 in entries (6 implicit), 0 in the section of R92.4-1
+  what each statement proves:
+  #[rename(before::shop::total, after::shop::sum_b)] fn total_is_sum_b at .semilla/intent/step.rs:3 (a1): the form holds; only it explains 3 changed line(s): src/lib.rs:4, src/lib.rs:5, src/lib.rs:-1
+  check: Semilla derives the rename from the syntax tree
+  judgment: different: 1 other entries: f2; the compiled code of 1 of 1 body(ies) differs under the name map
+  remaining lines: 1 of 6 changed line(s) after the file
+  real edits:
+  item `shop::sum_all`:
+  ◆ f3 add (Semilla; R90.2-3, a body of the new MIR only): added `shop::sum_all` (the public API changes: a different crate can now use the item) [added · code different]
+      derived by Semilla: added code with no partner: the item `shop::sum_all`
+      affected bodies: shop::sum_all
+      graph: +1 body, +2 calls, +1 return, +3 arrows
+      control flow: + graph of `shop::sum_all`: 4 points, 3 arrows (semilla expand --step 0)
+      ! public API: the compare does not cover the code of a different crate
+  item `shop::sum_b`:
+  ◆ f2 replace (Semilla; R90.2-2, 3 changed MIR elements): changed expression `v.iter().sum()` → `v.iter().sum::<u32>() + 1` at `shop::sum_b/tail` [semantics · code different]
+      remaining: a new shape of the control flow: 2 point(s) come in (graph: +1 overflow check (implicit), +1 panic (implicit), +3 arrows (implicit), −1 arrow (implicit))
+      affected bodies: shop::sum_b
+      graph: +1 overflow check (implicit), +1 panic (implicit), +3 arrows (implicit), −1 arrow (implicit)
+      control flow: + check `overflow: v.iter().sum::<u32>() + 1` (src/lib.rs:6): ok → return, fail → panic `overflow`
+      control flow: + panic `overflow` (src/lib.rs:6)
+      control flow: + arrow call `<Iter<'_, u32> as Iterator>::sum::<u32> (trait default)` (src/lib.rs:6) → check `overflow: v.iter().sum::<u32>() + 1` (src/lib.rs:6) (return)
+      control flow: … 1 more (semilla expand --step 0)
+      equivalence: MIR changes
+  compiled code that changes with no edit:
+  item `shop::sum_b`:
+  ◆ f4 rename (a1; R92.4-1, a line of the public API of a pair; the pair check holds (R90.2-5)): public API: `shop::total` is now `shop::sum_b` (a different crate can no longer use the old path) [rename · no code]
+      stated by a1: the form holds (`--same 'rename shop::total shop::sum_b'`)
+  transformations:
+  item `shop::total`:
+  ◆ f1 rename (a1; R90.2-5, the pair check holds; a pair with 1 other entries (R104.1-3): f2; the compiled code of 1 of 1 body(ies) differs under the name map): renamed `shop::total` → `shop::sum_b` [rename · code equal]
+      stated by a1: the form holds (`--same 'rename shop::total shop::sum_b'`)
+  cover: each of the 6 changed line(s) is in a fact
+  remaining diff (nothing explains these lines; each hunk has its cause and a statement that explains it):
+  --- a/src/lib.rs
+  +++ b/src/lib.rs
+  @@ -3,4 +3,5 @@ `shop::sum_b`
+   }
+   
+   pub fn sum_b(v: &[u32]) -> u32 {
+  +    v.iter().sum::<u32>() + 1
+   }
+    cause (f2): a new shape of the control flow: 2 point(s) come in (graph: +1 overflow check (implicit), +1 panic (implicit), +3 arrows (implicit), −1 arrow (implicit))
+    nearest statement: a1 `--same 'rename shop::total shop::sum_b'`: the statement has no site at this edit (each site must have exactly the edit of the statement, R97.5-1)
+    to explain it: the check did not decide if the behavior changes: if it changes, --change 'shop::sum_b=TEXT'; if it does not change, --same 'rewrite $a.sum() => $a.sum::<u32>() + 1'
+    to explain it: --change 'shop::sum_b=…' (a sentence: stated, not checked)
+  control flow: 2 bodies
+    shop::sum_all (src/lib.rs:1): graph added: 4 points, 3 arrows
+    shop::sum_b (src/lib.rs:5): graph changes: +1 check, +1 panic, +3 arrows, −1 arrow; MIR changes
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+remaining diff: 1 hunk(s), 1 of 6 changed line(s) (`semilla remaining --step 0` prints it)
+=== positions
+◆ f3 add (Semilla; R90.2-3, a body of the new MIR only): added `shop::sum_all` (the public API changes: a different crate can now use the item) [added · code different]
+    lines: src/lib.rs:1, src/lib.rs:7
+◆ f2 replace (Semilla; R90.2-2, 3 changed MIR elements): changed expression `v.iter().sum()` → `v.iter().sum::<u32>() + 1` at `shop::sum_b/tail` [semantics · code different]
+    lines: src/lib.rs:6
+◆ f4 rename (a1; R92.4-1, a line of the public API of a pair; the pair check holds (R90.2-5)): public API: `shop::total` is now `shop::sum_b` (a different crate can no longer use the old path) [rename · no code]
+    no position
+◆ f1 rename (a1; R90.2-5, the pair check holds; a pair with 1 other entries (R104.1-3): f2; the compiled code of 1 of 1 body(ies) differs under the name map): renamed `shop::total` → `shop::sum_b` [rename · code equal]
+    lines: src/lib.rs:4-5, src/lib.rs:-1

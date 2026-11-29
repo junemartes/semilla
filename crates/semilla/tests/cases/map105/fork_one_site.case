@@ -64,6 +64,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
       MIR changes with no claim: `shop::store` (src/lib.rs:13): the full compare: `#[same(shop::store)] fn store_same() {}`; a difference: `#[change(shop::store)] fn store_change(x: u32) -> bool { … }` or `#[different(shop::store)] fn store_different() -> bool { … }`
       MIR changes with no claim: `shop::web` (src/lib.rs:9): the full compare: `#[same(shop::web)] fn web_same() {}`; a difference: `#[change(shop::web)] fn web_change(x: u32) -> bool { … }` or `#[different(shop::web)] fn web_different() -> bool { … }`
+  phases: the statements explain 2 of 4 changed line(s); Semilla gives the other 2 below, under the maps of the statements that hold (R106.1-2)
   changed lines: 4; derived by Semilla: 0 (0 entries); stated: 2 (form: 2, sentence only: 0; 1 statement); remaining: 2 (1 hunk); changed nodes: 2 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 5 in entries (0 implicit), 0 in the section of R92.4-1
   what each statement proves:
   s.rewritten at .semilla/intent/step.rs:3 (group `low`, a1): the form holds; only it explains 2 changed line(s): src/lib.rs:10, src/lib.rs:-10

@@ -39,6 +39,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
     changed bodies: 0 equal MIR, 0 explained by claims, 0 MIR changes with no claim, 1 with a claim that is checked later
       with a claim that is checked later: `shop::clamp` (src/lib.rs:5): claim i1 (`#[new]`): the check of `#[new]` comes in batch 13d
+  phases: the statements explain 0 of 4 changed line(s); Semilla gives the other 4 below, under the maps of the statements that hold (R106.1-2)
   changed lines: 4; derived by Semilla: 4 (1 entry); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 5 in entries (0 implicit), 0 in the section of R92.4-1
   i1 `#[new(shop::clamp)] fn limit__added_1()` (claimed): stated, not checked; note: it explains no line (each changed line of its anchors has another explanation)
   what each statement proves:
