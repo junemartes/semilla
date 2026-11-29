@@ -71,7 +71,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
    impl Bits {
        pub fn count(&self) -> usize { self.items.len() }
     cause (f1): a new shape of the data: a field, a variant, or the members of a type change; Semilla does not derive the relation of the old and the new values
-    to explain it: --change 'shop::Bits.items=…' (a sentence: stated, not checked)
+    to explain it: `s.changed("shop::Bits.items", "…");` (a sentence: stated, not checked)
   control flow: 3 bodies
     shop::Bits::count (src/lib.rs:4): same structure: 1 changed call target; no edit in the body; MIR changes
     shop::Bits::first (src/lib.rs:5): graph changes: +2 calls, −2 calls, 1 changed call target, +3 arrows, −3 arrows; no edit in the body; MIR changes

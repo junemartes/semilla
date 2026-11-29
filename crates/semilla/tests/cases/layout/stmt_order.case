@@ -83,7 +83,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
    macro_rules! twice { ($e:expr) => { $e * 2 }; }
     cause (f1): a new shape of the control flow: 2 point(s) move (graph: 1 moved call (`str::<impl str>::len`), 1 moved overflow check (`overflow: n += s.len() as u32`, implicit), +4 arrows (implicit), −4 arrows (implicit))
     to explain it: the check did not decide if the behavior changes: if it changes, --change 'depot::total=TEXT'; if it does not change, a `--same` fact (rename, move, or rewrite) that explains the edit
-    to explain it: `#[change(depot::total, reason = "…")] fn total_sentence() {}` (a sentence: stated, not checked)
+    to explain it: `s.changed(after::depot::total, "…");` (a sentence: stated, not checked)
   control flow: 1 body
     depot::total (src/lib.rs:6): graph changes: 1 moved call, 1 moved check, +4 arrows, −4 arrows; MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`

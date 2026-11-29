@@ -92,7 +92,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
    
        impl Block {
     cause (f1): a new shape of the data: a field, a variant, or the members of a type change; Semilla does not derive the relation of the old and the new values
-    to explain it: --change 'shop::a::Block.x=…' (a sentence: stated, not checked)
+    to explain it: `s.changed("shop::a::Block.x", "…");` (a sentence: stated, not checked)
   control flow: 2 bodies
     shop::a::Block::new (src/lib.rs:8): same graph; no edit in the body; MIR changes
     shop::a::Block::sum (src/lib.rs:11): same graph; no edit in the body; MIR changes

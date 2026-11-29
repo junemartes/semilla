@@ -85,7 +85,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
    }
     cause (f1): no graph data: Semilla is not sure that the edit keeps the shape of the control flow
     to explain it: the check did not decide if the behavior changes: if it changes, --change 'depot (bin "tool")::main=TEXT'; if it does not change, --same 'rewrite 1 => 2'
-    to explain it: --change 'depot (bin "tool")::main=…' (a sentence: stated, not checked)
+    to explain it: `s.changed("depot (bin \"tool\")::main", "…");` (a sentence: stated, not checked)
   --- a/cmd/tool.rs
   +++ b/cmd/tool.rs
   @@ -1,4 +1,4 @@ `depot (bin "tool")::main`
@@ -96,7 +96,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
    }
     cause (f1): no graph data: Semilla is not sure that the edit keeps the shape of the control flow
     to explain it: the check did not decide if the behavior changes: if it changes, --change 'depot (bin "tool")::main=TEXT'; if it does not change, --same 'rewrite 1 => 2'
-    to explain it: --change 'depot (bin "tool")::main=…' (a sentence: stated, not checked)
+    to explain it: `s.changed("depot (bin \"tool\")::main", "…");` (a sentence: stated, not checked)
   control flow: 3 bodies
     list::first (checks/list_checks.rs:2): same graph (the edit keeps the control flow); MIR changes (the same MIR text; a changed callee: `list::first::{closure#0}`)
     list::first::{closure#0} #[test] (checks/list_checks.rs:1): same graph (the edit keeps the control flow); MIR changes (the same MIR text; a changed callee: `list::first`, `list::first::{closure#0}`)

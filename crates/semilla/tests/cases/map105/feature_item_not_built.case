@@ -69,6 +69,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   >   |       ----------------- the item is gated behind the `extra` feature
   > 2 | pub fn extra(x: u32) -> u32 {
   >   |        ^^^^^
+  >   = note: no checked configuration of the step compiles this item (the feature `extra`); `--features extra` on `semilla step` checks it, and the intent file then names the item
   > error[S0112]: the scope path `after::shop::extra` names no item of the version (in `s.changed`)
   >  --> .semilla/intent/step.rs:3:5
   >   |

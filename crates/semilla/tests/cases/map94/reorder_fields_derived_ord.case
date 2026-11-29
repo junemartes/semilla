@@ -74,7 +74,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
    
    pub fn make(x: u32) -> Pair {
     cause (f1): a new shape of the control flow: a reorder whose order can matter (the MIR of 3 body(ies) reads the order of the fields: `<depot::Pair as std::cmp::Ord>::cmp`, `<depot::Pair as std::cmp::PartialEq>::eq`, `<depot::Pair as std::fmt::Debug>::fmt`)
-    to explain it: `#[change(depot::Pair, reason = "…")] fn pair_sentence() {}` (a sentence: stated, not checked)
+    to explain it: `s.changed("depot::Pair", "…");` (a sentence: stated, not checked)
   control flow: 4 bodies
     <depot::Pair as std::cmp::Ord>::cmp (src/lib.rs:1): graph changes: 1 changed condition, +4 arrows, −4 arrows; no edit in the body; MIR changes; the expansion of derive `Ord` changes (semilla expand src/lib.rs:1 --step 0)
     <depot::Pair as std::cmp::PartialEq>::eq (src/lib.rs:1): same structure: 1 changed condition; no edit in the body; MIR changes; the expansion of derive `PartialEq` changes (semilla expand src/lib.rs:1 --step 0)

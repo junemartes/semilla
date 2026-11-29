@@ -110,7 +110,7 @@ fn edit_positions(outcome: &mut StepOutcome) {
 pub(crate) fn apply(input: &StepInput, outcome: &mut StepOutcome) {
     let trees = [input.before, input.after];
     edit_positions(outcome);
-    states(trees, outcome);
+    states(trees, outcome, method_hints(input.step));
     outcome.report.sentences = sentences(trees, &outcome.report);
     let explained = semilla_core::explain::explain(&outcome.report);
     outcome.report.remaining = hunks(trees, &outcome.report, &explained);
@@ -461,7 +461,7 @@ fn form_source(fact: &Fact, report: &StepReport) -> Option<(String, String)> {
 }
 
 /// [R102.3-1] [R102.4-1] [R102.5-1] The state of each entry of the step.
-fn states(trees: [&Workspace; 2], outcome: &mut StepOutcome) {
+fn states(trees: [&Workspace; 2], outcome: &mut StepOutcome, method: Option<bool>) {
     let ties = ties(&outcome.report);
     let mut moves = moves(outcome);
     for (fact, cause) in swaps(&outcome.report) {
@@ -677,7 +677,7 @@ fn states(trees: [&Workspace; 2], outcome: &mut StepOutcome) {
         if state.state == State::Remaining {
             state.nearest = nearest(fact, &outcome.report);
             if state.hints.is_empty() {
-                state.hints = hints(fact, &outcome.report, &sentences, node);
+                state.hints = hints(fact, &outcome.report, &sentences, node, method, trees[1]);
             }
         }
         found.push(state);
@@ -753,8 +753,13 @@ fn hints<'m>(
     report: &StepReport,
     sentences: &BTreeMap<String, Result<String, String>>,
     node: impl Fn(usize) -> Option<&'m semilla_core::AstEntry>,
+    form: Option<bool>,
+    after: &Workspace,
 ) -> Vec<String> {
     let mut out = Vec::new();
+    // [R107.4-1] `Some(true)`: the method form; `Some(false)`: the attribute form; `None`: the
+    // options of the command (a step with only options).
+    let (method, attribute) = (form == Some(true), form == Some(false));
     // [R102.7-2] The option of the line of the gap list of the entry (design 54.4, R71.3-1): a
     // `rewrite` of the concrete pattern, or the two forms of an edit that the check did not decide.
     for gap in report.gaps.iter().filter(|gap| gap.facts.contains(&fact.id)) {
@@ -777,10 +782,23 @@ fn hints<'m>(
         out.push(template.to_string());
     }
     match item_of(fact).and_then(|item| sentences.get(item)) {
+        // [R107.4-1] The sentence in the form of the file.
+        Some(Ok(_)) if method => out.push(format!(
+            "`{}` (a sentence: stated, not checked)",
+            method_sentence(item_of(fact).unwrap_or_default(), true, after)
+        )),
         Some(Ok(template)) => out.push(format!("`{template}` (a sentence: stated, not checked)")),
         Some(Err(_)) | None => {
             let target = item_of(fact).map(str::to_string).or_else(|| fact.file.clone()).unwrap_or_default();
-            if !target.is_empty() {
+            if !target.is_empty() && method {
+                out.push(format!("`{}` (a sentence: stated, not checked)", method_sentence(&target, false, after)));
+            } else if !target.is_empty() && attribute {
+                // [R107.4-1] The attribute form: the thing as a string (R105.3-8).
+                out.push(format!(
+                    "`#[change({target:?}, reason = \"…\")] fn {}_sentence() {{}}` (a sentence: stated, not checked)",
+                    function_word(&target)
+                ));
+            } else if !target.is_empty() {
                 out.push(format!(
                     "--change '{}=…' (a sentence: stated, not checked)",
                     target.replace('\'', "'\\''")
@@ -789,6 +807,55 @@ fn hints<'m>(
         }
     }
     out
+}
+
+/// [R107.4-1] True if the hints of a step are in the method form: the step has no intent file,
+/// or a file of the method form. A step whose files are all of the attribute form gets the
+/// attribute form. (Decided by Claude.)
+pub(crate) fn method_hints(step: &semilla_core::Step) -> Option<bool> {
+    Some(step.agent.intent.is_empty() || step.agent.intent.iter().any(|file| semilla_intent::methods::is_method_form(&file.text)))
+}
+
+/// [R107.4-1] A function name from the last part of a thing (`shop::Cart.limit` gives `limit`).
+fn function_word(target: &str) -> String {
+    let last = target
+        .rsplit(|c: char| !(c.is_alphanumeric() || c == '_'))
+        .find(|part| !part.is_empty())
+        .unwrap_or("thing");
+    let word: String = last.chars().map(|c| c.to_ascii_lowercase()).collect();
+    if word.starts_with(|c: char| c.is_ascii_digit()) {
+        format!("n{word}")
+    } else {
+        word
+    }
+}
+
+/// [R107.4-1] The sentence on a thing in the method form. A free function, a constant, or a
+/// static of a module with no generic part, whose attribute sentence passed the check of the
+/// intent files (`checked`), is a path argument (`s.changed(after::shop::f, "…")`); each other
+/// thing is a string (`s.changed("shop::Cart", "…")`: the item path of the syntax tree or the
+/// file, R105.3-8), so the printed call always passes the check.
+pub(crate) fn method_sentence(target: &str, checked: bool, after: &Workspace) -> String {
+    let parent_is_module = |path: &str| match path.rsplit_once("::") {
+        Some((parent, _)) => !parent.contains("::") || after.items.get(parent).is_some_and(|item| item.kind == ItemKind::Mod),
+        None => false,
+    };
+    let value = checked
+        && !target.contains(['<', '>', ' ', '#', '{', '/', '.'])
+        && parent_is_module(target)
+        && after.items.get(target).is_some_and(|item| {
+            // No generic parameter: the value path needs no type argument.
+            let name = target.rsplit("::").next().unwrap_or(target);
+            matches!(item.kind, ItemKind::Fn | ItemKind::Const | ItemKind::Static)
+                && !item.signature.contains(&format!("{name}<"))
+                && !item.signature.contains("impl ")
+                && !item.signature.contains(" where ")
+        });
+    if value {
+        format!("s.changed(after::{target}, \"…\");")
+    } else {
+        format!("s.changed({target:?}, \"…\");")
+    }
 }
 
 /// [R102.6-1] The sentences of the step: each `change` fact of the agent that holds (an option
@@ -1192,7 +1259,7 @@ mod tests {
             ],
             flow,
         );
-        states(trees, &mut found);
+        states(trees, &mut found, None);
         // R102.4-1 (positive): "not mapped" is remaining; (negative): "same code" is derived.
         assert_eq!(state_of(&found, "f1").state, State::Remaining);
         assert!(state_of(&found, "f1").why.starts_with("not mapped"));
@@ -1244,7 +1311,7 @@ mod tests {
             ],
             flow,
         );
-        states(trees, &mut found);
+        states(trees, &mut found, None);
         assert_eq!(state_of(&found, "f1").state, State::Remaining);
         assert!(
             state_of(&found, "f1")
@@ -1277,13 +1344,13 @@ mod tests {
         let report = StepReport::default();
         // Positive: the template that the gate accepts.
         assert_eq!(
-            hints(&fact, &report, &sentences, |_| None),
+            hints(&fact, &report, &sentences, |_| None, None, &Workspace::default()),
             ["`#[change(demo::a, reason = \"…\")] fn a_sentence() {}` (a sentence: stated, not checked)"]
         );
         // Negative: a template that the gate rejects is not printed; the option is.
         sentences.insert("demo::a".to_string(), Err("error[E0425]".to_string()));
         assert_eq!(
-            hints(&fact, &report, &sentences, |_| None),
+            hints(&fact, &report, &sentences, |_| None, None, &Workspace::default()),
             ["--change 'demo::a=…' (a sentence: stated, not checked)"]
         );
     }

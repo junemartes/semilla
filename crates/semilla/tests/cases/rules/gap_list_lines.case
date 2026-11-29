@@ -119,10 +119,10 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
    pub fn wrap2(x: u32) -> u32 { x }
     cause (f2, f1): no compiled code: Semilla cannot check the shape of the control flow (semantics with no MIR element); a new shape of the control flow: 2 point(s) come in (graph: +2 calls, 2 changed checks (implicit), +4 arrows, −2 arrows)
     to explain it: --change 'depot::far=TEXT'
-    to explain it: --change 'depot::far=…' (a sentence: stated, not checked)
+    to explain it: `s.changed("depot::far", "…");` (a sentence: stated, not checked)
     to explain it: the check did not decide if the behavior changes: if it changes, --change 'depot::a,depot::b=TEXT'; if it does not change, --same 'rewrite $a.total => $a.total()' (one statement for 2 places: f1)
     to explain it: `#[rewrite] fn a_rewrite() { (|c: &before::depot::Cart| c.total, |c: &after::depot::Cart| c.total()) }`
-    to explain it: `#[change(depot::a, reason = "…")] fn a_sentence() {}` (a sentence: stated, not checked)
+    to explain it: `s.changed(after::depot::a, "…");` (a sentence: stated, not checked)
   control flow: 3 bodies
     depot::a (src/lib.rs:8): graph changes: +1 call, 1 changed check, +2 arrows, −1 arrow; MIR changes
     depot::b (src/lib.rs:9): graph changes: +1 call, 1 changed check, +2 arrows, −1 arrow; MIR changes

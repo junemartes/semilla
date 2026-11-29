@@ -1015,8 +1015,9 @@ fn fact_lines(fact: &semilla_core::report::Fact, shared: &Shared, names: bool) -
         lines.push(format!("      {template}"));
     }
     // [R101.6-1] The case table of a statement `#[rewrite]` (design 101).
+    // [R107.5-3] A constant string shows as its string (a text of the output only).
     for case in &fact.cases {
-        lines.push(format!("      {case}"));
+        lines.push(format!("      {}", crate::cases::string_constants(case)));
     }
     // The line of each shown line before its cut (R76.1-1): the compare of R71.1-2 reads it, so
     // that two facts with numbers of a different length share an equal line.

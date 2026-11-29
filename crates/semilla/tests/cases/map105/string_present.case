@@ -57,7 +57,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       MIR changes with no claim: `clamp::{test-harness-main}` (no place): no result of the equivalence check; no template: `clamp` is no item of the syntax tree and no definition of the name record (a body that the compiler makes)
       MIR changes with no claim: `shop::clamp` (src/lib.rs:5): an added body: `#[new(shop::clamp)] fn clamp_new(x: u32) -> bool { let new = after::shop::clamp(x); true }`
   phases: the statements explain 0 of 8 changed line(s); Semilla gives the other 8 below, under the maps of the statements that hold (R106.1-2)
-  changed lines: 8; derived by Semilla: 8 (2 entries); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 2 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 15 in entries (0 implicit), 0 in the section of R92.4-1
+  changed lines: 8; derived by Semilla: 8 (2 entries); stated: 0 (form: 0, sentence only: 0; 2 statements, 2 explain no line); remaining: 0 (0 hunks); changed nodes: 2 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 15 in entries (0 implicit), 0 in the section of R92.4-1
   a1 sentence on `tests/clamp.rs`: stated, not checked; note: the sentence explains no line (each changed line of its scope has another explanation, or the scope has no changed line)
   a2 sentence on `src/lib.rs`: stated, not checked; note: the sentence explains no line (each changed line of its scope has another explanation, or the scope has no changed line)
   what each statement proves:

@@ -158,7 +158,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       MIR changes with no claim: `shop::View::<'a>::push_item` (no place): no result of the equivalence check; no template: error[S0112]: the scope path `after::shop::View::push_item` names no item of the version
       … 3 more (semilla status --verbose)
   phases: the statements explain 0 of 25 changed line(s); Semilla gives the other 25 below, under the maps of the statements that hold (R106.1-2)
-  changed lines: 25; derived by Semilla: 14 (4 entries); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 11 (2 hunks); changed nodes: 12 in 10 entries, 5 real edits, 0 not mapped; control-flow changes: 24 in entries (1 implicit), 0 in the section of R92.4-1
+  changed lines: 25; derived by Semilla: 14 (4 entries); stated: 0 (form: 0, sentence only: 0; 4 statements, 4 explain no line); remaining: 11 (2 hunks); changed nodes: 12 in 10 entries, 5 real edits, 0 not mapped; control-flow changes: 24 in entries (1 implicit), 0 in the section of R92.4-1
   what each statement proves:
   #[moved(before::shop::View::push_item, after::shop::Core::push_item)] fn push_moved at .semilla/intent/step.rs:3 (a1): the form holds; only it explains 0 changed line(s)
   check: Semilla derives the move from the syntax tree
@@ -281,7 +281,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     cause (f9): a new shape of the control flow: 1 point(s) come in (graph: +1 call (`num::<impl u32>::wrapping_add`), +2 arrows, −1 arrow)
     nearest statement: i3 `#[moved(before::shop::View::sum_items, after::shop::Core::sum_items)] fn sum_moved()`: hint (a claim that is not proved does not state the entry)
     to explain it: the check did not decide if the behavior changes: if it changes, --change 'shop::Core::sum_items=TEXT'; if it does not change, --same 'rewrite $a.sum::<u32>() => $a.sum::<u32>().wrapping_add(1)'
-    to explain it: --change 'shop::Core::sum_items=…' (a sentence: stated, not checked)
+    to explain it: `#[change("shop::Core::sum_items", reason = "…")] fn sum_items_sentence() {}` (a sentence: stated, not checked)
   control flow: 13 bodies
     shop::Core::add (src/lib.rs:7): graph changes: −1 call, +1 arrow, −2 arrows; MIR changes
     shop::Core::again (src/lib.rs:19): graph changes: −1 call, +1 arrow, −2 arrows; MIR changes

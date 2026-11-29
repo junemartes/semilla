@@ -124,7 +124,13 @@ pub fn renamed_members(before: &Libraries, after: &Libraries) -> Result<Vec<Stri
 /// libraries, from the cache when an earlier check made them (the key has the tree, the names,
 /// and each build setting), and true if this call built them. `workspace` has the files of the
 /// old tree.
-pub fn second_build(cache_root: &Path, key: &str, workspace: &Path, names: &[String]) -> Result<(Libraries, bool)> {
+pub fn second_build(
+    cache_root: &Path,
+    key: &str,
+    workspace: &Path,
+    names: &[String],
+    config: &crate::cargo::Configuration,
+) -> Result<(Libraries, bool)> {
     let folder = cache_root.join("intent").join(format!("before-{key}"));
     if folder.join(".complete").exists()
         && let Some(found) = read_libraries(&folder)
@@ -132,7 +138,7 @@ pub fn second_build(cache_root: &Path, key: &str, workspace: &Path, names: &[Str
         return Ok((found, false));
     }
     let _ = std::fs::remove_dir_all(folder.join(META));
-    let stdout = crate::cargo::intent_second_build(workspace, &folder.join("target"), names)?;
+    let stdout = crate::cargo::intent_second_build(workspace, &folder.join("target"), names, config)?;
     let workspace = std::fs::canonicalize(workspace).unwrap_or_else(|_| workspace.to_path_buf());
     let meta = folder.join(META);
     std::fs::create_dir_all(&meta)?;

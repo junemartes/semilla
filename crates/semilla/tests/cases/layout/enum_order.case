@@ -69,7 +69,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
    #[derive(PartialEq, PartialOrd)]
    pub enum Level { Low, High }
     cause (f1): a new shape of the control flow: a reorder whose order can matter (the discriminant values of the variants change (no explicit value), and a different crate can read them (`as`))
-    to explain it: `#[change(depot::Mode, reason = "…")] fn mode_sentence() {}` (a sentence: stated, not checked)
+    to explain it: `s.changed("depot::Mode", "…");` (a sentence: stated, not checked)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 remaining diff: 1 hunk(s), 2 of 2 changed line(s) (`semilla remaining --step 0` prints it)

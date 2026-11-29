@@ -45,7 +45,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   +    Low,
    }
     cause (f1): a new shape of the control flow: a reorder whose order can matter (the MIR of 2 body(ies) reads the order of the variants: `<depot::E as std::cmp::PartialEq>::eq`, `<depot::E as std::cmp::PartialOrd>::partial_cmp`)
-    to explain it: `#[change(depot::E, reason = "…")] fn e_sentence() {}` (a sentence: stated, not checked)
+    to explain it: `s.changed("depot::E", "…");` (a sentence: stated, not checked)
   control flow: 2 bodies
     <depot::E as std::cmp::PartialEq>::eq (src/lib.rs:1): same graph; no edit in the body; MIR changes
     <depot::E as std::cmp::PartialOrd>::partial_cmp (src/lib.rs:1): same graph; no edit in the body; MIR changes

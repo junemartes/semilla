@@ -252,10 +252,11 @@ fn closure_statement(check: &Check, plan: &crate::transforms::Plan, name: &str, 
     }
     result.holds = true;
     let same = statement.sites.iter().filter(|site| site.same).count();
+    // [R107.5-2] The line of a site is a line of the old tree: it has the `-` sign.
     let sites: Vec<String> = statement
         .sites
         .iter()
-        .map(|site| format!("`{}` ({}:{})", site.body, site.file, site.line))
+        .map(|site| format!("`{}` ({}:-{})", site.body, site.file, site.line))
         .collect();
     let kept = if statement.kept.is_empty() {
         String::new()
@@ -1817,8 +1818,14 @@ pub(crate) fn apply(input: &StepInput, outcome: &mut StepOutcome) {
             }
         }
     }
-    for (index, (result, covered)) in results.iter_mut().enumerate() {
-        result.id = format!("a{}", index + 1);
+    // [R107.3-1] The number of a fact of the agent is the order of its statement in the intent
+    // files (one name in each part of the output and in each run); the order of the check (the
+    // first fact of a unit owns it) stays.
+    let order = crate::methods::number_order(&results.iter().map(|(result, _)| result).collect::<Vec<_>>(), &input.step.agent.intent);
+    for (number, index) in order.into_iter().enumerate() {
+        results[index].0.id = format!("a{}", number + 1);
+    }
+    for (result, covered) in results.iter_mut() {
         for &unit in covered.iter() {
             let place = &check.units[unit].place;
             if !result.places.contains(place) {
@@ -1964,6 +1971,9 @@ pub(crate) fn apply(input: &StepInput, outcome: &mut StepOutcome) {
         fact.status = status[index].clone();
         fact.test = tests[index];
     }
+    // [R107.3-1] The list of the facts of the agent is in the order of their numbers.
+    let mut results = results;
+    results.sort_by_key(|(result, _)| result.id.trim_start_matches('a').parse::<usize>().unwrap_or(usize::MAX));
     report.agent_facts = results.into_iter().map(|(result, _)| result).collect();
     // R71.3-1: a line whose facts each have a result of the compiled check, and no result
     // "different", is undecided: the check did not show a change of the behavior.

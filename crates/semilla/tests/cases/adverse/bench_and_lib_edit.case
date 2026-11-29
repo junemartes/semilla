@@ -97,7 +97,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
        let _ = depot::list::first(&v);
    }
     cause (f1): no graph data: Semilla is not sure that the edit keeps the shape of the control flow
-    to explain it: --change 'depot (bench "list")::main=…' (a sentence: stated, not checked)
+    to explain it: `s.changed("depot (bench \"list\")::main", "…");` (a sentence: stated, not checked)
   control flow: 2 bodies
     depot::list::first (src/list.rs:8): same structure: 1 changed check; MIR changes
     list::main (benches/list.rs:1): same graph (the edit keeps the control flow); MIR changes

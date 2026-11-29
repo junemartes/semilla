@@ -426,6 +426,132 @@ fn doc_include(before: &Workspace, after: &Workspace, file: &str) -> bool {
 /// The spotlight text of a file mode change.
 const MODE_WHY: &str = "a file mode (a tool can run or skip a file by its mode)";
 
+/// The spotlight of a `.rs` file that the loader does not parse and that no target names.
+pub(crate) const UNNAMED_RUST: &str =
+    "Rust code that Semilla does not parse (a `.rs` file that no target of a member package names, or a file that `include!` reads)";
+
+/// [R107.2-1] The units that read a `.rs` file on each side where the file exists, if a compiled
+/// unit reads it on each such side (the source files of the unit by the compiler: a module of a
+/// test target, a module that a macro declares). A file that an `include!` names is not a module
+/// of a unit: `None`. `units`: for each side, each unit with the files that it reads.
+pub(crate) fn unit_readers(file: &str, before: &Workspace, after: &Workspace, units: &[Vec<(String, BTreeSet<String>)>; 2]) -> Option<Vec<String>> {
+    if !file.ends_with(".rs") || crate::owners::code_readers(before, after, file).is_some() {
+        return None;
+    }
+    let mut names: Vec<String> = Vec::new();
+    let mut sides = 0;
+    for (ws, side) in [(before, &units[0]), (after, &units[1])] {
+        if !(ws.files.contains_key(file) || ws.rust_files.contains_key(file)) {
+            continue;
+        }
+        sides += 1;
+        let readers: Vec<&String> = side.iter().filter(|(_, files)| files.contains(file)).map(|(name, _)| name).collect();
+        if readers.is_empty() {
+            return None;
+        }
+        for name in readers {
+            if !names.contains(name) {
+                names.push(name.clone());
+            }
+        }
+    }
+    (sides > 0).then_some(names)
+}
+
+/// [R107.2-1] The note of a fact of a file of a compiled unit. The note names each unit by its
+/// target name and its kind, as the reader knows it: the hash of the unit name differs on each
+/// machine.
+fn unit_note(names: &[String]) -> String {
+    let labels = unit_labels(names);
+    let shown: Vec<&String> = labels.iter().take(3).collect();
+    let more = if labels.len() > 3 {
+        format!(" and {} more", labels.len() - 3)
+    } else {
+        String::new()
+    };
+    let shown: Vec<&str> = shown.iter().map(|label| label.as_str()).collect();
+    format!(
+        "a source file of {}{more} (the compiler reads it; the compare of the compiled bodies covers its code; R107.2-1)",
+        shown.join(", ")
+    )
+}
+
+/// [R107.2-1] The name and the kind of a unit name `NAME.KIND.HASH` (the record name of the
+/// driver): `shop.lib.dee696a3a695bdf2` gives `("shop", "lib")`.
+fn unit_parts(unit: &str) -> (String, String) {
+    let mut parts: Vec<&str> = unit.split('.').collect();
+    if parts.len() > 2
+        && parts
+            .last()
+            .is_some_and(|last| last.len() == 16 && last.chars().all(|c| c.is_ascii_hexdigit()))
+    {
+        parts.pop();
+    }
+    match parts.split_last() {
+        Some((kind, name)) if !name.is_empty() => (name.join("."), (*kind).to_string()),
+        _ => (unit.to_string(), String::new()),
+    }
+}
+
+/// [R107.2-1] The text of each unit for the reader, in the order of the units: "the library
+/// `shop`", "the test target `suite`". The test build of a library with the name of a library
+/// of the list is a part of its text: "the library `shop` (also its test build)".
+fn unit_labels(names: &[String]) -> Vec<String> {
+    let parts: Vec<(String, String)> = names.iter().map(|name| unit_parts(name)).collect();
+    let library = |name: &str| {
+        parts
+            .iter()
+            .any(|(other, kind)| other == name && kind.split('+').any(|part| part == "lib" || part == "rlib"))
+    };
+    let mut out: Vec<String> = Vec::new();
+    for (name, kind) in &parts {
+        let text = match kind.as_str() {
+            "test" if library(name) => continue,
+            "test" => format!("the test target `{name}`"),
+            "bin" => format!("the binary `{name}`"),
+            _ if kind.split('+').any(|part| part == "lib" || part == "rlib") => {
+                let also = if parts.iter().any(|(other, kind)| other == name && kind == "test") {
+                    " (also its test build)"
+                } else {
+                    ""
+                };
+                format!("the library `{name}`{also}")
+            }
+            _ if kind.is_empty() => format!("the unit `{name}`"),
+            _ => format!("the target `{name}` ({kind})"),
+        };
+        if !out.contains(&text) {
+            out.push(text);
+        }
+    }
+    out
+}
+
+/// [R107.2-1] A `.rs` file that a compiled unit reads is a file of that unit: the fact of its
+/// edit (the spotlight [`UNNAMED_RUST`]) and the fact of each changed body that the compiler
+/// reads from it (invariant I4, "a file that Semilla does not parse") have no spotlight and need
+/// no reason; the note names the units. The compare of the compiled bodies of the units covers
+/// its code. A file that a side has and no compiled unit of that side reads keeps the spotlight.
+pub(crate) fn compiled_files(facts: &mut [Fact], before: &Workspace, after: &Workspace, units: &[Vec<(String, BTreeSet<String>)>; 2]) {
+    for fact in facts.iter_mut().filter(|fact| fact.spotlight) {
+        let Some(file) = fact.file.clone() else { continue };
+        let why = fact.spotlight_why.as_deref().unwrap_or("");
+        let edit = why == UNNAMED_RUST && fact.part == format!("{file}:");
+        let body = fact.part == "source file"
+            && why.starts_with("the compiler reads `")
+            && why.ends_with(&format!("` from `{file}`, a file that Semilla does not parse"));
+        if !(edit || body) {
+            continue;
+        }
+        let Some(names) = unit_readers(&file, before, after, units) else {
+            continue;
+        };
+        fact.spotlight = false;
+        fact.spotlight_why = None;
+        fact.note = Some(unit_note(&names));
+    }
+}
+
 /// The start of the spotlight of a file that the loader cannot parse (design 37.5).
 pub(crate) const PARSE_ERROR: &str = "Semilla cannot parse this file: ";
 
@@ -472,10 +598,7 @@ pub(crate) fn file_spotlight(
     } else if let Some(code) = code {
         Some(format!("Rust code that Semilla does not parse: this file is code of {}", code.role()))
     } else if rust {
-        Some(
-            "Rust code that Semilla does not parse (a `.rs` file that no target of a member package names, or a file that `include!` reads)"
-                .to_string(),
-        )
+        Some(UNNAMED_RUST.to_string())
     } else if is_manifest(file) {
         Some("a manifest whose keys Semilla cannot compare (it does not parse, or it is not a usual file)".to_string())
     } else if !is_inert_file(file) {
@@ -615,4 +738,70 @@ pub fn file_facts(
         owner.insert(index, first);
     }
     (facts, owner)
+}
+
+#[cfg(test)]
+mod tests107 {
+    use super::*;
+
+    fn tree(files: &[&str]) -> Workspace {
+        let mut ws = Workspace::default();
+        for file in files {
+            ws.rust_files.insert(file.to_string(), "#[test]\nfn t() {}\n".into());
+        }
+        ws
+    }
+
+    #[test]
+    fn a_file_that_a_compiled_unit_reads_is_a_file_of_that_unit() {
+        let (before, after) = (
+            tree(&["tests/suite/main.rs", "tests/suite/beta.rs"]),
+            tree(&["tests/suite/main.rs", "tests/suite/beta.rs", "tests/suite/gamma.rs"]),
+        );
+        let unit = |files: &[&str]| {
+            vec![(
+                "suite".to_string(),
+                files.iter().map(|file| file.to_string()).collect::<BTreeSet<String>>(),
+            )]
+        };
+        let units = [
+            unit(&["tests/suite/main.rs", "tests/suite/beta.rs"]),
+            unit(&["tests/suite/main.rs", "tests/suite/beta.rs"]),
+        ];
+        assert_eq!(
+            unit_readers("tests/suite/beta.rs", &before, &after, &units),
+            Some(vec!["suite".to_string()])
+        );
+        // Negative: a file that no unit reads, and a file that is not Rust code.
+        assert_eq!(unit_readers("tests/suite/gamma.rs", &before, &after, &units), None);
+        assert_eq!(unit_readers("README.md", &before, &after, &units), None);
+        let mut facts = vec![
+            Fact {
+                file: Some("tests/suite/beta.rs".into()),
+                part: "tests/suite/beta.rs:".into(),
+                spotlight: true,
+                spotlight_why: Some(UNNAMED_RUST.into()),
+                ..Default::default()
+            },
+            Fact {
+                file: Some("tests/suite/gamma.rs".into()),
+                part: "tests/suite/gamma.rs:".into(),
+                spotlight: true,
+                spotlight_why: Some(UNNAMED_RUST.into()),
+                ..Default::default()
+            },
+        ];
+        compiled_files(&mut facts, &before, &after, &units);
+        assert!(!facts[0].spotlight && facts[0].note.as_deref().is_some_and(|note| note.contains("`suite`")));
+        // The note names a unit by its target name and its kind, with no hash of the machine.
+        assert_eq!(
+            unit_labels(&[
+                "shop.lib.dee696a3a695bdf2".into(),
+                "shop.test.69f171933d81c648".into(),
+                "suite.test.2bf211751272feb8".into()
+            ]),
+            ["the library `shop` (also its test build)", "the test target `suite`"]
+        );
+        assert!(facts[1].spotlight);
+    }
 }

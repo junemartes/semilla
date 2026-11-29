@@ -132,9 +132,9 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
    pub fn base(v: u32) -> u32 { bump!(v) }
     cause (f4, f3): a new shape of the control flow: 2 point(s) go away (graph: −1 overflow check (implicit), −1 panic (implicit), +1 arrow (implicit), −3 arrows (implicit)); a new shape of the control flow: 2 point(s) come in (graph: +1 overflow check (implicit), +1 panic (implicit), +3 arrows (implicit), −1 arrow (implicit))
     to explain it: the check did not decide if the behavior changes: if it changes, --change 'shop::pick=TEXT'; if it does not change, a `--same` fact (rename, move, or rewrite) that explains the edit (one statement for 2 places: f4, f5)
-    to explain it: `#[change(shop::pick, reason = "…")] fn pick_sentence() {}` (a sentence: stated, not checked)
+    to explain it: `s.changed(after::shop::pick, "…");` (a sentence: stated, not checked)
     to explain it: the check did not decide if the behavior changes: if it changes, --change 'shop::keep=TEXT'; if it does not change, a `--same` fact (rename, move, or rewrite) that explains the edit (one statement for 2 places: f2, f3)
-    to explain it: `#[change(shop::keep, reason = "…")] fn keep_sentence() {}` (a sentence: stated, not checked)
+    to explain it: `s.changed(after::shop::keep, "…");` (a sentence: stated, not checked)
   control flow: 3 bodies
     shop::base (src/lib.rs:5): same structure: 1 changed check; no edit in the body; MIR changes; the expansion of `bump!(v)` changes (semilla expand src/lib.rs:5 --step 0)
     shop::keep (src/lib.rs:4): graph changes: +1 check, +1 panic, +3 arrows, −1 arrow; MIR changes

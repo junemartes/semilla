@@ -46,11 +46,11 @@ build check: passes (the build of the compiled check)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
   facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
-  ✓ a1 same: rewrite `fn low__rewritten_1` (the closure form, .semilla/intent/step.rs) (holds: the closure pair fits 1 site(s), each with one binding (R97.2-2): `shop::charge` (src/lib.rs:10))
+  ✓ a1 same: rewrite `fn low__rewritten_1` (the closure form, .semilla/intent/step.rs) (holds: the closure pair fits 1 site(s), each with one binding (R97.2-2): `shop::charge` (src/lib.rs:-10))
       places: shop::charge/tail/recv/recv/callee
       entries, in the list below: f2
   intent (0 claim(s), 1 hint(s); a claim is a proof only if it is proved):
-  · i1 `#[rewrite()] fn low__rewritten_1()` (.semilla/intent/step.rs:3): hint: the check of `--same 'rewrite fn low__rewritten_1 in .semilla/intent/step.rs'` holds (fact a1 of the agent: holds: the closure pair fits 1 site(s), each with one binding (R97.2-2): `shop::charge` (src/lib.rs:10)); a hint pairs the old and the new code and explains no body: a claim states the behavior
+  · i1 `#[rewrite()] fn low__rewritten_1()` (.semilla/intent/step.rs:3): hint: the check of `--same 'rewrite fn low__rewritten_1 in .semilla/intent/step.rs'` holds (fact a1 of the agent: holds: the closure pair fits 1 site(s), each with one binding (R97.2-2): `shop::charge` (src/lib.rs:-10)); a hint pairs the old and the new code and explains no body: a claim states the behavior
   semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
     changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
       MIR changes with no claim: `shop::charge` (src/lib.rs:9): the full compare: `#[same(shop::charge)] fn charge_same() {}`; a difference: `#[change(shop::charge)] fn charge_change(a: u32, b: u32) -> bool { … }` or `#[different(shop::charge)] fn charge_different() -> bool { … }`
@@ -58,8 +58,8 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   changed lines: 2; derived by Semilla: 0 (0 entries); stated: 2 (form: 2, sentence only: 0; 1 statement); remaining: 0 (0 hunks); changed nodes: 2 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 2 in entries (0 implicit), 0 in the section of R92.4-1
   what each statement proves:
   s.rewritten at .semilla/intent/step.rs:3 (group `low`, a1): the form holds; only it explains 2 changed line(s): src/lib.rs:10, src/lib.rs:-10
-  check: the closure pair fits 1 site(s), each with one binding (R97.2-2): `shop::charge` (src/lib.rs:10); at the first site the parameter `a` binds to `a`; case table: 1 changed
-  judgment: not decided: the form cannot decide; the two sides call `Mul`, `fee` and `Mul`, `low_fee` (f2: case 1)
+  check: the closure pair fits 1 site(s), each with one binding (R97.2-2): `shop::charge` (src/lib.rs:-10); at the first site the parameter `a` binds to `a`; case table: 1 changed
+  judgment: not decided: the form cannot decide; the old code calls `Mul`, `fee`, and the new code calls `Mul`, `low_fee` (f2: case 1)
   remaining lines: 0 of 2 changed line(s) after the file
   real edits:
   item `shop::charge`:

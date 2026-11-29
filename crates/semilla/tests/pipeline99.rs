@@ -209,7 +209,13 @@ fn a_step_with_an_intent_file_compiles_it_at_the_end_of_the_pair() {
     assert_eq!(task(&step, "the compile of the intent crate").len(), 1, "{err}");
     let early = task(&step, "the early compile of the intent files")[0];
     let compile = task(&step, "the compile of the intent crate")[0];
-    assert!(early.1 <= compile.1 && compile.2 <= early.2, "{err}");
+    // The order of the two starts is not a guarantee: the early compile and the AST pass ask for
+    // one compile (one key, `INTENT_COMPILES`), and the first reader runs it while the second
+    // waits. When the AST pass asks first, the compile starts a little before the early task.
+    // The guarantees: the step compiles one time (the counts above), the two runs overlap, and
+    // the early task ends with the compile or after it (it waits for the one compile).
+    assert!(early.1 <= compile.2 && compile.1 <= early.2, "the two runs do not overlap:\n{err}");
+    assert!(compile.2 <= early.2, "the early task ends before the compile:\n{err}");
 }
 
 /// Runs `semilla mcp` with the tool calls, and gives the text and the error state of each answer.

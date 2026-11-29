@@ -793,6 +793,68 @@ fn end_text(end: &End) -> String {
     }
 }
 
+/// [R107.5-3] Each constant string of the printer of the compiler (`const &str = [… @0=memory
+/// [HEX] align 1 Not] align 8 Mut`) as the string of the source (`"text"`). A constant whose
+/// bytes are not UTF-8 stays as it is.
+pub(crate) fn string_constants(text: &str) -> String {
+    const START: &str = "const &str = [";
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find(START) {
+        out.push_str(&rest[..at]);
+        let open = at + START.len() - 1;
+        let mut depth = 0usize;
+        let mut close = None;
+        for (offset, c) in rest[open..].char_indices() {
+            match c {
+                '[' => depth += 1,
+                ']' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        close = Some(open + offset);
+                        break;
+                    }
+                }
+                _ => {}
+            }
+        }
+        let Some(close) = close else {
+            out.push_str(&rest[at..]);
+            return out;
+        };
+        let inner = &rest[open + 1..close];
+        let decoded = inner.find("memory [").and_then(|start| {
+            let start = start + "memory [".len();
+            let end = start + inner[start..].find(']')?;
+            let hex: String = inner[start..end].chars().filter(|c| !c.is_whitespace()).collect();
+            if hex.len() % 2 != 0 || !hex.chars().all(|c| c.is_ascii_hexdigit()) {
+                return None;
+            }
+            let bytes: Option<Vec<u8>> = (0..hex.len() / 2).map(|i| u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).ok()).collect();
+            String::from_utf8(bytes?).ok()
+        });
+        let Some(decoded) = decoded else {
+            out.push_str(&rest[at..=close]);
+            rest = &rest[close + 1..];
+            continue;
+        };
+        out.push_str(&format!("{decoded:?}"));
+        // The words of the reference after the bytes: ` align 8 Mut`.
+        let mut after = &rest[close + 1..];
+        let words: Vec<&str> = after.splitn(4, ' ').collect();
+        if words.len() >= 4 && words[0].is_empty() && words[1] == "align" && words[2].chars().all(|c| c.is_ascii_digit()) {
+            let tail = words[3];
+            let word_end = tail.find(|c: char| !c.is_ascii_alphabetic()).unwrap_or(tail.len());
+            if matches!(&tail[..word_end], "Mut" | "Not") {
+                after = &tail[word_end..];
+            }
+        }
+        rest = after;
+    }
+    out.push_str(rest);
+    out
+}
+
 /// [R101.6-1] The label of an old path and a new path with one key.
 fn label(old: &(Path, End), new: &(Path, End)) -> (&'static str, String) {
     let (old_path, old_end) = old;
@@ -924,5 +986,20 @@ mod tests103 {
         assert_eq!(whole_drop(drop, &path, &two), drop);
         assert_eq!(whole_drop(drop, &Path::default(), &one), drop);
         assert_eq!(whole_drop(drop, &path, &BTreeMap::new()), drop);
+    }
+}
+
+#[cfg(test)]
+mod tests107 {
+    use super::*;
+
+    #[test]
+    fn a_constant_string_shows_as_its_string() {
+        let text = "the result: `f(const &str = [00000000000000000700000000000000 @0=memory [746f6f20626967] align 1 Not] align 8 Mut)` → `g()`";
+        assert_eq!(string_constants(text), "the result: `f(\"too big\")` → `g()`");
+        // Negative: bytes that are not UTF-8, and a text with no constant, stay as they are.
+        let bad = "const &str = [00 @0=memory [ff] align 1 Not] align 8 Mut";
+        assert_eq!(string_constants(bad), bad);
+        assert_eq!(string_constants("f(x)"), "f(x)");
     }
 }

@@ -135,7 +135,8 @@ impl Pair {
         // [R78.1-2] The second build of the old tree: its files in the build folder again.
         let names = semilla_normal::intent::renamed_members(&libraries[0], &libraries[1]).unwrap();
         tree(&root, old.0, old.1);
-        let (renamed, built) = semilla_normal::intent::second_build(&scratch, "pair", &root, &names).unwrap_or_else(|error| panic!("{error:#}"));
+        let (renamed, built) = semilla_normal::intent::second_build(&scratch, "pair", &root, &names, &semilla_normal::Configuration::DEV)
+            .unwrap_or_else(|error| panic!("{error:#}"));
         assert!(built);
         let prepared = semilla_normal::intent::prepare(&scratch, "pair", &libraries[0], &libraries[1], Some(&renamed))
             .unwrap_or_else(|error| panic!("{error:#}"));
@@ -885,7 +886,14 @@ fn the_second_build_gives_the_old_members_a_new_identity_and_shares_an_unchanged
     assert!(compiled.ok, "{:#?}", compiled.diagnostics);
     // A warm check: the second build comes from the cache, with no build.
     let started = std::time::Instant::now();
-    let (again, built) = semilla_normal::intent::second_build(&pair.scratch, "pair", &pair.scratch.join("build"), &pair.names).unwrap();
+    let (again, built) = semilla_normal::intent::second_build(
+        &pair.scratch,
+        "pair",
+        &pair.scratch.join("build"),
+        &pair.names,
+        &semilla_normal::Configuration::DEV,
+    )
+    .unwrap();
     assert!(!built && again.members.len() == pair.renamed.members.len() && started.elapsed() < std::time::Duration::from_secs(2));
     // R78.1-2 (negative): with no second build, the old copy of a changed member has the
     // identity of the new member, so the pair cannot be prepared.

@@ -172,6 +172,7 @@ fn call(app: &mut App, name: &str, args: &Value) -> Result<String> {
                 .unwrap_or_default();
             let files = app.read_intent_files(&paths)?;
             app.remaining(args.get("step").and_then(Value::as_u64).map(|step| step as usize), &files, false, true)
+                .map(|(text, _)| text)
         }
         "undo" => app.undo(),
         "pair_refuse" => app.pair_refuse(

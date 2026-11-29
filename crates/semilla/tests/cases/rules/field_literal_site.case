@@ -87,7 +87,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
        pub fn total(&self) -> u32 { self.total }
        pub fn count(&self) -> usize { self.items.len() }
     cause (f1): a new shape of the data: a field, a variant, or the members of a type change; Semilla does not derive the relation of the old and the new values
-    to explain it: --change 'depot::Cart.tag=…' (a sentence: stated, not checked)
+    to explain it: `s.changed("depot::Cart.tag", "…");` (a sentence: stated, not checked)
   @@ -17,5 +17,5 @@ `depot::make`
    pub mod conf { pub fn depth() -> u32 { 4 } }
    #[cfg(test)]
@@ -97,7 +97,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   +pub fn make() -> Cart { Cart { total: 1, items: Vec::new(), tag: 7 + 1 } }
   +pub fn make2() -> Cart { Cart { total: 2, items: Vec::new(), tag: 0 } }
     cause (f1): a new shape of the data: a field, a variant, or the members of a type change; Semilla does not derive the relation of the old and the new values
-    to explain it: --change 'depot::Cart.tag=…' (a sentence: stated, not checked)
+    to explain it: `s.changed("depot::Cart.tag", "…");` (a sentence: stated, not checked)
   control flow: 2 bodies
     depot::make (src/lib.rs:20): same graph (the edit keeps the control flow); MIR changes
     depot::make2 (src/lib.rs:21): same graph (the edit keeps the control flow); MIR changes

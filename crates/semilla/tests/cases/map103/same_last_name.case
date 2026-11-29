@@ -79,7 +79,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
       MIR changes with no claim: `shop::read` (src/lib.rs:17): the full compare: `#[same(shop::read)] fn read_same() {}`; a difference: `#[change(shop::read)] fn read_change(x_before: &before::shop::b::Item, x_after: &after::shop::b::Item) -> bool { … }` or `#[different(shop::read)] fn read_different() -> bool { … }`
   phases: the statements explain 0 of 2 changed line(s); Semilla gives the other 2 below, under the maps of the statements that hold (R106.1-2)
-  changed lines: 2; derived by Semilla: 2 (1 entry); stated: 0 (form: 0, sentence only: 0; 0 statements); remaining: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 1 in entries (0 implicit), 0 in the section of R92.4-1
+  changed lines: 2; derived by Semilla: 2 (1 entry); stated: 0 (form: 0, sentence only: 0; 1 statement, 1 explain no line); remaining: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 1 in entries (0 implicit), 0 in the section of R92.4-1
   what each statement proves:
   #[rewrite] fn take_a at .semilla/intent/step.rs:3 (a1): false; only it explains 0 changed line(s)
   cause: no site: no changed body of the scope has the old closure body with a binding whose new code is the new closure body (R97.5-1); the nearest candidates: `shop::read` (src/lib.rs:18): 1 of 2 element(s) fit; the element that differs: the body has `_0 = const for<'a> fn(&'a shop::b::Item) -> u32 {shop::b::Item::get}(_2) -> [return: bb1, unwind continue]`, the closure has `_0 = const for<'a> fn(&'a shop::a::Item) -> u32 {shop::a::Item::get}(_3) -> [return: bb?, unwind ?]`

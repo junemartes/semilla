@@ -198,7 +198,8 @@ fn the_check_on_a_stored_step_gives_the_result_of_the_step_for_each_statement() 
     let wrong = METHODS.replace("|x: u32| before::shop::double(x),", "|x: u32| before::shop::clamp(x),");
     write(&repo, ".semilla/intent/wrong.rs", &wrong);
     let (code, remaining) = run(&repo, &["remaining", "--intent", ".semilla/intent/wrong.rs"]);
-    assert_eq!(code, 0, "{remaining}");
+    // [R107.6-1] A false statement gives the exit code 1 (design 107).
+    assert_eq!(code, 1, "{remaining}");
     let (code, _) = run(&repo, &["undo"]);
     assert_eq!(code, 0);
     let (code, step) = run(&repo, &["step", "clamp", "--intent", ".semilla/intent/wrong.rs"]);

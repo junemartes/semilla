@@ -879,7 +879,10 @@ pub fn run_cargo_check_delta_config_with(
 /// the `-C metadata` value `semilla-intent-before`, so rustc gives it a new crate identity (also
 /// in its definition hashes and in the symbol of a proc-macro crate). No file is patched, and
 /// the builds of the step stay as they are. The result is the messages of cargo.
-pub fn intent_second_build(workspace: &Path, target_dir: &Path, names: &[String]) -> Result<String> {
+///
+/// [R107.1-1] `config` selects the configuration of the build (the profile and the features of
+/// the configuration of the intent crate).
+pub fn intent_second_build(workspace: &Path, target_dir: &Path, names: &[String], config: &Configuration) -> Result<String> {
     let driver = find_driver()?;
     let root = toolchain_root()?;
     std::fs::create_dir_all(target_dir)?;
@@ -889,6 +892,7 @@ pub fn intent_second_build(workspace: &Path, target_dir: &Path, names: &[String]
     CARGO_RUNS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let mut command = Command::new(root.join("bin/cargo"));
     command.args(["check", "--workspace", "--quiet", "--offline", "--message-format=json"]);
+    command.args(config.cargo_args());
     command.arg("--target-dir").arg(&target_dir).current_dir(workspace);
     build_environment(&mut command, &root, Some(&temporary));
     command

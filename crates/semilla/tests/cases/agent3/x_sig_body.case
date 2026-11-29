@@ -163,7 +163,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
    pub struct Cart { pub total: u32 }
     cause (f2): a new shape of the control flow: 4 point(s) go away (graph: −2 calls, −1 overflow check (implicit), −1 panic (implicit), +1 arrow, −5 arrows (2 implicit))
     to explain it: the check did not decide if the behavior changes: if it changes, --change 'depot::uses_limit=TEXT'; if it does not change, --same 'rewrite limit() => 7' (one statement for 2 places: f2)
-    to explain it: `#[change(depot::uses_limit, reason = "…")] fn uses_limit_sentence() {}` (a sentence: stated, not checked)
+    to explain it: `s.changed(after::depot::uses_limit, "…");` (a sentence: stated, not checked)
   control flow: 3 bodies
     depot::cap (src/lib.rs:25): graph added: 5 points, 4 arrows
     depot::limit (src/lib.rs:25): graph removed: 2 points, 1 arrow

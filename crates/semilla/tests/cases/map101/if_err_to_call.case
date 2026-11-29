@@ -47,11 +47,11 @@ build check: passes (the build of the compiled check)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
   facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
-  ✓ a1 same: rewrite `fn err_is_unreachable` (the closure form, .semilla/intent/step.rs) (holds: the closure pair fits 1 site(s), each with one binding (R97.2-2): `shop::check` (src/lib.rs:2))
+  ✓ a1 same: rewrite `fn err_is_unreachable` (the closure form, .semilla/intent/step.rs) (holds: the closure pair fits 1 site(s), each with one binding (R97.2-2): `shop::check` (src/lib.rs:-2))
       places: shop::check/S0, shop::check/S1
       entries, in the list below: f1
   intent (0 claim(s), 1 hint(s); a claim is a proof only if it is proved):
-  · i1 `#[rewrite()] fn err_is_unreachable()` (.semilla/intent/step.rs:3): hint: the check of `--same 'rewrite fn err_is_unreachable in .semilla/intent/step.rs'` holds (fact a1 of the agent: holds: the closure pair fits 1 site(s), each with one binding (R97.2-2): `shop::check` (src/lib.rs:2)); a hint pairs the old and the new code and explains no body: a claim states the behavior
+  · i1 `#[rewrite()] fn err_is_unreachable()` (.semilla/intent/step.rs:3): hint: the check of `--same 'rewrite fn err_is_unreachable in .semilla/intent/step.rs'` holds (fact a1 of the agent: holds: the closure pair fits 1 site(s), each with one binding (R97.2-2): `shop::check` (src/lib.rs:-2)); a hint pairs the old and the new code and explains no body: a claim states the behavior
   semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
       n2 not mapped [R79.5-1]: added `let` `shop::check/S0` (src/lib.rs:2): not mapped in f2: `let result = r;`
           template: #[same(shop::check)] fn check(r: Result<(), u8>) -> bool { after::shop::check(r) == before::shop::check(r) }
@@ -61,7 +61,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   changed lines: 5; derived by Semilla: 0 (0 entries); stated: 4 (form: 4, sentence only: 0; 1 statement); remaining: 1 (1 hunk); changed nodes: 3 in 2 entries, 1 real edits, 1 not mapped; control-flow changes: 10 in entries (0 implicit), 0 in the section of R92.4-1
   what each statement proves:
   #[rewrite] fn err_is_unreachable at .semilla/intent/step.rs:3 (a1): the form holds; only it explains 4 changed line(s): src/lib.rs:3, src/lib.rs:-2, src/lib.rs:-3, src/lib.rs:-4
-  check: the closure pair fits 1 site(s), each with one binding (R97.2-2): `shop::check` (src/lib.rs:2); at the first site the parameter `r` binds to `r`; case table: 1 undefined on the two sides, 1 equal code
+  check: the closure pair fits 1 site(s), each with one binding (R97.2-2): `shop::check` (src/lib.rs:-2); at the first site the parameter `r` binds to `r`; case table: 1 undefined on the two sides, 1 equal code
   judgment: equal code (case table: 1 undefined on the two sides, 1 equal code)
   remaining lines: 1 of 5 changed line(s) after the file
   real edits:

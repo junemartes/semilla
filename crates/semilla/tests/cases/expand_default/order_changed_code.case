@@ -104,8 +104,8 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   +    pub a: u8,
    }
     cause (f1, f2): a new shape of the control flow: a reorder whose order can matter (the MIR of 1 body(ies) reads the order of the fields: `<shop::Item as std::fmt::Debug>::fmt`); a new shape of the control flow: a reorder whose order can matter (a `#[repr]` of the type fixes the layout: the order of the fields is a part of it)
-    to explain it: --change 'shop::Item=…' (a sentence: stated, not checked)
-    to explain it: --change 'shop::Packed=…' (a sentence: stated, not checked)
+    to explain it: `s.changed("shop::Item", "…");` (a sentence: stated, not checked)
+    to explain it: `s.changed("shop::Packed", "…");` (a sentence: stated, not checked)
   control flow: 2 bodies
     <shop::Item as std::fmt::Debug>::fmt (shop/src/lib.rs:1): same graph; no edit in the body; MIR changes; the expansion of derive `Debug` changes (semilla expand shop/src/lib.rs:1 --step 0)
     dyn std::fmt::Debug (no place): the candidates of a call through `dyn std::fmt::Debug`: +`&u8`, +`u32`, −`&u32`, −`u8`
