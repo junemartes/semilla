@@ -26,6 +26,9 @@ use semilla_verify::equiv::Verdict;
 
 use super::{EquivSide, NormalOracle};
 
+#[path = "reach_walk.rs"]
+mod walk;
+
 /// The depth limit of the walk: a caller further from the start set gets no check.
 pub(crate) const MAX_DEPTH: usize = 4;
 /// The most checked bodies of one configuration.
@@ -433,108 +436,25 @@ impl NormalOracle {
         let start = start_nodes(&start_set(old, new, renames, &rename), old, new, renames, &rename, &sources);
         let graph = Graph::new([old, new], &rename, &sources);
         // The full reverse closure, with the depth and the first parent of each body.
-        let mut depth: BTreeMap<String, usize> = BTreeMap::new();
-        let mut parent: BTreeMap<String, String> = BTreeMap::new();
-        let mut queue: std::collections::VecDeque<String> = start.iter().cloned().collect();
-        for name in &start {
-            depth.insert(name.clone(), 0);
-        }
-        while let Some(name) = queue.pop_front() {
-            if depth.len() > MAX_CLOSURE {
-                break;
-            }
-            let next = depth[&name] + 1;
-            for caller in graph.callers_of(&name) {
-                if depth.contains_key(&caller) {
-                    continue;
-                }
-                depth.insert(caller.clone(), next);
-                parent.insert(caller.clone(), name.clone());
-                queue.push_back(caller);
-            }
-        }
+        let (depth, parent) = walk::reverse_closure(&start, &graph);
         let closure: Vec<String> = depth.keys().filter(|name| !start.contains(*name)).cloned().collect();
         // Each body of the closure is in the set to inline until the walk proves it equivalent.
         // The set has nodes; the check reads the names of the nodes, also the old names. A name
         // stays in the set while one of its nodes is in it.
         let mut must: BTreeSet<String> = start.iter().cloned().collect();
         must.extend(closure.iter().cloned());
-        let names = |nodes: &BTreeSet<String>| -> BTreeSet<String> {
-            let mut out = BTreeSet::new();
-            for node in nodes {
-                let name = name_of(node);
-                out.insert(name.to_string());
-                let back = rename_back(name, renames);
-                if back != name {
-                    out.insert(back);
-                }
-            }
-            out
-        };
         let mut out = ConfigReach {
             trait_methods: graph.trait_of.clone(),
             ..ConfigReach::default()
         };
         // The order of the checks: a body after its callees in the closure; in a cycle, the
         // body nearest to the start set first.
-        let mut pending: BTreeSet<String> = closure.iter().cloned().collect();
-        let mut proved: BTreeSet<String> = BTreeSet::new();
-        // The checked nodes that are not equivalent.
-        let mut open: BTreeSet<String> = BTreeSet::new();
-        let (mut deep, mut over_count, mut over_time, mut over_safety) = (0usize, 0usize, 0usize, 0usize);
-        let mut checked = 0usize;
-        while !pending.is_empty() {
-            let mut ready: Vec<String> = pending
-                .iter()
-                .filter(|name| {
-                    graph
-                        .callees
-                        .get(*name)
-                        .is_none_or(|callees| callees.iter().all(|callee| !pending.contains(callee) || callee == *name))
-                })
-                .cloned()
-                .collect();
-            if ready.is_empty() {
-                let first = pending
-                    .iter()
-                    .min_by_key(|name| (depth[*name], (*name).clone()))
-                    .cloned()
-                    .unwrap_or_default();
-                ready.push(first);
-            }
-            ready.sort_by_key(|name| (depth[name], name.clone()));
+        let mut walk = walk::Walk::new(closure.iter().cloned().collect(), must);
+        while !walk.pending.is_empty() {
+            let ready = walk.ready(&graph, &depth);
             // The checks of one round run in parallel; each sees the set of the round before.
-            let snapshot: Arc<BTreeSet<String>> = Arc::new(names(&must));
-            let nodes = must.clone();
-            let mut jobs: Vec<(String, Vec<String>)> = Vec::new();
-            for name in &ready {
-                pending.remove(name);
-                let through = graph.callees_in(name, &nodes);
-                if through.is_empty() {
-                    // Each changed callee is proved equivalent: the change does not reach it.
-                    proved.insert(name.clone());
-                    must.remove(name);
-                    continue;
-                }
-                if depth[name] > MAX_DEPTH {
-                    deep += 1;
-                    continue;
-                }
-                if checked >= MAX_BODIES {
-                    over_count += 1;
-                    continue;
-                }
-                if *spent >= limit || std::time::Instant::now() >= safety {
-                    if std::time::Instant::now() >= safety {
-                        over_safety += 1;
-                    } else {
-                        over_time += 1;
-                    }
-                    continue;
-                }
-                checked += 1;
-                jobs.push((name.clone(), through));
-            }
+            let snapshot: Arc<BTreeSet<String>> = Arc::new(walk::names_of(&walk.must, renames));
+            let jobs = walk.jobs(&ready, &graph, &depth, (*spent, limit, safety));
             let results = Self::reach_checks(
                 solver,
                 old,
@@ -549,66 +469,13 @@ impl NormalOracle {
             if std::env::var_os("SEMILLA_TIMING").is_some() {
                 eprintln!("[timing] a round of the walk: {} checks, {} solver steps in all", results.len(), spent);
             }
-            for ((name, through), (verdict, _)) in jobs.into_iter().zip(results) {
-                if matches!(verdict, Verdict::Equivalent(_)) {
-                    proved.insert(name.clone());
-                    must.remove(&name);
-                } else {
-                    open.insert(name.clone());
-                }
-                let mut chain = vec![name.clone()];
-                while let Some(next) = parent.get(chain.last().map_or_default(String::as_str)) {
-                    chain.push(next.clone());
-                }
-                let chain: Vec<String> = chain.iter().map(|node| name_of(node).to_string()).collect();
-                let mut shown: Vec<String> = Vec::new();
-                for node in &through {
-                    if !shown.iter().any(|known| known == name_of(node)) {
-                        shown.push(name_of(node).to_string());
-                    }
-                }
-                out.bodies.push((name_of(&name).to_string(), shown, chain, verdict));
-            }
+            walk.record(jobs, results, &parent, &mut out);
         }
-        if deep > 0 {
-            out.stops
-                .push(format!("the walk stopped at depth {MAX_DEPTH}: {deep} more caller(s) not checked"));
-        }
-        if over_count > 0 {
-            out.stops.push(format!(
-                "the walk stopped at {MAX_BODIES} checked bodies: {over_count} more caller(s) not checked"
-            ));
-        }
-        if over_time > 0 {
-            out.stops.push(format!(
-                "the walk stopped at its budget ({limit} solver steps): {over_time} more caller(s) not checked"
-            ));
-        }
-        if over_safety > 0 {
-            out.stops.push(format!(
-                "the walk stopped at the safety time limit: {over_safety} more caller(s) not checked"
-            ));
-        }
+        walk.push_stops(limit, &mut out.stops);
         // The bodies that each changed body reaches: a chain of reached bodies that are not
         // equivalent.
-        for name in &start {
-            let mut seen: BTreeSet<String> = BTreeSet::new();
-            let mut todo = vec![name.clone()];
-            while let Some(next) = todo.pop() {
-                for caller in graph.callers_of(&next) {
-                    if open.contains(&caller) && seen.insert(caller.clone()) {
-                        todo.push(caller);
-                    }
-                }
-            }
-            if !seen.is_empty() {
-                out.from
-                    .entry(name_of(name).to_string())
-                    .or_default()
-                    .extend(seen.iter().map(|node| name_of(node).to_string()));
-            }
-        }
-        out.must_inline = Arc::new(names(&must));
+        walk::reached_from(&start, &graph, &walk.open, &mut out);
+        out.must_inline = Arc::new(walk::names_of(&walk.must, renames));
         out
     }
 

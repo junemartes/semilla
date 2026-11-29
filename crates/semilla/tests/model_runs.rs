@@ -1154,100 +1154,54 @@ fn a_model_defect_shows_as_a_disagreement_in_the_run_check() {
     );
 }
 
+/// A shape with no list entry and no entry function, with one point.
+fn plain(params: &'static str, ret: &'static str, body: &'static str, point: Point) -> Shape {
+    Shape {
+        list: "",
+        entry: "",
+        params,
+        ret,
+        body,
+        points: vec![point],
+    }
+}
+
+/// The shapes of the rules R75.2-2 to R75.2-4, each with its name.
+fn rule_shapes() -> [(&'static str, Shape); 8] {
+    [
+        ("count_ones", plain("x: u32", "u32", "x.count_ones()", at("x == 7"))),
+        (
+            "wrapping_add",
+            plain("x: u32, y: u32", "u32", "x.wrapping_add(y)", at("x == u32::MAX && y == 2")),
+        ),
+        (
+            "capacity_large",
+            plain("n: usize", "Vec<u32>", "Vec::with_capacity(n)", at("n == 1152921504606846976")),
+        ),
+        ("capacity_small", plain("n: usize", "Vec<u32>", "Vec::with_capacity(n)", at("n == 64"))),
+        (
+            "first",
+            plain("s: &[u32]", "Option<u32>", "s.first().copied()", at(seq("s", &["4", "5"]))),
+        ),
+        ("last", plain("s: &[u32]", "Option<u32>", "s.last().copied()", at(seq("s", &["4", "5"])))),
+        ("is_empty", plain("s: &[u8]", "bool", "s.is_empty()", at(seq("s", &[])))),
+        (
+            "first_pair",
+            plain(
+                "s: &[(u32, u32)]",
+                "Option<(u32, u32)>",
+                "s.first().copied()",
+                at("s.len() == 1 && s[0].0 == 3"),
+            ),
+        ),
+    ]
+}
+
 /// The bodies of the rules R75.2-2 to R75.2-4 in one step: the name of each body, and its line.
 fn rule_lines() -> &'static BTreeMap<&'static str, (String, String)> {
     static FOUND: std::sync::OnceLock<BTreeMap<&'static str, (String, String)>> = std::sync::OnceLock::new();
     FOUND.get_or_init(|| {
-        let shapes = [
-            (
-                "count_ones",
-                Shape {
-                    list: "",
-                    entry: "",
-                    params: "x: u32",
-                    ret: "u32",
-                    body: "x.count_ones()",
-                    points: vec![at("x == 7")],
-                },
-            ),
-            (
-                "wrapping_add",
-                Shape {
-                    list: "",
-                    entry: "",
-                    params: "x: u32, y: u32",
-                    ret: "u32",
-                    body: "x.wrapping_add(y)",
-                    points: vec![at("x == u32::MAX && y == 2")],
-                },
-            ),
-            (
-                "capacity_large",
-                Shape {
-                    list: "",
-                    entry: "",
-                    params: "n: usize",
-                    ret: "Vec<u32>",
-                    body: "Vec::with_capacity(n)",
-                    points: vec![at("n == 1152921504606846976")],
-                },
-            ),
-            (
-                "capacity_small",
-                Shape {
-                    list: "",
-                    entry: "",
-                    params: "n: usize",
-                    ret: "Vec<u32>",
-                    body: "Vec::with_capacity(n)",
-                    points: vec![at("n == 64")],
-                },
-            ),
-            (
-                "first",
-                Shape {
-                    list: "",
-                    entry: "",
-                    params: "s: &[u32]",
-                    ret: "Option<u32>",
-                    body: "s.first().copied()",
-                    points: vec![at(seq("s", &["4", "5"]))],
-                },
-            ),
-            (
-                "last",
-                Shape {
-                    list: "",
-                    entry: "",
-                    params: "s: &[u32]",
-                    ret: "Option<u32>",
-                    body: "s.last().copied()",
-                    points: vec![at(seq("s", &["4", "5"]))],
-                },
-            ),
-            (
-                "is_empty",
-                Shape {
-                    list: "",
-                    entry: "",
-                    params: "s: &[u8]",
-                    ret: "bool",
-                    body: "s.is_empty()",
-                    points: vec![at(seq("s", &[]))],
-                },
-            ),
-            (
-                "first_pair",
-                Shape {
-                    list: "",
-                    entry: "",
-                    params: "s: &[(u32, u32)]",
-                    ret: "Option<(u32, u32)>",
-                    body: "s.first().copied()",
-                    points: vec![at("s.len() == 1 && s[0].0 == 3")],
-                },
-            ),
-        ];
+        let shapes = rule_shapes();
         let cases: Vec<(usize, &Shape, &Point)> = shapes
             .iter()
             .enumerate()
