@@ -792,39 +792,7 @@ pub(crate) fn dead_edits(sides: [&Workspace; 2], truths: &[Vec<ConfigTruth>; 2],
                 if live {
                     continue;
                 }
-                // The conditions that no unit makes true. If each one is true in a unit, the
-                // cause is the set of the conditions.
-                let mut blocked: Vec<&&Region> = around
-                    .iter()
-                    .filter(|region| !known || !units.iter().any(|unit| region.compiled(unit, &units)))
-                    .collect();
-                if blocked.is_empty() {
-                    blocked = around.iter().collect();
-                }
-                let mut attrs: Vec<String> = Vec::new();
-                let mut macros: Vec<String> = Vec::new();
-                for region in blocked {
-                    let (list, text) = if region.macro_input {
-                        (
-                            &mut macros,
-                            format!("the input of `{}!` at {file}:{} has a `cfg` condition", region.text, region.start.0),
-                        )
-                    } else {
-                        (&mut attrs, format!("`{}` at {file}:{}", region.text, region.attr.0.0))
-                    };
-                    if !list.contains(&text) {
-                        list.push(text);
-                    }
-                }
-                let cause = if attrs.is_empty() {
-                    format!("{UNSEEN} ({})", macros.join(", "))
-                } else {
-                    format!(
-                        "{NOT_COMPILED} ({}{})",
-                        attrs.join(", "),
-                        check(&around, file, side, others).map_or_default(|text| format!("; {text}"))
-                    )
-                };
+                let cause = dead_cause(&around, &units, known, (file, side), others);
                 out.insert(Dead {
                     file: file.clone(),
                     side,
@@ -836,6 +804,42 @@ pub(crate) fn dead_edits(sides: [&Workspace; 2], truths: &[Vec<ConfigTruth>; 2],
         }
     }
     out.into_iter().collect()
+}
+
+/// The cause of a dead token in the `cfg` regions `around`: the conditions that no unit makes
+/// true. If each one is true in a unit, the cause is the set of the conditions.
+fn dead_cause(around: &[&Region], units: &[&crate::Unit], known: bool, (file, side): (&str, usize), others: &[crate::OtherConfig]) -> String {
+    let mut blocked: Vec<&&Region> = around
+        .iter()
+        .filter(|region| !known || !units.iter().any(|unit| region.compiled(unit, units)))
+        .collect();
+    if blocked.is_empty() {
+        blocked = around.iter().collect();
+    }
+    let mut attrs: Vec<String> = Vec::new();
+    let mut macros: Vec<String> = Vec::new();
+    for region in blocked {
+        let (list, text) = if region.macro_input {
+            (
+                &mut macros,
+                format!("the input of `{}!` at {file}:{} has a `cfg` condition", region.text, region.start.0),
+            )
+        } else {
+            (&mut attrs, format!("`{}` at {file}:{}", region.text, region.attr.0.0))
+        };
+        if !list.contains(&text) {
+            list.push(text);
+        }
+    }
+    if attrs.is_empty() {
+        format!("{UNSEEN} ({})", macros.join(", "))
+    } else {
+        format!(
+            "{NOT_COMPILED} ({}{})",
+            attrs.join(", "),
+            check(around, file, side, others).map_or_default(|text| format!("; {text}"))
+        )
+    }
 }
 
 /// The text of the spotlight for a list of causes.

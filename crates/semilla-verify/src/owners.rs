@@ -1442,78 +1442,166 @@ fn evidence(
     assoc: &BTreeMap<String, (String, String)>,
     symbols: bool,
 ) -> Option<Owner> {
-    let item = input.after.items.get(name).or_else(|| input.before.items.get(name));
-    // An associated constant has no item: its text comes from the impl or the trait.
-    let text = item
-        .map(|item| item.text.as_str())
-        .or_else(|| assoc.get(name).map(|(_, text)| text.as_str()))
-        .unwrap_or("");
-    let words = crate::hints::words(text);
-
-    // 0. The compiler reads the body from a changed file that the loader does not parse (a file
-    //    that `include!` reads): the file fact owns it.
-    if let Some((file, _)) = &body.span
-        && let Some(index) = report.facts.iter().position(|fact| {
-            fact.file.as_deref() == Some(file.as_str()) && fact.at.is_none() && !crate::files::is_mode_fact(input.before, input.after, fact)
-        })
-    {
-        return Some(Owner::Fact(index));
+    Evidence {
+        input,
+        report,
+        body,
+        name,
+        owned,
+        assoc,
+        symbols,
     }
+    .find()
+}
 
-    // 1. A named const or static whose MIR changed: its value is inside this body. Since design
-    //    44, only for a body with no symbol data (rules 1, 1b, and 4 are symbol links).
-    for (other, owner) in owned.iter().filter(|_| !symbols) {
-        let kind = input
-            .after
-            .items
-            .get(other)
-            .or_else(|| input.before.items.get(other))
-            .map(|item| item.kind);
-        if matches!(kind, Some(ItemKind::Const | ItemKind::Static)) || assoc.contains_key(other) {
-            let short = other.rsplit("::").next().unwrap_or(other);
-            if words.contains(&short) {
-                return Some(*owner);
-            }
+/// The inputs of [`evidence`] for one body.
+#[derive(Clone, Copy)]
+struct Evidence<'a> {
+    input: &'a Input<'a>,
+    report: &'a StepReport,
+    body: &'a BodyComparison,
+    name: &'a str,
+    owned: &'a BTreeMap<String, Owner>,
+    assoc: &'a BTreeMap<String, (String, String)>,
+    symbols: bool,
+}
+
+impl Evidence<'_> {
+    /// The first rule that gives an owner, in the order of the rules.
+    fn find(&self) -> Option<Owner> {
+        let Evidence {
+            input,
+            report,
+            body,
+            name,
+            owned,
+            assoc,
+            symbols,
+        } = *self;
+        let item = input.after.items.get(name).or_else(|| input.before.items.get(name));
+        // An associated constant has no item: its text comes from the impl or the trait.
+        let text = item
+            .map(|item| item.text.as_str())
+            .or_else(|| assoc.get(name).map(|(_, text)| text.as_str()))
+            .unwrap_or("");
+        let words = crate::hints::words(text);
+
+        // 0. The compiler reads the body from a changed file that the loader does not parse (a file
+        //    that `include!` reads): the file fact owns it.
+        if let Some((file, _)) = &body.span
+            && let Some(index) = report.facts.iter().position(|fact| {
+                fact.file.as_deref() == Some(file.as_str()) && fact.at.is_none() && !crate::files::is_mode_fact(input.before, input.after, fact)
+            })
+        {
+            return Some(Owner::Fact(index));
         }
-    }
 
-    // 1b. A constant or a static whose initializer runs a `const fn` that has an owner in this
-    //     step (batch 5n, A2). The compiler evaluates the initializer, so the MIR of the constant
-    //     holds the value, and not the call. The path is: the text of the constant names a
-    //     `const fn`, and the MIR callee lists go from that function to the changed function.
-    let constant = item.is_some_and(|item| matches!(item.kind, ItemKind::Const | ItemKind::Static)) || assoc.contains_key(name);
-    if let Some(map) = input.callees.filter(|_| constant && !symbols) {
-        let is_const_fn = |it: &semilla_syntax::Item| {
-            it.kind == ItemKind::Fn
-                && it
-                    .text
-                    .split("fn ")
-                    .next()
-                    .is_some_and(|head| crate::hints::words(head).contains(&"const"))
-        };
-        let mut reached: Vec<&str> = input
-            .after
-            .items
-            .values()
-            .filter(|it| is_const_fn(it) && words.contains(&it.path.rsplit("::").next().unwrap_or(&it.path)))
-            .map(|it| it.path.as_str())
-            .collect();
-        let mut next = 0;
-        while let Some(current) = reached.get(next).copied() {
-            if let Some(owner) = owned.get(current) {
-                return Some(*owner);
-            }
-            for callee in map.get(current).into_iter().flat_map(|facts| &facts.callees) {
-                if !reached.contains(&callee.as_str()) {
-                    reached.push(callee);
+        // 1. A named const or static whose MIR changed: its value is inside this body. Since design
+        //    44, only for a body with no symbol data (rules 1, 1b, and 4 are symbol links).
+        for (other, owner) in owned.iter().filter(|_| !symbols) {
+            let kind = input
+                .after
+                .items
+                .get(other)
+                .or_else(|| input.before.items.get(other))
+                .map(|item| item.kind);
+            if matches!(kind, Some(ItemKind::Const | ItemKind::Static)) || assoc.contains_key(other) {
+                let short = other.rsplit("::").next().unwrap_or(other);
+                if words.contains(&short) {
+                    return Some(*owner);
                 }
             }
-            next += 1;
         }
+        if let Some(owner) = self.const_fn_owner(item, &words) {
+            return Some(owner);
+        }
+        if let Some(owner) = item.and_then(|item| self.included_owner(item)) {
+            return Some(owner);
+        }
+        if !input.expansions.is_empty()
+            && let Some(owner) = self.expansion_owner()
+        {
+            return Some(owner);
+        }
+
+        // 4. A new item that the body now calls (a new method that method selection picks, a new
+        //    trait impl). The MIR callee list is the evidence.
+        if let Some(facts) = input.callees.and_then(|map| map.get(name)).filter(|_| !symbols) {
+            for callee in facts.callees.iter().chain(&facts.externals) {
+                let new = input.edits.iter().position(|edit| {
+                    edit.kind == EditKind::ItemAdded
+                        && edit
+                            .item()
+                            .is_some_and(|added| added == callee || callee.starts_with(&format!("{added}::")))
+                });
+                if let Some(index) = new {
+                    return Some(owner_of_edit(input, index));
+                }
+            }
+        }
+
+        // 5. A package key fact owns the bodies that read the package data with `env!`. The other
+        //    build inputs come after the evidence, with their reach (`build_inputs`).
+        let reads_package = text.contains("CARGO_PKG_");
+        let manifest = report.facts.iter().position(|fact| {
+            fact.file.as_deref().is_some_and(crate::files::is_manifest)
+                && !fact.description.ends_with(": format only")
+                && reads_package
+                && fact.description.contains("package.")
+        });
+        manifest.map(Owner::Fact)
     }
 
-    // 2. An included file that changed: `include_str!`, `include_bytes!`, `include!`.
-    if let Some(item) = item {
+    /// Rule 1b: a constant or a static whose initializer runs a `const fn` that has an owner
+    /// in this step. The compiler evaluates the initializer, so the MIR of the constant holds
+    /// the value, and not the call. The path is: the text of the constant names a `const fn`,
+    /// and the MIR callee lists go from that function to the changed function.
+    fn const_fn_owner(&self, item: Option<&semilla_syntax::Item>, words: &[&str]) -> Option<Owner> {
+        let Evidence {
+            input,
+            name,
+            owned,
+            assoc,
+            symbols,
+            ..
+        } = *self;
+        let constant = item.is_some_and(|item| matches!(item.kind, ItemKind::Const | ItemKind::Static)) || assoc.contains_key(name);
+        let map = input.callees.filter(|_| constant && !symbols)?;
+        {
+            let is_const_fn = |it: &semilla_syntax::Item| {
+                it.kind == ItemKind::Fn
+                    && it
+                        .text
+                        .split("fn ")
+                        .next()
+                        .is_some_and(|head| crate::hints::words(head).contains(&"const"))
+            };
+            let mut reached: Vec<&str> = input
+                .after
+                .items
+                .values()
+                .filter(|it| is_const_fn(it) && words.contains(&it.path.rsplit("::").next().unwrap_or(&it.path)))
+                .map(|it| it.path.as_str())
+                .collect();
+            let mut next = 0;
+            while let Some(current) = reached.get(next).copied() {
+                if let Some(owner) = owned.get(current) {
+                    return Some(*owner);
+                }
+                for callee in map.get(current).into_iter().flat_map(|facts| &facts.callees) {
+                    if !reached.contains(&callee.as_str()) {
+                        reached.push(callee);
+                    }
+                }
+                next += 1;
+            }
+        }
+        None
+    }
+
+    /// Rule 2: an included file that changed: `include_str!`, `include_bytes!`, `include!`.
+    fn included_owner(&self, item: &semilla_syntax::Item) -> Option<Owner> {
+        let Evidence { input, report, .. } = *self;
         for file in included_files(&item.text, &item.file) {
             if let Some(index) = report.facts.iter().position(|fact| {
                 fact.file.as_deref() == Some(file.as_str())
@@ -1539,16 +1627,18 @@ fn evidence(
         }) {
             return Some(Owner::Fact(index));
         }
+        None
     }
 
-    // 3. R73.2-1 (before batch 11e: R63.3-4 read the names of the macros in the text of the
-    //    body and of the definitions; R63.9-5 matched the names of the chain): a changed
-    //    expansion of a call that the body holds, or of the call that makes the body. Its owner is a changed input of the call: a
-    //     definition of its chain (the macro of the call, a macro that its code calls at each
-    //     depth, also a call in its input) by its place in the tree, or a changed file that its
-    //     code reads (R63.9-6). The expansion line of the fact shows the change of the code, so
-    //     the body needs no reason of its own.
-    if !input.expansions.is_empty() {
+    /// Rule 3: a changed expansion of a call that the body holds, or of the call that makes the
+    /// body (R73.2-1). Its owner is a changed input of the call: a definition of its chain (the
+    /// macro of the call, a macro that its code calls at each depth, also a call in its input)
+    /// by its place in the tree, or a changed file that its code reads (R63.9-6). The expansion
+    /// line of the fact shows the change of the code, so the body needs no reason of its own.
+    fn expansion_owner(&self) -> Option<Owner> {
+        let Evidence {
+            input, report, body, name, ..
+        } = *self;
         let call = site_call(input, body, name).flatten().map(|call| call.path.clone());
         // The body of the item that holds the call, or of an item or a closure inside it (a
         // constant of the code of the call: `shop::size::DATA`).
@@ -1609,34 +1699,8 @@ fn evidence(
                 }
             }
         }
+        None
     }
-
-    // 4. A new item that the body now calls (a new method that method selection picks, a new
-    //    trait impl). The MIR callee list is the evidence.
-    if let Some(facts) = input.callees.and_then(|map| map.get(name)).filter(|_| !symbols) {
-        for callee in facts.callees.iter().chain(&facts.externals) {
-            let new = input.edits.iter().position(|edit| {
-                edit.kind == EditKind::ItemAdded
-                    && edit
-                        .item()
-                        .is_some_and(|added| added == callee || callee.starts_with(&format!("{added}::")))
-            });
-            if let Some(index) = new {
-                return Some(owner_of_edit(input, index));
-            }
-        }
-    }
-
-    // 5. A package key fact owns the bodies that read the package data with `env!`. The other
-    //    build inputs come after the evidence, with their reach (`build_inputs`).
-    let reads_package = text.contains("CARGO_PKG_");
-    let manifest = report.facts.iter().position(|fact| {
-        fact.file.as_deref().is_some_and(crate::files::is_manifest)
-            && !fact.description.ends_with(": format only")
-            && reads_package
-            && fact.description.contains("package.")
-    });
-    manifest.map(Owner::Fact)
 }
 
 /// An associated constant (batch 5n, A2): a body with no item of its own whose MIR span is in an

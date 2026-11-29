@@ -614,10 +614,7 @@ impl<'a> Scope<'a> {
     /// The class of a place for the rules of its name.
     fn classify(&mut self, place: &Place, rules: &[Rule]) -> Class {
         let name = place.name.as_str();
-        let sure = |target: &str| match rules.iter().position(|rule| rule.old_path == target) {
-            Some(index) => Class::Sure(index),
-            None => Class::Other,
-        };
+        let sure = |target: &str| sure_rule(rules, target);
         let fields = rules.iter().any(|rule| rule.kind == ItemKind::Field);
         let methods = rules.iter().any(|rule| rule.method);
         let macros = rules.iter().any(|rule| rule.kind == ItemKind::Macro);
@@ -627,23 +624,7 @@ impl<'a> Scope<'a> {
         }
         match &place.kind {
             PlaceKind::Alias => Class::Never,
-            PlaceKind::Decl => {
-                if let Some(index) = rules.iter().position(|rule| rule.old_path == self.item.path) {
-                    return Class::Sure(index);
-                }
-                // A member of an impl or of a trait: the item `Owner::name`.
-                if matches!(self.item.kind, ItemKind::Impl | ItemKind::Trait) {
-                    let block = without_twin(&self.item.path);
-                    let child = match block.rsplit_once("::impl ") {
-                        Some((module, tail)) if self.item.kind == ItemKind::Impl => format!("{module}::{tail}::{name}"),
-                        _ => format!("{block}::{name}"),
-                    };
-                    if let Some(index) = rules.iter().position(|rule| without_twin(&rule.old_path) == child) {
-                        return Class::Sure(index);
-                    }
-                }
-                Class::Never
-            }
+            PlaceKind::Decl => self.classify_decl(name, rules),
             PlaceKind::MacroName => {
                 if macros {
                     Class::ByName(NameKind::Macro)
@@ -692,40 +673,65 @@ impl<'a> Scope<'a> {
                 if !paths {
                     return Class::Never;
                 }
-                if qualifier.is_empty() {
-                    // The header of a variant has the name of the variant.
-                    if self.item.kind == ItemKind::Variant && name_of(&self.item.path) == name {
-                        return match rules.iter().position(|rule| rule.old_path == self.item.path) {
-                            Some(index) => Class::Sure(index),
-                            None => Class::Never,
-                        };
-                    }
-                    // A pattern with the name of an item that a pattern can name is a use of
-                    // it (design 52.2). A pattern with each other name binds a local.
-                    let constant = rules
-                        .iter()
-                        .all(|rule| self.workspace.items.get(&rule.old_path).is_some_and(pattern_item));
-                    let bound = self.bound();
-                    if bound.names.contains(name) && !(constant && bound.patterns.contains(name)) {
-                        return Class::Never;
-                    }
-                    let Some(module) = self.module else {
-                        return Class::ByName(NameKind::Path);
-                    };
-                    return match self.in_blocks(name).unwrap_or_else(|| self.in_module(module, name, 4)) {
-                        Lookup::Item(path) => sure(&path),
-                        Lookup::External | Lookup::Mixed => Class::Other,
-                        Lookup::Unknown => Class::ByName(NameKind::Path),
-                    };
-                }
-                let mut segments: Vec<&str> = qualifier.split("::").collect();
-                segments.push(name);
-                match self.resolve(&segments) {
-                    Lookup::Item(path) => sure(&path),
-                    Lookup::External | Lookup::Mixed => Class::Other,
-                    Lookup::Unknown => Class::ByName(NameKind::Path),
-                }
+                self.classify_qualified_path(name, qualifier, rules)
             }
+        }
+    }
+
+    /// The class of the declaration of an item: a rule of the item, or of the member
+    /// `Owner::name` of an impl or of a trait.
+    fn classify_decl(&self, name: &str, rules: &[Rule]) -> Class {
+        if let Some(index) = rules.iter().position(|rule| rule.old_path == self.item.path) {
+            return Class::Sure(index);
+        }
+        // A member of an impl or of a trait: the item `Owner::name`.
+        if matches!(self.item.kind, ItemKind::Impl | ItemKind::Trait) {
+            let block = without_twin(&self.item.path);
+            let child = match block.rsplit_once("::impl ") {
+                Some((module, tail)) if self.item.kind == ItemKind::Impl => format!("{module}::{tail}::{name}"),
+                _ => format!("{block}::{name}"),
+            };
+            if let Some(index) = rules.iter().position(|rule| without_twin(&rule.old_path) == child) {
+                return Class::Sure(index);
+            }
+        }
+        Class::Never
+    }
+
+    /// The class of a path with a qualifier. An empty qualifier is a path of one segment.
+    fn classify_qualified_path(&mut self, name: &str, qualifier: &str, rules: &[Rule]) -> Class {
+        if qualifier.is_empty() {
+            // The header of a variant has the name of the variant.
+            if self.item.kind == ItemKind::Variant && name_of(&self.item.path) == name {
+                return match rules.iter().position(|rule| rule.old_path == self.item.path) {
+                    Some(index) => Class::Sure(index),
+                    None => Class::Never,
+                };
+            }
+            // A pattern with the name of an item that a pattern can name is a use of
+            // it (design 52.2). A pattern with each other name binds a local.
+            let constant = rules
+                .iter()
+                .all(|rule| self.workspace.items.get(&rule.old_path).is_some_and(pattern_item));
+            let bound = self.bound();
+            if bound.names.contains(name) && !(constant && bound.patterns.contains(name)) {
+                return Class::Never;
+            }
+            let Some(module) = self.module else {
+                return Class::ByName(NameKind::Path);
+            };
+            return match self.in_blocks(name).unwrap_or_else(|| self.in_module(module, name, 4)) {
+                Lookup::Item(path) => sure_rule(rules, &path),
+                Lookup::External | Lookup::Mixed => Class::Other,
+                Lookup::Unknown => Class::ByName(NameKind::Path),
+            };
+        }
+        let mut segments: Vec<&str> = qualifier.split("::").collect();
+        segments.push(name);
+        match self.resolve(&segments) {
+            Lookup::Item(path) => sure_rule(rules, &path),
+            Lookup::External | Lookup::Mixed => Class::Other,
+            Lookup::Unknown => Class::ByName(NameKind::Path),
         }
     }
 }
@@ -1091,4 +1097,12 @@ pub fn count_line(renames: &Renames, old_path: &str) -> Option<String> {
             count.by_name
         )
     })
+}
+
+/// The class `Sure` of the rule of the old path `target`, or `Other`.
+fn sure_rule(rules: &[Rule], target: &str) -> Class {
+    match rules.iter().position(|rule| rule.old_path == target) {
+        Some(index) => Class::Sure(index),
+        None => Class::Other,
+    }
 }

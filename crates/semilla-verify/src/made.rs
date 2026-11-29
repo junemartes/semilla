@@ -207,48 +207,7 @@ fn shown(item: &MadeItem) -> Option<Shown> {
         ast::Item::Fn(value) if item.test => name(value),
         ast::Item::Fn(value) if !item.owner.is_empty() => format!("{}fn {}::{}", vis(value.visibility()), item.owner, name(value)),
         ast::Item::Fn(value) => format!("{}fn {}", vis(value.visibility()), name(value)),
-        ast::Item::Impl(value) => {
-            if let Some(path) = value.trait_() {
-                let last = path
-                    .syntax()
-                    .descendants()
-                    .filter_map(ast::NameRef::cast)
-                    .filter(|name| {
-                        name.syntax()
-                            .ancestors()
-                            .all(|ancestor| ancestor.kind() != semilla_syntax::rs::SyntaxKind::GENERIC_ARG_LIST)
-                    })
-                    .last();
-                implicit = last
-                    .map(|name| name.text().to_string())
-                    .filter(|name| semilla_core::names::is_implicit_trait(name));
-            }
-            inner_attrs.extend(
-                value
-                    .assoc_item_list()
-                    .into_iter()
-                    .flat_map(|list| list.assoc_items())
-                    .flat_map(|inner| match inner {
-                        ast::AssocItem::Fn(inner) => attrs_of(inner.syntax()),
-                        ast::AssocItem::Const(inner) => attrs_of(inner.syntax()),
-                        _ => Vec::new(),
-                    }),
-            );
-            let mut skip: Vec<semilla_syntax::rs::TextRange> = value
-                .syntax()
-                .children()
-                .filter(|child| {
-                    matches!(
-                        child.kind(),
-                        semilla_syntax::rs::SyntaxKind::ATTR | semilla_syntax::rs::SyntaxKind::DOC_COMMENT
-                    )
-                })
-                .map(|child| child.text_range())
-                .collect();
-            skip.extend(value.assoc_item_list().map(|list| list.syntax().text_range()));
-            let header = semilla_syntax::tt::text_without(value.syntax(), &skip);
-            tidy(&header.parse().ok()?)
-        }
+        ast::Item::Impl(value) => impl_label(value, &mut implicit, &mut inner_attrs)?,
         ast::Item::Struct(value) => format!("{}struct {}", vis(value.visibility()), name(value)),
         ast::Item::Enum(value) => format!("{}enum {}", vis(value.visibility()), name(value)),
         ast::Item::Union(value) => format!("{}union {}", vis(value.visibility()), name(value)),
@@ -309,6 +268,52 @@ fn shown(item: &MadeItem) -> Option<Shown> {
         has_unsafe,
         implicit,
     })
+}
+
+/// The label of a made impl: its header with no attribute and no item. It also gives the
+/// implicit trait of the impl and the attributes of its functions and constants.
+fn impl_label(value: &semilla_syntax::rs::ast::Impl, implicit: &mut Option<String>, inner_attrs: &mut Vec<(String, String)>) -> Option<String> {
+    use semilla_syntax::rs::{AstNode, ast};
+    if let Some(path) = value.trait_() {
+        let last = path
+            .syntax()
+            .descendants()
+            .filter_map(ast::NameRef::cast)
+            .filter(|name| {
+                name.syntax()
+                    .ancestors()
+                    .all(|ancestor| ancestor.kind() != semilla_syntax::rs::SyntaxKind::GENERIC_ARG_LIST)
+            })
+            .last();
+        *implicit = last
+            .map(|name| name.text().to_string())
+            .filter(|name| semilla_core::names::is_implicit_trait(name));
+    }
+    inner_attrs.extend(
+        value
+            .assoc_item_list()
+            .into_iter()
+            .flat_map(|list| list.assoc_items())
+            .flat_map(|inner| match inner {
+                ast::AssocItem::Fn(inner) => semilla_syntax::load::attribute_texts(inner.syntax()),
+                ast::AssocItem::Const(inner) => semilla_syntax::load::attribute_texts(inner.syntax()),
+                _ => Vec::new(),
+            }),
+    );
+    let mut skip: Vec<semilla_syntax::rs::TextRange> = value
+        .syntax()
+        .children()
+        .filter(|child| {
+            matches!(
+                child.kind(),
+                semilla_syntax::rs::SyntaxKind::ATTR | semilla_syntax::rs::SyntaxKind::DOC_COMMENT
+            )
+        })
+        .map(|child| child.text_range())
+        .collect();
+    skip.extend(value.assoc_item_list().map(|list| list.syntax().text_range()));
+    let header = semilla_syntax::tt::text_without(value.syntax(), &skip);
+    Some(tidy(&header.parse().ok()?))
 }
 
 /// The items that a macro call makes, in the order of the place and then of the text (the same

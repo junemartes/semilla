@@ -2197,6 +2197,28 @@ fn unit_moves(results: &mut [BodyResult]) {
         }
     }
     for members in units.values().filter(|members| members.len() > 1) {
+        let Some(found) = UnitMoves::find(results, members) else {
+            continue;
+        };
+        // The words of each body: the kinds that move in or out, and the other body.
+        for &body in members {
+            found.body_words(results, body);
+        }
+        found.mark_points(results);
+    }
+}
+
+/// The moved points of one unit of [`unit_moves`].
+struct UnitMoves {
+    /// The points with no pair of each body: (body, side, point, key).
+    open: Vec<(usize, usize, usize, String)>,
+    /// The pairs of `open`: an added point and a removed point.
+    moves: Vec<(usize, usize)>,
+}
+
+impl UnitMoves {
+    /// The moves of the unit `members`, or `None` if no point moves.
+    fn find(results: &[BodyResult], members: &[usize]) -> Option<Self> {
         // The points with no pair of each body: (body, side, point, key).
         let mut open: Vec<(usize, usize, usize, String)> = Vec::new();
         for &body in members {
@@ -2219,67 +2241,71 @@ fn unit_moves(results: &mut [BodyResult]) {
                 moves.push((a, b));
             }
         }
-        if moves.is_empty() {
-            continue;
-        }
-        // The words of each body: the kinds that move in or out, and the other body.
-        for &body in members {
-            let mut moved_in: BTreeMap<String, (usize, Vec<String>)> = BTreeMap::new();
-            let mut moved_out: BTreeMap<String, (usize, Vec<String>)> = BTreeMap::new();
-            let mut gone: Vec<(usize, usize)> = Vec::new();
-            for &(a, b) in &moves {
-                let (to, from) = (&open[a], &open[b]);
-                for (point, other, list) in [(to, from, &mut moved_in), (from, to, &mut moved_out)] {
-                    if point.0 != body {
-                        continue;
-                    }
-                    let kind = results[body].first.as_ref().expect("graphs").point(point.1, point.2).kind.clone();
-                    let entry = list.entry(kind).or_default();
-                    entry.0 += 1;
-                    let name = results[other.0].name.clone();
-                    if !entry.1.contains(&name) {
-                        entry.1.push(name);
-                    }
-                    gone.push((point.1, point.2));
+        (!moves.is_empty()).then_some(Self { open, moves })
+    }
+
+    /// Write the words of the moves to the graph line of the body `body`.
+    fn body_words(&self, results: &mut [BodyResult], body: usize) {
+        let (open, moves) = (&self.open, &self.moves);
+        let mut moved_in: BTreeMap<String, (usize, Vec<String>)> = BTreeMap::new();
+        let mut moved_out: BTreeMap<String, (usize, Vec<String>)> = BTreeMap::new();
+        let mut gone: Vec<(usize, usize)> = Vec::new();
+        for &(a, b) in moves {
+            let (to, from) = (&open[a], &open[b]);
+            for (point, other, list) in [(to, from, &mut moved_in), (from, to, &mut moved_out)] {
+                if point.0 != body {
+                    continue;
                 }
-            }
-            if gone.is_empty() {
-                continue;
-            }
-            let words = |list: &BTreeMap<String, (usize, Vec<String>)>, word: &str, to: &str| -> Option<String> {
-                if list.is_empty() {
-                    return None;
+                let kind = results[body].first.as_ref().expect("graphs").point(point.1, point.2).kind.clone();
+                let entry = list.entry(kind).or_default();
+                entry.0 += 1;
+                let name = results[other.0].name.clone();
+                if !entry.1.contains(&name) {
+                    entry.1.push(name);
                 }
-                let counts: Vec<String> = list.iter().map(|(kind, (count, _))| format!("{count} {}", kinds(kind, *count))).collect();
-                let mut names: Vec<String> = list
-                    .values()
-                    .flat_map(|(_, names)| names.iter().map(|name| format!("`{name}`")))
-                    .collect();
-                names.dedup();
-                Some(format!("moved {word} {to} {}: {}", names.join(", "), counts.join(", ")))
-            };
-            let text = [words(&moved_in, "in", "from"), words(&moved_out, "out", "to")]
-                .into_iter()
-                .flatten()
-                .collect::<Vec<_>>()
-                .join("; ");
-            let result = &mut results[body];
-            let first = result.first.clone().expect("graphs");
-            let outcome = &mut result.outcomes[0];
-            // The counts with no moved point.
-            if let FirstGraphs::Diff(old, new, diff) = &first {
-                let mut kept = diff.clone();
-                kept.added.retain(|index| !gone.contains(&(1, *index)));
-                kept.removed.retain(|index| !gone.contains(&(0, *index)));
-                let rest = summary(old, new, &kept);
-                outcome.summary = if rest.is_empty() { text.clone() } else { format!("{rest}; {text}") };
-            } else {
-                outcome.summary = format!("{}; {text}", outcome.summary);
+                gone.push((point.1, point.2));
             }
         }
-        // The line of each moved point names the other body.
+        if gone.is_empty() {
+            return;
+        }
+        let words = |list: &BTreeMap<String, (usize, Vec<String>)>, word: &str, to: &str| -> Option<String> {
+            if list.is_empty() {
+                return None;
+            }
+            let counts: Vec<String> = list.iter().map(|(kind, (count, _))| format!("{count} {}", kinds(kind, *count))).collect();
+            let mut names: Vec<String> = list
+                .values()
+                .flat_map(|(_, names)| names.iter().map(|name| format!("`{name}`")))
+                .collect();
+            names.dedup();
+            Some(format!("moved {word} {to} {}: {}", names.join(", "), counts.join(", ")))
+        };
+        let text = [words(&moved_in, "in", "from"), words(&moved_out, "out", "to")]
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>()
+            .join("; ");
+        let result = &mut results[body];
+        let first = result.first.clone().expect("graphs");
+        let outcome = &mut result.outcomes[0];
+        // The counts with no moved point.
+        if let FirstGraphs::Diff(old, new, diff) = &first {
+            let mut kept = diff.clone();
+            kept.added.retain(|index| !gone.contains(&(1, *index)));
+            kept.removed.retain(|index| !gone.contains(&(0, *index)));
+            let rest = summary(old, new, &kept);
+            outcome.summary = if rest.is_empty() { text.clone() } else { format!("{rest}; {text}") };
+        } else {
+            outcome.summary = format!("{}; {text}", outcome.summary);
+        }
+    }
+
+    /// The line of each moved point names the other body.
+    fn mark_points(&self, results: &mut [BodyResult]) {
+        let (open, moves) = (&self.open, &self.moves);
         let names: Vec<String> = results.iter().map(|result| result.name.clone()).collect();
-        for &(a, b) in &moves {
+        for &(a, b) in moves {
             for (here, there, word) in [(&open[a], &open[b], "from"), (&open[b], &open[a], "to")] {
                 let outcome = &mut results[here.0].outcomes[0];
                 // "moved check `bounds: v[k]` (src/lib.rs:2) from `shop::pick::{closure#0}`": the
