@@ -1837,7 +1837,7 @@ pub(crate) fn apply(input: &StepInput, outcome: &mut StepOutcome) {
     for (number, index) in order.into_iter().enumerate() {
         results[index].0.id = format!("a{}", number + 1);
     }
-    for (result, covered) in results.iter_mut() {
+    for (result, covered) in &mut results {
         for &unit in covered.iter() {
             let place = &check.units[unit].place;
             if !result.places.contains(place) {
@@ -1969,7 +1969,6 @@ pub(crate) fn apply(input: &StepInput, outcome: &mut StepOutcome) {
         fact.test = tests[index];
     }
     // [R107.3-1] The list of the facts of the agent is in the order of their numbers.
-    let mut results = results;
     results.sort_by_key(|(result, _)| result.id.trim_start_matches('a').parse::<usize>().unwrap_or(usize::MAX));
     report.agent_facts = results.into_iter().map(|(result, _)| result).collect();
     // R71.3-1: a line whose facts each have a result of the compiled check, and no result

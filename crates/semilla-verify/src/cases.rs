@@ -838,7 +838,7 @@ pub(crate) fn string_constants(text: &str) -> String {
             rest = &rest[close + 1..];
             continue;
         };
-        out.push_str(&format!("{decoded:?}"));
+        let _ = write!(out, "{decoded:?}");
         // The words of the reference after the bytes: ` align 8 Mut`.
         let mut after = &rest[close + 1..];
         let words: Vec<&str> = after.splitn(4, ' ').collect();

@@ -2960,30 +2960,27 @@ impl App {
         // [R107.1-1] The step of the check: a stored step keeps its list of configurations (an
         // option of the list replaces it for this check only); the working tree against `HEAD`
         // has the list of the options.
-        let step = match step {
-            Some(index) => {
-                let set = crate::configs::listed(&self.current_changeset()?);
-                let step = set.steps.get(index).with_context(|| format!("the session has no step {index}"))?;
-                Step {
-                    build_check: None,
-                    ..step.clone()
-                }
+        let step = if let Some(index) = step {
+            let set = crate::configs::listed(&self.current_changeset()?);
+            let step = set.steps.get(index).with_context(|| format!("the session has no step {index}"))?;
+            Step {
+                build_check: None,
+                ..step.clone()
             }
-            None => {
-                let (before, after) = (self.repo.commit_tree("HEAD")?, self.repo.write_tree()?);
-                Step {
-                    index: 0,
-                    intent: "intent check".into(),
-                    claims: Vec::new(),
-                    tree_before: before,
-                    tree_after: after,
-                    reasons: BTreeMap::default(),
-                    syntax_only: false,
-                    build_check: None,
-                    agent: semilla_core::AgentFacts::default(),
-                    tags: Vec::new(),
-                    configurations: Some(self.request_list()),
-                }
+        } else {
+            let (before, after) = (self.repo.commit_tree("HEAD")?, self.repo.write_tree()?);
+            Step {
+                index: 0,
+                intent: "intent check".into(),
+                claims: Vec::new(),
+                tree_before: before,
+                tree_after: after,
+                reasons: BTreeMap::default(),
+                syntax_only: false,
+                build_check: None,
+                agent: semilla_core::AgentFacts::default(),
+                tags: Vec::new(),
+                configurations: Some(self.request_list()),
             }
         };
         let (before, after) = (step.tree_before.clone(), step.tree_after.clone());

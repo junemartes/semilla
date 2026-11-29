@@ -110,7 +110,7 @@ fn edit_positions(outcome: &mut StepOutcome) {
 pub(crate) fn apply(input: &StepInput, outcome: &mut StepOutcome) {
     let trees = [input.before, input.after];
     edit_positions(outcome);
-    states(trees, outcome, method_hints(input.step));
+    states(trees, outcome, Some(method_hints(input.step)));
     outcome.report.sentences = sentences(trees, &outcome.report);
     let explained = semilla_core::explain::explain(&outcome.report);
     outcome.report.remaining = hunks(trees, &outcome.report, &explained);
@@ -811,8 +811,8 @@ fn hints<'m>(
 /// [R107.4-1] True if the hints of a step are in the method form: the step has no intent file,
 /// or a file of the method form. A step whose files are all of the attribute form gets the
 /// attribute form. (Decided by Claude.)
-pub(crate) fn method_hints(step: &semilla_core::Step) -> Option<bool> {
-    Some(step.agent.intent.is_empty() || step.agent.intent.iter().any(|file| semilla_intent::methods::is_method_form(&file.text)))
+pub(crate) fn method_hints(step: &semilla_core::Step) -> bool {
+    step.agent.intent.is_empty() || step.agent.intent.iter().any(|file| semilla_intent::methods::is_method_form(&file.text))
 }
 
 /// [R107.4-1] A function name from the last part of a thing (`shop::Cart.limit` gives `limit`).

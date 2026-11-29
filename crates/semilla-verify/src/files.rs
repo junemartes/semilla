@@ -444,7 +444,7 @@ pub(crate) const UNNAMED_RUST: &str =
 /// test target, a module that a macro declares). A file that an `include!` names is not a module
 /// of a unit: `None`. `units`: for each side, each unit with the files that it reads.
 pub(crate) fn unit_readers(file: &str, before: &Workspace, after: &Workspace, units: &[Vec<(String, BTreeSet<String>)>; 2]) -> Option<Vec<String>> {
-    if !file.ends_with(".rs") || crate::owners::code_readers(before, after, file).is_some() {
+    if !file.as_bytes().ends_with(b".rs") || crate::owners::code_readers(before, after, file).is_some() {
         return None;
     }
     let mut names: Vec<String> = Vec::new();
@@ -767,12 +767,7 @@ mod tests107 {
             tree(&["tests/suite/main.rs", "tests/suite/beta.rs"]),
             tree(&["tests/suite/main.rs", "tests/suite/beta.rs", "tests/suite/gamma.rs"]),
         );
-        let unit = |files: &[&str]| {
-            vec![(
-                "suite".to_string(),
-                files.iter().map(|file| file.to_string()).collect::<BTreeSet<String>>(),
-            )]
-        };
+        let unit = |files: &[&str]| vec![("suite".to_string(), files.iter().map(ToString::to_string).collect::<BTreeSet<String>>())];
         let units = [
             unit(&["tests/suite/main.rs", "tests/suite/beta.rs"]),
             unit(&["tests/suite/main.rs", "tests/suite/beta.rs"]),

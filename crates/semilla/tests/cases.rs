@@ -1401,7 +1401,7 @@ fn closure_template_problems(work: &mut Work, folder: &Path, output: &str, state
 }
 
 /// [R107.4-1] Property 17 for the method form: each call of the method form that the output
-/// prints as a hint (`to explain it: `s.changed(…)``) passes `semilla intent check` as it is, all
+/// prints as a hint (``to explain it: `s.changed(…)` ``) passes `semilla intent check` as it is, all
 /// in one group of one intent file.
 fn method_hint_problems(work: &mut Work, folder: &Path, output: &str, state: &str, stored: bool) -> Result<Vec<String>, String> {
     let mut found: Vec<String> = Vec::new();

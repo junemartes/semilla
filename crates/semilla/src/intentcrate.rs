@@ -250,9 +250,7 @@ pub(crate) fn intent_configuration(oracle: &crate::oracle::NormalOracle, step: &
         let Ok((_, cache, _, _)) = oracle.cache_folder(&step.tree_after, "n0", config) else {
             return 0;
         };
-        read_libraries(&cache)
-            .map(|found| found.members.iter().map(|member| member.features.len()).sum())
-            .unwrap_or(0)
+        read_libraries(&cache).map_or(0, |found| found.members.iter().map(|member| member.features.len()).sum())
     };
     choose_configuration(&checked, features)
 }
@@ -270,7 +268,7 @@ fn choose_configuration(
             best = Some((config, count));
         }
     }
-    best.map(|(config, _)| config.clone()).unwrap_or(semilla_normal::Configuration::DEV)
+    best.map_or(semilla_normal::Configuration::DEV, |(config, _)| config.clone())
 }
 
 /// [R107.1-1] The text of the list of the configurations of a step for the key of a warm check.
@@ -866,6 +864,6 @@ mod tests107 {
             compiled.diagnostics[0].rendered
         );
         // Negative: another error gets no note.
-        assert!(gated_features("error[E0425]: cannot find value `x` in this scope").is_empty());
+        assert_eq!(gated_features("error[E0425]: cannot find value `x` in this scope"), [] as [String; 0]);
     }
 }
