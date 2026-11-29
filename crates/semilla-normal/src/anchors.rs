@@ -170,7 +170,7 @@ impl Table {
 /// `@FILE:LINE:COLUMN: LINE:COLUMN` in a `{…@…}` name (the name of a closure type, of a
 /// coroutine, or of an `async` block). `change` gets the file and each line, and gives the
 /// new line (or `None`: no change). The result is `None` if no line changes.
-pub fn text_lines(text: &str, change: &mut dyn FnMut(&str, i64) -> Option<i64>) -> Option<String> {
+pub fn text_lines(text: &str, change: &mut impl FnMut(&str, i64) -> Option<i64>) -> Option<String> {
     if !text.contains('@') {
         return None;
     }

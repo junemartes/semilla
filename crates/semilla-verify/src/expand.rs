@@ -169,7 +169,7 @@ fn unit_pairs(old_units: &[ExpansionUnit], new_units: &[ExpansionUnit]) -> Vec<(
     let ladder = Ladder {
         similarity: &similarity,
         threshold: UNIT_THRESHOLD,
-        in_order: None,
+        in_order: semilla_core::matcher::ListOrder,
     };
     let found = semilla_core::matcher::pair(&old_things, &new_things, &ladder);
     let mut partner: Vec<Option<usize>> = vec![None; new_units.len()];
@@ -800,7 +800,7 @@ fn pair_calls(old_calls: &[Call], new_calls: &[Call], unchanged: &BTreeSet<&str>
     let ladder = Ladder {
         similarity: &similarity,
         threshold: CALL_THRESHOLD,
-        in_order: None,
+        in_order: semilla_core::matcher::ListOrder,
     };
     let found = semilla_core::matcher::pair(&old_things, &new_things, &ladder);
     let mut partner: Vec<Option<(usize, Key)>> = vec![None; new_calls.len()];

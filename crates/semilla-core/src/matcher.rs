@@ -72,18 +72,36 @@ pub struct Pair {
     pub key: Key,
 }
 
-/// The test of an order: true if the pair (old, new) keeps the order of the second pair.
-pub type OrderTest<'a> = &'a dyn Fn((usize, usize), (usize, usize)) -> bool;
+/// The test of an order of a kind.
+pub trait Order {
+    /// True if the pair (old, new) keeps the order of the stronger pair (old, new) `other`.
+    fn keeps(&self, pair: (usize, usize), other: (usize, usize)) -> bool;
+}
+
+/// The order of the two lists.
+#[derive(Clone, Copy, Debug)]
+pub struct ListOrder;
+
+impl Order for ListOrder {
+    fn keeps(&self, pair: (usize, usize), other: (usize, usize)) -> bool {
+        (other.0 < pair.0) == (other.1 < pair.1)
+    }
+}
+
+impl<F: Fn((usize, usize), (usize, usize)) -> bool> Order for F {
+    fn keeps(&self, pair: (usize, usize), other: (usize, usize)) -> bool {
+        self(pair, other)
+    }
+}
 
 /// The measure of a kind.
-pub struct Ladder<'a> {
+pub struct Ladder<'a, S, O> {
     /// The similarity of an old thing and a new thing of one group (a kind can give a bonus over
     /// 1 for a local pair). A score under the threshold is no candidate.
-    pub similarity: &'a dyn Fn(usize, usize) -> f64,
+    pub similarity: &'a S,
     pub threshold: f64,
-    /// True if the pair (old, new) keeps the order of the stronger pair (old, new) of the second
-    /// argument. `None`: the order of the two lists.
-    pub in_order: Option<OrderTest<'a>>,
+    /// The order test of the margin rule: [`ListOrder`] for the order of the two lists.
+    pub in_order: O,
 }
 
 /// The most things of one side of one assignment. Above it, the pairs come from the best score
@@ -92,14 +110,14 @@ pub const MOST_ASSIGNED: usize = 400;
 
 /// The pairs of the old and the new things (R72.1-1). Each thing is in one pair at most.
 #[must_use]
-pub fn pair(old: &[Thing], new: &[Thing], ladder: &Ladder) -> Vec<Pair> {
+pub fn pair<S: Fn(usize, usize) -> f64, O: Order>(old: &[Thing], new: &[Thing], ladder: &Ladder<S, O>) -> Vec<Pair> {
     pair_with(old, new, ladder, &[])
 }
 
 /// [`pair`] with the pairs that a kind already made by its own identity or content rule (they
 /// count as the stronger pairs of the margin rule).
 #[must_use]
-pub fn pair_with(old: &[Thing], new: &[Thing], ladder: &Ladder, fixed: &[Pair]) -> Vec<Pair> {
+pub fn pair_with<S: Fn(usize, usize) -> f64, O: Order>(old: &[Thing], new: &[Thing], ladder: &Ladder<S, O>, fixed: &[Pair]) -> Vec<Pair> {
     let mut out: Vec<Pair> = fixed.to_vec();
     let mut taken = [vec![false; old.len()], vec![false; new.len()]];
     for pair in fixed {
@@ -125,7 +143,14 @@ pub fn pair_with(old: &[Thing], new: &[Thing], ladder: &Ladder, fixed: &[Pair]) 
 }
 
 /// The ladder in one group.
-fn pair_group(old: &[Thing], new: &[Thing], olds: &[usize], news: &[usize], ladder: &Ladder, mut strong: Vec<Pair>) -> Vec<Pair> {
+fn pair_group<S: Fn(usize, usize) -> f64, O: Order>(
+    old: &[Thing],
+    new: &[Thing],
+    olds: &[usize],
+    news: &[usize],
+    ladder: &Ladder<S, O>,
+    mut strong: Vec<Pair>,
+) -> Vec<Pair> {
     let mut out: Vec<Pair> = Vec::new();
     // Rung 1: the identity. A class of one thing on each side is a pair of the identity; a
     // larger class pairs as many things as it can, with the rungs below as the choice.
@@ -213,7 +238,13 @@ fn content_pairs(old: &[Thing], new: &[Thing], olds: &[usize], news: &[usize]) -
 
 /// A class of more than one thing of one identity: each thing pairs while the other side has a
 /// thing (rung 1). Equal content first, then the best similarity, then the source order.
-fn pair_class(old: &[Thing], new: &[Thing], olds: &[usize], news: &[usize], ladder: &Ladder) -> Vec<Pair> {
+fn pair_class<S: Fn(usize, usize) -> f64, O: Order>(
+    old: &[Thing],
+    new: &[Thing],
+    olds: &[usize],
+    news: &[usize],
+    ladder: &Ladder<S, O>,
+) -> Vec<Pair> {
     let (mut out, rest_old, rest_new) = content_pairs(old, new, olds, news);
     if rest_old.is_empty() || rest_new.is_empty() {
         return out;
@@ -238,7 +269,7 @@ fn pair_class(old: &[Thing], new: &[Thing], olds: &[usize], news: &[usize], ladd
 
 /// Rung 3: the best similarity over the things that are left, with the threshold and the margin
 /// of a pair that crosses a stronger pair (R72.1-2).
-fn similarity_pairs(olds: &[usize], news: &[usize], ladder: &Ladder, strong: &[Pair]) -> Vec<Pair> {
+fn similarity_pairs<S: Fn(usize, usize) -> f64, O: Order>(olds: &[usize], news: &[usize], ladder: &Ladder<S, O>, strong: &[Pair]) -> Vec<Pair> {
     if olds.is_empty() || news.is_empty() {
         return Vec::new();
     }
@@ -247,17 +278,13 @@ fn similarity_pairs(olds: &[usize], news: &[usize], ladder: &Ladder, strong: &[P
         (found >= ladder.threshold && found > 0.0).then_some(found)
     };
     let chosen = assign(olds, news, &score);
-    let in_order = |pair: (usize, usize), other: (usize, usize)| match ladder.in_order {
-        Some(rule) => rule(pair, other),
-        None => (other.0 < pair.0) == (other.1 < pair.1),
-    };
     chosen
         .into_iter()
         .filter_map(|(a, b)| {
             let found = score(a, b)?;
             // The margin: each stronger pair that this pair crosses has partners that are less
             // similar to the two things of this pair.
-            let crossed = strong.iter().filter(|other| !in_order((a, b), (other.old, other.new)));
+            let crossed = strong.iter().filter(|other| !ladder.in_order.keeps((a, b), (other.old, other.new)));
             for other in crossed {
                 if (ladder.similarity)(a, other.new) >= found || (ladder.similarity)(other.old, b) >= found {
                     return None;
@@ -279,7 +306,7 @@ type Part = (Vec<usize>, Vec<usize>, Vec<(usize, usize, f64)>);
 /// no candidate). The source order breaks a tie: a pair at a nearer rank costs a little less.
 /// The result has only candidate pairs. The best sum of a graph is the best sum of each of its
 /// connected parts, so each part of the graph of the candidates gets its own assignment.
-fn assign(olds: &[usize], news: &[usize], score: &dyn Fn(usize, usize) -> Option<f64>) -> Vec<(usize, usize)> {
+fn assign(olds: &[usize], news: &[usize], score: &impl Fn(usize, usize) -> Option<f64>) -> Vec<(usize, usize)> {
     fn root(parent: &mut [usize], mut at: usize) -> usize {
         while parent[at] != at {
             parent[at] = parent[parent[at]];
@@ -438,7 +465,7 @@ fn hungarian(cost: &[Vec<f64>]) -> Vec<usize> {
 }
 
 /// The longest common subsequence of two lists of `n` and `m` things, as index pairs.
-pub fn lcs(n: usize, m: usize, equal: &dyn Fn(usize, usize) -> bool) -> Vec<(usize, usize)> {
+pub fn lcs(n: usize, m: usize, equal: &impl Fn(usize, usize) -> bool) -> Vec<(usize, usize)> {
     let mut table = vec![vec![0u32; m + 1]; n + 1];
     for i in (0..n).rev() {
         for j in (0..m).rev() {
@@ -533,7 +560,7 @@ mod tests {
         let ladder = Ladder {
             similarity: &similarity,
             threshold,
-            in_order: None,
+            in_order: ListOrder,
         };
         pair(&texts(old), &texts(new), &ladder)
             .into_iter()
@@ -551,7 +578,7 @@ mod tests {
         let ladder = Ladder {
             similarity: &zero,
             threshold: 0.5,
-            in_order: None,
+            in_order: ListOrder,
         };
         let pairs = pair(&old, &new, &ladder);
         assert_eq!(

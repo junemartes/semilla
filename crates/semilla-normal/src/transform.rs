@@ -481,7 +481,7 @@ fn numbers(text: &str) -> Vec<(usize, usize, Num)> {
 }
 
 /// The text with each number replaced.
-fn renumber(text: &str, local: &dyn Fn(usize) -> String, block: &dyn Fn(usize) -> usize) -> String {
+fn renumber(text: &str, local: &impl Fn(usize) -> String, block: &impl Fn(usize) -> usize) -> String {
     let mut out = String::with_capacity(text.len());
     let mut at = 0;
     for (start, end, number) in numbers(text) {
@@ -1722,13 +1722,12 @@ fn via(target: &Target, callee: &Text, closure: Option<&Text>, written: &[(usize
         .filter(|(_, list)| list.len() == 1 && list[0].text == "return")
         .map(|(number, _)| counts.get(number).copied().unwrap_or(0))
         .sum();
+    // The callee has at least one way out: a count of no edge is one way.
+    let ways = std::num::NonZeroUsize::new(ways).unwrap_or(std::num::NonZeroUsize::MIN);
     if units > 0 {
         out.push((
             "R95.5-1".to_string(),
-            format!(
-                "an early `return`: {} way(s) out of the callee, {units} write(s) of `()` with no reader",
-                ways.max(1)
-            ),
+            format!("an early `return`: {ways} way(s) out of the callee, {units} write(s) of `()` with no reader"),
         ));
     }
     if folded > 0 {
@@ -2028,16 +2027,16 @@ fn element_form(text: &str) -> (String, Vec<usize>) {
     (out, locals)
 }
 
-/// The look-up of an inner member by its name: its body and the target of its call.
-pub type Lookup<'a, 'f> = &'f dyn Fn(&str) -> Option<(MapBody<'a>, Target)>;
-
 /// A callee that the check put in: its name and the place of the call.
 type PutIn = (String, Option<Place>);
 
 /// [R104.4-1] Puts each call of an inner member (that `lookup` gives) in at its call, until no
 /// such call is left: the text, its record, and the calls that the check put in. `Err`: the
 /// cause why the check cannot put a callee in (the conditions of R94.5-1).
-fn put_in_members<'a>(root: MapBody<'a>, lookup: Lookup<'a, '_>) -> Result<(Text, RecordElements, Vec<PutIn>), String> {
+fn put_in_members<'a>(
+    root: MapBody<'a>,
+    lookup: &impl Fn(&str) -> Option<(MapBody<'a>, Target)>,
+) -> Result<(Text, RecordElements, Vec<PutIn>), String> {
     let mut text = parse_text(root.text, root.record).ok_or_else(|| format!("a text of `{}` that the check does not read", root.name))?;
     let mut record = root.record.clone();
     let mut calls = Vec::new();
@@ -2082,8 +2081,9 @@ fn put_in_members<'a>(root: MapBody<'a>, lookup: Lookup<'a, '_>) -> Result<(Text
 /// [R104.4-1] [R104.4-2] [R104.4-3] The map check of one root body: each inner member of a side
 /// goes in at each of its calls in the text of the root on that side, then the two texts align
 /// (`elements::diff_keyed`). An element that is equal on the two sides is equal under the maps
-/// of the alignment; each other element is an element that differs (a real edit).
-pub fn map_root<'a>(old: MapBody<'a>, new: MapBody<'a>, lookup: [Lookup<'a, '_>; 2]) -> MapRoot {
+/// of the alignment; each other element is an element that differs (a real edit). `lookup`
+/// gives an inner member of a side by its name: its body and the target of its call.
+pub fn map_root<'a, F: Fn(&str) -> Option<(MapBody<'a>, Target)>>(old: MapBody<'a>, new: MapBody<'a>, lookup: [&F; 2]) -> MapRoot {
     let mut out = MapRoot {
         name: new.name.to_string(),
         ..Default::default()
@@ -2194,11 +2194,8 @@ pub fn cross_match(
             }
         }
     }
-    let places = |list: &[(Option<Place>, String, Vec<usize>)], index: &mut dyn Iterator<Item = usize>| -> Vec<Place> {
-        index.filter_map(|at| list[at].0.clone()).collect()
-    };
     Some((
-        places(old, &mut pairs.iter().map(|(a, _)| *a)),
-        places(new, &mut pairs.iter().map(|(_, b)| *b)),
+        pairs.iter().filter_map(|(a, _)| old[*a].0.clone()).collect(),
+        pairs.iter().filter_map(|(_, b)| new[*b].0.clone()).collect(),
     ))
 }

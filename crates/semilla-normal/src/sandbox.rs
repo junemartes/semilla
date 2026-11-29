@@ -758,7 +758,7 @@ pub fn run_and_stop(command: &mut BuildCommand) -> std::io::Result<std::process:
 ///
 /// # Errors
 /// Returns the errors of [`run_and_stop`].
-pub fn run_and_stop_lines(command: &mut BuildCommand, line: &(dyn Fn(&str) + Sync)) -> std::io::Result<std::process::Output> {
+pub fn run_and_stop_lines(command: &mut BuildCommand, line: &(impl Fn(&str) + Sync)) -> std::io::Result<std::process::Output> {
     use std::io::{BufRead, Read};
     let mut child = command.spawn_group()?;
     let (out, err) = (child.stdout.take(), child.stderr.take());

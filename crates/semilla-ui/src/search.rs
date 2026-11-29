@@ -344,8 +344,9 @@ pub fn fuzzy_score(query: &str, id: &str) -> u32 {
             return 0;
         }
     }
-    // Each matched character is a character of `full`, so the share is at most 20.
-    10 + u32::try_from(matched * 20 / full.chars().count().max(1)).expect("the share is at most 20")
+    // Each matched character is a character of `full`, so the share is at most 20. The query
+    // is not empty and each of its characters matched, so `full` is not empty.
+    10 + u32::try_from(matched * 20 / full.chars().count()).expect("the share is at most 20")
 }
 
 /// The source text for the `kind:` checks: the after version, else the before version.

@@ -273,7 +273,7 @@ impl BodySet<'_, '_> {
         let ladder = Ladder {
             similarity: &similarity,
             threshold: NESTED_THRESHOLD,
-            in_order: None,
+            in_order: semilla_core::matcher::ListOrder,
         };
         let mut partner: [Vec<Option<usize>>; 2] = [vec![None; lists[0].len()], vec![None; lists[1].len()]];
         let mut weak: Vec<Option<Key>> = vec![None; lists[1].len()];

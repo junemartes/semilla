@@ -487,7 +487,7 @@ fn test_fn(name: &str, call: &RunCall, comment: &[String]) -> Result<String, Str
 }
 
 /// The assertion of a value with its pattern: `assert_eq!` for a literal, else `matches!`.
-fn assertion(var: &str, pat: &Pat, local: &dyn Fn(&str) -> String) -> String {
+fn assertion(var: &str, pat: &Pat, local: &impl Fn(&str) -> String) -> String {
     match pat {
         Pat::Lit(text) => format!("assert_eq!({var}, {text});"),
         Pat::Slice(_) => format!("assert!(matches!({}[..], {}));", var.trim_start_matches('*'), local(&pat.text())),
