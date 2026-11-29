@@ -56,15 +56,19 @@ mod calls;
 pub mod claim;
 mod decide;
 mod inputs;
+mod loops;
+mod model;
 pub mod property;
 mod seq;
 mod terminator;
 mod text;
 
-use call::CallSite;
+use call::{CallSite, ClosureCall};
 use calls::call_value;
 use decide::Decide;
 use inputs::input;
+use loops::LoopStates;
+use model::{Model, Start};
 use seq::SeqOp;
 use text::value_text;
 
@@ -1903,7 +1907,6 @@ impl Run<'_, '_> {
     /// same shape, each part equal). `panics`, `returns`, `panics_with`, `same_outcome`: the
     /// engine runs the body of each closure (its captures and the identity of its body, design
     /// 66) and gives its outcome. Each other function of the prelude is outside the model.
-    #[allow(clippy::too_many_arguments)]
     fn prelude_call(&mut self, state: &mut State, name: &str, args: &[IrOp], values: &[V], dest: &Loc, target: usize) -> Result<Next, Stop> {
         let short = name.rsplit("::").next().unwrap_or(name);
         let ty_of = |state: &State, at: usize| match args.get(at) {
@@ -2027,13 +2030,15 @@ impl Run<'_, '_> {
         catch.places = closure_places(&value, ty.as_ref());
         let next = self.closure_call(
             state,
-            &callee,
-            mode,
-            vec![value, V::Unit],
-            ty,
-            scratch,
-            Some(target),
-            &IrUnwind::Drops(Vec::new()),
+            ClosureCall {
+                callee: &callee,
+                mode,
+                values: vec![value, V::Unit],
+                first_ty: ty,
+                dest_loc: scratch,
+                target: Some(target),
+                unwind: &IrUnwind::Drops(Vec::new()),
+            },
         )?;
         if let Some(frame) = state.frames.last_mut() {
             frame.catch = Some(Arc::new(catch));
@@ -2190,7 +2195,18 @@ impl Run<'_, '_> {
                 _ => None,
             };
             let helper = mode >= 10 && !self.inline_all;
-            let next = self.closure_call(state, callee, mode % 10, values, first_ty, dest_loc, target, unwind);
+            let next = self.closure_call(
+                state,
+                ClosureCall {
+                    callee,
+                    mode: mode % 10,
+                    values,
+                    first_ty,
+                    dest_loc,
+                    target,
+                    unwind,
+                },
+            );
             if helper
                 && next.is_ok()
                 && let Some(frame) = state.frames.last_mut()
@@ -2282,7 +2298,6 @@ impl Run<'_, '_> {
     /// A call through a function pointer whose value is a closure of the workspace that the run
     /// made (design 66, part A): the check inlines the closure body with a reference to the
     /// closure (it has no captures). No result for another pointer.
-    #[allow(clippy::too_many_arguments)]
     fn pointer_closure(
         &mut self,
         state: &mut State,
@@ -2322,13 +2337,15 @@ impl Run<'_, '_> {
         let first_ty = Some(Ty { ir: form.clone(), id: inner });
         self.closure_call(
             state,
-            &callee,
-            2,
-            vec![pointer.clone(), tuple],
-            first_ty,
-            dest_loc.clone(),
-            target,
-            unwind,
+            ClosureCall {
+                callee: &callee,
+                mode: 2,
+                values: vec![pointer.clone(), tuple],
+                first_ty,
+                dest_loc: dest_loc.clone(),
+                target,
+                unwind,
+            },
         )
         .map(Some)
     }
@@ -2355,18 +2372,16 @@ impl Run<'_, '_> {
     /// of the arguments of the body. A call that gives the closure by value to a body that takes
     /// a reference (`FnOnce::call_once` of an `Fn` closure) gives the body a reference to a new
     /// place with the closure; the call drops the closure after the body.
-    #[allow(clippy::too_many_arguments)]
-    fn closure_call(
-        &mut self,
-        state: &mut State,
-        callee: &IrCallee,
-        mode: u8,
-        values: Vec<V>,
-        first_ty: Option<Ty>,
-        dest_loc: Loc,
-        target: Option<usize>,
-        unwind: &IrUnwind,
-    ) -> Result<Next, Stop> {
+    fn closure_call(&mut self, state: &mut State, call: ClosureCall) -> Result<Next, Stop> {
+        let ClosureCall {
+            callee,
+            mode,
+            values,
+            first_ty,
+            dest_loc,
+            target,
+            unwind,
+        } = call;
         let name = callee.w.clone().unwrap_or_else(|| callee.p.clone());
         let form = if callee.g {
             self.side.std.get(&callee.p).cloned()
@@ -2462,18 +2477,8 @@ impl Run<'_, '_> {
 
     /// [R74.2-1] A call of a version of the item of a claim with a free result (in a callee of
     /// the claim): it returns the value of [`free_parts`] and has its effect.
-    #[allow(clippy::too_many_arguments)]
-    fn free_call(
-        &mut self,
-        state: &mut State,
-        name: &str,
-        values: &[V],
-        places: &[(Loc, Ty)],
-        dest: &Loc,
-        dest_ty: Option<&Ty>,
-        target: Option<usize>,
-        unwind: &IrUnwind,
-    ) -> Result<Next, Stop> {
+    fn free_call(&mut self, state: &mut State, name: &str, site: &CallSite, places: &[(Loc, Ty)]) -> Result<Next, Stop> {
+        let (values, dest, dest_ty, target, unwind) = (&site.values[..], &site.dest_loc, site.dest_ty.as_ref(), site.target, site.unwind);
         // A free write through a `&mut` argument is not in the model of this rule.
         if values.iter().any(contains_mut_ref_inside) {
             return Err(Stop("a `&mut` argument of a call with a free behavior".into()));
@@ -3093,7 +3098,7 @@ fn saturating(op: &str, a: &V, b: &V, signed: bool) -> Result<V, Stop> {
 
 /// True if two types are the same type: the same structure, and the same names after the rename
 /// map of the step (`rename` maps an old text to its new text).
-fn same_type(left: &Ty, right: &Ty, depth: usize, rename: &dyn Fn(&str) -> String) -> bool {
+fn same_type<R: Fn(&str) -> String + ?Sized>(left: &Ty, right: &Ty, depth: usize, rename: &R) -> bool {
     if depth > 8 {
         return true;
     }
@@ -3273,7 +3278,7 @@ fn value_key(value: &V) -> String {
 /// value at the first arrival (the first path of each side). A value with more than one
 /// candidate gives more than one map (at most [`MAX_MAPS`]). The check proves or rejects each
 /// map, so a wrong map never gives a wrong result.
-fn local_maps(a: &CutState, b: &CutState, base: usize, rename: &dyn Fn(&str) -> String) -> Vec<Vec<(usize, usize)>> {
+fn local_maps<R: Fn(&str) -> String + ?Sized>(a: &CutState, b: &CutState, base: usize, rename: &R) -> Vec<Vec<(usize, usize)>> {
     let mut maps: Vec<Vec<(usize, usize)>> = vec![Vec::new()];
     // The shared input slots map to themselves.
     for slot in 0..base.min(a.slots.len()).min(b.slots.len()) {
@@ -3373,76 +3378,6 @@ fn pairs_differ(solver: &Solver, decls: &Decls, a: &[PathOut], b: &[PathOut], qu
     }
 }
 
-/// The state at the loop head for the step of the induction: each mapped pair of slots gets
-/// one new value, each other slot its own new value; a reference keeps its place.
-#[allow(clippy::too_many_arguments)]
-fn fresh_state(
-    side: &Side,
-    cut: &CutState,
-    head: usize,
-    base: usize,
-    map: &[(usize, usize)],
-    old: bool,
-    decls: &mut Decls,
-    shared: &mut BTreeMap<usize, V>,
-) -> Result<State, Stop> {
-    let mut slots = cut.slots.clone();
-    let mut types = cut.types.clone();
-    let mut extra_slots = Vec::new();
-    let mut extra_types = Vec::new();
-    let mut muts = Vec::new();
-    for (slot, entry) in slots.iter_mut().enumerate() {
-        if matches!(entry, V::Undef | V::Ptr(_)) {
-            continue;
-        }
-        let Some(Some(ty)) = types.get(slot).cloned() else { continue };
-        let pair = map.iter().position(|(sa, sb)| if old { *sa == slot } else { *sb == slot });
-        let value = if let Some(value) = pair.and_then(|index| shared.get(&index).cloned()) {
-            value
-        } else {
-            let name = match pair {
-                Some(index) => format!("@loop {index}"),
-                None => format!("@loop {} {slot}", if old { "o" } else { "n" }),
-            };
-            let value = input(decls, &ty, &name, &mut extra_slots, &mut extra_types, &mut muts, 0)?;
-            if matches!(value, V::Ptr(_)) || !extra_slots.is_empty() {
-                return Err(Stop("a reference in the state of the loop".into()));
-            }
-            if let Some(index) = pair {
-                shared.insert(index, value.clone());
-            }
-            value
-        };
-        *entry = value;
-    }
-    types.truncate(slots.len());
-    // The locals of the top frame follow the input slots (`base`).
-    let mut state = State {
-        slots,
-        types,
-        frames: Vec::new(),
-        pc: Vec::new(),
-        effects: Vec::new(),
-        calls: Vec::new(),
-        visits: vec![(0, head)],
-        serial: 1_000_000,
-        sets: Vec::new(),
-        trace: Vec::new(),
-    };
-    state.frames.push(Frame {
-        ir: side.ir.clone(),
-        base,
-        block: head,
-        stmt: 0,
-        ret: None,
-        name: String::new(),
-        id: 0,
-        helper: false,
-        catch: None,
-    });
-    Ok(state)
-}
-
 /// The inputs of the inductive check of two loops (design 61.11, part B).
 struct LoopCheck<'a> {
     solver: &'a Solver,
@@ -3539,29 +3474,27 @@ impl LoopCheck<'_> {
     /// The run of the two sides from the entry, with a loop mode for each side.
     fn run_both(&self, decls: &mut Decls, mode_a: LoopMode, mode_b: LoopMode) -> (Paths, Paths) {
         let (side, step, inline_all) = (self.old, self.step, self.inline_all);
-        let a = run_side_in(
-            side,
-            step,
-            inline_all,
+        let a = Model { side, step, inline_all }.run_side(
             decls,
-            self.inputs,
-            self.slots,
-            self.types,
-            self.muts,
-            true,
+            &Start {
+                inputs: self.inputs,
+                slots: self.slots,
+                types: self.types,
+                muts: self.muts,
+                old: true,
+            },
             mode_a,
         );
         let side = self.new;
-        let b = run_side_in(
-            side,
-            step,
-            inline_all,
+        let b = Model { side, step, inline_all }.run_side(
             decls,
-            self.inputs,
-            self.slots,
-            self.types,
-            self.muts,
-            false,
+            &Start {
+                inputs: self.inputs,
+                slots: self.slots,
+                types: self.types,
+                muts: self.muts,
+                old: false,
+            },
             mode_b,
         );
         (a, b)
@@ -3588,14 +3521,17 @@ impl LoopCheck<'_> {
         // (design 66.9): their definitions come with it.
         let mut step_decls = if decls.terms.is_empty() { self.start.clone() } else { decls.clone() };
         let mut shared = BTreeMap::new();
-        let (Ok(sa), Ok(sb)) = (
-            fresh_state(old, first_a, ha, base, map, true, &mut step_decls, &mut shared),
-            fresh_state(new, first_b, hb, base, map, false, &mut step_decls, &mut shared),
-        ) else {
+        let mut states = LoopStates {
+            base,
+            map,
+            decls: &mut step_decls,
+            shared: &mut shared,
+        };
+        let (Ok(sa), Ok(sb)) = (states.state(old, first_a, ha, true), states.state(new, first_b, hb, false)) else {
             return MapTry::Unproved("the state of the loop has a reference".into());
         };
-        let x = run_state(old, step, inline_all, &mut step_decls, sa, muts, true, LoopMode::Cut(ha));
-        let y = run_state(new, step, inline_all, &mut step_decls, sb, muts, false, LoopMode::Cut(hb));
+        let x = Model { side: old, step, inline_all }.run_state(&mut step_decls, sa, muts, true, LoopMode::Cut(ha));
+        let y = Model { side: new, step, inline_all }.run_state(&mut step_decls, sb, muts, false, LoopMode::Cut(hb));
         inlined.extend(x.inlined.iter().cloned());
         inlined.extend(y.inlined.iter().cloned());
         if let Some((_, cause)) = x.stops.first().or(y.stops.first()) {
@@ -3849,21 +3785,6 @@ struct Paths {
     inlined: BTreeSet<String>,
 }
 
-#[allow(clippy::too_many_arguments)]
-fn run_side(
-    side: &Side,
-    step: &Step,
-    inline_all: bool,
-    decls: &mut Decls,
-    inputs: &[V],
-    slots: &[V],
-    types: &[Option<Ty>],
-    muts: &[usize],
-    old: bool,
-) -> Paths {
-    run_side_in(side, step, inline_all, decls, inputs, slots, types, muts, old, LoopMode::Plain)
-}
-
 /// The start state of a side: the shared input slots, then the locals of the body.
 fn start_state(side: &Side, inputs: &[V], slots: &[V], types: &[Option<Ty>]) -> State {
     let ir = side.ir.clone();
@@ -3900,49 +3821,6 @@ fn start_state(side: &Side, inputs: &[V], slots: &[V], types: &[Option<Ty>]) -> 
     });
     state.visits.push((0, 0));
     state
-}
-
-#[allow(clippy::too_many_arguments)]
-fn run_side_in(
-    side: &Side,
-    step: &Step,
-    inline_all: bool,
-    decls: &mut Decls,
-    inputs: &[V],
-    slots: &[V],
-    types: &[Option<Ty>],
-    muts: &[usize],
-    old: bool,
-    mode: LoopMode,
-) -> Paths {
-    let state = start_state(side, inputs, slots, types);
-    run_state(side, step, inline_all, decls, state, muts, old, mode)
-}
-
-/// Runs a side from a state.
-#[allow(clippy::too_many_arguments)]
-fn run_state(side: &Side, step: &Step, inline_all: bool, decls: &mut Decls, state: State, muts: &[usize], old: bool, mode: LoopMode) -> Paths {
-    let mut run = Run {
-        side,
-        step,
-        inline_all,
-        decls,
-        steps: 0,
-        outs: Vec::new(),
-        stops: Vec::new(),
-        inlined: BTreeSet::new(),
-        muts: muts.to_vec(),
-        calls: 0,
-        old,
-        mode,
-        dropped: 0,
-    };
-    run.run(state);
-    Paths {
-        outs: run.outs,
-        stops: run.stops,
-        inlined: run.inlined,
-    }
 }
 
 /// The text of a value as `{:?}` of Rust writes it: an integer, a `bool`, a `char`, `()`, a
@@ -4585,9 +4463,12 @@ fn check_bodies_tries(solver: &Solver, old: &Side, new: &Side, step: &Step) -> C
         // The second try gives the result if it decides, or if it inlines more.
         let decides = !matches!(second.0, Verdict::NotDecided { .. });
         // The first try can inline small helpers of the standard library (design 66, part C);
-        // the second try inlines each of them too.
+        // the second try inlines each of them too. "More" is at least one callee, and not fewer
+        // than the first try.
         if decides
-            || (second.1.len() >= first_inlined.len().max(1) && matches!(&result.0, Verdict::NotDecided { cause } if cause.contains("depends on")))
+            || (!second.1.is_empty()
+                && second.1.len() >= first_inlined.len()
+                && matches!(&result.0, Verdict::NotDecided { cause } if cause.contains("depends on")))
         {
             result = second;
         }
@@ -4614,6 +4495,27 @@ fn method(inlined: &BTreeSet<String>) -> String {
     }
 }
 
+/// The cause why the two bodies have other signatures: other parameters or another return
+/// type. `None` for one signature.
+fn signature_change(old: &Side, new: &Side) -> Option<&'static str> {
+    if old.ir.a != new.ir.a || old.ir.l.len().min(old.ir.a + 1) != old.ir.a + 1 || new.ir.l.len() < new.ir.a + 1 {
+        return Some("the parameters change");
+    }
+    let ty_of = |side: &Side, local: usize| Ty {
+        ir: side.ir.clone(),
+        id: side.ir.l[local],
+    };
+    (0..=old.ir.a)
+        .find(|local| !same_type(&ty_of(old, *local), &ty_of(new, *local), 0, old.rename))
+        .map(|local| {
+            if local == 0 {
+                "the return type changes"
+            } else {
+                "the parameters change"
+            }
+        })
+}
+
 fn check_once(solver: &Solver, old: &Side, new: &Side, step: &Step, inline_all: bool, queries: &mut usize) -> (Verdict, BTreeSet<String>) {
     let not_decided = |cause: String| (Verdict::NotDecided { cause }, BTreeSet::new());
     for side in [old, new] {
@@ -4625,22 +4527,13 @@ fn check_once(solver: &Solver, old: &Side, new: &Side, step: &Step, inline_all: 
             return not_decided(cause.clone());
         }
     }
-    if old.ir.a != new.ir.a || old.ir.l.len().min(old.ir.a + 1) != old.ir.a + 1 || new.ir.l.len() < new.ir.a + 1 {
-        return not_decided("the parameters change".into());
+    if let Some(cause) = signature_change(old, new) {
+        return not_decided(cause.into());
     }
     let ty_of = |side: &Side, local: usize| Ty {
         ir: side.ir.clone(),
         id: side.ir.l[local],
     };
-    for local in 0..=old.ir.a {
-        if !same_type(&ty_of(old, local), &ty_of(new, local), 0, old.rename) {
-            return not_decided(if local == 0 {
-                "the return type changes".into()
-            } else {
-                "the parameters change".into()
-            });
-        }
-    }
     // The inputs: the same values for the two sides.
     let mut decls = Decls::default();
     let mut slots = Vec::new();
@@ -4659,11 +4552,18 @@ fn check_once(solver: &Solver, old: &Side, new: &Side, step: &Step, inline_all: 
         }
     }
     let start = decls.clone();
-    let a = run_side(old, step, inline_all, &mut decls, &inputs, &slots, &types, &muts, true);
+    let entry = |old| Start {
+        inputs: &inputs,
+        slots: &slots,
+        types: &types,
+        muts: &muts,
+        old,
+    };
+    let a = Model { side: old, step, inline_all }.run_side(&mut decls, &entry(true), LoopMode::Plain);
     if let Some((_, cause)) = a.stops.first().filter(|(_, cause)| crate::budget::is_stop(cause)) {
         return not_decided(cause.clone());
     }
-    let b = run_side(new, step, inline_all, &mut decls, &inputs, &slots, &types, &muts, false);
+    let b = Model { side: new, step, inline_all }.run_side(&mut decls, &entry(false), LoopMode::Plain);
     if let Some((_, cause)) = b.stops.first().filter(|(_, cause)| crate::budget::is_stop(cause)) {
         return not_decided(cause.clone());
     }
@@ -5260,142 +5160,6 @@ fn definition_of(text: &str) -> String {
 const BEFORE_PREFIX: &str = "before::";
 const AFTER_PREFIX: &str = "after::";
 
-/// [R80.1-1] The condition that a relation holds for an old value and a new value: a run of the
-/// form of the relation; the condition is true on each path that returns `true`. A path that
-/// returns `false`, panics, or aborts does not relate the values. The run has the model of a
-/// claim body in the same try (R80.1-6). A loop or another stop of a path gives no condition.
-#[allow(clippy::too_many_arguments)]
-fn relation_run(
-    side: &Side,
-    step: &Step,
-    inline_all: bool,
-    decls: &mut Decls,
-    slots: &[V],
-    types: &[Option<Ty>],
-    relation: &Relation,
-    old_value: V,
-    new_value: V,
-    from_old: bool,
-) -> Result<T, Stop> {
-    let name = relation.short().to_string();
-    if RELATING.with(|cell| cell.borrow().contains(&relation.name)) {
-        return Err(Stop(format!(
-            "the relation `{name}` uses itself (a relation of a recursive type is outside the model of this batch)"
-        )));
-    }
-    USED.with(|cell| {
-        if !cell.borrow().contains(&relation.name) {
-            cell.borrow_mut().push(relation.name.clone());
-        }
-    });
-    let mut slots = slots.to_vec();
-    let mut types = types.to_vec();
-    let mut inputs = Vec::new();
-    for (local, value) in [(1usize, old_value), (2, new_value)] {
-        let Some(id) = relation.form.l.get(local) else {
-            return Err(Stop(format!("the relation `{name}` has no two parameters")));
-        };
-        let ty = Ty {
-            ir: relation.form.clone(),
-            id: *id,
-        };
-        match ty.get() {
-            Some(IrTy::Ref(_, inner)) => {
-                slots.push(value);
-                types.push(Some(ty.at(*inner)));
-                inputs.push(V::Ptr(Loc {
-                    slot: slots.len() - 1,
-                    path: Vec::new(),
-                }));
-            }
-            _ => inputs.push(value),
-        }
-    }
-    let own = Side {
-        ir: relation.form.clone(),
-        workspace: side.workspace,
-        std: side.std,
-        rename: side.rename,
-    };
-    let state = start_state(&own, &inputs, &slots, &types);
-    // [R80.1-6] The relation runs with the model of the check that uses it (a claim body in the
-    // same try): its callees in the same inline mode. Each body of the intent crate (another
-    // relation, a helper) is inlined, as a callee that the step changes.
-    let workspace = side.workspace;
-    let own_body = |name: &str| !name.starts_with(BEFORE_PREFIX) && !name.starts_with(AFTER_PREFIX) && workspace(name).is_some();
-    let changed = |name: &str| (step.changed)(name) || own_body(name);
-    let inner = Step {
-        changed: &changed,
-        changed_names: step.changed_names,
-    };
-    RELATING.with(|cell| cell.borrow_mut().push(relation.name.clone()));
-    let paths = run_state(&own, &inner, inline_all, decls, state, &[], from_old, LoopMode::Plain);
-    RELATING.with(|cell| cell.borrow_mut().pop());
-    if let Some((_, cause)) = paths.stops.first() {
-        return Err(Stop(format!("the relation `{name}`: {cause}")));
-    }
-    let mut holds = Vec::new();
-    for out in &paths.outs {
-        match &out.exit {
-            // [R80.1-6] As in a claim body, the effects of the calls of a relation are not a part
-            // of its result: a call that the check does not inline is a value of its inputs.
-            Exit::Return(V::Bool(value)) => holds.push(and(&[out.pc.clone(), value.clone()])),
-            Exit::Panic { .. } | Exit::Abort => {}
-            Exit::Return(_) => {
-                return Err(Stop(format!(
-                    "the relation `{name}` does not return a `bool` value that the check models"
-                )));
-            }
-            Exit::Cut => return Err(Stop(format!("a loop in the relation `{name}`"))),
-        }
-    }
-    Ok(or(&holds))
-}
-
-/// [R80.1-2] The condition that two values of the inputs or of the outcomes correspond (the
-/// rule of `same`), outside a run: a run state with the slots of the values.
-#[allow(clippy::too_many_arguments)]
-fn relate_values(
-    side: &Side,
-    step: &Step,
-    inline_all: bool,
-    decls: &mut Decls,
-    slots: &[V],
-    types: &[Option<Ty>],
-    (x, tx): (&V, &Ty),
-    (y, ty): (&V, &Ty),
-    old: bool,
-) -> Result<T, Stop> {
-    let state = State {
-        slots: slots.to_vec(),
-        types: types.to_vec(),
-        frames: Vec::new(),
-        pc: Vec::new(),
-        effects: Vec::new(),
-        calls: Vec::new(),
-        visits: Vec::new(),
-        serial: 0,
-        sets: Vec::new(),
-        trace: Vec::new(),
-    };
-    let mut run = Run {
-        side,
-        step,
-        inline_all,
-        decls,
-        steps: 0,
-        outs: Vec::new(),
-        stops: Vec::new(),
-        inlined: BTreeSet::new(),
-        muts: Vec::new(),
-        calls: 0,
-        old,
-        mode: LoopMode::Plain,
-        dropped: 0,
-    };
-    run.relate(&state, x, tx, y, ty, 0)
-}
-
 impl Run<'_, '_> {
     /// [R80.1-2] The condition that an old value and a new value correspond: equal values when
     /// the two types are one type; the relation of the two types when they differ and a
@@ -5410,18 +5174,12 @@ impl Run<'_, '_> {
             return Ok(not(&differ(x, y)));
         }
         if let Some(relation) = relation_for(tx, ty) {
-            return relation_run(
-                self.side,
-                self.step,
-                self.inline_all,
-                self.decls,
-                &state.slots,
-                &state.types,
-                &relation,
-                x.clone(),
-                y.clone(),
-                self.old,
-            );
+            return Model {
+                side: self.side,
+                step: self.step,
+                inline_all: self.inline_all,
+            }
+            .relation_run(self.decls, &state.slots, &state.types, &relation, (x.clone(), y.clone()), self.old);
         }
         let shapes = |this: &V, that: &V| {
             flatten(this).into_iter().map(|(sort, _)| sort).collect::<Vec<_>>() == flatten(that).into_iter().map(|(sort, _)| sort).collect::<Vec<_>>()

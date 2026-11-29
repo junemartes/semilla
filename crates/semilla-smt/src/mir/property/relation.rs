@@ -6,9 +6,10 @@ use std::fmt::Write as _;
 mod model;
 
 use super::super::claim::ClaimVerdict;
+use super::free::FreeValues;
 use super::{
-    Answer, Arc, BTreeSet, Decls, Exit, Ir, PathOut, Paths, Related, Stop, T, Ty, V, flatten, free_value, input, lit_bool, method, not, or,
-    outcome_differs, points_into, relate_values, run_side, same_type, sym_name, t, terms_of, vacuous,
+    Answer, Arc, BTreeSet, Decls, Exit, Ir, LoopMode, Model, PathOut, Paths, Related, Side, Start, Stop, T, Ty, V, flatten, input, lit_bool, method,
+    not, or, outcome_differs, points_into, same_type, sym_name, t, terms_of, vacuous,
 };
 
 /// The parameters of the two versions: the input values of each version, the parameters whose
@@ -96,6 +97,15 @@ impl Related<'_> {
 }
 
 impl<'r, 'a> Once<'r, 'a> {
+    /// The model of the runs of one side of the relation check.
+    fn model(&self, side: &'a Side<'a>) -> Model<'a> {
+        Model {
+            side,
+            step: self.rel.step,
+            inline_all: self.inline_all,
+        }
+    }
+
     fn new(rel: &'r Related<'a>, inline_all: bool, fo: &Arc<Ir>, fnew: &Arc<Ir>) -> Once<'r, 'a> {
         Once {
             rel,
@@ -189,17 +199,10 @@ impl<'r, 'a> Once<'r, 'a> {
         pairs
             .iter()
             .map(|(name, vb, tb, va, ta)| {
-                match relate_values(
-                    self.rel.old,
-                    self.rel.step,
-                    self.inline_all,
-                    &mut self.decls,
-                    &self.slots,
-                    &self.types,
-                    (vb, tb),
-                    (va, ta),
-                    true,
-                ) {
+                match self
+                    .model(self.rel.old)
+                    .relate_values(&mut self.decls, &self.slots, &self.types, (vb, tb), (va, ta), true)
+                {
                     Ok(term) => Ok((format!("of the parameter `{name}`"), term)),
                     Err(Stop(cause)) => Err(format!("the parameter `{name}`: {cause}")),
                 }
@@ -229,16 +232,14 @@ impl<'r, 'a> Once<'r, 'a> {
         let flat: Vec<T> = deep.iter().flat_map(flatten).map(|(_, term)| term).collect();
         let sorts: Vec<String> = deep.iter().flat_map(flatten).map(|(sort, _)| sort).collect();
         let key = format!("free_{}_{}", if is_old { "before" } else { "after" }, sym_name(name));
-        let value = free_value(
-            &mut self.decls,
-            ret,
-            &format!("r_{key}"),
-            &flat,
-            &sorts,
-            &mut self.slots,
-            &mut self.types,
-            0,
-        )
+        let value = FreeValues {
+            decls: &mut self.decls,
+            args: &flat,
+            sorts: &sorts,
+            slots: &mut self.slots,
+            types: &mut self.types,
+        }
+        .value(ret, &format!("r_{key}"), 0)
         .map_err(|Stop(cause)| cause)?;
         let list = if is_old { self.old_muts.clone() } else { self.new_muts.clone() };
         let after = list
@@ -248,16 +249,14 @@ impl<'r, 'a> Once<'r, 'a> {
                 let Some(ty) = self.types.get(*slot).cloned().flatten() else {
                     return Err("a `&mut` parameter with no type".to_string());
                 };
-                free_value(
-                    &mut self.decls,
-                    &ty,
-                    &format!("m{index}_{key}"),
-                    &flat,
-                    &sorts,
-                    &mut self.slots,
-                    &mut self.types,
-                    0,
-                )
+                FreeValues {
+                    decls: &mut self.decls,
+                    args: &flat,
+                    sorts: &sorts,
+                    slots: &mut self.slots,
+                    types: &mut self.types,
+                }
+                .value(&ty, &format!("m{index}_{key}"), 0)
                 .map_err(|Stop(cause)| cause)
             })
             .collect::<Result<Vec<_>, String>>()?;
@@ -286,16 +285,16 @@ impl<'r, 'a> Once<'r, 'a> {
                 stops: Vec::new(),
                 inlined: BTreeSet::new(),
             },
-            _ => run_side(
-                rel.old,
-                rel.step,
-                self.inline_all,
+            _ => self.model(rel.old).run_side(
                 &mut self.decls,
-                &params.old_inputs,
-                &self.slots,
-                &self.types,
-                &self.old_muts,
-                true,
+                &Start {
+                    inputs: &params.old_inputs,
+                    slots: &self.slots,
+                    types: &self.types,
+                    muts: &self.old_muts,
+                    old: true,
+                },
+                LoopMode::Plain,
             ),
         };
         let b = match (free, free_out) {
@@ -304,16 +303,16 @@ impl<'r, 'a> Once<'r, 'a> {
                 stops: Vec::new(),
                 inlined: BTreeSet::new(),
             },
-            _ => run_side(
-                rel.new,
-                rel.step,
-                self.inline_all,
+            _ => self.model(rel.new).run_side(
                 &mut self.decls,
-                &params.new_inputs,
-                &self.slots,
-                &self.types,
-                &self.new_muts,
-                false,
+                &Start {
+                    inputs: &params.new_inputs,
+                    slots: &self.slots,
+                    types: &self.types,
+                    muts: &self.new_muts,
+                    old: false,
+                },
+                LoopMode::Plain,
             ),
         };
         (a, b)
@@ -417,17 +416,10 @@ impl<'r, 'a> Once<'r, 'a> {
                 xs.exit = Exit::Return(V::Unit);
                 ys.exit = Exit::Return(V::Unit);
                 let rest = outcome_differs(&xs, &ys);
-                match relate_values(
-                    self.rel.old,
-                    self.rel.step,
-                    self.inline_all,
-                    &mut self.decls,
-                    &self.slots,
-                    &self.types,
-                    (vx, &self.rb),
-                    (vy, &self.ra),
-                    true,
-                ) {
+                match self
+                    .model(self.rel.old)
+                    .relate_values(&mut self.decls, &self.slots, &self.types, (vx, &self.rb), (vy, &self.ra), true)
+                {
                     Ok(holds) => or(&[rest, not(&holds), or(&places)]),
                     Err(Stop(cause)) => return Err(format!("the result: {cause}")),
                 }
@@ -450,17 +442,10 @@ impl<'r, 'a> Once<'r, 'a> {
             let (Some(Some(tx)), Some(Some(ty))) = (self.types.get(*slot_b), self.types.get(*slot_a)) else {
                 continue;
             };
-            match relate_values(
-                self.rel.old,
-                self.rel.step,
-                self.inline_all,
-                &mut self.decls,
-                &self.slots,
-                &self.types,
-                (vx, tx),
-                (vy, ty),
-                true,
-            ) {
+            match self
+                .model(self.rel.old)
+                .relate_values(&mut self.decls, &self.slots, &self.types, (vx, tx), (vy, ty), true)
+            {
                 Ok(holds) => places.push(not(&holds)),
                 Err(Stop(cause)) => {
                     return Err(format!(

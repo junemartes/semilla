@@ -6,7 +6,15 @@ use std::ops::ControlFlow;
 use semilla_intent::{Expr, Version};
 
 use super::{Branches, Eval, Fail, Out, Val, World, candidate_text, fail, std_path, ty_text, variant_kind};
-use crate::mir::{IrTy, Loc, T, Ty, V, bv_lit, eq_t, not};
+use crate::mir::{Arc, Ir, IrTy, Loc, T, Ty, V, bv_lit, eq_t, not};
+
+/// A function that a claim calls: its version, its record name, and its form.
+#[derive(Clone, Copy)]
+pub(super) struct Called<'c> {
+    pub(super) version: Version,
+    pub(super) name: &'c str,
+    pub(super) form: &'c Arc<Ir>,
+}
 
 impl Eval<'_, '_> {
     pub(super) fn method(&mut self, e: &Expr, receiver: &Val, name: &str, args: &[Expr], world: World) -> Result<Branches, Fail> {
@@ -114,7 +122,12 @@ impl Eval<'_, '_> {
         let first = form.l.get(1).map(|id| Ty { ir: form.clone(), id: *id });
         let mut world = world;
         let receiver_value = Self::method_receiver(&method, first.as_ref(), &mut world, value)?;
-        self.call_form(e, world, version, &method, &form, &[receiver_value], args)
+        let called = Called {
+            version,
+            name: &method,
+            form: &form,
+        };
+        self.call_form(e, world, &called, &[receiver_value], args)
     }
 
     /// The record name of the method `name` of the type `n` in the tree of `version`.

@@ -20,6 +20,18 @@ pub(super) struct CallSite<'c> {
     pub(super) unwind: &'c IrUnwind,
 }
 
+/// A call of a closure whose body the check inlines: the callee, the call mode of the body, the
+/// values of the arguments, the type of the first argument, and the place of the result.
+pub(super) struct ClosureCall<'c> {
+    pub(super) callee: &'c IrCallee,
+    pub(super) mode: u8,
+    pub(super) values: Vec<V>,
+    pub(super) first_ty: Option<Ty>,
+    pub(super) dest_loc: Loc,
+    pub(super) target: Option<usize>,
+    pub(super) unwind: &'c IrUnwind,
+}
+
 /// A call that the check does not inline: the callee text, its inputs, and the key of its
 /// uninterpreted functions.
 struct OpaqueCall {
@@ -82,16 +94,7 @@ impl Run<'_, '_> {
         };
         if free && let Some(name) = &callee.w {
             let places = Self::free_places(state, &site);
-            return self.free_call(
-                state,
-                name,
-                &site.values,
-                &places,
-                &site.dest_loc,
-                site.dest_ty.as_ref(),
-                site.target,
-                site.unwind,
-            );
+            return self.free_call(state, name, &site, &places);
         }
         let form = if changed {
             workspace_form.clone()

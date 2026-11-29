@@ -31,9 +31,11 @@ mod operate;
 mod query;
 mod types;
 
+use methods::Called;
+
 use super::{
-    Answer, Arc, BTreeMap, BTreeSet, Decls, Effect, Exit, Instant, Ir, IrTy, Loc, LoopMode, PathOut, SeqE, Side, Solver, Sq, Step, Step2, T, Ty, V,
-    and, app, bv_lit, differ, discriminants, eq_t, free_parts, input, lit_bool, method, not, outcome_differs, past_deadline, pattern, run_state,
+    Answer, Arc, BTreeMap, BTreeSet, Decls, Effect, Exit, Instant, Ir, IrTy, Loc, LoopMode, Model, PathOut, SeqE, Side, Solver, Sq, Step, Step2, T,
+    Ty, V, and, app, bv_lit, differ, discriminants, eq_t, free_parts, input, lit_bool, method, not, outcome_differs, past_deadline, pattern,
     rust_expr, same_type, start_state, stop_cause, t, tx, with_free,
 };
 
@@ -1593,7 +1595,17 @@ impl<'a, 'b> Eval<'a, 'b> {
         if let Some(version) = path.version {
             let tree = self.tree(version);
             if let Some((found, form)) = self.function(version, &name, &path.place)? {
-                return self.call_form(e, world, version, &found, &form, &Vec::new(), args);
+                return self.call_form(
+                    e,
+                    world,
+                    &Called {
+                        version,
+                        name: &found,
+                        form: &form,
+                    },
+                    &Vec::new(),
+                    args,
+                );
             }
             if let Some((ty, index, ver)) = self.variant_of(path)? {
                 return self.variant_call(e, &ty, index, ver, args, world);
@@ -1615,7 +1627,12 @@ impl<'a, 'b> Eval<'a, 'b> {
             );
             match (a, b) {
                 (Some((old_name, _)), Some((found, form))) if !(self.step.changed)(&found) && !(self.step.changed)(&old_name) => {
-                    self.call_form(e, world, Version::After, &found, &form, &Vec::new(), args)
+                    let called = Called {
+                        version: Version::After,
+                        name: &found,
+                        form: &form,
+                    };
+                    self.call_form(e, world, &called, &Vec::new(), args)
                 }
                 (Some(_), Some(_)) => Err(fail(
                     &path.place,
@@ -1679,17 +1696,8 @@ impl<'a, 'b> Eval<'a, 'b> {
     }
 
     /// Evaluates the arguments with the parameter types of a form, then runs the form.
-    #[allow(clippy::too_many_arguments)]
-    fn call_form(
-        &mut self,
-        e: &Expr,
-        world: World,
-        version: Version,
-        name: &str,
-        form: &Arc<Ir>,
-        first: &[Val],
-        args: &[Expr],
-    ) -> Result<Branches, Fail> {
+    fn call_form(&mut self, e: &Expr, world: World, called: &Called, first: &[Val], args: &[Expr]) -> Result<Branches, Fail> {
+        let Called { version, name, form } = *called;
         if let Some(cause) = &form.u {
             return Err(Fail::Claimed(format!("`{name}` has no form ({cause})")));
         }
@@ -1814,16 +1822,12 @@ impl<'a, 'b> Eval<'a, 'b> {
         let mut state = start_state(&side, &inputs, &world.slots, &world.types);
         state.pc.clone_from(&world.pc);
         state.frames[0].name = name.to_string();
-        let paths = run_state(
-            &side,
-            self.step,
-            self.inline_all,
-            &mut self.decls,
-            state,
-            &[],
-            version == Version::Before,
-            LoopMode::Plain,
-        );
+        let paths = Model {
+            side: &side,
+            step: self.step,
+            inline_all: self.inline_all,
+        }
+        .run_state(&mut self.decls, state, &[], version == Version::Before, LoopMode::Plain);
         self.inlined.extend(paths.inlined.iter().cloned());
         if let Some((_, cause)) = paths.stops.first() {
             if crate::budget::is_stop(cause) {
