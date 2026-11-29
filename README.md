@@ -22,6 +22,7 @@ The binaries are in `target/debug/`:
 
 - `semilla`: the command line, the MCP server, and the review UI.
 - `semilla-mir-driver`: the rustc driver that gives the MIR normal forms. `semilla` finds it next to its own binary, or through `SEMILLA_MIR_DRIVER`.
+- `semilla-sandbox`: the launcher of each build. It applies the sandbox to itself and then starts `cargo` (design 108). `semilla` finds it next to its own binary.
 
 Semilla finds the solver in this order: `SEMILLA_Z3`, a `z3` next to the Semilla binary or in the `tools` folder of the user cache, a `z3` on `PATH`, and the `.semilla/tools/z3` of this workspace. It does not use a `z3` in the repository that it checks.
 
