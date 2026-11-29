@@ -1,4 +1,5 @@
-# The test suite of the workspace, for each pull request and for each push to main.
+# The test suite and the style check of the workspace, for each pull request and for each push
+# to main.
 #
 # A pull request run tests the merge of the branch with main. So it is the test of the tree
 # that the merge gives, also when main changed after the branch started.
@@ -68,3 +69,42 @@ jobs:
       # SEMILLA_MIR_DRIVER is not set: the tests use the driver that the build made.
       - name: Test
         run: cargo test --workspace --no-fail-fast --locked
+
+  # The mechanical checks of docs/STYLE.md: clippy pedantic, unreachable_pub, rustfmt, and the
+  # forbidden patterns.
+  style:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install the system packages
+        run: sudo apt-get update && sudo apt-get install --yes libclang-dev
+
+      - name: Install the pinned tool chain
+        run: rustup toolchain install
+
+      - name: Restore the cargo cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: style-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+
+      # The count of the open findings: the warnings for each lint, and the format differences.
+      # This step does not fail. It shows the progress of the style pass while the check below
+      # is red.
+      - name: Count the open style findings
+        run: |
+          cargo clippy --color never --workspace --all-targets --locked --message-format=short -- -W clippy::pedantic -W unreachable_pub 2> clippy.log || true
+          echo "lint warnings: $(grep -cE '^[^ ]+:[0-9]+:[0-9]+: (warning|error)' clippy.log || true)"
+          grep -E '^[^ ]+:[0-9]+:[0-9]+: (warning|error)' clippy.log | grep -oE '(warning|error): .*' | sed -E 's/`[^`]*`/`…`/g' | sort | uniq -c | sort -rn | head -80
+          cargo fmt --all -- --check > fmt.log 2>&1 || true
+          echo "files with a format difference: $(grep '^Diff in' fmt.log | sed 's/:[0-9]*:$//' | awk '{print $3}' | sort -u | wc -l)"
+          echo "format differences: $(grep -c '^Diff in' fmt.log || true)"
+
+      - name: Check the style
+        run: scripts/style-check.sh
