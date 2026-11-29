@@ -24,14 +24,15 @@ use super::claim::ClaimVerdict;
 use query::{ClaimInputs, ClaimQuery, claimed};
 use trace::trace_case;
 
+mod free;
 mod query;
 mod relation;
 mod trace;
 use super::{
-    Answer, Arc, BTreeMap, BTreeSet, CLAIM_RUN, Decls, Exit, Instant, Ir, IrTermKind, IrTy, Loc, PathOut, Paths, Side, Solver, Step, Stop, T,
-    TraceCall, Ty, V, and, bv_lit, call_value, discriminants, fits, flatten, input, lit_bool, method, not, or, outcome_differs, outcome_text,
-    panic_text, pattern, relate_values, relation_run, relations, run_case, run_side, rust_expr, same_type, sym_name, t, terms_of, value_key,
-    value_text, with_free, with_intent_model,
+    Answer, Arc, BTreeMap, BTreeSet, CLAIM_RUN, Decls, Exit, Instant, Ir, IrTermKind, IrTy, Loc, LoopMode, Model, PathOut, Paths, Side, Solver,
+    Start, Step, Stop, T, TraceCall, Ty, V, and, bv_lit, call_value, discriminants, fits, flatten, input, lit_bool, method, not, or, outcome_differs,
+    outcome_text, panic_text, pattern, relations, run_case, rust_expr, same_type, sym_name, t, terms_of, value_key, value_text, with_free,
+    with_intent_model,
 };
 
 /// One tree for the check of a claim MIR.
@@ -111,7 +112,7 @@ fn record_name(text: &str) -> (&str, &str) {
 }
 
 /// The callees of the trees that a form and the forms of its own bodies call directly.
-fn direct_calls(ir: &Ir, own: &dyn Fn(&str) -> Option<Arc<Ir>>, out: &mut BTreeSet<String>, depth: usize) {
+fn direct_calls<O: Fn(&str) -> Option<Arc<Ir>> + ?Sized>(ir: &Ir, own: &O, out: &mut BTreeSet<String>, depth: usize) {
     for block in &ir.b {
         if let IrTermKind::Call(callee, ..) = &block.t.k {
             let Some(name) = &callee.w else { continue };
@@ -319,7 +320,22 @@ fn run_claim_in(
             return claimed(cause);
         }
     };
-    let paths = run_side(&side, &step, inline_all, &mut decls, &inputs, &slots, &types, &muts, false);
+    let paths = Model {
+        side: &side,
+        step: &step,
+        inline_all,
+    }
+    .run_side(
+        &mut decls,
+        &Start {
+            inputs: &inputs,
+            slots: &slots,
+            types: &types,
+            muts: &muts,
+            old: false,
+        },
+        LoopMode::Plain,
+    );
     CLAIM_RUN.with(|cell| cell.set(outer));
     inlined.extend(paths.inlined.iter().cloned());
     if let Some((_, cause)) = paths.stops.first() {
@@ -461,7 +477,7 @@ fn related_inputs(
         };
         let (olds, news) = (of(&old_ty), of(&new_ty));
         for ((old_name, old_value), (new_name, new_value)) in olds.into_iter().zip(news) {
-            let term = relation_run(side, step, inline_all, decls, slots, types, relation, old_value, new_value, true)?;
+            let term = Model { side, step, inline_all }.relation_run(decls, slots, types, relation, (old_value, new_value), true)?;
             related.push((format!("`{}({old_name}, {new_name})`", relation.short()), term));
         }
     }
@@ -495,10 +511,10 @@ fn vacuous(solver: &Solver, body: &str, related: &[(String, T)], queries: &mut u
 /// place of each version: the related places before the call must give related places after
 /// it. [R80.1-5] The proof must depend on each version: a check that stays true for a
 /// free result of one version is "claimed".
-pub fn check_related(
+pub fn check_related<O: Fn(&str) -> Option<Arc<Ir>>>(
     solver: &Solver,
     (old_item, new_item): (&str, &str),
-    own: &dyn Fn(&str) -> Option<Arc<Ir>>,
+    own: &O,
     own_std: &BTreeMap<String, Arc<Ir>>,
     old: &Version,
     new: &Version,
@@ -511,10 +527,10 @@ pub fn check_related(
     checked
 }
 
-fn related_in(
+fn related_in<O: Fn(&str) -> Option<Arc<Ir>>>(
     solver: &Solver,
     (old_item, new_item): (&str, &str),
-    own: &dyn Fn(&str) -> Option<Arc<Ir>>,
+    own: &O,
     own_std: &BTreeMap<String, Arc<Ir>>,
     old: &Version,
     new: &Version,
@@ -759,102 +775,4 @@ fn model_values(
         }
     }
     values
-}
-
-/// [R80.1-5] A free value of a type for the free outcome of a version: a free function of the
-/// inputs (as `call_value`), and a reference is a new place with a free value (a returned
-/// reference of a free outcome refers to a value that no input gives).
-#[allow(clippy::too_many_arguments)]
-fn free_value(
-    decls: &mut Decls,
-    ty: &Ty,
-    name: &str,
-    args: &[T],
-    sorts: &[String],
-    slots: &mut Vec<V>,
-    types: &mut Vec<Option<Ty>>,
-    depth: usize,
-) -> Result<V, Stop> {
-    if depth > 6 {
-        return Err(Stop("a free result of a deep type".into()));
-    }
-    Ok(match ty.get().cloned() {
-        Some(IrTy::Ref(_, inner)) => {
-            let target = free_value(decls, &ty.at(inner), &format!("{name}t"), args, sorts, slots, types, depth + 1)?;
-            slots.push(target);
-            types.push(Some(ty.at(inner)));
-            V::Ptr(Loc {
-                slot: slots.len() - 1,
-                path: Vec::new(),
-            })
-        }
-        Some(IrTy::Tuple(items)) => {
-            let mut values = Vec::new();
-            for (index, item) in items.iter().enumerate() {
-                values.push(free_value(
-                    decls,
-                    &ty.at(*item),
-                    &format!("{name}f{index}"),
-                    args,
-                    sorts,
-                    slots,
-                    types,
-                    depth + 1,
-                )?);
-            }
-            V::Tup(values)
-        }
-        Some(IrTy::Adt { e: false, v, .. }) => {
-            let mut values = Vec::new();
-            for (index, item) in v.first().cloned().unwrap_or_default().iter().enumerate() {
-                values.push(free_value(
-                    decls,
-                    &ty.at(*item),
-                    &format!("{name}f{index}"),
-                    args,
-                    sorts,
-                    slots,
-                    types,
-                    depth + 1,
-                )?);
-            }
-            V::Tup(values)
-        }
-        Some(IrTy::Adt { e: true, v, d, dt, .. }) => {
-            let (w, ds) = discriminants(&ty.ir, &d, dt);
-            let discriminant = Ty {
-                ir: Arc::new(Ir {
-                    t: vec![IrTy::Int(w, false)],
-                    ..Ir::default()
-                }),
-                id: 0,
-            };
-            let V::Bv(discr, _) = call_value(decls, &discriminant, &format!("{name}d"), args, sorts, 0)? else {
-                return Err(Stop("a free discriminant".into()));
-            };
-            let valid: Vec<String> = ds.iter().map(|value| format!("(= {} {})", discr.s, bv_lit(*value, w).s)).collect();
-            if !valid.is_empty() {
-                decls.assume.push(format!("(or {} false)", valid.join(" ")));
-            }
-            let mut fields = Vec::new();
-            for (vi, variant) in v.iter().enumerate() {
-                let mut values = Vec::new();
-                for (index, item) in variant.iter().enumerate() {
-                    values.push(free_value(
-                        decls,
-                        &ty.at(*item),
-                        &format!("{name}v{vi}f{index}"),
-                        args,
-                        sorts,
-                        slots,
-                        types,
-                        depth + 1,
-                    )?);
-                }
-                fields.push(values);
-            }
-            V::Enum { d: discr, w, ds, f: fields }
-        }
-        _ => call_value(decls, ty, name, args, sorts, 0)?,
-    })
 }

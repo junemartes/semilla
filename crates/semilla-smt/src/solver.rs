@@ -8,6 +8,7 @@ use std::collections::HashMap;
 use std::ffi::OsString;
 use std::fmt::Write as _;
 use std::io::{Read, Write};
+use std::num::{NonZeroU64, NonZeroU128};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Mutex;
@@ -33,12 +34,29 @@ pub const DEFAULT_SEED: u32 = 0;
 pub struct Solver {
     path: PathBuf,
     version: String,
-    timeout: Duration,
+    timeout: Timeout,
     /// [R77.2-1] The most solver steps of one query (the resource limit of Z3).
-    steps: u64,
+    steps: NonZeroU64,
     seed: u32,
     /// The answer and the solver steps of each query text.
     cache: Mutex<HashMap<String, (Answer, u64)>>,
+}
+
+/// The safety time limit of one query, and its value for Z3 in milliseconds.
+#[derive(Clone, Copy, Debug)]
+struct Timeout {
+    limit: Duration,
+    /// Z3 reads a limit of 0 as no limit: a limit below one millisecond is one millisecond.
+    millis: NonZeroU128,
+}
+
+impl Timeout {
+    fn new(limit: Duration) -> Timeout {
+        Timeout {
+            limit,
+            millis: NonZeroU128::new(limit.as_millis()).unwrap_or(NonZeroU128::MIN),
+        }
+    }
 }
 
 /// The answer to one `check-sat` query.
@@ -132,7 +150,7 @@ impl Solver {
         Ok(Solver {
             path,
             version,
-            timeout: DEFAULT_TIMEOUT,
+            timeout: Timeout::new(DEFAULT_TIMEOUT),
             steps: crate::budget::QUERY_STEPS,
             seed: DEFAULT_SEED,
             cache: Mutex::new(HashMap::new()),
@@ -142,19 +160,19 @@ impl Solver {
     /// Sets the safety time limit of one query.
     #[must_use]
     pub fn with_timeout(mut self, timeout: Duration) -> Solver {
-        self.timeout = timeout;
+        self.timeout = Timeout::new(timeout);
         self
     }
 
     /// [R77.2-1] Sets the most solver steps of one query.
     #[must_use]
-    pub fn with_steps(mut self, steps: u64) -> Solver {
-        self.steps = steps.max(1);
+    pub fn with_steps(mut self, steps: NonZeroU64) -> Solver {
+        self.steps = steps;
         self
     }
 
     /// The most solver steps of one query.
-    pub fn steps(&self) -> u64 {
+    pub fn steps(&self) -> NonZeroU64 {
         self.steps
     }
 
@@ -175,7 +193,7 @@ impl Solver {
     }
 
     pub fn timeout(&self) -> Duration {
-        self.timeout
+        self.timeout.limit
     }
 
     pub fn seed(&self) -> u32 {
@@ -184,8 +202,8 @@ impl Solver {
 
     /// The header that each query starts with: the limit in solver steps (`rlimit`), the safety
     /// time limit, and the fixed seeds.
-    pub(crate) fn header(&self, steps: u64) -> String {
-        let millis = self.timeout.as_millis().max(1);
+    pub(crate) fn header(&self, steps: NonZeroU64) -> String {
+        let millis = self.timeout.millis;
         format!(
             "(set-option :produce-models true)\n\
              (set-option :rlimit {steps})\n\
@@ -206,11 +224,11 @@ impl Solver {
     /// the safety time limit stops gives `Unknown(SAFETY_CAUSE)`.
     pub(crate) fn check(&self, body: &str, symbols: &[String]) -> Result<(String, Answer)> {
         use crate::budget;
-        let rest = budget::rest();
-        if let Some(cause) = budget::stop() {
-            return Ok((String::new(), Answer::Unknown(cause.into())));
-        }
-        let steps = rest.map_or(self.steps, |rest| rest.min(self.steps)).max(1);
+        let rest = match budget::limit() {
+            Ok(rest) => rest,
+            Err(cause) => return Ok((String::new(), Answer::Unknown(cause.into()))),
+        };
+        let steps = rest.map_or(self.steps, |rest| rest.min(self.steps));
         let by_budget = steps < self.steps;
         let mut query = self.header(steps);
         query.push_str(body);
@@ -228,12 +246,12 @@ impl Solver {
             // decide: a count at the limit is the step limit; a time at the time limit is the
             // safety stop.
             let answer = match answer {
-                Answer::Unknown(reason) if reason != budget::SAFETY_CAUSE && cost >= steps => {
+                Answer::Unknown(reason) if reason != budget::SAFETY_CAUSE && cost >= steps.get() => {
                     let _ = reason;
                     Answer::Unknown(budget::QUERY_LIMIT_CAUSE.into())
                 }
                 Answer::Unknown(reason) if reason == budget::QUERY_LIMIT_CAUSE || reason == "canceled" || reason == "timeout" => {
-                    if started.elapsed() >= self.timeout {
+                    if started.elapsed() >= self.timeout.limit {
                         Answer::Unknown(budget::SAFETY_CAUSE.into())
                     } else {
                         Answer::Unknown(reason)
@@ -273,7 +291,7 @@ impl Solver {
         drop(stdin);
 
         // The solver stops itself at the soft time limit. Kill it if it does not stop.
-        let deadline = Instant::now() + self.timeout * 2 + Duration::from_secs(1);
+        let deadline = Instant::now() + self.timeout.limit * 2 + Duration::from_secs(1);
         let mut killed = false;
         loop {
             if child.try_wait()?.is_some() {
