@@ -1160,6 +1160,19 @@ fn part_source(item: &Item, node: &Node) -> String {
     node_source(item, node).map_or_else(|| node.text.clone(), |text| crate::tree::one_line(&text))
 }
 
+/// The inputs of one edit of a full match arm: the kind, the arm of each side, the paths of
+/// the two items, the note, the places of the arm, and the arms that a move passes over.
+struct ArmEdit<'e, 'n> {
+    kind: EditKind,
+    old: Option<&'e Vec<(&'n str, &'n Node)>>,
+    new: Option<&'e Vec<(&'n str, &'n Node)>>,
+    before_path: &'e [String],
+    after_path: &'e [String],
+    note: Option<String>,
+    places: [Vec<(Pos, Pos)>; 2],
+    passed: [Vec<(Pos, Pos)>; 2],
+}
+
 struct Context<'a> {
     renames: &'a Renames,
     item_before: &'a str,
@@ -1479,18 +1492,17 @@ impl Context<'_> {
     /// of the arm, and its places (`Refactor::Arm`) are `places` (the place of the arm with its
     /// attributes, or the point of the other side) and `passed` (the arms that a move passes
     /// over).
-    #[allow(clippy::too_many_arguments)]
-    fn arm_edit(
-        &mut self,
-        kind: EditKind,
-        old: Option<&Vec<(&str, &Node)>>,
-        new: Option<&Vec<(&str, &Node)>>,
-        before_path: &[String],
-        after_path: &[String],
-        note: Option<String>,
-        places: [Vec<(Pos, Pos)>; 2],
-        passed: [Vec<(Pos, Pos)>; 2],
-    ) {
+    fn arm_edit(&mut self, arm: ArmEdit<'_, '_>) {
+        let ArmEdit {
+            kind,
+            old,
+            new,
+            before_path,
+            after_path,
+            note,
+            places,
+            passed,
+        } = arm;
         let head = |arm: &Vec<(&str, &Node)>| -> Option<Node> { arm.first().map(|(_, node)| (*node).clone()) };
         let range = |arm: &Vec<(&str, &Node)>| -> (Pos, Pos) {
             let start = arm.iter().map(|(_, node)| node.start).min().unwrap_or((0, 0));

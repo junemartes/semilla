@@ -463,7 +463,7 @@ fn anchor_table(tcx: TyCtxt<'_>) -> (Vec<crate::anchors::FileAnchors>, Vec<Vec<(
 /// MIR (with its macro calls and definitions), the line of its span, and the place of each
 /// definition that its MIR names (with the variants and the fields of a type, and the callee of
 /// a resolved call).
-fn places_key<'tcx>(keys: &Keys, tcx: TyCtxt<'tcx>, def: DefId, extra: &[DefId], place: &dyn Fn(DefId) -> std::rc::Rc<str>) -> Option<String> {
+fn places_key<'tcx, P: Fn(DefId) -> std::rc::Rc<str>>(keys: &Keys, tcx: TyCtxt<'tcx>, def: DefId, extra: &[DefId], place: &P) -> Option<String> {
     let body = body_of(tcx, def)?;
     let map = tcx.sess.source_map();
     let mut spans: Vec<rustc_span::Span> = vec![body.span];

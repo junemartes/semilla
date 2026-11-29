@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::{Mapper, Variable, shallow_uses, simple_let};
 
-impl Mapper<'_, '_> {
+impl<F: Fn(&str) -> String> Mapper<'_, '_, F> {
     /// The candidates of an extract and an inline: a `let v = E;` with no partner, whose
     /// name the other side does not have.
     pub(super) fn candidates(&self, old_words: &BTreeSet<String>, new_words: &BTreeSet<&str>, renames: &BTreeMap<String, String>) -> Vec<Variable> {

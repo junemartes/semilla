@@ -3,6 +3,7 @@
 mod items;
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
@@ -317,6 +318,18 @@ pub trait FileSyntaxStore {
     fn count(&self, _from_store: bool) {}
 }
 
+/// The type of a load with no store: a load that parses each file.
+pub(crate) enum NoStore {}
+
+impl FileSyntaxStore for NoStore {
+    fn get(&self, _context: &str, _text: &str) -> Option<Vec<u8>> {
+        match *self {}
+    }
+    fn put(&self, _context: &str, _text: &str, _bytes: Vec<u8>) {
+        match *self {}
+    }
+}
+
 /// [R91.2-1] The load of one file (the first part of the loader): each effect of the file on
 /// the workspace, in the order of the load. A file that does not parse has only the reason.
 #[derive(Clone, Debug)]
@@ -421,14 +434,14 @@ impl Workspace {
     /// # Errors
     /// Returns an error when a manifest or a source file cannot be read.
     pub fn load(root: &Path) -> Result<Workspace> {
-        Workspace::load_manifests_with(root, None)
+        Workspace::load_manifests_with(root, None::<&NoStore>)
     }
 
     /// [`Workspace::load`] with the store of the syntax data of each file (R91.2-1).
     ///
     /// # Errors
     /// Returns the errors of [`Workspace::load`].
-    pub fn load_manifests_with(root: &Path, store: Option<&dyn FileSyntaxStore>) -> Result<Workspace> {
+    pub fn load_manifests_with<S: FileSyntaxStore + ?Sized>(root: &Path, store: Option<&S>) -> Result<Workspace> {
         let mut packages = Vec::new();
         let found = find_packages(root)?;
         let names: Vec<String> = found.iter().map(|(_, name, _)| name.clone()).collect();
@@ -460,7 +473,7 @@ impl Workspace {
     /// # Errors
     /// Returns an error when the metadata, a manifest, or a source file cannot be read.
     pub fn load_with_metadata(root: &Path, metadata: &serde_json::Value) -> Result<Workspace> {
-        Workspace::load_with_store(root, metadata, None)
+        Workspace::load_with_store(root, metadata, None::<&NoStore>)
     }
 
     /// [`Workspace::load_with_metadata`] with the store of the syntax data of each file
@@ -468,7 +481,7 @@ impl Workspace {
     ///
     /// # Errors
     /// Returns the errors of [`Workspace::load_with_metadata`].
-    pub fn load_with_store(root: &Path, metadata: &serde_json::Value, store: Option<&dyn FileSyntaxStore>) -> Result<Workspace> {
+    pub fn load_with_store<S: FileSyntaxStore + ?Sized>(root: &Path, metadata: &serde_json::Value, store: Option<&S>) -> Result<Workspace> {
         let real_root = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
         // A path of the metadata, as a path below `root`. `None` for a path outside the tree.
         let inside = |path: &str| -> Option<PathBuf> {
@@ -534,7 +547,7 @@ impl Workspace {
         Workspace::load_packages(root, &packages, store)
     }
 
-    fn load_packages(root: &Path, packages: &[Package], store: Option<&dyn FileSyntaxStore>) -> Result<Workspace> {
+    fn load_packages<S: FileSyntaxStore + ?Sized>(root: &Path, packages: &[Package], store: Option<&S>) -> Result<Workspace> {
         let mut workspace = Workspace::default();
         let mut items = Vec::new();
         for package in packages {
@@ -1469,7 +1482,44 @@ impl Source {
 /// A file of a module path: the file, by attribute, test, the declaration, and the call.
 type ModuleFile = (PathBuf, bool, bool, Declaration, String);
 
-struct Loader<'a> {
+/// The parts of one item record that the loader adds: the path, the kind, the visibility, the
+/// attributes, the body, the member list, the file, and the test state.
+struct ItemParts<'p> {
+    path: &'p str,
+    kind: ItemKind,
+    vis: &'p Text,
+    attrs: &'p [Attr],
+    body: Option<Node>,
+    members: Vec<Text>,
+    source: &'p Source,
+    test: bool,
+}
+
+impl<'p> ItemParts<'p> {
+    /// The parts of an item with no body and no members.
+    fn new(path: &'p str, kind: ItemKind, vis: &'p Text, attrs: &'p [Attr], source: &'p Source, test: bool) -> ItemParts<'p> {
+        ItemParts {
+            path,
+            kind,
+            vis,
+            attrs,
+            body: None,
+            members: Vec::new(),
+            source,
+            test,
+        }
+    }
+
+    fn with_body(self, body: Option<Node>) -> ItemParts<'p> {
+        ItemParts { body, ..self }
+    }
+
+    fn with_members(self, members: Vec<Text>) -> ItemParts<'p> {
+        ItemParts { members, ..self }
+    }
+}
+
+struct Loader<'a, S: ?Sized> {
     root: &'a Path,
     /// The items in load order. [`unique_paths`] puts them in the map.
     items: &'a mut Vec<Item>,
@@ -1483,13 +1533,13 @@ struct Loader<'a> {
     crate_name: &'a str,
     edition: Edition,
     /// [R91.2-1] The store of the part of each file, if the caller has one.
-    store: Option<&'a dyn FileSyntaxStore>,
+    store: Option<&'a S>,
     /// The parts of the files that the loader records now: the last one is the file of the
     /// items that the loader makes now.
     frames: Vec<Frame>,
 }
 
-impl Loader<'_> {
+impl<S: FileSyntaxStore + ?Sized> Loader<'_, S> {
     fn load_file(&mut self, file: &Path, module: &str, in_test: bool) -> Result<()> {
         let text = std::fs::read_to_string(file).with_context(|| format!("read {}", file.display()))?;
         // The child modules of a root file are in the folder of the root file, whatever its name.
@@ -1808,15 +1858,8 @@ impl Loader<'_> {
         };
         for (name, node, vis, ty) in fields {
             self.add_parts(
-                &format!("{owner}.{name}"),
-                ItemKind::Field,
                 &node,
-                &vis,
-                &attributes(&node),
-                None,
-                Vec::new(),
-                source,
-                test,
+                ItemParts::new(&format!("{owner}.{name}"), ItemKind::Field, &vis, &attributes(&node), source, test),
                 ty,
             );
             names.push(name);
@@ -1828,51 +1871,30 @@ impl Loader<'_> {
     /// or of a trait, a function with no body, a static, or a macro call. `path_of` gives the
     /// path for a name; its first argument is true for a macro call. The result is the entry
     /// of the member list of the block: the kind and the name.
-    fn add_member(&mut self, node: &SyntaxNode, path_of: &mut dyn FnMut(bool, &str) -> String, source: &Source, test: bool) -> Text {
+    fn add_member<P: FnMut(bool, &str) -> String>(&mut self, node: &SyntaxNode, path_of: &mut P, source: &Source, test: bool) -> Text {
         let attrs = attributes(node);
         let one = |text: String| (text.clone(), text);
         if let Some(value) = ast::Const::cast(node.clone()) {
             let name = const_name(&value);
             self.add_parts(
-                &path_of(false, &name),
-                ItemKind::Const,
                 node,
-                &vis_text(&value),
-                &attrs,
-                None,
-                Vec::new(),
-                source,
-                test,
+                ItemParts::new(&path_of(false, &name), ItemKind::Const, &vis_text(&value), &attrs, source, test),
                 plain_signature(node),
             );
             one(format!("const {name}"))
         } else if let Some(value) = ast::TypeAlias::cast(node.clone()) {
             let name = name_of(&value);
             self.add_parts(
-                &path_of(false, &name),
-                ItemKind::Type,
                 node,
-                &vis_text(&value),
-                &attrs,
-                None,
-                Vec::new(),
-                source,
-                test,
+                ItemParts::new(&path_of(false, &name), ItemKind::Type, &vis_text(&value), &attrs, source, test),
                 plain_signature(node),
             );
             one(format!("type {name}"))
         } else if let Some(value) = ast::Static::cast(node.clone()) {
             let name = name_of(&value);
             self.add_parts(
-                &path_of(false, &name),
-                ItemKind::Static,
                 node,
-                &vis_text(&value),
-                &attrs,
-                None,
-                Vec::new(),
-                source,
-                test,
+                ItemParts::new(&path_of(false, &name), ItemKind::Static, &vis_text(&value), &attrs, source, test),
                 plain_signature(node),
             );
             one(format!("static {name}"))
@@ -1881,15 +1903,8 @@ impl Loader<'_> {
             let body = value.body().map(|body| source.builder().block("body", &body));
             let is_test = test || has_attr(&attrs, "test");
             self.add_parts(
-                &path_of(false, &name),
-                ItemKind::Fn,
                 node,
-                &vis_text(&value),
-                &attrs,
-                body,
-                Vec::new(),
-                source,
-                is_test,
+                ItemParts::new(&path_of(false, &name), ItemKind::Fn, &vis_text(&value), &attrs, source, is_test).with_body(body),
                 texts(&tree::signature_tokens(&value)),
             );
             self.set_signature(source, &value);
@@ -1899,15 +1914,8 @@ impl Loader<'_> {
             let path = path_of(true, &name);
             let entry = path.rsplit("::").next().unwrap_or(&name).to_string();
             self.add_parts(
-                &path,
-                ItemKind::Macro,
                 node,
-                &Text::default(),
-                &attrs,
-                None,
-                Vec::new(),
-                source,
-                test,
+                ItemParts::new(&path, ItemKind::Macro, &Text::default(), &attrs, source, test),
                 call_texts(node),
             );
             one(entry)
@@ -1916,41 +1924,26 @@ impl Loader<'_> {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn add(
-        &mut self,
-        path: &str,
-        kind: ItemKind,
-        item: &ast::Item,
-        vis: &Text,
-        attrs: &[Attr],
-        body: Option<Node>,
-        members: Vec<Text>,
-        source: &Source,
-        test: bool,
-    ) {
+    fn add(&mut self, item: &ast::Item, parts: ItemParts<'_>) {
         let signature = signature_of(item);
-        self.add_parts(path, kind, item.syntax(), vis, attrs, body, members, source, test, signature);
+        self.add_parts(item.syntax(), parts, signature);
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn add_parts(
-        &mut self,
-        path: &str,
-        kind: ItemKind,
-        value: &SyntaxNode,
-        vis: &Text,
-        attrs: &[Attr],
-        body: Option<Node>,
-        members: Vec<Text>,
-        source: &Source,
-        test: bool,
-        signature: Text,
-    ) {
+    fn add_parts(&mut self, value: &SyntaxNode, parts: ItemParts<'_>, signature: Text) {
+        let ItemParts {
+            path,
+            kind,
+            vis,
+            attrs,
+            body,
+            members,
+            source,
+            test,
+        } = parts;
         let range = rs::code_range(value);
         let (line_start, col_start) = source.lines.pos(range.start);
         let (line_end, col_end) = source.lines.pos(range.end);
-        let text_source = source_lines(&source.text, line_start, line_end);
+        let text_source = source_lines(&source.text, source.lines.line(range.start), line_end);
         // Doc comments are stored as `///` lines, as in the source. A block comment
         // (`/** … */`) has more than one line: each line is a doc line.
         let doc_line = |attr: &Attr| match attr.doc_value() {
@@ -2122,9 +2115,9 @@ fn mod_files(attrs: &[Attr], base: &Path, dir: &Path, name: &str) -> Vec<(PathBu
 
 /// [`mod_files`] with a probe of the existence of a file (the loader records each probe,
 /// R91.2-1).
-fn mod_files_with(attrs: &[Attr], base: &Path, dir: &Path, name: &str, is_file: &mut dyn FnMut(&Path) -> bool) -> Vec<(PathBuf, bool)> {
+fn mod_files_with<I: FnMut(&Path) -> bool>(attrs: &[Attr], base: &Path, dir: &Path, name: &str, is_file: &mut I) -> Vec<(PathBuf, bool)> {
     let mut files: Vec<(PathBuf, bool)> = Vec::new();
-    let mut add = |file: PathBuf, by_attr: bool, is_file: &mut dyn FnMut(&Path) -> bool| {
+    let mut add = |file: PathBuf, by_attr: bool, is_file: &mut I| {
         if is_file(&file) && !files.iter().any(|(found, _)| *found == file) {
             files.push((file, by_attr));
         }
@@ -2357,11 +2350,12 @@ fn call_texts(node: &SyntaxNode) -> Text {
     (compare, texts(&tokens).1)
 }
 
-fn source_lines(source: &str, start: usize, end: usize) -> String {
+/// The lines `start` to `end` (from 1) of `source`.
+fn source_lines(source: &str, start: NonZeroUsize, end: usize) -> String {
     source
         .lines()
-        .skip(start.saturating_sub(1))
-        .take(end + 1 - start.max(1))
+        .skip(start.get() - 1)
+        .take(end + 1 - start.get())
         .collect::<Vec<_>>()
         .join("\n")
 }

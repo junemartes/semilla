@@ -6,8 +6,8 @@ use std::path::Path;
 use anyhow::Result;
 
 use super::{
-    Declaration, ItemKind, Loader, Source, Text, Twins, attributes, both, const_name, declarations, has_attr, impl_methods, impl_owner, is_cfg_test,
-    member_name, module_dir, name_of, other_name, plain_start, texts, vis_text, without_parts,
+    Declaration, FileSyntaxStore, ItemKind, ItemParts, Loader, Source, Text, Twins, attributes, both, const_name, declarations, has_attr,
+    impl_methods, impl_owner, is_cfg_test, member_name, module_dir, name_of, other_name, plain_start, texts, vis_text, without_parts,
 };
 use crate::rs::{AstNode, ast, compare_opt};
 use crate::tree;
@@ -30,7 +30,7 @@ struct ListState<'a> {
     declared: Vec<(Declaration, String)>,
 }
 
-impl Loader<'_> {
+impl<S: FileSyntaxStore + ?Sized> Loader<'_, S> {
     pub(super) fn load_items(&mut self, items: &[ast::Item], module: &str, source: &Source, dir: &Path, test: bool) -> Result<()> {
         let mut list = ListState {
             module,
@@ -58,57 +58,46 @@ impl Loader<'_> {
                 let path = format!("{module}::{}", list.twins.name(&name_of(item_fn)));
                 let body = item_fn.body().map(|body| source.builder().block("body", &body));
                 let is_test = test || has_attr(&attrs, "test");
-                self.add(&path, ItemKind::Fn, item, &vis_text(item_fn), &attrs, body, Vec::new(), source, is_test);
+                self.add(
+                    item,
+                    ItemParts::new(&path, ItemKind::Fn, &vis_text(item_fn), &attrs, source, is_test).with_body(body),
+                );
                 self.set_signature(source, item_fn);
             }
             ast::Item::Impl(item_impl) => self.load_impl(list, item, item_impl, &attrs),
             ast::Item::Struct(item_struct) => {
                 let path = format!("{module}::{}", list.twins.name(&name_of(item_struct)));
                 let members = both(self.add_fields(&path, item_struct.field_list(), source, test));
-                self.add(&path, ItemKind::Struct, item, &vis_text(item_struct), &attrs, None, members, source, test);
+                self.add(
+                    item,
+                    ItemParts::new(&path, ItemKind::Struct, &vis_text(item_struct), &attrs, source, test).with_members(members),
+                );
             }
             ast::Item::Enum(item_enum) => self.load_enum(list, item, item_enum, &attrs),
             ast::Item::Trait(item_trait) if item_trait.eq_token().is_none() => self.load_trait(list, item, item_trait, &attrs),
             ast::Item::Const(item_const) => {
                 let path = format!("{module}::{}", list.twins.name(&const_name(item_const)));
-                self.add(
-                    &path,
-                    ItemKind::Const,
-                    item,
-                    &vis_text(item_const),
-                    &attrs,
-                    None,
-                    Vec::new(),
-                    source,
-                    test,
-                );
+                self.add(item, ItemParts::new(&path, ItemKind::Const, &vis_text(item_const), &attrs, source, test));
             }
             ast::Item::Static(item_static) => {
                 let path = format!("{module}::{}", list.twins.name(&name_of(item_static)));
                 self.add(
-                    &path,
-                    ItemKind::Static,
                     item,
-                    &vis_text(item_static),
-                    &attrs,
-                    None,
-                    Vec::new(),
-                    source,
-                    test,
+                    ItemParts::new(&path, ItemKind::Static, &vis_text(item_static), &attrs, source, test),
                 );
             }
             ast::Item::TypeAlias(item_type) => {
                 let path = format!("{module}::{}", list.twins.name(&name_of(item_type)));
-                self.add(&path, ItemKind::Type, item, &vis_text(item_type), &attrs, None, Vec::new(), source, test);
+                self.add(item, ItemParts::new(&path, ItemKind::Type, &vis_text(item_type), &attrs, source, test));
             }
             ast::Item::Use(item_use) => {
                 let path = format!("{module}::use#{}", list.use_index);
                 list.use_index += 1;
-                self.add(&path, ItemKind::Use, item, &vis_text(item_use), &attrs, None, Vec::new(), source, test);
+                self.add(item, ItemParts::new(&path, ItemKind::Use, &vis_text(item_use), &attrs, source, test));
             }
             ast::Item::MacroRules(_) | ast::Item::MacroCall(_) => {
                 let path = self.macro_path(list, item);
-                self.add(&path, ItemKind::Macro, item, &Text::default(), &attrs, None, Vec::new(), source, test);
+                self.add(item, ItemParts::new(&path, ItemKind::Macro, &Text::default(), &attrs, source, test));
             }
             ast::Item::ExternBlock(block) => self.load_extern_block(list, item, block, &attrs),
             other => {
@@ -124,15 +113,8 @@ impl Loader<'_> {
                 // 2): the signature is the text after them.
                 let signature = without_parts(other.syntax(), plain_start(other.syntax()), &[]);
                 self.add_parts(
-                    &format!("{module}::{name}"),
-                    ItemKind::Other,
                     item.syntax(),
-                    &Text::default(),
-                    &attrs,
-                    None,
-                    Vec::new(),
-                    source,
-                    test,
+                    ItemParts::new(&format!("{module}::{name}"), ItemKind::Other, &Text::default(), &attrs, source, test),
                     signature,
                 );
             }
@@ -169,7 +151,7 @@ impl Loader<'_> {
                 self.child(found, &path, is_test, *by_attr, None)?;
             }
         }
-        self.add(&path, ItemKind::Mod, item, &vis_text(item_mod), attrs, None, Vec::new(), source, is_test);
+        self.add(item, ItemParts::new(&path, ItemKind::Mod, &vis_text(item_mod), attrs, source, is_test));
         Ok(())
     }
 
@@ -185,15 +167,8 @@ impl Loader<'_> {
             let is_test = test || has_attr(&method_attrs, "test");
             let signature = texts(&tree::signature_tokens(&method));
             self.add_parts(
-                &path,
-                ItemKind::Fn,
                 method.syntax(),
-                &vis_text(&method),
-                &method_attrs,
-                body,
-                Vec::new(),
-                source,
-                is_test,
+                ItemParts::new(&path, ItemKind::Fn, &vis_text(&method), &method_attrs, source, is_test).with_body(body),
                 signature,
             );
             self.set_signature(source, &method);
@@ -219,7 +194,10 @@ impl Loader<'_> {
             }
         }
         let path = format!("{module}::{}", list.twins.name(&format!("impl {owner}")));
-        self.add(&path, ItemKind::Impl, item, &Text::default(), attrs, None, members, source, test);
+        self.add(
+            item,
+            ItemParts::new(&path, ItemKind::Impl, &Text::default(), attrs, source, test).with_members(members),
+        );
     }
 
     /// An enum. The member list of an enum is the order of its variant names. Each variant is
@@ -240,20 +218,24 @@ impl Loader<'_> {
                 &variant.field_list().map(|list| list.syntax().clone()).into_iter().collect::<Vec<_>>(),
             );
             self.add_parts(
-                &variant_path,
-                ItemKind::Variant,
                 variant.syntax(),
-                &Text::default(),
-                &attributes(variant.syntax()),
-                None,
-                fields,
-                source,
-                test,
+                ItemParts::new(
+                    &variant_path,
+                    ItemKind::Variant,
+                    &Text::default(),
+                    &attributes(variant.syntax()),
+                    source,
+                    test,
+                )
+                .with_members(fields),
                 header,
             );
         }
         let members = both(variants.iter().map(name_of).collect());
-        self.add(&path, ItemKind::Enum, item, &vis_text(item_enum), attrs, None, members, source, test);
+        self.add(
+            item,
+            ItemParts::new(&path, ItemKind::Enum, &vis_text(item_enum), attrs, source, test).with_members(members),
+        );
     }
 
     /// A trait. A trait method is a function item: `shop::Price::label`. A default body gets
@@ -275,15 +257,8 @@ impl Loader<'_> {
                     let is_test = test || has_attr(&method_attrs, "test");
                     let signature = texts(&tree::signature_tokens(method));
                     self.add_parts(
-                        &method_path,
-                        ItemKind::Fn,
                         method.syntax(),
-                        &Text::default(),
-                        &method_attrs,
-                        body,
-                        Vec::new(),
-                        source,
-                        is_test,
+                        ItemParts::new(&method_path, ItemKind::Fn, &Text::default(), &method_attrs, source, is_test).with_body(body),
                         signature,
                     );
                     self.set_signature(source, method);
@@ -306,7 +281,10 @@ impl Loader<'_> {
                 }
             }
         }
-        self.add(&path, ItemKind::Trait, item, &vis_text(item_trait), attrs, None, members, source, test);
+        self.add(
+            item,
+            ItemParts::new(&path, ItemKind::Trait, &vis_text(item_trait), attrs, source, test).with_members(members),
+        );
     }
 
     /// The path of a macro definition or a macro call. A definition keeps the plain name
@@ -365,15 +343,8 @@ impl Loader<'_> {
             &extern_list.map(|list| list.syntax().clone()).into_iter().collect::<Vec<_>>(),
         );
         self.add_parts(
-            &path,
-            ItemKind::Other,
             item.syntax(),
-            &Text::default(),
-            attrs,
-            None,
-            members,
-            source,
-            test,
+            ItemParts::new(&path, ItemKind::Other, &Text::default(), attrs, source, test).with_members(members),
             header,
         );
     }

@@ -176,7 +176,7 @@ impl Node {
     }
 
     /// Visits the node and all its descendants, with the role path from this node.
-    pub fn walk<'a>(&'a self, path: &mut Vec<String>, visit: &mut dyn FnMut(&[String], &'a Node)) {
+    pub fn walk<'a, F: FnMut(&[String], &'a Node)>(&'a self, path: &mut Vec<String>, visit: &mut F) {
         visit(path, self);
         for child in &self.children {
             path.push(child.role.clone());

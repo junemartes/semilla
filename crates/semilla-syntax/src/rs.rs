@@ -7,6 +7,7 @@
 //! A file whose tree has an error (an error node or a message of the parser) does not parse
 //! (design 39.4). Semilla never compares a tree with an error.
 
+use std::num::NonZeroUsize;
 use std::ops::Range;
 
 pub use ra_ap_syntax::{
@@ -37,10 +38,19 @@ impl Lines {
     #[must_use]
     pub fn pos(&self, offset: usize) -> (usize, usize) {
         let offset = offset.min(self.text.len());
-        let line = self.starts.partition_point(|start| *start <= offset) - 1;
-        let start = self.starts[line];
+        let line = self.line(offset).get();
+        let start = self.starts[line - 1];
         let column = self.text.get(start..offset).map_or(offset - start, |part| part.chars().count());
-        (line + 1, column)
+        (line, column)
+    }
+
+    /// The line (from 1) of a byte offset. The first line starts at 0, so each offset has a
+    /// line.
+    #[must_use]
+    pub(crate) fn line(&self, offset: usize) -> NonZeroUsize {
+        let offset = offset.min(self.text.len());
+        // The add does not saturate: a text has fewer lines than `usize::MAX`.
+        NonZeroUsize::MIN.saturating_add(self.starts.partition_point(|start| *start <= offset) - 1)
     }
 
     #[must_use]

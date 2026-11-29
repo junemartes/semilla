@@ -669,12 +669,12 @@ fn construct_name(kind: rustc_span::DesugaringKind) -> &'static str {
 
 /// The span of a back edge to a loop head: the terminator of a block that the walk reaches and
 /// that goes to the head, with the largest span (the loop expression).
-fn back_edge_span(
+fn back_edge_span<S: Fn(usize) -> Vec<usize>>(
     tcx: rustc_middle::ty::TyCtxt<'_>,
     body: &Body,
     head: usize,
     state: &[u8],
-    successors: &dyn Fn(usize) -> Vec<usize>,
+    successors: &S,
 ) -> Option<Span> {
     let mut best: Option<Span> = None;
     for (index, block) in body.blocks.iter().enumerate() {

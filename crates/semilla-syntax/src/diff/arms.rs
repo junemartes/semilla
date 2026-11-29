@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 
 use semilla_core::matcher::Key;
 
-use super::{ArmParts, Context, EditKind, arm_own_tokens, arms, source_between};
+use super::{ArmEdit, ArmParts, Context, EditKind, arm_own_tokens, arms, source_between};
 use crate::load::Item;
 use crate::tree::{Node, Pos};
 
@@ -128,16 +128,16 @@ impl Context<'_> {
         for &(i, j, key) in pairs {
             let parts = |arm: &Vec<(&str, &Node)>| arm.iter().map(|(part, _)| part.to_string()).collect::<Vec<_>>();
             if parts(&old.arms[i]) != parts(&new.arms[j]) {
-                self.arm_edit(
-                    EditKind::Replaced,
-                    Some(&old.arms[i]),
-                    Some(&new.arms[j]),
+                self.arm_edit(ArmEdit {
+                    kind: EditKind::Replaced,
+                    old: Some(&old.arms[i]),
+                    new: Some(&new.arms[j]),
                     before_path,
                     after_path,
-                    None,
-                    [vec![old.places[i]], vec![new.places[j]]],
-                    [Vec::new(), Vec::new()],
-                );
+                    note: None,
+                    places: [vec![old.places[i]], vec![new.places[j]]],
+                    passed: [Vec::new(), Vec::new()],
+                });
                 self.arm_attributes(old.attributes.get(i), new.attributes.get(j));
                 continue;
             }
@@ -154,16 +154,16 @@ impl Context<'_> {
                     crossed.iter().map(|(_, b)| new.places[*b]).collect(),
                 ];
                 // R72.1-3: a moved arm of a pair by similarity says so.
-                self.arm_edit(
-                    EditKind::Moved,
-                    Some(&old.arms[i]),
-                    Some(&new.arms[j]),
+                self.arm_edit(ArmEdit {
+                    kind: EditKind::Moved,
+                    old: Some(&old.arms[i]),
+                    new: Some(&new.arms[j]),
                     before_path,
                     after_path,
-                    key.weak().then(|| key.words()),
-                    [vec![old.places[i]], vec![new.places[j]]],
+                    note: key.weak().then(|| key.words()),
+                    places: [vec![old.places[i]], vec![new.places[j]]],
                     passed,
-                );
+                });
                 self.arm_attributes(old.attributes.get(i), new.attributes.get(j));
             }
             for ((_, a), (_, b)) in old.arms[i].iter().zip(&new.arms[j]) {
@@ -188,30 +188,30 @@ impl Context<'_> {
         }
         for (i, arm) in old.arms.iter().enumerate().filter(|(i, _)| partner[*i].is_none()) {
             let region = [vec![old.places[i]], insertion_point(i, partner, &new.places, new.scrutinee)];
-            self.arm_edit(
-                EditKind::Deleted,
-                Some(arm),
-                None,
+            self.arm_edit(ArmEdit {
+                kind: EditKind::Deleted,
+                old: Some(arm),
+                new: None,
                 before_path,
                 after_path,
-                None,
-                region,
-                [Vec::new(), Vec::new()],
-            );
+                note: None,
+                places: region,
+                passed: [Vec::new(), Vec::new()],
+            });
             self.arm_attributes(old.attributes.get(i), None);
         }
         for (j, arm) in new.arms.iter().enumerate().filter(|(j, _)| !taken[*j]) {
             let region = [insertion_point(j, &back, &old.places, old.scrutinee), vec![new.places[j]]];
-            self.arm_edit(
-                EditKind::Inserted,
-                None,
-                Some(arm),
+            self.arm_edit(ArmEdit {
+                kind: EditKind::Inserted,
+                old: None,
+                new: Some(arm),
                 before_path,
                 after_path,
-                None,
-                region,
-                [Vec::new(), Vec::new()],
-            );
+                note: None,
+                places: region,
+                passed: [Vec::new(), Vec::new()],
+            });
             self.arm_attributes(None, new.attributes.get(j));
         }
     }

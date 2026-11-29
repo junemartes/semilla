@@ -150,7 +150,7 @@ impl<'tcx> Pass<'tcx> {
             }
             let mut all = true;
             let mut some = false;
-            Operands(&mut |operand| {
+            Operands(&mut |operand: &Operand<'tcx>| {
                 some = true;
                 all &= known(operand);
             })

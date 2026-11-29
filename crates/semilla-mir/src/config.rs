@@ -1292,9 +1292,9 @@ impl<'tcx> MutVisitor<'tcx> for Replace<'_, 'tcx> {
 }
 
 /// The operands of an rvalue.
-struct Operands<'a, 'tcx>(&'a mut dyn FnMut(&Operand<'tcx>));
+struct Operands<'a, F>(&'a mut F);
 
-impl<'tcx> Visitor<'tcx> for Operands<'_, 'tcx> {
+impl<'tcx, F: FnMut(&Operand<'tcx>)> Visitor<'tcx> for Operands<'_, F> {
     fn visit_operand(&mut self, operand: &Operand<'tcx>, _location: Location) {
         (self.0)(operand);
     }
