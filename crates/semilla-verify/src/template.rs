@@ -400,12 +400,10 @@ pub(crate) struct Offer {
     pub none: Option<String>,
 }
 
-/// The verdict of a statement and its note.
-type StatementVerdict<'a> = &'a dyn Fn(&str) -> Option<(String, Option<String>)>;
-
 impl Offer {
-    /// The text of the line after the gate.
-    pub(crate) fn render(&self, verdict: StatementVerdict<'_>, ast_ok: &dyn Fn(usize) -> bool) -> String {
+    /// The text of the line after the gate. `verdict` gives the verdict of a statement and its
+    /// note.
+    pub(crate) fn render(&self, verdict: &impl Fn(&str) -> Option<(String, Option<String>)>, ast_ok: &impl Fn(usize) -> bool) -> String {
         let tail = if let Some((_, text)) = self.ast.as_ref().filter(|(at, _)| ast_ok(*at)) {
             text.clone()
         } else if let Some(cause) = &self.none {
@@ -539,7 +537,7 @@ fn renamed(template: &str, name: &str) -> String {
 /// the coverage gets a unique function name (E5), then one check of the intent files for all of
 /// them (the oracle); a template that the check rejects is not printed: its place has
 /// `no template: CAUSE`. A rejected form gives its place to the next form of the template.
-pub(crate) fn gate(input: &StepInput, bodies: &dyn BodyOracle, outcome: &mut StepOutcome) {
+pub(crate) fn gate(input: &StepInput, bodies: &(impl BodyOracle + ?Sized), outcome: &mut StepOutcome) {
     let pending = std::mem::take(&mut outcome.templates);
     // The templates in the order of the output: the AST map, then the coverage.
     let mut order: Vec<String> = Vec::new();

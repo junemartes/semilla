@@ -9,6 +9,7 @@ use super::{
     Context, LiveCall, Outcome, calls_allow, calls_entries, calls_heads, is_panic_call, item_index_sites, item_panic_sites, last_segment, live_call,
     module_path, reach, sure_call,
 };
+use crate::ExprOracle;
 use crate::scope::Scope;
 
 /// The body facts of the items after the step.
@@ -53,7 +54,7 @@ fn allows(entries: &[String], printed: &str, def: &str) -> bool {
 }
 
 /// The property claims (design section 21.4): facts about the code after the step.
-pub(super) fn check_property(context: &Context, claim: &Claim) -> Outcome {
+pub(super) fn check_property(context: &Context<'_, impl ExprOracle + ?Sized>, claim: &Claim) -> Outcome {
     let at = claim.at.as_ref().unwrap();
     if !at.path.is_empty() {
         return Outcome::malformed(format!("`{}` is a claim on an item; use the item anchor `{}`", claim.op, at.item));
@@ -101,8 +102,8 @@ struct Outside {
 }
 
 /// A property claim on a function, with the items that it reaches.
-struct Property<'c, 'a> {
-    context: &'c Context<'a>,
+struct Property<'c, 'a, E: ExprOracle + ?Sized> {
+    context: &'c Context<'a, E>,
     claim: &'c Claim,
     /// The function of the claim.
     item: &'c str,
@@ -110,7 +111,7 @@ struct Property<'c, 'a> {
     found: Option<(&'a Facts, Scope)>,
 }
 
-impl Property<'_, '_> {
+impl<E: ExprOracle + ?Sized> Property<'_, '_, E> {
     /// The items of the scope, or the reached items with no MIR facts.
     fn items(&self) -> &BTreeSet<String> {
         self.found.as_ref().map_or(&self.reached, |(_, scope)| &scope.items)

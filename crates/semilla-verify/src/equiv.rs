@@ -131,7 +131,7 @@ impl Reached {
     /// The text of the result (design 61.10, A3): one text if each configuration agrees, else
     /// each result with its configurations, the worst first. The second text is the fold key of
     /// the step section: the result with no input and no outcome.
-    pub fn text(&self, place: &dyn Fn(&str) -> (String, String)) -> (String, String) {
+    pub fn text(&self, place: &impl Fn(&str) -> (String, String)) -> (String, String) {
         let through = self.through.join(", ");
         let mut groups: Vec<(Verdict, Vec<String>)> = Vec::new();
         for (config, verdict) in &self.results {
@@ -481,7 +481,7 @@ const REACH_NAMES: usize = 3;
 /// set, and the reached public functions of each fact for the Markdown review.
 fn reach_lines(
     input: &crate::StepInput,
-    oracle: &dyn crate::BodyOracle,
+    oracle: &(impl crate::BodyOracle + ?Sized),
     outcome: &mut crate::StepOutcome,
     checks: &[BodyCheck],
     facts_of: &[Vec<usize>],

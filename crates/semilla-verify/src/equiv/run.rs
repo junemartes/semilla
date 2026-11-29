@@ -12,7 +12,7 @@ use super::{
 };
 
 /// Asks the oracle for the checks of the bodies with a line, and adds the lines of the output.
-pub(crate) fn apply(input: &crate::StepInput, oracle: &dyn crate::BodyOracle, outcome: &mut crate::StepOutcome, checks: &[BodyCheck]) {
+pub(crate) fn apply(input: &crate::StepInput, oracle: &(impl crate::BodyOracle + ?Sized), outcome: &mut crate::StepOutcome, checks: &[BodyCheck]) {
     let Some(mut flow) = outcome.report.flow.take() else { return };
     let (before, after) = (input.before, input.after);
     let renames: BTreeMap<String, String> = outcome.renames.items.iter().map(|(old, new)| (old.clone(), new.clone())).collect();
@@ -282,7 +282,7 @@ impl<'c> EquivRun<'c> {
 
     /// One line for the step when the budget stopped a check (R61.14-6). [R77.2-3] The safety
     /// time limit has its own line.
-    fn stop_lines(&self, input: &crate::StepInput, oracle: &dyn crate::BodyOracle, step: usize, flow: &mut FlowReport) {
+    fn stop_lines(&self, input: &crate::StepInput, oracle: &(impl crate::BodyOracle + ?Sized), step: usize, flow: &mut FlowReport) {
         let (body_results, fact_results) = (&self.body_results, &self.fact_results);
         let safety = |verdict: &Verdict| matches!(verdict, Verdict::NotChecked(cause) if cause == SAFETY_CAUSE);
         let by_safety = body_results

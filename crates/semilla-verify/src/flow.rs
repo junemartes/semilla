@@ -1139,7 +1139,7 @@ fn nested_names(text: &str, names: &BTreeMap<String, String>) -> String {
 /// Adds the control flow lines of a step with the compiled check (design 60, part C): the
 /// `control flow:` lines of each fact, the step section, and the full diff of each body for
 /// `status --verbose`.
-pub(crate) fn apply(input: &crate::StepInput, oracle: &dyn crate::BodyOracle, outcome: &mut crate::StepOutcome) {
+pub(crate) fn apply(input: &crate::StepInput, oracle: &(impl crate::BodyOracle + ?Sized), outcome: &mut crate::StepOutcome) {
     if !outcome.bodies.iter().any(|body| !body.graphs.is_empty()) {
         return;
     }

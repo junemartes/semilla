@@ -1008,7 +1008,7 @@ fn short(item: &Item) -> String {
 /// the names of the trait methods get the rule of a trait `impl` under `cfg`.
 /// `hidden`: true for a `derive` name that can have a different meaning in this crate (batch
 /// 5q, part C2).
-fn selects_any<'t>(attrs: impl IntoIterator<Item = &'t String>, derive_ok: bool, hidden: &dyn Fn(&str) -> bool) -> bool {
+fn selects_any<'t>(attrs: impl IntoIterator<Item = &'t String>, derive_ok: bool, hidden: &impl Fn(&str) -> bool) -> bool {
     attrs.into_iter().any(|attr| match attr_of(attr) {
         Some(Attr::Select) => true,
         Some(Attr::Derive(names)) => !derive_ok || names.iter().any(|name| !derive_known(name) || hidden(name)),
@@ -1270,7 +1270,7 @@ fn members(item: &Item) -> Vec<(String, String)> {
 /// value: the name, true for a type, and the text of the value (batch 5p). An item that
 /// Semilla cannot read gives its full text for each member.
 fn member_values(item: &Item) -> Vec<(String, bool, String)> {
-    let text = |node: Option<&dyn AstNode>| node.map(|node| semilla_syntax::tt::compare_text(node.syntax()));
+    let text = |node: Option<&SyntaxNode>| node.map(semilla_syntax::tt::compare_text);
     if !idents(&item.text).any(|word| word == "const" || word == "type") {
         return Vec::new();
     }
@@ -1286,11 +1286,11 @@ fn member_values(item: &Item) -> Vec<(String, bool, String)> {
                         false,
                         format!(
                             "{} = {}",
-                            text(constant.ty().as_ref().map(|n| n as &dyn AstNode))?,
-                            text(constant.body().as_ref().map(|n| n as &dyn AstNode))?
+                            text(constant.ty().as_ref().map(AstNode::syntax))?,
+                            text(constant.body().as_ref().map(AstNode::syntax))?
                         ),
                     )),
-                    ast::AssocItem::TypeAlias(ty) => Some((own_name(&ty), true, text(ty.ty().as_ref().map(|n| n as &dyn AstNode))?)),
+                    ast::AssocItem::TypeAlias(ty) => Some((own_name(&ty), true, text(ty.ty().as_ref().map(AstNode::syntax))?)),
                     _ => None,
                 })
                 .collect();
@@ -1307,7 +1307,7 @@ fn member_values(item: &Item) -> Vec<(String, bool, String)> {
                             false,
                             format!(
                                 "{} = {}",
-                                text(constant.ty().as_ref().map(|n| n as &dyn AstNode)).unwrap_or_default(),
+                                text(constant.ty().as_ref().map(AstNode::syntax)).unwrap_or_default(),
                                 semilla_syntax::rs::compare(&expr)
                             ),
                         )
@@ -1880,7 +1880,7 @@ impl Opaque<'_> {
 
     /// The first hard name in a text of the item that `test` accepts. The text is not a body:
     /// the names that its macro calls can give count (batch 5p).
-    fn first_hit(&self, item: &Item, text: &str, wanted: &dyn Fn(&str) -> bool) -> Option<String> {
+    fn first_hit(&self, item: &Item, text: &str, wanted: &impl Fn(&str) -> bool) -> Option<String> {
         self.wide(text)
             .iter()
             .find(|tok| (tok.via || wanted(&tok.word)) && self.reads(item, tok))

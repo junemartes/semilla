@@ -39,6 +39,13 @@ pub(crate) enum Pred {
     Other,
 }
 
+impl Pred {
+    /// The set of the values of the condition in the units.
+    fn values<'u>(&self, units: impl IntoIterator<Item = &'u Unit>) -> BTreeSet<Option<bool>> {
+        units.into_iter().map(|unit| eval(self, &unit.cfg)).collect()
+    }
+}
+
 fn is_punct(tree: Option<&TokenTree>, c: char) -> bool {
     matches!(tree, Some(TokenTree::Punct(p)) if p.as_char() == c)
 }
@@ -457,8 +464,7 @@ pub fn other_state_options(keys: &BTreeSet<String>, truths: &[Vec<ConfigTruth>; 
     for key in keys {
         let Ok(stream) = key.parse::<TokenStream>() else { continue };
         let pred = parse(&stream.into_iter().collect::<Vec<_>>());
-        let values = |units: &mut dyn Iterator<Item = &Unit>| -> BTreeSet<Option<bool>> { units.map(|unit| eval(&pred, &unit.cfg)).collect() };
-        let seen = values(&mut truths.iter().flatten().flat_map(|truth| &truth.units));
+        let seen = pred.values(truths.iter().flatten().flat_map(|truth| &truth.units));
         // A feature that the condition names comes first: `--features x` for `feature = "x"`.
         let mut named = BTreeSet::new();
         atoms(&pred, &mut named);
@@ -471,7 +477,7 @@ pub fn other_state_options(keys: &BTreeSet<String>, truths: &[Vec<ConfigTruth>; 
             })
             .collect();
         let gives = |other: &&crate::OtherConfig| {
-            values(&mut other.truths.iter().flat_map(|truth| &truth.units))
+            pred.values(other.truths.iter().flat_map(|truth| &truth.units))
                 .iter()
                 .any(|value| value.is_some() && !seen.contains(value))
         };

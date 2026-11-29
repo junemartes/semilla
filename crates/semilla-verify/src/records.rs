@@ -68,7 +68,7 @@ fn edit_place(workspace: &Workspace, edit: &Edit, anchor: &Anchor, names: &NameI
 
 /// The answer of the record of one tree for the place of an edit: `None` if the tree has no
 /// record, or if the compiler did not build code at the place.
-fn side_answer(workspace: &Workspace, edit: &Edit, anchor: Option<&Anchor>, ask: &dyn Fn(&NameIndex, &str, usize, usize) -> bool) -> Option<bool> {
+fn side_answer(workspace: &Workspace, edit: &Edit, anchor: Option<&Anchor>, ask: &impl Fn(&NameIndex, &str, usize, usize) -> bool) -> Option<bool> {
     let names = workspace.names.get()?;
     let (file, start, end) = edit_place(workspace, edit, anchor?, &names)?;
     if !names.built(&file, start, end) && !names.built(&file, start, start + 1) && !names.built(&file, end.saturating_sub(1), end) {
@@ -92,7 +92,7 @@ pub(crate) enum Decision {
 /// Decides a spotlight of an edit: the record of each tree for the place of the edit, and the
 /// text answer of each tree (`text[0]`: before, `text[1]`: after). A tree whose place has no
 /// record uses its text answer.
-pub(crate) fn spotlight(edit: &Edit, trees: [&Workspace; 2], text: [bool; 2], ask: &dyn Fn(&NameIndex, &str, usize, usize) -> bool) -> Decision {
+pub(crate) fn spotlight(edit: &Edit, trees: [&Workspace; 2], text: [bool; 2], ask: &impl Fn(&NameIndex, &str, usize, usize) -> bool) -> Decision {
     let answers = [
         side_answer(trees[0], edit, edit.before.as_ref(), ask),
         side_answer(trees[1], edit, edit.after.as_ref(), ask),

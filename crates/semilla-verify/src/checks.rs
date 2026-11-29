@@ -23,13 +23,13 @@ mod property;
 use property::check_property;
 
 /// The data that all checkers share.
-pub struct Context<'a> {
+pub struct Context<'a, E: ExprOracle + ?Sized> {
     pub step: &'a Step,
     pub before: &'a Workspace,
     pub after: &'a Workspace,
     pub edits: &'a [Edit],
     pub bodies: &'a BodyIndex,
-    pub exprs: &'a dyn ExprOracle,
+    pub exprs: &'a E,
     pub renames: &'a Renames,
     /// The local calls of each item after the step (from the syntax), for the property claims.
     pub calls: &'a BTreeMap<String, BTreeSet<String>>,
@@ -990,7 +990,7 @@ pub fn is_binding(item: &semilla_syntax::Item, name: &str) -> bool {
 
 /// Checks one claim.
 #[must_use]
-pub fn check(context: &Context, claim: &Claim) -> Outcome {
+pub fn check(context: &Context<'_, impl ExprOracle + ?Sized>, claim: &Claim) -> Outcome {
     if let Some(message) = ops::retired(&claim.op) {
         return Outcome::malformed(message);
     }
@@ -1086,7 +1086,7 @@ pub fn check(context: &Context, claim: &Claim) -> Outcome {
     outcome
 }
 
-fn texts(context: &Context, indexes: &[usize], mut outcome: Outcome) -> Outcome {
+fn texts(context: &Context<'_, impl ExprOracle + ?Sized>, indexes: &[usize], mut outcome: Outcome) -> Outcome {
     if let Some(&first) = indexes.first() {
         let edit = &context.edits[first];
         // The source text is for the reviewer; the token text is the fallback.
@@ -1097,7 +1097,7 @@ fn texts(context: &Context, indexes: &[usize], mut outcome: Outcome) -> Outcome 
 }
 
 /// The edits whose "before" anchor (or "after" anchor, when `after` is true) is inside `region`.
-fn edits_inside(context: &Context, region: &Anchor, use_after: bool) -> Vec<usize> {
+fn edits_inside(context: &Context<'_, impl ExprOracle + ?Sized>, region: &Anchor, use_after: bool) -> Vec<usize> {
     context
         .edits
         .iter()
@@ -1237,7 +1237,7 @@ fn scope_target(workspace: &Workspace, module: &str, name: &str, renames: Option
 /// A `use` line is a forced edit if each of its names follows the map and the map is the cause
 /// of the edit ([`ImportMap::forced`]). A glob import with a difference does not follow the map.
 /// A line that does not parse gives `None`.
-fn imports_follow_map(context: &Context, module: &str) -> Option<ImportMap> {
+fn imports_follow_map(context: &Context<'_, impl ExprOracle + ?Sized>, module: &str) -> Option<ImportMap> {
     // The module can have a new path after the step (a rename of the module).
     let before_module = context
         .renames
@@ -1386,7 +1386,7 @@ type ImportNames = BTreeSet<(String, String, bool)>;
 
 /// One side of a path edit for [`forced_path`]: the name and the owner of the item of the
 /// pair, and the module of the edit.
-struct PathSide<'a> {
+struct PathSide<'a, F: Fn() -> bool> {
     name: &'a str,
     owner: &'a str,
     module: Option<String>,
@@ -1395,10 +1395,10 @@ struct PathSide<'a> {
     target: &'a str,
     item: Option<&'a str>,
     /// The name of the pair is free (design 51, rule R2).
-    free: &'a dyn Fn() -> bool,
+    free: &'a F,
 }
 
-impl PathSide<'_> {
+impl<F: Fn() -> bool> PathSide<'_, F> {
     /// The qualifier of a path (the segments before the name) names the owner of the item.
     /// An empty qualifier names the item through the scope: the name must resolve to the item
     /// of the pair (design 51). A name that the tree cannot resolve is a site by name: it
@@ -1484,7 +1484,7 @@ fn path_tokens(text: &str) -> Vec<&str> {
 /// the path is equal on the two sides. So `Fault::Low` → `Problem::High` is not a forced edit
 /// of `Fault` → `Problem`, and `other::over` → `util::over` is not a forced edit of
 /// `cart::over` → `util::over`.
-fn forced_path(before: &str, after: &str, old: &PathSide, new: &PathSide) -> bool {
+fn forced_path<F: Fn() -> bool>(before: &str, after: &str, old: &PathSide<F>, new: &PathSide<F>) -> bool {
     let (b, a) = (path_tokens(before), path_tokens(after));
     let word = |token: &str| token.chars().next().is_some_and(|c| c.is_alphanumeric() || c == '_');
     // The start of the qualifier of the name at `at`: the chain of `segment ::` before it.
@@ -1518,7 +1518,7 @@ fn forced_path(before: &str, after: &str, old: &PathSide, new: &PathSide) -> boo
     false
 }
 
-fn check_rename(context: &Context, claim: &Claim) -> Outcome {
+fn check_rename(context: &Context<'_, impl ExprOracle + ?Sized>, claim: &Claim) -> Outcome {
     let at = claim.at.as_ref().unwrap();
     let to = full_path(&at.item, claim.arg_str("to").unwrap());
     if !context.before.items.contains_key(&at.item) {
@@ -1636,7 +1636,7 @@ fn check_rename(context: &Context, claim: &Claim) -> Outcome {
     outcome
 }
 
-fn check_rename_local(context: &Context, claim: &Claim) -> Outcome {
+fn check_rename_local(context: &Context<'_, impl ExprOracle + ?Sized>, claim: &Claim) -> Outcome {
     let at = claim.at.as_ref().unwrap();
     let Some(old) = rename_local_from(context.before, claim, at) else {
         if let Some(from) = claim.arg_str("from") {
@@ -1674,7 +1674,7 @@ fn check_rename_local(context: &Context, claim: &Claim) -> Outcome {
     outcome
 }
 
-fn check_item_edit(context: &Context, claim: &Claim, kind: EditKind, added: bool) -> Outcome {
+fn check_item_edit(context: &Context<'_, impl ExprOracle + ?Sized>, claim: &Claim, kind: EditKind, added: bool) -> Outcome {
     let at = claim.at.as_ref().unwrap();
     let explains: Vec<usize> = context
         .edits
@@ -1706,7 +1706,7 @@ fn check_item_edit(context: &Context, claim: &Claim, kind: EditKind, added: bool
 
 /// `change-signature`: only the signature edits that no fact covers (a const or static value, a
 /// `macro_rules!` body, a function signature without a changed part).
-fn check_signature(context: &Context, claim: &Claim) -> Outcome {
+fn check_signature(context: &Context<'_, impl ExprOracle + ?Sized>, claim: &Claim) -> Outcome {
     let at = claim.at.as_ref().unwrap();
     let explains: Vec<usize> = context
         .edits
@@ -1739,7 +1739,7 @@ fn check_signature(context: &Context, claim: &Claim) -> Outcome {
     texts(context, &explains, outcome)
 }
 
-fn check_attribute(context: &Context, claim: &Claim, kinds: &[EditKind]) -> Outcome {
+fn check_attribute(context: &Context<'_, impl ExprOracle + ?Sized>, claim: &Claim, kinds: &[EditKind]) -> Outcome {
     let at = claim.at.as_ref().unwrap();
     let explains: Vec<usize> = context
         .edits
@@ -1757,7 +1757,7 @@ fn check_attribute(context: &Context, claim: &Claim, kinds: &[EditKind]) -> Outc
 
 /// `extract-function` and `inline-function`: an item appears (or goes), and a region of the
 /// function changes. The body proof shows that the function keeps its behavior.
-fn check_across(context: &Context, claim: &Claim) -> Outcome {
+fn check_across(context: &Context<'_, impl ExprOracle + ?Sized>, claim: &Claim) -> Outcome {
     let at = claim.at.as_ref().unwrap();
     let count = claim
         .args
@@ -1796,13 +1796,13 @@ fn check_across(context: &Context, claim: &Claim) -> Outcome {
 
 /// The edits in a statement region: `count` statements from the anchor, in the same block, on
 /// the "before" side, and the statements next to them on the "after" side.
-fn region_edits(context: &Context, at: &Anchor, count: usize) -> Vec<usize> {
+fn region_edits(context: &Context<'_, impl ExprOracle + ?Sized>, at: &Anchor, count: usize) -> Vec<usize> {
     region_edits_with(context, at, count, true)
 }
 
 /// The edits in a statement region. With `slack`, the region also has the statement just before
 /// the anchor (`extract-variable` inserts a `let` there).
-fn region_edits_with(context: &Context, at: &Anchor, count: usize, slack: bool) -> Vec<usize> {
+fn region_edits_with(context: &Context<'_, impl ExprOracle + ?Sized>, at: &Anchor, count: usize, slack: bool) -> Vec<usize> {
     let position = split_statement(at).or_else(|| tail_position(context.before, at));
     let Some((parent, first)) = position else {
         return edits_inside(context, at, false);
@@ -1871,7 +1871,7 @@ fn add_kinds(op: &str) -> &'static [&'static str] {
 }
 
 /// `add-*` statement ops: one inserted statement at the anchor (an "after" anchor).
-fn check_add_statement(context: &Context, claim: &Claim) -> Outcome {
+fn check_add_statement(context: &Context<'_, impl ExprOracle + ?Sized>, claim: &Claim) -> Outcome {
     let at = claim.at.as_ref().unwrap();
     let Some(index) = context
         .edits
@@ -1919,7 +1919,7 @@ fn check_add_statement(context: &Context, claim: &Claim) -> Outcome {
 /// `remove-if keep=then|else`: the `if` goes, and the statements of the named branch take its
 /// place in the block. The verifier compares the block after the step with the block before, with
 /// the `if` replaced by the kept branch.
-fn check_remove_if(context: &Context, claim: &Claim) -> Outcome {
+fn check_remove_if(context: &Context<'_, impl ExprOracle + ?Sized>, claim: &Claim) -> Outcome {
     let at = claim.at.as_ref().unwrap();
     let keep = claim.arg_str("keep").unwrap_or("");
     if keep != "then" && keep != "else" {
@@ -1994,7 +1994,7 @@ fn check_remove_if(context: &Context, claim: &Claim) -> Outcome {
 }
 
 /// Changes to the branches of an `if` or a `match`, or to the kind of a loop.
-fn check_compound(context: &Context, claim: &Claim) -> Outcome {
+fn check_compound(context: &Context<'_, impl ExprOracle + ?Sized>, claim: &Claim) -> Outcome {
     let at = claim.at.as_ref().unwrap();
     let before = semilla_syntax::resolve_node(context.before, at);
     let Some(before) = before else {
@@ -2070,7 +2070,7 @@ fn check_compound(context: &Context, claim: &Claim) -> Outcome {
     texts(context, &explains.clone(), Outcome::verified("shape", explains))
 }
 
-fn check_statement_edit(context: &Context, claim: &Claim, kind: EditKind) -> Outcome {
+fn check_statement_edit(context: &Context<'_, impl ExprOracle + ?Sized>, claim: &Claim, kind: EditKind) -> Outcome {
     let at = claim.at.as_ref().unwrap();
     match context
         .edits
@@ -2083,7 +2083,7 @@ fn check_statement_edit(context: &Context, claim: &Claim, kind: EditKind) -> Out
     }
 }
 
-fn check_move_statement(context: &Context, claim: &Claim) -> Outcome {
+fn check_move_statement(context: &Context<'_, impl ExprOracle + ?Sized>, claim: &Claim) -> Outcome {
     let at = claim.at.as_ref().unwrap();
     let to: Option<Anchor> = claim.arg_str("to").and_then(|to| to.parse().ok());
     let Some(to) = to else {
@@ -2101,7 +2101,7 @@ fn check_move_statement(context: &Context, claim: &Claim) -> Outcome {
 
 /// `wrap-statements`: `count` statements go into a new compound statement. `unwrap-statements`:
 /// the reverse.
-fn check_wrap(context: &Context, claim: &Claim, wrap: bool) -> Outcome {
+fn check_wrap(context: &Context<'_, impl ExprOracle + ?Sized>, claim: &Claim, wrap: bool) -> Outcome {
     let at = claim.at.as_ref().unwrap();
     let Some((parent, first)) = split_statement(at) else {
         return Outcome::malformed("the anchor is not a statement");
@@ -2180,7 +2180,7 @@ fn check_wrap(context: &Context, claim: &Claim, wrap: bool) -> Outcome {
 
 /// Statement-level neutral ops: they explain the edits in their region, and the body proof
 /// decides.
-fn check_neutral_region(context: &Context, claim: &Claim) -> Outcome {
+fn check_neutral_region(context: &Context<'_, impl ExprOracle + ?Sized>, claim: &Claim) -> Outcome {
     let at = claim.at.as_ref().unwrap();
     if semilla_syntax::resolve_node(context.before, at).is_none() {
         return Outcome::malformed(format!("no node at `{at}` before the step"));
@@ -2217,7 +2217,7 @@ fn check_neutral_region(context: &Context, claim: &Claim) -> Outcome {
 }
 
 /// Expression ops that match one edit at the anchor (or one level below it).
-fn check_expression(context: &Context, claim: &Claim, shape: impl Fn(&Edit, &Edit) -> bool) -> Outcome {
+fn check_expression(context: &Context<'_, impl ExprOracle + ?Sized>, claim: &Claim, shape: impl Fn(&Edit, &Edit) -> bool) -> Outcome {
     let at = claim.at.as_ref().unwrap();
     let explains: Vec<usize> = edits_inside(context, at, false)
         .into_iter()
@@ -2247,7 +2247,7 @@ fn check_expression(context: &Context, claim: &Claim, shape: impl Fn(&Edit, &Edi
     texts(context, &explains.clone(), Outcome::verified("shape", explains))
 }
 
-fn check_operator(context: &Context, claim: &Claim) -> Outcome {
+fn check_operator(context: &Context<'_, impl ExprOracle + ?Sized>, claim: &Claim) -> Outcome {
     let mut outcome = check_expression(context, claim, |edit, _| {
         edit.kind == EditKind::Modified && edit.attr_before != edit.attr_after && matches!(edit.node_before, Some("binary" | "unary"))
     });
@@ -2257,7 +2257,7 @@ fn check_operator(context: &Context, claim: &Claim) -> Outcome {
     outcome
 }
 
-fn check_condition(context: &Context, claim: &Claim) -> Outcome {
+fn check_condition(context: &Context<'_, impl ExprOracle + ?Sized>, claim: &Claim) -> Outcome {
     let at = claim.at.as_ref().unwrap();
     let is_condition = at
         .path
@@ -2279,7 +2279,7 @@ fn check_condition(context: &Context, claim: &Claim) -> Outcome {
 }
 
 /// Computes the effect of a change inside a condition, with SMT.
-fn add_effect(context: &Context, at: &Anchor, outcome: &mut Outcome) {
+fn add_effect(context: &Context<'_, impl ExprOracle + ?Sized>, at: &Anchor, outcome: &mut Outcome) {
     // The condition is the nearest ancestor with the role `cond` or a guard.
     let mut condition = at.clone();
     while !matches!(condition.path.last(), Some(Segment::Role(role)) if role == "cond" || role.as_bytes().ends_with(b".guard")) {
@@ -2456,7 +2456,7 @@ pub fn local_types(workspace: &Workspace, item: &str) -> BTreeMap<String, String
     types
 }
 
-fn check_swap(context: &Context, claim: &Claim) -> Outcome {
+fn check_swap(context: &Context<'_, impl ExprOracle + ?Sized>, claim: &Claim) -> Outcome {
     let at = claim.at.as_ref().unwrap();
     let before = semilla_syntax::resolve_node(context.before, at);
     let explains = edits_inside(context, at, false);
@@ -2485,7 +2485,7 @@ fn check_swap(context: &Context, claim: &Claim) -> Outcome {
     outcome
 }
 
-fn check_wrap_expression(context: &Context, claim: &Claim, wrap: bool) -> Outcome {
+fn check_wrap_expression(context: &Context<'_, impl ExprOracle + ?Sized>, claim: &Claim, wrap: bool) -> Outcome {
     let method = match claim.op.as_str() {
         "add-clone" => Some("clone".to_string()),
         "chain-method" => claim.arg_str("method").map(str::to_string),
@@ -2519,7 +2519,7 @@ fn check_wrap_expression(context: &Context, claim: &Claim, wrap: bool) -> Outcom
     })
 }
 
-fn check_argument(context: &Context, claim: &Claim) -> Outcome {
+fn check_argument(context: &Context<'_, impl ExprOracle + ?Sized>, claim: &Claim) -> Outcome {
     let at = claim.at.as_ref().unwrap();
     let before = semilla_syntax::resolve_node(context.before, at);
     let Some(before) = before.filter(|n| matches!(n.kind, "call" | "method_call")) else {
@@ -2559,7 +2559,7 @@ fn check_argument(context: &Context, claim: &Claim) -> Outcome {
 }
 
 /// Free edits: the edits inside a block-free subtree, with the tightness rule.
-fn check_free(context: &Context, claim: &Claim) -> Outcome {
+fn check_free(context: &Context<'_, impl ExprOracle + ?Sized>, claim: &Claim) -> Outcome {
     let at = claim.at.as_ref().unwrap();
     let Some(node) = semilla_syntax::resolve_node(context.before, at) else {
         return Outcome::malformed(format!("no node at `{at}` before the step"));
@@ -2593,7 +2593,7 @@ fn check_free(context: &Context, claim: &Claim) -> Outcome {
 
 /// `replace-macro-input`: the edits inside one macro call. The input of a macro is a token tree,
 /// so this is the only free edit that can be on a statement: a macro call statement.
-fn check_macro_input(context: &Context, claim: &Claim) -> Outcome {
+fn check_macro_input(context: &Context<'_, impl ExprOracle + ?Sized>, claim: &Claim) -> Outcome {
     let at = claim.at.as_ref().unwrap();
     let Some(node) = semilla_syntax::resolve_node(context.before, at) else {
         return Outcome::malformed(format!("no node at `{at}` before the step"));
@@ -2683,7 +2683,7 @@ fn is_owner_members(edit: &Edit, item: &str) -> bool {
 
 /// `rewrite-item`: a free edit of a whole item, with an optional new path. It explains every edit
 /// of the item. The reviewer sees the old and the new item side by side.
-fn check_rewrite(context: &Context, claim: &Claim) -> Outcome {
+fn check_rewrite(context: &Context<'_, impl ExprOracle + ?Sized>, claim: &Claim) -> Outcome {
     let at = claim.at.as_ref().unwrap();
     let new = claim.arg_str("new").map_or_else(|| at.item.clone(), |new| full_path(&at.item, new));
     let Some(old_item) = context.before.items.get(&at.item) else {
