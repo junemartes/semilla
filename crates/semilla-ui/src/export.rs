@@ -1689,14 +1689,26 @@ fn fact_items_where(
     // Design 38.9: the order of the text output (a stable sort: the order of the numbers stays
     // inside one place).
     views.sort_by_key(|view| view.fact.text_rank());
-    let items: Vec<(usize, &str, String, Option<String>)> = views
+    // [R106.21-2] In each step, a later entry of a statement names the entry with the full check.
+    let steps: std::collections::BTreeSet<usize> = views.iter().map(|view| view.step).collect();
+    let checks: std::collections::BTreeMap<usize, std::collections::BTreeMap<&str, &str>> = steps
         .into_iter()
+        .map(|step| {
+            let facts = views.iter().filter(|view| view.step == step).map(|view| &view.fact);
+            (step, semilla_core::report::Fact::same_checks(facts))
+        })
+        .collect();
+    let items: Vec<(usize, &str, String, Option<String>)> = views
+        .iter()
         .map(|view| {
             let fact = &view.fact;
             // The origin of the fact (design 54.5): `derived` or `stated`.
             let origin = if fact.status.is_empty() { "derived" } else { fact.status.as_str() };
             // [R90.5-1] The head of an entry of the map of the diff (design 90).
-            let origin = fact.entry_head().unwrap_or_else(|| origin.to_string());
+            let origin = checks
+                .get(&view.step)
+                .and_then(|first| fact.entry_head_in(first))
+                .unwrap_or_else(|| origin.to_string());
             // [R92.5-1] The line "not stated" of an entry, with the statement that states it.
             let open = model
                 .report()

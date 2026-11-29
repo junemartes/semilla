@@ -61,7 +61,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   no proposal: 0 of 13 changed line(s) after the file
   real edits:
   item `shop::end`:
-  ◆ f3 type change (a1; R103.4-1, the pair of types `fn span` holds: `(u32, u32)` → `shop::Span`; 2 field line(s): 2 maps; 3 node(s) follow in 2 body(ies); equal code under the map: 1 body(ies) (a guarantee for each body: the table has only "maps" lines); 2 use(s) that do more (statement 1); the compiled code of this entry and of f1 is one type change of a statement of the agent (R106.15-2)): changed field: `s.1` → `s.end` at `shop::end/tail` [semantics · code different]
+  ◆ f3 type change (a1; the same check as f1; the compiled code of this entry and of f1 is one type change of a statement of the agent (R106.15-2)): changed field: `s.1` → `s.end` at `shop::end/tail` [semantics · code different]
       stated by a1: the form holds (`--same 'relation `fn span` (the pair of types, .semilla/intent/step.rs)'`)
       affected bodies: shop::end (with 1 other edit of this body)
       graph: same graph (the edit keeps the control flow)
@@ -92,7 +92,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: + arrow check `overflow: start + len` (src/lib.rs:7) → check `overflow: start + len + 1` (src/lib.rs:7) (ok)
       control flow: … 1 more (semilla expand --step 0)
       equivalence: no result alone (the body has 2 edits; the edit adds or removes a node); the body: MIR changes
-  ◆ f2 type change (a1; R103.4-1, the pair of types `fn span` holds: `(u32, u32)` → `shop::Span`; 2 field line(s): 2 maps; 3 node(s) follow in 2 body(ies); equal code under the map: 1 body(ies) (a guarantee for each body: the table has only "maps" lines); 2 use(s) that do more (statement 1); the compiled code of this entry and of f1 is one type change of a statement of the agent (R106.15-2)): return type of `shop::span` `-> (u32, u32)` → `-> Span` (the public API can change: a different crate can use the item) [declaration · code different]
+  ◆ f2 type change (a1; the same check as f1; the compiled code of this entry and of f1 is one type change of a statement of the agent (R106.15-2)): return type of `shop::span` `-> (u32, u32)` → `-> Span` (the public API can change: a different crate can use the item) [declaration · code different]
       stated by a1: the form holds (`--same 'relation `fn span` (the pair of types, .semilla/intent/step.rs)'`)
       affected bodies: shop::span (with 2 other edits of this body)
       graph: no graph change of its own
@@ -100,8 +100,9 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       ! public API: the compare does not cover the code of a different crate
   syntax only:
   item `shop::Span`:
-  ◆ f6 add, syntax only (a1; R92.3-1, no MIR element and no partner; reached from `shop::end`, `shop::span` (the name record); 3 nodes; the compiled code of this entry and of f1 is one type change of a statement of the agent (R106.15-2)): added struct `shop::Span`: `pub struct Span {\n    pub start: u32,\n    pub end: u32,\n}`; added field `shop::Span.end`: `    pub end: u32,`; added field `shop::Span.start`: `    pub start: u32,` [added · no code]
+  ◆ f6 add, syntax only (a1; R92.3-1, no MIR element and no partner; reached from `shop::end`, `shop::span` (the name record); 3 nodes; the compiled code of this entry and of f1 is one type change of a statement of the agent (R106.15-2)): added struct `shop::Span`: `pub struct Span {\n    pub start: u32,\n    pub end: u32,\n}`; added field `shop::Span.end`: `    pub end: u32,`; added field `shop::Span.start`: `    pub start: u32,` (the public API changes: a different crate can now use the item) [added · no code]
       stated by a1: the form holds (`--same 'relation `fn span` (the pair of types, .semilla/intent/step.rs)'`)
+      ! public API: the compare does not cover the code of a different crate
   cover: each of the 13 changed line(s) is in a fact
   control flow: 2 bodies
     shop::end (src/lib.rs:10): same graph (the edit keeps the control flow); MIR changes
@@ -110,7 +111,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
 
 remaining diff: 0 hunk(s), 0 of 13 changed line(s) with no proposal; 3 proposed by Semilla (2 statements)
 === positions
-◆ f3 type change (a1; R103.4-1, the pair of types `fn span` holds: `(u32, u32)` → `shop::Span`; 2 field line(s): 2 maps; 3 node(s) follow in 2 body(ies); equal code under the map: 1 body(ies) (a guarantee for each body: the table has only "maps" lines); 2 use(s) that do more (statement 1); the compiled code of this entry and of f1 is one type change of a statement of the agent (R106.15-2)): changed field: `s.1` → `s.end` at `shop::end/tail` [semantics · code different]
+◆ f3 type change (a1; the same check as f1; the compiled code of this entry and of f1 is one type change of a statement of the agent (R106.15-2)): changed field: `s.1` → `s.end` at `shop::end/tail` [semantics · code different]
     lines: src/lib.rs:11, src/lib.rs:-6
 ◆ f1 type change (a1; R103.4-1, the pair of types `fn span` holds: `(u32, u32)` → `shop::Span`; 2 field line(s): 2 maps; 3 node(s) follow in 2 body(ies); equal code under the map: 1 body(ies) (a guarantee for each body: the table has only "maps" lines); 2 use(s) that do more (statement 1); the compiled code of this entry and of f2, f3, f6 is one type change of a statement of the agent (R106.15-2)): parameter of `shop::end` `s: &(u32, u32)` → `s: &Span` (the public API can change: a different crate can use the item) [declaration · code different]
     lines: src/lib.rs:9-10, src/lib.rs:-5
@@ -118,7 +119,7 @@ remaining diff: 0 hunk(s), 0 of 13 changed line(s) with no proposal; 3 proposed 
     lines: src/lib.rs:-2
 ◆ f5 add (Semilla; R90.2-3, 2 new MIR elements): added statement `Span { start, end: start + len + 1 }` at `shop::span/tail` [semantics · code different]
     lines: src/lib.rs:7-8
-◆ f2 type change (a1; R103.4-1, the pair of types `fn span` holds: `(u32, u32)` → `shop::Span`; 2 field line(s): 2 maps; 3 node(s) follow in 2 body(ies); equal code under the map: 1 body(ies) (a guarantee for each body: the table has only "maps" lines); 2 use(s) that do more (statement 1); the compiled code of this entry and of f1 is one type change of a statement of the agent (R106.15-2)): return type of `shop::span` `-> (u32, u32)` → `-> Span` (the public API can change: a different crate can use the item) [declaration · code different]
+◆ f2 type change (a1; the same check as f1; the compiled code of this entry and of f1 is one type change of a statement of the agent (R106.15-2)): return type of `shop::span` `-> (u32, u32)` → `-> Span` (the public API can change: a different crate can use the item) [declaration · code different]
     lines: src/lib.rs:6, src/lib.rs:-1
-◆ f6 add, syntax only (a1; R92.3-1, no MIR element and no partner; reached from `shop::end`, `shop::span` (the name record); 3 nodes; the compiled code of this entry and of f1 is one type change of a statement of the agent (R106.15-2)): added struct `shop::Span`: `pub struct Span {\n    pub start: u32,\n    pub end: u32,\n}`; added field `shop::Span.end`: `    pub end: u32,`; added field `shop::Span.start`: `    pub start: u32,` [added · no code]
+◆ f6 add, syntax only (a1; R92.3-1, no MIR element and no partner; reached from `shop::end`, `shop::span` (the name record); 3 nodes; the compiled code of this entry and of f1 is one type change of a statement of the agent (R106.15-2)): added struct `shop::Span`: `pub struct Span {\n    pub start: u32,\n    pub end: u32,\n}`; added field `shop::Span.end`: `    pub end: u32,`; added field `shop::Span.start`: `    pub start: u32,` (the public API changes: a different crate can now use the item) [added · no code]
     lines: src/lib.rs:1-3

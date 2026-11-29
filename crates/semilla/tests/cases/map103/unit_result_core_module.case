@@ -88,7 +88,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: … 2 more (semilla expand --step 0)
       equivalence: MIR changes
   item `shop::map::core::Core::reserve_entries`:
-  ◆ f2 replace (a1; R97.3-1, the form of `fn reserve_on_core` holds at 1 site(s): `shop::grow` (src/lib.rs:14); 1 case(s): 1 changed (form); at the first site the parameter `m` binds to `m`, the parameter `n` binds to `n`; a real edit that the statement states (statement 1); the compiled code of this entry and of f1 is one replace of a statement of the agent (R106.15-2)): added `shop::map::core::Core::reserve_entries` (the public API changes: a different crate can now use the item) [added · code different]
+  ◆ f2 replace (a1; the same check as f1; the compiled code of this entry and of f1 is one replace of a statement of the agent (R106.15-2)): added `shop::map::core::Core::reserve_entries` (the public API changes: a different crate can now use the item) [added · code different]
       stated by a1: the form holds (`--same 'rewrite `fn reserve_on_core` (the closure form, .semilla/intent/step.rs)'`)
       affected bodies: shop::grow, shop::map::core::Core::reserve_entries
       through: `shop::map::core::Core` (1 body)
@@ -107,5 +107,5 @@ remaining diff: 0 hunk(s), 0 of 3 changed line(s) with no proposal; 0 proposed b
 === positions
 ◆ f1 replace (a1; R97.3-1, the form of `fn reserve_on_core` holds at 1 site(s): `shop::grow` (src/lib.rs:14); 1 case(s): 1 changed (form); at the first site the parameter `m` binds to `m`, the parameter `n` binds to `n`; a real edit that the statement states (statement 1); the compiled code of this entry and of f2 is one replace of a statement of the agent (R106.15-2)): changed expression `m.borrow_mut()` → `m` at `shop::grow/S0/recv` [semantics · code different]
     lines: src/lib.rs:15, src/lib.rs:-14
-◆ f2 replace (a1; R97.3-1, the form of `fn reserve_on_core` holds at 1 site(s): `shop::grow` (src/lib.rs:14); 1 case(s): 1 changed (form); at the first site the parameter `m` binds to `m`, the parameter `n` binds to `n`; a real edit that the statement states (statement 1); the compiled code of this entry and of f1 is one replace of a statement of the agent (R106.15-2)): added `shop::map::core::Core::reserve_entries` (the public API changes: a different crate can now use the item) [added · code different]
+◆ f2 replace (a1; the same check as f1; the compiled code of this entry and of f1 is one replace of a statement of the agent (R106.15-2)): added `shop::map::core::Core::reserve_entries` (the public API changes: a different crate can now use the item) [added · code different]
     lines: src/lib.rs:7

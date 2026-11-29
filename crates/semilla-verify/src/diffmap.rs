@@ -850,9 +850,13 @@ fn absorb(into: &mut Fact, from: Fact) {
     into.spotlight |= from.spotlight;
     into.spotlight_why = join(into.spotlight_why.take(), from.spotlight_why);
     into.note = join(into.note.take(), from.note);
-    into.reason = into.reason.take().or(from.reason);
-    into.branches = into.branches.take().or(from.branches);
-    into.causes.extend(from.causes);
+    // [R106.21-1] The joined fact keeps each mark of the two facts, one time each.
+    into.reason = join(into.reason.take(), from.reason);
+    into.branches = join(into.branches.take(), from.branches);
+    let comments: Vec<_> = from.comments.into_iter().filter(|comment| !into.comments.contains(comment)).collect();
+    into.comments.extend(comments);
+    let causes: Vec<String> = from.causes.into_iter().filter(|cause| !into.causes.contains(cause)).collect();
+    into.causes.extend(causes);
     into.unsafe_code |= from.unsafe_code;
     into.test &= from.test;
     into.other_edits = into.other_edits.max(from.other_edits).saturating_sub(1);
@@ -952,6 +956,10 @@ pub(crate) fn rebuild(outcome: &mut StepOutcome, trees: [&Workspace; 2], map: &A
     let mut part = split_fact(old, &nodes, number, trees);
     part.check.clone_from(&old.check);
     part.id.clone_from(&old.id);
+    // [R106.21-1] The text from the nodes keeps each note of a public API change of the old
+    // text: the edits of the nodes do not have it, and each output shows it with the fact.
+    let kept_notes: String = old.api_notes().into_iter().filter(|note| !part.description.contains(note)).collect();
+    part.description.push_str(&kept_notes);
     let fresh = Fact {
         id: part.id.clone(),
         at: part.at.clone(),
@@ -1013,7 +1021,7 @@ pub(crate) fn entries(outcome: &mut StepOutcome, trees: [&Workspace; 2]) {
     for (fact_index, fact) in outcome.report.facts.iter_mut().enumerate() {
         let nodes = &held[fact_index];
         fact.nodes = nodes.iter().map(|(number, ..)| *number).collect();
-        let (kind, syntax_only, check) = match nodes.iter().min_by_key(|(_, found, _)| (priority(found.kind), found.syntax_only)) {
+        let (kind, syntax_only, check, start) = match nodes.iter().min_by_key(|(_, found, _)| (priority(found.kind), found.syntax_only)) {
             Some((_, found, _)) => {
                 let more = if nodes.len() > 1 {
                     format!("; {} nodes", nodes.len())
@@ -1023,20 +1031,27 @@ pub(crate) fn entries(outcome: &mut StepOutcome, trees: [&Workspace; 2]) {
                 let labels = labels(found.kind, nodes, one_element[fact_index].iter().map(|other| ids[*other].as_str()));
                 // [R106.17-2] The mark of an entry that pass A made from the nodes of one site.
                 let shaped = if fact.check == MERGED { format!("; {MERGED}") } else { String::new() };
+                // [R106.21-2] The start of the check that the kind gives, before the labels.
+                let start = format!("{}, {}", found.rule, found.check);
                 (
                     found.kind,
                     nodes.iter().all(|(_, found, _)| found.syntax_only),
-                    format!("{}, {}{more}{shaped}{labels}{}", found.rule, found.check, derived[fact_index]),
+                    format!("{start}{more}{shaped}{labels}{}", derived[fact_index]),
+                    start.len(),
                 )
             }
             // [R94.1-2] The entry of the code that a transformation does not explain keeps its
             // kind and its check.
-            None if fact.part == "transformation" && fact.kind.is_some() => (fact.kind.unwrap_or(EntryKind::Replace), false, fact.check.clone()),
-            None => no_node_kind(fact, files[fact_index]),
+            None if fact.part == "transformation" && fact.kind.is_some() => (fact.kind.unwrap_or(EntryKind::Replace), false, fact.check.clone(), 0),
+            None => {
+                let (kind, syntax_only, check) = no_node_kind(fact, files[fact_index]);
+                (kind, syntax_only, check, 0)
+            }
         };
         fact.kind = Some(kind);
         fact.syntax_only = syntax_only;
         fact.check = check;
+        fact.check_head = start;
         // [R94.3-2] [R94.4-3] A transformation whose parts depend on each other.
         fact.order = nodes.iter().find_map(|(_, found, _)| found.order.clone().filter(|_| found.kind == kind));
         if fact.order.is_none() && nodes.is_empty() {
@@ -1045,6 +1060,7 @@ pub(crate) fn entries(outcome: &mut StepOutcome, trees: [&Workspace; 2]) {
                 && fact.no_edit()
             {
                 fact.check = format!("{}, {cause}", crate::transforms::RULE_ORDER);
+                fact.check_head = 0;
             }
         }
         // [R90.3-1] The source: the facts of the agent that state the entry, and the claims

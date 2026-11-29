@@ -72,7 +72,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: + graph of `depot::Counter::bump`: 3 points, 2 arrows (semilla expand --step 0)
       ! public API: the compare does not cover the code of a different crate
   item `depot::impl Counter`:
-  ◆ f2 add (i1; R90.2-3, a body of the new MIR only): added `depot::impl Counter` with: `fn bump` [added · code different]
+  ◆ f2 add (i1; the same check as f1): added `depot::impl Counter` with: `fn bump` [added · code different]
       stated by i1, not checked (a sentence on a scope); confirms the proposal of Semilla: added code with no partner: the item `depot::impl Counter`; Semilla found no partner
       affected bodies: depot::Counter::bump
       graph: no graph change of its own
@@ -86,5 +86,5 @@ remaining diff: 0 hunk(s), 0 of 11 changed line(s) with no proposal; 0 proposed 
 === positions
 ◆ f1 add (i1; R90.2-3, a body of the new MIR only; 3 nodes): added `depot::Counter` (the public API changes: a different crate can now use the item) [added · code different]
     lines: src/lib.rs:4-8, src/lib.rs:10-13
-◆ f2 add (i1; R90.2-3, a body of the new MIR only): added `depot::impl Counter` with: `fn bump` [added · code different]
+◆ f2 add (i1; the same check as f1): added `depot::impl Counter` with: `fn bump` [added · code different]
     lines: src/lib.rs:9-14

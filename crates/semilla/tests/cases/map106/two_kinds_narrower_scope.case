@@ -73,12 +73,13 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   no proposal: 0 of 4 changed line(s) after the file
   real edits:
   item `shop::Pos`:
-  ◆ f1 type change (a1; R103.4-1, the pair of types `fn pos` holds: `shop::Pos` (a new shape of one type); 2 field line(s): 2 maps; 0 node(s) follow in 1 body(ies); equal code under the map: 1 body(ies) (a guarantee for each body: the table has only "maps" lines); 0 use(s) that do more (statement 1); 3 nodes; one change (R92.6-1)): changed members `shop::Pos`: `line\ncol` → `row\ncol`; removed field `shop::Pos.line`: `pub struct Pos { pub line: u32, pub col: u32 }`; added field `shop::Pos.row`: `pub struct Pos { pub row: u32, pub col: u32 }` [removed · no code]
+  ◆ f1 type change (a1; R103.4-1, the pair of types `fn pos` holds: `shop::Pos` (a new shape of one type); 2 field line(s): 2 maps; 0 node(s) follow in 1 body(ies); equal code under the map: 1 body(ies) (a guarantee for each body: the table has only "maps" lines); 0 use(s) that do more (statement 1); 3 nodes; one change (R92.6-1)): changed members `shop::Pos`: `line\ncol` → `row\ncol`; removed field `shop::Pos.line`: `pub struct Pos { pub line: u32, pub col: u32 }`; added field `shop::Pos.row`: `pub struct Pos { pub row: u32, pub col: u32 }` (the public API can change: a different crate can use the item) [removed · no code]
       stated by a1: the form holds (`--same 'relation `fn pos` (the pair of types, .semilla/intent/step.rs)'`)
       field 1 (`shop::Pos.col`): maps `shop::Pos.col`
       field 2 (`shop::Pos.row`): maps `shop::Pos.line`
       follows (R103.3-1): 0 node(s) in 1 body(ies): `shop::line`
       equal code under the map (a guarantee for each body: the table has only "maps" lines): `shop::line`
+      ! public API: the compare does not cover the code of a different crate
   item `shop::line`:
   ◆ f3 replace (a2; R97.3-1, the form of `fn row` holds at 1 site(s): `shop::line` (src/lib.rs:4); 1 case(s): 1 changed (form); at the first site the parameter `p` binds to `p`; a real edit that the statement states (statement 1)): changed field: `p.line` → `p.row` at `shop::line/tail` [semantics · code different]
       stated by a2: the form holds (`--same 'rewrite `fn row` (the closure form, .semilla/intent/step.rs)'`)
@@ -93,7 +94,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
 
 remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no proposal; 0 proposed by Semilla (0 statements)
 === positions
-◆ f1 type change (a1; R103.4-1, the pair of types `fn pos` holds: `shop::Pos` (a new shape of one type); 2 field line(s): 2 maps; 0 node(s) follow in 1 body(ies); equal code under the map: 1 body(ies) (a guarantee for each body: the table has only "maps" lines); 0 use(s) that do more (statement 1); 3 nodes; one change (R92.6-1)): changed members `shop::Pos`: `line\ncol` → `row\ncol`; removed field `shop::Pos.line`: `pub struct Pos { pub line: u32, pub col: u32 }`; added field `shop::Pos.row`: `pub struct Pos { pub row: u32, pub col: u32 }` [removed · no code]
+◆ f1 type change (a1; R103.4-1, the pair of types `fn pos` holds: `shop::Pos` (a new shape of one type); 2 field line(s): 2 maps; 0 node(s) follow in 1 body(ies); equal code under the map: 1 body(ies) (a guarantee for each body: the table has only "maps" lines); 0 use(s) that do more (statement 1); 3 nodes; one change (R92.6-1)): changed members `shop::Pos`: `line\ncol` → `row\ncol`; removed field `shop::Pos.line`: `pub struct Pos { pub line: u32, pub col: u32 }`; added field `shop::Pos.row`: `pub struct Pos { pub row: u32, pub col: u32 }` (the public API can change: a different crate can use the item) [removed · no code]
     lines: src/lib.rs:1, src/lib.rs:-1
 ◆ f3 replace (a2; R97.3-1, the form of `fn row` holds at 1 site(s): `shop::line` (src/lib.rs:4); 1 case(s): 1 changed (form); at the first site the parameter `p` binds to `p`; a real edit that the statement states (statement 1)): changed field: `p.line` → `p.row` at `shop::line/tail` [semantics · code different]
     lines: src/lib.rs:4, src/lib.rs:-4

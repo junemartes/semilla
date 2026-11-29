@@ -71,7 +71,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   no proposal: 0 of 8 changed line(s) after the file
   real edits:
   item `shop::offset`:
-  ◆ f1 type change (a1; R103.4-1, the pair of types `fn bits__reshaped_1` holds: `(u32, usize)` → `shop::Bits`; 2 field line(s): 2 maps; 3 node(s) follow in 3 body(ies); equal code under the map: 3 body(ies) (a guarantee for each body: the table has only "maps" lines); 0 use(s) that do more (statement 1); 6 nodes; one change (R92.6-1)): changed signature `shop::offset/sig/param[b]`: `b : & (u32 , usize)` → `b : & Bits`; changed signature `shop::start/sig/ret`: `-> (u32 , usize)` → `-> Bits`; changed statement `shop::start/tail`: `(input , 0)` → `Bits (input , 0)`; added struct `shop::Bits`: `pub struct Bits(pub u32, pub usize);`; added field `shop::Bits.0`: `pub struct Bits(pub u32, pub usize);`; added field `shop::Bits.1`: `pub struct Bits(pub u32, pub usize);` [declaration · code different]
+  ◆ f1 type change (a1; R103.4-1, the pair of types `fn bits__reshaped_1` holds: `(u32, usize)` → `shop::Bits`; 2 field line(s): 2 maps; 3 node(s) follow in 3 body(ies); equal code under the map: 3 body(ies) (a guarantee for each body: the table has only "maps" lines); 0 use(s) that do more (statement 1); 6 nodes; one change (R92.6-1)): changed signature `shop::offset/sig/param[b]`: `b : & (u32 , usize)` → `b : & Bits`; changed signature `shop::start/sig/ret`: `-> (u32 , usize)` → `-> Bits`; changed statement `shop::start/tail`: `(input , 0)` → `Bits (input , 0)`; added struct `shop::Bits`: `pub struct Bits(pub u32, pub usize);`; added field `shop::Bits.0`: `pub struct Bits(pub u32, pub usize);`; added field `shop::Bits.1`: `pub struct Bits(pub u32, pub usize);` (the public API can change: a different crate can use the item) (the public API changes: a different crate can now use the item) [declaration · code different]
       stated by a1: the form holds (`--same 'relation `fn bits__reshaped_1` (the pair of types, .semilla/intent/step.rs)'`)
       field 1 (`shop::Bits.0`): maps `(u32, usize).0`
       field 2 (`shop::Bits.1`): maps `(u32, usize).1`
@@ -84,6 +84,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       equivalence: MIR changes
       equivalence: equivalent alone (proved by equal MIR); the body: MIR changes
       equivalence: not checked alone (the variant with only this edit does not compile); the body: MIR changes
+      ! public API: the compare does not cover the code of a different crate
   cover: each of the 8 changed line(s) is in a fact
   control flow: 4 bodies
     shop::Bits (src/lib.rs:1): graph added: 2 points, 1 arrow
@@ -94,5 +95,5 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
 
 remaining diff: 0 hunk(s), 0 of 8 changed line(s) with no proposal; 0 proposed by Semilla (0 statements)
 === positions
-◆ f1 type change (a1; R103.4-1, the pair of types `fn bits__reshaped_1` holds: `(u32, usize)` → `shop::Bits`; 2 field line(s): 2 maps; 3 node(s) follow in 3 body(ies); equal code under the map: 3 body(ies) (a guarantee for each body: the table has only "maps" lines); 0 use(s) that do more (statement 1); 6 nodes; one change (R92.6-1)): changed signature `shop::offset/sig/param[b]`: `b : & (u32 , usize)` → `b : & Bits`; changed signature `shop::start/sig/ret`: `-> (u32 , usize)` → `-> Bits`; changed statement `shop::start/tail`: `(input , 0)` → `Bits (input , 0)`; added struct `shop::Bits`: `pub struct Bits(pub u32, pub usize);`; added field `shop::Bits.0`: `pub struct Bits(pub u32, pub usize);`; added field `shop::Bits.1`: `pub struct Bits(pub u32, pub usize);` [declaration · code different]
+◆ f1 type change (a1; R103.4-1, the pair of types `fn bits__reshaped_1` holds: `(u32, usize)` → `shop::Bits`; 2 field line(s): 2 maps; 3 node(s) follow in 3 body(ies); equal code under the map: 3 body(ies) (a guarantee for each body: the table has only "maps" lines); 0 use(s) that do more (statement 1); 6 nodes; one change (R92.6-1)): changed signature `shop::offset/sig/param[b]`: `b : & (u32 , usize)` → `b : & Bits`; changed signature `shop::start/sig/ret`: `-> (u32 , usize)` → `-> Bits`; changed statement `shop::start/tail`: `(input , 0)` → `Bits (input , 0)`; added struct `shop::Bits`: `pub struct Bits(pub u32, pub usize);`; added field `shop::Bits.0`: `pub struct Bits(pub u32, pub usize);`; added field `shop::Bits.1`: `pub struct Bits(pub u32, pub usize);` (the public API can change: a different crate can use the item) (the public API changes: a different crate can now use the item) [declaration · code different]
     lines: src/lib.rs:1-4, src/lib.rs:7, src/lib.rs:-1-2, src/lib.rs:-5

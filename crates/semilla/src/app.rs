@@ -2836,8 +2836,11 @@ impl App {
         }
         if full {
             put_line(&mut text, "the one list (each entry, its source, and its state):");
-            for fact in report.output_order() {
-                let head = fact.entry_head().unwrap_or_default();
+            // [R106.21-2] A later entry of a statement names the entry with the full check.
+            let order = report.output_order();
+            let checks = semilla_core::report::Fact::same_checks(order.iter().copied());
+            for fact in order {
+                let head = fact.entry_head_in(&checks).unwrap_or_default();
                 let state = fact.state.as_ref().map_or_default(semilla_core::explain::EntryState::line);
                 put_line(&mut text, &format!("  {} {head}: {state}", fact.id));
             }

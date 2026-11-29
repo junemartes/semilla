@@ -124,7 +124,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   no proposal: 0 of 12 changed line(s) after the file
   real edits:
   item `shop::extra::Bits`:
-  ◆ f6 type change (a3; R103.4-1, the pair of types `fn extra__reshaped_3` holds: `(u32, usize)` → `shop::extra::Bits`; 2 field line(s): 2 maps; 3 node(s) follow in 3 body(ies); equal code under the map: 2 body(ies) (a guarantee for each body: the table has only "maps" lines); 1 use(s) that do more (statement 1); 3 nodes; the compiled code of this entry and of f1 is one type change of a statement of the agent (R106.15-2)): added `shop::extra::Bits` (the public API changes: a different crate can now use the item) [added · code different]
+  ◆ f6 type change (a3; the same check as f1; 3 nodes; the compiled code of this entry and of f1 is one type change of a statement of the agent (R106.15-2)): added `shop::extra::Bits` (the public API changes: a different crate can now use the item) [added · code different]
       stated by a3: the form holds (`--same 'relation `fn extra__reshaped_3` (the pair of types, .semilla/intent/step.rs)'`)
       affected bodies: shop::extra::Bits, shop::extra::offset, shop::extra::run
       through: `shop::extra::Bits` (2 bodies), `shop::extra::Bits.1` (1 body), `shop::extra::offset` (1 body), and 1 more
@@ -155,12 +155,12 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: … 1 more (semilla expand --step 0)
       equivalence: MIR changes
   item `shop::extra::start`:
-  ◆ f4 type change (a3; R103.4-1, the pair of types `fn extra__reshaped_3` holds: `(u32, usize)` → `shop::extra::Bits`; 2 field line(s): 2 maps; 3 node(s) follow in 3 body(ies); equal code under the map: 2 body(ies) (a guarantee for each body: the table has only "maps" lines); 1 use(s) that do more (statement 1); the compiled code of this entry and of f1 is one type change of a statement of the agent (R106.15-2)): changed call: `(input, 0)` → `Bits(input, 0)` at `shop::extra::start/tail` [semantics · code different]
+  ◆ f4 type change (a3; the same check as f1; the compiled code of this entry and of f1 is one type change of a statement of the agent (R106.15-2)): changed call: `(input, 0)` → `Bits(input, 0)` at `shop::extra::start/tail` [semantics · code different]
       stated by a3: the form holds (`--same 'relation `fn extra__reshaped_3` (the pair of types, .semilla/intent/step.rs)'`)
       affected bodies: shop::extra::start (with 1 other edit of this body)
       graph: same graph (the edit keeps the control flow)
       equivalence: not checked alone (the variant with only this edit does not compile); the body: MIR changes
-  ◆ f2 type change (a3; R103.4-1, the pair of types `fn extra__reshaped_3` holds: `(u32, usize)` → `shop::extra::Bits`; 2 field line(s): 2 maps; 3 node(s) follow in 3 body(ies); equal code under the map: 2 body(ies) (a guarantee for each body: the table has only "maps" lines); 1 use(s) that do more (statement 1); the compiled code of this entry and of f1 is one type change of a statement of the agent (R106.15-2)): return type of `shop::extra::start` `-> (u32, usize)` → `-> Bits` (the public API can change: a different crate can use the item) [declaration · code different]
+  ◆ f2 type change (a3; the same check as f1; the compiled code of this entry and of f1 is one type change of a statement of the agent (R106.15-2)): return type of `shop::extra::start` `-> (u32, usize)` → `-> Bits` (the public API can change: a different crate can use the item) [declaration · code different]
       stated by a3: the form holds (`--same 'relation `fn extra__reshaped_3` (the pair of types, .semilla/intent/step.rs)'`)
       affected bodies: shop::extra::run, shop::extra::start (with 1 other edit of this body)
       through: `shop::extra::start` (1 body)
@@ -186,15 +186,15 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
 
 remaining diff: 0 hunk(s), 0 of 12 changed line(s) with no proposal; 0 proposed by Semilla (0 statements)
 === positions
-◆ f6 type change (a3; R103.4-1, the pair of types `fn extra__reshaped_3` holds: `(u32, usize)` → `shop::extra::Bits`; 2 field line(s): 2 maps; 3 node(s) follow in 3 body(ies); equal code under the map: 2 body(ies) (a guarantee for each body: the table has only "maps" lines); 1 use(s) that do more (statement 1); 3 nodes; the compiled code of this entry and of f1 is one type change of a statement of the agent (R106.15-2)): added `shop::extra::Bits` (the public API changes: a different crate can now use the item) [added · code different]
+◆ f6 type change (a3; the same check as f1; 3 nodes; the compiled code of this entry and of f1 is one type change of a statement of the agent (R106.15-2)): added `shop::extra::Bits` (the public API changes: a different crate can now use the item) [added · code different]
     lines: src/lib.rs:11
 ◆ f1 type change (a3; R103.4-1, the pair of types `fn extra__reshaped_3` holds: `(u32, usize)` → `shop::extra::Bits`; 2 field line(s): 2 maps; 3 node(s) follow in 3 body(ies); equal code under the map: 2 body(ies) (a guarantee for each body: the table has only "maps" lines); 1 use(s) that do more (statement 1); the compiled code of this entry and of f2, f4, f6 is one type change of a statement of the agent (R106.15-2)): parameter of `shop::extra::offset` `b: &(u32, usize)` → `b: &Bits` (the public API can change: a different crate can use the item) [declaration · code different]
     lines: src/lib.rs:17, src/lib.rs:-15
 ◆ f3 replace (a1, i1; R90.2-2, 4 changed MIR elements): changed expression `offset(&b)` → `offset(&b) + 1` at `shop::extra::run/tail` [semantics · code different]
     lines: src/lib.rs:27, src/lib.rs:-25
-◆ f4 type change (a3; R103.4-1, the pair of types `fn extra__reshaped_3` holds: `(u32, usize)` → `shop::extra::Bits`; 2 field line(s): 2 maps; 3 node(s) follow in 3 body(ies); equal code under the map: 2 body(ies) (a guarantee for each body: the table has only "maps" lines); 1 use(s) that do more (statement 1); the compiled code of this entry and of f1 is one type change of a statement of the agent (R106.15-2)): changed call: `(input, 0)` → `Bits(input, 0)` at `shop::extra::start/tail` [semantics · code different]
+◆ f4 type change (a3; the same check as f1; the compiled code of this entry and of f1 is one type change of a statement of the agent (R106.15-2)): changed call: `(input, 0)` → `Bits(input, 0)` at `shop::extra::start/tail` [semantics · code different]
     lines: src/lib.rs:14, src/lib.rs:-12
-◆ f2 type change (a3; R103.4-1, the pair of types `fn extra__reshaped_3` holds: `(u32, usize)` → `shop::extra::Bits`; 2 field line(s): 2 maps; 3 node(s) follow in 3 body(ies); equal code under the map: 2 body(ies) (a guarantee for each body: the table has only "maps" lines); 1 use(s) that do more (statement 1); the compiled code of this entry and of f1 is one type change of a statement of the agent (R106.15-2)): return type of `shop::extra::start` `-> (u32, usize)` → `-> Bits` (the public API can change: a different crate can use the item) [declaration · code different]
+◆ f2 type change (a3; the same check as f1; the compiled code of this entry and of f1 is one type change of a statement of the agent (R106.15-2)): return type of `shop::extra::start` `-> (u32, usize)` → `-> Bits` (the public API can change: a different crate can use the item) [declaration · code different]
     lines: src/lib.rs:12-13, src/lib.rs:-11
 ◆ f5 replace (a2; R97.3-1, the form of `fn extra__rewritten_in_2` holds at 1 site(s): `shop::extra::web` (src/lib.rs:20); 1 case(s): 1 changed (form); at the first site the parameter `x` binds to `x`; a real edit that the statement states (statement 1)): changed path `crate::fee` → `low_fee` at `shop::extra::web/tail/callee` [semantics · code different]
     lines: src/lib.rs:22, src/lib.rs:-20

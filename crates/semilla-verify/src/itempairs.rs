@@ -206,10 +206,16 @@ pub(crate) fn apply(input: &StepInput, outcome: &mut StepOutcome) {
     }
     for (index, state) in updates {
         let fact = &mut outcome.report.facts[index];
+        let before = fact.check.len();
+        let at = fact.check.find("the pair check holds");
         fact.check = match fact.check.split_once("the pair check holds") {
             Some((head, tail)) => format!("{head}the pair check holds; {state}{tail}"),
             None => format!("{}; {state}", fact.check),
         };
+        // [R106.21-2] The state inside the start of the check makes the start longer.
+        if at.is_some_and(|at| at < fact.check_head) {
+            fact.check_head += fact.check.len().saturating_sub(before);
+        }
     }
 }
 
@@ -393,6 +399,7 @@ pub(crate) fn impl_moves(input: &StepInput, outcome: &mut StepOutcome) {
             let fact = &mut outcome.report.facts[index];
             fact.kind = Some(EntryKind::Move);
             fact.check = format!("{check}; one move with {other}");
+            fact.check_head = 0;
             fact.description = format!("moved impl block `{old_path}` → `{new_path}`: {}", fact.description);
             fact.positions = Position::normal(fact.positions.iter().cloned().chain(lines.iter().cloned()).collect());
         }

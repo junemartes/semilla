@@ -77,7 +77,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: − arrow entry (src/lib.rs:-1) → branch `r` (src/lib.rs:-2)
       equivalence: MIR changes
       ! unsafe code: the changed body has an `unsafe` block
-  ◆ f3 replace (a1; R97.3-1, the form of `fn ok_or_unreachable` holds at 1 site(s): `shop::check` (src/lib.rs:2); 2 case(s): 1 undefined on the two sides, 1 equal code (form); at the first site the parameter `r` binds to `r`; a real edit that the statement states (statement 1); the compiled code of this entry and of f1 is one replace of a statement of the agent (R106.15-2)): added `unsafe` `unsafe { result.unwrap_unchecked() }` at `shop::check/S1` [semantics · code different]
+  ◆ f3 replace (a1; the same check as f1; the compiled code of this entry and of f1 is one replace of a statement of the agent (R106.15-2)): added `unsafe` `unsafe { result.unwrap_unchecked() }` at `shop::check/S1` [semantics · code different]
       stated by a1: the form holds (`--same 'rewrite `fn ok_or_unreachable` (the closure form, .semilla/intent/step.rs)'`)
       affected bodies: shop::check (with 2 other edits of this body)
       graph: +1 call (`Result::<u32, ()>::unwrap_unchecked`), +2 arrows
@@ -118,7 +118,7 @@ remaining diff: 1 hunk(s), 1 of 6 changed line(s) with no proposal; 0 proposed b
 === positions
 ◆ f1 replace (a1; R97.3-1, the form of `fn ok_or_unreachable` holds at 1 site(s): `shop::check` (src/lib.rs:2); 2 case(s): 1 undefined on the two sides, 1 equal code (form); at the first site the parameter `r` binds to `r`; a real edit that the statement states (statement 1); the compiled code of this entry and of f3 is one replace of a statement of the agent (R106.15-2)): deleted statement [1] at `shop::check/S0` [semantics · code different]
     lines: src/lib.rs:-2-5
-◆ f3 replace (a1; R97.3-1, the form of `fn ok_or_unreachable` holds at 1 site(s): `shop::check` (src/lib.rs:2); 2 case(s): 1 undefined on the two sides, 1 equal code (form); at the first site the parameter `r` binds to `r`; a real edit that the statement states (statement 1); the compiled code of this entry and of f1 is one replace of a statement of the agent (R106.15-2)): added `unsafe` `unsafe { result.unwrap_unchecked() }` at `shop::check/S1` [semantics · code different]
+◆ f3 replace (a1; the same check as f1; the compiled code of this entry and of f1 is one replace of a statement of the agent (R106.15-2)): added `unsafe` `unsafe { result.unwrap_unchecked() }` at `shop::check/S1` [semantics · code different]
     lines: src/lib.rs:3
 ◆ f2 not mapped (Semilla; R90.6-1, the alignment gives no unique answer): added `let` `let result = r;` at `shop::check/S0` [semantics · code different]
     lines: src/lib.rs:2

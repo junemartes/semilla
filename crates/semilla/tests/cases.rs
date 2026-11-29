@@ -1896,6 +1896,8 @@ fn map_problems(work: &mut Work, folder: &Path, output: &str, state: &str, refac
     };
     // Checked: each entry has a kind, a source, and a check: `◆ fN KIND (SOURCE; RULE, …): TEXT`.
     let mut entries: BTreeSet<String> = BTreeSet::new();
+    // [R106.21-2] The entries that a short reference names: each one is an entry of the output.
+    let mut named: BTreeSet<String> = BTreeSet::new();
     for line in output.lines().map(str::trim_start).filter(|line| line.starts_with("◆ f")) {
         let rest = &line["◆ ".len()..];
         let Some((id, rest)) = rest.split_once(' ') else { continue };
@@ -1917,6 +1919,10 @@ fn map_problems(work: &mut Work, folder: &Path, output: &str, state: &str, refac
                 || head.contains("; R97.")
                 || head.contains("; R103.")
                 || head.contains("; R104.")
+                || head.split_once("; the same check as ").is_some_and(|(_, id)| {
+                    named.insert(id.split([';', ' ']).next().unwrap_or("").to_string());
+                    true
+                })
         });
         if kind.is_none() || !checked {
             problems.push(format!(
@@ -1924,6 +1930,9 @@ fn map_problems(work: &mut Work, folder: &Path, output: &str, state: &str, refac
                 line.chars().take(120).collect::<String>()
             ));
         }
+    }
+    for id in named.difference(&entries) {
+        problems.push(format!("{state}: a short reference names `{id}`, and the output has no such entry"));
     }
     // Minimal: a pure refactor has zero real edits.
     if refactor && short[2] != 0 {

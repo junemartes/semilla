@@ -1727,6 +1727,11 @@ pub struct Fact {
     /// [R90.3-1] The check of the entry: the rule that checked it, and what holds.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub check: String,
+    /// [R106.21-2] The length in bytes of the start of `check` that the kind of the nodes gives
+    /// (the rule and what holds). The rest of `check` is the labels of this entry. 0: the check
+    /// has no such start.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub check_head: usize,
     /// [R90.3-1] The changed nodes of the entry: the numbers `nI` of the map (the order of the
     /// syntax diff). Empty for an entry with no node (a file, the compiled code of a body with
     /// no edit, a line of the public API).
@@ -1875,6 +1880,11 @@ impl Fact {
     /// `None`: a record of an earlier version.
     #[must_use]
     pub fn entry_head(&self) -> Option<String> {
+        self.head_with(&self.check)
+    }
+
+    /// [R90.5-1] The head of the entry with the check text `check`.
+    fn head_with(&self, check: &str) -> Option<String> {
         let kind = self.kind?;
         let source = if self.source.is_empty() {
             "Semilla".to_string()
@@ -1888,7 +1898,54 @@ impl Fact {
         };
         // [R94.3-2] [R94.4-3] The mark of a transformation whose parts depend on each other.
         let order = if self.order.is_some() { ", the order can matter" } else { "" };
-        Some(format!("{}{order}{syntax} ({source}; {})", kind.name(), self.check))
+        Some(format!("{}{order}{syntax} ({source}; {check})", kind.name()))
+    }
+
+    /// [R106.21-2] The head of the entry with the short reference: when `first` names an earlier
+    /// entry with the same check of the same statements ([`Fact::same_checks`]), the head names
+    /// that entry in place of the full check, and keeps the labels of this entry.
+    #[must_use]
+    pub fn entry_head_in(&self, first: &std::collections::BTreeMap<&str, &str>) -> Option<String> {
+        match (first.get(self.id.as_str()), self.statement_check()) {
+            (Some(earlier), Some((_, _, ""))) => self.head_with(&format!("the same check as {earlier}")),
+            (Some(earlier), Some((_, _, labels))) => self.head_with(&format!("the same check as {earlier}; {labels}")),
+            _ => self.entry_head(),
+        }
+    }
+
+    /// [R106.21-2] The check of an entry of a statement in three parts: the statements, the
+    /// start of the check that the kind of the nodes gives, and the labels of the entry. `None`:
+    /// Semilla gives the entry, or the check has no such start.
+    fn statement_check(&self) -> Option<(String, &str, &str)> {
+        let head = self
+            .check
+            .get(..self.check_head)
+            .filter(|head| !head.is_empty() && !self.source.is_empty())?;
+        let labels = self.check.get(self.check_head..)?;
+        (labels.is_empty() || labels.starts_with("; ")).then(|| (self.source.join(", "), head, labels.trim_start_matches("; ")))
+    }
+
+    /// [R106.21-2] The short reference of the entries of one statement (design 106): for each
+    /// entry of `facts` whose statements and check start another entry with a lower number has,
+    /// the id of the entry with the lowest number. That entry shows the full check, so each
+    /// output (the step, the review, the full text) names the same entry, in any order of its
+    /// entries. A reader of one entry finds the full check on the entry that it names.
+    #[must_use]
+    pub fn same_checks<'a>(facts: impl IntoIterator<Item = &'a Fact>) -> std::collections::BTreeMap<&'a str, &'a str> {
+        let number = |id: &str| id.trim_start_matches('f').parse::<usize>().unwrap_or(usize::MAX);
+        let mut groups: std::collections::BTreeMap<(String, &'a str), Vec<&'a str>> = std::collections::BTreeMap::new();
+        facts.into_iter().for_each(|fact| {
+            if let Some((source, head, _)) = fact.statement_check() {
+                groups.entry((source, head)).or_default().push(fact.id.as_str());
+            }
+        });
+        groups
+            .into_values()
+            .flat_map(|ids| {
+                let first = ids.iter().copied().min_by_key(|id| (number(id), *id)).unwrap_or_default();
+                ids.into_iter().filter(move |id| *id != first).map(move |id| (id, first))
+            })
+            .collect()
     }
 }
 
@@ -2242,6 +2299,43 @@ impl Fact {
     #[must_use]
     pub fn api_change(&self) -> bool {
         !self.is_api_note() && (self.description.contains("(the public API can change") || self.description.contains("(the public API changes"))
+    }
+
+    /// [R106.21-1] The notes of a public API change in the text of the fact (design 36.3), in
+    /// their order, one time each: each group ` (the public API can change…)` or ` (the public
+    /// API changes…)` up to its closing parenthesis.
+    #[must_use]
+    pub fn api_notes(&self) -> Vec<&str> {
+        let text = self.description.as_str();
+        let mut starts: Vec<usize> = [" (the public API can change", " (the public API changes"]
+            .iter()
+            .flat_map(|lead| text.match_indices(lead).map(|(at, _)| at))
+            .collect();
+        starts.sort_unstable();
+        let mut notes: Vec<&str> = Vec::new();
+        starts
+            .into_iter()
+            .filter_map(|at| {
+                let close = text[at + 1..]
+                    .char_indices()
+                    .scan(0i32, |depth, (index, c)| {
+                        *depth += match c {
+                            '(' => 1,
+                            ')' => -1,
+                            _ => 0,
+                        };
+                        Some((index, *depth))
+                    })
+                    .find(|(_, depth)| *depth == 0)?
+                    .0;
+                Some(&text[at..=at + 1 + close])
+            })
+            .for_each(|note| {
+                if !notes.contains(&note) {
+                    notes.push(note);
+                }
+            });
+        notes
     }
 
     /// The place of the fact in the list of a step (design 37.18). The text output and the
@@ -4072,6 +4166,43 @@ mod tests {
     /// Design 58.4 and 58.7: the lines of a comment. A text of one line of 80 characters or
     /// less is in the line. Each other text is a block with each line of the comment, and no
     /// line has a cut. A comment with an edit shows the number of its fact, and no text.
+    #[test]
+    fn a_later_entry_of_a_statement_names_the_entry_with_the_full_check_and_keeps_its_labels() {
+        // [R106.21-2] Two entries of `a1` with one check: the second one names the first one.
+        let entry = |id: &str, source: &str, labels: &str| {
+            let head = "R103.4-1, the pair holds: 2 maps".to_string();
+            Fact {
+                id: id.into(),
+                kind: Some(EntryKind::TypeChange),
+                source: if source.is_empty() { Vec::new() } else { vec![source.into()] },
+                check_head: head.len(),
+                check: format!("{head}{labels}"),
+                ..Default::default()
+            }
+        };
+        let facts = [
+            entry("f1", "a1", "; 3 nodes"),
+            entry("f3", "a1", "; the label (R106.15-2)"),
+            entry("f4", "a1", ""),
+            entry("f5", "a2", ""),
+            entry("f6", "", ""),
+            entry("f7", "", ""),
+        ];
+        let first = Fact::same_checks(&facts);
+        let heads: Vec<String> = facts.iter().filter_map(|fact| fact.entry_head_in(&first)).collect();
+        assert_eq!(heads[0], "type change (a1; R103.4-1, the pair holds: 2 maps; 3 nodes)");
+        assert_eq!(heads[1], "type change (a1; the same check as f1; the label (R106.15-2))");
+        assert_eq!(heads[2], "type change (a1; the same check as f1)");
+        // Negative: another statement, and the entries of Semilla, keep the full check.
+        assert_eq!(heads[3], "type change (a2; R103.4-1, the pair holds: 2 maps)");
+        assert_eq!(heads[5], "type change (Semilla; R103.4-1, the pair holds: 2 maps)");
+        assert_eq!(first.len(), 2, "{first:?}");
+        // Negative: a check that no longer starts with its start keeps the full text.
+        let mut changed = entry("f8", "a1", "");
+        changed.check = "R103.4-1, the pair holds: 2 maps, more".into();
+        assert!(Fact::same_checks([&facts[0], &changed]).is_empty());
+    }
+
     // rule+ R58.7-1
     // rule- R58.7-1
     // rule- R58.4-2
@@ -4375,6 +4506,18 @@ mod tests {
             ..equal.clone()
         };
         assert!(possible.api_change() && possible.order() == api.order());
+        // [R106.21-1] Each note of a public API change, to its closing parenthesis, one time.
+        let twice = Fact {
+            description:
+                "a (the public API can change: `f(x)` (a) is new); b (the public API can change: `f(x)` (a) is new); c (the public API changes)"
+                    .into(),
+            ..equal.clone()
+        };
+        assert_eq!(
+            twice.api_notes(),
+            [" (the public API can change: `f(x)` (a) is new)", " (the public API changes)"]
+        );
+        assert_eq!(equal.api_notes(), Vec::<&str>::new());
         let mut claim = ClaimResult {
             claim: "c1".into(),
             step: 2,

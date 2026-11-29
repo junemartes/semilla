@@ -69,7 +69,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       affected bodies: depot::both (with 1 other edit of this body)
       graph: no change after the check: the check of the extract explains 6 graph change(s)
       equivalence: MIR changes alone; the body: MIR changes
-  ◆ f2 extract (a1; R94.1-1, the MIR of `depot::Cart::total` put in at the call is the MIR of the old code (1 element place(s) explained)): changed expression `d.total` → `d.total()` at `depot::both/tail/rhs` [semantics · code different]
+  ◆ f2 extract (a1; the same check as f1): changed expression `d.total` → `d.total()` at `depot::both/tail/rhs` [semantics · code different]
       stated by a1: the form holds (`--same 'rewrite `$a.total` => `$a.total()`'`)
       affected bodies: depot::both (with 1 other edit of this body)
       graph: no change after the check: the check of the extract explains 4 graph change(s)
@@ -83,5 +83,5 @@ remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 0 proposed b
 === positions
 ◆ f1 extract (a1; R94.1-1, the MIR of `depot::Cart::total` put in at the call is the MIR of the old code (1 element place(s) explained)): changed expression `c.total` → `c.total()` at `depot::both/tail/lhs/args[0]/lhs` [semantics · code different]
     lines: src/lib.rs:8, src/lib.rs:-8
-◆ f2 extract (a1; R94.1-1, the MIR of `depot::Cart::total` put in at the call is the MIR of the old code (1 element place(s) explained)): changed expression `d.total` → `d.total()` at `depot::both/tail/rhs` [semantics · code different]
+◆ f2 extract (a1; the same check as f1): changed expression `d.total` → `d.total()` at `depot::both/tail/rhs` [semantics · code different]
     lines: src/lib.rs:8, src/lib.rs:-8

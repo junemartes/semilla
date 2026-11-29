@@ -904,6 +904,9 @@ struct Shared<'a> {
     bodies: BTreeMap<String, Vec<&'a str>>,
     /// The content change of a file with two facts or more: the facts, in the order of the list.
     diffs: BTreeMap<(&'a str, &'a str), Vec<&'a str>>,
+    /// [R106.21-2] For each entry with the check of an earlier entry of the same statements: the
+    /// id of the first such entry.
+    checks: BTreeMap<&'a str, &'a str>,
     /// The control flow graph diff of the step (design 60). With it, the `control flow:` lines
     /// replace the `branches:` line of each fact.
     flow: Option<&'a semilla_core::report::FlowReport>,
@@ -942,6 +945,7 @@ impl<'a> Shared<'a> {
         }
         shared.spotlights.retain(|_, ids| ids.len() > 1);
         shared.bodies.retain(|_, ids| ids.len() > 1);
+        shared.checks = semilla_core::report::Fact::same_checks(facts.iter().copied());
         shared
     }
 
@@ -1007,7 +1011,8 @@ fn fact_lines(fact: &semilla_core::report::Fact, shared: &Shared, names: bool) -
     // [R90.5-1] The head of an entry: the kind, the source, and the check (design 90); a record
     // of an earlier version keeps its origin. [R90.5-2] A real edit that no statement names has
     // the mark "not stated".
-    let origin = fact.entry_head().unwrap_or_else(|| origin.to_string());
+    // [R106.21-2] A later entry of a statement names the entry with the full check.
+    let origin = fact.entry_head_in(&shared.checks).unwrap_or_else(|| origin.to_string());
     let head = format!("{origin}: {text} [{}]{}", fact.label(), fact.mark());
     let mut lines: Vec<String> = blocks.iter().map(|line| format!("        {line}")).collect();
     // [R92.5-1] The line "not stated" with the statement that states the entry (design 92).

@@ -1077,3 +1077,39 @@ fn the_nodes_of_a_stated_pair_of_types_come_from_the_syntax_and_are_one_entry() 
     let run = run79(&files(&lib(OLD_TYPES)), &files(&lib(&new("x"))), None, None, false);
     assert_ne!(run.fact_at("demo::make/tail"), run.fact_at("demo::Bits"), "{:#?}", run.map().entries);
 }
+
+#[test]
+fn a_joined_entry_of_a_pair_of_types_keeps_the_public_api_note_of_each_fact() {
+    // [R106.21-1] The entry of the declaration joins the facts of the public items `Bits` and
+    // `make`. Its text comes from its nodes again, and it keeps the note of a public API change
+    // of the facts that it joins, one time.
+    let statement = "use semilla_intent::prelude::*;\n#[relation]\nfn bits(old: (u32, usize)) -> after::demo::Bits {\n    after::demo::Bits { input: old.0, offset: old.1 }\n}\n";
+    let new = NEW_TYPES.replace('X', "x");
+    let fact_of = |run: &Run| {
+        let id = run.fact_at("demo::Bits");
+        run.outcome
+            .report
+            .facts
+            .iter()
+            .find(|fact| fact.id == id)
+            .expect("the fact of the declaration")
+            .clone()
+    };
+    let joined = fact_of(&run79(&files(&lib(OLD_TYPES)), &files(&lib(&new)), Some(statement), None, false));
+    assert!(joined.api_change(), "{}", joined.description);
+    assert!(
+        joined.api_notes().iter().all(|note| joined.description.matches(note).count() == 1),
+        "{}",
+        joined.description
+    );
+    // Negative: with private items no fact has the note, and the joined text gets none.
+    let private = |text: &str| text.replace("pub fn", "fn").replace("pub struct", "struct");
+    let joined = fact_of(&run79(
+        &files(&lib(&private(OLD_TYPES))),
+        &files(&lib(&private(&new))),
+        Some(statement),
+        None,
+        false,
+    ));
+    assert!(!joined.api_change(), "{}", joined.description);
+}
