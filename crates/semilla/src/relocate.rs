@@ -29,7 +29,7 @@ const NO_PLACE: [&str; 9] = ["name", "level", "text", "shape", "term", "target",
 /// Calls `visit` for each place of a record, in one order for each text of the record: the
 /// kind of the place, the file, and the value (`visit` can change it). Gives true if a value
 /// changed.
-pub(crate) fn walk(record: &mut Value, visit: &mut dyn FnMut(Kind, &str, &mut i64)) -> bool {
+pub(crate) fn walk(record: &mut Value, visit: &mut impl FnMut(Kind, &str, &mut i64)) -> bool {
     let mut changed = false;
     let Value::Object(map) = record else { return false };
     let span_file = map
@@ -78,7 +78,7 @@ pub(crate) fn walk(record: &mut Value, visit: &mut dyn FnMut(Kind, &str, &mut i6
 }
 
 /// One number of a place.
-fn number(value: Option<&mut Value>, kind: Kind, file: &str, visit: &mut dyn FnMut(Kind, &str, &mut i64)) -> bool {
+fn number(value: Option<&mut Value>, kind: Kind, file: &str, visit: &mut impl FnMut(Kind, &str, &mut i64)) -> bool {
     let Some(value) = value else { return false };
     let Some(old) = value.as_i64() else { return false };
     let mut new = old;
@@ -100,7 +100,7 @@ fn files(object: &serde_json::Map<String, Value>) -> Vec<String> {
 
 /// The range `[file, start, end]` at `at` of a list (the file is an index into `files`; `-1`:
 /// no range).
-fn range(list: &mut [Value], at: usize, files: &[String], visit: &mut dyn FnMut(Kind, &str, &mut i64)) -> bool {
+fn range(list: &mut [Value], at: usize, files: &[String], visit: &mut impl FnMut(Kind, &str, &mut i64)) -> bool {
     let Some(file) = list
         .get(at)
         .and_then(Value::as_i64)
@@ -118,7 +118,7 @@ fn range(list: &mut [Value], at: usize, files: &[String], visit: &mut dyn FnMut(
 }
 
 /// The places of the element data (`el`, `spans.rs` of the driver).
-fn elements(value: &mut Value, visit: &mut dyn FnMut(Kind, &str, &mut i64)) -> bool {
+fn elements(value: &mut Value, visit: &mut impl FnMut(Kind, &str, &mut i64)) -> bool {
     let Value::Object(object) = value else { return false };
     let files = files(object);
     let mut changed = false;
@@ -156,7 +156,7 @@ fn elements(value: &mut Value, visit: &mut dyn FnMut(Kind, &str, &mut i64)) -> b
 
 /// The places of the graph (`g`, `graph.rs` of the driver): the range and the macro call of
 /// each point, and the callee texts of a point.
-fn graph(value: &mut Value, visit: &mut dyn FnMut(Kind, &str, &mut i64)) -> bool {
+fn graph(value: &mut Value, visit: &mut impl FnMut(Kind, &str, &mut i64)) -> bool {
     let Value::Object(object) = value else { return false };
     let files = files(object);
     let mut changed = false;
@@ -177,7 +177,7 @@ fn graph(value: &mut Value, visit: &mut dyn FnMut(Kind, &str, &mut i64)) -> bool
 }
 
 /// A form of the equivalence check as a JSON text (`q`; `qx` is a map of forms).
-fn inner(value: &mut Value, map: bool, visit: &mut dyn FnMut(Kind, &str, &mut i64)) -> bool {
+fn inner(value: &mut Value, map: bool, visit: &mut impl FnMut(Kind, &str, &mut i64)) -> bool {
     let Value::String(text) = value else { return false };
     let Ok(mut parsed) = serde_json::from_str::<Value>(text) else {
         return false;
@@ -201,7 +201,7 @@ fn inner(value: &mut Value, map: bool, visit: &mut dyn FnMut(Kind, &str, &mut i6
 
 /// The places of one form (`ir.rs` of the driver): the range and the macro call of each
 /// statement and terminator, and the texts of the form.
-fn form(value: &mut Value, visit: &mut dyn FnMut(Kind, &str, &mut i64)) -> bool {
+fn form(value: &mut Value, visit: &mut impl FnMut(Kind, &str, &mut i64)) -> bool {
     let Value::Object(object) = value else { return false };
     let files = files(object);
     let mut changed = false;
@@ -232,7 +232,7 @@ fn form(value: &mut Value, visit: &mut dyn FnMut(Kind, &str, &mut i64)) -> bool 
 
 /// A statement or a terminator of a form: its range `r`, its macro call `c`, and its texts (not
 /// the message `m` of a panic).
-fn placed(value: &mut Value, files: &[String], visit: &mut dyn FnMut(Kind, &str, &mut i64)) -> bool {
+fn placed(value: &mut Value, files: &[String], visit: &mut impl FnMut(Kind, &str, &mut i64)) -> bool {
     let Value::Object(object) = value else { return false };
     let mut changed = false;
     for (key, member) in object.iter_mut() {
@@ -250,7 +250,7 @@ fn placed(value: &mut Value, files: &[String], visit: &mut dyn FnMut(Kind, &str,
 }
 
 /// The lines of the place names in each text of a value (`anchors::text_lines`).
-fn texts(value: &mut Value, visit: &mut dyn FnMut(Kind, &str, &mut i64)) -> bool {
+fn texts(value: &mut Value, visit: &mut impl FnMut(Kind, &str, &mut i64)) -> bool {
     match value {
         Value::String(text) => {
             let found = text_lines(text, &mut |file, line| {

@@ -33,8 +33,22 @@ pub(crate) struct Replay {
 const MAX_HUNKS: usize = 40;
 const MAX_LINES: usize = 8;
 
-/// The file of a selection and the test of each hunk.
-type HunkSelect = (String, Box<dyn Fn(&Hunk) -> bool>);
+/// The lines that select a hunk: a range of the new side or of the old side of the hunk.
+#[derive(Clone, Copy)]
+enum HunkSelect {
+    New(usize, usize),
+    Old(usize, usize),
+}
+
+impl HunkSelect {
+    /// True if the hunk has a line in the range on its side.
+    fn matches(self, hunk: &Hunk) -> bool {
+        match self {
+            HunkSelect::New(start, end) => overlaps(hunk.new_range(), (start, end)),
+            HunkSelect::Old(start, end) => overlaps(hunk.old_range(), (start, end)),
+        }
+    }
+}
 
 impl App {
     /// Starts a replay of the working tree changes, or of a commit.
@@ -203,18 +217,18 @@ impl App {
             }
         };
         let is_item = spec.contains("::") && !spec.contains('/');
-        let (file, select): HunkSelect = if is_item {
+        let (file, select) = if is_item {
             let target = self.workspace(&replay.target)?;
             let now = self.workspace(&current)?;
             match (target.items.get(spec), now.items.get(spec)) {
                 (Some(item), _) => {
                     let (start, end) = (item.line_start, item.line_end);
-                    (item.file.clone(), Box::new(move |h: &Hunk| overlaps(h.new_range(), (start, end))))
+                    (item.file.clone(), HunkSelect::New(start, end))
                 }
                 (None, Some(item)) => {
                     // The target does not have the item: take the hunks that remove it.
                     let (start, end) = (item.line_start, item.line_end);
-                    (item.file.clone(), Box::new(move |h: &Hunk| overlaps(h.old_range(), (start, end))))
+                    (item.file.clone(), HunkSelect::Old(start, end))
                 }
                 (None, None) => bail!("no item {spec} in the working tree or in the target"),
             }
@@ -228,13 +242,13 @@ impl App {
                 Some((true, ..)) => {
                     bail!("`{spec}` gives lines of the old tree; `semilla replay take` copies lines of the target: write FILE:LINE or FILE:START-END")
                 }
-                Some((false, start, end)) => (place.file, Box::new(move |h: &Hunk| overlaps(h.new_range(), (start, end)))),
+                Some((false, start, end)) => (place.file, HunkSelect::New(start, end)),
                 None => return take_file(spec.trim_start_matches("./")),
             }
         };
         let file = file.trim_start_matches("./").to_string();
         let hunks = self.repo.hunks(&current, &replay.target, Some(&file))?;
-        let chosen: Vec<&Hunk> = hunks.iter().filter(|h| select(h)).collect();
+        let chosen: Vec<&Hunk> = hunks.iter().filter(|h| select.matches(h)).collect();
         if chosen.is_empty() {
             bail!("no remaining hunk of {file} matches {spec}; `semilla replay status` lists the hunks");
         }

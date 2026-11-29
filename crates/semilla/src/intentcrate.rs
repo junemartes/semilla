@@ -62,7 +62,7 @@ pub(crate) fn check_fast(cache_root: &std::path::Path, root: &std::path::Path, s
     let (heads, mut findings) = heads_of(files);
     let sources = compile_sources(files, &heads, &findings);
     let mut compiled = compile(&prepared, &sources, root)?;
-    clean_panic(&mut compiled, &heads, &sources, &|sources| compile(&prepared, sources, root).ok());
+    clean_panic(&mut compiled, &heads, &sources, |sources| compile(&prepared, sources, root).ok());
     gated_notes(&mut compiled);
     findings.extend(link_findings(&compiled, &heads));
     generated_places(&mut compiled, &mut findings, files);
@@ -336,7 +336,7 @@ fn finish(
     // [R99.4-1] The parts of the gate and of the intent check are on the time line (design 99).
     let _span = semilla_core::tasks::span("the compile of the intent crate");
     let mut compiled = compile(prepared, &sources, &oracle.repo.root)?;
-    clean_panic(&mut compiled, &heads, &sources, &|sources| {
+    clean_panic(&mut compiled, &heads, &sources, |sources| {
         compile(prepared, sources, &oracle.repo.root).ok()
     });
     gated_notes(&mut compiled);
@@ -602,7 +602,7 @@ fn clean_panic(
     compiled: &mut Compiled,
     heads: &[(String, Vec<semilla_intent::heads::Head>)],
     files: &[Source],
-    again: &dyn Fn(&[Source]) -> Option<Compiled>,
+    again: impl Fn(&[Source]) -> Option<Compiled>,
 ) {
     let panicked = |compiled: &Compiled| {
         compiled
@@ -665,10 +665,11 @@ pub(crate) fn render_finding(finding: &semilla_intent::heads::Finding, text: &st
     let width = finding.line.to_string().len();
     let pad = " ".repeat(width);
     let start_column = finding.column.saturating_sub(1);
+    // The mark has one caret for each character of the first line of the span, and at least one.
     let length = text
         .get(finding.start..finding.end)
-        .map_or(1, |part| part.lines().next().unwrap_or("").chars().count())
-        .max(1);
+        .and_then(|part| std::num::NonZeroUsize::new(part.lines().next().unwrap_or("").chars().count()))
+        .unwrap_or(std::num::NonZeroUsize::MIN);
     let mut out = format!(
         "{word}[{}]: {}\n{pad}--> {}:{}:{}\n{pad} |\n{} | {line_text}\n{pad} | {}{}\n",
         finding.code,
@@ -678,7 +679,7 @@ pub(crate) fn render_finding(finding: &semilla_intent::heads::Finding, text: &st
         finding.column,
         finding.line,
         " ".repeat(start_column),
-        "^".repeat(length)
+        "^".repeat(length.get())
     );
     if let Some((_, _, replacement)) = &finding.fix {
         let _ = writeln!(out, "{pad} = help: write `{}`", replacement.trim());
@@ -724,7 +725,7 @@ mod tests {
         }];
         let (heads, _) = heads_of(&files);
         let mut compiled = fake(&files);
-        clean_panic(&mut compiled, &heads, &files, &|sources| Some(fake(sources)));
+        clean_panic(&mut compiled, &heads, &files, |sources| Some(fake(sources)));
         assert_eq!(compiled.diagnostics.len(), 1, "{:?}", compiled.diagnostics);
         let found = &compiled.diagnostics[0];
         assert_eq!(
@@ -742,7 +743,7 @@ mod tests {
         }];
         let (heads, _) = heads_of(&clean);
         let mut compiled = fake(&clean);
-        clean_panic(&mut compiled, &heads, &clean, &|sources| Some(fake(sources)));
+        clean_panic(&mut compiled, &heads, &clean, |sources| Some(fake(sources)));
         assert_eq!(compiled.diagnostics, [] as [semilla_normal::intent::Diagnostic; 0]);
     }
 }

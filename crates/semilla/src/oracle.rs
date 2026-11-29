@@ -1427,7 +1427,7 @@ impl NormalOracle {
         added: &[String],
         features: &Configuration,
         index: usize,
-        opaque: &dyn semilla_verify::OpaqueInputs,
+        opaque: &(impl semilla_verify::OpaqueInputs + ?Sized),
     ) -> Result<SetState> {
         let sides = self.sides(step, features)?;
         let renames = self.moved_closures(step, features, renames, added, &sides);
@@ -2230,7 +2230,7 @@ fn query_key(query: &semilla_verify::equiv::Query, files: &BTreeMap<String, Stri
 /// configuration, the order of the queries. So a stop of the budget leaves each fact a result in
 /// at least one configuration when it can, as the bodies of the step (R61.14-5). Each item: the
 /// first query of the variant, the configuration, and the files.
-fn variant_order(queries: &[semilla_verify::equiv::Query], rank: &dyn Fn(&str) -> usize) -> Vec<(usize, String, BTreeMap<String, String>)> {
+fn variant_order(queries: &[semilla_verify::equiv::Query], rank: &impl Fn(&str) -> usize) -> Vec<(usize, String, BTreeMap<String, String>)> {
     let mut keys: Vec<(usize, String, BTreeMap<String, String>)> = Vec::new();
     for (index, query) in queries.iter().enumerate() {
         if let Some(files) = &query.variant
@@ -2310,26 +2310,35 @@ impl<'a> EquivSide<'a> {
         if let Some(found) = list.iter().find(|record| record.target == target) {
             return Some(found);
         }
-        let one_target = |keep: &dyn Fn(&str) -> bool| -> Option<&'a semilla_normal::BodyRecord> {
-            let targets: std::collections::BTreeSet<&str> = list.iter().map(|record| record.target.as_str()).filter(|found| keep(found)).collect();
+        let stem = semilla_normal::target_stem(target);
+        let units: BTreeMap<&str, &str> = list.iter().map(|record| (record.target.as_str(), record.unit.as_str())).collect();
+        let same_unit = |found: &str| !unit.is_empty() && units.get(found) == Some(&unit);
+        // A rule `(lib, with_unit)`: a library target (else a target with the stem of `target`),
+        // and with `with_unit` also the build settings of the record that asks.
+        let keep = |found: &str, (lib, with_unit): (bool, bool)| {
+            let kind = if lib {
+                semilla_normal::target_stem(found).as_bytes().ends_with(b".lib")
+            } else {
+                semilla_normal::target_stem(found) == stem
+            };
+            kind && (!with_unit || same_unit(found))
+        };
+        let one_target = |rule: (bool, bool)| -> Option<&'a semilla_normal::BodyRecord> {
+            let targets: std::collections::BTreeSet<&str> = list
+                .iter()
+                .map(|record| record.target.as_str())
+                .filter(|found| keep(found, rule))
+                .collect();
             let [only] = targets.into_iter().collect::<Vec<_>>()[..] else {
                 return None;
             };
             list.iter().find(|record| record.target == only).copied()
         };
-        let stem = semilla_normal::target_stem(target);
-        let units: BTreeMap<&str, &str> = list.iter().map(|record| (record.target.as_str(), record.unit.as_str())).collect();
-        let same_unit = |found: &str| !unit.is_empty() && units.get(found) == Some(&unit);
-        let rules: [&dyn Fn(&str) -> bool; 4] = [
-            &|found| semilla_normal::target_stem(found) == stem && same_unit(found),
-            &|found| semilla_normal::target_stem(found) == stem,
-            &|found| semilla_normal::target_stem(found).as_bytes().ends_with(b".lib") && same_unit(found),
-            &|found| semilla_normal::target_stem(found).as_bytes().ends_with(b".lib"),
-        ];
-        for rule in rules {
-            if let Some(found) = one_target(rule) {
-                return Some(found);
-            }
+        if let Some(found) = [(false, true), (false, false), (true, true), (true, false)]
+            .into_iter()
+            .find_map(one_target)
+        {
+            return Some(found);
         }
         let first = list.first()?;
         let file = |record: &semilla_normal::BodyRecord| record.span.as_ref().map(|span| span.file.clone());
@@ -2473,7 +2482,7 @@ fn changed_callees(
     b: &semilla_normal::BodyRecord,
     changed: &std::collections::BTreeSet<String>,
     trait_methods: &BTreeMap<String, String>,
-    rename: &dyn Fn(&str) -> String,
+    rename: &impl Fn(&str) -> String,
 ) -> Vec<String> {
     let mut found: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
     let mut note = |callee: String| {
@@ -2547,23 +2556,36 @@ fn equal_mir(
     })
 }
 
-impl NormalOracle {
-    /// Checks two records with each body of `changed` inlined. `equal_proof`: an equal MIR text
-    /// at N0 is a proof (only for a body with no changed callee).
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn check_pair(
-        solver: &semilla_smt::Solver,
-        a: &semilla_normal::BodyRecord,
-        b: &semilla_normal::BodyRecord,
-        old: &EquivSide,
-        new: &EquivSide,
-        renames: &[(String, String)],
-        with_renames: bool,
-        changed: &std::sync::Arc<std::collections::BTreeSet<String>>,
-        equal_proof: bool,
-        budget: Option<semilla_smt::budget::Budget>,
-    ) -> semilla_verify::equiv::Answer {
+/// The settings of the check of two records: the solver, the two sides, the rename map of the
+/// step (used only with `with_renames`), the set of the changed bodies that the check inlines,
+/// `equal_proof` (an equal MIR text at N0 is a proof, only for a body with no changed callee),
+/// and the budget.
+#[derive(Clone, Copy)]
+pub(crate) struct PairCheck<'a> {
+    pub(crate) solver: &'a semilla_smt::Solver,
+    pub(crate) old: &'a EquivSide<'a>,
+    pub(crate) new: &'a EquivSide<'a>,
+    pub(crate) renames: &'a [(String, String)],
+    pub(crate) with_renames: bool,
+    pub(crate) changed: &'a std::sync::Arc<std::collections::BTreeSet<String>>,
+    pub(crate) equal_proof: bool,
+    pub(crate) budget: Option<semilla_smt::budget::Budget>,
+}
+
+impl PairCheck<'_> {
+    /// Checks two records with each body of `changed` inlined.
+    pub(crate) fn check(self, a: &semilla_normal::BodyRecord, b: &semilla_normal::BodyRecord) -> semilla_verify::equiv::Answer {
         use semilla_verify::equiv::{Answer, Verdict};
+        let PairCheck {
+            solver,
+            old,
+            new,
+            renames,
+            with_renames,
+            changed,
+            equal_proof,
+            budget,
+        } = self;
         let rename_text = |text: &str| {
             if with_renames {
                 semilla_normal::paths::rename(text, renames)
@@ -2632,7 +2654,9 @@ impl NormalOracle {
             local: None,
         }
     }
+}
 
+impl NormalOracle {
     /// The walk of each checked configuration of a step, one time for the step (design 61.10,
     /// part A), in the time `limit`.
     fn reach_all(&self, step: &Step, renames: &BTreeMap<String, String>, limit: u64) -> Option<std::sync::Arc<Vec<(String, reach::ConfigReach)>>> {
@@ -2687,7 +2711,7 @@ impl NormalOracle {
 
 impl BodyOracle for NormalOracle {
     fn phase_store(&self, step: &Step) -> Option<std::sync::Arc<dyn semilla_verify::PhaseStore>> {
-        crate::recstore::PhaseDb::of(&self.repo.cache_dir(), &step.tree_before, &step.tree_after)
+        Some(crate::recstore::PhaseDb::of(&self.repo.cache_dir(), &step.tree_before, &step.tree_after)?)
     }
 
     fn code_maps(
