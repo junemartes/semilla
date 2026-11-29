@@ -16,6 +16,8 @@ use semilla_syntax::{Edit, EditKind, ItemKind, Refactor, Workspace};
 
 use crate::{BodyOracle, StepInput, StepOutcome};
 
+mod syntax;
+
 /// [R79.2-1] The data of the compiled claims for the AST pass: what rustc resolved in the
 /// intent crate (design 78). Semilla never reads an anchor from the text of a path.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -189,20 +191,27 @@ pub(crate) fn apply(input: &StepInput, bodies: &dyn BodyOracle, outcome: &mut St
     } else {
         match bodies.intent_anchors(input.step) {
             Some(Ok(data)) => {
+                // [R106.15-1] Pass B: each path that the item tree of pass A resolves must name
+                // the definition of rustc.
+                let syntax = syntax::SyntaxClaims::new([input.before, input.after]).claims(&input.step.agent.intent);
                 closures = data.rewrites.clone();
                 callees = data.callees.clone();
                 variant_fields = data.variant_fields.clone();
                 conversions = data.conversions.clone();
                 links = data.links.clone();
-                claim_anchors(input, outcome, &data, &mut map)
+                claim_anchors(input, outcome, &data, &syntax.links, &mut map)
             }
             Some(Err(cause)) => {
                 map.gap = Some(format!("the claims give no anchor: {cause}"));
                 Vec::new()
             }
+            // [R106.15-1] Pass A with no compiled code: the paths of the files from their
+            // syntax, resolved with the item tree of each version.
             None => {
-                map.gap = Some(format!("the claims give no anchor: {NO_COMPILED}"));
-                Vec::new()
+                let resolver = syntax::SyntaxClaims::new([input.before, input.after]);
+                let data = resolver.claims(&input.step.agent.intent);
+                map.notes.extend(syntax::SyntaxClaims::waits(&input.step.agent.intent, &data));
+                claim_anchors(input, outcome, &data, &BTreeMap::new(), &mut map)
             }
         }
     };
@@ -578,7 +587,27 @@ fn is_type(kind: ItemKind) -> bool {
 /// [R79.2-1] [R79.2-2] The anchors of the claims of the intent files of a step, from the compiled
 /// claims, with the check of each anchor against the two trees. An anchor that does not fit is
 /// an error of its claim (R79.2-2).
-fn claim_anchors(input: &StepInput, outcome: &StepOutcome, data: &CompiledClaims, map: &mut AstMap) -> Vec<ClaimAnchor> {
+/// [R106.15-1] The error of a path of a statement that the item tree of pass A (`syntax`, the
+/// links of [`syntax::SyntaxClaims`]) and rustc resolve to two different items. `None`: the
+/// two give one item, or the item tree gives none.
+fn differs(syntax: &BTreeMap<String, Option<String>>, link: &str, side: usize, path: &str) -> Option<String> {
+    let found = syntax.get(link)?.as_deref()?;
+    let found = found.strip_prefix(facade(side)).unwrap_or(found);
+    (found != path).then(|| {
+        format!(
+            "[S0120] the path `{link}` names `{found}` in the item tree of {} and `{path}` for rustc: pass A places a statement by the item tree (R106.15-1); write the path of the definition",
+            version_words(side)
+        )
+    })
+}
+
+fn claim_anchors(
+    input: &StepInput,
+    outcome: &StepOutcome,
+    data: &CompiledClaims,
+    syntax: &BTreeMap<String, Option<String>>,
+    map: &mut AstMap,
+) -> Vec<ClaimAnchor> {
     let Ok(parsed) = crate::intent::parse_files(&input.step.agent.intent) else {
         return Vec::new();
     };
@@ -644,6 +673,10 @@ fn claim_anchors(input: &StepInput, outcome: &StepOutcome, data: &CompiledClaims
                             let Some(Some(def)) = data.links.get(&link) else { continue };
                             let def = def.strip_prefix(facade(side)).unwrap_or(def).to_string();
                             match joins[side].item(&def) {
+                                Joined::Item(path) if let Some(message) = differs(syntax, &link, side, &path) => {
+                                    error(k, message);
+                                    stop = true;
+                                }
                                 Joined::Item(path) => {
                                     // [R79.2-1] A property anchors only a function of its scope that
                                     // it calls; an empty `same` claim is the full compare of its
@@ -821,6 +854,10 @@ fn claim_anchors(input: &StepInput, outcome: &StepOutcome, data: &CompiledClaims
                             texts[side].insert(plain(&link, side));
                             let def = def.strip_prefix(facade(side)).unwrap_or(def).to_string();
                             match joins[side].item(&def) {
+                                Joined::Item(path) if let Some(message) = differs(syntax, &link, side, &path) => {
+                                    error(k, message);
+                                    stop = true;
+                                }
                                 Joined::Item(path) => {
                                     let kind = trees[side].items.get(&path).map_or(ItemKind::Other, |item| item.kind);
                                     if is_type(kind) {

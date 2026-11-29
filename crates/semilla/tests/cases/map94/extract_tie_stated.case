@@ -36,12 +36,12 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
   ✓ a1 same: extract `depot::total` into `depot::part` (holds: the MIR of `depot::part` put in at the call explains 1 element place(s) of the old body; 3 element place(s) differ: a real edit of its own (R94.6-1))
       places: depot::total/tail, depot::part
-      entries, in the list below: f2
+      entries, in the list below: f2, f3
   changed bodies: 0 equal MIR, 0 explained by claims, 3 MIR changes with no claim
     MIR changes with no claim: `depot::part` (src/lib.rs:5): an added body: `#[new(depot::part)] fn part_new(a: u32, b: u32) -> bool { let new = after::depot::part(a, b); true }`
     MIR changes with no claim: `depot::piece` (src/lib.rs:9): an added body: `#[new(depot::piece)] fn piece_new(a: u32, b: u32) -> bool { let new = after::depot::piece(a, b); true }`
     MIR changes with no claim: `depot::total` (src/lib.rs:1): the full compare: `#[same(depot::total)] fn total_same() {}`; a difference: `#[change(depot::total)] fn total_change(a: u32, b: u32) -> bool { … }` or `#[different(depot::total)] fn total_different() -> bool { … }`
-  changed lines: 8; stated: 7 (form: 7, sentence only: 0; 1 statement); for Semilla: 1; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 1 (1 statement); no proposal: 0 (0 hunks); changed nodes: 4 in 4 entries, 3 real edits, 0 not mapped; control-flow changes: 38 in entries (25 implicit, 3 explained by the check of a transformation), 0 in the section of R92.4-1
+  changed lines: 8; stated: 7 (form: 7, sentence only: 0; 1 statement); for Semilla: 1; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 1 (1 statement); no proposal: 0 (0 hunks); changed nodes: 4 in 5 entries, 3 real edits, 0 not mapped; control-flow changes: 38 in entries (25 implicit, 3 explained by the check of a transformation), 0 in the section of R92.4-1
   real edits:
   item `depot::piece`:
   ◆ f4 add (Semilla; R90.2-3, a body of the new MIR only): added `depot::piece` [added · code different]
@@ -67,15 +67,19 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: + panic `overflow` (src/lib.rs:6)
       control flow: … 4 more (semilla expand --step 0)
   transformations:
-  item `depot::total`:
-  ◆ f2 extract (a1; R94.1-1, the MIR of `depot::part` put in at the call explains 1 element place(s); 3 element place(s) differ: a real edit of its own (R94.1-2); 2 nodes; one change (R92.6-1)): added statement `part(a, b).min(piece(a, b))` at `depot::total/tail`; added `depot::part` [semantics · code different]
+  item `depot::part`:
+  ◆ f3 extract (a1; R94.1-1, the new callee of the extract in `depot::total`; the compiled code of this entry and of f2 is one extract of a statement of the agent (R106.15-2)): added `depot::part` [added · code different]
       stated by a1: the form holds (`--same 'extract `depot::total` into `depot::part`'`)
-      affected bodies: depot::total, depot::part
+      affected bodies: depot::part
       graph: no change after the check: the check of the extract explains 3 graph change(s)
+  item `depot::total`:
+  ◆ f2 extract (a1; R94.1-1, the MIR of `depot::part` put in at the call explains 1 element place(s); 3 element place(s) differ: a real edit of its own (R94.1-2); the compiled code of this entry and of f3 is one extract of a statement of the agent (R106.15-2)): added statement `part(a, b).min(piece(a, b))` at `depot::total/tail` [semantics · code different]
+      stated by a1: the form holds (`--same 'extract `depot::total` into `depot::part`'`)
+      affected bodies: depot::total (with 1 other edit of this body)
       equivalence: MIR changes
   cover: each of the 8 changed line(s) is in a fact
   control flow: 3 bodies
-    depot::part (src/lib.rs:5): graph added: +2 overflow checks (implicit), +2 panics (implicit), +4 arrows (implicit); explained by f2 (3 graph changes)
+    depot::part (src/lib.rs:5): graph added: +2 overflow checks (implicit), +2 panics (implicit), +4 arrows (implicit); explained by f3 (3 graph changes)
     depot::piece (src/lib.rs:9): graph added: 6 points, 5 arrows
     depot::total (src/lib.rs:1): graph changes: +3 calls, −2 checks, −2 panics, +4 arrows, −5 arrows; MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
@@ -88,5 +92,7 @@ remaining diff: 0 hunk(s), 0 of 8 changed line(s) with no proposal; 1 proposed b
     no position
 ◆ f5 add (Semilla; R94.1-2, 3 MIR element place(s) that differ after the callee is put in at the call): the code of the extract of `depot::part` that the MIR does not explain: new `part(a, b).min(piece(a, b))`, `piece(a, b)`, `a * 3 + b` [semantics · code different]
     lines: src/lib.rs:2, src/lib.rs:6
-◆ f2 extract (a1; R94.1-1, the MIR of `depot::part` put in at the call explains 1 element place(s); 3 element place(s) differ: a real edit of its own (R94.1-2); 2 nodes; one change (R92.6-1)): added statement `part(a, b).min(piece(a, b))` at `depot::total/tail`; added `depot::part` [semantics · code different]
-    lines: src/lib.rs:2-8
+◆ f3 extract (a1; R94.1-1, the new callee of the extract in `depot::total`; the compiled code of this entry and of f2 is one extract of a statement of the agent (R106.15-2)): added `depot::part` [added · code different]
+    lines: src/lib.rs:4-8
+◆ f2 extract (a1; R94.1-1, the MIR of `depot::part` put in at the call explains 1 element place(s); 3 element place(s) differ: a real edit of its own (R94.1-2); the compiled code of this entry and of f3 is one extract of a statement of the agent (R106.15-2)): added statement `part(a, b).min(piece(a, b))` at `depot::total/tail` [semantics · code different]
+    lines: src/lib.rs:2-3

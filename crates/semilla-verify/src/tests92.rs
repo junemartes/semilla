@@ -474,7 +474,8 @@ fn joined(stated: bool) -> StepOutcome {
 }
 
 #[test]
-fn a_transformation_that_semilla_derives_joins_no_entries_and_is_a_label() {
+fn a_transformation_joins_no_entries_and_is_a_label() {
+    // [R106.13-1] A transformation that Semilla derives: two entries with the label.
     let derived = joined(false);
     assert_eq!(derived.report.facts.len(), 2, "{:#?}", derived.report.facts);
     for (fact, other) in derived.report.facts.iter().zip(["f2", "f1"]) {
@@ -485,10 +486,18 @@ fn a_transformation_that_semilla_derives_joins_no_entries_and_is_a_label() {
             "{fact:#?}"
         );
     }
-    // Negative: the join of a statement of the agent makes one entry, with no label.
+    // [R106.15-2] The transformation of a statement of the agent: two entries too, with the
+    // label of the statement.
     let stated = joined(true);
-    assert_eq!(stated.report.facts.len(), 1, "{:#?}", stated.report.facts);
-    assert!(!stated.report.facts[0].check.contains("R106.13-1"), "{:#?}", stated.report.facts[0]);
+    assert_eq!(stated.report.facts.len(), 2, "{:#?}", stated.report.facts);
+    for (fact, other) in stated.report.facts.iter().zip(["f2", "f1"]) {
+        assert!(
+            fact.check.contains(&format!(
+                "the compiled code of this entry and of {other} is one extract of a statement of the agent (R106.15-2)"
+            )) && !fact.check.contains("R106.13-1"),
+            "{fact:#?}"
+        );
+    }
 }
 
 #[test]

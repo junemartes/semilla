@@ -45,7 +45,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
   ✓ a1 same: relation `fn g` (the pair of types, .semilla/intent/step.rs) (holds: `(T, usize)` → `shop::G<T>`, 2 field line(s); 3 node(s) follow in 2 body(ies) (R103.3-1))
       places: shop::first/sig/param[x], shop::make/sig/ret, shop::make/tail, shop::G, shop::G.0, shop::G.1
-      entries, in the list below: f1
+      entries, in the list below: f1, f2, f3
   intent (0 claim(s), 1 hint(s); a claim is a proof only if it is proved):
   · i1 `#[relation()] fn g(old: (T, usize))` (.semilla/intent/step.rs:3): hint: the pair of types holds (fact a1 of the agent: holds: `(T, usize)` → `shop::G<T>`, 2 field line(s); 3 node(s) follow in 2 body(ies) (R103.3-1)); the form check reads the field table and the code that follows; it proves nothing alone
   semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
@@ -53,27 +53,39 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       MIR changes with no claim: `shop::G` (src/lib.rs:1): no template: error[S0112]: the scope path `before::shop::G` names no item of the version
       MIR changes with no claim: `shop::first` (src/lib.rs:3): the signature changes (`fn first < T : Copy > (x : (T , usize)) -> T` → `fn first < T : Copy > (x : G < T >) -> T`): no property template (the type `(T, usize)` of the parameter `x` has no form in a claim (a generic parameter)); a difference: `#[change(shop::first)] fn first_change() -> bool { … }` or `#[different(shop::first)] fn first_different() -> bool { … }`
       MIR changes with no claim: `shop::make` (src/lib.rs:7): the signature changes (`fn make < T > (x : T) -> (T , usize)` → `fn make < T > (x : T) -> G < T >`): no property template (the type `T` of the parameter `x` has no form in a claim (a generic parameter)); a difference: `#[change(shop::make)] fn make_change() -> bool { … }` or `#[different(shop::make)] fn make_different() -> bool { … }`
-  changed lines: 8; stated: 8 (form: 8, sentence only: 0; 1 statement); for Semilla: 0; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); changed nodes: 6 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 3 in entries (0 implicit), 0 in the section of R92.4-1
+  changed lines: 8; stated: 8 (form: 8, sentence only: 0; 1 statement); for Semilla: 0; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); changed nodes: 6 in 3 entries, 3 real edits, 0 not mapped; control-flow changes: 3 in entries (0 implicit), 0 in the section of R92.4-1
   what each statement proves:
   #[relation] fn g at .semilla/intent/step.rs:3 (a1): the form holds; only it explains 8 changed line(s): src/lib.rs:1, src/lib.rs:2, src/lib.rs:3, src/lib.rs:7, src/lib.rs:8, src/lib.rs:-1, and 2 more
   check: `(T, usize)` → `shop::G<T>`, 2 field line(s); 3 node(s) follow in 2 body(ies) (R103.3-1)
   judgment: equal code under the map for each use that follows (R103.3-1); not decided for each other use
   no proposal: 0 of 8 changed line(s) after the file
   real edits:
+  item `shop::G`:
+  ◆ f3 type change (a1; R103.4-1, the pair of types `fn g` holds: `(T, usize)` → `shop::G<T>`; 2 field line(s): 2 maps; 3 node(s) follow in 2 body(ies); equal code under the map: 2 body(ies) (a guarantee for each body: the table has only "maps" lines); 0 use(s) that do more (statement 1); 3 nodes; the compiled code of this entry and of f1 is one type change of a statement of the agent (R106.15-2)): added `shop::G` (the public API changes: a different crate can now use the item) [added · code different]
+      stated by a1: the form holds (`--same 'relation `fn g` (the pair of types, .semilla/intent/step.rs)'`)
+      affected bodies: shop::G, shop::first
+      through: `shop::G` (1 body), `shop::G.0` (1 body), `shop::first` (1 body)
+      graph: +1 body, +1 return, +1 arrow
+      control flow: + graph of `shop::G`: 2 points, 1 arrow (semilla expand --step 0)
+      ! public API: the compare does not cover the code of a different crate
   item `shop::first`:
-  ◆ f1 type change (a1; R103.4-1, the pair of types `fn g` holds: `(T, usize)` → `shop::G<T>`; 2 field line(s): 2 maps; 3 node(s) follow in 2 body(ies); equal code under the map: 2 body(ies) (a guarantee for each body: the table has only "maps" lines); 0 use(s) that do more (statement 1); 6 nodes; one change (R92.6-1)): changed signature `shop::first/sig/param[x]`: `x : (T , usize)` → `x : G < T >`; changed signature `shop::make/sig/ret`: `-> (T , usize)` → `-> G < T >`; changed statement `shop::make/tail`: `(x , 1)` → `G (x , 1)`; added struct `shop::G`: `pub struct G<T>(pub T, pub usize);`; added field `shop::G.0`: `pub struct G<T>(pub T, pub usize);`; added field `shop::G.1`: `pub struct G<T>(pub T, pub usize);` [declaration · code different]
+  ◆ f1 type change (a1; R103.4-1, the pair of types `fn g` holds: `(T, usize)` → `shop::G<T>`; 2 field line(s): 2 maps; 3 node(s) follow in 2 body(ies); equal code under the map: 2 body(ies) (a guarantee for each body: the table has only "maps" lines); 0 use(s) that do more (statement 1); 2 nodes; the compiled code of this entry and of f2, f3 is one type change of a statement of the agent (R106.15-2)): changed signature `shop::first/sig/param[x]`: `x : (T , usize)` → `x : G < T >`; changed signature `shop::make/sig/ret`: `-> (T , usize)` → `-> G < T >` [declaration · code different]
       stated by a1: the form holds (`--same 'relation `fn g` (the pair of types, .semilla/intent/step.rs)'`)
       field 1 (`shop::G.0`): maps `(T, usize).0`
       field 2 (`shop::G.1`): maps `(T, usize).1`
       follows (R103.3-1): 3 node(s) in 2 body(ies): `shop::first`, `shop::make`
       equal code under the map (a guarantee for each body: the table has only "maps" lines): `shop::first`, `shop::make`
       2 site(s): type `(T, usize)` → `G<T>` (in shop::first, shop::make)
-      affected bodies: shop::first, shop::make, shop::G
-      through: `shop::G` (1 body), `shop::G.0` (1 body), `shop::first` (1 body)
-      graph: +1 body, +1 return, +1 arrow
-      control flow: + graph of `shop::G`: 2 points, 1 arrow (semilla expand --step 0)
+      affected bodies: shop::first, shop::make
+      through: `shop::first` (1 body)
+      graph: same graph (the edit keeps the control flow)
       equivalence: `shop::first`: MIR changes
       equivalence: `shop::make`: equivalent alone (proved by equal MIR); the body: MIR changes
+  item `shop::make`:
+  ◆ f2 type change (a1; R103.4-1, the pair of types `fn g` holds: `(T, usize)` → `shop::G<T>`; 2 field line(s): 2 maps; 3 node(s) follow in 2 body(ies); equal code under the map: 2 body(ies) (a guarantee for each body: the table has only "maps" lines); 0 use(s) that do more (statement 1); the compiled code of this entry and of f1 is one type change of a statement of the agent (R106.15-2)): changed call: `(x, 1)` → `G(x, 1)` at `shop::make/tail` [semantics · code different]
+      stated by a1: the form holds (`--same 'relation `fn g` (the pair of types, .semilla/intent/step.rs)'`)
+      affected bodies: shop::make (with 1 other edit of this body)
+      graph: same graph (the edit keeps the control flow)
       equivalence: not checked alone (the variant with only this edit does not compile); the body: MIR changes
   cover: each of the 8 changed line(s) is in a fact
   control flow: 3 bodies
@@ -84,5 +96,9 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
 
 remaining diff: 0 hunk(s), 0 of 8 changed line(s) with no proposal; 0 proposed by Semilla (0 statements)
 === positions
-◆ f1 type change (a1; R103.4-1, the pair of types `fn g` holds: `(T, usize)` → `shop::G<T>`; 2 field line(s): 2 maps; 3 node(s) follow in 2 body(ies); equal code under the map: 2 body(ies) (a guarantee for each body: the table has only "maps" lines); 0 use(s) that do more (statement 1); 6 nodes; one change (R92.6-1)): changed signature `shop::first/sig/param[x]`: `x : (T , usize)` → `x : G < T >`; changed signature `shop::make/sig/ret`: `-> (T , usize)` → `-> G < T >`; changed statement `shop::make/tail`: `(x , 1)` → `G (x , 1)`; added struct `shop::G`: `pub struct G<T>(pub T, pub usize);`; added field `shop::G.0`: `pub struct G<T>(pub T, pub usize);`; added field `shop::G.1`: `pub struct G<T>(pub T, pub usize);` [declaration · code different]
-    lines: src/lib.rs:1-3, src/lib.rs:7-8, src/lib.rs:-1, src/lib.rs:-5-6
+◆ f3 type change (a1; R103.4-1, the pair of types `fn g` holds: `(T, usize)` → `shop::G<T>`; 2 field line(s): 2 maps; 3 node(s) follow in 2 body(ies); equal code under the map: 2 body(ies) (a guarantee for each body: the table has only "maps" lines); 0 use(s) that do more (statement 1); 3 nodes; the compiled code of this entry and of f1 is one type change of a statement of the agent (R106.15-2)): added `shop::G` (the public API changes: a different crate can now use the item) [added · code different]
+    lines: src/lib.rs:1
+◆ f1 type change (a1; R103.4-1, the pair of types `fn g` holds: `(T, usize)` → `shop::G<T>`; 2 field line(s): 2 maps; 3 node(s) follow in 2 body(ies); equal code under the map: 2 body(ies) (a guarantee for each body: the table has only "maps" lines); 0 use(s) that do more (statement 1); 2 nodes; the compiled code of this entry and of f2, f3 is one type change of a statement of the agent (R106.15-2)): changed signature `shop::first/sig/param[x]`: `x : (T , usize)` → `x : G < T >`; changed signature `shop::make/sig/ret`: `-> (T , usize)` → `-> G < T >` [declaration · code different]
+    lines: src/lib.rs:2-3, src/lib.rs:7, src/lib.rs:-1, src/lib.rs:-5
+◆ f2 type change (a1; R103.4-1, the pair of types `fn g` holds: `(T, usize)` → `shop::G<T>`; 2 field line(s): 2 maps; 3 node(s) follow in 2 body(ies); equal code under the map: 2 body(ies) (a guarantee for each body: the table has only "maps" lines); 0 use(s) that do more (statement 1); the compiled code of this entry and of f1 is one type change of a statement of the agent (R106.15-2)): changed call: `(x, 1)` → `G(x, 1)` at `shop::make/tail` [semantics · code different]
+    lines: src/lib.rs:8, src/lib.rs:-6

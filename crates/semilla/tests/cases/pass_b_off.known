@@ -4,57 +4,17 @@
 # the differences (the count of the nodes, the owners, the entries, the remaining diff).
 compiled/equiv_quote  # owner, entries, remaining
 compiled/expand_attr_one_owner  # owner, entries, remaining
-compiled/reach_closure  # owner
 map101/arm_with_more_edit  # owner, entries, remaining
 map101/if_err_to_call  # owner, entries, remaining
-map101/match_to_call  # entries
-map102/module_sentence_narrower_wins  # owner
-map102/new_maps_members  # owner
-map102/qualified_trait_path  # owner
-map102/sentence_explains_no_line  # owner
 map103/derived_tie  # remaining
-map103/follows_and_more  # entries
-map103/generic_hole  # entries
-map103/nested_field  # entries
-map103/site_types  # entries
-map103/tuple_to_struct  # entries
-map103/unit_result_core_module  # entries
-map103/variant_gets_field  # entries
-map104/block_between_methods  # entries
-map104/merge_two  # entries
-map104/split_changed_element  # entries
-map104/split_two  # entries
-map105/added_item  # owner
-map105/changed_one_edit  # owner
-map105/changed_three_edits  # owner
-map105/equal_code_judgment  # entries
 map105/feature_item  # owner
-map105/field_closure  # owner
 map105/more_context  # entries
-map105/moved_code_between_bodies  # entries
-map105/moved_code_extract  # entries
-map105/moved_code_merge  # entries
-map105/moved_code_split  # entries
-map105/moved_code_split_edit  # entries
-map105/moved_code_split_no_edit  # entries
-map105/private_item  # owner
-map105/reexport_path  # owner
-map105/reshaped_tuple_struct  # entries
 map105/scope_rewritten_in  # entries
-map105/trait_method  # owner
-map106/borrow_view_methods  # entries
-map106/borrow_view_moves  # entries
 map106/narrower_scope_other_order  # entries
 map106/narrower_scope_owns_site  # entries
-map106p3/proposal_confirmed  # owner
-map106p3/scope_function_not_type  # owner
-map106p3/sentence_on_guarantee  # owner
-map107/count_line  # owner
-map107/feature_forms  # owner, entries
-map107/statement_numbers  # owner
+map106p4/statement_cfg_waits  # owner
+map107/feature_forms  # owner
 map94/extract_tie  # remaining
-map94/extract_tie_stated  # entries
-map94/statement_extract_holds  # entries
 map95/generic_two_impls  # owner, entries, remaining
 map95/trait_object_call  # owner, entries, remaining
 map97/scope_keeps_other_nodes  # entries
@@ -63,7 +23,3 @@ map97/tie_two_bindings  # remaining
 names70/pub_use_through_use_name  # entries
 r68/u4_pub_use_same_type  # entries
 r68/u9_std_core_impl  # count, owner, entries
-suggest75/confirmed  # owner
-suggest75/mut_write  # owner
-suggest75/own_debug  # owner
-suggest75/private_caller  # owner

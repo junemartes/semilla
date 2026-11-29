@@ -361,16 +361,14 @@ fn a_call_of_a_generic_claim_anchors_the_definition_with_its_parameters() {
 
 // rule- R79.2-1
 #[test]
-fn the_anchor_comes_from_the_definition_that_rustc_resolved_never_from_the_text() {
-    // No compiled claims: no anchor, and the map says why.
+fn the_anchor_of_pass_a_comes_from_the_item_tree_and_rustc_names_the_same_item() {
+    // [R106.15-1] No compiled claims: pass A resolves the scope with the item tree.
     let run = run79(&files(&lib(OLD)), &files(&lib(NEW)), Some(CLAIM_F), None, false);
-    assert!(open(run.entry("added", "demo::f/S1")));
-    assert!(
-        run.map().gap.as_deref().is_some_and(|gap| gap.contains("the claims that rustc compiles")),
-        "{:?}",
-        run.map().gap
-    );
-    // The scope text `demo::f` resolves (by rustc) to `demo::g`: the anchor is `g`.
+    let inserted = run.entry("added", "demo::f/S1");
+    assert_eq!((inserted.state, inserted.by.as_str()), (AstState::Claim, "i1"), "{:?}", run.map().anchors);
+    assert!(run.map().gap.is_none(), "{:?}", run.map().gap);
+    // Negative: rustc resolves the scope text `demo::f` to `demo::g`, and the item tree to
+    // `demo::f`: an error that names the two, and no anchor.
     let data = compiled(
         &[("before::demo::f", Some("before::demo::g")), ("after::demo::f", Some("after::demo::g"))],
         &[("f_same", &["demo::g"], &["demo::g"])],
@@ -378,7 +376,15 @@ fn the_anchor_comes_from_the_definition_that_rustc_resolved_never_from_the_text(
     );
     let run = run79(&files(&lib(OLD)), &files(&lib(NEW)), Some(CLAIM_F), Some(Ok(data)), false);
     assert!(open(run.entry("added", "demo::f/S1")));
-    assert_eq!(run.entry("added", "demo::g/S0").state, AstState::Claim);
+    assert_ne!(run.entry("added", "demo::g/S0").state, AstState::Claim);
+    assert!(
+        run.map()
+            .errors
+            .iter()
+            .any(|line| line.contains("names `demo::f` in the item tree of the old version and `demo::g` for rustc")),
+        "{:?}",
+        run.map().errors
+    );
     // A property that does not call the new version gives no anchor of it.
     let data = compiled(
         &[("before::demo::f", Some("before::demo::f")), ("after::demo::f", Some("after::demo::f"))],
@@ -395,6 +401,30 @@ fn the_anchor_comes_from_the_definition_that_rustc_resolved_never_from_the_text(
         run.map().anchors.iter().any(|line| line == "i1: same `demo::f` → (none)"),
         "{:?}",
         run.map().anchors
+    );
+}
+
+#[test]
+fn pass_a_follows_a_use_line_and_a_cfg_condition_waits_for_the_compiled_check() {
+    // [R106.15-1] The scope `demo::f` names `demo::inner::f` through a `use` line of the item
+    // tree, with no compiled claims.
+    let old = "mod inner {\n    pub fn f(x: u32) -> u32 {\n        x\n    }\n}\npub use inner::f;\n";
+    let new = "mod inner {\n    pub fn f(x: u32) -> u32 {\n        let y = x;\n        y\n    }\n}\npub use inner::f;\n";
+    let run = run79(&[("src/lib.rs", old)], &[("src/lib.rs", new)], Some(CLAIM_F), None, false);
+    let inserted = run.entry("added", "demo::inner::f/S0");
+    assert_eq!((inserted.state, inserted.by.as_str()), (AstState::Claim, "i1"), "{:?}", run.map().anchors);
+    // Negative: an item with a `cfg` condition needs the configuration of the build, so the
+    // statement waits for pass B and maps no node.
+    let gated = |text: &str| text.replace("pub fn f", "#[cfg(any())]\n    pub fn f");
+    let run = run79(&[("src/lib.rs", &gated(old))], &[("src/lib.rs", &gated(new))], Some(CLAIM_F), None, false);
+    assert_ne!(run.entry("added", "demo::inner::f/S0").state, AstState::Claim, "{:?}", run.map().anchors);
+    assert!(
+        run.map()
+            .notes
+            .iter()
+            .any(|note| note.contains("the scope `demo::f` of a statement waits for the compiled check (R106.15-1)")),
+        "{:?}",
+        run.map().notes
     );
 }
 

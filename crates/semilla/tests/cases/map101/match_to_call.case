@@ -14,7 +14,7 @@ must_match: 2 case\(s\): 1 undefined on the two sides, 1 equal code
 must_match: case 1 \(`r` is `Err`\): undefined on the two sides
 must_match: case 2 \(`r` is `Ok`\): equal code
 must_match: see the case table
-must_match: 1 real edits
+must_match: 4 real edits
 === both Cargo.toml
 [package]
 name = "shop"
@@ -68,14 +68,14 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
   ✓ a1 same: rewrite `fn ok_or_unreachable` (the closure form, .semilla/intent/step.rs) (holds: the closure pair fits 2 site(s), each with one binding (R97.2-2): `shop::first` (src/lib.rs:-2), `shop::second` (src/lib.rs:-10))
       places: shop::first/S0, shop::second/S0/body/tail, shop::second/S0/body/S0
-      entries, in the list below: f1
+      entries, in the list below: f1, f2, f3, f4
   intent (0 claim(s), 1 hint(s); a claim is a proof only if it is proved):
   · i1 `#[rewrite()] fn ok_or_unreachable()` (.semilla/intent/step.rs:3): hint: the check of `--same 'rewrite fn ok_or_unreachable in .semilla/intent/step.rs'` holds (fact a1 of the agent: holds: the closure pair fits 2 site(s), each with one binding (R97.2-2): `shop::first` (src/lib.rs:-2), `shop::second` (src/lib.rs:-10)); a hint pairs the old and the new code and explains no body: a claim states the behavior
   semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
     changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
       MIR changes with no claim: `shop::first` (src/lib.rs:1): the full compare: `#[same(shop::first)] fn first_same() {}`; a difference: `#[change(shop::first)] fn first_change(r: Result<u32, ()>) -> bool { … }` or `#[different(shop::first)] fn first_different() -> bool { … }`
       MIR changes with no claim: `shop::second` (src/lib.rs:5): the full compare: `#[same(shop::second)] fn second_same() {}`; a difference: `#[change(shop::second)] fn second_change(r: Result<u8, ()>) -> bool { … }` or `#[different(shop::second)] fn second_different() -> bool { … }`
-  changed lines: 12; stated: 12 (form: 12, sentence only: 0; 1 statement); for Semilla: 0; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); changed nodes: 4 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 16 in entries (0 implicit), 0 in the section of R92.4-1
+  changed lines: 12; stated: 12 (form: 12, sentence only: 0; 1 statement); for Semilla: 0; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); changed nodes: 4 in 4 entries, 4 real edits, 0 not mapped; control-flow changes: 16 in entries (0 implicit), 0 in the section of R92.4-1
   what each statement proves:
   #[rewrite] fn ok_or_unreachable at .semilla/intent/step.rs:3 (a1): the form holds; only it explains 12 changed line(s): src/lib.rs:2, src/lib.rs:6, src/lib.rs:-2, src/lib.rs:-3, src/lib.rs:-4, src/lib.rs:-5, and 6 more
   check: the closure pair fits 2 site(s), each with one binding (R97.2-2): `shop::first` (src/lib.rs:-2), `shop::second` (src/lib.rs:-10); at the first site the parameter `r` binds to `r`; case table: 1 undefined on the two sides, 1 equal code
@@ -83,7 +83,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   no proposal: 0 of 12 changed line(s) after the file
   real edits:
   item `shop::first`:
-  ◆ f1 replace (a1; R97.3-1, the form of `fn ok_or_unreachable` holds at 2 site(s): `shop::first` (src/lib.rs:2), `shop::second` (src/lib.rs:10); 2 case(s): 1 undefined on the two sides, 1 equal code (form); at the first site the parameter `r` binds to `r`; a real edit that the statement states (statement 1); 4 nodes; one change (R92.6-1)): deleted statement [1] at `shop::first/S0`; added `unsafe` `unsafe { r.unwrap_unchecked() }` at `shop::first/S0`; added statement `r.unwrap_unchecked()` at `shop::second/S0/body/tail`; deleted statement `match r { Ok(v) => v, Err(_) => core::hint::unreachable_unchecked(), }` at `shop::second/S0/body/S0` [semantics · code different]
+  ◆ f1 replace (a1; R97.3-1, the form of `fn ok_or_unreachable` holds at 2 site(s): `shop::first` (src/lib.rs:2), `shop::second` (src/lib.rs:10); 2 case(s): 1 undefined on the two sides, 1 equal code (form); at the first site the parameter `r` binds to `r`; a real edit that the statement states (statement 1); the compiled code of this entry and of f2, f3, f4 is one replace of a statement of the agent (R106.15-2)): deleted statement [1] at `shop::first/S0` [semantics · code different]
         [1] match r {
                 Ok(v) => v,
                 Err(_) => unsafe { core::hint::unreachable_unchecked() },
@@ -92,12 +92,37 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       case 1 (`r` is `Err`): undefined on the two sides (the two paths end in `unreachable`)
       case 2 (`r` is `Ok`): equal code (both returns `((r as Ok).Ok.0: T)`)
       the types at the sites (R103.7-3): `shop::first` (`T` = `u32`, `E` = `()`); `shop::second` (`T` = `u8`, `E` = `()`)
-      affected bodies: shop::first, shop::second
-      graph: +2 calls, −2 branches, −2 panics, +4 arrows, −6 arrows; see the case table
-      control flow: + call `Result::<u32, ()>::unwrap_unchecked` (src/lib.rs:2): return → return
+      affected bodies: shop::first (with 1 other edit of this body)
+      graph: −1 branch (`r`), −1 panic, −3 arrows; see the case table
       control flow: − branch `r` (src/lib.rs:-2): std::result::Result::Ok → return, std::result::Result::Err → panic `unreachable_unchecked`
       control flow: − panic `unreachable_unchecked` (src/lib.rs:-4)
-      control flow: … 7 more (semilla expand --step 0)
+      control flow: − arrow entry (src/lib.rs:-1) → branch `r` (src/lib.rs:-2)
+      equivalence: MIR changes
+      ! unsafe code: the changed body has an `unsafe` block
+  ◆ f2 replace (a1; R97.3-1, the form of `fn ok_or_unreachable` holds at 2 site(s): `shop::first` (src/lib.rs:2), `shop::second` (src/lib.rs:10); 2 case(s): 1 undefined on the two sides, 1 equal code (form); at the first site the parameter `r` binds to `r`; a real edit that the statement states (statement 1); the compiled code of this entry and of f1 is one replace of a statement of the agent (R106.15-2)): added `unsafe` `unsafe { r.unwrap_unchecked() }` at `shop::first/S0` [semantics · code different]
+      stated by a1: the form holds (`--same 'rewrite `fn ok_or_unreachable` (the closure form, .semilla/intent/step.rs)'`)
+      affected bodies: shop::first (with 1 other edit of this body)
+      graph: +1 call (`Result::<u32, ()>::unwrap_unchecked`), +2 arrows
+      control flow: + call `Result::<u32, ()>::unwrap_unchecked` (src/lib.rs:2): return → return
+      control flow: + arrow entry (src/lib.rs:1) → call `Result::<u32, ()>::unwrap_unchecked` (src/lib.rs:2)
+      equivalence: MIR changes
+      ! unsafe code: the changed body has an `unsafe` block
+  item `shop::second`:
+  ◆ f3 replace (a1; R97.3-1, the form of `fn ok_or_unreachable` holds at 2 site(s): `shop::first` (src/lib.rs:2), `shop::second` (src/lib.rs:10); 2 case(s): 1 undefined on the two sides, 1 equal code (form); at the first site the parameter `r` binds to `r`; a real edit that the statement states (statement 1); the compiled code of this entry and of f1 is one replace of a statement of the agent (R106.15-2)): added statement `r.unwrap_unchecked()` at `shop::second/S0/body/tail` [semantics · code different]
+      stated by a1: the form holds (`--same 'rewrite `fn ok_or_unreachable` (the closure form, .semilla/intent/step.rs)'`)
+      affected bodies: shop::second (with 1 other edit of this body)
+      graph: +1 call (`Result::<u8, ()>::unwrap_unchecked`), +2 arrows
+      control flow: + call `Result::<u8, ()>::unwrap_unchecked` (src/lib.rs:6): return → return
+      control flow: + arrow entry (src/lib.rs:5) → call `Result::<u8, ()>::unwrap_unchecked` (src/lib.rs:6)
+      equivalence: MIR changes
+      ! unsafe code: the changed body has an `unsafe` block
+  ◆ f4 replace (a1; R97.3-1, the form of `fn ok_or_unreachable` holds at 2 site(s): `shop::first` (src/lib.rs:2), `shop::second` (src/lib.rs:10); 2 case(s): 1 undefined on the two sides, 1 equal code (form); at the first site the parameter `r` binds to `r`; a real edit that the statement states (statement 1); the compiled code of this entry and of f1 is one replace of a statement of the agent (R106.15-2)): deleted statement `match r { Ok(v) => v, Err(_) => core::hint::unreachable_unchecked(), }` at `shop::second/S0/body/S0` [semantics · code different]
+      stated by a1: the form holds (`--same 'rewrite `fn ok_or_unreachable` (the closure form, .semilla/intent/step.rs)'`)
+      affected bodies: shop::second (with 1 other edit of this body)
+      graph: −1 branch (`r`), −1 panic, −3 arrows
+      control flow: − branch `r` (src/lib.rs:-10): std::result::Result::Ok → return, std::result::Result::Err → panic `unreachable_unchecked`
+      control flow: − panic `unreachable_unchecked` (src/lib.rs:-12)
+      control flow: − arrow entry (src/lib.rs:-8) → branch `r` (src/lib.rs:-10)
       equivalence: MIR changes
       ! unsafe code: the changed body has an `unsafe` block
   cover: each of the 12 changed line(s) is in a fact
@@ -111,5 +136,11 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
 
 remaining diff: 0 hunk(s), 0 of 12 changed line(s) with no proposal; 0 proposed by Semilla (0 statements)
 === positions
-◆ f1 replace (a1; R97.3-1, the form of `fn ok_or_unreachable` holds at 2 site(s): `shop::first` (src/lib.rs:2), `shop::second` (src/lib.rs:10); 2 case(s): 1 undefined on the two sides, 1 equal code (form); at the first site the parameter `r` binds to `r`; a real edit that the statement states (statement 1); 4 nodes; one change (R92.6-1)): deleted statement [1] at `shop::first/S0`; added `unsafe` `unsafe { r.unwrap_unchecked() }` at `shop::first/S0`; added statement `r.unwrap_unchecked()` at `shop::second/S0/body/tail`; deleted statement `match r { Ok(v) => v, Err(_) => core::hint::unreachable_unchecked(), }` at `shop::second/S0/body/S0` [semantics · code different]
-    lines: src/lib.rs:2, src/lib.rs:6, src/lib.rs:-2-5, src/lib.rs:-9-14
+◆ f1 replace (a1; R97.3-1, the form of `fn ok_or_unreachable` holds at 2 site(s): `shop::first` (src/lib.rs:2), `shop::second` (src/lib.rs:10); 2 case(s): 1 undefined on the two sides, 1 equal code (form); at the first site the parameter `r` binds to `r`; a real edit that the statement states (statement 1); the compiled code of this entry and of f2, f3, f4 is one replace of a statement of the agent (R106.15-2)): deleted statement [1] at `shop::first/S0` [semantics · code different]
+    lines: src/lib.rs:-2-5
+◆ f2 replace (a1; R97.3-1, the form of `fn ok_or_unreachable` holds at 2 site(s): `shop::first` (src/lib.rs:2), `shop::second` (src/lib.rs:10); 2 case(s): 1 undefined on the two sides, 1 equal code (form); at the first site the parameter `r` binds to `r`; a real edit that the statement states (statement 1); the compiled code of this entry and of f1 is one replace of a statement of the agent (R106.15-2)): added `unsafe` `unsafe { r.unwrap_unchecked() }` at `shop::first/S0` [semantics · code different]
+    lines: src/lib.rs:2
+◆ f3 replace (a1; R97.3-1, the form of `fn ok_or_unreachable` holds at 2 site(s): `shop::first` (src/lib.rs:2), `shop::second` (src/lib.rs:10); 2 case(s): 1 undefined on the two sides, 1 equal code (form); at the first site the parameter `r` binds to `r`; a real edit that the statement states (statement 1); the compiled code of this entry and of f1 is one replace of a statement of the agent (R106.15-2)): added statement `r.unwrap_unchecked()` at `shop::second/S0/body/tail` [semantics · code different]
+    lines: src/lib.rs:6
+◆ f4 replace (a1; R97.3-1, the form of `fn ok_or_unreachable` holds at 2 site(s): `shop::first` (src/lib.rs:2), `shop::second` (src/lib.rs:10); 2 case(s): 1 undefined on the two sides, 1 equal code (form); at the first site the parameter `r` binds to `r`; a real edit that the statement states (statement 1); the compiled code of this entry and of f1 is one replace of a statement of the agent (R106.15-2)): deleted statement `match r { Ok(v) => v, Err(_) => core::hint::unreachable_unchecked(), }` at `shop::second/S0/body/S0` [semantics · code different]
+    lines: src/lib.rs:-9-14

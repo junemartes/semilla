@@ -106,13 +106,23 @@ pub(crate) fn apply(input: &StepInput, outcome: &mut StepOutcome) {
         };
         // [R106.3-1] When each body of the pair is equal code under the maps, a change of the
         // compiled code with no edit at its place (R92.4-1) is the change that the maps explain.
-        let explained = |other: &Fact| differ.is_empty() && !under_types.is_empty() && other.no_edit();
+        // [R106.15-2] An entry of the nodes of such a pair of types is a part of its map too:
+        // the pair of types joins no entries, so its nodes in the bodies of the pair are
+        // entries of their own.
+        let typed_facts: std::collections::BTreeSet<usize> = typed
+            .iter()
+            .filter(|pair| under_types.iter().any(|body| pair.equal.contains(body)))
+            .flat_map(|pair| &pair.edits)
+            .filter_map(|edit| outcome.fact_of.get(*edit).copied().flatten())
+            .collect();
+        let explained = |at: usize, other: &Fact| differ.is_empty() && !under_types.is_empty() && (other.no_edit() || typed_facts.contains(&at));
         let mut others: Vec<String> = outcome
             .report
             .facts
             .iter()
-            .filter(|other| inside(other) && !explained(other))
-            .map(|other| other.id.clone())
+            .enumerate()
+            .filter(|(at, other)| inside(other) && !explained(*at, other))
+            .map(|(_, other)| other.id.clone())
             .collect();
         // [R104.1-2] The new gate: the attribute edits of an owner of the new or the old path.
         let gate = outcome

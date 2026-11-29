@@ -59,14 +59,14 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
   ✓ a1 same: extract `shop::Shop::load` into `shop::Shop::save` (holds: the map check finds 8 element place(s) of moved code (equal under the maps) (R104.4-1))
       places: shop::Shop::load/S1, shop::Shop::save/S1
-      entries, in the list below: f1
+      entries, in the list below: f1, f2
   intent (1 claim(s); a claim is a proof only if it is proved):
   · i1 `#[extract(shop::Shop::load, shop::Shop::save)] fn scale__moved_code_1()` (.semilla/intent/step.rs:3): hint: the check of `--same 'extract shop::Shop::load shop::Shop::save'` holds (fact a1 of the agent: holds: the map check finds 8 element place(s) of moved code (equal under the maps) (R104.4-1)); a hint pairs the old and the new code and explains no body: a claim states the behavior
   semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
     changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
       MIR changes with no claim: `shop::Shop::load` (src/lib.rs:6): the full compare: `#[same(shop::Shop::load)] fn load_same() {}`; a difference: `#[change(shop::Shop::load)] fn load_change(mut this_before: before::shop::Shop, mut this_after: after::shop::Shop, x: u32) -> bool { … }` or `#[different(shop::Shop::load)] fn load_different() -> bool { … }`
       MIR changes with no claim: `shop::Shop::save` (src/lib.rs:11): the full compare: `#[same(shop::Shop::save)] fn save_same() {}`; a difference: `#[change(shop::Shop::save)] fn save_change(mut this_before: before::shop::Shop, mut this_after: after::shop::Shop, x: u32) -> bool { … }` or `#[different(shop::Shop::save)] fn save_different() -> bool { … }`
-  changed lines: 2; stated: 2 (form: 2, sentence only: 0; 1 statement); for Semilla: 0; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); changed nodes: 2 in 1 entries, 0 real edits, 0 not mapped; control-flow changes: 12 in entries (0 implicit, 12 explained by the check of a transformation), 0 in the section of R92.4-1
+  changed lines: 2; stated: 2 (form: 2, sentence only: 0; 1 statement); for Semilla: 0; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); changed nodes: 2 in 2 entries, 0 real edits, 0 not mapped; control-flow changes: 12 in entries (0 implicit, 12 explained by the check of a transformation), 0 in the section of R92.4-1
   what each statement proves:
   s.moved_code at .semilla/intent/step.rs:3 (group `scale`, a1): the form holds; only it explains 2 changed line(s): src/lib.rs:13, src/lib.rs:-8
   check: the map check finds 8 element place(s) of moved code (equal under the maps) (R104.4-1)
@@ -74,18 +74,26 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   no proposal: 0 of 2 changed line(s) after the file
   transformations:
   item `shop::Shop::load`:
-  ◆ f1 extract (a1; R104.4-1, the map of code of the old `shop::Shop::load` into the new `shop::Shop::save` (R104.6-1): 8 element place(s) are moved code (equal under the maps); the check put in no call; 2 nodes; one change (R92.6-1)): deleted statement `self.n = self.n.wrapping_mul(3).wrapping_add(1)` at `shop::Shop::load/S1`; added statement `self.n = self.n.wrapping_mul(3).wrapping_add(1)` at `shop::Shop::save/S1` [semantics · code different]
+  ◆ f1 extract (a1; R104.4-1, the map of code of the old `shop::Shop::load` into the new `shop::Shop::save` (R104.6-1): 8 element place(s) are moved code (equal under the maps); the check put in no call; the compiled code of this entry and of f2 is one extract of a statement of the agent (R106.15-2)): deleted statement `self.n = self.n.wrapping_mul(3).wrapping_add(1)` at `shop::Shop::load/S1` [semantics · code different]
       stated by a1: the form holds (`--same 'extract `shop::Shop::load` into `shop::Shop::save`'`)
-      affected bodies: shop::Shop::load, shop::Shop::save
-      graph: no change after the check: the check of the extract explains 12 graph change(s)
+      affected bodies: shop::Shop::load
+      graph: no change after the check: the check of the extract explains 6 graph change(s)
+      equivalence: MIR changes
+  item `shop::Shop::save`:
+  ◆ f2 extract (a1; R104.4-1, the map of code of the old `shop::Shop::load` into the new `shop::Shop::save` (R104.6-1): 8 element place(s) are moved code (equal under the maps); the check put in no call; the compiled code of this entry and of f1 is one extract of a statement of the agent (R106.15-2)): added statement `self.n = self.n.wrapping_mul(3).wrapping_add(1)` at `shop::Shop::save/S1` [semantics · code different]
+      stated by a1: the form holds (`--same 'extract `shop::Shop::load` into `shop::Shop::save`'`)
+      affected bodies: shop::Shop::save
+      graph: no change after the check: the check of the extract explains 6 graph change(s)
       equivalence: MIR changes
   cover: each of the 2 changed line(s) is in a fact
   control flow: 2 bodies
     shop::Shop::load (src/lib.rs:6): graph changes: explained by f1 (6 graph changes); MIR changes
-    shop::Shop::save (src/lib.rs:11): graph changes: explained by f1 (6 graph changes); MIR changes
+    shop::Shop::save (src/lib.rs:11): graph changes: explained by f2 (6 graph changes); MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 0 proposed by Semilla (0 statements)
 === positions
-◆ f1 extract (a1; R104.4-1, the map of code of the old `shop::Shop::load` into the new `shop::Shop::save` (R104.6-1): 8 element place(s) are moved code (equal under the maps); the check put in no call; 2 nodes; one change (R92.6-1)): deleted statement `self.n = self.n.wrapping_mul(3).wrapping_add(1)` at `shop::Shop::load/S1`; added statement `self.n = self.n.wrapping_mul(3).wrapping_add(1)` at `shop::Shop::save/S1` [semantics · code different]
-    lines: src/lib.rs:13, src/lib.rs:-8
+◆ f1 extract (a1; R104.4-1, the map of code of the old `shop::Shop::load` into the new `shop::Shop::save` (R104.6-1): 8 element place(s) are moved code (equal under the maps); the check put in no call; the compiled code of this entry and of f2 is one extract of a statement of the agent (R106.15-2)): deleted statement `self.n = self.n.wrapping_mul(3).wrapping_add(1)` at `shop::Shop::load/S1` [semantics · code different]
+    lines: src/lib.rs:-8
+◆ f2 extract (a1; R104.4-1, the map of code of the old `shop::Shop::load` into the new `shop::Shop::save` (R104.6-1): 8 element place(s) are moved code (equal under the maps); the check put in no call; the compiled code of this entry and of f1 is one extract of a statement of the agent (R106.15-2)): added statement `self.n = self.n.wrapping_mul(3).wrapping_add(1)` at `shop::Shop::save/S1` [semantics · code different]
+    lines: src/lib.rs:13
