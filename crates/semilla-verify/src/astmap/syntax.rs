@@ -218,7 +218,7 @@ impl<'a> SyntaxClaims<'a> {
     /// the paths that each function names in its body and in the bodies of the functions of
     /// its file that it calls. A link with no such item is not in the map: its statement
     /// waits for the compiled check.
-    pub(super) fn claims(&self, files: &[IntentFile]) -> CompiledClaims {
+    pub(crate) fn claims(&self, files: &[IntentFile]) -> CompiledClaims {
         let parsed = crate::intent::parse_files(files).unwrap_or_default();
         let functions: BTreeMap<(String, String), (ClaimCalls, bool)> = parsed
             .iter()

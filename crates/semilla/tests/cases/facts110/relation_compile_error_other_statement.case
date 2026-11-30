@@ -94,7 +94,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   causes: control flow: +1 body, +1 return, +1 arrow; 1 indirect difference(s) name it as a possible cause
   s.rewritten_in at .semilla/intent/step.rs:8 (group `tax_name`, a2): the form holds; only it explains 2 changed line(s): src/lib.rs:12, src/lib.rs:-10
   check: the closure pair fits 1 site(s) by the syntax, each with one binding (R110.1-1): `shop::tax` (src/lib.rs:-10)
-  judgment: not decided: no compiled form of the fact: the intent crate gives no compiled closures for `fn tax_name__rewritten_in_1` (R97.1-1)
+  judgment: not decided: no compiled form of the fact: the compiler gives an error at this statement: error[E0425]: cannot find type `Amount` in this scope
   causes: no control-flow change; 0 indirect difference(s) name it as a possible cause
   no proposal: 0 of 14 changed line(s) after the file
   real edits:

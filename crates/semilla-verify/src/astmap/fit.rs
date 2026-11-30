@@ -50,12 +50,6 @@ struct Fit {
     binds: Binds,
 }
 
-/// The heads of the statements of the intent files, in their order (the method form as its
-/// attribute form).
-pub(super) fn heads(files: &[IntentFile]) -> Vec<semilla_intent::heads::Head> {
-    files.iter().flat_map(file_heads).collect()
-}
-
 /// The heads of the statements of one intent file, in their order.
 pub(super) fn file_heads(file: &IntentFile) -> Vec<semilla_intent::heads::Head> {
     let text = if semilla_intent::methods::is_method_form(&file.text) {

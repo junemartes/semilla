@@ -10,34 +10,19 @@ map101/arm_with_more_edit  # owner, entries, remaining
 map101/if_err_to_call  # owner, entries, remaining
 map102/intent_error_last_line  # result
 map103/derived_tie  # remaining
-map104/block_between_methods  # result
-map104/check_to_callers  # result
-map104/merge_two  # result
-map104/split_changed_element  # result
-map104/split_two  # result
 map105/feature_item  # owner
-map105/feature_item_not_built  # result
-map105/moved_code_between_bodies  # result
-map105/moved_code_extract  # result
-map105/moved_code_merge  # result
-map105/moved_code_split  # result
-map105/moved_code_split_edit  # result
-map105/reexport_path  # result
 map106/borrow_alias  # result
 map106/borrow_view_methods  # result
 map106/borrow_view_moves  # result
-map106p4/moved_site_by_syntax  # result
 map106p4/pair_no_syntax_fit  # owner, entries, remaining
-map106p4/statement_by_item_tree  # result
 map106p4/statement_cfg_waits  # owner
 map107/feature_forms  # owner
-map107/feature_forms_not_built  # result
 map94/extract_tie  # remaining
-map94/statement_extract_holds  # result
 map95/generic_two_impls  # owner, entries, remaining
 map95/trait_object_call  # owner, entries, remaining
 map97/tie_two_bindings  # remaining
 names70/pub_use_through_use_name  # entries
+pairs110/impl_to_child_file  # count, owner, entries
 r68/u4_pub_use_same_type  # entries
 r68/u9_std_core_impl  # count, owner, entries
 suggest75/confirmed  # result

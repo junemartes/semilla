@@ -74,7 +74,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   what each statement proves:
   s.rewritten_in at .semilla/intent/step.rs:3 (group `fast_sum`, a1): the form holds; only it explains 2 changed line(s): src/lib.rs:4, src/lib.rs:-4
   check: the closure pair fits 1 site(s) by the syntax, each with one binding (R110.1-1): `shop::fast::sum` (src/lib.rs:-4)
-  judgment: not decided: no compiled form of the fact: the intent crate gives no compiled closures for `fn fast_sum__rewritten_in_1` (R97.1-1)
+  judgment: not decided: no compiled form of the fact: the compiler gives an error at this statement: error[E0433]: cannot find `fast` in `shop`
   causes: no control-flow change; 0 indirect difference(s) name it as a possible cause
   no proposal: 0 of 2 changed line(s) after the file
   syntax only:

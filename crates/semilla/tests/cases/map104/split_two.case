@@ -7,7 +7,7 @@ rule-: R104.4-3
 refactor: yes
 option: --intent
 option: .semilla/intent/step.rs
-must_match: ✓ a1 same: extract `depot::total` into `depot::part_a`, `depot::part_b` \(holds: the map check finds
+must_match: ✓ a1 same: extract `depot::total` into `depot::part_a`, `depot::part_b` \(holds: the syntax shows the moved code
 must_match: ◆ f[0-9]+ extract \(a1; R104.4-1, the map of code of the old `depot::total` into the new `depot::part_a`, `depot::part_b` \(R104.6-1\)
 must_match: the check put in 2 call\(s\)
 === both Cargo.toml
@@ -49,11 +49,11 @@ build check: passes (the build of the compiled check)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
   facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
-  ✓ a1 same: extract `depot::total` into `depot::part_a`, `depot::part_b` (holds: the map check finds 4 element place(s) of moved code (equal under the maps) (R104.4-1))
+  ✓ a1 same: extract `depot::total` into `depot::part_a`, `depot::part_b` (holds: the syntax shows the moved code of `depot::part_a`, `depot::part_b` from `depot::total` in 4 node(s) (R110.1-5))
       places: depot::total/S0/init, depot::total/S1/init, depot::part_a, depot::part_b
       entries, in the list below: f1
   intent (1 claim(s); a claim is a proof only if it is proved):
-  · i1 `#[extract(depot::total, depot::part_a,depot::part_b)] fn total_split()` (.semilla/intent/step.rs:3): hint: the check of `--same 'extract depot::total depot::part_a,depot::part_b'` holds (fact a1 of the agent: holds: the map check finds 4 element place(s) of moved code (equal under the maps) (R104.4-1)); a hint pairs the old and the new code and explains no body: a claim states the behavior
+  · i1 `#[extract(depot::total, depot::part_a,depot::part_b)] fn total_split()` (.semilla/intent/step.rs:3): hint: the check of `--same 'extract depot::total depot::part_a,depot::part_b'` holds (fact a1 of the agent: holds: the syntax shows the moved code of `depot::part_a`, `depot::part_b` from `depot::total` in 4 node(s) (R110.1-5)); a hint pairs the old and the new code and explains no body: a claim states the behavior
   semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
     changed bodies: 0 equal MIR, 0 explained by claims, 3 MIR changes with no claim
       MIR changes with no claim: `depot::part_a` (src/lib.rs:7): an added body: `#[new(depot::part_a)] fn part_a_new(a: u32, b: u32) -> bool { let new = after::depot::part_a(a, b); true }`
@@ -62,7 +62,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   changed lines: 12; stated: 12 (form: 12, sentence only: 0; 1 statement); for Semilla: 0; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); changed nodes: 4 in 1 entries, 0 real edits, 0 not mapped; control-flow changes: 24 in entries (0 implicit, 24 explained by the check of a transformation), 0 in the section of R92.4-1
   what each statement proves:
   #[extract(depot::total, depot::part_a,depot::part_b)] fn total_split at .semilla/intent/step.rs:3 (a1): the form holds; only it explains 12 changed line(s): src/lib.rs:2, src/lib.rs:3, src/lib.rs:6, src/lib.rs:7, src/lib.rs:8, src/lib.rs:9, and 6 more
-  check: the map check finds 4 element place(s) of moved code (equal under the maps) (R104.4-1)
+  check: the syntax shows the moved code of `depot::part_a`, `depot::part_b` from `depot::total` in 4 node(s) (R110.1-5)
   judgment: equal code (4 element place(s) are moved code, equal under the maps)
   causes: no control-flow change; 0 indirect difference(s) name it as a possible cause
   no proposal: 0 of 12 changed line(s) after the file

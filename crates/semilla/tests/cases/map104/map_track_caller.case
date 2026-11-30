@@ -1,9 +1,9 @@
-note: a member of the set with `#[track_caller]` is no callee that goes in: the statement is not checked (false), never moved code
+note: a member of the set with `#[track_caller]` is no callee that goes in: the statement is false by the syntax (R104.4-3), never moved code
 rule+: R104.4-3
 option: --intent
 option: .semilla/intent/step.rs
 must_match: ✗ a1 same: extract
-must_match: not checked \(R104.4-3\)
+must_match: has `#\[track_caller\]`: the caller location is a value that the call gives \(R104.4-3\)
 === both Cargo.toml
 [package]
 name = "depot"
@@ -43,15 +43,15 @@ rejected: step 0 "the change" is not stored
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
   ✗ fact a1 of the agent is false: `--same 'extract depot::total depot::part_a,depot::part_b'`
-  ✗ the intent claim i1 `#[extract(depot::total, depot::part_a,depot::part_b)] fn total_split()` (.semilla/intent/step.rs:3): false: the check of `--same 'extract depot::total depot::part_a,depot::part_b'` fails (fact a1 of the agent: false: the check of the extract does not hold (R94.6-1): no call of `depot::part_a,depot::part_b` in the new body of `depot::total` is new code of the step; the map check (R104.4-1): not checked (R104.4-3): the member `depot::part_a` has `#[track_caller]`: the caller location is a value that the call gives)
+  ✗ the intent claim i1 `#[extract(depot::total, depot::part_a,depot::part_b)] fn total_split()` (.semilla/intent/step.rs:3): false: the check of `--same 'extract depot::total depot::part_a,depot::part_b'` fails (fact a1 of the agent: false: the syntax shows no moved code (R110.1-5): the callee `depot::part_a` has `#[track_caller]`: the caller location is a value that the call gives (R104.4-3); the first changed node of the body: `a . wrapping_mul (3 . wrapping_add (b` at `depot::total/S0/init`)
 
   facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
-  ✗ a1 same: extract `depot::total` into `depot::part_a,depot::part_b` (false: the check of the extract does not hold (R94.6-1): no call of `depot::part_a,depot::part_b` in the new body of `depot::total` is new code of the step; the map check (R104.4-1): not checked (R104.4-3): the member `depot::part_a` has `#[track_caller]`: the caller location is a value that the call gives)
+  ✗ a1 same: extract `depot::total` into `depot::part_a`, `depot::part_b` (false: the syntax shows no moved code (R110.1-5): the callee `depot::part_a` has `#[track_caller]`: the caller location is a value that the call gives (R104.4-3); the first changed node of the body: `a . wrapping_mul (3 . wrapping_add (b` at `depot::total/S0/init`)
   intent (1 claim(s); a claim is a proof only if it is proved):
-  ✗ i1 `#[extract(depot::total, depot::part_a,depot::part_b)] fn total_split()` (.semilla/intent/step.rs:3): false: the check of `--same 'extract depot::total depot::part_a,depot::part_b'` fails (fact a1 of the agent: false: the check of the extract does not hold (R94.6-1): no call of `depot::part_a,depot::part_b` in the new body of `depot::total` is new code of the step; the map check (R104.4-1): not checked (R104.4-3): the member `depot::part_a` has `#[track_caller]`: the caller location is a value that the call gives)
+  ✗ i1 `#[extract(depot::total, depot::part_a,depot::part_b)] fn total_split()` (.semilla/intent/step.rs:3): false: the check of `--same 'extract depot::total depot::part_a,depot::part_b'` fails (fact a1 of the agent: false: the syntax shows no moved code (R110.1-5): the callee `depot::part_a` has `#[track_caller]`: the caller location is a value that the call gives (R104.4-3); the first changed node of the body: `a . wrapping_mul (3 . wrapping_add (b` at `depot::total/S0/init`)
       the input is an exact input of the two versions: correct the claim or the code
   semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
-    ✗ false: i1 `#[extract(depot::total, depot::part_a,depot::part_b)] fn total_split()`: the check of `--same 'extract depot::total depot::part_a,depot::part_b'` fails (fact a1 of the agent: false: the check of the extract does not hold (R94.6-1): no call of `depot::part_a,depot::part_b` in the new body of `depot::total` is new code of the step; the map check (R104.4-1): not checked (R104.4-3): the member `depot::part_a` has `#[track_caller]`: the caller location is a value that the call gives)
+    ✗ false: i1 `#[extract(depot::total, depot::part_a,depot::part_b)] fn total_split()`: the check of `--same 'extract depot::total depot::part_a,depot::part_b'` fails (fact a1 of the agent: false: the syntax shows no moved code (R110.1-5): the callee `depot::part_a` has `#[track_caller]`: the caller location is a value that the call gives (R104.4-3); the first changed node of the body: `a . wrapping_mul (3 . wrapping_add (b` at `depot::total/S0/init`)
     changed bodies: 0 equal MIR, 0 explained by claims, 3 MIR changes with no claim
       MIR changes with no claim: `depot::part_a` (src/lib.rs:8): an added body: `#[new(depot::part_a)] fn part_a_new(a: u32, b: u32) -> bool { let new = after::depot::part_a(a, b); true }`
       MIR changes with no claim: `depot::part_b` (src/lib.rs:12): an added body: `#[new(depot::part_b)] fn part_b_new(s: u32, b: u32) -> bool { let new = after::depot::part_b(s, b); true }`
@@ -59,7 +59,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   changed lines: 13; stated: 0 (form: 0, sentence only: 0; 1 statement, 1 explain no line); for Semilla: 13; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 13 (4 statements); no proposal: 0 (0 hunks); changed nodes: 4 in 4 entries, 2 real edits, 0 not mapped; control-flow changes: 24 in entries (0 implicit, 9 explained by the check of a transformation), 0 in the section of R92.4-1
   what each statement proves:
   #[extract(depot::total, depot::part_a,depot::part_b)] fn total_split at .semilla/intent/step.rs:3 (a1): false; only it explains 0 changed line(s)
-  cause: the check of the extract does not hold (R94.6-1): no call of `depot::part_a,depot::part_b` in the new body of `depot::total` is new code of the step; the map check (R104.4-1): not checked (R104.4-3): the member `depot::part_a` has `#[track_caller]`: the caller location is a value that the call gives
+  cause: the syntax shows no moved code (R110.1-5): the callee `depot::part_a` has `#[track_caller]`: the caller location is a value that the call gives (R104.4-3); the first changed node of the body: `a . wrapping_mul (3 . wrapping_add (b` at `depot::total/S0/init`
   no proposal: 0 of 13 changed line(s) after the file
   real edits:
   item `depot::part_a`:

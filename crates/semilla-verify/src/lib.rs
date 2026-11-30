@@ -1249,14 +1249,19 @@ fn verify_step_records<'a, B: BodyOracle, E: ExprOracle>(
         .iter()
         .map(|text| intent::read_option("change", text).0)
         .collect();
-    // [R105.3-2] Each item argument of a call of the method form names the definition that rustc
-    // resolves (R103.6-1): the statements of the calls get the definition path in place of a
-    // path through a re-export (design 105).
-    if step.agent.intent.iter().any(|file| semilla_intent::methods::is_method_form(&file.text))
-        && let Some(Ok(compiled)) = bodies.intent_anchors(&step)
-    {
+    // [R105.3-2] [R110.2-4] Each item argument of a call of the method form names its definition:
+    // the statements of the calls get the definition path in place of a path through a
+    // re-export (design 105). The item tree of the syntax gives the definition first, so the
+    // fast run and the full run read one path; the link of rustc gives only a path that the
+    // tree does not resolve.
+    if step.agent.intent.iter().any(|file| semilla_intent::methods::is_method_form(&file.text)) {
+        let mut links = match bodies.intent_anchors(&step) {
+            Some(Ok(compiled)) => compiled.links.clone(),
+            _ => BTreeMap::new(),
+        };
+        links.extend(methods::syntax_links(&step.agent.intent, [input.before, input.after]));
         for file in &mut step.agent.intent {
-            file.text = methods::definition_paths(&file.path, &file.text, &compiled.links);
+            file.text = methods::definition_paths(&file.path, &file.text, &links);
         }
     }
     // Design 67: a claim of the forms of `--same` in an intent file is a `same` fact.
@@ -4650,6 +4655,10 @@ fn pub_use_gives(workspace: &Workspace, path: &str) -> bool {
 /// The effect of a proved rename or move on the public API (batch 5x, round 3): the words for
 /// one fact, or `None` if no different crate can use the old path or the new path.
 pub(crate) fn identity_api_change(old: &str, new: &str, before: &Workspace, after: &Workspace) -> Option<String> {
+    // [R110.6-1] One item by its path, with equal visibility and an equal signature.
+    if identity::one_item(old, new, before, after) {
+        return None;
+    }
     match (member_reach(before, old), member_reach(after, new)) {
         (Reach::No, Reach::No) => None,
         (Reach::Yes, Reach::Yes) if pub_use_gives(after, old) => {

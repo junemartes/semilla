@@ -30,6 +30,9 @@ use semilla_syntax::{EditKind, ItemKind, Workspace};
 
 use crate::{BodyOracle, ExprOracle, StepInput, StepOutcome};
 
+mod paths;
+pub(crate) use paths::one_item;
+
 /// [R104.3-4] The rule of a refusal of the agent.
 pub const RULE_REFUSED: &str = "R104.3-4";
 
@@ -252,6 +255,15 @@ fn candidates_without(before: &Workspace, after: &Workspace, stated: &[Candidate
     let free = |list: &mut Vec<(&str, ItemKind)>| list.retain(|(path, _)| !stated.iter().any(|pair| pair.new == *path));
     let mut added = only_in(after, before, &none);
     free(&mut added);
+    // [R110.6-1] A pair by path first: its items are in no other candidate.
+    let by_path = paths::path_pairs(before, after, &removed, &added);
+    let paired = |path: &str| by_path.iter().any(|pair| pair.old == path || pair.new == path);
+    removed.retain(|(path, _)| !paired(path));
+    added.retain(|(path, _)| !paired(path));
+    let with_paths = |(mut found, notes, ties): (Vec<Candidate>, Vec<String>, Vec<Vec<Candidate>>)| {
+        found.splice(0..0, by_path.iter().cloned());
+        (found, notes, ties)
+    };
     let first = pairs_and_ties(before, after, &removed, &added);
     // A new module that is not the new side of a pair: its items can be moved items (batch 5x,
     // part B). The check of the step decides if the module is a part of the move.
@@ -261,11 +273,12 @@ fn candidates_without(before: &Workspace, after: &Workspace, stated: &[Candidate
         .map(|(path, _)| *path)
         .collect();
     if open.is_empty() {
-        return first;
+        return with_paths(first);
     }
     let mut added = only_in(after, before, &open);
     free(&mut added);
-    pairs_and_ties(before, after, &removed, &added)
+    added.retain(|(path, _)| !paired(path));
+    with_paths(pairs_and_ties(before, after, &removed, &added))
 }
 
 /// The pairs of the removed and the added entities, and the notes for the limits.
@@ -312,6 +325,11 @@ fn pairs_and_ties(
             // A method of a trait impl follows the move of its type (batch 5x, part B:
             // `checks::moved_impls`). It is not a candidate of its own.
             if old.contains('<') || new.contains('<') {
+                continue;
+            }
+            // [R110.6-1] A method of a type that stays and a method of a different type that
+            // stays are no pair: the same name in a different type is a different item.
+            if *old_kind == ItemKind::Fn && paths::other_types(old, new, before, after) {
                 continue;
             }
             let field = matches!(old_kind, ItemKind::Field | ItemKind::Variant);

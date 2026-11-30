@@ -1,10 +1,9 @@
-note: an item behind a feature that the build does not have: the compiler error is in the output, and the statement at it is false
+note: an item behind a feature that the build does not have: the compiler error is in the output; the statement keeps its result of the syntax, and its judgment is not decided (R110.2-5)
 rule-: R105.3-11
 option: --intent
 option: .semilla/intent/step.rs
-exit: 1
-must_match: a1\): false
-must_match: error\[E0425\]
+must_match: a1\): stated
+must_match: judgment: not decided: no compiled form of the fact: the compiler gives an error at this statement: error\[E0425\]
 === both Cargo.toml
 [package]
 name = "shop"
@@ -34,22 +33,19 @@ fn limit(s: &mut Step) {
     s.changed(after::shop::extra, "A limit of 9.");
 }
 === expected
-exit: 1
-rejected: step 0 "the change" is not stored
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
   ! features that no checked configuration enables: `shop/extra` (`--features extra` checks it); no result covers the code or the dependencies that they enable
-  ✗ the intent claim i1 `#[change(shop::extra)] fn limit__changed_1()` (.semilla/intent/step.rs:3) (reason = "A limit of 9."): false: the compiler gives an error at this statement: error[E0425]: cannot find value `extra` in crate `after::shop`
-
   facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
   ✓ a1 change: `shop::extra` "A limit of 9." (holds: the behavior of existing code can change in each item; covers 1 fact(s) in 1 item(s) with 3 changed line(s))
       places: shop::extra/S0
       entries, in the list below: f1
   intent (1 claim(s); a claim is a proof only if it is proved):
-  ✗ i1 `#[change(shop::extra)] fn limit__changed_1()` (.semilla/intent/step.rs:3) (reason = "A limit of 9."): false: the compiler gives an error at this statement: error[E0425]: cannot find value `extra` in crate `after::shop`
-      the input is an exact input of the two versions: correct the claim or the code
+  · i1 `#[change(shop::extra)] fn limit__changed_1()` (.semilla/intent/step.rs:3) (reason = "A limit of 9."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of its scope that nothing else explains (design 102)
   semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
-    ✗ false: i1 `#[change(shop::extra)] fn limit__changed_1()`: the compiler gives an error at this statement: error[E0425]: cannot find value `extra` in crate `after::shop`
       note: the claims give no anchor: the intent crate has 1 error(s) of rustc and 1 error(s) of Semilla (`semilla intent check` shows them)
     changed bodies: no changed body
   changed lines: 3; stated: 3 (form: 0, sentence only: 3; 1 statement); for Semilla: 0; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 0 real edits, 0 not mapped
@@ -76,8 +72,9 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   >   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
   >   = note: `semilla intent explain S0112`
   what each statement proves:
-  s.changed at .semilla/intent/step.rs:3 (group `limit`, a1): false; only it explains 3 changed line(s): src/lib.rs:3, src/lib.rs:4, src/lib.rs:5
-  cause: the compiler gives an error at this statement: error[E0425]: cannot find value `extra` in crate `after::shop`
+  s.changed at .semilla/intent/step.rs:3 (group `limit`, a1): stated; only it explains 3 changed line(s): src/lib.rs:3, src/lib.rs:4, src/lib.rs:5
+  check: a sentence (the behavior of existing code can change in each item)
+  judgment: not decided: no compiled form of the fact: the compiler gives an error at this statement: error[E0425]: cannot find value `extra` in crate `after::shop`
   causes: no control-flow change; 0 indirect difference(s) name it as a possible cause
   no proposal: 0 of 3 changed line(s) after the file
   syntax only:
@@ -92,6 +89,8 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   ! spotlight: inactive code: shop::extra/S0 (no checked configuration compiles `shop::extra`)
   note: to check the changed code that no checked configuration compiles, add `--features extra` to the command (or `--configuration full`)
   note: the scope `after::shop::extra` of a statement waits for the compiled check (R106.15-1): the item tree of pass A gives no single item of the source for it (a name through a macro, a `cfg` condition, a trait method, or a path of its body that the tree does not resolve)
-correct the intent file `.semilla/intent/step.rs` (each error and each false statement is above; `semilla intent check .semilla/intent/step.rs` checks the references and the types), then run: semilla step 'the change' --intent '.semilla/intent/step.rs' --reason 'shop::extra=<why>'
+
+remaining diff: 0 hunk(s), 0 of 3 changed line(s) with no proposal; 0 proposed by Semilla (0 statements)
 === positions
-none: the runner has no accepted step for this case
+◆ f1 add, syntax only (a1; R92.3-1, no MIR element and no partner; a statement of `shop::extra`): added early exit `if x > 9 { return 9; }` at `shop::extra/S0` [semantics · no compare]
+    lines: src/lib.rs:3-5

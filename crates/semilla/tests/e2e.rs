@@ -12464,14 +12464,14 @@ fn a_false_fact_of_the_agent_rejects_the_step_and_hides_no_edit() {
         out.contains("      `a` names 2 items: give more of the path\n      candidates: `shop_core::facts::a`, `shop_core::facts::inner::a`\n"),
         "{out}"
     );
-    // [R94.6-1] A statement `extract` that names no pair of the step is false (the exit code
-    // 1). A bad form stops before the check, with the exit code 2.
+    // [R94.6-1] [R110.1-5] A statement `extract` whose callee the item tree does not have is not
+    // placed (the exit code 1). A bad form stops before the check, with the exit code 2.
     let (code, out) = tree_mode(
         repo,
         &["step", "use the method", "--same", "extract shop_core::facts::a shop_core::facts::helper"],
     );
     assert!(
-        code == Some(1) && out.contains("the check of the extract does not hold (R94.6-1)"),
+        code == Some(1) && out.contains("(not placed: the item tree of the new version has no item `shop_core::facts::helper` (R110.1-5, R110.2-2))"),
         "{code:?} {out}"
     );
     for (option, cause) in [

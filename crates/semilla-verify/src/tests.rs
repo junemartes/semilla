@@ -14742,11 +14742,14 @@ fn a_rewrite_claim_with_no_site_is_false() {
             report.agent_facts
         );
     }
-    // [R94.6-1] A statement `extract` or `inline` with no such pair in the step is false.
+    // [R94.6-1] [R110.1-5] A statement `extract` or `inline` whose callee the item tree does not
+    // have is not placed, and the step is rejected.
     for kind in ["extract", "inline"] {
         let report = run_agent(AGENT_BASE, &calls, &[&format!("{kind} demo::a demo::helper")], &[]);
         assert!(
-            !report.accepted() && agent_fact(&report, "a1").result.contains("(R94.6-1)"),
+            !report.accepted()
+                && agent_fact(&report, "a1").result.starts_with("not placed: ")
+                && agent_fact(&report, "a1").result.contains("(R110.1-5"),
             "{:#?}",
             report.agent_facts
         );

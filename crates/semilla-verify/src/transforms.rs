@@ -79,6 +79,18 @@ pub struct Applied {
     pub left: usize,
 }
 
+/// [R110.1-5] The result of one stated extract, inline, or map of code by the syntax (pass A):
+/// the nodes of its site, or the cause of a false or a not placed statement (`false: …`,
+/// `not placed: …`). The compiled check gives only the judgment of a statement that holds.
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
+pub struct MovedSite {
+    pub inline: bool,
+    pub body: String,
+    pub callee: String,
+    pub nodes: std::collections::BTreeSet<usize>,
+    pub miss: Option<String>,
+}
+
 /// The plan of the transformations of a step: the kind of each node that a transformation
 /// gives, the nodes whose facts make one entry, and the entries of the code left.
 #[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
@@ -112,9 +124,58 @@ pub struct Plan {
     /// that Semilla derives.
     #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
     pub stated: std::collections::BTreeSet<usize>,
+    /// [R110.1-5] The result of each stated extract, inline, and map of code by the syntax.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub moved: Vec<MovedSite>,
 }
 
 impl Plan {
+    /// [R110.1-5] The compiled form of a stated extract, inline, or map of code (pass B): the
+    /// text of the compiled check that holds, or the cause of a compiled check that does not
+    /// hold. It gives only the judgment of the statement.
+    pub(crate) fn translation(&self, inline: bool, body: &str, callee: &str) -> Result<String, String> {
+        let key = (inline, body.to_string(), callee.to_string());
+        if let Some(cause) = self.failed.get(&key) {
+            return Err(cause.clone());
+        }
+        let applied = self
+            .applied
+            .iter()
+            .find(|applied| (applied.inline, &applied.body, &applied.callee) == (inline, &key.1, &key.2))
+            .ok_or_else(|| {
+                format!(
+                    "the compiled check has no {} `{body}` → `{callee}` in the map ({RULE_STATEMENT})",
+                    word(inline)
+                )
+            })?;
+        // [R104.6-1] A map of code across functions (design 104).
+        let map = self
+            .maps
+            .iter()
+            .any(|map| (map.inline, &map.body, &map.callee) == (inline, &key.1, &key.2) && map.source.is_empty());
+        let left = match (applied.left, map) {
+            (0, _) => String::new(),
+            (count, true) => format!(
+                "; {count} element place(s) differ: real edits inside the map ({})",
+                crate::codemap::RULE_INSIDE
+            ),
+            (count, false) => format!("; {count} element place(s) differ: a real edit of its own"),
+        };
+        Ok(if map {
+            format!(
+                "the map check finds {} element place(s) of moved code (equal under the maps){left} ({})",
+                applied.explained,
+                crate::codemap::RULE_MAP
+            )
+        } else {
+            format!(
+                "the MIR of `{callee}` put in at the call explains {} element place(s) of the {} body{left} ({RULE_STATEMENT})",
+                applied.explained,
+                if inline { "new" } else { "old" }
+            )
+        })
+    }
+
     /// [R106.1-1] A statement takes a node: the kind of the node is the kind of the statement,
     /// and the node leaves each join and each possible move of a part that Semilla derives.
     pub(crate) fn take(&mut self, edit: usize, kind: NodeKind) {

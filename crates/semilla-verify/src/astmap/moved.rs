@@ -5,22 +5,20 @@
 
 use std::collections::BTreeSet;
 
-use semilla_core::{Anchor, IntentFile};
+use semilla_core::Anchor;
 use semilla_syntax::{Edit, EditKind, Workspace};
 
-use super::fit::{Tok, heads};
+use super::fit::Tok;
 use super::syntax::SyntaxClaims;
 use crate::StepInput;
+use crate::transforms::MovedSite;
 
 /// The longest text of a body that the search of moved code reads: a longer body gives no
 /// site (the search tries each run of its tokens).
 const MAX_TEXT: usize = 8000;
 
-/// The version of a path of a statement: `before::` is the old tree, `after::` the new tree.
-fn side_of(path: &str) -> Option<usize> {
-    let path = path.trim();
-    ["before::", "after::"].iter().position(|facade| path.starts_with(facade))
-}
+/// The longest code of a node that the cause of a false statement quotes.
+const NEAREST_TEXT: usize = 80;
 
 /// True when the tokens call the function or method with the last name `name`: the name is
 /// followed by its argument list, at any depth of the groups.
@@ -67,46 +65,23 @@ struct Moved {
     side: usize,
 }
 
-impl Moved {
-    /// The statements `#[extract]` and `#[inlined]` of the files (also `moved_code` of the
-    /// method form), in their order. A statement whose paths the item tree does not resolve
-    /// waits for pass B (R106.15-1): it has no site in pass A.
-    fn of_files(files: &[IntentFile], resolver: &SyntaxClaims<'_>) -> Vec<Moved> {
-        heads(files)
-            .into_iter()
-            .filter(|head| matches!(head.kind.as_str(), "extract" | "inlined") && head.first == 1 && head.scope.len() >= 2)
-            .filter_map(|head| {
-                // A path with no version is a callee of the default side: the new tree for an
-                // extract, the old tree for an inline.
-                let side = side_of(&head.scope[1]).unwrap_or(usize::from(head.kind == "extract"));
-                let body = resolver.scope_items(&head.scope[0])?;
-                let callees = head.scope[1..]
-                    .iter()
-                    .map(|path| Callee::of(resolver, path, side))
-                    .collect::<Option<Vec<Callee>>>()?;
-                Some(Moved { body, callees, side })
-            })
-            .collect()
-    }
+/// [R110.1-5] The rule of the result of a stated extract, inline, or map of code on the syntax.
+pub(crate) const RULE_MOVED: &str = "R110.1-5";
 
-    /// The statements `--same 'extract BODY CALLEES'` and `--same 'inline BODY CALLEES'` (the
-    /// short forms, R94.6-1; the callees as a list with `,`), in their order.
-    fn of_options(input: &StepInput, resolver: &SyntaxClaims<'_>) -> Vec<Moved> {
-        crate::transforms::statements(input)
-            .into_iter()
-            .filter_map(|(inline, body, callees)| {
-                let side = usize::from(!inline);
-                let callees = callees
-                    .split(',')
-                    .map(|path| Callee::of(resolver, path, side))
-                    .collect::<Option<Vec<Callee>>>()?;
-                Some(Moved {
-                    body: resolver.scope_items(&body)?,
-                    callees,
-                    side,
-                })
-            })
-            .collect()
+impl Moved {
+    /// [R110.2-2] The statement `--same 'extract BODY CALLEES'` or `--same 'inline BODY
+    /// CALLEES'` (also the statements `#[extract]`, `#[inlined]`, and `moved_code` of an intent
+    /// file; the callees as a list with `,`). A path that the item tree does not resolve on its
+    /// side makes the statement not placed: the error names the path.
+    fn of_option(resolver: &SyntaxClaims<'_>, inline: bool, body: &str, callees: &str) -> Result<Moved, String> {
+        let side = usize::from(!inline);
+        let missing = |path: &str, version: &str| format!("not placed: the item tree of the {version} has no item `{path}` ({RULE_MOVED}, R110.2-2)");
+        let body = resolver.scope_items(body).ok_or_else(|| missing(body, "two versions"))?;
+        let callees = callees
+            .split(',')
+            .map(|path| Callee::of(resolver, path, side).ok_or_else(|| missing(path, if inline { "old version" } else { "new version" })))
+            .collect::<Result<Vec<Callee>, String>>()?;
+        Ok(Moved { body, callees, side })
     }
 
     /// True when the edit has an anchor in the item `item` of the side `side`.
@@ -239,6 +214,69 @@ impl Moved {
         })
     }
 
+    /// [R110.1-5] The result of the statement by the syntax: the nodes of its site (two or more),
+    /// or the cause of a false statement with the first callee whose moved code the syntax does
+    /// not show.
+    fn result(&self, trees: [&Workspace; 2], edits: &[(usize, &Edit)], body: &str) -> Result<BTreeSet<usize>, String> {
+        let site = self.site(trees, edits);
+        if site.len() >= 2 {
+            return Ok(site);
+        }
+        let other = 1 - self.side;
+        let name = |callee: &Callee| callee.items[self.side].clone().unwrap_or_default();
+        let version = |side: usize| if side == 0 { "old" } else { "new" };
+        let cause = if let Some(callee) = self.callees.iter().find(|callee| Self::tracks_caller(trees, callee)) {
+            format!(
+                "the callee `{}` has `#[track_caller]`: the caller location is a value that the call gives (R104.4-3)",
+                name(callee)
+            )
+        } else if let Some(callee) = self
+            .callees
+            .iter()
+            .find(|callee| callee.items[other].is_none() && !self.code_moved(trees, callee))
+        {
+            format!(
+                "the body of `{}` (each parameter a hole) fits no run of the code of the {} `{body}`",
+                name(callee),
+                version(other)
+            )
+        } else if let Some(callee) = self.callees.iter().find(|callee| callee.items[other].is_none()) {
+            format!(
+                "no changed node of the {} `{body}` calls `{}`, or `{}` has no changed node",
+                version(self.side),
+                callee.name,
+                name(callee)
+            )
+        } else {
+            format!(
+                "the code of fewer than two changed nodes of the {} `{body}` is in each of `{}`",
+                version(other),
+                self.callees.iter().map(name).collect::<Vec<_>>().join("`, `")
+            )
+        };
+        Err(format!(
+            "false: the syntax shows no moved code ({RULE_MOVED}): {cause}{}",
+            self.nearest(trees, edits)
+        ))
+    }
+
+    /// The first changed node of the body on the side of the moved code, with its code: the
+    /// place that a writer reads first when the statement is false.
+    fn nearest(&self, trees: [&Workspace; 2], edits: &[(usize, &Edit)]) -> String {
+        let other = 1 - self.side;
+        edits
+            .iter()
+            .filter(|(_, edit)| Self::in_item(edit, other, self.body[other].as_deref()))
+            .find_map(|(_, edit)| {
+                let anchor = if other == 0 { edit.before.as_ref() } else { edit.after.as_ref() }?;
+                let code = Tok::text(&tokens_at(trees[other], anchor)?);
+                let short: String = code.chars().take(NEAREST_TEXT).collect();
+                let more = if short.len() < code.len() { " …" } else { "" };
+                Some(format!("; the first changed node of the body: `{short}{more}` at `{anchor}`"))
+            })
+            .unwrap_or_default()
+    }
+
     /// [R106.18-1] The site of the statement (one site: the statement is one change). A callee
     /// that one version has (an extract into a new function, an inline of a removed one) is a
     /// part of it with the nodes of the body that call it, when the syntax shows its moved code.
@@ -279,25 +317,30 @@ impl Moved {
     }
 }
 
-/// [R106.18-1] The sites of the stated extracts, inlines, and maps of code of the intent files
-/// and of the options by their syntax (pass A): each site is a set of the indices of its nodes in `edits` of the
-/// step. A node is in the site of the first statement that has it.
-pub(super) fn sites(input: &StepInput, trees: [&Workspace; 2], edits: &[Edit], indices: &[usize]) -> Vec<BTreeSet<usize>> {
+/// [R106.18-1] [R110.1-5] The result of each stated extract, inline, and map of code by its
+/// syntax (pass A), in the order of the statements: the indices of the nodes of its site in
+/// `edits` of the step, or the cause of a false or a not placed statement. A node is in the site
+/// of the first statement that has it. The compiled code changes no result.
+pub(super) fn sites(input: &StepInput, trees: [&Workspace; 2], edits: &[Edit], indices: &[usize]) -> Vec<MovedSite> {
     let resolver = SyntaxClaims::new(trees);
     let mut taken: BTreeSet<usize> = BTreeSet::new();
-    let mut statements = Moved::of_files(&input.step.agent.intent, &resolver);
-    statements.extend(Moved::of_options(input, &resolver));
-    statements
-        .iter()
-        .filter_map(|moved| {
+    crate::transforms::statements(input)
+        .into_iter()
+        .map(|(inline, body, callee)| {
             let open: Vec<(usize, &Edit)> = indices
                 .iter()
                 .filter(|index| !taken.contains(*index))
                 .map(|index| (*index, &edits[*index]))
                 .collect();
-            let found = moved.site(trees, &open);
-            taken.extend(found.iter().copied());
-            (found.len() >= 2).then_some(found)
+            let result = Moved::of_option(&resolver, inline, &body, &callee).and_then(|moved| moved.result(trees, &open, &body));
+            taken.extend(result.iter().flatten().copied());
+            MovedSite {
+                inline,
+                body,
+                callee,
+                nodes: result.clone().unwrap_or_default(),
+                miss: result.err(),
+            }
         })
         .collect()
 }

@@ -45,16 +45,13 @@ rejected: step 0 "the change" is not stored
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
   ✗ fact a1 of the agent is false: `--change 'shop::inner::hiden=A limit of 9.'`
-  ✗ the intent claim i1 `#[change(shop::inner::hiden)] fn limit__changed_1()` (.semilla/intent/step.rs:3) (reason = "A limit of 9."): false: the compiler gives an error at this statement: error[E0425]: cannot find value `hiden` in module `after::shop::inner`
 
   facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
   ✗ a1 change: `shop::inner::hiden` "A limit of 9." (false: the tag `change` does not agree with the edit that Semilla sees)
       `shop::inner::hiden` names no item, no module, and no file of the old tree or the new tree
   intent (1 claim(s); a claim is a proof only if it is proved):
-  ✗ i1 `#[change(shop::inner::hiden)] fn limit__changed_1()` (.semilla/intent/step.rs:3) (reason = "A limit of 9."): false: the compiler gives an error at this statement: error[E0425]: cannot find value `hiden` in module `after::shop::inner`
-      the input is an exact input of the two versions: correct the claim or the code
+  · i1 `#[change(shop::inner::hiden)] fn limit__changed_1()` (.semilla/intent/step.rs:3) (reason = "A limit of 9."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of its scope that nothing else explains (design 102)
   semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
-    ✗ false: i1 `#[change(shop::inner::hiden)] fn limit__changed_1()`: the compiler gives an error at this statement: error[E0425]: cannot find value `hiden` in module `after::shop::inner`
       note: the claims give no anchor: the intent crate has 1 error(s) of rustc and 1 error(s) of Semilla (`semilla intent check` shows them)
     changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
       MIR changes with no claim: `shop::inner::hidden` (src/lib.rs:2): the full compare: `#[same(shop::inner::hidden)] fn hidden_same() {}`; a difference: `#[change(shop::inner::hidden)] fn hidden_change(x: u32) -> bool { … }` or `#[different(shop::inner::hidden)] fn hidden_different() -> bool { … }`
@@ -83,7 +80,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   >   = note: `semilla intent explain S0112`
   what each statement proves:
   s.changed at .semilla/intent/step.rs:3 (group `limit`, a1): false; only it explains 0 changed line(s)
-  cause: the compiler gives an error at this statement: error[E0425]: cannot find value `hiden` in module `after::shop::inner`
+  cause: the tag `change` does not agree with the edit that Semilla sees; `shop::inner::hiden` names no item, no module, and no file of the old tree or the new tree
   no proposal: 0 of 3 changed line(s) after the file
   real edits:
   item `shop::inner::hidden`:
