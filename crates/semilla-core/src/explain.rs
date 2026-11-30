@@ -14,6 +14,8 @@
 //! Each changed line is in exactly one group: derived (with the lines that follow), form,
 //! sentence, or remaining (R102.8-1).
 
+mod proves;
+
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
@@ -682,95 +684,7 @@ pub fn proves_lines(report: &StepReport, before: Option<usize>) -> Vec<String> {
     }
     out.push("what each statement proves:".to_string());
     for statement in &report.method_calls {
-        let lines: Vec<&crate::explain::Line> = explained
-            .lines
-            .iter()
-            .filter(|line| {
-                !statement.id.is_empty()
-                    && line.by == statement.id
-                    && matches!(
-                        line.group,
-                        crate::explain::Group::Form | crate::explain::Group::Sentence | crate::explain::Group::Pending
-                    )
-            })
-            .collect();
-        let mut places: Vec<String> = lines
-            .iter()
-            .take(6)
-            .map(|line| format!("{}:{}{}", line.file, if line.old { "-" } else { "" }, line.line))
-            .collect();
-        if lines.len() > 6 {
-            places.push(format!("and {} more", lines.len() - 6));
-        }
-        let names: Vec<String> = [
-            (!statement.group.is_empty()).then(|| format!("group `{}`", statement.group)),
-            (!statement.id.is_empty()).then(|| statement.id.clone()),
-        ]
-        .into_iter()
-        .flatten()
-        .collect();
-        let names = if names.is_empty() {
-            String::new()
-        } else {
-            format!(" ({})", names.join(", "))
-        };
-        // [R106.21-3] The lines of a statement that waits for the compiled check are not explained.
-        let waits = lines.iter().all(|line| line.group == crate::explain::Group::Pending);
-        let only = if statement.result == "shown" {
-            String::new()
-        } else if !places.is_empty() && waits {
-            format!(
-                "; it explains no line before the compiled check; {} changed line(s) wait for it: {}",
-                lines.len(),
-                places.join(", ")
-            )
-        } else if places.is_empty() {
-            "; only it explains 0 changed line(s)".to_string()
-        } else {
-            format!("; only it explains {} changed line(s): {}", lines.len(), places.join(", "))
-        };
-        out.push(format!(
-            "  {} at {}:{}{names}: {}{only}",
-            statement.method, statement.file, statement.line, statement.result
-        ));
-        // At most three lines below the first line.
-        let mut below: Vec<String> = Vec::new();
-        if !statement.check.is_empty() {
-            // The binding of the holes at the first site, from the entry of the statement.
-            // Only a pair of code has holes; a binding on one line.
-            let binding = report
-                .facts
-                .iter()
-                .filter(|fact| statement.check.contains("closure pair fits") && fact.source.contains(&statement.id))
-                .find_map(|fact| {
-                    fact.check
-                        .split_once("at the first site ")
-                        .map(|(_, rest)| rest.split("; ").next().unwrap_or("").split_whitespace().collect::<Vec<_>>().join(" "))
-                });
-            let check = match binding {
-                Some(binding) if !statement.check.contains("at the first site") && !binding.is_empty() => {
-                    match statement.check.split_once("; case table: ") {
-                        Some((head, table)) => format!("{head}; at the first site {binding}; case table: {table}"),
-                        None => format!("{}; at the first site {binding}", statement.check),
-                    }
-                }
-                _ => statement.check.split_whitespace().collect::<Vec<_>>().join(" "),
-            };
-            below.push(format!("    check: {check}"));
-        }
-        if !statement.cause.is_empty() {
-            below.push(format!("    cause: {}", statement.cause));
-        }
-        if !statement.judgment.is_empty() {
-            below.push(format!("    judgment: {}", statement.judgment));
-        }
-        below.extend(statement.notes.iter().map(|note| format!("    {note}")));
-        below.truncate(3);
-        out.extend(below);
-        // [R106.22-2] What the statement causes: after the three lines, so it never hides one.
-        if !statement.causes.is_empty() {
-            out.push(format!("    causes: {}", statement.causes));
-        }
+        proves::StatementEntry::new(report, &explained, statement).push_to(&mut out);
     }
     let remaining = explained.count(crate::explain::Group::Remaining);
     let total = explained.lines.len();

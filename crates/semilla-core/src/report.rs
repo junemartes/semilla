@@ -4037,23 +4037,27 @@ pub struct FactCounts {
 impl FactCounts {
     pub fn of<'a>(facts: impl Iterator<Item = &'a Fact>) -> FactCounts {
         let facts: Vec<&Fact> = facts.collect();
-        let count = |test: &dyn Fn(&Fact) -> bool| facts.iter().filter(|fact| test(fact)).count();
         FactCounts {
             total: facts.len(),
             compare: Compare::ALL
                 .iter()
-                .map(|&compare| (compare, count(&|fact| fact.compare == compare)))
+                .map(|&compare| (compare, Self::matching(&facts, |fact| fact.compare == compare)))
                 .filter(|(_, count)| *count > 0)
                 .collect(),
             category: Category::ALL
                 .iter()
-                .map(|&category| (category, count(&|fact| fact.category == category)))
+                .map(|&category| (category, Self::matching(&facts, |fact| fact.category == category)))
                 .filter(|(_, count)| *count > 0)
                 .collect(),
-            spotlight: count(&|fact| fact.spotlight),
-            mismatch: count(&|fact| fact.mismatch()),
-            off: count(&|fact| fact.compare.is_off()),
+            spotlight: Self::matching(&facts, |fact| fact.spotlight),
+            mismatch: Self::matching(&facts, Fact::mismatch),
+            off: Self::matching(&facts, |fact| fact.compare.is_off()),
         }
+    }
+
+    /// The count of the facts that pass the test.
+    fn matching(facts: &[&Fact], test: impl Fn(&Fact) -> bool) -> usize {
+        facts.iter().filter(|fact| test(fact)).count()
     }
 
     /// The count of one compare result.
@@ -4639,11 +4643,28 @@ mod config_note_tests {
 
     #[test]
     fn the_lines_of_the_configurations_name_each_gap_and_at_most_eight_conditions() {
-        let gap = |name: &str, steps: &[usize]| ConfigGap {
+        let note = assert_gap_and_condition_lines();
+        assert_scope_and_added_lines(note);
+        assert_part_and_older_records();
+    }
+
+    fn gap(name: &str, steps: &[usize]) -> ConfigGap {
+        ConfigGap {
             name: name.into(),
             cause: "it does not build before the step: error: no".into(),
             steps: steps.to_vec(),
-        };
+        }
+    }
+
+    fn added(name: &str, steps: &[usize]) -> ConfigAdded {
+        ConfigAdded {
+            name: name.into(),
+            steps: steps.to_vec(),
+        }
+    }
+
+    /// Checks the lines of the gaps and of the conditions, and returns the note with two gaps.
+    fn assert_gap_and_condition_lines() -> ConfigNote {
         let note = ConfigNote {
             target: "x86_64-unknown-linux-gnu".into(),
             checked: vec!["dev".into(), "release".into()],
@@ -4694,6 +4715,11 @@ mod config_note_tests {
             note.gap_lines(2),
             ["! configurations `dev, all features`, `release, all features` are not checked: it does not build before the step: error: no"]
         );
+        note
+    }
+
+    /// Checks the line of the scope, the smaller build, and the added configurations.
+    fn assert_scope_and_added_lines(note: ConfigNote) {
         // No gap and no condition: one line, and the line of the scope (design 35.5).
         let note = ConfigNote {
             not_checked: Vec::new(),
@@ -4715,10 +4741,6 @@ mod config_note_tests {
         // An added configuration (batch 5u, part C) has a mark. A configuration that only some
         // steps have is not in `checked`: the mark names the steps.
         assert_eq!(note.added_line(), None);
-        let added = |name: &str, steps: &[usize]| ConfigAdded {
-            name: name.into(),
-            steps: steps.to_vec(),
-        };
         let note = ConfigNote {
             checked: vec!["dev".into(), "dev, features fa".into()],
             added: vec![
@@ -4744,6 +4766,10 @@ mod config_note_tests {
             note.added_line().unwrap(),
             "Semilla added the configuration `dev, features fa` for a joint state"
         );
+    }
+
+    /// Checks a report of an older version and a configuration of only some steps.
+    fn assert_part_and_older_records() {
         // A report of an older version has no data.
         let report: Report = serde_json::from_str(r#"{"steps":[],"organization":[],"warnings":[],"accepted":true}"#).unwrap();
         assert!(report.configs.is_none());
