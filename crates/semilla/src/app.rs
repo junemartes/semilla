@@ -237,6 +237,9 @@ pub(crate) struct App {
 /// answers of an oracle with no data (`NoOracle`): the default answers of the trait.
 struct Guard<'a> {
     inner: Option<&'a NormalOracle>,
+    /// [R112.2-6] The reader of the store of a command with no build: it gives the front end
+    /// record and the name record of a version that an earlier build made.
+    stored: &'a NormalOracle,
     skip: &'a BTreeSet<usize>,
     code: &'a BuildCode,
 }
@@ -338,15 +341,39 @@ impl semilla_verify::BodyOracle for Guard<'_> {
     }
 
     /// [R112.2-1] A step that this command does not build (the fast run, the map of pass A
-    /// before the build) has no front end record yet: each name that needs it waits for the
-    /// front end. A syntax-only check and a step whose build code the command does not run never
-    /// get the record: pass A uses the resolver of the item tree.
+    /// before the build) has the front end record of each version that the store has
+    /// (R112.2-6); each other version waits for the front end. A step whose build code the
+    /// command does not run never gets the record: the cause says so (R113-2). The check of the
+    /// virtual crate of an expansion compare has no compiler data.
     fn front(&self, step: &Step) -> Option<[semilla_core::front::FrontState; 2]> {
         use semilla_core::front::FrontState;
         match self.on(step) {
             Some(inner) => inner.front(step),
-            None if step.syntax_only || self.skip.contains(&step.index) => None,
-            None => Some([FrontState::Waits, FrontState::Waits]),
+            None if step.syntax_only => None,
+            None if self.skip.contains(&step.index) => {
+                Some([(); 2].map(|()| FrontState::Gap("the command does not run the build code that the change set changes".to_string())))
+            }
+            None => Some(
+                self.stored
+                    .stored_units(step)
+                    .map(|units| units.map_or(FrontState::Waits, |units| semilla_verify::expand::ExpansionUnit::front_state(&units))),
+            ),
+        }
+    }
+
+    /// [R112.2-6] A step that this command does not build has the name record of each version
+    /// that the store has (the same reader as the front end record); each other version has no
+    /// index, so its names wait.
+    fn names(&self, step: &Step) -> semilla_verify::NameState {
+        use semilla_verify::expand::ExpansionUnit;
+        match self.on(step) {
+            Some(inner) => inner.names(step),
+            None if step.syntax_only || self.skip.contains(&step.index) => semilla_verify::NameState::None,
+            None => semilla_verify::NameState::Stored(self.stored.stored_units(step).map(|units| {
+                units
+                    .filter(|units| ExpansionUnit::have_names(units))
+                    .map(|units| ExpansionUnit::name_index(&units))
+            })),
         }
     }
 
@@ -483,7 +510,7 @@ pub(crate) fn hard_problem(step: &semilla_core::report::StepReport) -> bool {
     !step.errors.is_empty()
         || !step.uncovered.is_empty()
         || step.claims.iter().any(|claim| !(claim.status.is_verified() || claim.status.is_pending() || matches!(claim.status, ClaimStatus::NotChecked { .. })))
-        || step.agent_facts.iter().any(|fact| !fact.holds)
+        || step.agent_facts.iter().any(|fact| fact.rejects())
         // Design 67: a false claim or an error of an intent file.
         || step.intent_claims.iter().any(semilla_core::IntentClaim::blocks)
         // Design 55.3: a tag with a position with no edit.
@@ -634,7 +661,7 @@ pub(crate) fn step_problems(step: &semilla_core::report::StepReport) -> Vec<Stri
             claim.hint.as_ref().map_or_default(|h| format!("; {h}"))
         ));
     }
-    for fact in step.agent_facts.iter().filter(|fact| !fact.holds) {
+    for fact in step.agent_facts.iter().filter(|fact| fact.rejects()) {
         problems.push(format!("the fact {} of the agent is false: {}", fact.id, fact.line()));
     }
     for claim in step.intent_claims.iter().filter(|claim| claim.blocks()) {
@@ -3096,8 +3123,18 @@ impl App {
                 after_commit,
             }))
         };
+        // [R112.2-6] A command with no build reads the front end records of the store.
+        let reader = NormalOracle {
+            repo: self.repo.clone(),
+            code: code.clone(),
+            mode: self.mode,
+            log: std::sync::Arc::default(),
+            added: std::sync::Mutex::default(),
+            after_commit: set.after_commit.is_some(),
+        };
         let bodies = Guard {
             inner: normal.as_deref(),
+            stored: &reader,
             skip: &skip,
             code,
         };

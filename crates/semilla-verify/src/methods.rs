@@ -571,19 +571,25 @@ const RULE_ONE_SIDE: &str = "R110.1-4";
 /// item tree of each version (a `use` line, a glob import, also behind a `cfg` condition). The
 /// item is in the tree of its side only. A name that no tree has is an error with the nearest
 /// names of the two trees.
+/// [R112.2-5] The result of a statement that pass A does not place: "waits for the front end"
+/// when its name needs the record of the compiler that the check does not have yet, else "not
+/// placed".
+fn placed_result(cause: &str) -> &'static str {
+    if semilla_core::front::waits(cause) {
+        semilla_core::front::WAITS
+    } else {
+        "not placed"
+    }
+}
+
 fn one_side(input: &StepInput, item: &str, added: bool) -> Result<String, String> {
     let resolver = crate::astmap::SyntaxClaims::new([input.before, input.after]);
-    let trees = [input.before, input.after];
     // [R112.2-1] Before the front end record, the name waits: no tree path places it.
-    let waits = resolver.nearest(item);
-    if waits.contains(crate::astmap::WAITS) {
-        return Err(format!("not placed: `{item}` has no item yet{waits}"));
+    let near = resolver.nearest(item);
+    if near.contains(crate::astmap::WAITS) {
+        return Err(format!("not placed: `{item}` has no item yet{near}"));
     }
-    let [old, new] = [0, 1].map(|side| {
-        resolver
-            .found(side, item)
-            .or_else(|| (trees[side].front.get().is_none() && trees[side].items.contains_key(item)).then(|| item.to_string()))
-    });
+    let [old, new] = [0, 1].map(|side| resolver.found(side, item));
     let (own, other, side, other_side) = if added { (new, old, "new", "old") } else { (old, new, "old", "new") };
     match (own, other) {
         (Some(found), None) => Ok(found),
@@ -591,22 +597,13 @@ fn one_side(input: &StepInput, item: &str, added: bool) -> Result<String, String
             "`{found}` is in the {other_side} tree too: it is not an item that the step {} ({RULE_ONE_SIDE})",
             if added { "adds" } else { "removes" }
         )),
-        (None, _) => {
-            let indices = [crate::paths::Index::new(input.before), crate::paths::Index::new(input.after)];
-            let mut near = crate::agent::candidate_lines(item, &[&indices[0], &indices[1]]);
-            if near.is_empty() {
-                near.extend(crate::astmap::siblings(trees[usize::from(added)], item).map(|names| format!("candidates: {names}")));
-            }
-            let near = if near.is_empty() {
-                String::new()
-            } else {
-                format!("; {}", near.join("; "))
-            };
-            Err(format!(
-                "`{item}` is not in the {side} tree: it is not an item that the step {} ({RULE_ONE_SIDE}){near}",
-                if added { "adds" } else { "removes" }
-            ))
-        }
+        // [R112.2-1] A name in code that the compiler did not see is not placed.
+        (None, _) if near.contains(crate::astmap::UNSEEN) => Err(format!("not placed: `{item}` has no item of the compiler{near}")),
+        // [R110.2-3] [R112.2-1] The nearest names come from the record of the compiler.
+        (None, _) => Err(format!(
+            "`{item}` is not in the {side} tree: it is not an item that the step {} ({RULE_ONE_SIDE}){near}",
+            if added { "adds" } else { "removes" }
+        )),
     }
 }
 
@@ -777,8 +774,9 @@ pub(crate) fn apply(input: &StepInput, bodies: &impl crate::BodyOracle, outcome:
                         entry.result = "false".into();
                         entry.cause = cause;
                     } else if let Some(cause) = result.strip_prefix("not placed: ").filter(|_| !holds) {
-                        // [R110.2-2] A statement that the item tree cannot place.
-                        entry.result = "not placed".into();
+                        // [R110.2-2] A statement that the item tree cannot place. [R112.2-5] A
+                        // statement whose name waits for the front end has no result yet.
+                        entry.result = placed_result(cause).into();
                         entry.cause = cause.to_string();
                     } else if !holds {
                         entry.result = "false".into();
@@ -871,12 +869,23 @@ pub(crate) fn apply(input: &StepInput, bodies: &impl crate::BodyOracle, outcome:
                         }
                         Err(cause) => {
                             // An error of the claim itself (an anchor of the wrong kind) stays.
+                            // [R112.2-5] A name that waits for the front end gives no result yet:
+                            // the check in the background gives it.
                             let claim = &mut report.intent_claims[at];
                             if claim.result != IntentResult::Error {
-                                claim.result = IntentResult::False;
+                                claim.result = if semilla_core::front::waits(&cause) {
+                                    IntentResult::Pending
+                                } else {
+                                    IntentResult::False
+                                };
                                 claim.detail = format!("{cause} (R105.3-8)");
                             }
-                            entry.result = if cause.starts_with("not placed") { "not placed" } else { "false" }.into();
+                            entry.result = if cause.starts_with("not placed") {
+                                placed_result(&cause)
+                            } else {
+                                "false"
+                            }
+                            .into();
                             entry.cause = cause;
                         }
                     }

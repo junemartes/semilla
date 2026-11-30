@@ -52,7 +52,7 @@ impl StepRun<'_> {
         self.put_claim_marks(&mut text, report, &mut fix);
         // Design 54: a fact of the agent that is false. The body below shows the cause. The
         // command to run again omits the fact: the gap list then names its items.
-        let false_facts: Vec<&semilla_core::AgentFact> = report.agent_facts.iter().filter(|fact| !fact.holds).collect();
+        let false_facts: Vec<&semilla_core::AgentFact> = report.agent_facts.iter().filter(|fact| fact.rejects()).collect();
         let intent_only = self.intent_only(report, &false_facts);
         put_fact_marks(&mut text, &false_facts, &mut fix.corrected);
         self.put_other_marks(&mut text, report, &mut fix);

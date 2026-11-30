@@ -60,7 +60,7 @@ impl Summary<'_> {
         let open_only = report.after_commit.as_ref().is_some_and(|open| !open.is_empty())
             && report.organization.is_empty()
             && report.steps.iter().all(|step| {
-                step.agent_facts.iter().all(|fact| fact.holds)
+                step.agent_facts.iter().all(|fact| !fact.rejects())
                     && step.tags.iter().all(|tag| tag.error.is_none())
                     && step.claims.iter().all(|claim| {
                         claim.status.is_verified() || claim.status.is_pending() || matches!(claim.status, ClaimStatus::NotChecked { .. })

@@ -90,7 +90,7 @@ impl<'a> CommitPlace<'a> {
 
     /// The text of a reject if a fact of the agent is false or a tag has an error, else `None`.
     pub(super) fn false_facts_text(&self, report: &StepReport, lines: &[String]) -> Option<String> {
-        let false_facts: Vec<&semilla_core::AgentFact> = report.agent_facts.iter().filter(|fact| !fact.holds).collect();
+        let false_facts: Vec<&semilla_core::AgentFact> = report.agent_facts.iter().filter(|fact| fact.rejects()).collect();
         if false_facts.is_empty() && !report.tags.iter().any(|tag| tag.error.is_some()) {
             return None;
         }

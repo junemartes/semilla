@@ -234,18 +234,21 @@ fn the_check_on_a_stored_step_gives_the_result_of_the_step_for_each_statement() 
 fn a_pair_of_code_waits_for_the_front_end_in_a_fast_step() {
     // [R112.2-1] With `--fast`, no background check, and no record in the store, the scope of
     // the pair of code needs the record of the compiler: the statement waits for the front end,
-    // and the cause says so.
+    // and the cause says so. [R112.2-5] A statement that waits has no result yet: the step is
+    // accepted, and the line of the statement has the result "waits for the front end".
     for (file, text) in [("methods.rs", METHODS), ("attributes.rs", ATTRIBUTES)] {
         let dir = common::TestDir::new();
         let repo = repo(dir.path());
         let path = format!(".semilla/intent/{file}");
         write(&repo, &path, text);
         let (code, out) = run_with(&repo, &["step", "clamp", "--fast", "--intent", &path], &[("SEMILLA_NO_WORKER", "1")]);
-        assert_eq!(code, 1, "{out}");
+        assert_eq!(code, 0, "{out}");
+        assert!(out.starts_with("accepted (phase 1;"), "{out}");
         assert!(
             out.contains("waits for the front end: the name needs the record of the compiler"),
             "{out}"
         );
+        assert!(out.contains("a1): waits for the front end;"), "{out}");
         assert!(!out.contains(", pending: "), "{out}");
     }
     // Negative: closures that the syntax fits to no node are false, and the cause says why.
@@ -260,6 +263,28 @@ fn a_pair_of_code_waits_for_the_front_end_in_a_fast_step() {
     );
     assert_eq!(code, 1, "{out}");
     assert!(out.contains("false: no site by the syntax (R110.1-1)"), "{out}");
+}
+
+#[test]
+fn a_fast_step_reads_the_front_end_records_of_the_store() {
+    // [R112.2-6] A full step builds the two versions; after `semilla undo`, the fast step of the
+    // same trees reads the front end records and the name records of the store with no build:
+    // the pair of code fits by the names of the compiler, and the statement holds.
+    let dir = common::TestDir::new();
+    let repo = repo(dir.path());
+    write(&repo, ".semilla/intent/step.rs", ATTRIBUTES);
+    let (code, out) = run_with(&repo, &["step", "clamp", "--intent", ".semilla/intent/step.rs"], &[]);
+    assert_eq!(code, 0, "{out}");
+    let (code, out) = run_with(&repo, &["undo"], &[]);
+    assert_eq!(code, 0, "{out}");
+    let (code, out) = run_with(
+        &repo,
+        &["step", "clamp", "--fast", "--intent", ".semilla/intent/step.rs"],
+        &[("SEMILLA_NO_WORKER", "1")],
+    );
+    assert_eq!(code, 0, "{out}");
+    assert!(!out.contains("waits for the front end"), "{out}");
+    assert!(out.contains("fn clamp_first at .semilla/intent/step.rs:3 (a1): the form holds"), "{out}");
 }
 
 #[test]
