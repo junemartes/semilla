@@ -17,7 +17,7 @@ fn tree(code: &str) -> (tempfile::TempDir, Workspace) {
     std::fs::create_dir_all(dir.path().join("src")).expect("the source folder");
     std::fs::write(dir.path().join("Cargo.toml"), "[package]\nname = \"g3\"\nversion = \"0.1.0\"\n").expect("the manifest");
     std::fs::write(dir.path().join("src/lib.rs"), code).expect("the file");
-    let tree = Workspace::load(dir.path()).expect("the tree");
+    let tree = Workspace::load_for_tests(dir.path()).expect("the tree");
     (dir, tree)
 }
 
