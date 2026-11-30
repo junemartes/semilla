@@ -609,6 +609,15 @@ fn states(trees: [&Workspace; 2], outcome: &mut StepOutcome, method: Option<bool
             )
         } else if kind == EntryKind::SameCode {
             derived("same code".into())
+        } else if kind == EntryKind::Move && fact.check.starts_with(crate::diffmap::RULE_CONTROL) {
+            // [R111.1-1] Equal code under a new control dependence: the node can run under other
+            // conditions, so the move is a proposal with its new place.
+            let head = fact.check.get(..fact.check_head).filter(|head| !head.is_empty()).unwrap_or(&fact.check);
+            let change = head.split_once(crate::diffmap::CONTROL_WORDS).map_or(head, |(_, change)| change);
+            described(format!(
+                "a move under a new control dependence ({}): {change}",
+                crate::diffmap::RULE_CONTROL
+            ))
         } else if matches!(kind, EntryKind::Rename | EntryKind::Move) {
             // [R104.3-4] A pair that Semilla derives alone names the command that refuses it.
             let paths: Vec<&str> = fact.description.split('`').skip(1).step_by(2).collect();
@@ -658,6 +667,12 @@ fn states(trees: [&Workspace; 2], outcome: &mut StepOutcome, method: Option<bool
                     format!("syntax only: no MIR element ({}); Semilla found no partner", fact.category.name()),
                     String::new(),
                 )
+            } else if let Some(body) = changed_reader(fact, outcome) {
+                // [R111.2-2] A changed `use` line can change the item that a name of a body
+                // resolves to: with a reader whose compiled code changes, it is no guarantee.
+                described(format!(
+                    "a changed `use` line, and the compiled code of `{body}` that reads it changes (R111.2-2): a name can resolve to another item"
+                ))
             } else if matches!(fact.compare, Compare::CodeEqual | Compare::NoCode) {
                 derived(format!("syntax only: no MIR element ({})", fact.category.name()))
             } else {
@@ -1455,6 +1470,22 @@ fn hunks(trees: [&Workspace; 2], report: &StepReport, explained: &Explained) -> 
         }
     }
     out
+}
+
+/// [R111.2-2] The first reader of a changed `use` line (a body that the check of the entry names
+/// with the words "reached from") whose compiled code differs, or `None`.
+fn changed_reader<'a>(fact: &Fact, outcome: &'a StepOutcome) -> Option<&'a str> {
+    if fact.category != Category::Import {
+        return None;
+    }
+    let (_, reached) = fact.check.split_once("reached from ")?;
+    let names: Vec<&str> = reached.split('`').skip(1).step_by(2).collect();
+    outcome
+        .bodies
+        .iter()
+        .filter(|body| !matches!(body.status, crate::BodyStatus::Equal { .. }))
+        .map(|body| body.name.as_str())
+        .find(|body| names.contains(body))
 }
 
 #[cfg(test)]

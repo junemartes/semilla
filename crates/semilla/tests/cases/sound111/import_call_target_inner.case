@@ -1,0 +1,107 @@
+note: the method moves from one trait to a new trait as a default method, and only the inner import of the caller changes: the unchanged call line resolves to another trait, so the body is no guarantee
+must_not_match: guaranteed by Semilla: same code
+=== both Cargo.toml
+[package]
+name = "depot"
+version = "0.1.0"
+edition = "2021"
+=== old src/lib.rs
+pub mod seq {
+    pub trait Slice {
+        fn pick(&self) -> u32;
+    }
+    impl Slice for [u32] {
+        fn pick(&self) -> u32 {
+            self[0]
+        }
+    }
+}
+
+pub fn choose(a: u32, b: u32) -> u32 {
+    use crate::seq::Slice;
+    [a, b][..].pick()
+}
+=== new src/lib.rs
+pub mod seq {
+    pub trait Slice {}
+    impl Slice for [u32] {}
+    pub trait Pick {
+        fn pick(&self) -> u32 {
+            7
+        }
+    }
+    impl Pick for [u32] {}
+}
+
+pub fn choose(a: u32, b: u32) -> u32 {
+    use crate::seq::Pick;
+    [a, b][..].pick()
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  changed bodies: 0 equal MIR, 0 explained by claims, 4 MIR changes with no claim
+    MIR changes with no claim: `<[u32] as depot::seq::Slice>::pick` (src/lib.rs:6): no template: the item is in an impl block on the type `[u32]`, which a scope path cannot name
+    MIR changes with no claim: `depot::choose` (src/lib.rs:12): the full compare: `#[same(depot::choose)] fn choose_same() {}`; a difference: `#[change(depot::choose)] fn choose_change(a: u32, b: u32) -> bool { … }` or `#[different(depot::choose)] fn choose_different() -> bool { … }`
+    MIR changes with no claim: `depot::seq::Pick::pick` (src/lib.rs:5): an added body: `#[new(depot::seq::Pick::pick)] fn pick_new() -> bool { … }`
+    MIR changes with no claim: `depot::seq::Pick::pick` (no place): no result of the equivalence check; the template of `depot::seq::Pick::pick` covers its item `depot::seq::Pick::pick`
+  changed lines: 12; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 12; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 12 (5 statements); no proposal: 0 (0 hunks); changed nodes: 6 in 5 entries, 4 real edits, 0 not mapped; control-flow changes: 11 in entries (4 implicit), 0 in the section of R92.4-1
+  real edits:
+  item `depot::choose`:
+  ◆ f2 replace (Semilla; R90.2-2, a changed inner item with no MIR element of its own (R111.2-1): no compare of its own code): changed item: `use crate::seq::Slice;` → `use crate::seq::Pick;` at `depot::choose/S0` [semantics · code equal]
+      proposed by Semilla, not confirmed by the agent: a self-contained edit with no change of the compiled code; to confirm it: `s.changed(after::depot::choose, "");`
+      equivalence: MIR changes
+  item `depot::seq::<[u32] as Slice>::pick`:
+  ◆ f3 delete (Semilla; R90.2-3, 1 removed or changed MIR element): removed `depot::seq::<[u32] as Slice>::pick` (the public API changes: a different crate can no longer use the item) [removed · code different]
+      proposed by Semilla, not confirmed by the agent: removed code with no partner: the item `depot::seq::<[u32] as Slice>::pick`; Semilla found no partner; to confirm it: `s.removed("depot::seq::<[u32] as Slice>::pick", "");`
+      affected bodies: depot::choose, depot::seq::<[u32] as Slice>::pick
+      through: `<[u32] as depot::seq::Slice>` (1 body), `depot::seq::<[u32] as Slice>::pick` (1 body)
+      graph: −1 body, −1 bounds check (implicit), −1 return, −1 panic (implicit), 1 changed call target (`<[u32] as Slice>::pick` → `<[u32] as Pick>::pick (trait default)`), −3 arrows (2 implicit)
+      control flow: ~ call `<[u32] as Slice>::pick` → `<[u32] as Pick>::pick (trait default)` (src/lib.rs:-14, src/lib.rs:14)
+      control flow: − graph of `<[u32] as depot::seq::Slice>::pick`: 4 points, 3 arrows (semilla expand --step 0)
+      ! public API: the compare does not cover the code of a different crate
+  item `depot::seq::Pick`:
+  ◆ f5 add (Semilla; R90.2-3, a body of the new MIR only; 2 nodes): added `depot::seq::Pick` (the public API changes: a different crate can now use the item) [added · code different]
+      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `depot::seq::Pick`; Semilla found no partner; to confirm it: `s.added(after::depot::seq::Pick, "");`
+      affected bodies: depot::choose, depot::seq::Pick::pick
+      through: `depot::seq::Pick::pick` (1 body)
+      graph: +1 body, +1 return, +1 arrow
+      control flow: + graph of `depot::seq::Pick::pick`: 2 points, 1 arrow (semilla expand --step 0)
+      ! public API: the compare does not cover the code of a different crate
+  item `depot::seq::Slice::pick`:
+  ◆ f4 delete (Semilla; R90.2-3, 1 removed or changed MIR element): removed `depot::seq::Slice::pick` (the public API changes: a different crate can no longer use the item) [removed · code different]
+      proposed by Semilla, not confirmed by the agent: removed code with no partner: the item `depot::seq::Slice::pick`; Semilla found no partner; to confirm it: `s.removed(before::depot::seq::Slice::pick, "");`
+      affected bodies: depot::choose
+      through: `depot::seq::Slice::pick` (1 body)
+      graph: no graph change of its own
+      ! public API: the compare does not cover the code of a different crate
+  syntax only:
+  item `depot::seq::impl <[u32] as Pick>`:
+  ◆ f1 add, syntax only (Semilla; R92.3-1, no MIR element and no partner; a use of its trait reaches it): trait impl `<[u32] as Pick>` added (the public API can change: a different crate can use the item) [added · no code]
+      proposed by Semilla, not confirmed by the agent: syntax only: no MIR element (added); Semilla found no partner; to confirm it: `s.added("depot::seq::impl <[u32] as Pick>", "");`
+      ! public API: the compare does not cover the code of a different crate
+  cover: each of the 12 changed line(s) is in a fact
+  map check: 3 compiled difference(s): 3 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  control flow: 4 bodies
+    <[u32] as depot::seq::Slice>::pick (src/lib.rs:6): graph removed: 4 points, 3 arrows
+    depot::choose (src/lib.rs:12): same structure: 1 changed call target; MIR changes
+    depot::seq::Pick::pick (src/lib.rs:5): graph added: 2 points, 1 arrow
+    depot::seq::Pick::pick (no place): + instance <[u32] as depot::seq::Pick>::pick
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+  ! pair: `depot::seq::<[u32] as Slice>::pick` (removed) and `depot::seq::Pick::pick` (added) are 84% similar: they can be one item with a new place and a second change. Semilla does not derive one item: no name map of the step has this pair
+remaining diff: 0 hunk(s), 0 of 12 changed line(s) with no proposal; 12 proposed by Semilla (5 statements)
+=== positions
+◆ f2 replace (Semilla; R90.2-2, a changed inner item with no MIR element of its own (R111.2-1): no compare of its own code): changed item: `use crate::seq::Slice;` → `use crate::seq::Pick;` at `depot::choose/S0` [semantics · code equal]
+    lines: src/lib.rs:13, src/lib.rs:-13
+◆ f3 delete (Semilla; R90.2-3, 1 removed or changed MIR element): removed `depot::seq::<[u32] as Slice>::pick` (the public API changes: a different crate can no longer use the item) [removed · code different]
+    lines: src/lib.rs:-7
+◆ f5 add (Semilla; R90.2-3, a body of the new MIR only; 2 nodes): added `depot::seq::Pick` (the public API changes: a different crate can now use the item) [added · code different]
+    lines: src/lib.rs:2-4, src/lib.rs:6
+◆ f4 delete (Semilla; R90.2-3, 1 removed or changed MIR element): removed `depot::seq::Slice::pick` (the public API changes: a different crate can no longer use the item) [removed · code different]
+    lines: src/lib.rs:-2-5
+◆ f1 add, syntax only (Semilla; R92.3-1, no MIR element and no partner; a use of its trait reaches it): trait impl `<[u32] as Pick>` added (the public API can change: a different crate can use the item) [added · no code]
+    lines: src/lib.rs:9

@@ -752,6 +752,24 @@ fn reach_problems(output: &str) -> Vec<String> {
     problems
 }
 
+/// Property 23 (design 111, R111.3-1): an entry whose text is an addition, a removal, or a move
+/// ("added …", "removed …", "deleted …", "moved …") and that has the line `guaranteed by Semilla`
+/// is "syntax only": a guarantee of such an entry is only the guarantee of R106.4-1 for code with
+/// no MIR element (a doc text, an import, a layout). A node with compiled code that is added,
+/// removed, or moved is never a guarantee (R111.1-1, R111.2-1).
+fn guarantee_problems(output: &str) -> Vec<String> {
+    facts(output)
+        .iter()
+        .filter(|fact| fact.subs.iter().any(|sub| sub.starts_with("guaranteed by Semilla")))
+        .filter_map(|fact| {
+            let (head, text) = fact.head.strip_prefix("◆ ")?.split_once("): ")?;
+            let changed = ["added ", "removed ", "deleted ", "moved "].iter().any(|word| text.starts_with(word));
+            (changed && !head.contains(", syntax only ("))
+                .then(|| format!("an addition, a removal, or a move with compiled code is a guarantee: {}", fact.head))
+        })
+        .collect()
+}
+
 /// The facts of an output: each line `◆ fN KIND: TEXT [category]` with its sub lines.
 fn facts(text: &str) -> Vec<Block> {
     blocks(text, &|line| line.starts_with("◆ "))
@@ -2043,6 +2061,7 @@ fn checked_entries(output: &str, state: &str, problems: &mut Vec<String>) -> BTr
                 || head.contains("; R103.")
                 || head.contains("; R104.")
                 || head.contains("; R110.")
+                || head.contains("; R111.")
                 || head.split_once("; the same check as ").is_some_and(|(_, id)| {
                     named.insert(id.split([';', ' ']).next().unwrap_or("").to_string());
                     true
@@ -2898,6 +2917,12 @@ fn check(case: &Case) -> Result<Outcome, String> {
     // Property 11: a reached caller never shows a plain "equivalent" (design 61.10, R61.10-2).
     for problem in reach_problems(&output) {
         work.fail("reach", problem);
+    }
+
+    // Property 23: a guarantee is never an addition, a removal, or a move of compiled code
+    // (design 111, R111.3-1).
+    for problem in guarantee_problems(&output) {
+        work.fail("guarantee", problem);
     }
 
     // Property 2: no fact has an old text that is equal to its new text.
