@@ -1407,23 +1407,13 @@ pub struct AgentFact {
     pub scope_items: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub scope_files: Vec<String>,
-    /// [R106.21-3] True when pass A places the statement and no compiled code is compared (a
-    /// step of `--fast`): the statement waits for the compiled check. It is not false, and it
-    /// gives no guarantee. `holds` is true, so the statement keeps its places.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub pending: bool,
 }
 
 impl AgentFact {
-    /// [R106.21-3] The mark of the fact in an output: `✓` (holds), `✗` (false), or `…` (waits
-    /// for the compiled check).
+    /// The mark of the fact in an output: `✓` (holds) or `✗` (false).
     #[must_use]
     pub fn mark(&self) -> &'static str {
-        match (self.pending, self.holds) {
-            (true, _) => "…",
-            (false, true) => "✓",
-            (false, false) => "✗",
-        }
+        if self.holds { "✓" } else { "✗" }
     }
 
     /// The first line of the fact in an output, without the mark.

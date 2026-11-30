@@ -15,9 +15,7 @@ impl<'a> StatementEntry<'a> {
         let lines = explained
             .lines
             .iter()
-            .filter(|line| {
-                !statement.id.is_empty() && line.by == statement.id && matches!(line.group, Group::Form | Group::Sentence | Group::Pending)
-            })
+            .filter(|line| !statement.id.is_empty() && line.by == statement.id && matches!(line.group, Group::Form | Group::Sentence))
             .collect();
         Self { report, statement, lines }
     }
@@ -68,16 +66,8 @@ impl<'a> StatementEntry<'a> {
     /// The text after the result: the lines that only the statement explains.
     fn only(&self) -> String {
         let places = self.places();
-        // [R106.21-3] The lines of a statement that waits for the compiled check are not explained.
-        let waits = self.lines.iter().all(|line| line.group == Group::Pending);
         if self.statement.result == "shown" {
             String::new()
-        } else if !places.is_empty() && waits {
-            format!(
-                "; it explains no line before the compiled check; {} changed line(s) wait for it: {}",
-                self.lines.len(),
-                places.join(", ")
-            )
         } else if places.is_empty() {
             "; only it explains 0 changed line(s)".to_string()
         } else {

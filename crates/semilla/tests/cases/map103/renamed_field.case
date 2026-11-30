@@ -75,7 +75,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       equivalence: MIR changes
       ! public API: the compare does not cover the code of a different crate
   item `shop::line`:
-  ◆ f3 replace (Semilla; R90.2-2, 1 changed MIR element): changed field: `p.line` → `p.row` at `shop::line/tail` [semantics · code different]
+  ◆ f3 replace (Semilla; R90.2-2, 1 changed MIR element; follows the pair of types of a1 (by the compiled code, R110.1-6): equal code under the map in `shop::line`): changed field: `p.line` → `p.row` at `shop::line/tail` [semantics · code different]
       proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `#[change(shop::line, reason = "")] fn line_sentence() {}`
       affected bodies: shop::line
       graph: same graph (the edit keeps the control flow)
@@ -91,5 +91,5 @@ remaining diff: 0 hunk(s), 0 of 6 changed line(s) with no proposal; 2 proposed b
 === positions
 ◆ f1 type change (a1; R103.4-1, the pair of types `fn pos` holds: `shop::Pos` (a new shape of one type); 2 field line(s): 2 maps; 1 node(s) follow in 2 body(ies); equal code under the map: 2 body(ies) (a guarantee for each body: the table has only "maps" lines); 0 use(s) that do more (statement 1); 4 nodes; one change (R92.6-1)): changed members `shop::Pos`: `line\ncol` → `row\ncol`; removed field `shop::Pos.line`: `pub struct Pos { pub line: u32, pub col: u32 }`; changed statement `shop::make/tail`: `Pos { line , col : 0 }` → `Pos { row : line , col : 0 }`; added field `shop::Pos.row`: `pub struct Pos { pub row: u32, pub col: u32 }` (the public API can change: a different crate can use the item) [removed · code different]
     lines: src/lib.rs:1, src/lib.rs:4, src/lib.rs:-1, src/lib.rs:-4
-◆ f3 replace (Semilla; R90.2-2, 1 changed MIR element): changed field: `p.line` → `p.row` at `shop::line/tail` [semantics · code different]
+◆ f3 replace (Semilla; R90.2-2, 1 changed MIR element; follows the pair of types of a1 (by the compiled code, R110.1-6): equal code under the map in `shop::line`): changed field: `p.line` → `p.row` at `shop::line/tail` [semantics · code different]
     lines: src/lib.rs:8, src/lib.rs:-8

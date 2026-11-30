@@ -1,0 +1,101 @@
+note: a negative case of R110.1-6: a field moves into a nested struct, and a use of the field does one more change (`* 2` becomes `* 3`); the compiled conversion does not relate the use (it does more), so its entry of Semilla gets no label of the pair of types
+option: --intent
+option: .semilla/intent/step.rs
+must_match: uses that do more \(R103.3-2\)
+must_not_match: follows the pair of types of a1 \(by the compiled code
+=== both Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+=== both .gitignore
+/.semilla/
+=== old src/lib.rs
+pub struct Pos { pub line: u32, pub col: u32 }
+
+pub fn twice(p: &Pos) -> u32 {
+    p.line * 2
+}
+=== new src/lib.rs
+pub struct Inner { pub line: u32 }
+pub struct Pos { pub at: Inner, pub col: u32 }
+
+pub fn twice(p: &Pos) -> u32 {
+    p.at.line * 3
+}
+=== new .semilla/intent/step.rs
+use semilla_intent::prelude::*;
+
+#[relation]
+fn pos(old: before::shop::Pos) -> after::shop::Pos {
+    after::shop::Pos { at: after::shop::Inner { line: old.line }, col: old.col }
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
+  ✓ a1 same: relation `fn pos` (the pair of types, .semilla/intent/step.rs) (holds: the item tree resolves the two types of `fn pos`, and the syntax relates 3 node(s) to them (R106.20-1, R110.1-3))
+      places: shop::Pos, shop::Pos.line, shop::Pos.at
+      entries, in the list below: f1
+  intent (0 claim(s), 1 hint(s); a claim is a proof only if it is proved):
+  · i1 `#[relation()] fn pos(old: before::shop::Pos)` (.semilla/intent/step.rs:3): hint: the pair of types holds (fact a1 of the agent: holds: the item tree resolves the two types of `fn pos`, and the syntax relates 3 node(s) to them (R106.20-1, R110.1-3)); the form check reads the field table and the code that follows; it proves nothing alone
+  semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
+    changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
+      MIR changes with no claim: `shop::twice` (src/lib.rs:4): a type of the signature changes (the type `Pos` changes: `shop::Pos`: − `line: u32`, + `at: Inner`): `#[same(shop::twice)] fn twice(p_before: &before::shop::Pos, p_after: &after::shop::Pos) -> bool { !(same(p_before, p_after)) || after::shop::twice(p_after) == before::shop::twice(p_before) }`; a difference: `#[change(shop::twice)] fn twice_change() -> bool { … }` or `#[different(shop::twice)] fn twice_different() -> bool { … }`
+  changed lines: 5; stated: 2 (form: 2, sentence only: 0; 1 statement); for Semilla: 3; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 3 (2 statements); no proposal: 0 (0 hunks); changed nodes: 7 in 4 entries, 4 real edits, 0 not mapped; control-flow changes: 1 in entries (1 implicit), 0 in the section of R92.4-1
+  what each statement proves:
+  #[relation] fn pos at .semilla/intent/step.rs:3 (a1): the form holds; only it explains 2 changed line(s): src/lib.rs:2, src/lib.rs:-1
+  check: the item tree resolves the two types of `fn pos`, and the syntax relates 3 node(s) to them (R106.20-1, R110.1-3)
+  judgment: equal code under the map for each use that follows (R103.3-1): `shop::Pos` → `shop::Pos`, 2 field line(s), 0 node(s) follow in 0 body(ies); not decided for each other use
+  causes: hidden effects: 1 changed check (`overflow: p.line * 2` → `overflow: p.at.line * 3`, implicit); 0 indirect difference(s) name it as a possible cause
+  no proposal: 0 of 5 changed line(s) after the file
+  real edits:
+  item `shop::Inner`:
+  ◆ f5 add (Semilla; R90.2-3, 2 new or changed MIR elements; 2 nodes): added `shop::Inner` (the public API changes: a different crate can now use the item) [added · code different]
+      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `shop::Inner`; Semilla found no partner; to confirm it: `#[new(shop::Inner)] fn inner_new() {}`
+      affected bodies: shop::twice
+      through: `shop::Pos` (1 body), `shop::twice` (1 body)
+      graph: no graph change of its own
+      ! public API: the compare does not cover the code of a different crate
+  item `shop::Pos`:
+  ◆ f1 type change (a1; R103.4-1, the pair of types `fn pos` holds: `shop::Pos` (a new shape of one type); 2 field line(s): 2 maps; 0 node(s) follow in 0 body(ies); equal code under the map: 0 body(ies) (a guarantee for each body: the table has only "maps" lines); 4 use(s) that do more (statement 1); 3 nodes; one change (R92.6-1)): changed members `shop::Pos`: `line\ncol` → `at\ncol`; removed field `shop::Pos.line`: `pub struct Pos { pub line: u32, pub col: u32 }`; added field `shop::Pos.at`: `pub struct Pos { pub at: Inner, pub col: u32 }` (the public API can change: a different crate can use the item) [removed · code different]
+      stated by a1: the form holds (`--same 'relation `fn pos` (the pair of types, .semilla/intent/step.rs)'`)
+      field 1 (`shop::Pos.col`): maps `shop::Pos.col`
+      field 2 (`shop::Pos.at.line`): maps `shop::Pos.line`
+      follows (R103.3-1): 0 node(s) in 0 body(ies): none
+      uses that do more (R103.3-2): f3 (one more change), f4 (one more change), f5 (one more change)
+      affected bodies: shop::twice
+      through: `shop::Pos` (1 body), `shop::twice` (1 body)
+      graph: same structure: 1 changed check (`overflow: p.line * 2` → `overflow: p.at.line * 3`, implicit)
+      control flow: ~ check `overflow: p.line * 2` → `overflow: p.at.line * 3` (src/lib.rs:-4, src/lib.rs:5)
+      ! public API: the compare does not cover the code of a different crate
+  item `shop::twice`:
+  ◆ f3 replace (Semilla; R90.2-2, 2 changed MIR elements; the compiled code of this entry and of f4 shares a changed MIR element (R106.12-1)): changed expression `p` → `p.at` at `shop::twice/tail/lhs/base` [semantics · code different]
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `#[change(shop::twice, reason = "")] fn twice_sentence() {}`
+      affected bodies: shop::twice (with 1 other edit of this body)
+      graph: no graph change of its own
+      equivalence: not checked alone (the variant with only this edit does not compile); the body: MIR changes
+  ◆ f4 replace (Semilla; R90.2-2, 1 changed MIR element; the compiled code of this entry and of f3 shares a changed MIR element (R106.12-1)): changed literal `2` → `3` at `shop::twice/tail/rhs` [semantics · code different]
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `#[change(shop::twice, reason = "")] fn twice_sentence() {}`
+      affected bodies: shop::twice (with 1 other edit of this body)
+      graph: no graph change of its own
+      equivalence: MIR changes alone; the body: MIR changes
+  cover: each of the 5 changed line(s) is in a fact
+  map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  control flow: 1 body
+    shop::twice (src/lib.rs:4): same structure: 1 changed check; MIR changes
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+remaining diff: 0 hunk(s), 0 of 5 changed line(s) with no proposal; 3 proposed by Semilla (2 statements)
+=== positions
+◆ f5 add (Semilla; R90.2-3, 2 new or changed MIR elements; 2 nodes): added `shop::Inner` (the public API changes: a different crate can now use the item) [added · code different]
+    lines: src/lib.rs:1
+◆ f1 type change (a1; R103.4-1, the pair of types `fn pos` holds: `shop::Pos` (a new shape of one type); 2 field line(s): 2 maps; 0 node(s) follow in 0 body(ies); equal code under the map: 0 body(ies) (a guarantee for each body: the table has only "maps" lines); 4 use(s) that do more (statement 1); 3 nodes; one change (R92.6-1)): changed members `shop::Pos`: `line\ncol` → `at\ncol`; removed field `shop::Pos.line`: `pub struct Pos { pub line: u32, pub col: u32 }`; added field `shop::Pos.at`: `pub struct Pos { pub at: Inner, pub col: u32 }` (the public API can change: a different crate can use the item) [removed · code different]
+    lines: src/lib.rs:2, src/lib.rs:-1
+◆ f3 replace (Semilla; R90.2-2, 2 changed MIR elements; the compiled code of this entry and of f4 shares a changed MIR element (R106.12-1)): changed expression `p` → `p.at` at `shop::twice/tail/lhs/base` [semantics · code different]
+    lines: src/lib.rs:5, src/lib.rs:-4
+◆ f4 replace (Semilla; R90.2-2, 1 changed MIR element; the compiled code of this entry and of f3 shares a changed MIR element (R106.12-1)): changed literal `2` → `3` at `shop::twice/tail/rhs` [semantics · code different]
+    lines: src/lib.rs:5, src/lib.rs:-4

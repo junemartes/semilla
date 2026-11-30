@@ -91,8 +91,9 @@ impl Pair {
                 let scope = match head.scope.first() {
                     Some(path) => Some(resolver.scope_items_of_each_configuration(path).ok_or_else(|| {
                         miss(format!(
-                            "not placed: the item tree of the two versions has no single item for the scope `{}` ({RULE_NOT_PLACED})",
-                            path.trim()
+                            "not placed: the item tree of the two versions has no single item for the scope `{}` ({RULE_NOT_PLACED}){}",
+                            path.trim(),
+                            resolver.nearest(path)
                         ))
                     })?),
                     None => None,

@@ -31,7 +31,7 @@ use semilla_syntax::{EditKind, ItemKind, Workspace};
 use crate::{BodyOracle, ExprOracle, StepInput, StepOutcome};
 
 mod paths;
-pub(crate) use paths::one_item;
+pub(crate) use paths::{OwnPaths, one_item};
 
 /// [R104.3-4] The rule of a refusal of the agent.
 pub const RULE_REFUSED: &str = "R104.3-4";

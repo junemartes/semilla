@@ -1135,13 +1135,9 @@ fn the_result_of_a_pair_of_types_comes_from_the_syntax_and_the_compiled_check_gi
     let types = NEW_TYPES.replace('X', "x");
     let run = run79(&files(&lib(OLD_TYPES)), &files(&lib(&types)), Some(relation), None, false);
     let fact = agent_one(&run);
-    assert!(
-        !fact.pending && fact.holds && fact.result.starts_with("holds: the item tree resolves"),
-        "{fact:#?}"
-    );
+    assert!(fact.holds && fact.result.starts_with("holds: the item tree resolves"), "{fact:#?}");
     let explained = semilla_core::explain::explain(&run.outcome.report);
     assert!(explained.count(semilla_core::explain::Group::Form) > 0, "{explained:#?}");
-    assert_eq!(explained.count(semilla_core::explain::Group::Pending), 0, "{explained:#?}");
     // [R110.1-2] The fact that holds has no compiled form: the cause is there for the judgment,
     // and the pair gives no guarantee.
     let pair = &run.outcome.transforms.types[0];
@@ -1165,11 +1161,10 @@ fn the_result_of_a_pair_of_code_comes_from_the_syntax_and_the_compiled_check_giv
     let pair = "use semilla_intent::prelude::*;\n#[rewrite]\nfn ok_or_unreachable<T, E>() {\n    (\n        |r: Result<T, E>| match r {\n            Ok(v) => v,\n            Err(_) => core::hint::unreachable_unchecked(),\n        },\n        |r: Result<T, E>| unsafe { r.unwrap_unchecked() },\n    )\n}\n";
     let run = run79(&files(&lib(OLD_FIT)), &files(&lib(NEW_FIT)), Some(pair), None, false);
     let fact = agent_one(&run);
-    assert!(fact.holds && !fact.pending, "{fact:#?}");
+    assert!(fact.holds, "{fact:#?}");
     assert!(fact.result.contains("fits 1 site(s) by the syntax"), "{fact:#?}");
     let explained = semilla_core::explain::explain(&run.outcome.report);
     assert!(explained.count(semilla_core::explain::Group::Form) > 0, "{explained:#?}");
-    assert_eq!(explained.count(semilla_core::explain::Group::Pending), 0, "{explained:#?}");
     // [R110.1-2] The fact that holds has no compiled form: the cause is there for the judgment.
     let statement = &run.outcome.transforms.rewrites.statements[0];
     assert!(statement.untranslated.is_some(), "{statement:#?}");
@@ -1190,7 +1185,7 @@ fn the_result_of_a_pair_of_code_comes_from_the_syntax_and_the_compiled_check_giv
     let other = "use semilla_intent::prelude::*;\n#[rewrite]\nfn other() {\n    (|c: &before::demo::Cart| c.items.first(), |c: &after::demo::Cart| c.count)\n}\n";
     let run = run79(&files(&lib(OLD_FIT)), &files(&lib(NEW_FIT)), Some(other), None, false);
     let fact = agent_one(&run);
-    assert!(!fact.holds && !fact.pending, "{fact:#?}");
+    assert!(!fact.holds, "{fact:#?}");
     assert!(fact.result.starts_with("false: no site by the syntax (R110.1-1)"), "{fact:#?}");
 }
 

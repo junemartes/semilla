@@ -1312,6 +1312,8 @@ fn verify_step_records<'a, B: BodyOracle, E: ExprOracle>(
         semilla_core::timing::phase("the comments of the facts", || comments::apply(input, &mut plain));
         semilla_core::timing::phase(itempairs::PHASE, || itempairs::impl_moves(input, &mut plain));
         codemap::finish(&mut plain);
+        // [R110.1-6] The labels of pass B for the uses that only the compiled conversion relates.
+        typepair::label_uses(&mut plain);
         // [R102.1-1] The state of each entry and the remaining diff (design 102).
         // [R105.5-1] The result and the judgment of each statement (design 105), after the state of
         // each pair (R104.1-3) and before the remaining diff.
@@ -1360,6 +1362,8 @@ fn verify_step_records<'a, B: BodyOracle, E: ExprOracle>(
         itempairs::impl_moves(input, &mut outcome);
     });
     codemap::finish(&mut outcome);
+    // [R110.1-6] The labels of pass B for the uses that only the compiled conversion relates.
+    typepair::label_uses(&mut outcome);
     // [R102.1-1] The state of each entry and the remaining diff (design 102).
     // [R105.5-1] The result and the judgment of each statement (design 105), after the state of
     // each pair (R104.1-3) and before the remaining diff.

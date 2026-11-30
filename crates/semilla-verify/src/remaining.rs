@@ -441,17 +441,13 @@ fn innermost<'w>(tree: &'w Workspace, file: &str, line: usize) -> Option<&'w sem
 
 /// The statements of the agent whose form holds and that state each place of the entry: a fact
 /// of the kind `same` that has the entry fully below it, and a proved claim whose anchor maps a
-/// node of the entry. The state is "form", or "pending" for a statement that waits for the
-/// compiled check (R106.21-3).
+/// node of the entry. The state is "form".
 fn form_source(fact: &Fact, report: &StepReport) -> Option<(String, String, State)> {
     for id in &fact.source {
         if let Some(agent) = report.agent_facts.iter().find(|agent| &agent.id == id) {
             let partial = agent.partial.iter().any(|part| part.split([' ', ':']).next() == Some(fact.id.as_str()));
-            // [R106.21-3] A statement that waits for the compiled check states the entry, and
-            // its form is not checked yet.
-            let state = if agent.pending { State::Pending } else { State::Form };
             if agent.holds && agent.kind == "same" && !partial {
-                return Some((id.clone(), format!("`--same '{}'`", agent.text), state));
+                return Some((id.clone(), format!("`--same '{}'`", agent.text), State::Form));
             }
             continue;
         }

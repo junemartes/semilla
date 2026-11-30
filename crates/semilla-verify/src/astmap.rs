@@ -21,7 +21,7 @@ pub(crate) use fit::{Placed, RULE_SYNTAX};
 mod moved;
 pub(crate) use moved::RULE_MOVED;
 mod syntax;
-pub(crate) use syntax::SyntaxClaims;
+pub(crate) use syntax::{SyntaxClaims, siblings};
 pub(crate) use types::TypeSite;
 mod types;
 
@@ -296,6 +296,9 @@ pub(crate) fn apply(input: &StepInput, bodies: &impl BodyOracle, outcome: &mut S
     // [R103.4-1] [R110.1-3] The pairs of types (design 103): the result and the nodes of each
     // statement come from its site of pass A; the compiled check gives the judgment.
     semilla_core::timing::phase(crate::typepair::PHASE, || crate::typepair::plan(input, outcome, &conversions, &named));
+    // [R110.6-3] A body that moves to a new method of the same self type (pass A proposes it).
+    let typed = named.iter().filter_map(|site| site.nodes.as_ref().ok()).flatten();
+    let body_moves = moved::propose_body_moves(outcome, trees, &indices, &taken.iter().chain(typed).copied().collect());
     // [R106.1-1] Phase 3 (design 106): the parts that Semilla derives alone come after each
     // statement of phase 1, and take no node of a statement: the moves of code across methods
     // (R104.7-1), the groups of the repeated edits (R97.7-1), and the pairs of types (R103.5-1).
@@ -339,7 +342,7 @@ pub(crate) fn apply(input: &StepInput, bodies: &impl BodyOracle, outcome: &mut S
     });
     // [R106.18-1] The nodes of each site of a stated extract, inline, or map of code make one
     // entry: the syntax relates them to the body and the callee of the statement (pass A).
-    crate::diffmap::join_each(outcome, &mut map, &indices, &moved_sites);
+    crate::diffmap::join_each(outcome, &mut map, &indices, &[moved_sites, body_moves].concat());
     // [R106.20-1] The nodes of each stated pair of types make one entry: the syntax relates
     // them to the two types and the map of the fields of the statement (pass A). A site of one
     // node joins nothing.
