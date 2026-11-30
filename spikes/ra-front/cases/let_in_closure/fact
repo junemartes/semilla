@@ -1,0 +1,2 @@
+|o: Option<u32>| match o { Some(v) => v, None => 0, }
+|o: Option<u32>| { let option = o; option.unwrap_or(0) }

@@ -1,0 +1,2 @@
+|c: &mut before::shop::Cart| c.items.clear()
+|c: &mut after::shop::Cart| c.items.truncate(0)

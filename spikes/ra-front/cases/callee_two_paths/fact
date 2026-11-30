@@ -1,0 +1,2 @@
+|x: u32| before::shop::shop::fee(x)
+|x: u32| after::shop::shop::low_fee(x)

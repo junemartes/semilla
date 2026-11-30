@@ -1,0 +1,28 @@
+[package]
+name = "ra-front"
+description = "Spike: rust-analyzer as the front end of pass A (parse, expand, resolve, match)"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# The spike is not a member of the main workspace: it has its own lock file.
+[workspace]
+
+[dependencies]
+ra_ap_syntax = "=0.0.358"
+ra_ap_ide_db = "=0.0.358"
+ra_ap_ide_ssr = "=0.0.358"
+ra_ap_hir = "=0.0.358"
+ra_ap_hir_expand = "=0.0.358"
+ra_ap_load-cargo = "=0.0.358"
+ra_ap_project_model = "=0.0.358"
+ra_ap_proc_macro_api = "=0.0.358"
+ra_ap_vfs = "=0.0.358"
+ra_ap_paths = "=0.0.358"
+ra_ap_span = "=0.0.358"
+serde_json = "1"
+anyhow = "1"
+ra_ap_base_db = "=0.0.358"
+
+[profile.release]
+debug = false

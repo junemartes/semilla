@@ -1,0 +1,2 @@
+|mut v: Vec<u32>| v.push(1)
+|mut v: Vec<u32>| v.push(2)
