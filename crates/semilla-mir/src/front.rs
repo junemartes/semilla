@@ -231,7 +231,7 @@ impl Front<'_, '_> {
                 .and_then(|res| res.opt_def_id());
             (
                 def.map_or_default(|def| self.path(def)),
-                rustc_ast_pretty::pprust::path_to_string(&header.trait_ref.path),
+                crate::pretty::path(&header.trait_ref.path).unwrap_or_else(|cause| crate::pretty::not_known(&cause)),
             )
         });
         (self.type_form(resolver, &head.self_ty), trait_path, written)
