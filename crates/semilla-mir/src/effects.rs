@@ -671,10 +671,10 @@ impl SeqCallee<'_> {
         if let Some(op) = self.vec_method().or_else(|| self.vec_eq()) {
             return Some(op);
         }
-        if self.trait_vec("std::ops::Deref>::deref") || self.trait_vec("core::ops::Deref>::deref") {
+        if self.trait_vec("core::ops::deref::Deref>::deref") {
             return self.vec_ok().then(|| "vec_deref".into());
         }
-        if self.trait_vec("std::ops::DerefMut>::deref_mut") || self.trait_vec("core::ops::DerefMut>::deref_mut") {
+        if self.trait_vec("core::ops::deref::DerefMut>::deref_mut") {
             return self.vec_ok().then(|| "vec_deref".into());
         }
         self.vec_index().or_else(|| self.slice_method())
@@ -724,10 +724,10 @@ impl SeqCallee<'_> {
             let allocator_ok = self.types.get(2).is_some_and(|allocator| Self::is_global(*allocator));
             self.types.first().is_some_and(|item| is_scalar(*item)) && self.usize_index(1) && allocator_ok
         };
-        if (self.trait_vec("std::ops::Index<I>>::index") || self.trait_vec("core::ops::Index<I>>::index")) && index_ok() {
+        if self.trait_vec("core::ops::index::Index<I>>::index") && index_ok() {
             return Some("vec_index".into());
         }
-        if (self.trait_vec("std::ops::IndexMut<I>>::index_mut") || self.trait_vec("core::ops::IndexMut<I>>::index_mut")) && index_ok() {
+        if self.trait_vec("core::ops::index::IndexMut<I>>::index_mut") && index_ok() {
             return Some("vec_index".into());
         }
         None

@@ -63,7 +63,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   ? i1 `#[same(<depot::Error as core::fmt::Display>::fmt)] fn display()` (.semilla/intent/step.rs:3): claimed: an array
   semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
     changed bodies: 0 equal MIR, 0 explained by claims, 0 MIR changes with no claim, 1 MIR changes that the claims on the item do not explain
-      not explained by its claims: `<depot::error::Error as std::fmt::Display>::fmt` (src/lib.rs:11): MIR changes
+      not explained by its claims: `<depot::error::Error as core::fmt::Display>::fmt` (src/lib.rs:11): MIR changes
   changed lines: 2; stated: 2 (form: 0, sentence only: 2; 1 statement); for Semilla: 0; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 1 in entries (1 implicit), 0 in the section of R92.4-1
   i1 `#[same(<depot::Error as core::fmt::Display>::fmt)] fn display()` (claimed): stated, not checked; only it explains 2 changed lines
   what each statement proves:
@@ -84,7 +84,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   cover: each of the 2 changed line(s) is in a fact
   map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   control flow: 1 body
-    <depot::error::Error as std::fmt::Display>::fmt (src/lib.rs:11): same structure: 1 changed `construct` point; MIR changes
+    <depot::error::Error as core::fmt::Display>::fmt (src/lib.rs:11): same structure: 1 changed `construct` point; MIR changes
   expansions: 1 changed, 1 equal
     `write!(f, "the error {}", self.0)` at `depot::error::<Error as core::fmt::Display>::fmt/tail` (src/lib.rs:12): expansion changed: `macro write` (crate core): changed literal `"error {0}"` → `"the error {0}"` at `expansion/args[0]/args[0]` [semantics]; the input of the call changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`

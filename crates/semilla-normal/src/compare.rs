@@ -35,8 +35,9 @@ pub(crate) fn sides(
     let use_targets = [before, after]
         .iter()
         .all(|levels| levels.values().flatten().all(|record| !record.target.is_empty()));
-    let before = Side::new(before, &rename_pairs, use_targets, before_marks);
-    let after = Side::new(after, &[], use_targets, after_marks);
+    let mut before = Side::new(before, &rename_pairs, use_targets, before_marks);
+    let mut after = Side::new(after, &[], use_targets, after_marks);
+    before.link(&mut after);
     (before, after, use_targets)
 }
 

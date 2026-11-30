@@ -770,6 +770,52 @@ fn guarantee_problems(output: &str) -> Vec<String> {
         .collect()
 }
 
+/// Property 24 (design 111, R111.8-3): an entry with the label "equal MIR" or the guarantee
+/// "same code" has no check line "MIR changes" and no graph line with a changed call target
+/// that the check does not explain; a body in the list "equal MIR" of the changed bodies has no
+/// line "MIR changes" and no changed call target in the list of the control flow.
+fn equal_label_problems(output: &str) -> Vec<String> {
+    let mut problems: Vec<String> = facts(output)
+        .iter()
+        .filter(|fact| fact.head.contains(", equal MIR)") || fact.subs.iter().any(|sub| sub == "guaranteed by Semilla: same code"))
+        .filter(|fact| {
+            fact.subs
+                .iter()
+                .any(|sub| changed_code_line(sub.strip_prefix("equivalence: ").or_else(|| sub.strip_prefix("graph: "))))
+        })
+        .map(|fact| format!("an entry with equal MIR has a line of changed code: {}", fact.head))
+        .collect();
+    let equal: BTreeSet<&str> = output
+        .lines()
+        .filter_map(|line| line.strip_prefix("    equal MIR: `")?.split_once('`').map(|(name, _)| name))
+        .collect();
+    let mut in_flow = false;
+    for line in output.lines() {
+        if line.starts_with("  control flow: ") && line.contains(" bod") {
+            in_flow = true;
+            continue;
+        }
+        in_flow = in_flow && line.starts_with("    ");
+        let Some((name, rest)) = line.strip_prefix("    ").filter(|_| in_flow).and_then(|body| body.split_once(" (")) else {
+            continue;
+        };
+        if equal.contains(name) && changed_code_line(rest.split_once("): ").map(|(_, text)| text)) {
+            problems.push(format!("a body with equal MIR has a line of changed code: {line}"));
+        }
+    }
+    problems
+}
+
+/// True for the text of a check or a graph line that says that the compiled code changes: "MIR
+/// changes", or a changed call target that no check explains.
+fn changed_code_line(text: Option<&str>) -> bool {
+    text.is_some_and(|text| {
+        text.starts_with("MIR changes")
+            || text.ends_with("; MIR changes")
+            || text.contains("changed call target") && !text.contains("no change after the check") && !text.contains("explained by")
+    })
+}
+
 /// The facts of an output: each line `◆ fN KIND: TEXT [category]` with its sub lines.
 fn facts(text: &str) -> Vec<Block> {
     blocks(text, &|line| line.starts_with("◆ "))
@@ -2930,6 +2976,12 @@ fn check(case: &Case) -> Result<Outcome, String> {
     // (design 111, R111.3-1).
     for problem in guarantee_problems(&output) {
         work.fail("guarantee", problem);
+    }
+
+    // Property 24: an entry or a body with equal MIR has no line of changed compiled code
+    // (design 111, R111.8-3).
+    for problem in equal_label_problems(&output) {
+        work.fail("equal_label", problem);
     }
 
     // Property 2: no fact has an old text that is equal to its new text.

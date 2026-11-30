@@ -563,10 +563,11 @@ fn variant_kind(ty: &Ty) -> Option<&'static str> {
     }
 }
 
-/// True if the name of an ADT type is a path of the standard library (`std::`, `core::`).
+/// True if the name of an ADT type is a path of the standard library (`std::`, `core::`,
+/// `alloc::`).
 fn std_path(ty: &Ty) -> bool {
     match ty.get() {
-        Some(IrTy::Adt { n, .. }) => n.starts_with("std::") || n.starts_with("core::"),
+        Some(IrTy::Adt { n, .. }) => ["std::", "core::", "alloc::"].iter().any(|crate_name| n.starts_with(crate_name)),
         _ => false,
     }
 }
@@ -598,7 +599,7 @@ fn ty_text_in(ty: &Ty, depth: usize) -> String {
         Some(IrTy::Ref(true, inner)) => format!("&mut {}", ty_text_in(&ty.at(*inner), depth + 1)),
         Some(IrTy::Ref(false, inner)) => format!("&{}", ty_text_in(&ty.at(*inner), depth + 1)),
         Some(IrTy::Seq { e, n, k }) => match (k.as_str(), n) {
-            ("v", _) => format!("std::vec::Vec<{}>", ty_text_in(&ty.at(*e), depth + 1)),
+            ("v", _) => format!("alloc::vec::Vec<{}>", ty_text_in(&ty.at(*e), depth + 1)),
             ("a", Some(n)) => format!("[{}; {n}]", ty_text_in(&ty.at(*e), depth + 1)),
             _ => format!("[{}]", ty_text_in(&ty.at(*e), depth + 1)),
         },
@@ -805,8 +806,7 @@ impl<'a, 'b, L: Lookup> Eval<'a, 'b, L> {
             let Some(form) = tree.workspace.body(name) else { continue };
             for item in &form.t {
                 if let IrTy::Adt { n, .. } = item
-                    && !n.starts_with("std::")
-                    && !n.starts_with("core::")
+                    && !["std::", "core::", "alloc::"].iter().any(|crate_name| n.starts_with(crate_name))
                 {
                     names.insert(n.clone());
                 }
@@ -1990,7 +1990,7 @@ impl<'a, 'b, L: Lookup> Eval<'a, 'b, L> {
             let ty = match &known {
                 Some(ty) => ty.clone(),
                 None if kind == "Option" => {
-                    let text = format!("std::option::Option<{}>", ty_text(&value.ty));
+                    let text = format!("core::option::Option<{}>", ty_text(&value.ty));
                     let item = ev.import(&value.ty);
                     let dt = ev.add(IrTy::Int(64, true)).id;
                     ev.add(IrTy::Adt {

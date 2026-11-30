@@ -32,8 +32,8 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   ◆ f1 add (Semilla; R90.2-3, a body of the new MIR only): changed pattern `n` → `part` at `depot::total/S0/pat` [semantics · code different]
       proposed by Semilla, not confirmed by the agent: added code with no partner: a part of `depot::total`; Semilla found no partner; to confirm it: `s.changed(after::depot::total, "");`
       affected bodies: depot::total (with 2 other edits of this body)
-      graph: same structure: 1 changed `drop` point (`s: std::string::String` → `part: {closure}`, implicit)
-      control flow: ~ drop `s: std::string::String` → `part: {closure}` (src/lib.rs:-4, src/lib.rs:5)
+      graph: same structure: 1 changed `drop` point (`s: alloc::string::String` → `part: {closure}`, implicit)
+      control flow: ~ drop `s: alloc::string::String` → `part: {closure}` (src/lib.rs:-4, src/lib.rs:5)
       equivalence: equivalent alone (proved by equal MIR); the body: MIR changes
   ◆ f2 replace (Semilla; R90.2-2, 4 changed MIR elements): changed expression `a.wrapping_add(s.len())` → `move |x: usize| x.wrapping_add(s.len())` at `depot::total/S0/init` [semantics · code different]
       proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 1 point(s) go away and 4 point(s) come in (graph: +1 body, +1 call moved in (`String::len`), +1 call (`num::<impl usize>::wrapping_add`), +1 return, −1 call moved out (`String::len`), 1 changed call target (`num::<impl usize>::wrapping_add` → `part`), +4 arrows, −2 arrows); to confirm it: `s.changed(after::depot::total, "");`

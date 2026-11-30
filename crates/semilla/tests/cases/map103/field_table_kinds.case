@@ -70,7 +70,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   ◆ f1 type change (a1; R103.4-1, the pair of types `fn wide` holds: `shop::Wide` (a new shape of one type); 4 field line(s): 1 maps, 1 new, 1 computed, 1 dropped; 0 node(s) follow in 0 body(ies); equal code under the map: 0 body(ies) (form: the table has lines that are not "maps"); 2 use(s) that do more (statement 1); 5 nodes; one change (R92.6-1)): changed members `shop::Wide`: `a\nb\nc` → `a\nsum\nd`; removed field `shop::Wide.b`: `pub struct Wide { pub a: u32, pub b: u32, pub c: u64 }`; removed field `shop::Wide.c`: `pub struct Wide { pub a: u32, pub b: u32, pub c: u64 }`; added field `shop::Wide.d`: `pub struct Wide { pub a: u32, pub sum: u64, pub d: u8 }`; added field `shop::Wide.sum`: `pub struct Wide { pub a: u32, pub sum: u64, pub d: u8 }` (the public API can change: a different crate can use the item) [removed · no code]
       stated by a1: the form holds (`--same 'relation `fn wide` (the pair of types, .semilla/intent/step.rs)'`)
       field 1 (`shop::Wide.a`): maps `shop::Wide.a`
-      field 2 (`shop::Wide.d`): new (a call with no input: `<u8 as std::default::Default>::default`)
+      field 2 (`shop::Wide.d`): new (a call with no input: `<u8 as core::default::Default>::default`)
       field 3 (`shop::Wide.sum`): computed (from `shop::Wide.a`, `shop::Wide.b`)
       field 4 (`shop::Wide.c` of the old type): dropped (the conversion does not read it)
       follows (R103.3-1): 0 node(s) in 0 body(ies): none

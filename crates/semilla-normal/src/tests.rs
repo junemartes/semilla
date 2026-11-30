@@ -138,6 +138,40 @@ fn content_hash_gives_n1_without_a_claim() {
 }
 
 #[test]
+fn a_call_of_a_different_definition_with_an_equal_body_is_no_content_hash_match() {
+    // [R111.8-5] The old body_of stays in the new tree: the call goes to a different definition.
+    let body_of = |name: &str| record(name, "n0", "x + 1", &[]);
+    let user_of = |name: &str| record("k::f", "n0", &format!("call {{{name}}}(x)"), &[name]);
+    let before = levels(vec![body_of("k::limit"), user_of("k::limit")]);
+    let after = levels(vec![body_of("k::limit"), body_of("k::cap"), user_of("k::cap")]);
+    let results = compare(&before, &after, &no_renames(), &[]);
+    assert!(matches!(status_of(&results, "k::f"), BodyStatus::Different { .. }), "{results:?}");
+    // Two new definitions with one body are no candidate for the one old definition.
+    let before = levels(vec![
+        body_of("k::limit"),
+        record("k::f", "n0", "{k::limit}() + {k::limit}()", &["k::limit"]),
+    ]);
+    let after = levels(vec![
+        body_of("k::cap"),
+        body_of("k::top"),
+        record("k::f", "n0", "{k::cap}() + {k::top}()", &["k::cap", "k::top"]),
+    ]);
+    let results = compare(&before, &after, &no_renames(), &[]);
+    assert!(matches!(status_of(&results, "k::f"), BodyStatus::Different { .. }), "{results:?}");
+    // Negative: one old and one new definition (a rename that the map does not have) match.
+    let before = levels(vec![body_of("k::limit"), user_of("k::limit")]);
+    let after = levels(vec![body_of("k::cap"), user_of("k::cap")]);
+    let results = compare(&before, &after, &no_renames(), &[]);
+    assert_eq!(
+        status_of(&results, "k::f"),
+        &BodyStatus::Equal {
+            level: "n1".into(),
+            proof: vec!["content-hash".into()]
+        }
+    );
+}
+
+#[test]
 fn content_hash_sees_a_changed_callee() {
     let before = levels(vec![
         record("k::helper", "n0", "x + 1", &[]),

@@ -116,7 +116,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       equivalence: `depot::one`: MIR changes
       equivalence: `depot::two`: MIR changes
   cover: each of the 3 changed line(s) is in a fact
-  map check: 3 compiled difference(s): 3 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  map check: 3 compiled difference(s): 3 direct (3 with an indirect part: f3, f4, f5), 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   control flow: 3 bodies
     depot::one (src/lib.rs:5): graph changes: explained by f1 (4 graph changes); MIR changes
     depot::step (src/lib.rs:1): graph changes: −1 call, +1 arrow, −2 arrows; MIR changes

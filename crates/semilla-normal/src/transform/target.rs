@@ -157,7 +157,7 @@ impl<'a> TargetCheck<'a> {
             if self.target.closure {
                 called_paths(text)
                     .iter()
-                    .any(|path| path.starts_with("<{closure#") && path.contains(" as std::ops::Fn"))
+                    .any(|path| path.starts_with("<{closure#") && path.contains(" as core::ops::function::Fn"))
             } else {
                 text.contains(&marker)
             }

@@ -503,6 +503,13 @@ fn compile_in(prepared: &Prepared, files: &[Source], workspace_root: &Path, open
     let mut root = String::from(
         "// The intent crate (design 78). Each module is one intent file.\n#![allow(dead_code, unused_imports, unused_variables, unused_mut, non_snake_case, clippy::all)]\n",
     );
+    // [R111.8-4] The driver prints an item by its definition path (R111.8-1), so a template
+    // can name each crate of the standard library (`alloc::vec::Vec<T>`). A crate of the tool
+    // chain that is not in the extern prelude gets an `--extern` option with no path (below);
+    // `test` also needs its feature. An `extern crate` item would change the printed paths:
+    // the printer names a crate through such an item. The names are the crates of
+    // `semilla_core::names::STD_CRATES`.
+    root.push_str("#![feature(test)]\n");
     let driver = crate::cargo::find_driver()?;
     let mut command = tool(&driver.to_string_lossy())?;
     command.args([
@@ -540,6 +547,9 @@ fn compile_in(prepared: &Prepared, files: &[Source], workspace_root: &Path, open
     command
         .arg("--extern")
         .arg(format!("semilla_intent={}", prepared.prelude.join("libsemilla_intent.rmeta").display()));
+    for name in ["alloc", "proc_macro", "test"] {
+        command.arg("--extern").arg(name);
+    }
     for search in search_folders(prepared) {
         command.arg("-L").arg(format!("dependency={}", search.display()));
     }

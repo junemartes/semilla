@@ -56,7 +56,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       affected bodies: shop::get
       graph: +1 call (`Option::<u32>::map_or::<u32, {closure#0}>`), +1 body, +1 overflow check moved in (implicit), +1 return, +1 panic moved in (implicit), −1 branch (`o`), −1 overflow check moved out (implicit), −1 panic moved out (implicit), +5 arrows (2 implicit), −5 arrows (2 implicit)
       control flow: + call `Option::<u32>::map_or::<u32, {closure#0}>` (src/lib.rs:2): return → return
-      control flow: − branch `o` (src/lib.rs:-2): std::option::Option::None → return, std::option::Option::Some → check `overflow: value + 1`
+      control flow: − branch `o` (src/lib.rs:-2): core::option::Option::None → return, core::option::Option::Some → check `overflow: value + 1`
       control flow: moved check `overflow: value + 1` (src/lib.rs:-3) to `shop::get::{closure#0}`: ok → return, fail → panic `overflow`
       control flow: … 3 more (semilla expand --step 0)
       control flow: + graph of `shop::get::{closure#0} |value| value + 1`: 4 points, 3 arrows (semilla expand --step 0)

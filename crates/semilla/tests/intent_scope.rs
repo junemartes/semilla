@@ -194,7 +194,7 @@ fn a_claim_on_a_scope_gives_one_line_for_each_item_and_explains_the_bodies_of_it
     let displays = claim_block(&text, "i6");
     assert!(
         displays.contains("1 item(s) of the scope `impl std::fmt::Display for *`")
-            && displays.contains("`<shop::Cart as std::fmt::Display>::fmt`: claimed"),
+            && displays.contains("`<shop::Cart as core::fmt::Display>::fmt`: claimed"),
         "{displays}"
     );
     // A list: one claim for each item.

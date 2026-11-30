@@ -1,7 +1,7 @@
 note: a new value with a destructor adds a drop: design 100 (R100.6-1) makes a drop a point of the graph, and the new drop is in the entry of the `let` that declares the value (it has an owner, so it is not implicit)
 rule-: R98.3-1
 rule+: R100.6-1
-must_match: graph: .*\+1 drop \(`text: std::string::String`\)
+must_match: graph: .*\+1 drop \(`text: alloc::string::String`\)
 === both Cargo.toml
 [package]
 name = "depot"
@@ -30,9 +30,9 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   ◆ f1 add (Semilla; R90.2-3, 2 new MIR elements): added `let` `let text = String::from("x");` at `depot::size/S0` [semantics · code different]
       proposed by Semilla, not confirmed by the agent: a body that Semilla pairs with low confidence: 5 of the 9 control-flow points of `depot::size` have no pair (the limit: more than 1 of 2); to confirm it: `s.changed(after::depot::size, "");`
       affected bodies: depot::size (with 1 other edit of this body)
-      graph: +1 call (`<String as From<&str>>::from`), +1 drop (`text: std::string::String`), +3 arrows, −1 arrow
+      graph: +1 call (`<String as From<&str>>::from`), +1 drop (`text: alloc::string::String`), +3 arrows, −1 arrow
       control flow: + call `<String as From<&str>>::from` (src/lib.rs:2): return → call `String::len`
-      control flow: + drop `text: std::string::String` (src/lib.rs:4): → return
+      control flow: + drop `text: alloc::string::String` (src/lib.rs:4): → return
       control flow: + arrow entry (src/lib.rs:1) → call `<String as From<&str>>::from` (src/lib.rs:2)
       control flow: … 1 more (semilla expand --step 0)
       equivalence: no result alone (the body has 2 edits; an edit of the fact adds or removes a node); the body: MIR changes
@@ -41,7 +41,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       affected bodies: depot::size (with 1 other edit of this body)
       graph: +1 call (`String::len`), +1 overflow check (implicit), +1 panic (implicit), +3 arrows (2 implicit)
       control flow: + call `String::len` (src/lib.rs:3): return → check `overflow: n + text.len()`
-      control flow: + check `overflow: n + text.len()` (src/lib.rs:3): ok → drop `text: std::string::String`, fail → panic `overflow`
+      control flow: + check `overflow: n + text.len()` (src/lib.rs:3): ok → drop `text: alloc::string::String`, fail → panic `overflow`
       control flow: + panic `overflow` (src/lib.rs:3)
       equivalence: not checked alone (the variant with only this edit does not compile); the body: MIR changes
   cover: each of the 3 changed line(s) is in a fact
