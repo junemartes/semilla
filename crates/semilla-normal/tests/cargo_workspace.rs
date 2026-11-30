@@ -427,6 +427,22 @@ fn check_unit_records(scratch: &Path) {
     assert_eq!(test_unit.root, lib.root);
     assert_eq!(bin.root, "app_b/src/main.rs");
     assert_ne!(lib.triple, "");
+    // The name record of a binary unit names its entry function, as the compiler finds it. A
+    // library unit has no entry function.
+    let entry = |prefix: &str| {
+        let file = records.iter().find(|file| file.starts_with(prefix)).expect("a record file");
+        let text = std::fs::read_to_string(scratch.join("out-v1/n0").join(file)).expect("the record file is a text");
+        let unit: serde_json::Value = serde_json::from_str(text.lines().next().expect("a unit record")).expect("the unit record is JSON");
+        let names = &unit["unit"]["names"];
+        names["e"].as_u64().map(|at| {
+            names["d"][usize::try_from(at).expect("an index")]["p"]
+                .as_str()
+                .expect("a path")
+                .to_string()
+        })
+    };
+    assert_eq!(entry("app_b.bin.").as_deref(), Some("app_b::main"));
+    assert_eq!(entry("app_b.lib."), None);
 }
 
 /// The fields of the records of the first version: the span, the target, the term, and the N3 records.

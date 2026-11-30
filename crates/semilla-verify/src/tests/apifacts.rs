@@ -52,10 +52,37 @@ fn moved_api() -> Vec<&'static str> {
 /// The report of a step with the record of the compiler for each tree: `api[0]` has the items
 /// that a different crate can use before the step, `api[1]` after it.
 fn run_api(trees: [&[(&str, &str)]; 2], api: [&[&str]; 2], claims: Vec<Claim>, bodies: &[(&str, BodyStatus)]) -> StepReport {
+    run_api_exports(trees, [public(api[0]), public(api[1])], claims, bodies)
+}
+
+/// `run_api` with the records of the compiler of the two trees, with their exports.
+fn run_api_exports(
+    trees: [&[(&str, &str)]; 2],
+    records: [crate::records::testing::Compiled; 2],
+    claims: Vec<Claim>,
+    bodies: &[(&str, BodyStatus)],
+) -> StepReport {
     let (_d1, old) = load_files(trees[0]);
     let (_d2, new) = load_files(trees[1]);
     let oracle = FakeBodies(bodies.iter().map(|(name, status)| ((*name).to_string(), status.clone())).collect());
-    verify_compiled([public(api[0]), public(api[1])], [&old, &new], &step(claims), &oracle, true)
+    verify_compiled(records, [&old, &new], &step(claims), &oracle, true)
+}
+
+/// The name `name` of `demo::date` from the glob import of its first line.
+fn date_glob(name: &'static str) -> crate::records::testing::TestExport<'static> {
+    crate::records::testing::TestExport {
+        module: "demo::date",
+        name,
+        path: if name == "days" {
+            "demo::calendar::days"
+        } else {
+            "demo::calendar::is_leap"
+        },
+        file: "src/date.rs",
+        line: 1,
+        glob: true,
+        public: true,
+    }
 }
 
 /// The API facts of a report. Each one has the class `other`, no spotlight, and no reason.
@@ -276,19 +303,24 @@ pub(super) fn two_public_modules() {
         ["public API: `demo::date::is_leap` is now `demo::calendar::is_leap` (a different crate can no longer use the old path)"]
     );
     let glob = |date: &str| format!("pub use crate::calendar::*;\n\n{}", date.replace("use crate::calendar::is_leap;\n\n", ""));
-    let report = run_api(
+    // The resolver: before, the glob gives `days` (the module defines `is_leap`); after, it
+    // gives `days` and `is_leap`.
+    let (glob_before, glob_after) = ([date_glob("days")], [date_glob("days"), date_glob("is_leap")]);
+    let records = [(&old_api, &glob_before[..]), (&new_api, &glob_after[..])]
+        .map(|(items, exports)| crate::records::testing::Compiled { exports, ..public(items) });
+    let report = run_api_exports(
         [
             &move_files(both, &glob(DATE), Some(CALENDAR)),
             &move_files(both, &glob(DATE_MOVED), Some(&moved_calendar)),
         ],
-        [&old_api, &new_api],
+        records,
         Vec::new(),
         &bodies,
     );
     proved(&report, "moved `demo::date::is_leap` → `demo::calendar::is_leap`");
     assert_eq!(
         api(&report),
-        ["public API: `demo::date::is_leap` is now `demo::calendar::is_leap` (a `pub use` line can keep the old path)"]
+        ["public API: `demo::date::is_leap` is now `demo::calendar::is_leap` (a `pub use` line keeps the old path)"]
     );
 }
 

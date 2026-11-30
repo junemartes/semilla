@@ -285,6 +285,10 @@ pub struct GraphEdge {
 pub struct WorkspaceGraph {
     pub nodes: Vec<GraphNode>,
     pub edges: Vec<GraphEdge>,
+    /// [R114-10] True when the tree has no record of the compiler: each test mark and each
+    /// entry waits for the build.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub waits: bool,
 }
 
 #[cfg(test)]

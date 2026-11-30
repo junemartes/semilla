@@ -30,7 +30,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   changed lines: 4; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 4; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 4 (1 statement); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 0 real edits, 0 not mapped
   syntax only:
   item `depot::use#0`:
-  ◆ f1 add, syntax only (Semilla; R92.3-1, no MIR element and no partner; its names reach other modules: `core::fmt::Debug`, `core::fmt::macros::Debug`, `core::fmt::Debug`, `core::fmt::macros::Debug` (the name record)): added `use` line: `/// The new doc. /// One more line. #[cfg(all())] pub use std::fmt::Debug;` in `depot`: added the public name `depot::Debug` (`std::fmt::Debug`) [import · code equal]
+  ◆ f1 add, syntax only (Semilla; R92.3-1, no MIR element and no partner; its names reach other modules: `core::fmt::Debug`, `core::fmt::macros::Debug`, `core::fmt::Debug`, `core::fmt::macros::Debug` (the name record)): added `use` line: `/// The new doc. /// One more line. #[cfg(all())] pub use std::fmt::Debug;` in `depot`: added the public name `depot::Debug` (`core::fmt::Debug`, `core::fmt::macros::Debug`) [import · code equal]
       proposed by Semilla, not confirmed by the agent: a spotlight: a new item with an attribute that can change the behavior: `cfg` on `depot::use#0`; to confirm it: `s.reason_for("depot::use#0", "");`
       ! spotlight: a new item with an attribute that can change the behavior: `cfg` on `depot::use#0`; it needs a reason: --reason 'depot::use#0=…'
   cover: each of the 4 changed line(s) is in a fact
@@ -40,5 +40,5 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
 
 remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no proposal; 4 proposed by Semilla (1 statement)
 === positions
-◆ f1 add, syntax only (Semilla; R92.3-1, no MIR element and no partner; its names reach other modules: `core::fmt::Debug`, `core::fmt::macros::Debug`, `core::fmt::Debug`, `core::fmt::macros::Debug` (the name record)): added `use` line: `/// The new doc. /// One more line. #[cfg(all())] pub use std::fmt::Debug;` in `depot`: added the public name `depot::Debug` (`std::fmt::Debug`) [import · code equal]
+◆ f1 add, syntax only (Semilla; R92.3-1, no MIR element and no partner; its names reach other modules: `core::fmt::Debug`, `core::fmt::macros::Debug`, `core::fmt::Debug`, `core::fmt::macros::Debug` (the name record)): added `use` line: `/// The new doc. /// One more line. #[cfg(all())] pub use std::fmt::Debug;` in `depot`: added the public name `depot::Debug` (`core::fmt::Debug`, `core::fmt::macros::Debug`) [import · code equal]
     lines: src/lib.rs:5-8

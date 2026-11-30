@@ -68,6 +68,35 @@ pub struct RecordName {
     #[serde(default)]
     pub s: String,
     pub p: String,
+    /// How the module has the name: `d` a definition, `u` a `use` line, `g` a glob import, `e`
+    /// an `extern crate` line, `m` a macro export.
+    #[serde(default)]
+    pub w: String,
+    /// [R114-6] The visibility of the name: `pub`, or the def path of the module that it is
+    /// restricted to. `None` in a record of an earlier driver.
+    #[serde(default)]
+    pub v: Option<String>,
+    /// [R114-6] The place of the import that gives the name in this module.
+    #[serde(default)]
+    pub u: Option<(String, usize, usize)>,
+}
+
+/// [R114-6] One name that a module of a library exports, as the resolver gives it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Export {
+    pub name: String,
+    /// The namespace: `t`, `v`, or `m`.
+    pub space: String,
+    /// The def path of the item.
+    pub path: String,
+    /// True for a name of a glob import.
+    pub glob: bool,
+    /// True for a name of an import (a `use` line, a glob import, an `extern crate` line).
+    pub import: bool,
+    /// True when the visibility of the name is `pub`; `None` in a record of an earlier driver.
+    pub public: Option<bool>,
+    /// The file and the line of the import that gives the name.
+    pub at: Option<(String, usize)>,
 }
 
 /// One item that a false `cfg` removes.
@@ -168,6 +197,8 @@ pub struct FrontIndex {
     crates: BTreeSet<String>,
     /// [R112.2-8] The names of the source of the units, when each record has them.
     pub early: Option<Box<crate::frontnames::EarlyNames>>,
+    /// [R114-6] The names that each module of a unit of a library exports.
+    exports: BTreeMap<String, BTreeSet<Export>>,
 }
 
 /// [R112.2-1] The front end record of one tree in a check of a step.
@@ -187,15 +218,44 @@ pub enum FrontState {
 const NEAREST: usize = 3;
 
 impl FrontIndex {
-    /// The index of the records of the units of one tree.
+    /// The index of the records of the units of one tree, each one a unit of a library.
     pub fn new<'a>(records: impl IntoIterator<Item = &'a Record>) -> FrontIndex {
-        let records: Vec<&Record> = records.into_iter().collect();
+        FrontIndex::of_units(records.into_iter().map(|record| ("", record)))
+    }
+
+    /// The index of the records of the units of one tree, each one with the target of its unit
+    /// (`<crate>.<kind>.<hash>`; an empty target is a library).
+    pub fn of_units<'a>(records: impl IntoIterator<Item = (&'a str, &'a Record)>) -> FrontIndex {
         let mut index = FrontIndex::default();
-        for record in &records {
+        let records: Vec<(&str, &Record)> = records.into_iter().collect();
+        for (target, record) in &records {
             index.add(record);
+            if target.is_empty() || crate::namerec::library_unit(target) {
+                index.add_exports(record);
+            }
         }
-        index.early = crate::frontnames::EarlyNames::new(records.iter().map(|record| record.paths.as_ref())).map(Box::new);
+        index.early = crate::frontnames::EarlyNames::new(records.iter().map(|(_, record)| record.paths.as_ref())).map(Box::new);
         index
+    }
+
+    /// [R114-6] Adds the names that the modules of a unit of a library export.
+    fn add_exports(&mut self, record: &Record) {
+        for name in &record.names {
+            self.exports.entry(name.m.clone()).or_default().insert(Export {
+                name: name.n.clone(),
+                space: name.s.clone(),
+                path: name.p.clone(),
+                glob: name.w == "g",
+                import: matches!(name.w.as_str(), "u" | "g" | "e"),
+                public: name.v.as_ref().map(|v| v == "pub"),
+                at: name.u.as_ref().map(|(file, line, _)| (file.clone(), *line)),
+            });
+        }
+    }
+
+    /// [R114-6] The names that a module of a library exports, by the resolver.
+    pub fn exports(&self, module: &str) -> impl Iterator<Item = &Export> {
+        self.exports.get(module).into_iter().flatten()
     }
 
     fn add(&mut self, record: &Record) {

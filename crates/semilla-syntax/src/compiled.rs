@@ -40,6 +40,13 @@ impl Workspace {
         self.item_def(&*self.names.get()?, path).map(|def| !def.outside_test)
     }
 
+    /// [R114-9] True if an item is the entry function of a crate (the `main` of a binary), by
+    /// the compiler. `None` as for [`Workspace::test_code`].
+    #[must_use]
+    pub fn entry_fn(&self, path: &str) -> Option<bool> {
+        self.item_def(&*self.names.get()?, path).map(|def| def.entry)
+    }
+
     /// [R114-3] True if a different crate can name an item: its effective visibility by the
     /// compiler. `None` as for [`Workspace::test_code`].
     #[must_use]

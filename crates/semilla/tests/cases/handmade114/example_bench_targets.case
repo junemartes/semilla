@@ -1,0 +1,112 @@
+note: design 114 (R114-8): the code of an example and of a bench comes from the kinds of the targets of cargo and the units that compile each file; a public module `tests` of the library is no test code
+option: --intent
+option: .semilla/intent/step.rs
+exit: 0
+=== both Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+
+[[bench]]
+name = "load"
+harness = false
+=== both .gitignore
+/.semilla/
+=== old src/lib.rs
+pub fn fee(x: u32) -> u32 {
+    x / 10
+}
+
+pub mod tests {
+    pub fn probe(x: u32) -> u32 {
+        x + 1
+    }
+}
+=== new src/lib.rs
+pub fn fee(x: u32) -> u32 {
+    x / 10
+}
+
+pub mod tests {
+    pub fn probe(x: u32) -> u32 {
+        x + 2
+    }
+}
+=== old examples/demo.rs
+fn main() {
+    println!("{}", shop::fee(100));
+}
+=== new examples/demo.rs
+fn main() {
+    println!("{}", shop::fee(200));
+}
+=== old benches/load.rs
+fn main() {
+    let _ = shop::fee(7);
+}
+=== new benches/load.rs
+fn main() {
+    let _ = shop::fee(8);
+}
+=== new .semilla/intent/step.rs
+/// The change.
+fn input(s: &mut Step) {
+    s.intent("The probe, the example, and the bench change their numbers.");
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  intent (0 claim(s); a claim is a proof only if it is proved):
+  · i1 "The probe, the example, and the bench change their numbers." (.semilla/intent/step.rs:8): shown
+  semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
+    intent: "The probe, the example, and the bench change their numbers."
+    changed bodies: 0 equal MIR, 0 explained by claims, 3 MIR changes with no claim
+      MIR changes with no claim: `demo::main` (examples/demo.rs:1): no template: test, bench, or example code (the intent crate links the libraries only, design 78)
+      MIR changes with no claim: `load::main` (benches/load.rs:1): no template: test, bench, or example code (the intent crate links the libraries only, design 78)
+      MIR changes with no claim: `shop::tests::probe` (src/lib.rs:6): the full compare: `#[same(shop::tests::probe)] fn probe_same() {}`; a difference: `#[change(shop::tests::probe)] fn probe_change(x: u32) -> bool { … }` or `#[different(shop::tests::probe)] fn probe_different() -> bool { … }`
+  changed lines: 6; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 6; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 6 (3 statements); no proposal: 0 (0 hunks); changed nodes: 3 in 3 entries, 3 real edits, 0 not mapped; control-flow changes: 1 in entries (1 implicit), 0 in the section of R92.4-1
+  what each statement proves:
+  s.intent at .semilla/intent/step.rs:3 (group `input`): shown
+  check: the intent of the step: Semilla does not check it
+  no proposal: 0 of 6 changed line(s) after the file
+  real edits:
+  item `shop (bench "load")::main`:
+  ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `7` → `8` at `shop (bench "load")::main/S0/init/args[0]` [semantics · code different]
+      proposed by Semilla, not confirmed by the agent: no graph data: Semilla is not sure that the edit keeps the shape of the control flow; to confirm it: `s.changed("shop (bench \"load\")::main", "");`
+      affected bodies: shop (bench "load")::main
+      equivalence: MIR changes
+  item `shop (example "demo")::main`:
+  ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `100` → `200` at `shop (example "demo")::main/S0/args[1]/args[0]` [semantics · code different]
+      proposed by Semilla, not confirmed by the agent: no graph data: Semilla is not sure that the edit keeps the shape of the control flow; to confirm it: `s.changed("shop (example \"demo\")::main", "");`
+      affected bodies: shop (example "demo")::main
+      equivalence: MIR changes
+      expansion: `println!("{}", shop::fee(200))` at `shop (example "demo")::main/S0` (examples/demo.rs:2): expansion changed: changed literal `100` → `200` at `expansion/S0/body/S0/args[0]/args[1]/args[0]` [semantics]
+  item `shop::tests::probe`:
+  ◆ f3 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `1` → `2` at `shop::tests::probe/tail/rhs` [semantics · code different]
+      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed check (`overflow: x + 1` → `overflow: x + 2`, implicit)); to confirm it: `s.changed(after::shop::tests::probe, "");`
+      affected bodies: shop::tests::probe
+      graph: same structure: 1 changed check (`overflow: x + 1` → `overflow: x + 2`, implicit)
+      control flow: ~ check `overflow: x + 1` → `overflow: x + 2` (src/lib.rs:-7, src/lib.rs:7)
+      equivalence: MIR changes
+  cover: each of the 6 changed line(s) is in a fact
+  map check: 3 compiled difference(s): 3 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  control flow: 3 bodies
+    demo::main (examples/demo.rs:1): same graph (the edit keeps the control flow); MIR changes
+    load::main (benches/load.rs:1): same graph (the edit keeps the control flow); MIR changes
+    shop::tests::probe (src/lib.rs:6): same structure: 1 changed check; MIR changes
+  expansions: 1 changed
+    `println!("{}", shop::fee(200))` at `shop (example "demo")::main/S0` (examples/demo.rs:2): expansion changed: `macro println` (crate std): changed literal `100` → `200` at `expansion/S0/body/S0/args[0]/args[1]/args[0]` [semantics]; the input of the call changes
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+remaining diff: 0 hunk(s), 0 of 6 changed line(s) with no proposal; 6 proposed by Semilla (3 statements)
+=== positions
+◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `7` → `8` at `shop (bench "load")::main/S0/init/args[0]` [semantics · code different]
+    lines: benches/load.rs:2, benches/load.rs:-2
+◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `100` → `200` at `shop (example "demo")::main/S0/args[1]/args[0]` [semantics · code different]
+    lines: examples/demo.rs:2, examples/demo.rs:-2
+◆ f3 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `1` → `2` at `shop::tests::probe/tail/rhs` [semantics · code different]
+    lines: src/lib.rs:7, src/lib.rs:-7

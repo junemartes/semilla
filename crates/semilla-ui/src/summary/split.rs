@@ -44,7 +44,7 @@ impl SplitHint<'_> {
         let texts = self.item_texts(&items);
         let mut parts = self.linked_parts(&items, &texts, &fact_links);
         // A part with only test code belongs to the change that it tests, so it does not count.
-        parts.retain(|_, part| !part.iter().all(|item| is_test_item(self.ctx, item)));
+        parts.retain(|_, part| !part.iter().all(|item| is_test_item(self.ctx, item) == Some(true)));
         // The call graph does not follow trait calls (for example `.parse()` to `from_str`), so parts
         // in one module can be linked. Only parts in different modules give the hint.
         let module = |item: &String| {

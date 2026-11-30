@@ -800,27 +800,22 @@ impl<'a> Check<'a> {
         self.new_paths.get_or_init(|| Index::new(self.after))
     }
 
-    fn item<'b>(&'b self, path: &str) -> Option<&'b semilla_syntax::Item> {
-        self.after.items.get(path).or_else(|| self.before.items.get(path))
-    }
-
-    /// True if the item is in a test or in a bench.
+    /// [R114-8] True if the item is code of a test, a bench, or an example, by the compiler and
+    /// cargo.
     fn is_test(&self, path: &str) -> bool {
         let tree = if self.after.items.contains_key(path) { self.after } else { self.before };
-        crate::records::test_code(tree, path) == Ok(true)
-            || [" (test \"", " (bench \""].iter().any(|root| path.contains(root))
-            || self
-                .item(path)
-                .is_some_and(|item| bench_file(&item.file) || item.attrs.iter().any(|attr| attr.replace(' ', "") == "#[bench]"))
+        crate::records::test_target_code(tree, path)
     }
 
-    /// True if a unit is in a test or in a bench.
+    /// [R114-8] True if a unit is code of a test, a bench, or an example: each item, or for a
+    /// unit with no item, its file in a tree whose units compile it.
     fn test_unit(&self, unit: &Unit) -> bool {
         if unit.items.is_empty() {
-            return unit
-                .file
-                .as_deref()
-                .is_some_and(|file| bench_file(file) || file.split('/').any(|part| part == "tests"));
+            return unit.file.as_deref().is_some_and(|file| {
+                [self.after, self.before]
+                    .iter()
+                    .any(|tree| crate::records::test_target_file(tree, file) == Ok(true))
+            });
         }
         unit.items.iter().all(|item| self.is_test(item))
     }
@@ -1601,11 +1596,6 @@ const DIFFERENT: &str = "different edits";
 
 /// The largest count of characters of the text of a gap line (design 54.15).
 const GAP_TEXT_MAX: usize = 80;
-
-/// True for a file of a bench.
-fn bench_file(file: &str) -> bool {
-    file.split('/').any(|part| part == "benches")
-}
 
 /// Checks the facts of the agent of a step, sets the origin of each fact, and makes the gap
 /// list (design 54). The pass is the last pass of a step check.

@@ -55,8 +55,9 @@ pub(crate) struct Scan<'a> {
     /// The names that an import from a crate outside the workspace gives, each with its scope:
     /// a crate root, or [`EACH`] for each crate (batch 5x, part A).
     shadowed: BTreeSet<(String, String)>,
-    /// The crate roots of each file: the root file of each target that compiles the file.
-    roots: BTreeMap<String, BTreeSet<String>>,
+    /// [R114-7] The name indexes of the two trees: the root file of each unit that compiles a
+    /// file.
+    names: [Option<std::sync::Arc<semilla_core::namerec::NameIndex>>; 2],
     /// The names of a rename map. `call` keeps each macro call that Semilla cannot see into
     /// and that has one of the names in its tokens (batch 5x, part A).
     watch: BTreeSet<String>,
@@ -65,41 +66,6 @@ pub(crate) struct Scan<'a> {
 
 /// The scope "each crate" of a shadowed name.
 const EACH: &str = "";
-
-/// The crate roots of each file of a workspace: the root file of each target that compiles
-/// the file. A file with a module of the target is a file of the target. The result can have
-/// more roots for a file than the compiler has (a module and a target with the same path),
-/// never fewer: a file that this function does not find has no entry, and the caller uses the
-/// wide rule for it.
-pub(crate) fn file_roots(workspace: &Workspace, out: &mut BTreeMap<String, BTreeSet<String>>) {
-    // The files of the modules below each file.
-    let mut below: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
-    for module in workspace.items.values().filter(|item| item.kind == ItemKind::Mod) {
-        // A module file that two targets read has two module items, with a twin suffix at the
-        // end of the path. The items of the file have the path with no suffix.
-        let plain = match module.path.rfind('#') {
-            Some(at) if !module.path[at..].contains("::") => &module.path[..at],
-            _ => module.path.as_str(),
-        };
-        for prefix in [format!("{}::", module.path), format!("{plain}::")] {
-            for (_, item) in workspace.items.range(prefix.clone()..).take_while(|(path, _)| path.starts_with(&prefix)) {
-                if item.file != module.file {
-                    below.entry(module.file.as_str()).or_default().insert(item.file.as_str());
-                }
-            }
-        }
-    }
-    for target in &workspace.targets {
-        let mut todo = vec![target.file.as_str()];
-        let mut seen: BTreeSet<&str> = BTreeSet::new();
-        while let Some(file) = todo.pop() {
-            if seen.insert(file) {
-                out.entry(file.to_string()).or_default().insert(target.file.clone());
-                todo.extend(below.get(file).into_iter().flatten().copied());
-            }
-        }
-    }
-}
 
 impl<'a> Scan<'a> {
     pub(crate) fn new(before: &'a Workspace, after: &'a Workspace) -> Scan<'a> {
@@ -110,13 +76,12 @@ impl<'a> Scan<'a> {
             macro_use: BTreeSet::new(),
             macro_use_wide: BTreeSet::new(),
             shadowed: BTreeSet::new(),
-            roots: BTreeMap::new(),
+            names: [before.names.get(), after.names.get()],
             watch: BTreeSet::new(),
             memo: BTreeMap::new(),
         };
         for workspace in [before, after] {
             scan.crates.extend(workspace.crates.iter().map(|c| c.name.replace('-', "_")));
-            file_roots(workspace, &mut scan.roots);
         }
         for workspace in [before, after] {
             for item in workspace.items.values() {
@@ -138,11 +103,7 @@ impl<'a> Scan<'a> {
                     ItemKind::Use | ItemKind::Other => {
                         // The crate roots that have the item. `None`: not known, so the scope
                         // is the wide one.
-                        let roots: Option<Vec<String>> = scan
-                            .roots
-                            .get(&item.file)
-                            .filter(|roots| !roots.is_empty())
-                            .map(|roots| roots.iter().cloned().collect());
+                        let roots = scan.roots(&item.file);
                         // `#[macro_use] extern crate x;`: the macros of `x` are in each module
                         // of the crate root that has the item, and in no other crate root
                         // (batch 5x, part A: a bench target of `humantime` stopped each proof
@@ -201,6 +162,13 @@ impl<'a> Scan<'a> {
         scan
     }
 
+    /// [R114-7] The crate roots of a file: the root file of each unit of the two trees that
+    /// compiles it, by the unit records. `None`: no unit with a record compiles the file.
+    fn roots(&self, file: &str) -> Option<Vec<String>> {
+        let roots: BTreeSet<&String> = self.names.iter().flatten().filter_map(|names| names.roots(file)).flatten().collect();
+        (!roots.is_empty()).then(|| roots.into_iter().cloned().collect())
+    }
+
     /// True if a macro of a crate outside the workspace can have the name `name` in `item`,
     /// with no path before the name.
     fn hidden(&self, name: &str, item: &Item) -> bool {
@@ -210,7 +178,7 @@ impl<'a> Scan<'a> {
         {
             return true;
         }
-        match self.roots.get(&item.file).filter(|roots| !roots.is_empty()) {
+        match self.roots(&item.file) {
             Some(roots) => roots
                 .iter()
                 .any(|root| self.macro_use.contains(root) || self.shadowed.contains(&(root.clone(), name.to_string()))),

@@ -8018,8 +8018,15 @@ fn an_identity_in_code_that_no_checked_configuration_compiles_has_no_compare() {
 
 /// A step with files, a MIR oracle with a fixed status for each body, and derived facts.
 fn run_derived_files(before: &[(&str, &str)], after: &[(&str, &str)], bodies: &[(&str, BodyStatus)]) -> StepReport {
+    run_derived_trees(before, after, bodies, |_| {})
+}
+
+/// `run_derived_files` with the records that `give` gives each tree.
+fn run_derived_trees(before: &[(&str, &str)], after: &[(&str, &str)], bodies: &[(&str, BodyStatus)], give: impl Fn(&Workspace)) -> StepReport {
     let (_d1, old) = load_files(before);
     let (_d2, new) = load_files(after);
+    give(&old);
+    give(&new);
     let step = step(Vec::new());
     let oracle = FakeBodies(bodies.iter().map(|(k, v)| (k.to_string(), v.clone())).collect());
     verify_step_with(
@@ -8044,7 +8051,6 @@ fn a_macro_import_of_a_different_target_does_not_stop_a_rename() {
     shadows::a_real_shadow_stops_the_proof_of_an_edit();
     shadows::a_rename_with_a_real_shadow();
     shadows::a_pair_says_its_cause();
-    let _dir = shadows::a_module_file_of_two_roots();
     shadows::a_caller_with_an_opaque_call();
     shadows::a_condition_with_the_name();
 }
@@ -8748,11 +8754,17 @@ fn a_doc_attribute_with_a_macro_is_a_doc_test_fact() {
 /// line that has the same path before the braces. A `pub use` line gives the public names.
 #[test]
 fn a_use_fact_shows_its_text_and_the_public_names() {
-    use uses::{CAMEL, LIB, run_use_step as run};
+    use uses::{CAMEL, LIB, lib_exports, root, run_use_step as run};
     // The defect of the trial: the public name `demo::ToPascal` goes to a different trait.
     let (report, level) = run(
         "mod camel;\nmod snake;\npub use camel::{AsCamel, ToCamel};\npub use snake::ToSnake;\npub use snake::ToSnake as ToPascal;\n",
         CAMEL,
+        &[
+            root("AsCamel", "demo::camel::AsCamel", 3, false),
+            root("ToCamel", "demo::camel::ToCamel", 3, false),
+            root("ToSnake", "demo::snake::ToSnake", 4, false),
+            root("ToPascal", "demo::snake::ToSnake", 5, false),
+        ],
     );
     let moved = "the public name `demo::ToPascal` now is `demo::snake::ToSnake` (before: `demo::camel::ToPascal`)";
     assert_eq!(
@@ -8771,6 +8783,12 @@ fn a_use_fact_shows_its_text_and_the_public_names() {
     let (report, level) = run(
         "mod camel;\nmod snake;\npub use camel::{AsCamel, ToCamel};\npub use snake::{Other, ToSnake};\n",
         CAMEL,
+        &[
+            root("AsCamel", "demo::camel::AsCamel", 3, false),
+            root("ToCamel", "demo::camel::ToCamel", 3, false),
+            root("Other", "demo::snake::Other", 4, false),
+            root("ToSnake", "demo::snake::ToSnake", 4, false),
+        ],
     );
     assert_eq!(
         descriptions(&report),
@@ -8791,21 +8809,16 @@ fn a_use_fact_shows_its_text_and_the_public_names() {
         ),
         "{level:?}"
     );
-    // A glob: the text says "glob" and names the module.
-    let (report, level) = run(
-        "mod camel;\nmod snake;\npub use camel::{AsCamel, ToCamel, ToPascal};\npub use snake::ToSnake;\npub use snake::*;\n",
-        CAMEL,
-    );
-    assert_eq!(
-        descriptions(&report),
-        ["added `use` line: `pub use snake::*;` in `demo`: added a glob: each public name of `demo::snake` now is a public name of `demo`"],
-        "{report:#?}"
-    );
-    assert_eq!(level.0, "minor", "{level:?}");
     // The same names in a different form: the text says that the names are the same.
     let (report, level) = run(
         "mod camel;\nmod snake;\npub use camel::{AsCamel, ToPascal};\npub use camel::ToCamel;\npub use snake::ToSnake;\n",
         CAMEL,
+        &[
+            root("AsCamel", "demo::camel::AsCamel", 3, false),
+            root("ToPascal", "demo::camel::ToPascal", 3, false),
+            root("ToCamel", "demo::camel::ToCamel", 4, false),
+            root("ToSnake", "demo::snake::ToSnake", 5, false),
+        ],
     );
     assert_eq!(
         descriptions(&report),
@@ -8820,6 +8833,7 @@ fn a_use_fact_shows_its_text_and_the_public_names() {
     let (report, _) = run(
         LIB,
         "use std::fmt;\nuse std::collections::BTreeMap;\npub struct AsCamel;\npub trait ToCamel {}\npub trait ToPascal {}\npub fn show(_: &dyn fmt::Debug) {}\n",
+        &lib_exports(),
     );
     assert_eq!(
         descriptions(&report),
@@ -8829,11 +8843,118 @@ fn a_use_fact_shows_its_text_and_the_public_names() {
     let (report, _) = run(
         LIB,
         "pub struct AsCamel;\npub trait ToCamel {}\npub trait ToPascal {}\npub fn show(_: &dyn std::fmt::Debug) {}\n",
+        &lib_exports(),
     );
     assert!(
         descriptions(&report).contains(&"removed `use` line: `use std::fmt;` in `demo::camel`".to_string()),
         "{report:#?}"
     );
+}
+
+/// [R114-6] The public names of a `use` line come from the exports of the compiler: the
+/// visibility of each name, the item of a re-export of a re-export, and a name that stays
+/// through a second import.
+#[test]
+fn the_public_names_of_a_use_line_come_from_the_exports_of_the_compiler() {
+    use crate::records::testing::TestExport;
+    use uses::{CAMEL, lib_exports, root, run_use_step as run};
+    // A glob: the text names each public name that the glob gives (the resolver), and says
+    // "glob import".
+    let (report, level) = run(
+        "mod camel;\nmod snake;\npub use camel::{AsCamel, ToCamel, ToPascal};\npub use snake::ToSnake;\npub use snake::*;\n",
+        CAMEL,
+        // The resolver: the glob gives `Other`; the line before it gives `ToSnake`.
+        &[lib_exports().as_slice(), &[root("Other", "demo::snake::Other", 5, true)]].concat(),
+    );
+    assert_eq!(
+        descriptions(&report),
+        ["added `use` line: `pub use snake::*;` in `demo`: added the public name `demo::Other` (`demo::snake::Other`) through a glob import"],
+        "{report:#?}"
+    );
+    assert_eq!(level.0, "minor", "{level:?}");
+    // A `pub(crate)` line: the resolver gives the name the visibility of the crate.
+    let lib = "mod camel;\nmod snake;\npub use camel::{AsCamel, ToCamel, ToPascal};\npub use snake::ToSnake;\npub(crate) use snake::Other;\n";
+    let hidden = TestExport {
+        public: false,
+        ..root("Other", "demo::snake::Other", 5, false)
+    };
+    let (report, level) = run(lib, CAMEL, &[lib_exports().as_slice(), &[hidden]].concat());
+    assert_eq!(
+        descriptions(&report),
+        ["added `use` line: `pub(crate) use snake::Other;` in `demo`"],
+        "{report:#?}"
+    );
+    assert_eq!(level, ("patch", Vec::new()), "{level:?}");
+    // The same line with the visibility `pub`: a new public name.
+    let shown = root("Other", "demo::snake::Other", 5, false);
+    let (report, _) = run(lib, CAMEL, &[lib_exports().as_slice(), &[shown]].concat());
+    assert_eq!(
+        descriptions(&report),
+        ["added `use` line: `pub(crate) use snake::Other;` in `demo`: added the public name `demo::Other` (`demo::snake::Other`)"],
+        "{report:#?}"
+    );
+    // A re-export of a re-export: the name has the item of the resolver, not the path of the
+    // line.
+    let lib = "mod camel;\nmod snake;\npub use camel::{AsCamel, ToCamel, ToPascal};\npub use snake::ToSnake;\npub use camel::Again;\n";
+    let again = root("Again", "demo::snake::Other", 5, false);
+    let (report, _) = run(lib, CAMEL, &[lib_exports().as_slice(), &[again]].concat());
+    assert_eq!(
+        descriptions(&report),
+        ["added `use` line: `pub use camel::Again;` in `demo`: added the public name `demo::Again` (`demo::snake::Other`)"],
+        "{report:#?}"
+    );
+    // A removed line whose name stays through a glob import: no public name changes.
+    let lib = "mod camel;\nmod snake;\npub use camel::{AsCamel, ToCamel, ToPascal};\npub use snake::*;\n";
+    let exports = [
+        root("AsCamel", "demo::camel::AsCamel", 3, false),
+        root("ToCamel", "demo::camel::ToCamel", 3, false),
+        root("ToPascal", "demo::camel::ToPascal", 3, false),
+        root("ToSnake", "demo::snake::ToSnake", 4, true),
+        root("Other", "demo::snake::Other", 4, true),
+    ];
+    let (report, level) = run(lib, CAMEL, &exports);
+    assert_eq!(
+        descriptions(&report),
+        [
+            "changed `use` line: `pub use snake::ToSnake;` → `pub use snake::*;` in `demo`: added the public name `demo::Other` (`demo::snake::Other`) through a glob import"
+        ],
+        "{report:#?}"
+    );
+    assert_eq!(level.0, "minor", "{level:?}");
+    // With no record of the compiler, a `pub use` line gives no answer: it waits for the build.
+    let (_dir, tree) = load_files(&[
+        ("Cargo.toml", MANIFEST),
+        ("src/lib.rs", "mod snake {\n    pub struct Other;\n}\npub use snake::Other;\n"),
+    ]);
+    let line = tree
+        .items
+        .values()
+        .find(|item| item.kind == semilla_syntax::ItemKind::Use)
+        .expect("the `use` line");
+    assert_eq!(crate::reexport::Exports::of(&tree).line_reach(line), crate::Reach::Waits);
+    crate::records::testing::give_front(&tree, &[]);
+    assert_eq!(crate::reexport::Exports::of(&tree).line_reach(line), crate::Reach::Waits);
+}
+
+/// [R114-8] A file of an example or a bench target is such code by the kinds of cargo and the
+/// unit records; a file of the library is not; with no record, the answer waits.
+#[test]
+fn the_code_of_an_example_comes_from_the_targets_of_cargo_and_the_units() {
+    let manifest = format!("{MANIFEST}\n[[bench]]\nname = \"load\"\nharness = false\n");
+    let (_dir, tree) = load_files(&[
+        ("Cargo.toml", manifest.as_str()),
+        ("src/lib.rs", "pub fn fee() {}\n"),
+        ("examples/demo.rs", "fn main() {}\n"),
+        ("benches/load.rs", "fn main() {}\n"),
+    ]);
+    let file = |path: &str| crate::records::test_target_file(&tree, path);
+    assert_eq!(file("examples/demo.rs"), Err(crate::records::Missing::NoRecord));
+    crate::records::testing::give_units(&tree);
+    assert_eq!(
+        (file("examples/demo.rs"), file("benches/load.rs"), file("src/lib.rs")),
+        (Ok(true), Ok(true), Ok(false))
+    );
+    assert!(matches!(file("src/other.rs"), Err(crate::records::Missing::Unseen(_))));
 }
 
 /// Batch 6a, B1 (trial 9): a move keeps its proof when the `use` lines change in the usual
@@ -9266,7 +9387,26 @@ fn net_facts(old: &str, new: &str, gone: &[&str]) -> Vec<(String, Compare, bool)
     let api = net_api();
     assert!(NET_BASE.contains(old), "{old}");
     let after: Vec<&str> = api.iter().copied().filter(|item| !gone.contains(item)).collect();
-    let report = run_records(NET_BASE, &NET_BASE.replacen(old, new, 1), [public(&api), public(&after)], &bodies);
+    let text = NET_BASE.replacen(old, new, 1);
+    // The front end record: the `use` line of the root gives `helper`; its visibility is `pub`
+    // when the item stays public.
+    let helper = |text: &str, public: bool| {
+        [crate::records::testing::TestExport {
+            module: "demo",
+            name: "helper",
+            path: "demo::inner::helper",
+            file: "src/lib.rs",
+            line: text.lines().position(|line| line.ends_with("use inner::helper;")).map_or(0, |at| at + 1),
+            glob: false,
+            public,
+        }]
+    };
+    let exports = [helper(NET_BASE, true), helper(&text, !gone.contains(&"demo::inner::helper"))];
+    let records = [0, 1].map(|side| crate::records::testing::Compiled {
+        exports: &exports[side],
+        ..public(if side == 0 { &api } else { &after })
+    });
+    let report = run_records(NET_BASE, &text, records, &bodies);
     // A `cfg` attribute of an associated item has the spotlight of each `cfg` attribute.
     assert!(report.accepted() || new.contains("#[cfg("), "{old}: {:#?}", report.facts);
     // The category of a part of an associated item is the category of its change (36.2).

@@ -480,17 +480,30 @@ fn draft_todo(edits: &[semilla_syntax::Edit], after_ws: &Workspace) -> Vec<Strin
             )
         })
         .collect();
-    for edit in edits.iter().filter(|e| e.kind == semilla_syntax::EditKind::ItemAdded) {
-        let Some(item) = edit.after.as_ref().and_then(|a| after_ws.items.get(&a.item)) else {
-            continue;
-        };
-        // [R114-1] The record of the compiler decides test code; with no record the line waits.
-        if item.body.is_some() && after_ws.test_code(&item.path) == Some(false) {
-            todo.push(format!(
-                "new function `{}`: add the property claims that are true (no-panic, no-unsafe, no-io, calls-only, tested-by)",
-                item.path
-            ));
-        }
-    }
+    todo.extend(
+        edits
+            .iter()
+            .filter(|e| e.kind == semilla_syntax::EditKind::ItemAdded)
+            .filter_map(|edit| edit.after.as_ref().and_then(|a| after_ws.items.get(&a.item)))
+            .filter(|item| item.body.is_some())
+            .filter_map(|item| new_function_line(after_ws, &item.path)),
+    );
     todo
+}
+
+/// [R114-1, R114-10] The line of a new function: the property claims for code that is not test
+/// code, by the record of the compiler. With no record the line says that it waits.
+fn new_function_line(after_ws: &Workspace, path: &str) -> Option<String> {
+    match after_ws.test_code(path) {
+        Some(false) => Some(format!(
+            "new function `{path}`: add the property claims that are true (no-panic, no-unsafe, no-io, calls-only, tested-by)"
+        )),
+        Some(true) => None,
+        None if after_ws.names.get().is_none() => Some(format!(
+            "new function `{path}`: waits for the build: the record of the compiler decides if it is test code"
+        )),
+        None => Some(format!(
+            "new function `{path}`: the compiler did not see the code: no checked unit builds it"
+        )),
+    }
 }

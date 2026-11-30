@@ -41,6 +41,7 @@ pub use inner::*;
 
 pub mod outer {
     pub use crate::inner::Block as Brick;
+    pub(crate) use crate::inner::Shape as Form;
 }
 
 #[cfg(feature = "nope")]
@@ -136,16 +137,20 @@ fn items(record: &serde_json::Value) -> Vec<String> {
         .collect()
 }
 
-/// The names of a record as `MODULE NAME NAMESPACE ITEM HOW`.
+/// The names of a record as `MODULE NAME NAMESPACE ITEM HOW VISIBILITY LINE`; the line of the
+/// import is `-` for a name with no import.
 fn names(record: &serde_json::Value) -> Vec<String> {
     record["names"]
         .as_array()
         .expect("a list of names")
         .iter()
         .map(|name| {
-            ["m", "n", "s", "p", "w"]
+            let line = name["u"][1].as_u64().map_or("-".to_string(), |line| line.to_string());
+            let mut parts = ["m", "n", "s", "p", "w", "v"]
                 .map(|key| name[key].as_str().unwrap_or_default().to_string())
-                .join(" ")
+                .to_vec();
+            parts.push(line);
+            parts.join(" ")
         })
         .collect()
 }
@@ -229,9 +234,11 @@ fn the_front_end_record_has_the_items_the_names_the_removed_items_and_the_calls_
         "{heads:#?}"
     );
     // A name through a glob import, and a name through a re-export with a new name.
-    assert!(has(&lib_names, "probe Block t probe::inner::Block g"), "{all}");
-    assert!(has(&lib_names, "probe::outer Brick t probe::inner::Block u"), "{all}");
-    assert!(has(&lib_names, "probe::inner Block t probe::inner::Block d"), "{all}");
+    // [R114-6] Each name has its visibility, and a name of an import has the line of the import.
+    assert!(has(&lib_names, "probe Block t probe::inner::Block g pub 28"), "{all}");
+    assert!(has(&lib_names, "probe::outer Brick t probe::inner::Block u pub 31"), "{all}");
+    assert!(has(&lib_names, "probe::outer Form t probe::inner::Shape u probe 32"), "{all}");
+    assert!(has(&lib_names, "probe::inner Block t probe::inner::Block d pub -"), "{all}");
     // The items that a false `cfg` removes, with the text of the condition.
     assert!(has(&lib_off, "probe gone feature = \"nope\""), "{all}");
     // The calls: the expansion record of the call of `make`.
@@ -241,7 +248,7 @@ fn the_front_end_record_has_the_items_the_names_the_removed_items_and_the_calls_
     // The library has none: its `off` part has the module.
     let test_items = items(unit(".test."));
     assert!(
-        has(&test_items, "probe::tests::checks_the_size#1 function src/lib.rs:40 test"),
+        has(&test_items, "probe::tests::checks_the_size#1 function src/lib.rs:41 test"),
         "{test_items:#?}"
     );
     assert!(!has(&lib_items, "probe::tests"), "{all}");
@@ -250,7 +257,7 @@ fn the_front_end_record_has_the_items_the_names_the_removed_items_and_the_calls_
     // is there with its items.
     let failed = probe.records("type-error", &format!("{SOURCE}{TYPE_ERROR}"));
     let failed_items: Vec<String> = failed.iter().flat_map(|(_, value)| items(value)).collect();
-    assert!(has(&failed_items, "probe::broken function src/lib.rs:45"), "{failed_items:#?}");
+    assert!(has(&failed_items, "probe::broken function src/lib.rs:46"), "{failed_items:#?}");
     assert!(has(&failed_items, "probe::made_fn function src/lib.rs:7"), "{failed_items:#?}");
 }
 

@@ -629,13 +629,7 @@ fn subgroup_summary(ctx: &Ctx, review: &ReviewFile, subgroup: &SubgroupRef) -> S
     };
     // Design 35.7: the role `Mechanical` is a label with no rule.
     let label_mismatch = match subgroup.subgroup.role {
-        Role::Tests
-            if claims
-                .iter()
-                .any(|claim| claim.at.as_ref().is_some_and(|at| !is_test_item(ctx, &at.item))) =>
-        {
-            Some("Tests must contain only test code.".to_string())
-        }
+        Role::Tests => tests_label(ctx, &claims),
         _ => None,
     };
     let mut locations = Vec::new();
@@ -674,17 +668,37 @@ fn subgroup_summary(ctx: &Ctx, review: &ReviewFile, subgroup: &SubgroupRef) -> S
     }
 }
 
-fn is_test_item(ctx: &Ctx, item: &str) -> bool {
-    match ctx.graph_node(item) {
-        Some(node) => {
-            node.test
-                || ctx
-                    .graph_ancestors(item)
-                    .iter()
-                    .any(|id| ctx.graph_node(id).is_some_and(|node| node.test))
-        }
-        None => item.split("::").any(|segment| segment == "tests" || segment.ends_with("_tests")),
+/// [R114-10] The label note of a subgroup with the role `Tests`: a claim on an item that is
+/// not test code; else a claim on an item whose test mark the page does not have.
+fn tests_label(ctx: &Ctx, claims: &[&Claim]) -> Option<String> {
+    let items: Vec<(&str, Option<bool>)> = claims
+        .iter()
+        .filter_map(|claim| claim.at.as_ref())
+        .map(|at| (at.item.as_str(), is_test_item(ctx, &at.item)))
+        .collect();
+    if items.iter().any(|(_, test)| *test == Some(false)) {
+        return Some("Tests must contain only test code.".to_string());
     }
+    items.iter().find(|(_, test)| test.is_none()).map(|(item, _)| {
+        format!("Tests: the test mark of `{item}` waits for the record of the compiler (the build of the step); Semilla does not guess it.")
+    })
+}
+
+/// [R114-1, R114-10] True if an item is test code: its node or a node around it has the test
+/// mark of the compiler. `None`: the page has no answer (the tree has no record of the
+/// compiler, or the item has no node and no node around it).
+fn is_test_item(ctx: &Ctx, item: &str) -> Option<bool> {
+    if ctx.data.graph.waits {
+        return None;
+    }
+    let node = ctx.graph_node(item)?;
+    Some(
+        node.test
+            || ctx
+                .graph_ancestors(item)
+                .iter()
+                .any(|id| ctx.graph_node(id).is_some_and(|node| node.test)),
+    )
 }
 
 /// The locations of a claim: the `file` argument, `Cargo.toml` for a dependency, or else the

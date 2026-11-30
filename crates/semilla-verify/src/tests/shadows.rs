@@ -42,7 +42,7 @@ fn run(head: &str, body: &str, extra: &[(&str, &str)]) -> StepReport {
     let mut after = vec![("Cargo.toml", MANIFEST_OTHER), ("src/lib.rs", new.as_str())];
     before.extend(extra.iter().copied());
     after.extend(extra.iter().copied());
-    run_derived_files(&before, &after, &bodies)
+    run_derived_trees(&before, &after, &bodies, crate::records::testing::give_units)
 }
 
 /// The report has the rename fact of `item` to `piece`.
@@ -69,8 +69,10 @@ fn edit(head: &str, extra: &[(&str, &str)]) -> (Vec<semilla_core::report::Fact>,
     after.extend(extra.iter().copied());
     let (_d1, old_tree) = load_files(&before);
     let (_d2, new_tree) = load_files(&after);
+    crate::records::testing::give_units(&old_tree);
+    crate::records::testing::give_units(&new_tree);
     (
-        run_derived_files(&before, &after, &[("demo::f", equal("n0"))]).facts,
+        run_derived_trees(&before, &after, &[("demo::f", equal("n0"))], crate::records::testing::give_units).facts,
         config_causes(&old_tree, &new_tree),
     )
 }
@@ -159,35 +161,6 @@ pub(super) fn a_pair_says_its_cause() {
         pair.text(),
         "`demo::item` (removed) and `demo::piece` (added) are 90% similar: they can be one item with a new name and a second change. Semilla does not derive one item: the cause"
     );
-}
-
-/// A module file of two crate roots has the imports of the two roots. The caller keeps the
-/// temporary folder.
-pub(super) fn a_module_file_of_two_roots() -> tempfile::TempDir {
-    let macro_use = MACRO_USE;
-    // A module file of two crate roots has the imports of the two roots.
-    let shared = "use std::fmt::Write;\npub fn show(out: &mut String, n: u32) {\n    item(out, n);\n}\nfn item(out: &mut String, n: u32) {\n    let _ = write!(out, \"{n}\");\n}\n";
-    let files = |text: &str| -> Vec<(String, String)> {
-        vec![
-            ("Cargo.toml".to_string(), MANIFEST_OTHER.to_string()),
-            ("src/lib.rs".to_string(), "pub mod util;\n".to_string()),
-            ("src/main.rs".to_string(), format!("{macro_use}mod util;\nfn main() {{}}\n")),
-            ("src/util.rs".to_string(), text.to_string()),
-        ]
-    };
-    let (dir, both) = load_files(&files(shared).iter().map(|(a, b)| (a.as_str(), b.as_str())).collect::<Vec<_>>());
-    let mut roots = BTreeMap::new();
-    crate::srcconfig::file_roots(&both, &mut roots);
-    let names = |file: &str| {
-        roots
-            .get(file)
-            .map_or_default(|set: &std::collections::BTreeSet<String>| set.iter().cloned().collect::<Vec<_>>().join(" "))
-    };
-    assert_eq!(
-        (names("src/lib.rs"), names("src/main.rs"), names("src/util.rs")),
-        ("src/lib.rs".to_string(), "src/main.rs".to_string(), "src/lib.rs src/main.rs".to_string())
-    );
-    dir
 }
 
 /// A caller with a macro call or an attribute that Semilla cannot see into has the rename fact.

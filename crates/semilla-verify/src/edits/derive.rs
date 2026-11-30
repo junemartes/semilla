@@ -385,7 +385,7 @@ impl<'c, 'a, E: ExprOracle + ?Sized> Derive<'c, 'a, E> {
                             == key
                 })
             });
-        let names = crate::pub_use_changes(
+        let names = crate::reexport::Exports::changes(
             context.before,
             context.after,
             edit.before.as_ref().map(|a| a.item.as_str()),
@@ -439,7 +439,7 @@ impl<'c, 'a, E: ExprOracle + ?Sized> Derive<'c, 'a, E> {
         let (context, edits) = (self.context, self.edits);
         let edit = &edits[index];
         let item = item_of(edit).unwrap_or_default();
-        let names = crate::pub_use_changes(context.before, context.after, None, edit.after.as_ref().map(|a| a.item.as_str()));
+        let names = crate::reexport::Exports::changes(context.before, context.after, None, edit.after.as_ref().map(|a| a.item.as_str()));
         self.push(
             &[index],
             Fact {

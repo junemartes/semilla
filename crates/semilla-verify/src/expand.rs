@@ -124,11 +124,14 @@ impl ExpansionUnit {
     #[must_use]
     pub fn front_state(units: &[ExpansionUnit]) -> semilla_core::front::FrontState {
         use semilla_core::front::{FrontIndex, FrontState, NO_RECORD};
-        let records: Vec<&semilla_core::front::Record> = units.iter().filter_map(|unit| unit.front.as_deref()).collect();
+        let records: Vec<(&str, &semilla_core::front::Record)> = units
+            .iter()
+            .filter_map(|unit| unit.front.as_deref().map(|record| (unit.target.as_str(), record)))
+            .collect();
         if records.is_empty() {
             FrontState::Gap(NO_RECORD.to_string())
         } else {
-            FrontState::Index(FrontIndex::new(records))
+            FrontState::Index(FrontIndex::of_units(records))
         }
     }
 
@@ -141,11 +144,9 @@ impl ExpansionUnit {
     /// [R70.1-1] The index of the name records of the units of one version.
     #[must_use]
     pub fn name_index(units: &[ExpansionUnit]) -> std::sync::Arc<semilla_core::namerec::NameIndex> {
-        std::sync::Arc::new(semilla_core::namerec::NameIndex::new(
-            units
-                .iter()
-                .filter_map(|unit| unit.names.as_deref().map(|record| (unit.target.as_str(), record))),
-        ))
+        std::sync::Arc::new(semilla_core::namerec::NameIndex::rooted(units.iter().filter_map(|unit| {
+            unit.names.as_deref().map(|record| (unit.target.as_str(), unit.root.as_str(), record))
+        })))
     }
 
     /// The crate name of the unit.

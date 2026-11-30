@@ -51,6 +51,7 @@ mod overrides;
 pub mod owners;
 mod paths;
 mod records;
+mod reexport;
 pub mod remaining;
 pub mod rewrites;
 pub mod scope;
@@ -4111,8 +4112,9 @@ pub(crate) fn api_reach(workspace: &Workspace, path: &str) -> Reach {
     {
         return made.get(path).map_or(Reach::Waits, |public| Reach::of(Ok(*public)));
     }
+    // [R114-6] A `use` line has no definition: the names of its import decide.
     if item.kind == semilla_syntax::ItemKind::Use {
-        return use_reach(workspace, item);
+        return reexport::Exports::of(workspace).line_reach(item);
     }
     // [R114-3] A compiled place with no definition of its name (an `extern` block, an
     // `extern crate` line) gives no name to a different crate.
@@ -4126,20 +4128,6 @@ pub(crate) fn api_reach(workspace: &Workspace, path: &str) -> Reach {
             Err(missing)
         }
     }))
-}
-
-/// A `use` line has no definition of the compiler: it gives its names to a different crate when
-/// it is `pub` and a different crate can name its module (the open row A2 of the register). The
-/// module of the line is a module with its definition, or the root of a crate: then a unit of a
-/// library must build the place of the line.
-fn use_reach(workspace: &Workspace, item: &semilla_syntax::Item) -> Reach {
-    if item.vis.replace(' ', "") != "pub" {
-        return Reach::No;
-    }
-    match item.path.rsplit_once("::") {
-        Some((module, _)) if module.contains("::") => api_reach(workspace, module),
-        _ => Reach::of(records::place_units(workspace, item).map(|units| units.library)),
-    }
 }
 
 /// The effect of a visibility edit on the public API (batch 5x, round 2): the words for the
@@ -4298,106 +4286,6 @@ pub(crate) fn declaration_api_change(part: &str, item: &str, before: &Workspace,
     (bounds || note.is_some(), note)
 }
 
-/// One change of a public name from a `pub use` line (batch 6a, A4).
-pub(crate) struct NameChange {
-    pub text: String,
-    /// True if code of a different crate can stop to compile or get a different item.
-    pub breaking: bool,
-}
-
-/// The public names that the `pub use` lines of a module give: the name and the target. The
-/// key of a glob line is `*` and the target.
-fn public_names(workspace: &Workspace, module: &str) -> BTreeMap<String, String> {
-    let mut out = BTreeMap::new();
-    for item in workspace.items.values().filter(|item| {
-        item.kind == semilla_syntax::ItemKind::Use
-            && item.vis.replace(' ', "") == "pub"
-            && item.path.rsplit_once("::").is_some_and(|(owner, _)| owner == module)
-    }) {
-        for (name, target, glob) in checks::use_line_names(workspace, item).unwrap_or_default() {
-            out.insert(if glob { format!("*{target}") } else { name }, target);
-        }
-    }
-    out
-}
-
-/// The changes of the public names that a removed line (`old`) and an added line (`new`) of a
-/// module make (batch 6a, A4). `None` if no line is a `pub use` line that a different crate
-/// can use.
-///
-/// - The line must give its names to a different crate, by the compiler (`use_reach`). A
-///   line that the compiler did not see gives no change.
-/// - The names come from each `pub use` line of the module. So a name that goes from one
-///   line to a different line with the same target is no change.
-pub(crate) fn pub_use_changes(before: &Workspace, after: &Workspace, old: Option<&str>, new: Option<&str>) -> Option<Vec<NameChange>> {
-    let public = |workspace: &Workspace, path: &str| -> Option<Vec<(String, String, bool)>> {
-        let item = workspace.items.get(path)?;
-        (item.kind == semilla_syntax::ItemKind::Use && use_reach(workspace, item) == Reach::Yes)
-            .then(|| checks::use_line_names(workspace, item).unwrap_or_default())
-    };
-    let (old_names, new_names) = (old.and_then(|path| public(before, path)), new.and_then(|path| public(after, path)));
-    if old_names.is_none() && new_names.is_none() {
-        return None;
-    }
-    let module = old.or(new)?.rsplit_once("::").map(|(owner, _)| owner)?;
-    let (names_before, names_after) = (public_names(before, module), public_names(after, module));
-    let mut changes = Vec::new();
-    let mut seen = BTreeSet::new();
-    for (name, target, glob) in old_names.into_iter().flatten().chain(new_names.into_iter().flatten()) {
-        let key = if glob { format!("*{target}") } else { name.clone() };
-        if !seen.insert(key.clone()) {
-            continue;
-        }
-        let change = match (names_before.get(&key), names_after.get(&key)) {
-            (None, Some(_)) if glob => Some(NameChange {
-                text: format!("added a glob: each public name of `{target}` now is a public name of `{module}`"),
-                breaking: false,
-            }),
-            (Some(_), None) if glob => Some(NameChange {
-                text: format!("removed a glob: the public names of `{target}` are no longer public names of `{module}`"),
-                breaking: true,
-            }),
-            (None, Some(new)) => Some(NameChange {
-                text: format!("added the public name `{module}::{name}` (`{new}`)"),
-                breaking: false,
-            }),
-            (Some(old), None) => Some(NameChange {
-                text: format!("removed the public name `{module}::{name}` (`{old}`)"),
-                breaking: true,
-            }),
-            (Some(old), Some(new)) if old != new => Some(NameChange {
-                text: format!("the public name `{module}::{name}` now is `{new}` (before: `{old}`)"),
-                breaking: true,
-            }),
-            _ => None,
-        };
-        changes.extend(change);
-    }
-    Some(changes)
-}
-
-/// True if a `pub use` line of the crate of `path` can give the last name of `path`: a line
-/// with that name, or a glob line.
-fn pub_use_gives(workspace: &Workspace, path: &str) -> bool {
-    use semilla_syntax::ItemKind;
-    let name = path.rsplit(['.', ':']).next().unwrap_or(path);
-    let krate = path.split("::").next().unwrap_or(path);
-    workspace
-        .items
-        .values()
-        .filter(|item| item.kind == ItemKind::Use && item.crate_name == krate && item.vis.replace(' ', "") == "pub")
-        .any(|item| {
-            let Some(parsed) = semilla_syntax::rs::parse_use(&item.signature) else {
-                return true;
-            };
-            let mut leaves = Vec::new();
-            use_leaves(&parsed.tree, &[], &mut leaves);
-            leaves
-                .iter()
-                .any(|(target, alias, glob)| *glob || alias.as_deref().or(target.last().map(String::as_str)) == Some(name))
-        })
-}
-
 /// The effect of a proved rename or move on the public API (batch 5x, round 3): the words for
 /// one fact, or `None` if no different crate can use the old path or the new path.
 pub(crate) fn identity_api_change(old: &str, new: &str, before: &Workspace, after: &Workspace) -> Option<String> {
@@ -4407,12 +4295,19 @@ pub(crate) fn identity_api_change(old: &str, new: &str, before: &Workspace, afte
     }
     match (api_reach(before, old), api_reach(after, new)) {
         (Reach::No, Reach::No) | (Reach::Waits, _) | (_, Reach::Waits) => None,
-        (Reach::Yes, Reach::Yes) if pub_use_gives(after, old) => {
-            Some(format!("public API: `{old}` is now `{new}` (a `pub use` line can keep the old path)"))
-        }
-        (Reach::Yes, Reach::Yes) => Some(format!(
-            "public API: `{old}` is now `{new}` (a different crate can no longer use the old path)"
-        )),
+        // [R114-6] The export table of the new version gives the items of the old path.
+        (Reach::Yes, Reach::Yes) => match reexport::Exports::of(after).kept(old) {
+            Err(Reach::Unseen(cause)) => Some(format!("public API is not known: {cause} (`{old}` is now `{new}`)")),
+            Err(_) => None,
+            Ok(kept) if kept.contains(new) => Some(format!("public API: `{old}` is now `{new}` (a `pub use` line keeps the old path)")),
+            Ok(kept) if kept.is_empty() => Some(format!(
+                "public API: `{old}` is now `{new}` (a different crate can no longer use the old path)"
+            )),
+            Ok(kept) => Some(format!(
+                "public API: `{old}` is now `{new}` (the old path now names {})",
+                kept.iter().map(|path| format!("`{path}`")).collect::<Vec<_>>().join(", ")
+            )),
+        },
         (_, Reach::Yes) => Some(format!("public API: a different crate can now use `{new}`")),
         (Reach::Yes, Reach::No) => Some(format!("public API: a different crate can no longer use `{old}`")),
         (Reach::Unseen(cause), _) | (_, Reach::Unseen(cause)) => Some(format!("public API is not known: {cause} (`{old}` is now `{new}`)")),
@@ -4502,7 +4397,7 @@ pub fn api_level(edits: &[Edit], before: &Workspace, after: &Workspace) -> (&'st
         if matches!(edit.kind, EditKind::ItemRemoved | EditKind::ItemAdded)
             && (edit.attr_before.as_deref() == Some("use") || edit.attr_after.as_deref() == Some("use"))
         {
-            let changes = pub_use_changes(
+            let changes = reexport::Exports::changes(
                 before,
                 after,
                 edit.before.as_ref().map(|a| a.item.as_str()),

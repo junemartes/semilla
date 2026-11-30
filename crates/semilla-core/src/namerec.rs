@@ -24,6 +24,10 @@ pub struct Record {
     pub u: Vec<[i64; 3]>,
     #[serde(default)]
     pub c: Vec<RecordCfg>,
+    /// [R114-9] The index in `d` of the entry function of the crate (`entry_fn` of the
+    /// compiler), when the crate has one.
+    #[serde(default)]
+    pub e: Option<usize>,
 }
 
 /// One definition of a record (see the driver, `names.rs`).
@@ -99,6 +103,9 @@ pub struct Def {
     pub of: Option<String>,
     /// An item of a trait impl: the item of the trait has a default.
     pub of_default: bool,
+    /// [R114-9] True if a unit has the definition as the entry function of its crate (the
+    /// `main` of a binary, by the compiler).
+    pub entry: bool,
     /// The last names of the attributes that the compiler keeps on the definition with no
     /// meaning of its own: a derive helper attribute, a tool attribute (R70.2-1 (f)).
     pub inert: BTreeSet<String>,
@@ -147,6 +154,8 @@ struct UnitFiles {
     all: BTreeSet<String>,
     library: BTreeSet<String>,
     outside_test: BTreeSet<String>,
+    /// [R114-7] The root file of each unit that compiles a file.
+    roots: BTreeMap<String, BTreeSet<String>>,
 }
 
 /// The kinds of the units that compile a place (design 114).
@@ -160,7 +169,7 @@ pub struct PlaceUnits {
 
 /// True for the target of a unit of a library: `<crate>.<kind>.<hash>`, a kind that is not
 /// `test` and not `bin`.
-fn library_unit(target: &str) -> bool {
+pub(crate) fn library_unit(target: &str) -> bool {
     let kind = target.split('.').nth(1).unwrap_or("");
     !kind.is_empty() && kind != "test" && kind != "bin"
 }
@@ -207,13 +216,37 @@ impl NameIndex {
     /// Joins the records of the units of one tree. `units` has the target of each unit
     /// (`<crate>.<kind>.<hash>`) and its record.
     pub fn new<'a>(units: impl IntoIterator<Item = (&'a str, &'a Record)>) -> NameIndex {
+        NameIndex::rooted(units.into_iter().map(|(target, record)| (target, "", record)))
+    }
+
+    /// [R114-7] `new` with the root file of each unit (relative to the workspace root; empty
+    /// when not known).
+    pub fn rooted<'a>(units: impl IntoIterator<Item = (&'a str, &'a str, &'a Record)>) -> NameIndex {
         let mut index = NameIndex::default();
         let mut known: BTreeMap<DefKey, usize> = BTreeMap::new();
-        for (target, record) in units {
+        for (target, root, record) in units {
             index.add_unit(&mut known, target, record);
+            index.files.add_root(&record.f, root);
         }
         index.finish();
         index
+    }
+
+    /// [R114-8] The kinds of the units whose file table has `file`, or `None` when no unit
+    /// compiles the file.
+    #[must_use]
+    pub fn file_units(&self, file: &str) -> Option<PlaceUnits> {
+        self.files.all.contains(file).then(|| PlaceUnits {
+            library: self.files.library.contains(file),
+            outside_test: self.files.outside_test.contains(file),
+        })
+    }
+
+    /// [R114-7] The root files of the units whose file table has `file`, or `None` when no
+    /// unit with a known root compiles the file.
+    #[must_use]
+    pub fn roots(&self, file: &str) -> Option<&BTreeSet<String>> {
+        self.files.roots.get(file)
     }
 
     /// Adds the definitions, paths, unsafe blocks, and cfg attributes of the record of one unit.
@@ -225,6 +258,10 @@ impl NameIndex {
         };
         self.files.add(&record.f, kind);
         let local = self.add_defs(known, &unit, kind);
+        // [R114-9] The entry function of the unit, as the compiler finds it.
+        if let Some(found) = record.e.and_then(|at| local.get(at)) {
+            self.defs[*found].entry = true;
+        }
         self.link_of(record, &local);
         self.add_paths(&unit, &local);
         self.add_unsafe_blocks(&unit);
@@ -451,6 +488,14 @@ impl NameIndex {
 }
 
 impl UnitFiles {
+    /// [R114-7] Adds the root of a unit to each file of its file table.
+    fn add_root(&mut self, files: &[String], root: &str) {
+        let known = (!root.is_empty()).then_some(root);
+        for (file, root) in files.iter().filter_map(|file| known.map(|root| (file, root))) {
+            self.roots.entry(file.clone()).or_default().insert(root.to_string());
+        }
+    }
+
     /// Adds the file table of a unit.
     fn add(&mut self, files: &[String], kind: UnitKind) {
         self.all.extend(files.iter().cloned());
@@ -495,6 +540,28 @@ mod tests {
             "c":[{"r":[0,90,100],"v":false,"k":"cfg","t":"unix","s":"h"}]}"#,
         )
         .unwrap()
+    }
+
+    /// [R114-7] A module file of two crate roots (a library and a binary that both declare it)
+    /// has the two roots; a file of one unit has its root; a unit with no known root adds none.
+    #[test]
+    fn the_roots_of_a_file_are_the_roots_of_the_units_that_compile_it() {
+        let unit = |files: &str| -> Record { serde_json::from_str(&format!(r#"{{"f":{files}}}"#)).unwrap() };
+        let (library, binary, test) = (
+            unit(r#"["src/lib.rs","src/util.rs"]"#),
+            unit(r#"["src/main.rs","src/util.rs"]"#),
+            unit(r#"["tests/load.rs"]"#),
+        );
+        let index = NameIndex::rooted([
+            ("shop.lib.aaaa", "src/lib.rs", &library),
+            ("shop.bin.bbbb", "src/main.rs", &binary),
+            ("load.test.cccc", "", &test),
+        ]);
+        let roots = |file: &str| index.roots(file).map(|roots| roots.iter().cloned().collect::<Vec<_>>().join(" "));
+        assert_eq!(roots("src/util.rs").as_deref(), Some("src/lib.rs src/main.rs"));
+        assert_eq!(roots("src/main.rs").as_deref(), Some("src/main.rs"));
+        assert_eq!(roots("tests/load.rs"), None);
+        assert_eq!(roots("src/other.rs"), None);
     }
 
     #[test]

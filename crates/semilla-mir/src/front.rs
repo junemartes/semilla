@@ -15,7 +15,8 @@
 //!   self type and its trait, as the resolver gives them;
 //! - `names`: what each module of the crate exports: each name with its namespace, the item that
 //!   it refers to, and how (`d` a definition, `u` a `use` line, `g` a glob import, `e` an
-//!   `extern crate` line, `m` a macro export);
+//!   `extern crate` line, `m` a macro export); the visibility of the name in the module; and
+//!   for a name of an import, the place of the import in this module;
 //! - `off`: each item that a false `cfg` removes: its module, its name, the place and the text
 //!   of the condition;
 //! - `calls`: the expansion of each macro call, in the format of the expansion records of the
@@ -74,6 +75,13 @@ struct Name {
     p: String,
     /// How the module has the name: `d`, `u`, `g`, `e`, or `m`.
     w: &'static str,
+    /// [R114-6] The visibility of the name in the module, as the resolver gives it: `pub`, or
+    /// the def path of the module that the visibility restricts it to.
+    v: String,
+    /// [R114-6] For a name of an import of this module (`u`, `g`, `e`): the place of the import
+    /// (for an import from a macro call, the place of the outermost call).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    u: Option<(String, usize, usize)>,
 }
 
 /// One item that a false `cfg` removes.
@@ -305,12 +313,24 @@ impl Front<'_, '_> {
                     Some(Namespace::MacroNS) => "m",
                     None => return None,
                 };
+                let visibility = match child.vis {
+                    rustc_middle::ty::Visibility::Public => "pub".to_string(),
+                    rustc_middle::ty::Visibility::Restricted(scope) => self.path(scope.into()),
+                };
+                let import = child
+                    .reexport_chain
+                    .first()
+                    .and_then(|first| first.id())
+                    .and_then(DefId::as_local)
+                    .and_then(|import| crate::made::place(self.tcx, self.tcx.source_span(import)));
                 Some(Name {
                     m: m.clone(),
                     n: child.ident.name.to_string(),
                     s,
                     p: self.path(def),
                     w,
+                    v: visibility,
+                    u: import,
                 })
             })
             .collect()
