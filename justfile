@@ -14,6 +14,11 @@ check:
 style:
     scripts/style-check.sh
 
+# Print each open style finding of the tree, one for each line. Compare two lists with
+# `scripts/style-check.sh --new BASE HEAD`.
+style-list:
+    scripts/style-check.sh --list
+
 # Format the whole workspace.
 fmt:
     cargo fmt --all

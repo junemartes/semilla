@@ -65,12 +65,21 @@ instruction per sentence.
 The judgment rules (R1, R3, R4, R5, R6, R7, R9, R10, R14, R15, R16) are reviewed by
 reading.
 
+`scripts/style-check.sh --list` prints each open finding of the three checks, one for each
+line, with the file and with no line number. `scripts/style-check.sh --new BASE HEAD`
+compares two such lists: it prints each finding that the list HEAD has more times than the
+list BASE, and it fails if there is one. A finding that only moves in its file is not new.
+A finding whose text changes is new: correct a finding when you change its code.
+
 ## Status
 
 The tree of `main` does not pass the mechanical checks yet. The measure of 2026-11-29:
 4,496 lint warnings and 8,342 format differences. The `style` job of the CI workflow is red
 until the style pass of the full tree is complete; it prints the count of the open findings
-in each run. The `test` job and the `cases` jobs are the check for a merge until then.
+in each run. The `test` job, the `cases` jobs, and the `style-new` job are the check for a
+merge until then.
 
-Each rule applies to each new change now. Do not add a finding. When a change adds code to a
+Each rule applies to each new change now. Do not add a finding. The `style-new` job of the
+CI workflow checks this: it lists the open findings of the tree and of its parent, and it
+fails when the tree has a finding more times than the parent. When a change adds code to a
 file over the R3 limit, put the new code in a sibling module where the split is clean.

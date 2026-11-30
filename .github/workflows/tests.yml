@@ -1,6 +1,6 @@
-# The test suite and the style check of the workspace, for each pull request and for each push
+# The test suite and the style checks of the workspace, for each pull request and for each push
 # to main. The suite runs in five jobs at the same time: `test` (each test without the case
-# set) and four `cases` jobs.
+# set) and four `cases` jobs. The job `style-new` fails when a change adds a style finding.
 #
 # A pull request run tests the merge of the branch with main. So it is the test of the tree
 # that the merge gives, also when main changed after the branch started.
@@ -159,3 +159,48 @@ jobs:
 
       - name: Check the style
         run: scripts/style-check.sh
+
+  # No new style finding: the open findings of the tree, against the open findings of its
+  # parent. For a pull request the tree is the merge with main, and its parent is main. This
+  # job must be green for a merge, also while the job `style` is red.
+  style-new:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      # The parent commit is a part of the checkout.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - name: Install the system packages
+        run: sudo apt-get update && sudo apt-get install --yes libclang-dev
+
+      - name: Install the pinned tool chain
+        run: rustup toolchain install
+
+      - name: Restore the cargo cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: style-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+
+      - name: List the open findings of the tree
+        run: |
+          scripts/style-check.sh --list > "${RUNNER_TEMP}/head.txt"
+          echo "open findings: $(wc -l < "${RUNNER_TEMP}/head.txt")"
+
+      # The parent is listed with the script of the tree, so the two lists have one form.
+      - name: List the open findings of the parent
+        run: |
+          tree="$(git rev-parse HEAD)"
+          git checkout --quiet --detach HEAD^1
+          git checkout --quiet "${tree}" -- scripts/style-check.sh
+          scripts/style-check.sh --list > "${RUNNER_TEMP}/base.txt"
+          echo "open findings of the parent: $(wc -l < "${RUNNER_TEMP}/base.txt")"
+
+      - name: Fail on a new finding
+        run: scripts/style-check.sh --new "${RUNNER_TEMP}/base.txt" "${RUNNER_TEMP}/head.txt"
