@@ -81,12 +81,13 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   ✓ a4 change: `wrap` "the value is one more" (holds: the behavior of existing code can change in each item; covers 1 fact(s) in 1 item(s) with 2 changed line(s))
       places: depot::wrap/tail
       entries, in the list below: f4
-  changed bodies: 1 equal MIR, 0 explained by claims, 3 MIR changes with no claim
+  changed bodies: 2 equal MIR, 0 explained by claims, 3 MIR changes with no claim
     MIR changes with no claim: `depot::a` (src/lib.rs:6): the full compare: `#[same(depot::a)] fn a_same() {}`; a difference: `#[change(depot::a)] fn a_change(c_before: &before::depot::Cart, c_after: &after::depot::Cart) -> bool { … }` or `#[different(depot::a)] fn a_different() -> bool { … }`
     MIR changes with no claim: `depot::b` (src/lib.rs:7): the full compare: `#[same(depot::b)] fn b_same() {}`; a difference: `#[change(depot::b)] fn b_change(c_before: &before::depot::Cart, c_after: &after::depot::Cart) -> bool { … }` or `#[different(depot::b)] fn b_different() -> bool { … }`
     MIR changes with no claim: `depot::wrap` (src/lib.rs:9): the full compare: `#[same(depot::wrap)] fn wrap_same() {}`; a difference: `#[change(depot::wrap)] fn wrap_change(x: u32) -> bool { … }` or `#[different(depot::wrap)] fn wrap_different() -> bool { … }`
+    equal MIR: `depot::tests::t_limit` (src/lib.rs:19)
     equal MIR: `depot::uses_limit` (src/lib.rs:12)
-  changed lines: 18; stated: 18 (form: 16, sentence only: 2; 4 statements); for Semilla: 0; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); changed nodes: 3 in 6 entries, 1 real edits, 0 not mapped; control-flow changes: 16 in entries (8 implicit, 10 explained by the check of a transformation), 1 in the section of R92.4-1
+  changed lines: 18; stated: 18 (form: 16, sentence only: 2; 4 statements); for Semilla: 0; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); changed nodes: 3 in 6 entries, 1 real edits, 0 not mapped; control-flow changes: 16 in entries (8 implicit, 10 explained by the check of a transformation), 3 in the section of R92.4-1
   a4 sentence on `wrap`: stated, not checked; only it explains 2 changed lines
   real edits:
   item `depot::wrap`:
@@ -106,6 +107,8 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   item `depot::conf::idle`:
   ◆ f5 move (a2; R92.4-1, a line of the public API of a pair; the pair check holds (R90.2-5)): public API: `depot::idle` is now `depot::conf::idle` (a different crate can no longer use the old path) [move · no code]
       stated by a2: the form holds (`--same 'move idle conf::idle'`)
+  body `depot::tests::t_limit` (src/lib.rs:19): graph: 1 changed panic call (`assert_eq!(limit(), 10)` → `assert_eq!(cap(), 10)`) (no entry: no changed node, R98.4-1)
+      control flow: ~ panic `assert_eq!(limit(), 10)` → `assert_eq!(cap(), 10)` (src/lib.rs:-19, src/lib.rs:19)
   transformations:
   item `depot::a`:
   ◆ f3 extract (a3; R94.1-1, the MIR of `depot::Cart::total` put in at the call is the MIR of the old code (1 element place(s) explained); 2 nodes): 2 site(s): changed expression `c.total` → `c.total()` [semantics · code different]
@@ -125,9 +128,10 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       note: 1 site(s) by name (the syntax tree does not give the type of the receiver or the target of the path)
   cover: each of the 18 changed line(s) is in a fact
   map check: 3 compiled difference(s): 3 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
-  control flow: 4 bodies
+  control flow: 5 bodies
     depot::a (src/lib.rs:6): graph changes: explained by f3 (5 graph changes); MIR changes
     depot::b (src/lib.rs:7): graph changes: explained by f3 (5 graph changes); MIR changes
+    depot::tests::t_limit (src/lib.rs:19): same structure: 1 changed condition, 1 changed panic call; no edit in the body; equivalent (proved by equal MIR); the expansion of `assert_eq!(cap(), 10)` changes (semilla expand src/lib.rs:19 --step 0)
     depot::uses_limit (src/lib.rs:12): same structure: 1 changed check; no edit in the body; equivalent (proved by equal MIR)
     depot::wrap (src/lib.rs:9): graph changes: +1 check, +1 panic, +3 arrows, −1 arrow; MIR changes
   expansions: 1 changed, 1 equal

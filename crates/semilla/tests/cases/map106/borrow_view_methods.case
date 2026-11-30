@@ -1,5 +1,4 @@
 note: the statements of `map106/borrow_view_moves` as method calls: the conversion in the other direction with `reshaped`, and the moves with `became`; the results are equal to the attribute form
-known_failure: full_text: the tag after the commit cuts the list of the changed bodies with no claim, and its command `semilla status --verbose` has no open change set after the tag (a defect of design 84 that this batch does not change)
 option: --intent
 option: .semilla/intent/step.rs
 must_match: field 2 \(`shop::View.items`\): maps `shop::Core.items`, through a borrow \(R106.3-2\)
@@ -162,7 +161,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       MIR changes with no claim: `shop::Core::total` (src/lib.rs:15): the full compare: `#[same(shop::Core::total)] fn total_same() {}`; a difference: `#[change(shop::Core::total)] fn total_change(mut this_before: before::shop::Core, mut this_after: after::shop::Core) -> bool { … }` or `#[different(shop::Core::total)] fn total_different() -> bool { … }`
       MIR changes with no claim: `shop::Core::view` (src/lib.rs:12): a removed body: `#[removed(shop::Core::view)] fn view_removed_2(mut this: before::shop::Core) -> bool { let old = before::shop::Core::view(&mut this); true }`
       MIR changes with no claim: `shop::View::<'a>::push_item` (no place): no result of the equivalence check; no template: error[S0112]: the scope path `after::shop::View::push_item` names no item of the version
-      … 3 more (semilla status --verbose)
+      … 3 more (semilla expand --step 0)
   changed lines: 25; stated: 11 (form: 11, sentence only: 0; 5 statements, 4 explain no line); for Semilla: 14; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 14 (3 statements); no proposal: 0 (0 hunks); changed nodes: 12 in 10 entries, 5 real edits, 0 not mapped; control-flow changes: 24 in entries (1 implicit), 0 in the section of R92.4-1
   what each statement proves:
   s.reshaped at .semilla/intent/step.rs:3 (group `view`, a1): the form holds; only it explains 11 changed line(s): src/lib.rs:25, src/lib.rs:30, src/lib.rs:-6, src/lib.rs:-7, src/lib.rs:-8, src/lib.rs:-9, and 5 more

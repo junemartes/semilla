@@ -1296,18 +1296,27 @@ pub(crate) fn borrow_kind_text(kind: BorrowKind) -> &'static str {
 /// Returns a word that no other call returns, in this process or in another process. Use it for
 /// a part that the printer cannot see, so that the body is never equal to another body.
 pub(crate) fn unique(what: &str) -> String {
+    // The count only needs to change at each call: a wrap is no loss.
+    UNIQUE_CALLS.with(|calls| calls.set(calls.get().wrapping_add(1)));
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or_default(|time| time.as_nanos());
     format!("unknown_{what}#{}.{}.{nanos}", std::process::id(), UNIQUE.fetch_add(1, Ordering::Relaxed))
 }
 
-/// The counter of [`unique`].
+/// The counter of [`unique`] in the process: it makes each word of the process different.
 static UNIQUE: AtomicUsize = AtomicUsize::new(0);
 
-/// [R93.5-2] The count of the calls of [`unique`] in this process: a memo of the driver keeps
+thread_local! {
+    /// The count of the calls of [`unique`] on this thread. The driver does the work of one
+    /// compile on the thread of the compiler, so the count of a work is the count of its thread:
+    /// a work on another thread at the same time does not change it.
+    static UNIQUE_CALLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// [R93.5-2] The count of the calls of [`unique`] on this thread: a memo of the driver keeps
 /// only a result whose work called no [`unique`], so that a later text is the text of a full
 /// run.
 pub(crate) fn unique_count() -> usize {
-    UNIQUE.load(Ordering::Relaxed)
+    UNIQUE_CALLS.with(std::cell::Cell::get)
 }

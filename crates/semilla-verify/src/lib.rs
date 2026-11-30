@@ -29,6 +29,7 @@ pub mod files;
 pub mod flow;
 pub mod flowalign;
 pub mod flowmap;
+mod followers;
 pub mod hints;
 pub mod identity;
 mod inner;
@@ -41,6 +42,7 @@ pub mod made;
 mod mapcheck;
 pub mod methods;
 pub mod mirmap;
+mod moves;
 mod num;
 mod opaque;
 pub mod organize;
@@ -2061,6 +2063,8 @@ pub(crate) fn verify_core<'a, B: BodyOracle, E: ExprOracle>(
             }
         }
     }
+    // [R112.1-4] A made body that follows its item is no compared body of its own.
+    let (bodies, followers) = followers::Rule::new(&edits, &checks::BodyIndex::new(&bodies, input.after, input.before)).split(bodies);
     let body_index = checks::BodyIndex::new(&bodies, input.after, input.before);
 
     // The data of the property claims: the local calls (syntax), and the MIR facts (phase 2).
@@ -2988,6 +2992,7 @@ pub(crate) fn verify_core<'a, B: BodyOracle, E: ExprOracle>(
         edits::fold_macro_renames(&mut report.facts, &mut fact_of, input.before, input.after);
         edits::fold(&mut report.facts, &mut fact_of);
     }
+    followers.notes(&mut report.facts, &body_index);
     // Part B item 4 of batch 5j: a failed check build gives the same long error to `compare` and
     // to `facts`. The report shows each distinct error one time, complete.
     let mut seen = std::collections::BTreeSet::new();

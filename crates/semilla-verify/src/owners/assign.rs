@@ -133,7 +133,9 @@ pub(super) fn run(input: &Input, report: &mut StepReport) {
         renames,
         [&input.defs[0], &input.defs[1]],
     );
-    let map = MirMap::with_refactoring(input.before, input.after, input.edits, &refactoring).with_links(&links);
+    let map = MirMap::with_refactoring(input.before, input.after, input.edits, &refactoring)
+        .with_links(&links)
+        .with_moved(crate::moves::MovedCalls::new(input.expansions));
     let mut assign = Assign {
         input,
         report,

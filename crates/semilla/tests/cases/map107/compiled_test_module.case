@@ -40,71 +40,47 @@ accepted: step 0 "the change" stored in group G1 "the change"
 build check: passes (the build of the compiled check)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed bodies: 0 equal MIR, 0 explained by claims, 4 MIR changes with no claim
+  changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
     MIR changes with no claim: `suite::beta::four` (tests/suite/beta.rs:2): no template: `suite::beta::four` is no item of the syntax tree (a body that the compiler makes)
-    MIR changes with no claim: `suite::beta::four::{closure#0}` (tests/suite/beta.rs:2): the template of `suite::beta::four` covers its item `suite::beta::four`
     MIR changes with no claim: `suite::beta::six` (tests/suite/beta.rs:2): no template: `suite::beta::six` is no item of the syntax tree and no definition of the name record (a body that the compiler makes)
-    MIR changes with no claim: `suite::beta::six::{closure#0}` (tests/suite/beta.rs:2): the template of `suite::beta::six` covers its item `suite::beta::six`
-  changed lines: 4; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 4; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 4 (1 statement); no proposal: 0 (0 hunks); changed nodes: 0 in 5 entries, 5 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 20 in the section of R92.4-1
+  changed lines: 4; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 4; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 4 (1 statement); no proposal: 0 (0 hunks); changed nodes: 0 in 3 entries, 3 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 18 in the section of R92.4-1
   real edits:
   file `tests/suite/beta.rs`:
   ◆ f1 replace (Semilla; R90.3-2, a file edit (no tree)): tests/suite/beta.rs: changed [file · code different]
       proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.changed("tests/suite/beta.rs", "");`
-      affected bodies: suite::beta::four, suite::beta::four::{closure#0}, suite::beta::six, suite::beta::six::{closure#0}
+      affected bodies: suite::beta::four, suite::beta::six
       graph: no graph change of its own
-      expansion: `assert_eq!(shop::double(3), 6)` at `beta (no item)` (tests/suite/beta.rs:3): expansion changed: changed literal `2` → `3` at `expansion/S0/body/S0/scrutinee/elems[0]/operand/args[0]` [semantics]; changed literal `4` → `6` at `expansion/S0/body/S0/scrutinee/elems[1]/operand` [semantics] (also the change of f2, f3, f4, and 1 more)
+      expansion: `assert_eq!(shop::double(3), 6)` at `beta (no item)` (tests/suite/beta.rs:3): expansion changed: changed literal `2` → `3` at `expansion/S0/body/S0/scrutinee/elems[0]/operand/args[0]` [semantics]; changed literal `4` → `6` at `expansion/S0/body/S0/scrutinee/elems[1]/operand` [semantics] (also the change of f2, f3)
       expansion: `modules!(alpha, beta)` at `shop (test "suite")::modules!#0` (tests/suite/main.rs:5): expansion changed: renamed `suite::beta::four` → `suite::beta::six` [rename]; renamed `suite::beta::four·1` → `suite::beta::six·1` [rename]; type and value of `suite::beta::six`: `#[rustc_test_mark… (1481 characters more; `semilla expand f1 --step 0` shows the full line) … changed literal `4` → `6` at `suite::beta::six·1/S0/body/S0/scrutinee/elems[1]/operand` [semantics]
-      note: a source file of the test target `suite` (the compiler reads it; the compare of the compiled bodies covers its code; R107.2-1) (the same line for f2 to f5)
-  item `suite::beta::four::{closure#0}`:
-  ◆ f3 replace (Semilla; R90.3-2, no changed node (the fact of today)): the compiler reads this item from another file: `suite::beta::four::{closure#0}` (tests/suite/beta.rs) [file · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.changed("suite::beta::four::{closure#0}", "");`
-      affected bodies: suite::beta::four::{closure#0}
-      graph: no graph change of its own
-      note: the same line as f1
+      note: a source file of the test target `suite` (the compiler reads it; the compare of the compiled bodies covers its code; R107.2-1); the item that `#[test]` makes next to its item follows it (2 items, 4 bodies; R112.1-4)
   item `suite::beta::four`:
   ◆ f2 replace (Semilla; R90.3-2, no changed node (the fact of today)): the compiler reads this item from another file: `suite::beta::four` (tests/suite/beta.rs) [file · code different]
       proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.changed("suite::beta::four", "");`
       affected bodies: suite::beta::four
       graph: no graph change of its own
-      note: the same line as f1
-  item `suite::beta::six::{closure#0}`:
-  ◆ f5 replace (Semilla; R90.3-2, no changed node (the fact of today)): the compiler reads this item from another file: `suite::beta::six::{closure#0}` (tests/suite/beta.rs) [file · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.changed("suite::beta::six::{closure#0}", "");`
-      affected bodies: suite::beta::six::{closure#0}
-      graph: no graph change of its own
-      note: the same line as f1
+      note: a source file of the test target `suite` (the compiler reads it; the compare of the compiled bodies covers its code; R107.2-1); the item that `#[test]` makes next to its item follows it (1 item, 2 bodies; R112.1-4) (the same line for f3)
   item `suite::beta::six`:
-  ◆ f4 replace (Semilla; R90.3-2, no changed node (the fact of today)): the compiler reads this item from another file: `suite::beta::six` (tests/suite/beta.rs) [file · code different]
+  ◆ f3 replace (Semilla; R90.3-2, no changed node (the fact of today)): the compiler reads this item from another file: `suite::beta::six` (tests/suite/beta.rs) [file · code different]
       proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.changed("suite::beta::six", "");`
       affected bodies: suite::beta::six
       graph: no graph change of its own
-      note: the same line as f1
+      note: the same line as f2
   compiled code that changes with no edit:
-  body `suite::beta::four` (tests/suite/beta.rs:2): graph: −1 body, −1 return, −1 arrow (no entry: no changed node, R98.4-1); the compiled code of the body is in the list of f1, f2
-      control flow: − entry (tests/suite/beta.rs:-1): → return
-      control flow: − return (tests/suite/beta.rs:-1)
-  body `suite::beta::four::{closure#0}` (tests/suite/beta.rs:2): graph: −1 body, −2 calls, −1 return, −3 arrows (no entry: no changed node, R98.4-1); the compiled code of the body is in the list of f1, f3
-      control flow: − entry (tests/suite/beta.rs:-1): → call `four`
-      control flow: − call `four` (tests/suite/beta.rs:-1): return → call `assert_test_result::<()>`
-      control flow: − call `assert_test_result::<()>` (tests/suite/beta.rs:-1): return → return
-  body `suite::beta::six` (tests/suite/beta.rs:2): graph: +1 body, +1 return, +1 arrow (no entry: no changed node, R98.4-1); the compiled code of the body is in the list of f1, f4
-      control flow: + entry (tests/suite/beta.rs:1): → return
-      control flow: + return (tests/suite/beta.rs:1)
-  body `suite::beta::six::{closure#0}` (tests/suite/beta.rs:2): graph: +1 body, +2 calls, +1 return, +3 arrows (no entry: no changed node, R98.4-1); the compiled code of the body is in the list of f1, f5
-      control flow: + entry (tests/suite/beta.rs:1): → call `six`
-      control flow: + call `six` (tests/suite/beta.rs:1): return → call `assert_test_result::<()>`
-      control flow: + call `assert_test_result::<()>` (tests/suite/beta.rs:1): return → return
+  body `suite::beta::four` (tests/suite/beta.rs:2): graph: −1 body, −1 call (`double`), −1 branch (`assert_eq!(shop::double(2), 4)`, implicit), −1 panic (`assert_eq!(shop::double(2), 4)`), −1 return, −4 arrows (2 implicit) (no entry: no changed node, R98.4-1); the compiled code of the body is in the list of f1, f2
+      control flow: − entry (tests/suite/beta.rs:-2): → call `double`
+      control flow: − call `double` (tests/suite/beta.rs:-3): return → branch `assert_eq!(shop::double(2), 4)`
+      control flow: − branch `assert_eq!(shop::double(2), 4)` (tests/suite/beta.rs:-3): false → panic `assert_eq!(shop::double(2), 4)`, true → return
+  body `suite::beta::six` (tests/suite/beta.rs:2): graph: +1 body, +1 call (`double`), +1 branch (`assert_eq!(shop::double(3), 6)`, implicit), +1 panic (`assert_eq!(shop::double(3), 6)`), +1 return, +4 arrows (2 implicit) (no entry: no changed node, R98.4-1); the compiled code of the body is in the list of f1, f3
+      control flow: + entry (tests/suite/beta.rs:2): → call `double`
+      control flow: + call `double` (tests/suite/beta.rs:3): return → branch `assert_eq!(shop::double(3), 6)`
+      control flow: + branch `assert_eq!(shop::double(3), 6)` (tests/suite/beta.rs:3): false → panic `assert_eq!(shop::double(3), 6)`, true → return
   cover: each of the 4 changed line(s) is in a fact
-  map check: 4 compiled difference(s): 0 direct, 4 indirect, 0 with no cause in the source; 0 mismatch(es)
+  map check: 2 compiled difference(s): 0 direct, 2 indirect, 0 with no cause in the source; 0 mismatch(es)
     indirect: `suite::beta::four` (tests/suite/beta.rs:2): possible cause f1, f2 (an affected body of the entry)
-    indirect: `suite::beta::four::{closure#0}` (tests/suite/beta.rs:2): possible cause f1, f2, f3 (an edit of the item that defines it; an affected body of the entry)
-    indirect: `suite::beta::six` (tests/suite/beta.rs:2): possible cause f1, f4 (an affected body of the entry)
-    … 1 more indirect (semilla expand --step 0)
-  control flow: 4 bodies
-    suite::beta::four (tests/suite/beta.rs:2): graph removed: 2 points, 1 arrow; no edit in the body
-    suite::beta::four::{closure#0} (tests/suite/beta.rs:2): graph removed: 4 points, 3 arrows; no edit in the body
-    suite::beta::six (tests/suite/beta.rs:2): graph added: 2 points, 1 arrow; no edit in the body
-    suite::beta::six::{closure#0} (tests/suite/beta.rs:2): graph added: 4 points, 3 arrows; no edit in the body
+    indirect: `suite::beta::six` (tests/suite/beta.rs:2): possible cause f1, f3 (an affected body of the entry)
+  control flow: 2 bodies
+    suite::beta::four (tests/suite/beta.rs:2): graph removed: 5 points, 4 arrows; no edit in the body
+    suite::beta::six (tests/suite/beta.rs:2): graph added: 5 points, 4 arrows; no edit in the body
   expansions: 3 changed, 2 equal
     `#[test]` at `beta (no item)` (tests/suite/beta.rs:1): expansion changed: `attribute macro test` (crate core): changed code `four"]\n#[doc(hidden)]\npub static four: test::TestDescAndFn =\n test::TestDescAndFn {\n desc: test::TestDesc {\n name: test::StaticTestName("beta::four"),\n ignore: false,\n ign… (908 characters more; `semilla expand --step 0` shows the full line) …\n&six`; no changed definition, no changed input of the call, and no changed file that its code reads
     `assert_eq!(shop::double(3), 6)` at `beta (no item)` (tests/suite/beta.rs:3): expansion changed: `macro assert_eq` (crate core): changed literal `2` → `3` at `expansion/S0/body/S0/scrutinee/elems[0]/operand/args[0]` [semantics]; changed literal `4` → `6` at `expansion/S0/body/S0/scrutinee/elems[1]/operand` [semantics]; the input of the call changes
@@ -115,11 +91,7 @@ remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no proposal; 4 proposed b
 === positions
 ◆ f1 replace (Semilla; R90.3-2, a file edit (no tree)): tests/suite/beta.rs: changed [file · code different]
     lines: tests/suite/beta.rs:2-3, tests/suite/beta.rs:-2-3
-◆ f3 replace (Semilla; R90.3-2, no changed node (the fact of today)): the compiler reads this item from another file: `suite::beta::four::{closure#0}` (tests/suite/beta.rs) [file · code different]
-    lines: tests/suite/beta.rs:2-3, tests/suite/beta.rs:-2-3
 ◆ f2 replace (Semilla; R90.3-2, no changed node (the fact of today)): the compiler reads this item from another file: `suite::beta::four` (tests/suite/beta.rs) [file · code different]
     lines: tests/suite/beta.rs:2-3, tests/suite/beta.rs:-2-3
-◆ f5 replace (Semilla; R90.3-2, no changed node (the fact of today)): the compiler reads this item from another file: `suite::beta::six::{closure#0}` (tests/suite/beta.rs) [file · code different]
-    lines: tests/suite/beta.rs:2-3, tests/suite/beta.rs:-2-3
-◆ f4 replace (Semilla; R90.3-2, no changed node (the fact of today)): the compiler reads this item from another file: `suite::beta::six` (tests/suite/beta.rs) [file · code different]
+◆ f3 replace (Semilla; R90.3-2, no changed node (the fact of today)): the compiler reads this item from another file: `suite::beta::six` (tests/suite/beta.rs) [file · code different]
     lines: tests/suite/beta.rs:2-3, tests/suite/beta.rs:-2-3

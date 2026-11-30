@@ -1412,7 +1412,7 @@ fn cover_lines(step: &semilla_core::StepReport, limit: Option<usize>, indent: &s
         });
     }
     if bodies.len() > shown {
-        lines.push(format!("{indent}  … {} more (semilla status --verbose)", bodies.len() - shown));
+        lines.push(format!("{indent}  … {} more ({command})", bodies.len() - shown));
     }
     lines
 }

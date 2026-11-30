@@ -57,15 +57,13 @@ accepted: step 0 "the change" stored in group G1 "the change"
 build check: passes (the build of the compiled check)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed bodies: 0 equal MIR, 0 explained by claims, 7 MIR changes with no claim
+  changed bodies: 0 equal MIR, 0 explained by claims, 5 MIR changes with no claim
     MIR changes with no claim: `depot::Cart::count` (src/lib.rs:4): a removed body: `#[removed(depot::Cart::count)] fn count_removed(this: &before::depot::Cart) -> bool { let old = before::depot::Cart::count(this); true }`
     MIR changes with no claim: `depot::limit` (src/lib.rs:10): the full compare: `#[same(depot::limit)] fn limit_same() {}`; a difference: `#[change(depot::limit)] fn limit_change() -> bool { … }` or `#[different(depot::limit)] fn limit_different() -> bool { … }`
     MIR changes with no claim: `depot::tests::t_fresh` (src/lib.rs:20): no template: test, bench, or example code (the intent crate links the libraries only, design 78)
-    MIR changes with no claim: `depot::tests::t_fresh::{closure#0} #[test]` (src/lib.rs:20): the template of `depot::tests::t_fresh` covers its item `depot::tests::t_fresh`
-    MIR changes with no claim: `depot::tests::t_limit` (src/lib.rs:19): the same MIR text; a changed callee: `depot::tests::t_limit::{closure#0}`; no template: test, bench, or example code (the intent crate links the libraries only, design 78)
-    MIR changes with no claim: `depot::tests::t_limit::{closure#0} #[test]` (src/lib.rs:19): the same MIR text; a changed callee: `depot::tests::t_limit`, `depot::tests::t_limit::{closure#0}`; the template of `depot::tests::t_limit` covers its item `depot::tests::t_limit`
+    MIR changes with no claim: `depot::tests::t_limit` (src/lib.rs:19): no template: test, bench, or example code (the intent crate links the libraries only, design 78)
     MIR changes with no claim: `depot::wrap2` (src/lib.rs:9): the signature changes (`fn wrap2 (x : u32) -> u32` → `fn wrap2 (x : u32 , _y : u32) -> u32`): `#[same(depot::wrap2)] fn wrap2(x: u32, _y: u32) -> bool { after::depot::wrap2(x, _y) == before::depot::wrap2(x) }`; a difference: `#[change(depot::wrap2)] fn wrap2_change() -> bool { … }` or `#[different(depot::wrap2)] fn wrap2_different() -> bool { … }`
-  changed lines: 9; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 9; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 9 (6 statements); no proposal: 0 (0 hunks); changed nodes: 6 in 6 entries, 5 real edits, 0 not mapped; control-flow changes: 15 in entries (0 implicit), 0 in the section of R92.4-1
+  changed lines: 9; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 9; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 9 (6 statements); no proposal: 0 (0 hunks); changed nodes: 6 in 6 entries, 5 real edits, 0 not mapped; control-flow changes: 14 in entries (3 implicit), 0 in the section of R92.4-1
   real edits:
   item `depot::Cart::count`:
   ◆ f2 delete (Semilla; R90.2-3, a body of the old MIR only): removed `depot::Cart::count` (the public API changes: a different crate can no longer use the item) [removed · code different]
@@ -84,17 +82,18 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   ◆ f6 add (Semilla; R90.2-3, a body of the new MIR only): added `depot::tests::t_fresh` [added · code different]
       proposed by Semilla, not confirmed by the agent: added code with no partner: the item `depot::tests::t_fresh`; Semilla found no partner; to confirm it: `s.added(after::depot::tests::t_fresh, "");`
       affected bodies: depot::tests::t_fresh
-      graph: +2 bodys, +2 returns, +2 calls, +4 arrows
-      control flow: + graph of `depot::tests::t_fresh`: 2 points, 1 arrow (semilla expand --step 0)
-      control flow: + graph of `depot::tests::t_fresh::{closure#0} #[test]`: 4 points, 3 arrows (semilla expand --step 0)
+      graph: +1 body, +1 branch (`assert_eq!(FRESH, 7)`, implicit), +1 panic (`assert_eq!(FRESH, 7)`), +1 return, +3 arrows (2 implicit)
+      control flow: + graph of `depot::tests::t_fresh`: 4 points, 3 arrows (semilla expand --step 0)
       expansion: `#[test]` at `depot::tests::t_fresh` (src/lib.rs:20): expansion added: makes `depot::tests::test`, `depot::tests::t_fresh`
+      note: the item that `#[test]` makes next to its item follows it (1 item, 2 bodies; R112.1-4)
   item `depot::tests::t_limit`:
-  ◆ f4 replace (Semilla; R90.6-1, test code with no unique alignment; no claim names test code (R79.3-2)): changed macro: `assert_eq!(limit(), 10);` → `assert!(limit() > 9);` at `depot::tests::t_limit/S0` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.changed("depot::tests::t_limit", "");`
+  ◆ f4 replace (Semilla; R90.2-2, 7 changed MIR elements): changed macro: `assert_eq!(limit(), 10);` → `assert!(limit() > 9);` at `depot::tests::t_limit/S0` [semantics · code different]
+      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed condition (`assert_eq!(limit(), 10)` → `limit() > 9`), 1 changed panic call (`assert_eq!(limit(), 10)` → `assert!(limit() > 9)`)); to confirm it: `s.changed("depot::tests::t_limit", "");`
       affected bodies: depot::tests::t_limit
-      graph: same graph (the edit keeps the control flow)
-      equivalence: `depot::tests::t_limit`: MIR changes: the same MIR text; a changed callee: `depot::tests::t_limit::{closure#0}`
-      equivalence: `depot::tests::t_limit::{closure#0} #[test]`: MIR changes: the same MIR text; a changed callee: `depot::tests::t_limit`, `depot::tests::t_limit::{closure#0}`
+      graph: same structure: 1 changed condition (`assert_eq!(limit(), 10)` → `limit() > 9`), 1 changed panic call (`assert_eq!(limit(), 10)` → `assert!(limit() > 9)`)
+      control flow: ~ branch `assert_eq!(limit(), 10)` → `limit() > 9` (src/lib.rs:-19, src/lib.rs:19)
+      control flow: ~ panic `assert_eq!(limit(), 10)` → `assert!(limit() > 9)` (src/lib.rs:-19, src/lib.rs:19)
+      equivalence: MIR changes
       expansion: `assert!(limit() > 9)` at `depot::tests::t_limit/S0` (src/lib.rs:19): expansion changed: deleted statement `{ match (&limit(), &10) { (left_val, right_val) => { if !(*left_val == *right_val) { let kind = ::core::panicking::AssertKind::Eq; ::core::panicking::assert_failed(kind, &*lef… (113 characters more; `semilla expand f4 --step 0` shows the full line) …() > 9) { ::core::panicking::panic("assertion failed: limit() > 9") }` at `expansion/S0` [semantics]
   item `depot::wrap2`:
   ◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): parameter of `depot::wrap2` added: `_y: u32` (the public API can change: a different crate can use the item) [declaration · code different]
@@ -109,15 +108,13 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       proposed by Semilla, not confirmed by the agent: syntax only: no MIR element (added); Semilla found no partner; to confirm it: `s.added(after::depot::FRESH, "");`
       ! public API: the compare does not cover the code of a different crate
   cover: each of the 9 changed line(s) is in a fact
-  map check: 6 compiled difference(s): 5 direct, 1 indirect, 0 with no cause in the source; 0 mismatch(es)
+  map check: 5 compiled difference(s): 4 direct, 1 indirect, 0 with no cause in the source; 0 mismatch(es)
     indirect: `depot::wrap2` (src/lib.rs:9): possible cause f1 (an affected body of the entry)
-  control flow: 7 bodies
+  control flow: 5 bodies
     depot::Cart::count (src/lib.rs:4): graph removed: 3 points, 2 arrows
     depot::limit (src/lib.rs:10): same graph (the edit keeps the control flow); MIR changes
-    depot::tests::t_fresh (src/lib.rs:20): graph added: 2 points, 1 arrow
-    depot::tests::t_fresh::{closure#0} #[test] (src/lib.rs:20): graph added: 4 points, 3 arrows
-    depot::tests::t_limit (src/lib.rs:19): same graph (the edit keeps the control flow); MIR changes (the same MIR text; a changed callee: `depot::tests::t_limit::{closure#0}`)
-    depot::tests::t_limit::{closure#0} #[test] (src/lib.rs:19): same graph (the edit keeps the control flow); MIR changes (the same MIR text; a changed callee: `depot::tests::t_limit`, `depot::tests::t_limit::{closure#0}`)
+    depot::tests::t_fresh (src/lib.rs:20): graph added: 4 points, 3 arrows
+    depot::tests::t_limit (src/lib.rs:19): same structure: 1 changed condition, 1 changed panic call; MIR changes
     depot::wrap2 (src/lib.rs:9): same graph; no edit in the body; MIR changes
   expansions: 1 changed, 2 added, 1 equal
     `assert!(limit() > 9)` at `depot::tests::t_limit/S0` (src/lib.rs:19): expansion changed: `macro assert` (crate core): deleted statement `{ match (&limit(), &10) { (left_val, right_val) => { if !(*left_val == *right_val) { let kind = ::core::panicking::AssertKind::Eq; ::core::panicking::assert_fa… (207 characters more; `semilla expand --step 0` shows the full line) …ansion/S0` [semantics]; the input of the call changes; the two calls are a pair by similarity (0.67)
@@ -133,7 +130,7 @@ remaining diff: 0 hunk(s), 0 of 9 changed line(s) with no proposal; 9 proposed b
     lines: src/lib.rs:10, src/lib.rs:-10-11
 ◆ f6 add (Semilla; R90.2-3, a body of the new MIR only): added `depot::tests::t_fresh` [added · code different]
     lines: src/lib.rs:20
-◆ f4 replace (Semilla; R90.6-1, test code with no unique alignment; no claim names test code (R79.3-2)): changed macro: `assert_eq!(limit(), 10);` → `assert!(limit() > 9);` at `depot::tests::t_limit/S0` [semantics · code different]
+◆ f4 replace (Semilla; R90.2-2, 7 changed MIR elements): changed macro: `assert_eq!(limit(), 10);` → `assert!(limit() > 9);` at `depot::tests::t_limit/S0` [semantics · code different]
     lines: src/lib.rs:19, src/lib.rs:-19
 ◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): parameter of `depot::wrap2` added: `_y: u32` (the public API can change: a different crate can use the item) [declaration · code different]
     lines: src/lib.rs:9

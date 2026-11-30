@@ -12175,8 +12175,9 @@ fn a_step_with_no_agent_fact_is_valid_and_prints_the_gap_list_with_one_command()
     // two forms, so the step has no command.
     assert!(out.contains("  ◆ f5 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `1` → `5` at `shop_core::facts::inner::a/tail/rhs` [semantics · code different]\n      proposed by Semilla, not confirmed by the agent: a self-contained edit"), "{out}");
     assert!(!out.contains("  to state them, add facts to the stored step"), "{out}");
-    // Each fact has the source Semilla, in the sections of design 90.
-    assert!(out.contains("◆ f7 replace (Semilla; R90.6-1, test code with no unique alignment; no claim names test code (R79.3-2)): changed literal `2` → `6` at `shop_core::facts::tests::t/S0/args[1]` [semantics · code different]\n"), "{out}");
+    // Each fact has the source Semilla, in the sections of design 90. [R112.1-3] The test
+    // function has its own body, so its edit has its changed MIR elements.
+    assert!(out.contains("◆ f7 replace (Semilla; R90.2-2, 2 changed MIR elements): changed literal `2` → `6` at `shop_core::facts::tests::t/S0/args[1]` [semantics · code different]\n"), "{out}");
     assert!(out.contains(&format!("{FACTS_F1}\n")), "{out}");
     assert!(!has_stated(&out) && !out.contains("facts of the agent"), "{out}");
 

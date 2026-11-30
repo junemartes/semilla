@@ -212,7 +212,7 @@ fn visibility(tcx: TyCtxt<'_>, def: LocalDefId) -> &'static str {
 }
 
 /// The text of the condition of a `cfg`.
-fn cfg_text(entry: &rustc_ast::attr::data_structures::CfgEntry) -> String {
+pub(crate) fn cfg_text(entry: &rustc_ast::attr::data_structures::CfgEntry) -> String {
     use rustc_ast::attr::data_structures::CfgEntry;
     let list = |items: &[CfgEntry]| items.iter().map(cfg_text).collect::<Vec<_>>().join(", ");
     match entry {

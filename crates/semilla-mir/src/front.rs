@@ -1,0 +1,250 @@
+//! [R112.1-1] The front end record of a crate (design 112).
+//!
+//! The driver writes this record at the end of the front end of the crate: in the callback
+//! after the macro expansion and the name resolution, before the type check and the MIR. A
+//! build that fails after the front end still leaves the record. The file is
+//! `<crate>.<kind>.<hash>.front.json`, next to the record file of the unit, with one object:
+//!
+//! - `v`: the version of the format (`1`);
+//! - `f`: the files of the places of `off`;
+//! - `items`: each item of the expanded crate (also an item that a macro call makes, an item of
+//!   a test module, an impl, and each associated item of an impl or a trait): the def path
+//!   (with the disambiguator of the compiler: `shop::{impl#0}::m`), the kind, the place (for
+//!   an item from an expansion: the place of the outermost macro call), and for an item from an
+//!   expansion the macro, its definition, and if the macro is of this crate;
+//! - `names`: what each module of the crate exports: each name with its namespace, the item that
+//!   it refers to, and how (`d` a definition, `u` a `use` line, `g` a glob import, `e` an
+//!   `extern crate` line, `m` a macro export);
+//! - `off`: each item that a false `cfg` removes: its module, its name, the place and the text
+//!   of the condition;
+//! - `calls`: the expansion of each macro call, in the format of the expansion records of the
+//!   unit record (design 63).
+//!
+//! The record gives names and places only. It never decides a result.
+
+use rustc_hir::def::{DefKind, Namespace, Res};
+use rustc_middle::middle::resolve::Reexport;
+use rustc_middle::ty::TyCtxt;
+use rustc_span::def_id::{CRATE_DEF_ID, DefId, LOCAL_CRATE, LocalDefId};
+use rustc_span::hygiene::ExpnKind;
+
+/// The version of the format of the record.
+const VERSION: u32 = 1;
+
+/// One item of the expanded crate.
+#[derive(serde::Serialize)]
+struct Item {
+    /// The def path, with the disambiguator of the compiler.
+    p: String,
+    /// The kind (`struct`, `function`, `implementation`, …).
+    k: String,
+    /// The place: the file, the line (from 1), and the column (from 0).
+    s: (String, usize, usize),
+    /// True for a `#[test]` function.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    t: bool,
+    /// For an item from an expansion: the name of the macro, the def path of its definition,
+    /// and true if the macro is of this crate.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    m: Option<(String, String, bool)>,
+}
+
+/// One name that a module exports.
+#[derive(serde::Serialize)]
+struct Name {
+    /// The def path of the module.
+    m: String,
+    /// The name.
+    n: String,
+    /// The namespace: `t` type, `v` value, `m` macro.
+    s: &'static str,
+    /// The def path of the item.
+    p: String,
+    /// How the module has the name: `d`, `u`, `g`, `e`, or `m`.
+    w: &'static str,
+}
+
+/// One item that a false `cfg` removes.
+#[derive(serde::Serialize)]
+struct Off {
+    /// The def path of the module.
+    m: String,
+    n: String,
+    /// The place of the condition: the file, the start, and the end (bytes).
+    r: [i64; 3],
+    /// The text of the condition.
+    c: String,
+}
+
+/// The front end record of a crate.
+#[derive(serde::Serialize)]
+struct Record<'a> {
+    v: u32,
+    f: Vec<String>,
+    items: Vec<Item>,
+    names: Vec<Name>,
+    off: Vec<Off>,
+    calls: &'a [crate::expand::Expansion],
+}
+
+/// The parts of the crate that the record reads: the items after the expansion (with their def
+/// ids), and the expansion of each macro call.
+pub(crate) struct Front<'a, 'tcx> {
+    pub tcx: TyCtxt<'tcx>,
+    pub made: &'a [(Option<LocalDefId>, crate::made::MadeItem)],
+    pub calls: &'a [crate::expand::Expansion],
+}
+
+impl Front<'_, '_> {
+    /// Writes the record next to the record file of the unit. An error writes one line to the
+    /// error output and changes nothing of the build.
+    pub(crate) fn write(&self, unit: &std::path::Path) {
+        let path = unit.with_extension("front.json");
+        let text = crate::guarded(|| self.text()).ok_or("the driver cannot read the front end of the crate");
+        let written = text.and_then(|text| crate::write_atomically(&path, &text).map_err(|_| "the driver cannot write the file"));
+        if let Err(cause) = written {
+            eprintln!("semilla-mir-driver: no front end record for {}: {cause}", path.display());
+        }
+    }
+
+    fn text(&self) -> String {
+        let mut files = Vec::new();
+        let mut items: Vec<Item> = self
+            .made
+            .iter()
+            .filter_map(|(def, item)| def.map(|def| self.item(def, (item.file.clone(), item.line, item.col), item.test)))
+            .collect();
+        items.extend(self.associated());
+        let modules: Vec<LocalDefId> = std::iter::once(CRATE_DEF_ID)
+            .chain(
+                self.made
+                    .iter()
+                    .filter_map(|(def, _)| *def)
+                    .filter(|def| self.tcx.def_kind(*def) == DefKind::Mod),
+            )
+            .collect();
+        let names = modules.iter().flat_map(|module| self.names(*module)).collect();
+        let off = self
+            .tcx
+            .stripped_cfg_items(LOCAL_CRATE)
+            .iter()
+            .filter_map(|item| {
+                let (file, start, end) = crate::spans::range(self.tcx, item.cfg.1, &mut files)?;
+                Some(Off {
+                    m: self.path(item.parent_scope),
+                    n: item.ident.name.to_string(),
+                    r: [file, start, end],
+                    c: crate::names::cfg_text(&item.cfg.0),
+                })
+            })
+            .collect();
+        let record = Record {
+            v: VERSION,
+            f: files,
+            items,
+            names,
+            off,
+            calls: self.calls,
+        };
+        serde_json::json!({ "front": record }).to_string()
+    }
+
+    /// The def path of a definition with the disambiguators of the compiler. It needs no type
+    /// check: an impl is `{impl#N}`.
+    fn path(&self, def: DefId) -> String {
+        format!(
+            "{}{}",
+            self.tcx.crate_name(def.krate),
+            self.tcx.def_path(def).to_string_no_crate_verbose()
+        )
+    }
+
+    /// The associated items of the impls and the traits that the list of the made items does
+    /// not have (an item that no macro call makes), from the syntax tree after the expansion:
+    /// the resolver gives their def ids, so no query of the type check runs.
+    fn associated(&self) -> Vec<Item> {
+        let made: std::collections::HashSet<LocalDefId> = self.made.iter().filter_map(|(def, _)| *def).collect();
+        let (resolver, krate) = self.tcx.resolver_for_lowering();
+        let (resolver, krate) = (resolver.borrow(), krate.borrow());
+        let mut found: Vec<(rustc_ast::NodeId, rustc_span::Span)> = Vec::new();
+        Self::walk(&krate.items, &mut found);
+        found
+            .into_iter()
+            .filter_map(|(id, span)| Some((resolver.owners.get(&id)?.def_id, span)))
+            .filter(|(def, _)| !made.contains(def))
+            .filter_map(|(def, span)| Some(self.item(def, crate::made::place(self.tcx, span)?, false)))
+            .collect()
+    }
+
+    /// The node id and the span of each associated item of the impls and the traits of `items`
+    /// and of their modules.
+    fn walk(items: &[Box<rustc_ast::Item>], found: &mut Vec<(rustc_ast::NodeId, rustc_span::Span)>) {
+        for item in items {
+            Self::walk_item(item, found);
+        }
+    }
+
+    /// [`Front::walk`] for one item.
+    fn walk_item(item: &rustc_ast::Item, found: &mut Vec<(rustc_ast::NodeId, rustc_span::Span)>) {
+        use rustc_ast::{ItemKind, ModKind};
+        match &item.kind {
+            ItemKind::Impl(value) => found.extend(value.items.iter().map(|inner| (inner.id, inner.span))),
+            ItemKind::Trait(value) => found.extend(value.items.iter().map(|inner| (inner.id, inner.span))),
+            ItemKind::Mod(_, _, ModKind::Loaded(inner, ..)) => Self::walk(inner, found),
+            _ => {}
+        }
+    }
+
+    fn item(&self, def: LocalDefId, place: (String, usize, usize), test: bool) -> Item {
+        let tcx = self.tcx;
+        let data = tcx.source_span(def).ctxt().outer_expn_data();
+        let m = match data.kind {
+            ExpnKind::Macro(_, name) => Some((
+                name.to_string(),
+                data.macro_def_id.map_or_default(|macro_def| self.path(macro_def)),
+                data.macro_def_id.is_some_and(DefId::is_local),
+            )),
+            _ => None,
+        };
+        let k = tcx.def_kind(def).descr(def.to_def_id()).to_string();
+        Item {
+            p: self.path(def.to_def_id()),
+            k,
+            s: place,
+            t: test,
+            m,
+        }
+    }
+
+    /// The names that one module exports.
+    fn names(&self, module: LocalDefId) -> Vec<Name> {
+        let m = self.path(module.to_def_id());
+        self.tcx
+            .module_children_local(module)
+            .iter()
+            .filter_map(|child| {
+                let Res::Def(kind, def) = child.res else { return None };
+                let w = match child.reexport_chain.first() {
+                    None => "d",
+                    Some(Reexport::Single(_)) => "u",
+                    Some(Reexport::Glob(_)) => "g",
+                    Some(Reexport::ExternCrate(_)) => "e",
+                    Some(Reexport::MacroUse | Reexport::MacroExport) => "m",
+                };
+                let s = match kind.ns() {
+                    Some(Namespace::TypeNS) => "t",
+                    Some(Namespace::ValueNS) => "v",
+                    Some(Namespace::MacroNS) => "m",
+                    None => return None,
+                };
+                Some(Name {
+                    m: m.clone(),
+                    n: child.ident.name.to_string(),
+                    s,
+                    p: self.path(def),
+                    w,
+                })
+            })
+            .collect()
+    }
+}
