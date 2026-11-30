@@ -137,6 +137,20 @@ mod tests {
         }
     }
 
+    // [R93.5-2] The count of `unique` belongs to the thread of the work: a `unique` word of a
+    // work on another thread at the same time does not stop the memo of this work.
+    #[test]
+    fn a_unique_word_of_another_thread_does_not_stop_a_memo() {
+        let memo = std::cell::RefCell::new(std::collections::HashMap::new());
+        let make = || {
+            let other = std::thread::spawn(|| crate::print::unique("other")).join();
+            assert!(other.is_ok_and(|word| word.starts_with("unknown_other#")));
+            "one".to_string()
+        };
+        assert_eq!(kept(&memo, 1, make), "one");
+        assert_eq!(kept(&memo, 1, || "two".to_string()), "one");
+    }
+
     // [R93.5-2] The negative case: a value whose work called `unique` is made again for each
     // caller.
     // rule- R93.5-2

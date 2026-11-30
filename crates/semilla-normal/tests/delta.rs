@@ -39,7 +39,10 @@ fn record_file(out: &Path, crate_name: &str) -> Option<(PathBuf, SystemTime)> {
         .unwrap()
         .flatten()
         .map(|e| e.path())
-        .find(|p| p.file_name().unwrap().to_string_lossy().starts_with(&format!("{crate_name}.lib")))
+        .find(|p| {
+            p.file_name().unwrap().to_string_lossy().starts_with(&format!("{crate_name}.lib"))
+                && p.extension().is_some_and(|extension| extension == "jsonl")
+        })
         .map(|p| {
             let time = std::fs::metadata(&p).unwrap().modified().unwrap();
             (p, time)

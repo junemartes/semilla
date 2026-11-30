@@ -96,6 +96,8 @@ pub struct MirMap<'a> {
     /// [R86.1-6] The result of each look-up of [`MirMap::node`], by the side and the place: a
     /// second look-up of a place gives the first result (a map error counts again).
     found: std::collections::HashMap<(usize, MirPlace), Result<Mapped, String>>,
+    /// [R112.1-5] The macro calls that only move: their elements are no elements with no owner.
+    moved: Option<crate::moves::MovedCalls>,
 }
 
 /// The cause of a changed element (design 45; the names of `report::CAUSES`).
@@ -235,6 +237,7 @@ impl<'a> MirMap<'a> {
             idle_doubt: BTreeSet::new(),
             links: None,
             found: std::collections::HashMap::default(),
+            moved: None,
         }
     }
 
@@ -360,6 +363,12 @@ impl<'a> MirMap<'a> {
     #[must_use]
     pub fn with_links(mut self, links: &'a crate::links::Links<'a>) -> MirMap<'a> {
         self.links = Some(links);
+        self
+    }
+
+    /// [R112.1-5] The map with the macro calls that only move.
+    pub(crate) fn with_moved(mut self, moved: crate::moves::MovedCalls) -> MirMap<'a> {
+        self.moved = Some(moved);
         self
     }
 
@@ -523,6 +532,8 @@ impl<'a> MirMap<'a> {
 
     /// The owner of each element that differs in a body.
     pub fn own(&mut self, diff: &MirDiff) -> Ownership {
+        let kept = self.moved.as_ref().and_then(|moved| moved.kept(diff));
+        let diff = kept.as_ref().unwrap_or(diff);
         let mut out = Ownership::default();
         // Pass 1: the causes by place (rules 1, 1b, and 2), and the data of the kept rules.
         let mut items: Vec<Item> = Vec::new();

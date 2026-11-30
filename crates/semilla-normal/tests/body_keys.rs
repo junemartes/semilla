@@ -123,7 +123,10 @@ fn record_of_b(scratch: &Path, deep: bool) -> String {
         .unwrap()
         .flatten()
         .map(|entry| entry.path())
-        .find(|path| path.file_name().is_some_and(|name| name.to_string_lossy().starts_with("keys.lib")))
+        .find(|path| {
+            path.file_name().is_some_and(|name| name.to_string_lossy().starts_with("keys.lib"))
+                && path.extension().is_some_and(|extension| extension == "jsonl")
+        })
         .expect("a record file");
     let text = std::fs::read_to_string(path).unwrap();
     text.lines()

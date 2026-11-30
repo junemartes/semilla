@@ -373,10 +373,13 @@ fn check_unit_records(scratch: &Path) {
     for prefix in ["core_a.lib.", "app_b.lib.", "app_b.bin.", "app_b.test."] {
         assert!(files.iter().any(|file| file.starts_with(prefix)), "no {prefix}* file in {files:?}");
     }
+    // Each record file has its front end record next to it, and the folder has no other file.
+    let (fronts, records): (Vec<&String>, Vec<&String>) = files.iter().partition(|file| file.ends_with(".front.json"));
+    assert_eq!(fronts.len(), records.len(), "{files:?}");
     // Batch 5t, part A: each record file starts with the record of its compile unit. The `cfg`
     // set and the list of the source files come from the compiler.
     let units = semilla_normal::read_units(&scratch.join("out-v1/n0")).expect("a unit record in each file");
-    assert_eq!(units.len(), files.len(), "{units:?}");
+    assert_eq!(units.len(), records.len(), "{units:?}");
     let unit = |prefix: &str| {
         units
             .iter()

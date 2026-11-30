@@ -52,6 +52,7 @@ mod config;
 mod consts;
 mod effects;
 mod expand;
+mod front;
 mod graph;
 mod harness;
 mod inline;
@@ -72,6 +73,7 @@ mod stdlib;
 mod symbols;
 mod term;
 mod traits;
+mod twins;
 
 use bodies::collect_bodies;
 
@@ -719,6 +721,12 @@ impl Callbacks {
                 guarded(|| rustc_middle::ty::print::with_no_trimmed_paths!(expand::collect(tcx)))
             });
         }
+        // [R112.1-1] The front end record, before the analysis: also a build that fails later
+        // has it.
+        if let (Output::File(unit), Some(made)) = (&self.output, &self.made) {
+            let calls = self.expansions.as_deref().unwrap_or_default();
+            parts::timed(parts::Part::Unit, || front::Front { tcx, made, calls }.write(unit));
+        }
         Compilation::Continue
     }
 
@@ -775,6 +783,10 @@ impl Callbacks {
                 match line {
                     Line::Full(record, key) => {
                         text.push_str(&serde_json::to_string(record).expect("a record is valid JSON"));
+                        keys.push(key.clone());
+                    }
+                    Line::Renamed(record, key, rename) => {
+                        text.push_str(&rename.json(record));
                         keys.push(key.clone());
                     }
                     Line::Pointer(key) => {
@@ -951,6 +963,9 @@ fn write_atomically(path: &std::path::Path, text: &str) -> std::io::Result<()> {
 /// a pointer to a record of the store of Semilla.
 enum Line {
     Full(Box<BodyRecord>, Option<String>),
+    /// [R112.1-3] A full record of a body of an item that an attribute macro makes, with its
+    /// new names.
+    Renamed(Box<BodyRecord>, Option<String>, twins::Rename),
     Pointer(String),
 }
 

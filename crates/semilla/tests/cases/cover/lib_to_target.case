@@ -66,45 +66,40 @@ accepted: step 0 "the change" stored in group G1 "the change"
 build check: passes (the build of the compiled check)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed bodies: 0 equal MIR, 0 explained by claims, 9 MIR changes with no claim
+  changed bodies: 0 equal MIR, 0 explained by claims, 5 MIR changes with no claim
     MIR changes with no claim: `checks::one` (tests/checks.rs:4): no template: test, bench, or example code (the intent crate links the libraries only, design 78)
-    MIR changes with no claim: `checks::one::{closure#0} #[test]` (tests/checks.rs:3): the template of `checks::one` covers its item `depot (test "checks")::one`
     MIR changes with no claim: `checks::two` (tests/checks.rs:10): no template: test, bench, or example code (the intent crate links the libraries only, design 78)
-    MIR changes with no claim: `checks::two::{closure#0} #[test]` (tests/checks.rs:9): the template of `checks::two` covers its item `depot (test "checks")::two`
     MIR changes with no claim: `checks::{test-harness-main}` (no place): no result of the equivalence check; no template: error[S0112]: the scope path `before::depot::checks` names no item of the version
     MIR changes with no claim: `depot::checks::one` (src/checks.rs:4): no template: test, bench, or example code (the intent crate links the libraries only, design 78)
-    MIR changes with no claim: `depot::checks::one::{closure#0} #[test]` (src/checks.rs:-3): the template of `depot::checks::one` covers its item `depot::checks::one`
     MIR changes with no claim: `depot::checks::two` (src/checks.rs:10): no template: test, bench, or example code (the intent crate links the libraries only, design 78)
-    MIR changes with no claim: `depot::checks::two::{closure#0} #[test]` (src/checks.rs:-9): the template of `depot::checks::two` covers its item `depot::checks::two`
-  changed lines: 28; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 28; guaranteed by Semilla: 4 (2 entries); proposed by Semilla: 24 (3 statements); no proposal: 0 (0 hunks); changed nodes: 7 in 5 entries, 3 real edits, 0 not mapped; control-flow changes: 40 in entries (0 implicit), 0 in the section of R92.4-1
+  changed lines: 28; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 28; guaranteed by Semilla: 4 (2 entries); proposed by Semilla: 24 (3 statements); no proposal: 0 (0 hunks); changed nodes: 7 in 5 entries, 3 real edits, 0 not mapped; control-flow changes: 36 in entries (12 implicit), 0 in the section of R92.4-1
   real edits:
   item `depot (test "checks")::one`:
   ◆ f4 add (Semilla; R90.2-3, a body of the new MIR only): added `depot (test "checks")::one` [added · code different]
       proposed by Semilla, not confirmed by the agent: added code with no partner: the item `depot (test "checks")::one`; Semilla found no partner; to confirm it: `s.added("depot (test \"checks\")::one", "");`
       affected bodies: depot (test "checks")::one
-      graph: +2 bodys, +2 returns, +2 calls, +4 arrows
-      control flow: + graph of `checks::one`: 2 points, 1 arrow (semilla expand --step 0)
-      control flow: + graph of `checks::one::{closure#0} #[test]`: 4 points, 3 arrows (semilla expand --step 0)
+      graph: +1 body, +1 call (`first`), +1 branch (`assert_eq!(first(&v), 1)`, implicit), +1 panic (`assert_eq!(first(&v), 1)`), +1 return, +4 arrows (2 implicit)
+      control flow: + graph of `checks::one`: 5 points, 4 arrows (semilla expand --step 0)
       expansion: `#[test]` at `depot (test "checks")::one` (tests/checks.rs:3): expansion added: makes `checks::test`, `checks::one`
+      note: the item that `#[test]` makes next to its item follows it (1 item, 2 bodies; R112.1-4)
   item `depot (test "checks")::two`:
   ◆ f5 add (Semilla; R90.2-3, a body of the new MIR only): added `depot (test "checks")::two` [added · code different]
       proposed by Semilla, not confirmed by the agent: added code with no partner: the item `depot (test "checks")::two`; Semilla found no partner; to confirm it: `s.added("depot (test \"checks\")::two", "");`
       affected bodies: depot (test "checks")::two
-      graph: +2 bodys, +2 returns, +2 calls, +4 arrows
-      control flow: + graph of `checks::two`: 2 points, 1 arrow (semilla expand --step 0)
-      control flow: + graph of `checks::two::{closure#0} #[test]`: 4 points, 3 arrows (semilla expand --step 0)
+      graph: +1 body, +1 call (`first`), +1 branch (`assert_eq!(first(&v), 2)`, implicit), +1 panic (`assert_eq!(first(&v), 2)`), +1 return, +4 arrows (2 implicit)
+      control flow: + graph of `checks::two`: 5 points, 4 arrows (semilla expand --step 0)
       expansion: `#[test]` at `depot (test "checks")::two` (tests/checks.rs:9): expansion added: makes `checks::test`, `checks::two`
+      note: the item that `#[test]` makes next to its item follows it (1 item, 2 bodies; R112.1-4)
   item `depot::checks`:
   ◆ f3 delete (Semilla; R90.2-3, a body of the old MIR only; 3 nodes): removed `depot::checks` [removed · code different]
       proposed by Semilla, not confirmed by the agent: removed code with no partner: the item `depot::checks`; Semilla found no partner; to confirm it: `s.removed(before::depot::checks, "");`
       affected bodies: depot::checks::one, depot::checks::two
-      graph: −4 bodys, −4 returns, −4 calls, −8 arrows
-      control flow: − graph of `depot::checks::one`: 2 points, 1 arrow (semilla expand --step 0)
-      control flow: − graph of `depot::checks::one::{closure#0} #[test]`: 4 points, 3 arrows (semilla expand --step 0)
-      control flow: − graph of `depot::checks::two`: 2 points, 1 arrow (semilla expand --step 0)
-      control flow: − graph of `depot::checks::two::{closure#0} #[test]`: 4 points, 3 arrows (semilla expand --step 0)
+      graph: −2 bodys, −2 calls, −2 branches (implicit), −2 panics, −2 returns, −8 arrows (4 implicit)
+      control flow: − graph of `depot::checks::one`: 5 points, 4 arrows (semilla expand --step 0)
+      control flow: − graph of `depot::checks::two`: 5 points, 4 arrows (semilla expand --step 0)
       expansion: `#[test]` at `depot::checks::one` (src/checks.rs:-3): expansion removed: made `depot::checks::test`, `depot::checks::one`
       expansion: `#[test]` at `depot::checks::two` (src/checks.rs:-9): expansion removed: made `depot::checks::test`, `depot::checks::two`
+      note: the item that `#[test]` makes next to its item follows it (2 items, 4 bodies; R112.1-4)
   syntax only:
   item `depot (test "checks")::use#0`:
   ◆ f2 add, syntax only (Semilla; R90.2-6, no MIR element; the matcher): added `use` line: `use depot::list::first;` in `depot (test "checks")` [import · code equal]
@@ -113,18 +108,14 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   ◆ f1 delete, syntax only (Semilla; R90.2-6, no MIR element; the matcher): removed `use` line: `use crate::list::first;` in `depot::checks` [import · code equal]
       guaranteed by Semilla: syntax only: no MIR element (import)
   cover: each of the 28 changed line(s) is in a fact
-  map check: 9 compiled difference(s): 8 direct, 1 indirect, 0 with no cause in the source; 0 mismatch(es)
+  map check: 5 compiled difference(s): 4 direct, 1 indirect, 0 with no cause in the source; 0 mismatch(es)
     indirect: `checks::{test-harness-main}` (no place): possible cause f1, f2, f3, f4, f5 (the test harness lists each test of the target)
-  control flow: 9 bodies
-    checks::one (tests/checks.rs:4): graph added: 2 points, 1 arrow
-    checks::one::{closure#0} #[test] (tests/checks.rs:3): graph added: 4 points, 3 arrows
-    checks::two (tests/checks.rs:10): graph added: 2 points, 1 arrow
-    checks::two::{closure#0} #[test] (tests/checks.rs:9): graph added: 4 points, 3 arrows
+  control flow: 5 bodies
+    checks::one (tests/checks.rs:4): graph added: 5 points, 4 arrows
+    checks::two (tests/checks.rs:10): graph added: 5 points, 4 arrows
     checks::{test-harness-main} (no place): no graph data: a record of the driver has no graph; no edit in the body
-    depot::checks::one (src/checks.rs:4): graph removed: 2 points, 1 arrow
-    depot::checks::one::{closure#0} #[test] (src/checks.rs:-3): graph removed: 4 points, 3 arrows
-    depot::checks::two (src/checks.rs:10): graph removed: 2 points, 1 arrow
-    depot::checks::two::{closure#0} #[test] (src/checks.rs:-9): graph removed: 4 points, 3 arrows
+    depot::checks::one (src/checks.rs:4): graph removed: 5 points, 4 arrows
+    depot::checks::two (src/checks.rs:10): graph removed: 5 points, 4 arrows
   expansions: 4 added, 4 removed
     `#[test]` at `depot (test "checks")::one` (tests/checks.rs:3): expansion added: `attribute macro test` (crate core): makes `checks::test`, `checks::one`; the step adds the call or its input
     2 calls: expansion added: `macro assert_eq` (crate core): 11 line(s) of code; the step adds the call or its input: `depot (test "checks")::one/S1`, `depot (test "checks")::two/S1` (semilla expand --step 0)

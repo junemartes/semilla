@@ -1,0 +1,89 @@
+note: front end record, positive: an added `#[test]` function keeps its own body; the descriptor constant that the attribute makes has the same path and is not the body of the function
+option: --intent
+option: .semilla/intent/step.rs
+exit: 0
+must_match: shop::tests::t \(src/lib.rs:14\): graph added: 7 points, 6 arrows
+must_match: graph: \+1 body, \+3 calls
+must_not_match: shop::tests::t \(src/lib.rs:[0-9]+\): graph added: 2 points, 1 arrow
+=== both Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+=== both .gitignore
+/.semilla/
+=== old src/lib.rs
+pub fn f(c: char) -> Option<u32> {
+    c.to_digit(36)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn helper() -> char {
+        'x'
+    }
+}
+=== new src/lib.rs
+pub fn f(c: char) -> Option<u32> {
+    c.to_digit(36)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn helper() -> char {
+        'x'
+    }
+
+    #[test]
+    fn t() {
+        assert_eq!(f(helper()), Some(33));
+    }
+}
+=== new .semilla/intent/step.rs
+/// A test of `f`.
+fn test(s: &mut Step) {
+    s.intent("A test of `f` with the helper.");
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  intent (0 claim(s); a claim is a proof only if it is proved):
+  · i1 "A test of `f` with the helper." (.semilla/intent/step.rs:8): shown
+  semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
+    intent: "A test of `f` with the helper."
+    changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
+      MIR changes with no claim: `shop::tests::t` (src/lib.rs:14): no template: test, bench, or example code (the intent crate links the libraries only, design 78)
+  changed lines: 5; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 5; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 5 (1 statement); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 13 in entries (5 implicit), 0 in the section of R92.4-1
+  what each statement proves:
+  s.intent at .semilla/intent/step.rs:3 (group `test`): shown
+  check: the intent of the step: Semilla does not check it
+  no proposal: 0 of 5 changed line(s) after the file
+  real edits:
+  item `shop::tests::t`:
+  ◆ f1 add (Semilla; R90.2-3, a body of the new MIR only): added `shop::tests::t` [added · code different]
+      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `shop::tests::t`; Semilla found no partner; to confirm it: `s.added(after::shop::tests::t, "");`
+      affected bodies: shop::tests::t
+      graph: +1 body, +3 calls (1 implicit), +1 branch (`assert_eq!(f(helper()), Some(33))`, implicit), +1 panic (`assert_eq!(f(helper()), Some(33))`), +1 return, +6 arrows (3 implicit)
+      control flow: + graph of `shop::tests::t`: 7 points, 6 arrows (semilla expand --step 0)
+      expansion: `#[test]` at `shop::tests::t` (src/lib.rs:13): expansion added: makes `shop::tests::test`, `shop::tests::t`
+      note: the item that `#[test]` makes next to its item follows it (1 item, 2 bodies; R112.1-4)
+  cover: each of the 5 changed line(s) is in a fact
+  map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  control flow: 1 body
+    shop::tests::t (src/lib.rs:14): graph added: 7 points, 6 arrows
+  expansions: 2 added
+    `#[test]` at `shop::tests::t` (src/lib.rs:13): expansion added: `attribute macro test` (crate core): makes `shop::tests::test`, `shop::tests::t`; the step adds the call or its input
+    `assert_eq!(f(helper()), Some(33))` at `shop::tests::t/S0` (src/lib.rs:15): expansion added: `macro assert_eq` (crate core): 11 line(s) of code; the step adds the call or its input
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+remaining diff: 0 hunk(s), 0 of 5 changed line(s) with no proposal; 5 proposed by Semilla (1 statement)
+=== positions
+◆ f1 add (Semilla; R90.2-3, a body of the new MIR only): added `shop::tests::t` [added · code different]
+    lines: src/lib.rs:12-16

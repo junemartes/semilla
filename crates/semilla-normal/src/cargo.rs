@@ -911,12 +911,17 @@ pub fn run_cargo_check_delta_config_with<L: UnitListener>(
             built.records.push(name);
             continue;
         }
+        // [R112.1-1] The front end record of a unit of the build stays next to its record file.
+        if front_unit(&name).is_some_and(|unit| units.contains(&unit)) {
+            continue;
+        }
         if entry.file_type()?.is_dir() {
             std::fs::remove_dir_all(entry.path())?;
         } else {
             std::fs::remove_file(entry.path())?;
         }
-        if !known.contains(&name) {
+        // [R112.1-1] The front end record of a unit of an earlier build is a file of Semilla too.
+        if !known.contains(&name) && !front_unit(&name).is_some_and(|unit| known.contains(&unit)) {
             built.other.push(name);
         }
     }
@@ -1065,6 +1070,13 @@ pub(crate) fn error_text(stdout: &str, stderr: &str) -> String {
         return rest;
     }
     format!("{}\n\n{rest}", causes.join("\n\n"))
+}
+
+/// [R112.1-1] The name of the record file of the unit of a front end record
+/// (`k.lib.1a2b.front.json` is the record of `k.lib.1a2b.jsonl`). `None`: the file is no front
+/// end record.
+fn front_unit(name: &str) -> Option<String> {
+    name.strip_suffix(".front.json").map(|stem| format!("{stem}.jsonl"))
 }
 
 /// The name of the record file of each unit in the JSON messages of cargo. The driver gives

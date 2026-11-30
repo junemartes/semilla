@@ -88,6 +88,14 @@ pub struct Expansion {
     pub ids: Vec<String>,
 }
 
+impl Expansion {
+    /// The place of the call: the file and the byte range. `None` for a call with no place.
+    fn place(&self) -> Option<crate::MirPlace> {
+        let [start, end] = self.r.map(|at| usize::try_from(at).ok());
+        Some((self.file.clone(), start?, end?)).filter(|(file, ..)| !file.is_empty())
+    }
+}
+
 /// The expansions of one compiled target in one checked configuration.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ExpansionUnit {
@@ -835,6 +843,9 @@ pub struct Link {
     /// The lines of the item that holds the call on each side: the side, the file, the first
     /// and the last line (R73.2-1: a body inside them has the expansion as an input).
     pub ranges: BTreeSet<(usize, String, usize, usize)>,
+    /// [R112.1-5] The place of the call on each side (the file and the byte range), if the call
+    /// only moves (`moves_only`). `None` for each other change.
+    pub moved: Option<[crate::MirPlace; 2]>,
 }
 
 /// The changed expansions of a step (R63.9-5), for the owner pass: only a pair of two calls
@@ -871,6 +882,9 @@ pub fn links(step: &Step, trees: [&Workspace; 2], bodies: &(impl crate::BodyOrac
             }
             link.reads.extend(expansion.reads.iter().cloned());
         }
+        link.moved = moves_only(old, new)
+            .then(|| [old, new].map(Expansion::place))
+            .and_then(|[old, new]| Some([old?, new?]));
         out.push(link);
     }
     out
@@ -1262,6 +1276,27 @@ pub const CONTEXT: &str = "only the context of the call changes";
 /// evidence: a record with no mark never gives this text. `None` for each other pair.
 #[must_use]
 pub fn context_only(old: &Expansion, new: &Expansion) -> Option<String> {
+    let (sources, data) = context_sources(old, new)?;
+    let values = if data {
+        format!("; {}", changed_text(&old.text, &new.text))
+    } else {
+        String::new()
+    };
+    Some(format!("{CONTEXT}: {}{values}", sources.join(", ")))
+}
+
+/// [R112.1-5] True if a changed call only moves: its expansion changes only by the context of
+/// the call (R65.1-4), and each changed token of the context is the line or the column of the
+/// call, not a value of a source of data.
+#[must_use]
+pub fn moves_only(old: &Expansion, new: &Expansion) -> bool {
+    context_sources(old, new).is_some_and(|(_, data)| !data)
+}
+
+/// The sources of the changed tokens of the context of a call (R65.1-4), and true if one of
+/// them is a source of data (a read file, an environment variable, the module path, the output
+/// of a proc macro). `None` if the expansion changes by more than its context.
+fn context_sources<'e>(old: &Expansion, new: &'e Expansion) -> Option<(Vec<&'e str>, bool)> {
     if old.text == new.text || old.call != new.call || old.ids != new.ids {
         return None;
     }
@@ -1301,12 +1336,7 @@ pub fn context_only(old: &Expansion, new: &Expansion) -> Option<String> {
         .iter()
         .any(|kind| source.starts_with(kind))
     });
-    let values = if data {
-        format!("; {}", changed_text(&old.text, &new.text))
-    } else {
-        String::new()
-    };
-    Some(format!("{CONTEXT}: {}{values}", sources.join(", ")))
+    Some((sources, data))
 }
 
 /// R71.1-3: true if the two texts of a call differ only in values that move with the call: each

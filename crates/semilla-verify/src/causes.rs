@@ -98,7 +98,9 @@ impl Causes<'_> {
             if ids.is_empty() {
                 return;
             }
-            let new: Vec<String> = ids.into_iter().filter(|id| !causes.contains(id)).collect();
+            // Two macro calls of one body can name one entry: each entry is in the list one time.
+            let mut seen = BTreeSet::new();
+            let new: Vec<String> = ids.into_iter().filter(|id| !causes.contains(id) && seen.insert(id.clone())).collect();
             causes.extend(new);
             if !by.contains(&words) {
                 by.push(words);

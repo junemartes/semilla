@@ -58,26 +58,26 @@ accepted: step 0 "the change" stored in group G1 "the change"
 build check: passes (the build of the compiled check)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed bodies: 0 equal MIR, 0 explained by claims, 3 MIR changes with no claim
-    MIR changes with no claim: `list::first` (checks/list_checks.rs:2): the same MIR text; a changed callee: `list::first::{closure#0}`; no template: test, bench, or example code (the intent crate links the libraries only, design 78)
-    MIR changes with no claim: `list::first::{closure#0} #[test]` (checks/list_checks.rs:1): the same MIR text; a changed callee: `list::first`, `list::first::{closure#0}`; the template of `list::first` covers its item `depot (test "list")::first`
+  changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
+    MIR changes with no claim: `list::first` (checks/list_checks.rs:2): no template: test, bench, or example code (the intent crate links the libraries only, design 78)
     MIR changes with no claim: `tool::main` (cmd/tool.rs:1): no template: the item is in a binary target, and the intent crate links the libraries only (design 78)
-  changed lines: 4; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 4; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 4 (1 statement); no proposal: 0 (0 hunks); changed nodes: 3 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
+  changed lines: 4; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 4; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 4 (1 statement); no proposal: 0 (0 hunks); changed nodes: 3 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 2 in entries (2 implicit), 0 in the section of R92.4-1
   real edits:
   item `depot (bin "tool")::main`:
   ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element; 3 nodes): 3 site(s): changed literal `1` → `2` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: no graph data: Semilla is not sure that the edit keeps the shape of the control flow; to confirm it: `s.changed("depot (test \"list\")::first", ""); s.changed("depot (bin \"tool\")::main", "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed condition (`assert_eq!(depot::list::first(&[1]), 1)` → `assert_eq!(depot::list::first(&[2]), 2)`, implicit), 1 changed panic call (`assert_eq!(depot::list::first(&[1]), 1)` → `assert_eq!(depot::list::first(&[2]), 2)`, implicit)); to confirm it: `s.changed("depot (test \"list\")::first", ""); s.changed("depot (bin \"tool\")::main", "");`
       in: depot (bin "tool")::main, depot (test "list")::first (2)
       affected bodies: depot (bin "tool")::main, depot (test "list")::first
-      equivalence: `list::first`: MIR changes: the same MIR text; a changed callee: `list::first::{closure#0}`
-      equivalence: `list::first::{closure#0} #[test]`: MIR changes: the same MIR text; a changed callee: `list::first`, `list::first::{closure#0}`
+      graph: same structure: 1 changed condition (`assert_eq!(depot::list::first(&[1]), 1)` → `assert_eq!(depot::list::first(&[2]), 2)`, implicit), 1 changed panic call (`assert_eq!(depot::list::first(&[1]), 1)` → `assert_eq!(depot::list::first(&[2]), 2)`, implicit)
+      control flow: ~ branch `assert_eq!(depot::list::first(&[1]), 1)` → `assert_eq!(depot::list::first(&[2]), 2)` (checks/list_checks.rs:-3, checks/list_checks.rs:3)
+      control flow: ~ panic `assert_eq!(depot::list::first(&[1]), 1)` → `assert_eq!(depot::list::first(&[2]), 2)` (checks/list_checks.rs:-3, checks/list_checks.rs:3)
+      equivalence: `list::first`: MIR changes
       equivalence: `tool::main`: MIR changes
       expansion: `assert_eq!(depot::list::first(&[2]), 2)` at `depot (test "list")::first/S0` (checks/list_checks.rs:3): expansion changed: 2 site(s): changed literal `1` → `2` [semantics]
   cover: each of the 4 changed line(s) is in a fact
   map check: 2 compiled difference(s): 2 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
-  control flow: 3 bodies
-    list::first (checks/list_checks.rs:2): same graph (the edit keeps the control flow); MIR changes (the same MIR text; a changed callee: `list::first::{closure#0}`)
-    list::first::{closure#0} #[test] (checks/list_checks.rs:1): same graph (the edit keeps the control flow); MIR changes (the same MIR text; a changed callee: `list::first`, `list::first::{closure#0}`)
+  control flow: 2 bodies
+    list::first (checks/list_checks.rs:2): same structure: 1 changed condition, 1 changed panic call; MIR changes
     tool::main (cmd/tool.rs:1): same graph (the edit keeps the control flow); MIR changes
   expansions: 1 changed, 2 equal
     `assert_eq!(depot::list::first(&[2]), 2)` at `depot (test "list")::first/S0` (checks/list_checks.rs:3): expansion changed: `macro assert_eq` (crate core): 2 site(s): changed literal `1` → `2` [semantics]; the input of the call changes

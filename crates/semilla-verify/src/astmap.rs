@@ -2156,7 +2156,8 @@ pub fn lines(map: &AstMap, limit: Option<usize>, step: usize) -> Vec<String> {
         }
     }
     if open.len() > shown {
-        lines.push(format!("      … {} more not mapped (semilla status --verbose)", open.len() - shown));
+        // R76.1-1: the cut names the full text of the step, which also works after a tag.
+        lines.push(format!("      … {} more not mapped ({command})", open.len() - shown));
     }
     if limit.is_none() {
         for (index, entry) in map.entries.iter().enumerate().filter(|(_, entry)| entry.state != AstState::NotMapped) {

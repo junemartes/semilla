@@ -8,7 +8,7 @@ use rustc_public::{CrateDef, CrateItem};
 use crate::{
     BodyRecord, INTENT_CRATE, Level, Line, NameRecord, add_forms, add_reach, body_names, bodykey, callee_texts, config, config_record, def_paths,
     failed_record, generics_text, guarded, harness, harness_record, inline, inline_candidates, item_body, names_key, normalize, parts, print, reach,
-    record, test_crate_path, variant_fields,
+    record, test_crate_path, twins, variant_fields,
 };
 
 /// At N3, a body without an inlined call gets no record: its N3 body is its N2 body, and the
@@ -52,6 +52,7 @@ pub(crate) fn collect_bodies(level: Level, target: &str) -> Vec<Line> {
     };
     let by_def: HashMap<rustc_public::DefId, &Body> = bodies.iter().map(|(item, body)| (item.def_id(), body)).collect();
     let literal = literal_lines(&bodies, level, target);
+    let twins = guarded(|| rustc_middle::ty::tls::with(twins::Twins::of));
     let records = Records {
         level,
         target,
@@ -59,6 +60,7 @@ pub(crate) fn collect_bodies(level: Level, target: &str) -> Vec<Line> {
         harness,
         callees,
         by_def,
+        twins,
     };
     bodies
         .iter()
@@ -96,6 +98,9 @@ struct Records<'a> {
     /// At N3: the callees that the records inline.
     callees: Option<inline::Callees>,
     by_def: HashMap<rustc_public::DefId, &'a Body>,
+    /// [R112.1-3] The items that an attribute macro makes next to an item with the same path.
+    /// `None`: the driver cannot list them, and each record keeps the name of its def path.
+    twins: Option<twins::Twins>,
 }
 
 impl Records<'_> {
@@ -127,6 +132,26 @@ impl Records<'_> {
         })
         .unwrap_or_else(|| Some(Line::full(failed_record(name, level, target))))
         .map(|line| with_test_crate(line, test_crate.as_ref()))
+        .map(|line| self.renamed(item, line))
+    }
+
+    /// [R112.1-3] The line of a body of an item that an attribute macro makes, with its new
+    /// names. Each other line stays.
+    fn renamed(&self, item: CrateItem, line: Line) -> Line {
+        let Line::Full(found, key) = line else { return line };
+        let rename = self.twins.as_ref().and_then(|twins| {
+            guarded(|| {
+                rustc_middle::ty::tls::with(|tcx| {
+                    let def = rustc_public::rustc_internal::internal(tcx, item.def_id());
+                    twins.rename(tcx, def, |root| CrateItem(rustc_public::rustc_internal::stable(root)).name())
+                })
+            })
+            .flatten()
+        });
+        match rename {
+            Some(rename) => Line::Renamed(found, key, rename),
+            None => Line::Full(found, key),
+        }
     }
 
     /// The line of a body with no inlined call: a pointer to a known record, or a full record.

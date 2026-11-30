@@ -71,19 +71,21 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     MIR changes with no claim: `shop::Meters` (src/lib.rs:1): the full compare: `#[same(shop::Meters)] fn meters_same() {}`; a difference: `#[change(shop::Meters)] fn meters_change() -> bool { … }` or `#[different(shop::Meters)] fn meters_different() -> bool { … }`
     MIR changes with no claim: `shop::one` (src/lib.rs:16): no template: test, bench, or example code (the intent crate links the libraries only, design 78)
     MIR changes with no claim: `shop::two` (src/lib.rs:22): no template: test, bench, or example code (the intent crate links the libraries only, design 78)
-  changed lines: 8; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 8; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 8 (2 statements); no proposal: 0 (0 hunks); changed nodes: 3 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 6 in the section of R92.4-1
+  changed lines: 8; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 8; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 8 (2 statements); no proposal: 0 (0 hunks); changed nodes: 3 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 8 in the section of R92.4-1
   real edits:
   item `shop::<Meters as From>::from`:
   ◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies; 2 nodes): type `u32` → `u64` in 2 places: parameter `v` of `shop::<Meters as From>::from`, `shop::Meters.0` (the public API can change: a different crate can use the item) [declaration · code different]
       proposed by Semilla, not confirmed by the agent: a changed declaration; each use whose only change is the counterpart follows it; 2 line(s) follow it: src/lib.rs:1, src/lib.rs:-1; to confirm it: `s.changed("shop::Meters", ""); s.changed("shop::<Meters as From>::from", "");`
       affected bodies: shop::<Meters as From>::from, shop::Meters, shop::one, shop::two
-      graph: same graph (the edit keeps the control flow)
+      through: `shop::<Meters as From>::from` (1 body)
+      graph: no graph change of its own
       ! public API: the compare does not cover the code of a different crate
   item `shop::impl <Meters as From>`:
   ◆ f2 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): generics of `shop::impl <Meters as From>`: `impl From<u32> for Meters { }` → `impl From<u64> for Meters { }` (the public API can change: a different crate can use the item); generic arguments go by position: 3 site(s) in 3 other item(s) [declaration · code different]
       proposed by Semilla, not confirmed by the agent: a changed declaration; each use whose only change is the counterpart follows it; to confirm it: `s.changed("shop::impl <Meters as From>", "");`
       affected bodies: shop::<Meters as From>::from, shop::one, shop::two
-      graph: same graph (the edit keeps the control flow)
+      through: `<shop::Meters as core::convert::From<u32>>` (1 body), `<shop::Meters as core::convert::From<u64>>` (1 body)
+      graph: no graph change of its own
       ! public API: the compare does not cover the code of a different crate
   compiled code that changes with no edit:
   body `<shop::Meters as std::convert::From<u32>>::from` (src/lib.rs:4): graph: −1 body, −1 return, −1 arrow (no entry: no changed node, R98.4-1)
@@ -92,6 +94,10 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   body `<shop::Meters as std::convert::From<u64>>::from` (src/lib.rs:4): graph: +1 body, +1 return, +1 arrow (no entry: no changed node, R98.4-1)
       control flow: + entry (src/lib.rs:4): → return
       control flow: + return (src/lib.rs:6)
+  body `shop::one` (src/lib.rs:16): graph: 1 changed call target (`<u32 as Into<Meters>>::into` → `<u64 as Into<Meters>>::into`) (no entry: no changed node, R98.4-1); the compiled code of the body is in the list of f1, f2
+      control flow: ~ call `<u32 as Into<Meters>>::into` → `<u64 as Into<Meters>>::into` (src/lib.rs:-15, src/lib.rs:17)
+  body `shop::two` (src/lib.rs:22): graph: 1 changed call target (`<Meters as From<u32>>::from` → `<Meters as From<u64>>::from`) (no entry: no changed node, R98.4-1); the compiled code of the body is in the list of f1, f2
+      control flow: ~ call `<Meters as From<u32>>::from` → `<Meters as From<u64>>::from` (src/lib.rs:-21, src/lib.rs:23)
   cover: each of the 8 changed line(s) is in a fact
   map check: 5 compiled difference(s): 0 direct, 5 indirect, 0 with no cause in the source; 0 mismatch(es)
     indirect: `<shop::Meters as std::convert::From<u32>>::from` (src/lib.rs:4): possible cause f1, f2 (an affected body of the entry)
@@ -102,8 +108,8 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     <shop::Meters as std::convert::From<u32>>::from (src/lib.rs:4): graph removed: 2 points, 1 arrow; no edit in the body
     <shop::Meters as std::convert::From<u64>>::from (src/lib.rs:4): graph added: 2 points, 1 arrow; no edit in the body
     shop::Meters (src/lib.rs:1): same graph; no edit in the body; MIR changes
-    shop::one (src/lib.rs:16): same graph; no edit in the body; MIR changes; the expansion of `#[test]` changes (semilla expand src/lib.rs:15 --step 0)
-    shop::two (src/lib.rs:22): same graph; no edit in the body; MIR changes; the expansion of `#[test]` changes (semilla expand src/lib.rs:21 --step 0)
+    shop::one (src/lib.rs:16): same structure: 1 changed call target; no edit in the body; MIR changes; the expansion of `#[test]` changes (semilla expand src/lib.rs:15 --step 0)
+    shop::two (src/lib.rs:22): same structure: 1 changed call target; no edit in the body; MIR changes; the expansion of `#[test]` changes (semilla expand src/lib.rs:21 --step 0)
   expansions: 5 changed
     2 calls: expansion changed: `attribute macro test` (crate core): only the context of the call changes: a value that the macro makes at the call (`#[test]`); the context of the call changes: `shop::one`, `shop::two` (semilla expand --step 0)
     3 calls: expansion changed: `macro_rules! check_here` (src/lib.rs:9): only the context of the call changes: a value that the macro makes at the call (`concat!("failed at ", file!(), ":", line!())`); the context of the call changes: `shop::one/S1`, `shop::two/S1`, `shop::two/S2` (semilla expand --step 0)
