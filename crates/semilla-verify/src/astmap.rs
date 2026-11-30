@@ -181,7 +181,7 @@ fn member_of(tree: &Workspace, root: &str, item: &str) -> bool {
 pub(crate) struct AstMapRef<'a>(pub &'a mut AstMap);
 
 /// [R79.1-1] Runs the AST pass of a step: one entry for each changed node of the syntax diff.
-pub(crate) fn apply(input: &StepInput, bodies: &dyn BodyOracle, outcome: &mut StepOutcome) {
+pub(crate) fn apply(input: &StepInput, bodies: &impl BodyOracle, outcome: &mut StepOutcome) {
     let mut map = AstMap::default();
     // [R97.1-1] The compiled closures of the closure forms of `#[rewrite]` (design 97).
     let mut closures: BTreeMap<(String, String), [String; 2]> = BTreeMap::new();

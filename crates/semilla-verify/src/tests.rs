@@ -27,6 +27,8 @@ const MANIFEST: &str = "[package]\nname = \"demo\"\nversion = \"0.1.0\"\n";
 struct FakeBodies(BTreeMap<String, BodyStatus>);
 
 impl BodyOracle for FakeBodies {
+    type Store = crate::NoStore;
+
     fn compare(&self, _: &Step, _: &BTreeMap<String, String>, _: &[String]) -> anyhow::Result<Vec<BodyComparison>> {
         Ok(self
             .0
@@ -134,7 +136,7 @@ fn run(before: &str, after: &str, claims: Vec<Claim>, bodies: &[(&str, BodyStatu
 }
 
 /// Runs a step with an oracle that gives MIR facts (phase 2).
-fn run_facts(before: &str, after: &str, claims: Vec<Claim>, oracle: &dyn BodyOracle) -> StepReport {
+fn run_facts(before: &str, after: &str, claims: Vec<Claim>, oracle: &impl BodyOracle) -> StepReport {
     let (_d1, old) = load(before);
     let (_d2, new) = load(after);
     let step = step(claims);
@@ -539,8 +541,7 @@ fn group_and_subgroup_rules() {
     let (report, _) = verify_changeset(
         &set,
         &mut |tree| Ok(trees.remove(tree).unwrap()),
-        &bodies,
-        &FakeExprs(Effect::Widen),
+        &mut (&bodies, &FakeExprs(Effect::Widen)),
         Options::default(),
     );
     // Design 35: a group kind and the role `Mechanical` are labels. No rule compares them with
@@ -575,8 +576,7 @@ fn subgroup_suggestions_follow_the_roles() {
     let (report, _) = verify_changeset(
         &set,
         &mut |tree| Ok(trees.remove(tree).unwrap()),
-        &bodies,
-        &NoOracle,
+        &mut (&bodies, &NoOracle),
         Options {
             require_groups: true,
             derive_edits: false,
@@ -748,8 +748,7 @@ fn a_formatting_only_head_tree_is_accepted() {
     let (report, _) = verify_changeset(
         &set,
         &mut |tree| Ok(trees.get(tree).cloned().unwrap()),
-        &bodies,
-        &NoOracle,
+        &mut (&bodies, &NoOracle),
         Options::default(),
     );
     assert!(report.organization.is_empty(), "{:#?}", report.organization);
@@ -841,6 +840,8 @@ fn a_reexported_method_is_public_api() {
 struct FactBodies(Vec<(&'static str, Vec<&'static str>)>);
 
 impl BodyOracle for FactBodies {
+    type Store = crate::NoStore;
+
     fn compare(&self, _: &Step, _: &BTreeMap<String, String>, _: &[String]) -> anyhow::Result<Vec<BodyComparison>> {
         Ok(Vec::new())
     }
@@ -971,6 +972,8 @@ fn property_claims_check_the_code_after_the_step() {
 struct PanicBodies(Vec<(&'static str, Vec<&'static str>)>);
 
 impl BodyOracle for PanicBodies {
+    type Store = crate::NoStore;
+
     fn compare(&self, _: &Step, _: &BTreeMap<String, String>, _: &[String]) -> anyhow::Result<Vec<BodyComparison>> {
         Ok(Vec::new())
     }
@@ -992,6 +995,8 @@ impl BodyOracle for PanicBodies {
 struct MirFacts(Vec<BodyFacts>);
 
 impl BodyOracle for MirFacts {
+    type Store = crate::NoStore;
+
     fn compare(&self, _: &Step, _: &BTreeMap<String, String>, _: &[String]) -> anyhow::Result<Vec<BodyComparison>> {
         Ok(Vec::new())
     }
@@ -1594,7 +1599,7 @@ fn a_similar_removed_and_added_item_gives_a_pair_warning() {
         ..Default::default()
     };
     let mut loader = |tree: &str| Ok(if tree == "a" { old.clone() } else { new.clone() });
-    let (report, _) = verify_changeset(&set, &mut loader, &NoOracle, &NoOracle, Options::default());
+    let (report, _) = verify_changeset(&set, &mut loader, &mut (&NoOracle, &NoOracle), Options::default());
     assert!(report.accepted, "a pair warning does not reject: {:?}", report.organization);
     assert_eq!(report.pairs.len(), 1, "{:?}", report.pairs);
     assert_eq!(
@@ -1608,7 +1613,7 @@ fn a_similar_removed_and_added_item_gives_a_pair_warning() {
         new: "demo::multiply".into(),
         reason: "a new contract".into(),
     });
-    let (report, _) = verify_changeset(&set, &mut loader, &NoOracle, &NoOracle, Options::default());
+    let (report, _) = verify_changeset(&set, &mut loader, &mut (&NoOracle, &NoOracle), Options::default());
     assert_eq!(report.pairs[0].refusal.as_deref(), Some("a new contract"));
 }
 
@@ -1630,7 +1635,7 @@ fn phase_1_gives_no_pair_warning_for_a_pair_that_waits_for_its_identity_proof() 
         ..Default::default()
     };
     // Phase 1: the identity proof waits for phase 2, and no warning shows.
-    let (report, _) = verify_changeset(&set, &mut loader, &NoOracle, &NoOracle, options);
+    let (report, _) = verify_changeset(&set, &mut loader, &mut (&NoOracle, &NoOracle), options);
     assert!(
         report.steps[0].notes.iter().any(|n| n.contains("phase 2 tries the derivation")),
         "{:?}",
@@ -1638,7 +1643,7 @@ fn phase_1_gives_no_pair_warning_for_a_pair_that_waits_for_its_identity_proof() 
     );
     assert!(report.pairs.is_empty(), "{:?}", report.pairs);
     // Phase 2 (the MIR facts are available) with no identity proof: the warning shows.
-    let (report, _) = verify_changeset(&set, &mut loader, &MirFacts(Vec::new()), &NoOracle, options);
+    let (report, _) = verify_changeset(&set, &mut loader, &mut (&MirFacts(Vec::new()), &NoOracle), options);
     assert_eq!(report.pairs.len(), 1, "{:?}", report.pairs);
     assert_eq!(
         (report.pairs[0].old.as_str(), report.pairs[0].new.as_str()),
@@ -1657,7 +1662,7 @@ fn phase_1_gives_no_pair_warning_for_a_pair_that_waits_for_its_identity_proof() 
         PAIR_AFTER.replace("pub fn multiply", "pub fn multiply_all")
     ));
     let mut loader = |tree: &str| Ok(if tree == "a" { old.clone() } else { far.clone() });
-    let (report, _) = verify_changeset(&set, &mut loader, &MirFacts(Vec::new()), &NoOracle, options);
+    let (report, _) = verify_changeset(&set, &mut loader, &mut (&MirFacts(Vec::new()), &NoOracle), options);
     let pair = report
         .pairs
         .iter()
@@ -2215,6 +2220,8 @@ fn a_spotlight_fact_needs_a_reason() {
 struct CallBodies(Vec<(&'static str, BodyStatus, Vec<&'static str>)>);
 
 impl BodyOracle for CallBodies {
+    type Store = crate::NoStore;
+
     fn compare(&self, _: &Step, _: &BTreeMap<String, String>, _: &[String]) -> anyhow::Result<Vec<BodyComparison>> {
         Ok(self
             .0
@@ -2853,6 +2860,8 @@ fn a_type_fact_owns_its_derived_bodies_and_cross_crate_sites() {
 struct ExternalCalls(Vec<(&'static str, BodyStatus, Vec<&'static str>)>);
 
 impl BodyOracle for ExternalCalls {
+    type Store = crate::NoStore;
+
     fn compare(&self, _: &Step, _: &BTreeMap<String, String>, _: &[String]) -> anyhow::Result<Vec<BodyComparison>> {
         Ok(self
             .0
@@ -3327,6 +3336,8 @@ fn a_new_match_arm_gets_the_add_arm_suggestion() {
 struct SpanBodies(Vec<BodyComparison>);
 
 impl BodyOracle for SpanBodies {
+    type Store = crate::NoStore;
+
     fn compare(&self, _: &Step, _: &BTreeMap<String, String>, _: &[String]) -> anyhow::Result<Vec<BodyComparison>> {
         Ok(self.0.clone())
     }
@@ -3849,9 +3860,11 @@ fn a_body_from_a_file_that_semilla_does_not_parse_is_in_the_spotlight() {
 
 /// A body oracle with the expansion records of the two trees (R73.2-1: the chain of a call and the
 /// place of each definition are compiler data).
-struct WithRecords<'a>(&'a dyn BodyOracle, [Vec<crate::expand::ExpansionUnit>; 2]);
+struct WithRecords<'a, B>(&'a B, [Vec<crate::expand::ExpansionUnit>; 2]);
 
-impl BodyOracle for WithRecords<'_> {
+impl<B: BodyOracle> BodyOracle for WithRecords<'_, B> {
+    type Store = B::Store;
+
     fn compare(&self, step: &Step, renames: &BTreeMap<String, String>, added: &[String]) -> anyhow::Result<Vec<BodyComparison>> {
         self.0.compare(step, renames, added)
     }
@@ -4644,6 +4657,8 @@ fn the_group_kind_comes_from_the_facts() {
 struct MemberBodies(Vec<(&'static str, BodyStatus, BodyFacts)>);
 
 impl BodyOracle for MemberBodies {
+    type Store = crate::NoStore;
+
     fn compare(&self, _: &Step, _: &BTreeMap<String, String>, _: &[String]) -> anyhow::Result<Vec<BodyComparison>> {
         Ok(self
             .0
@@ -6011,7 +6026,9 @@ fn a_pair_with_equal_texts_names_the_path_that_points_to_a_different_item() {
             ..Default::default()
         };
         let mut loader = |tree: &str| Ok(if tree == "a" { old.clone() } else { new.clone() });
-        verify_changeset(&set, &mut loader, &NoOracle, &NoOracle, Options::default()).0.pairs
+        verify_changeset(&set, &mut loader, &mut (&NoOracle, &NoOracle), Options::default())
+            .0
+            .pairs
     };
     // To `b`: `LIMIT` is a different item. `SCALE` is the same item through the `pub use`.
     let found = pairs(
@@ -6620,7 +6637,7 @@ fn expanded(word: &str, mac: Option<&str>, count: usize) -> crate::ExpandedName 
         prefix: false,
         mac: mac.map(str::to_string),
         line: 1,
-        count,
+        count: std::num::NonZeroUsize::new(count).unwrap(),
         rival: None,
     }
 }
@@ -7105,6 +7122,8 @@ fn the_content_of_a_cfg_attr_decides_its_kind() {
 struct StatusFacts(Vec<(&'static str, BodyStatus)>, Vec<BodyFacts>);
 
 impl BodyOracle for StatusFacts {
+    type Store = crate::NoStore;
+
     fn compare(&self, _: &Step, _: &BTreeMap<String, String>, _: &[String]) -> anyhow::Result<Vec<BodyComparison>> {
         // The span of a body is the span of its MIR facts.
         let span = |name: &str| self.1.iter().find(|facts| facts.name == name).and_then(|facts| facts.span.clone());
@@ -7171,7 +7190,7 @@ fn a_caller_of_a_changed_mir_signature_goes_under_the_fact_of_the_callee() {
 }
 
 /// Runs a step as the app does: each edit with no claim gets a derived fact.
-fn run_derived_with(before: &str, after: &str, oracle: &dyn BodyOracle) -> StepReport {
+fn run_derived_with(before: &str, after: &str, oracle: &impl BodyOracle) -> StepReport {
     let (_d1, old) = load(before);
     let (_d2, new) = load(after);
     let step = step(Vec::new());
@@ -7474,6 +7493,8 @@ fn an_effect_label_is_a_marked_hint_of_a_definite_answer() {
 struct Comparisons(Vec<BodyComparison>);
 
 impl BodyOracle for Comparisons {
+    type Store = crate::NoStore;
+
     fn compare(&self, _: &Step, _: &BTreeMap<String, String>, _: &[String]) -> anyhow::Result<Vec<BodyComparison>> {
         Ok(self.0.clone())
     }
@@ -7639,6 +7660,8 @@ struct UnitBodies {
 }
 
 impl BodyOracle for UnitBodies {
+    type Store = crate::NoStore;
+
     fn compare(&self, _: &Step, _: &BTreeMap<String, String>, _: &[String]) -> anyhow::Result<Vec<BodyComparison>> {
         Ok(self
             .bodies
@@ -9876,6 +9899,8 @@ fn made_data(source: &str, calls: &[MadeCall]) -> crate::made::Made {
 }
 
 impl BodyOracle for MacroBodies {
+    type Store = crate::NoStore;
+
     fn compare(&self, _: &Step, _: &BTreeMap<String, String>, _: &[String]) -> anyhow::Result<Vec<BodyComparison>> {
         Ok(self.0.clone())
     }
@@ -12170,7 +12195,7 @@ fn an_equal_list_of_a_body_is_read_one_time() {
         let span = ("src/lib.rs".to_string(), 5);
         let names = [crate::ExpandedName {
             word: "A".into(),
-            count: 1,
+            count: std::num::NonZeroUsize::MIN,
             line: 5,
             ..Default::default()
         }];
@@ -12635,6 +12660,8 @@ fn a_crlf_file_with_a_string_continuation_parses_and_a_line_end_change_gives_no_
 struct ElementBodies(Vec<BodyComparison>);
 
 impl BodyOracle for ElementBodies {
+    type Store = crate::NoStore;
+
     fn compare(&self, _: &Step, _: &BTreeMap<String, String>, _: &[String]) -> anyhow::Result<Vec<BodyComparison>> {
         Ok(self.0.clone())
     }
@@ -13258,6 +13285,8 @@ fn a_fact_with_changed_branches_does_not_fold_with_a_fact_whose_branches_stay() 
 struct LinkBodies(Vec<BodyComparison>, [DefMap; 2]);
 
 impl BodyOracle for LinkBodies {
+    type Store = crate::NoStore;
+
     fn compare(&self, _: &Step, _: &BTreeMap<String, String>, _: &[String]) -> anyhow::Result<Vec<BodyComparison>> {
         Ok(self.0.clone())
     }

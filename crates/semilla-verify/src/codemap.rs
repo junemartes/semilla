@@ -221,7 +221,7 @@ fn sets_text(body: &str, callee: &str, inline: bool) -> String {
 
 /// [R104.4-1] [R104.5-1] [R104.6-1] The statements of the step that the map check reads: each
 /// statement with a list, and each statement whose check of design 94 does not hold.
-pub(crate) fn plan(input: &StepInput, bodies: &dyn BodyOracle, outcome: &mut StepOutcome) {
+pub(crate) fn plan(input: &StepInput, bodies: &impl BodyOracle, outcome: &mut StepOutcome) {
     let trees = [input.before, input.after];
     let statements = crate::transforms::statements(input);
     let open: Vec<(bool, String, String)> = statements
@@ -421,7 +421,7 @@ pub(crate) fn plan(input: &StepInput, bodies: &dyn BodyOracle, outcome: &mut Ste
 
 /// [R106.1-1] The maps of code that Semilla derives alone (R104.7-1): phase 3 of a step, after
 /// each statement of phase 1 took its nodes (design 106).
-pub(crate) fn plan_derived(input: &StepInput, bodies: &dyn BodyOracle, outcome: &mut StepOutcome) {
+pub(crate) fn plan_derived(input: &StepInput, bodies: &impl BodyOracle, outcome: &mut StepOutcome) {
     let renames = crate::checks::body_renames(&outcome.renames.items, input.before, input.after);
     derive_moves(input, bodies, &renames, outcome);
 }
@@ -444,7 +444,7 @@ pub struct MapEntry {
 /// two sides decides: a region of each that is equal under one map of the locals, and that
 /// explains each place of the two statements, is a map that Semilla derives when it is the only
 /// one; else the two entries stay with the hint of the statement of the map.
-fn derive_moves(input: &StepInput, bodies: &dyn BodyOracle, renames: &BTreeMap<String, String>, outcome: &mut StepOutcome) {
+fn derive_moves(input: &StepInput, bodies: &impl BodyOracle, renames: &BTreeMap<String, String>, outcome: &mut StepOutcome) {
     let trees = [input.before, input.after];
     let mut removed: BTreeMap<String, Vec<usize>> = BTreeMap::new();
     let mut added: BTreeMap<String, Vec<usize>> = BTreeMap::new();

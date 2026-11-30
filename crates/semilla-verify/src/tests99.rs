@@ -16,6 +16,8 @@ const NEW: &str = "pub fn f(a: u32) -> u32 {\n    a + 2\n}\n";
 struct WithNames;
 
 impl BodyOracle for WithNames {
+    type Store = crate::NoStore;
+
     fn compare(&self, _: &Step, _: &BTreeMap<String, String>, _: &[String]) -> anyhow::Result<Vec<BodyComparison>> {
         Ok(Vec::new())
     }
@@ -83,13 +85,23 @@ fn the_check_with_shared_workspaces_gives_the_result_of_the_check_with_copies() 
         require_groups: false,
         derive_edits: true,
     };
-    let (copied, _) = verify_changeset(&set, &mut |tree| Ok((*trees[tree]).clone()), &WithNames, &NoOracle, options);
+    let (copied, _) = verify_changeset(&set, &mut |tree| Ok((*trees[tree]).clone()), &mut (&WithNames, &NoOracle), options);
     let mut kept = Kept::default();
-    let (shared, _) = verify_changeset_shared(&set, &mut |tree| Ok(trees[tree].clone()), &WithNames, &NoOracle, options, &mut kept);
+    let (shared, _) = verify_changeset_shared(
+        &set,
+        &mut |tree| Ok(trees[tree].clone()),
+        &mut (&WithNames, &NoOracle, &mut kept),
+        options,
+    );
     assert_eq!(format!("{shared:?}"), format!("{copied:?}"));
     assert_eq!(kept.0.len(), 1);
     // The second check takes the result from the cache and reads the shared workspaces.
-    let (again, _) = verify_changeset_shared(&set, &mut |tree| Ok(trees[tree].clone()), &WithNames, &NoOracle, options, &mut kept);
+    let (again, _) = verify_changeset_shared(
+        &set,
+        &mut |tree| Ok(trees[tree].clone()),
+        &mut (&WithNames, &NoOracle, &mut kept),
+        options,
+    );
     assert_eq!(format!("{again:?}"), format!("{copied:?}"));
 }
 
@@ -120,10 +132,8 @@ fn the_check_of_a_step_puts_its_name_records_into_its_own_copy() {
     let _ = verify_changeset_shared(
         &set,
         &mut |tree| Ok(trees[tree].clone()),
-        &WithNames,
-        &NoOracle,
+        &mut (&WithNames, &NoOracle, &mut NoStepCache),
         options,
-        &mut NoStepCache,
     );
     assert!(trees["a"].names.get().is_none() && trees["b"].names.get().is_none());
 }

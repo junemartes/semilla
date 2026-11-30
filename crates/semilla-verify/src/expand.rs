@@ -309,7 +309,7 @@ pub fn virtual_file(expansion: &Expansion) -> String {
 ///
 /// # Errors
 /// Returns the cause when an expansion does not parse.
-pub fn compare(old: &Expansion, new: &Expansion, crate_name: &str, exprs: &dyn ExprOracle) -> Result<Vec<(String, Category)>, String> {
+pub fn compare(old: &Expansion, new: &Expansion, crate_name: &str, exprs: &impl ExprOracle) -> Result<Vec<(String, Category)>, String> {
     static NEXT: AtomicUsize = AtomicUsize::new(0);
     let root = std::env::temp_dir().join(format!(
         "semilla-expansion-{}-{}",
@@ -877,7 +877,7 @@ pub fn links(step: &Step, trees: [&Workspace; 2], bodies: &(impl crate::BodyOrac
 }
 
 /// Adds the facts of the expanded code to a step (R63.2-1 to R63.3-5).
-pub(crate) fn apply(input: &StepInput, bodies: &(impl crate::BodyOracle + ?Sized), exprs: &dyn ExprOracle, outcome: &mut StepOutcome) {
+pub(crate) fn apply(input: &StepInput, bodies: &impl crate::BodyOracle, exprs: &impl ExprOracle, outcome: &mut StepOutcome) {
     let Some(units) = bodies.expansions(input.step) else {
         return;
     };
@@ -1802,6 +1802,8 @@ mod tests {
     struct Records([Vec<ExpansionUnit>; 2]);
 
     impl crate::BodyOracle for Records {
+        type Store = crate::NoStore;
+
         fn compare(&self, _: &Step, _: &BTreeMap<String, String>, _: &[String]) -> anyhow::Result<Vec<crate::BodyComparison>> {
             Ok(Vec::new())
         }
