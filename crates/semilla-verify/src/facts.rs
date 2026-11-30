@@ -710,6 +710,21 @@ pub(crate) fn bounds_form(edit: &Edit, before: &Workspace, after: &Workspace) ->
     crate::bounds::same_set(before.items.get(path)?, after.items.get(path)?, before, after)
 }
 
+/// [R122-1] The part name of the fact of an impl header whose head by the compiler is the same
+/// on the two sides: only the spelling of the header changes.
+pub(crate) const HEAD_SPELLING: &str = "spelling of the head";
+
+/// [R122-1] For a signature edit of an impl header: the head by the name record of the two
+/// versions when it is equal (the edit changes only the spelling of the header). `None` for
+/// each other edit, with no record of a version, and for two different heads.
+pub(crate) fn impl_head_spelling(edit: &Edit, before: &Workspace, after: &Workspace) -> Option<String> {
+    let kind = edit.attr_after.as_deref().or(edit.attr_before.as_deref());
+    if edit.kind != EditKind::Signature || edit.node_after.or(edit.node_before).is_some() || kind != Some("impl") {
+        return None;
+    }
+    crate::identity::same_impl_head(&edit.before.as_ref()?.item, &edit.after.as_ref()?.item, before, after)
+}
+
 /// The part of a signature edit that is a fact, or `None` for a change that needs a claim (a
 /// const or static value, a `macro_rules!` body, a changed field kind of a struct or a variant).
 #[must_use]

@@ -1,0 +1,88 @@
+note: R122-3 (control): one function is removed and an unrelated function is added; they stay with no partner
+must_match: removed `k::tests::checks_order`
+must_match: added `k::tests::parses_text`
+=== both Cargo.toml
+[package]
+name = "k"
+version = "0.1.0"
+edition = "2021"
+=== both .gitignore
+/.semilla/
+=== old src/lib.rs
+pub fn add(a: u32, b: u32) -> u32 {
+    a + b
+}
+
+#[cfg(test)]
+mod tests {
+    use super::add;
+
+    #[test]
+    fn checks_order() {
+        let pairs = [(1, 2), (3, 4)];
+        for (a, b) in pairs {
+            assert_eq!(add(a, b), add(b, a));
+        }
+    }
+}
+=== new src/lib.rs
+pub fn add(a: u32, b: u32) -> u32 {
+    a + b
+}
+
+#[cfg(test)]
+mod tests {
+    use super::add;
+
+    #[test]
+    fn parses_text() {
+        let n: u32 = "12".parse().unwrap();
+        assert!(add(n, 1) > n);
+    }
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
+    MIR changes with no claim: `k::tests::checks_order` (src/lib.rs:10): no template: test, bench, or example code (the intent crate links the libraries only, design 78)
+    MIR changes with no claim: `k::tests::parses_text` (src/lib.rs:10): no template: test, bench, or example code (the intent crate links the libraries only, design 78)
+  changed lines: 8; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 8; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 8 (2 statements); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 1 open difference(s) (R119-10); changed nodes: 2 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 27 in entries (3 implicit), 0 in the section of R92.4-1
+  real edits:
+  item `k::tests::checks_order`:
+  ◆ f1 delete (Semilla; R90.2-3, a body of the old MIR only): removed `k::tests::checks_order` [removed · code different]
+      proposed by Semilla, not confirmed by the agent: removed code with no partner: the item `k::tests::checks_order`; Semilla found no partner; to confirm it: `s.removed(before::k::tests::checks_order, "");`
+      affected bodies: k::tests::checks_order
+      graph: −1 body, −1 for (`pairs`), −2 calls, −1 return, −1 branch (`assert_eq!(add(a, b), add(b, a))`, implicit), −1 panic (`assert_eq!(add(a, b), add(b, a))`), −7 arrows (2 implicit)
+      control flow: − graph of `k::tests::checks_order`: 7 points, 7 arrows (semilla expand --step 0)
+      expansion: `#[test]` at `k::tests::checks_order` (src/lib.rs:-9): expansion removed: made `k::tests::test`, `k::tests::checks_order`
+      expanded code: open: it comes from f1, f2, and no fact explains f1, f2: `checks_order … checks_order` → `parses_text … parses_text` in the code of the compiler pass `test harness` (a pass has no call site in the source) (R119-10)
+      note: the item that `#[test]` makes next to its item follows it (1 item, 2 bodies; R112.1-4)
+  item `k::tests::parses_text`:
+  ◆ f2 add (Semilla; R90.2-3, a body of the new MIR only): added `k::tests::parses_text` [added · code different]
+      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `k::tests::parses_text`; Semilla found no partner; to confirm it: `s.added(after::k::tests::parses_text, "");`
+      affected bodies: k::tests::parses_text
+      graph: +1 body, +3 calls, +1 branch (`add(n, 1) > n`), +1 panic (`assert!(add(n, 1) > n)`), +1 return, +6 arrows
+      control flow: + graph of `k::tests::parses_text`: 7 points, 6 arrows (semilla expand --step 0)
+      expansion: `#[test]` at `k::tests::parses_text` (src/lib.rs:9): expansion added: makes `k::tests::test`, `k::tests::parses_text`
+      note: the item that `#[test]` makes next to its item follows it (1 item, 2 bodies; R112.1-4)
+  cover: each of the 8 changed line(s) is in a fact
+  map check: 2 compiled difference(s): 2 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  control flow: 2 bodies
+    k::tests::checks_order (src/lib.rs:10): graph removed: 7 points, 7 arrows
+    k::tests::parses_text (src/lib.rs:10): graph added: 7 points, 6 arrows
+  expansions: 2 added, 2 removed
+    `#[test]` at `k::tests::parses_text` (src/lib.rs:9): expansion added: `attribute macro test` (crate core): makes `k::tests::test`, `k::tests::parses_text`; the step adds the call or its input
+    `assert!(add(n, 1) > n)` at `k::tests::parses_text/S1` (src/lib.rs:12): expansion added: `macro assert` (crate core): 3 line(s) of code; the step adds the call or its input
+    `#[test]` at `k::tests::checks_order` (src/lib.rs:-9): expansion removed: `attribute macro test` (crate core): made `k::tests::test`, `k::tests::checks_order`; the step removes the call or its input
+    `assert_eq!(add(a, b), add(b, a))` at `k::tests::checks_order/S1/body/S0` (src/lib.rs:-13): expansion removed: `macro assert_eq` (crate core): 11 line(s) of code; the step removes the call or its input
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+remaining diff: 0 hunk(s), 0 of 8 changed line(s) with no proposal; 8 proposed by Semilla (2 statements)
+=== positions
+◆ f1 delete (Semilla; R90.2-3, a body of the old MIR only): removed `k::tests::checks_order` [removed · code different]
+    lines: src/lib.rs:-10-14
+◆ f2 add (Semilla; R90.2-3, a body of the new MIR only): added `k::tests::parses_text` [added · code different]
+    lines: src/lib.rs:10-12

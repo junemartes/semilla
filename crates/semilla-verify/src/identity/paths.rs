@@ -1,13 +1,63 @@
 //! [R110.6-1] The path of an item by its definition (design 110): an item with the same path in
-//! the old tree and in the new tree is one item. The path of an inherent method is the path of
-//! its self type and its name, not the module of its `impl` block or its file.
+//! the old tree and in the new tree is one item. [R122-1] The path of an inherent method is the
+//! path of its self type and its name, by the record of the compiler: the def path of the method
+//! names its impl block, and the record gives the self type and the bounds of the block. The
+//! module of the block and its file are no part of the path.
 
+use semilla_core::namerec::Def;
 use semilla_syntax::{ItemKind, Workspace};
 
-use super::{Candidate, module_of, name, owner, target_in};
+use super::{Candidate, name};
 
-/// The depth of the `use` lines that the resolve of a self type follows.
-const USE_DEPTH: usize = 4;
+/// [R122-1] The head of an impl block by the name record of the compiler.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Head {
+    /// The def path of the method as the compiler prints it: the name of its compiled body.
+    compiled: String,
+    /// The self type with its generic arguments (`k::w::W<T>`).
+    self_type: String,
+    /// The trait of a trait impl with its generic arguments (`k::Roots<u8>`); `None` for an
+    /// inherent impl.
+    of_trait: Option<String>,
+    /// The bounds of the head of the impl block.
+    bounds: String,
+}
+
+impl Head {
+    /// The head of the impl block `block` of the name record, with the compiled name `compiled`.
+    /// `None` for a record of a driver with no bounds of an impl, and for a block with no self
+    /// type.
+    fn of_block(block: &Def, compiled: String) -> Option<Head> {
+        let inner = block.trait_ref.as_deref()?.strip_prefix('<')?.strip_suffix('>')?;
+        let (self_type, of_trait) = match inner.split_once(" as ") {
+            Some((self_type, of_trait)) => (self_type, Some(of_trait.to_string())),
+            None => (inner, None),
+        };
+        Some(Head {
+            compiled,
+            self_type: self_type.to_string(),
+            of_trait,
+            bounds: block.bounds.clone()?,
+        })
+    }
+
+    /// The def path of the self type, with no generic arguments.
+    fn type_path(&self) -> &str {
+        self.self_type.split('<').next().unwrap_or(&self.self_type)
+    }
+
+    /// The text of the head: `impl TYPE`, with ` where BOUNDS` when the head has bounds.
+    fn text(&self) -> String {
+        let head = match &self.of_trait {
+            Some(of_trait) => format!("impl {of_trait} for {}", self.self_type),
+            None => format!("impl {}", self.self_type),
+        };
+        match self.bounds.as_str() {
+            "" => head,
+            bounds => format!("{head} where {bounds}"),
+        }
+    }
+}
 
 /// One version of the step: its item tree.
 pub(crate) struct OwnPaths<'a> {
@@ -19,80 +69,67 @@ impl<'a> OwnPaths<'a> {
         OwnPaths { tree }
     }
 
-    /// The path of the item `path` by its definition. An inherent method whose self type is no
-    /// item of the module of its `impl` block (the block is in a child module, with a `use` line
-    /// of the type) gets the path of the type that the module resolves; each other item keeps
-    /// its path.
+    /// The path of the item `path` by its definition. [R122-1] An inherent method gets the path
+    /// of its self type by the record of the compiler and its name; each other item keeps its
+    /// path. With no record of the tree, each item keeps its path: the answer waits for the
+    /// build.
     pub(crate) fn of(&self, path: &str) -> String {
         self.method_path(path).unwrap_or_else(|| path.to_string())
     }
 
-    /// [R110.6-2] The name of the compiled body of the item `path`. The compiler names a method
-    /// of an inherent `impl` block that is not in the module of its self type by the module of
-    /// the block: `MODULE::<impl TYPE>::NAME`. Each other item has its path as its name.
+    /// [R110.6-2] The name of the compiled body of the item `path`. [R122-1] The compiler names
+    /// a method of an inherent block that is not in the module of its self type by the module of
+    /// the block (`MODULE::<impl TYPE>::NAME`): such a method has the def path of the name
+    /// record. Each other item has its path as its name.
     pub(crate) fn compiled(&self, path: &str) -> String {
-        let Some(own) = self.method_path(path) else {
-            return path.to_string();
-        };
-        let module = module_of(path, self.tree).unwrap_or_else(|| owner(path));
-        format!("{module}::<impl {}>::{}", owner(&own), name(path))
+        self.head(path)
+            .filter(|head| head.of_trait.is_none() && head.compiled.contains("::<impl "))
+            .map_or_else(|| path.to_string(), |head| head.compiled)
     }
 
     /// [R110.6-3] The self type of a method of an inherent impl or of a trait impl
-    /// (`m::<Cart as Total>::total` gives `m::Cart`): the type that the module of the block
-    /// resolves. `None` for an item that is no method of a struct or an enum of the tree.
+    /// (`m::<Cart as Total>::total` gives `m::Cart`), by the record of the compiler. `None` for
+    /// an item that is no method of a struct or an enum of the tree.
     pub(crate) fn owner_type(&self, path: &str) -> Option<String> {
-        if self.tree.items.get(path).is_none_or(|item| item.kind != ItemKind::Fn) {
-            return None;
-        }
-        let own = self.of(path);
-        let module = module_of(&own, self.tree)?;
-        let rest = owner(&own).strip_prefix(module)?.strip_prefix("::")?;
-        let type_name = rest
-            .strip_prefix('<')
-            .and_then(|inner| inner.split_once(" as "))
-            .map_or(rest, |(type_name, _)| type_name);
-        if !type_name.chars().all(|c| c.is_alphanumeric() || c == '_') {
-            return None;
-        }
-        let found = target_in(module, type_name, self.tree, USE_DEPTH)?;
+        let head = self.head(path)?;
         self.tree
             .items
-            .get(&found)
+            .get(head.type_path())
             .is_some_and(|item| matches!(item.kind, ItemKind::Struct | ItemKind::Enum))
-            .then_some(found)
+            .then(|| head.type_path().to_string())
     }
 
-    /// The self type of a method by its definition: the type of its `impl` block that the
-    /// module of the block resolves. `None` for an item that is no method of a type.
+    /// The self type of an inherent method by its definition. `None` for an item that is no
+    /// inherent method of a type.
     fn self_type(&self, path: &str) -> Option<String> {
-        let own = self.of(path);
-        let self_type = owner(&own);
-        self.tree
-            .items
-            .get(self_type)
-            .is_some_and(|item| matches!(item.kind, ItemKind::Struct | ItemKind::Enum))
-            .then(|| self_type.to_string())
+        self.head(path).filter(|head| head.of_trait.is_none())?;
+        self.owner_type(path)
+    }
+
+    /// [R122-1] The head of the impl block of the method `path`, by the name record: the
+    /// innermost impl block of the record whose place holds the definition of the method gives
+    /// its self type and its trait (`t`) and its bounds (`b`), and the def path of the method is
+    /// its compiled name. `None` with no record, for an item that is no method of an impl block,
+    /// and for a self type that is no path (a slice, a reference).
+    fn head(&self, path: &str) -> Option<Head> {
+        self.tree.items.get(path).filter(|item| item.kind == ItemKind::Fn)?;
+        let names = self.tree.names.get()?;
+        let def = self.tree.item_def(&names, path)?;
+        let (start, end) = def.span?;
+        let found = names
+            .defs_in(def.file.as_deref()?)
+            .filter(|other| other.kind == "implementation" && other.span.is_some_and(|(s, e)| s <= start && end <= e))
+            .min_by_key(|other| other.span.map_or(usize::MAX, |(s, e)| e - s))?;
+        let head = Head::of_block(found, def.path.clone())?;
+        head.type_path()
+            .chars()
+            .all(|c| c.is_alphanumeric() || c == '_' || c == ':')
+            .then_some(head)
     }
 
     fn method_path(&self, path: &str) -> Option<String> {
-        let item = self.tree.items.get(path).filter(|item| item.kind == ItemKind::Fn)?;
-        let self_type = owner(&item.path);
-        let module = module_of(&item.path, self.tree)?;
-        if self_type == module || path.contains('<') || self.tree.items.contains_key(self_type) {
-            return None;
-        }
-        let type_name = self_type.strip_prefix(module)?.strip_prefix("::")?;
-        if type_name.contains("::") {
-            return None;
-        }
-        let found = target_in(module, type_name, self.tree, USE_DEPTH)?;
-        let is_type = self
-            .tree
-            .items
-            .get(&found)
-            .is_some_and(|item| matches!(item.kind, ItemKind::Struct | ItemKind::Enum));
-        is_type.then(|| format!("{found}::{}", name(path)))
+        let head = self.head(path).filter(|head| head.of_trait.is_none())?;
+        Some(format!("{}::{}", head.type_path(), name(path)))
     }
 }
 
@@ -135,11 +172,111 @@ pub(crate) fn other_types(old: &str, new: &str, before: &Workspace, after: &Work
     }
 }
 
-/// [R110.6-1] True when a pair is one item by its path, with equal visibility and an equal
-/// signature: the pair is no change of the public API.
+/// [R110.6-1] True when a pair is one item by its path, with equal visibility, an equal
+/// signature, and (R122-1) an equal head of its impl block: the pair is no change of the public
+/// API.
 pub(crate) fn one_item(old: &str, new: &str, before: &Workspace, after: &Workspace) -> bool {
+    same_path(old, new, before, after) && head_change(old, new, before, after).is_none()
+}
+
+/// True when a pair has one path by its definition, an equal visibility, and an equal signature.
+fn same_path(old: &str, new: &str, before: &Workspace, after: &Workspace) -> bool {
     let (Some(a), Some(b)) = (before.items.get(old), after.items.get(new)) else {
         return false;
     };
     OwnPaths::new(before).of(old) == OwnPaths::new(after).of(new) && a.vis == b.vis && a.signature == b.signature
+}
+
+/// [R122-1] The public API words of a pair with one path whose impl blocks have different heads
+/// by the record of the compiler: a different crate names the method by the same path, under the
+/// bounds of the new head. `None` for each other pair.
+pub(crate) fn head_change(old: &str, new: &str, before: &Workspace, after: &Workspace) -> Option<String> {
+    same_path(old, new, before, after).then_some(())?;
+    let (old_head, new_head) = (OwnPaths::new(before).head(old)?.text(), OwnPaths::new(after).head(new)?.text());
+    (old_head != new_head).then(|| {
+        format!(
+            "public API: `{}` keeps its path; the head of its impl block changes (R122-1): `{old_head}` → `{new_head}`",
+            OwnPaths::new(before).of(old)
+        )
+    })
+}
+
+/// [R122-1] The words of a pair by identity: the self type and the name of an inherent method
+/// are the same by the record of the compiler, and the words say if the heads of the two impl
+/// blocks are equal or name the two heads. `None` for a pair that is no such pair.
+pub(crate) fn identity_words(old: &str, new: &str, before: &Workspace, after: &Workspace) -> Option<String> {
+    if let Some(words) = identity_waits(old, new, before, after) {
+        return Some(words);
+    }
+    let (old_paths, new_paths) = (OwnPaths::new(before), OwnPaths::new(after));
+    let own = old_paths.method_path(old)?;
+    (new_paths.method_path(new)? == own).then_some(())?;
+    let (old_head, new_head) = (old_paths.head(old)?.text(), new_paths.head(new)?.text());
+    Some(if old_head == new_head {
+        format!("by identity (R122-1): one self type and one name `{own}`, and an equal head `{old_head}` by the record of the compiler")
+    } else {
+        format!(
+            "by identity (R122-1): one self type and one name `{own}`; the heads of the impl blocks differ by the record of the compiler: `{old_head}` → `{new_head}`"
+        )
+    })
+}
+
+/// [R122-1] The head of the impl block `old` of the old version and of the impl block `new` of
+/// the new version by the name record, when the two heads are equal: the text of the head
+/// (`impl k::T for k::A where …`). `None` with no record of a version, for an item that is no
+/// impl block, and for two different heads.
+pub(crate) fn same_impl_head(old: &str, new: &str, before: &Workspace, after: &Workspace) -> Option<String> {
+    let head = |tree: &Workspace, path: &str| {
+        tree.items.get(path).filter(|item| item.kind == ItemKind::Impl)?;
+        let names = tree.names.get()?;
+        let block = tree.item_def(&names, path)?;
+        Head::of_block(&block, block.path.clone()).map(|head| head.text())
+    };
+    let old_head = head(before, old)?;
+    (head(after, new)? == old_head).then_some(old_head)
+}
+
+/// [R122-1] The words of a pair of two associated functions when a version has no name record:
+/// the pair by identity waits for the front end, so the pair stays a pair by similarity, and the
+/// words name the record that it needs. `None` when the two versions have the record, and for a
+/// pair that is no pair of associated functions.
+fn identity_waits(old: &str, new: &str, before: &Workspace, after: &Workspace) -> Option<String> {
+    let associated = |path: &str, tree: &Workspace| {
+        tree.items.get(path).is_some_and(|item| item.kind == ItemKind::Fn)
+            && super::module_of(path, tree).is_some_and(|module| module != super::owner(path))
+    };
+    (associated(old, before) && associated(new, after)).then_some(())?;
+    let version = match (before.names.get().is_none(), after.names.get().is_none()) {
+        (true, true) => "the two versions",
+        (true, false) => "the old version",
+        (false, true) => "the new version",
+        (false, false) => return None,
+    };
+    Some(format!(
+        "by similarity; the pair by identity (R122-1) waits for the front end: it needs the name record of the compiler for {version}"
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::identity_words;
+    use crate::tests::load;
+
+    #[test]
+    fn a_pair_of_two_methods_with_no_name_record_waits_for_the_front_end() {
+        let (_d1, before) =
+            load("pub struct Big;\n\nimpl Big {\n    pub fn cbrt(&self) -> u32 {\n        1\n    }\n}\n\npub fn free() -> u32 {\n    1\n}\n");
+        let (_d2, after) = load(
+            "pub struct Big;\n\nmod roots {\n    impl super::Big {\n        pub fn cbrt(&self) -> u32 {\n            1\n        }\n    }\n\n    pub fn free() -> u32 {\n        1\n    }\n}\n",
+        );
+        let words = identity_words("demo::Big::cbrt", "demo::roots::super::Big::cbrt", &before, &after);
+        assert_eq!(
+            words.as_deref(),
+            Some(
+                "by similarity; the pair by identity (R122-1) waits for the front end: it needs the name record of the compiler for the two versions"
+            )
+        );
+        // Negative: a pair of two free functions is no pair by identity.
+        assert_eq!(identity_words("demo::free", "demo::roots::free", &before, &after), None);
+    }
 }

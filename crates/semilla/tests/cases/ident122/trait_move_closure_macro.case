@@ -1,0 +1,133 @@
+note: R122-5: a method moves from trait `A` to trait `B` (a pair of the step); a closure calls it, and a closure that a `macro_rules!` call makes calls it too; each body shows the same changed call target that follows the pair
+must_match: make
+=== both Cargo.toml
+[package]
+name = "k"
+version = "0.1.0"
+edition = "2021"
+=== both .gitignore
+/.semilla/
+=== old src/lib.rs
+pub trait A {
+    fn m(&self) -> u32;
+}
+
+pub trait B {}
+
+impl A for [u32] {
+    fn m(&self) -> u32 {
+        self.iter().sum()
+    }
+}
+
+impl B for [u32] {}
+
+macro_rules! make {
+    ($name:ident) => {
+        pub fn $name(v: &[u32]) -> u32 {
+            let f = |x: &[u32]| x.m();
+            f(v)
+        }
+    };
+}
+
+make!(by_macro);
+
+pub fn by_hand(v: &[u32]) -> u32 {
+    let f = |x: &[u32]| x.m();
+    f(v)
+}
+=== new src/lib.rs
+pub trait A {}
+
+pub trait B {
+    fn m(&self) -> u32;
+}
+
+impl A for [u32] {}
+
+impl B for [u32] {
+    fn m(&self) -> u32 {
+        self.iter().sum()
+    }
+}
+
+macro_rules! make {
+    ($name:ident) => {
+        pub fn $name(v: &[u32]) -> u32 {
+            let f = |x: &[u32]| x.m();
+            f(v)
+        }
+    };
+}
+
+make!(by_macro);
+
+pub fn by_hand(v: &[u32]) -> u32 {
+    let f = |x: &[u32]| x.m();
+    f(v)
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  changed bodies: 0 equal MIR, 0 explained by claims, 4 MIR changes with no claim
+    MIR changes with no claim: `<[u32] as k::A>::m` (src/lib.rs:8): no template: the item is in an impl block on the type `[u32]`, which a scope path cannot name
+    MIR changes with no claim: `<[u32] as k::B>::m` (src/lib.rs:10): no template: the item is in an impl block on the type `[u32]`, which a scope path cannot name
+    MIR changes with no claim: `k::by_hand::{closure#0} |x: &[u32]| x.m()` (src/lib.rs:27): the full compare: `#[same(k::by_hand)] fn by_hand_same() {}`; a difference: `#[change(k::by_hand)] fn by_hand_change(v: &[u32]) -> bool { … }` or `#[different(k::by_hand)] fn by_hand_different() -> bool { … }`
+    MIR changes with no claim: `k::by_macro::{closure#0}` (src/lib.rs:18): no template: `k::by_macro` is no item of the syntax tree (a body that the compiler makes)
+  changed lines: 10; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 10; guaranteed by Semilla: 6 (1 entry); proposed by Semilla: 4 (1 statement); no proposal: 0 (0 hunks); changed nodes: 2 in 5 entries, 2 real edits, 0 not mapped; control-flow changes: 14 in entries (0 implicit), 2 in the section of R92.4-1
+  real edits:
+  item `k::<[u32] as A>::m`:
+  ◆ f2 delete (Semilla; R90.2-3, a body of the old MIR only): removed `k::<[u32] as A>::m` (the public API changes: a different crate can no longer use the item) [removed · code different]
+      proposed by Semilla, not confirmed by the agent: removed code with no partner: the item `k::<[u32] as A>::m`; Semilla found no partner; to confirm it: `s.removed("k::<[u32] as A>::m", "");`
+      affected bodies: k::<[u32] as A>::m
+      graph: −1 body, −2 calls, −1 return, −3 arrows
+      control flow: − graph of `<[u32] as k::A>::m`: 4 points, 3 arrows (semilla expand --step 0)
+      ! public API: the compare does not cover the code of a different crate
+  item `k::<[u32] as B>::m`:
+  ◆ f3 add (Semilla; R90.2-3, a body of the new MIR only): added `k::<[u32] as B>::m` (the public API changes: a different crate can now use the item) [added · code different]
+      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `k::<[u32] as B>::m`; Semilla found no partner; to confirm it: `s.added("k::<[u32] as B>::m", "");`
+      affected bodies: k::<[u32] as B>::m
+      graph: +1 body, +2 calls, +1 return, +3 arrows
+      control flow: + graph of `<[u32] as k::B>::m`: 4 points, 3 arrows (semilla expand --step 0)
+      ! public API: the compare does not cover the code of a different crate
+  compiled code that changes with no edit:
+  item `k::B::m`:
+  ◆ f4 move (Semilla; R92.4-1, a line of the public API of a pair; the pair check holds (R90.2-5)): public API: `k::A::m` is now `k::B::m` (a different crate can no longer use the old path) [move · no code]
+      proposed by Semilla, not confirmed by the agent: compiled code that changes with no edit at its place: no changed line of its own (R92.4-1)
+  body `k::by_hand::{closure#0} |x: &[u32]| x.m()` (src/lib.rs:27): graph: 1 changed call target (`<[u32] as A>::m` → `<[u32] as B>::m`) (no entry: no changed node, R98.4-1)
+      control flow: ~ call `<[u32] as A>::m` → `<[u32] as B>::m` (src/lib.rs:-27, src/lib.rs:27)
+  body `k::by_macro::{closure#0}` (src/lib.rs:18): graph: 1 changed call target (`<[u32] as A>::m` → `<[u32] as B>::m`) (no entry: no changed node, R98.4-1)
+      control flow: ~ call `<[u32] as A>::m` → `<[u32] as B>::m` (src/lib.rs:-24, src/lib.rs:24)
+  transformations:
+  file `src/lib.rs`:
+  ◆ f5 same code (Semilla; R90.3-2, equal tokens (a new layout)): layout of `src/lib.rs`: 6 changed lines with equal tokens [layout · no code]
+      guaranteed by Semilla: same code
+  item `k::A::m`:
+  ◆ f1 move (Semilla; R90.2-5, the pair check holds; equal code (R104.1-3): no other difference, and the pair has no compiled body): moved `k::A::m` → `k::B::m` [move · code equal]
+      proposed by Semilla, not confirmed by the agent: a move whose check holds, with each use; to refuse it: `semilla pair refuse k::A::m k::B::m --reason '…'` (R104.3-4); pair chosen by Semilla: `k::A::m` → `k::B::m` (by similarity); to confirm it: `s.became(before::k::A::m, after::k::B::m, "");`
+  cover: each of the 10 changed line(s) is in a fact
+  map check: 2 compiled difference(s): 2 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  control flow: 4 bodies
+    <[u32] as k::A>::m (src/lib.rs:8): graph removed: 4 points, 3 arrows
+    <[u32] as k::B>::m (src/lib.rs:10): graph added: 4 points, 3 arrows
+    k::by_hand::{closure#0} |x: &[u32]| x.m() (src/lib.rs:27): same structure: 1 changed call target; no edit in the body; MIR changes
+    k::by_macro::{closure#0} (src/lib.rs:18): same structure: 1 changed call target; no edit in the body; MIR changes
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+  ! pair: `k::<[u32] as A>::m` (removed) and `k::<[u32] as B>::m` (added) are 100% similar: they can be one item with a new place and a second change. Semilla does not derive one item: no name map of the step has this pair
+remaining diff: 0 hunk(s), 0 of 10 changed line(s) with no proposal; 4 proposed by Semilla (1 statement)
+=== positions
+◆ f2 delete (Semilla; R90.2-3, a body of the old MIR only): removed `k::<[u32] as A>::m` (the public API changes: a different crate can no longer use the item) [removed · code different]
+    lines: src/lib.rs:-7
+◆ f3 add (Semilla; R90.2-3, a body of the new MIR only): added `k::<[u32] as B>::m` (the public API changes: a different crate can now use the item) [added · code different]
+    lines: src/lib.rs:9
+◆ f4 move (Semilla; R92.4-1, a line of the public API of a pair; the pair check holds (R90.2-5)): public API: `k::A::m` is now `k::B::m` (a different crate can no longer use the old path) [move · no code]
+    no position
+◆ f5 same code (Semilla; R90.3-2, equal tokens (a new layout)): layout of `src/lib.rs`: 6 changed lines with equal tokens [layout · no code]
+    lines: src/lib.rs:1-3, src/lib.rs:-1, src/lib.rs:-5, src/lib.rs:-14
+◆ f1 move (Semilla; R90.2-5, the pair check holds; equal code (R104.1-3): no other difference, and the pair has no compiled body): moved `k::A::m` → `k::B::m` [move · code equal]
+    lines: src/lib.rs:7, src/lib.rs:9, src/lib.rs:-7, src/lib.rs:-13

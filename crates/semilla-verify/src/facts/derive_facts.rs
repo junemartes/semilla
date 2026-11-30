@@ -9,9 +9,9 @@ use semilla_syntax::{Edit, EditKind, Item, ItemKind, Workspace};
 
 use super::fact_texts::{Shown, fact_text, signature_node_fact, site_groups};
 use super::{
-    DeriveInput, Derived, Key, assoc_label, attribute_description, bounds_form, call_site, changed_attributes, const_parts, derive_changed,
-    impl_member, literal_site, long_value_description, members_fact, merge_parameter_renames, owner_of, part_category, pattern_site, short,
-    signature_part, spotlight, trait_impl_name, tuple_description, tuple_fields, tuple_owner, uses,
+    DeriveInput, Derived, HEAD_SPELLING, Key, assoc_label, attribute_description, bounds_form, call_site, changed_attributes, const_parts,
+    derive_changed, impl_head_spelling, impl_member, literal_site, long_value_description, members_fact, merge_parameter_renames, owner_of,
+    part_category, pattern_site, short, signature_part, spotlight, trait_impl_name, tuple_description, tuple_fields, tuple_owner, uses,
 };
 use crate::BodyStatus;
 
@@ -254,6 +254,15 @@ impl Derive<'_, '_> {
     fn part_fact(&self, edit: &Edit, anchor: &Anchor, shown: &Shown, keys: &[Key]) -> Option<(Key, String)> {
         let DeriveInput { before, after, renames, .. } = *self.input;
         match edit.kind {
+            // [R122-1] An impl header with one head by the compiler: the spelling changes.
+            EditKind::Signature if let Some(head) = impl_head_spelling(edit, before, after) => Some((
+                (anchor.item.clone(), HEAD_SPELLING.to_string()),
+                format!(
+                    "{HEAD_SPELLING} of `{}`: {}; one head by the record of the compiler: `{head}` (R122-1)",
+                    anchor.item,
+                    shown.old_new()
+                ),
+            )),
             // The bounds with an equal set of predicates (batch 6b, part 3): one fact for the
             // item. The edit of the parameter list and the edit of the `where` clause of a
             // function have the same key.

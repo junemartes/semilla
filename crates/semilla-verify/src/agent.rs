@@ -716,6 +716,9 @@ struct Target {
     name: String,
     /// The paths of the item and of each item in it, in the two trees.
     scope: BTreeSet<String>,
+    /// [R122-2] The paths of the items that the text names, in the two trees (not the items in
+    /// them). A file and a parameter name no item.
+    roots: Vec<String>,
     file: Option<String>,
     /// The item is only in the new tree, or only in the old tree.
     one_side: Option<&'static str>,
@@ -851,6 +854,7 @@ impl<'a> Check<'a> {
         Target {
             name: file.to_string(),
             scope,
+            roots: Vec::new(),
             file: Some(file.to_string()),
             one_side,
             old: Vec::new(),
@@ -1037,6 +1041,7 @@ impl<'a> Check<'a> {
                 Ok(Target {
                     name,
                     scope,
+                    roots: found.iter().flat_map(|(old, new)| [old.clone(), new.clone()]).flatten().collect(),
                     file: None,
                     one_side,
                     old: found.iter().filter_map(|(old, _)| old.clone()).collect(),
@@ -1086,6 +1091,7 @@ impl<'a> Check<'a> {
         Ok(Target {
             name: node.clone(),
             scope: BTreeSet::new(),
+            roots: Vec::new(),
             file: None,
             one_side,
             old: Vec::new(),
@@ -1463,11 +1469,9 @@ impl<'a> Check<'a> {
                 });
             }
             // [R102.6-1] The scope of the sentence: each item in it, and its file.
-            for item in &target.scope {
-                if !result.scope_items.contains(item) {
-                    result.scope_items.push(item.clone());
-                }
-            }
+            let new: Vec<String> = target.scope.iter().filter(|item| !result.scope_items.contains(item)).cloned().collect();
+            result.scope_items.extend(new);
+            result.scope_roots.extend(target.roots.iter().cloned());
             if !target.scope.contains(&target.name) && target.file.is_none() && !result.scope_items.contains(&target.name) {
                 result.scope_items.push(target.name.clone());
             }

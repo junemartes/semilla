@@ -58,101 +58,37 @@ accepted: step 0 "the change" stored in group G1 "the change"
 build check: passes (the build of the compiled check)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed bodies: 0 equal MIR, 0 explained by claims, 7 MIR changes with no claim
-    MIR changes with no claim: `depot::Tool::a` (src/lib.rs:6): a removed body: `#[removed(depot::Tool::a)] fn a_removed(this: &before::depot::Tool) -> bool { let old = before::depot::Tool::a(this); true }`
-    MIR changes with no claim: `depot::Tool::b` (src/lib.rs:10): a removed body: `#[removed(depot::Tool::b)] fn b_removed(this: &before::depot::Tool) -> bool { let old = before::depot::Tool::b(this); true }`
-    MIR changes with no claim: `depot::Tool::c` (src/lib.rs:14): a removed body: `#[removed(depot::Tool::c)] fn c_removed(this: &before::depot::Tool) -> bool { let old = before::depot::Tool::c(this); true }`
-    MIR changes with no claim: `depot::ops::<impl depot::Tool>::a` (src/lib.rs:7): the full compare: `#[same(depot::Tool::a)] fn a_same() {}`; a difference: `#[change(depot::Tool::a)] fn a_change(this_before: &before::depot::Tool, this_after: &after::depot::Tool) -> bool { … }` or `#[different(depot::Tool::a)] fn a_different() -> bool { … }`
-    MIR changes with no claim: `depot::ops::<impl depot::Tool>::b` (src/lib.rs:11): the full compare: `#[same(depot::Tool::b)] fn b_same() {}`; a difference: `#[change(depot::Tool::b)] fn b_change(this_before: &before::depot::Tool, this_after: &after::depot::Tool) -> bool { … }` or `#[different(depot::Tool::b)] fn b_different() -> bool { … }`
-    MIR changes with no claim: `depot::ops::<impl depot::Tool>::c` (src/lib.rs:15): the full compare: `#[same(depot::Tool::c)] fn c_same() {}`; a difference: `#[change(depot::Tool::c)] fn c_change(this_before: &before::depot::Tool, this_after: &after::depot::Tool) -> bool { … }` or `#[different(depot::Tool::c)] fn c_different() -> bool { … }`
-    MIR changes with no claim: `depot::use_a` (src/lib.rs:21): the full compare: `#[same(depot::use_a)] fn use_a_same() {}`; a difference: `#[change(depot::use_a)] fn use_a_change(t_before: &before::depot::Tool, t_after: &after::depot::Tool) -> bool { … }` or `#[different(depot::use_a)] fn use_a_different() -> bool { … }`
-  changed lines: 20; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 20; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 20 (5 statements); no proposal: 0 (0 hunks); changed nodes: 2 in 8 entries, 2 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 35 in the section of R92.4-1
-  real edits:
-  item `depot::ops::impl super::Tool`:
-  ◆ f4 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): generics of `depot::ops::impl super::Tool`: `impl Tool { }` → `impl super::Tool { }` (the public API can change: a different crate can use the item) [declaration · code different]
-      proposed by Semilla, not confirmed by the agent: a changed declaration; the entry has no line of a use; to confirm it: `s.changed("depot::ops::impl super::Tool", "");`
-      affected bodies: depot::Tool::a, depot::Tool::b, depot::Tool::c, depot::ops::super::Tool::a, depot::ops::super::Tool::b, depot::ops::super::Tool::c
-      graph: no graph change of its own
-      ! public API: the compare does not cover the code of a different crate
-  item `depot::ops`:
-  ◆ f5 add (Semilla; R90.2-3, a body of the new MIR only): added `depot::ops` [added · code different]
-      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `depot::ops`; Semilla found no partner; to confirm it: `s.added(after::depot::ops, "");`
-      affected bodies: depot::ops::super::Tool::a, depot::ops::super::Tool::b, depot::ops::super::Tool::c
-  compiled code that changes with no edit:
-  item `depot::ops::super::Tool::a`:
-  ◆ f6 move (Semilla; R92.4-1, a line of the public API of a pair; the pair check holds (R90.2-5)): public API: `depot::Tool::a` is now `depot::ops::super::Tool::a` (a different crate can no longer use the old path) [move · no code]
-      proposed by Semilla, not confirmed by the agent: compiled code that changes with no edit at its place: no changed line of its own (R92.4-1)
-  item `depot::ops::super::Tool::b`:
-  ◆ f7 move (Semilla; R92.4-1, a line of the public API of a pair; the pair check holds (R90.2-5)): public API: `depot::Tool::b` is now `depot::ops::super::Tool::b` (a different crate can no longer use the old path) [move · no code]
-      proposed by Semilla, not confirmed by the agent: compiled code that changes with no edit at its place: no changed line of its own (R92.4-1)
-  item `depot::ops::super::Tool::c`:
-  ◆ f8 move (Semilla; R92.4-1, a line of the public API of a pair; the pair check holds (R90.2-5)): public API: `depot::Tool::c` is now `depot::ops::super::Tool::c` (a different crate can no longer use the old path) [move · no code]
-      proposed by Semilla, not confirmed by the agent: compiled code that changes with no edit at its place: no changed line of its own (R92.4-1)
-  body `depot::Tool::a` (src/lib.rs:6): graph: −1 body, −1 return, −1 arrow (no entry: no changed node, R98.4-1); the compiled code of the body is in the list of f4
-      control flow: − entry (src/lib.rs:-6): → return
-      control flow: − return (src/lib.rs:-8)
-  body `depot::Tool::b` (src/lib.rs:10): graph: −1 body, −1 overflow check (implicit), −1 return, −1 panic (implicit), −3 arrows (2 implicit) (no entry: no changed node, R98.4-1); the compiled code of the body is in the list of f4
-      control flow: − entry (src/lib.rs:-10): → check `overflow: self.n + 1`
-      control flow: − check `overflow: self.n + 1` (src/lib.rs:-11): ok → return, fail → panic `overflow`
-      control flow: − return (src/lib.rs:-12)
-  body `depot::Tool::c` (src/lib.rs:14): graph: −1 body, −1 overflow check (implicit), −1 return, −1 panic (implicit), −3 arrows (2 implicit) (no entry: no changed node, R98.4-1); the compiled code of the body is in the list of f4
-      control flow: − entry (src/lib.rs:-14): → check `overflow: self.n + 2`
-      control flow: − check `overflow: self.n + 2` (src/lib.rs:-15): ok → return, fail → panic `overflow`
-      control flow: − return (src/lib.rs:-16)
-  body `depot::ops::<impl depot::Tool>::a` (src/lib.rs:7): graph: +1 body, +1 return, +1 arrow (no entry: no changed node, R98.4-1)
-      control flow: + entry (src/lib.rs:7): → return
-      control flow: + return (src/lib.rs:9)
-  body `depot::ops::<impl depot::Tool>::b` (src/lib.rs:11): graph: +1 body, +1 overflow check (implicit), +1 return, +1 panic (implicit), +3 arrows (2 implicit) (no entry: no changed node, R98.4-1)
-      control flow: + entry (src/lib.rs:11): → check `overflow: self.n + 1`
-      control flow: + check `overflow: self.n + 1` (src/lib.rs:12): ok → return, fail → panic `overflow`
-      control flow: + return (src/lib.rs:13)
-  body `depot::ops::<impl depot::Tool>::c` (src/lib.rs:15): graph: +1 body, +1 overflow check (implicit), +1 return, +1 panic (implicit), +3 arrows (2 implicit) (no entry: no changed node, R98.4-1)
-      control flow: + entry (src/lib.rs:15): → check `overflow: self.n + 2`
-      control flow: + check `overflow: self.n + 2` (src/lib.rs:16): ok → return, fail → panic `overflow`
-      control flow: + return (src/lib.rs:17)
-  body `depot::use_a` (src/lib.rs:21): graph: 1 changed call target (`Tool::a` → `ops::<impl Tool>::a`) (no entry: no changed node, R98.4-1)
-      control flow: ~ call `Tool::a` → `ops::<impl Tool>::a` (src/lib.rs:-20, src/lib.rs:22)
+  changed lines: 20; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 20; guaranteed by Semilla: 1 (1 entry); proposed by Semilla: 19 (4 statements); no proposal: 0 (0 hunks); changed nodes: 2 in 5 entries, 0 real edits, 0 not mapped
   transformations:
   item `depot::Tool::a`:
-  ◆ f1 move (Semilla; R90.2-5, the pair check holds; not compared (R104.1-3): the compare has 2 body(ies) of the pair on one side only (`depot::Tool::a`, `depot::ops::<impl depot::Tool>::a`), so the pair gives no guarantee of the compiled code): moved `depot::Tool::a` → `depot::ops::super::Tool::a` [move · no compare]
-      proposed by Semilla, not confirmed by the agent: a move whose check holds, with each use; to refuse it: `semilla pair refuse depot::Tool::a depot::ops::super::Tool::a --reason '…'` (R104.3-4); pair chosen by Semilla: `depot::Tool::a` → `depot::ops::super::Tool::a` (by similarity); to confirm it: `s.became(before::depot::Tool::a, after::depot::ops::super::Tool::a, "");`
+  ◆ f1 move (Semilla; R90.2-5, the pair check holds; equal code (R104.1-3): the compiled code of 1 body(ies) is equal under the name map): moved `depot::Tool::a` → `depot::ops::super::Tool::a` [move · code equal]
+      proposed by Semilla, not confirmed by the agent: a move whose check holds, with each use; to refuse it: `semilla pair refuse depot::Tool::a depot::ops::super::Tool::a --reason '…'` (R104.3-4); pair chosen by Semilla: `depot::Tool::a` → `depot::ops::super::Tool::a` (by identity (R122-1): one self type and one name `depot::Tool::a`, and an equal head `impl depot::Tool` by the record of the compiler); to confirm it: `s.became(before::depot::Tool::a, after::depot::ops::super::Tool::a, "");`
   item `depot::Tool::b`:
-  ◆ f2 move (Semilla; R90.2-5, the pair check holds; not compared (R104.1-3): the compare has 2 body(ies) of the pair on one side only (`depot::Tool::b`, `depot::ops::<impl depot::Tool>::b`), so the pair gives no guarantee of the compiled code): moved `depot::Tool::b` → `depot::ops::super::Tool::b` [move · no compare]
-      proposed by Semilla, not confirmed by the agent: a move whose check holds, with each use; to refuse it: `semilla pair refuse depot::Tool::b depot::ops::super::Tool::b --reason '…'` (R104.3-4); pair chosen by Semilla: `depot::Tool::b` → `depot::ops::super::Tool::b` (by similarity); to confirm it: `s.became(before::depot::Tool::b, after::depot::ops::super::Tool::b, "");`
+  ◆ f2 move (Semilla; R90.2-5, the pair check holds; equal code (R104.1-3): the compiled code of 1 body(ies) is equal under the name map): moved `depot::Tool::b` → `depot::ops::super::Tool::b` [move · code equal]
+      proposed by Semilla, not confirmed by the agent: a move whose check holds, with each use; to refuse it: `semilla pair refuse depot::Tool::b depot::ops::super::Tool::b --reason '…'` (R104.3-4); pair chosen by Semilla: `depot::Tool::b` → `depot::ops::super::Tool::b` (by identity (R122-1): one self type and one name `depot::Tool::b`, and an equal head `impl depot::Tool` by the record of the compiler); to confirm it: `s.became(before::depot::Tool::b, after::depot::ops::super::Tool::b, "");`
   item `depot::Tool::c`:
-  ◆ f3 move (Semilla; R90.2-5, the pair check holds; not compared (R104.1-3): the compare has 2 body(ies) of the pair on one side only (`depot::Tool::c`, `depot::ops::<impl depot::Tool>::c`), so the pair gives no guarantee of the compiled code): moved `depot::Tool::c` → `depot::ops::super::Tool::c` [move · no compare]
-      proposed by Semilla, not confirmed by the agent: a move whose check holds, with each use; to refuse it: `semilla pair refuse depot::Tool::c depot::ops::super::Tool::c --reason '…'` (R104.3-4); pair chosen by Semilla: `depot::Tool::c` → `depot::ops::super::Tool::c` (by similarity); to confirm it: `s.became(before::depot::Tool::c, after::depot::ops::super::Tool::c, "");`
+  ◆ f3 move (Semilla; R90.2-5, the pair check holds; equal code (R104.1-3): the compiled code of 1 body(ies) is equal under the name map): moved `depot::Tool::c` → `depot::ops::super::Tool::c` [move · code equal]
+      proposed by Semilla, not confirmed by the agent: a move whose check holds, with each use; to refuse it: `semilla pair refuse depot::Tool::c depot::ops::super::Tool::c --reason '…'` (R104.3-4); pair chosen by Semilla: `depot::Tool::c` → `depot::ops::super::Tool::c` (by identity (R122-1): one self type and one name `depot::Tool::c`, and an equal head `impl depot::Tool` by the record of the compiler); to confirm it: `s.became(before::depot::Tool::c, after::depot::ops::super::Tool::c, "");`
+  syntax only:
+  item `depot::ops::impl super::Tool`:
+  ◆ f4 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): spelling of the head of `depot::ops::impl super::Tool`: `impl Tool { }` → `impl super::Tool { }`; one head by the record of the compiler: `impl depot::Tool` (R122-1) [declaration · code equal]
+      guaranteed by Semilla: syntax only: no MIR element (declaration); one head by the record of the compiler (R122-1)
+  item `depot::ops`:
+  ◆ f5 add, syntax only (Semilla; R92.3-1, no MIR element and no partner; reached from `depot::use_a` (the name record)): added `depot::ops` [added · code equal]
+      proposed by Semilla, not confirmed by the agent: syntax only: no MIR element (added); Semilla found no partner; to confirm it: `s.added(after::depot::ops, "");`
   cover: each of the 20 changed line(s) is in a fact
-  map check: 6 compiled difference(s): 0 direct, 6 indirect, 0 with no cause in the source; 0 mismatch(es)
-    indirect: `depot::Tool::a` (src/lib.rs:6): possible cause f4 (the entry adds or removes the body)
-    indirect: `depot::Tool::b` (src/lib.rs:10): possible cause f4 (the entry adds or removes the body)
-    indirect: `depot::Tool::c` (src/lib.rs:14): possible cause f4 (the entry adds or removes the body)
-    … 3 more indirect (semilla expand --step 0)
-  control flow: 7 bodies
-    depot::Tool::a (src/lib.rs:6): graph removed: 2 points, 1 arrow; no edit in the body
-    depot::Tool::b (src/lib.rs:10): graph removed: 4 points, 3 arrows; no edit in the body
-    depot::Tool::c (src/lib.rs:14): graph removed: 4 points, 3 arrows; no edit in the body
-    depot::ops::<impl depot::Tool>::a (src/lib.rs:7): graph added: 2 points, 1 arrow; no edit in the body
-    depot::ops::<impl depot::Tool>::b (src/lib.rs:11): graph added: 4 points, 3 arrows; no edit in the body
-    depot::ops::<impl depot::Tool>::c (src/lib.rs:15): graph added: 4 points, 3 arrows; no edit in the body
-    depot::use_a (src/lib.rs:21): same structure: 1 changed call target; no edit in the body; MIR changes
+  map check: 0 compiled difference(s): 0 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 20 changed line(s) with no proposal; 20 proposed by Semilla (5 statements)
+remaining diff: 0 hunk(s), 0 of 20 changed line(s) with no proposal; 19 proposed by Semilla (4 statements)
 === positions
-◆ f4 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): generics of `depot::ops::impl super::Tool`: `impl Tool { }` → `impl super::Tool { }` (the public API can change: a different crate can use the item) [declaration · code different]
-    lines: src/lib.rs:6, src/lib.rs:-5
-◆ f5 add (Semilla; R90.2-3, a body of the new MIR only): added `depot::ops` [added · code different]
-    lines: src/lib.rs:5-9, src/lib.rs:11-13, src/lib.rs:15-17
-◆ f6 move (Semilla; R92.4-1, a line of the public API of a pair; the pair check holds (R90.2-5)): public API: `depot::Tool::a` is now `depot::ops::super::Tool::a` (a different crate can no longer use the old path) [move · no code]
-    no position
-◆ f7 move (Semilla; R92.4-1, a line of the public API of a pair; the pair check holds (R90.2-5)): public API: `depot::Tool::b` is now `depot::ops::super::Tool::b` (a different crate can no longer use the old path) [move · no code]
-    no position
-◆ f8 move (Semilla; R92.4-1, a line of the public API of a pair; the pair check holds (R90.2-5)): public API: `depot::Tool::c` is now `depot::ops::super::Tool::c` (a different crate can no longer use the old path) [move · no code]
-    no position
-◆ f1 move (Semilla; R90.2-5, the pair check holds; not compared (R104.1-3): the compare has 2 body(ies) of the pair on one side only (`depot::Tool::a`, `depot::ops::<impl depot::Tool>::a`), so the pair gives no guarantee of the compiled code): moved `depot::Tool::a` → `depot::ops::super::Tool::a` [move · no compare]
+◆ f1 move (Semilla; R90.2-5, the pair check holds; equal code (R104.1-3): the compiled code of 1 body(ies) is equal under the name map): moved `depot::Tool::a` → `depot::ops::super::Tool::a` [move · code equal]
     lines: src/lib.rs:-6-8
-◆ f2 move (Semilla; R90.2-5, the pair check holds; not compared (R104.1-3): the compare has 2 body(ies) of the pair on one side only (`depot::Tool::b`, `depot::ops::<impl depot::Tool>::b`), so the pair gives no guarantee of the compiled code): moved `depot::Tool::b` → `depot::ops::super::Tool::b` [move · no compare]
+◆ f2 move (Semilla; R90.2-5, the pair check holds; equal code (R104.1-3): the compiled code of 1 body(ies) is equal under the name map): moved `depot::Tool::b` → `depot::ops::super::Tool::b` [move · code equal]
     lines: src/lib.rs:-10-12
-◆ f3 move (Semilla; R90.2-5, the pair check holds; not compared (R104.1-3): the compare has 2 body(ies) of the pair on one side only (`depot::Tool::c`, `depot::ops::<impl depot::Tool>::c`), so the pair gives no guarantee of the compiled code): moved `depot::Tool::c` → `depot::ops::super::Tool::c` [move · no compare]
+◆ f3 move (Semilla; R90.2-5, the pair check holds; equal code (R104.1-3): the compiled code of 1 body(ies) is equal under the name map): moved `depot::Tool::c` → `depot::ops::super::Tool::c` [move · code equal]
     lines: src/lib.rs:-14-15
+◆ f4 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): spelling of the head of `depot::ops::impl super::Tool`: `impl Tool { }` → `impl super::Tool { }`; one head by the record of the compiler: `impl depot::Tool` (R122-1) [declaration · code equal]
+    lines: src/lib.rs:6, src/lib.rs:-5
+◆ f5 add, syntax only (Semilla; R92.3-1, no MIR element and no partner; reached from `depot::use_a` (the name record)): added `depot::ops` [added · code equal]
+    lines: src/lib.rs:5-9, src/lib.rs:11-13, src/lib.rs:15-17

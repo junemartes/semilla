@@ -1,0 +1,180 @@
+note: R122-2: the bodies of two trait methods move to new inherent methods of the same name, and the trait methods call them; the third method changes; the statement has the impl block as its scope; it explains only the lines of `half`, not the lines of the moved bodies
+must_match: a1 sentence on `k::impl <Big as Roots>`: stated, not checked; only it explains 2 changed lines
+must_match: ◆ f1 extract \(Semilla; R110.6-3
+option: --intent
+option: .semilla/intent/step.rs
+=== both Cargo.toml
+[package]
+name = "k"
+version = "0.1.0"
+edition = "2021"
+=== both .gitignore
+/.semilla/
+=== old src/lib.rs
+pub struct Big {
+    pub v: u64,
+}
+
+pub trait Roots {
+    fn sqrt(&self) -> u64;
+    fn cbrt(&self) -> u64;
+    fn half(&self) -> u64;
+}
+
+impl Roots for Big {
+    fn sqrt(&self) -> u64 {
+        let mut r = 0;
+        while (r + 1) * (r + 1) <= self.v {
+            r += 1;
+        }
+        r
+    }
+
+    fn cbrt(&self) -> u64 {
+        let mut r = 0;
+        while (r + 1) * (r + 1) * (r + 1) <= self.v {
+            r += 1;
+        }
+        r
+    }
+
+    fn half(&self) -> u64 {
+        self.v / 2
+    }
+}
+=== new src/lib.rs
+pub struct Big {
+    pub v: u64,
+}
+
+pub trait Roots {
+    fn sqrt(&self) -> u64;
+    fn cbrt(&self) -> u64;
+    fn half(&self) -> u64;
+}
+
+impl Big {
+    pub fn sqrt(&self) -> u64 {
+        let mut r = 0;
+        while (r + 1) * (r + 1) <= self.v {
+            r += 1;
+        }
+        r
+    }
+
+    pub fn cbrt(&self) -> u64 {
+        let mut r = 0;
+        while (r + 1) * (r + 1) * (r + 1) <= self.v {
+            r += 1;
+        }
+        r
+    }
+}
+
+impl Roots for Big {
+    fn sqrt(&self) -> u64 {
+        Big::sqrt(self)
+    }
+
+    fn cbrt(&self) -> u64 {
+        Big::cbrt(self)
+    }
+
+    fn half(&self) -> u64 {
+        (self.v + 1) / 2
+    }
+}
+=== new .semilla/intent/step.rs
+/// The half rounds up.
+fn half(s: &mut Step) {
+    s.changed("k::impl <Big as Roots>", "The half rounds up.");
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
+  ✓ a1 change: `k::impl <Big as Roots>` "The half rounds up." (holds: the behavior of existing code can change in each item; covers 3 fact(s) in 3 item(s) with 9 changed line(s), and a part of 1 more fact(s))
+      places: k::<Big as Roots>::cbrt/S0, k::<Big as Roots>::cbrt/S1, k::<Big as Roots>::cbrt/tail, k::<Big as Roots>::half/tail/lhs, k::<Big as Roots>::sqrt/S0, k::<Big as Roots>::sqrt/S1, k::<Big as Roots>::sqrt/tail
+      a part of: f1 (6 of 8 places)
+      entries, in the list below: f4, f5, f7
+  intent (1 claim(s); a claim is a proof only if it is proved):
+  · i1 `#[change(k::impl <Big as Roots>)] fn half__changed_1()` (.semilla/intent/step.rs:3) (reason = "The half rounds up."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of its scope that nothing else explains (design 102)
+  semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
+    changed bodies: 0 equal MIR, 0 explained by claims, 5 MIR changes with no claim
+      MIR changes with no claim: `<k::Big as k::Roots>::cbrt` (src/lib.rs:34): the full compare: `#[same(<k::Big as k::Roots>::cbrt)] fn cbrt_same() {}`; a difference: `#[change(<k::Big as k::Roots>::cbrt)] fn cbrt_change() -> bool { … }` or `#[different(<k::Big as k::Roots>::cbrt)] fn cbrt_different() -> bool { … }`
+      MIR changes with no claim: `<k::Big as k::Roots>::half` (src/lib.rs:38): the full compare: `#[same(<k::Big as k::Roots>::half)] fn half_same() {}`; a difference: `#[change(<k::Big as k::Roots>::half)] fn half_change() -> bool { … }` or `#[different(<k::Big as k::Roots>::half)] fn half_different() -> bool { … }`
+      MIR changes with no claim: `<k::Big as k::Roots>::sqrt` (src/lib.rs:30): the full compare: `#[same(<k::Big as k::Roots>::sqrt)] fn sqrt_same() {}`; a difference: `#[change(<k::Big as k::Roots>::sqrt)] fn sqrt_change() -> bool { … }` or `#[different(<k::Big as k::Roots>::sqrt)] fn sqrt_different() -> bool { … }`
+      MIR changes with no claim: `k::Big::cbrt` (src/lib.rs:20): an added body: `#[new(k::Big::cbrt)] fn cbrt_new(this: &after::k::Big) -> bool { let new = after::k::Big::cbrt(this); true }`
+      MIR changes with no claim: `k::Big::sqrt` (src/lib.rs:12): an added body: `#[new(k::Big::sqrt)] fn sqrt_new(this: &after::k::Big) -> bool { let new = after::k::Big::sqrt(this); true }`
+  changed lines: 18; stated: 2 (form: 0, sentence only: 2; 1 statement); for Semilla: 16; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 16 (4 statements); no proposal: 0 (0 hunks); changed nodes: 12 in 5 entries, 2 real edits, 0 not mapped; control-flow changes: 120 in entries (86 implicit, 114 explained by the check of a transformation), 0 in the section of R92.4-1
+  a1 sentence on `k::impl <Big as Roots>`: stated, not checked; only it explains 2 changed lines
+  what each statement proves:
+  s.changed at .semilla/intent/step.rs:3 (group `half`, a1): stated; only it explains 2 changed line(s): src/lib.rs:39, src/lib.rs:-29
+  check: a sentence (the behavior of existing code can change in each item)
+  judgment: not decided: a sentence has no form check
+  causes: hidden effects: +1 overflow check (implicit), +1 panic (implicit), +3 arrows (implicit), −1 arrow (implicit); 0 indirect difference(s) name it as a possible cause
+  no proposal: 0 of 18 changed line(s) after the file
+  real edits:
+  item `k::<Big as Roots>::half`:
+  ◆ f5 replace (a1; R90.2-2, 3 changed MIR elements): changed expression `self.v` → `self.v + 1` at `k::<Big as Roots>::half/tail/lhs` [semantics · code different]
+      stated by a1, not checked (a sentence on a scope); confirms the proposal of Semilla: a new shape of the control flow: 2 point(s) come in (graph: +1 overflow check (implicit), +1 panic (implicit), +3 arrows (implicit), −1 arrow (implicit))
+      affected bodies: k::<Big as Roots>::half
+      graph: +1 overflow check (implicit), +1 panic (implicit), +3 arrows (implicit), −1 arrow (implicit)
+      control flow: + check `overflow: (self.v + 1)` (src/lib.rs:39): ok → return, fail → panic `overflow`
+      control flow: + panic `overflow` (src/lib.rs:39)
+      control flow: + arrow entry (src/lib.rs:38) → check `overflow: (self.v + 1)` (src/lib.rs:39)
+      control flow: … 1 more (semilla expand --step 0)
+      equivalence: MIR changes
+  item `k::impl Big`:
+  ◆ f10 add (Semilla; R90.2-3, a body of the new MIR only): added `k::impl Big` with: `fn sqrt`, `fn cbrt` [added · code different]
+      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `k::impl Big`; Semilla found no partner; to confirm it: `s.added("k::impl Big", "");`
+      affected bodies: k::Big::cbrt, k::Big::sqrt
+      graph: no graph change of its own
+  transformations:
+  item `k::<Big as Roots>::cbrt`:
+  ◆ f1 extract (Semilla; R110.6-3, moved code: the body of `k::<Big as Roots>::cbrt` is now the body of `k::Big::cbrt` (R110.6-3, by the syntax: a proposal; the new body of `k::<Big as Roots>::cbrt` is an entry of its own); the compiled check: a part of the extract of `k::Big::cbrt` (R95.5-1); 8 nodes; one change (R92.6-1); the compiled code of this entry and of f4, f7 is one extract that Semilla derives (R106.13-1)): 2 site(s): deleted statement `let mut r = 0;`; deleted statement `while (r + 1) * (r + 1) * (r + 1) <= self.v { r += 1; }` at `k::<Big as Roots>::cbrt/S1`; 2 site(s): deleted statement `r`; added `k::Big::cbrt` (the public API changes: a different crate can now use the item); deleted statement `while (r + 1) * (r + 1) <= self.v { r += 1; }` at `k::<Big as Roots>::sqrt/S1`; added `k::Big::sqrt` (the public API changes: a different crate can now use the item) [semantics · code different]
+      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.changed("k::Big::sqrt", ""); s.changed("k::Big::cbrt", ""); s.changed("k::<Big as Roots>::sqrt", ""); s.changed("k::impl <Big as Roots>", ""); s.changed("k::<Big as Roots>::cbrt", "");`
+      in: k::<Big as Roots>::cbrt, k::<Big as Roots>::sqrt
+      in: k::<Big as Roots>::cbrt, k::<Big as Roots>::sqrt
+      affected bodies: k::<Big as Roots>::cbrt, k::<Big as Roots>::sqrt, k::Big::cbrt, k::Big::sqrt (with 1 other edit of this body)
+      graph: no change after the check: the check of the extract explains 108 graph change(s)
+      equivalence: MIR changes
+      equivalence: `<k::Big as k::Roots>::cbrt`: MIR changes
+      equivalence: `<k::Big as k::Roots>::sqrt`: MIR changes
+      ! public API: the compare does not cover the code of a different crate
+  ◆ f4 extract (Semilla; R95.5-1, the MIR of `k::Big::cbrt` put in at the call is the MIR of the old code (10 element place(s) explained); an early `return`: 1 way(s) out of the callee, 2 write(s) of `()` with no reader (R95.5-1); the callee is public: a different crate can call it; the compiled code of this entry and of f1 is one extract that Semilla derives (R106.13-1)): added statement `Big::cbrt(self)` at `k::<Big as Roots>::cbrt/tail` [semantics · code different]
+      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.changed("k::impl <Big as Roots>", ""); s.changed("k::<Big as Roots>::cbrt", "");`
+      affected bodies: k::<Big as Roots>::cbrt (with 3 other edits of this body)
+      graph: no change after the check: the check of the extract explains 3 graph change(s)
+      equivalence: MIR changes
+  item `k::<Big as Roots>::sqrt`:
+  ◆ f7 extract (Semilla; R95.5-1, the MIR of `k::Big::sqrt` put in at the call is the MIR of the old code (8 element place(s) explained); an early `return`: 1 way(s) out of the callee, 2 write(s) of `()` with no reader (R95.5-1); the callee is public: a different crate can call it; the compiled code of this entry and of f1 is one extract that Semilla derives (R106.13-1)): added statement `Big::sqrt(self)` at `k::<Big as Roots>::sqrt/tail` [semantics · code different]
+      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.changed("k::impl <Big as Roots>", ""); s.changed("k::<Big as Roots>::sqrt", "");`
+      affected bodies: k::<Big as Roots>::sqrt (with 3 other edits of this body)
+      graph: no change after the check: the check of the extract explains 3 graph change(s)
+      equivalence: MIR changes
+  cover: each of the 18 changed line(s) is in a fact
+  map check: 5 compiled difference(s): 5 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  control flow: 5 bodies
+    <k::Big as k::Roots>::cbrt (src/lib.rs:34): graph changes: explained by f4, f1 (33 graph changes); MIR changes
+    <k::Big as k::Roots>::half (src/lib.rs:38): graph changes: +1 check, +1 panic, +3 arrows, −1 arrow; MIR changes
+    <k::Big as k::Roots>::sqrt (src/lib.rs:30): graph changes: explained by f7, f1 (25 graph changes); MIR changes
+    k::Big::cbrt (src/lib.rs:20): graph added: 16 points, 16 arrows; explained by f1 (32 graph changes)
+    k::Big::sqrt (src/lib.rs:12): graph added: 12 points, 12 arrows; explained by f1 (24 graph changes)
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+remaining diff: 0 hunk(s), 0 of 18 changed line(s) with no proposal; 16 proposed by Semilla (4 statements)
+=== positions
+◆ f5 replace (a1; R90.2-2, 3 changed MIR elements): changed expression `self.v` → `self.v + 1` at `k::<Big as Roots>::half/tail/lhs` [semantics · code different]
+    lines: src/lib.rs:39, src/lib.rs:-29
+◆ f10 add (Semilla; R90.2-3, a body of the new MIR only): added `k::impl Big` with: `fn sqrt`, `fn cbrt` [added · code different]
+    lines: src/lib.rs:11-12, src/lib.rs:20, src/lib.rs:27-28, src/lib.rs:32, src/lib.rs:-12
+◆ f1 extract (Semilla; R110.6-3, moved code: the body of `k::<Big as Roots>::cbrt` is now the body of `k::Big::cbrt` (R110.6-3, by the syntax: a proposal; the new body of `k::<Big as Roots>::cbrt` is an entry of its own); the compiled check: a part of the extract of `k::Big::cbrt` (R95.5-1); 8 nodes; one change (R92.6-1); the compiled code of this entry and of f4, f7 is one extract that Semilla derives (R106.13-1)): 2 site(s): deleted statement `let mut r = 0;`; deleted statement `while (r + 1) * (r + 1) * (r + 1) <= self.v { r += 1; }` at `k::<Big as Roots>::cbrt/S1`; 2 site(s): deleted statement `r`; added `k::Big::cbrt` (the public API changes: a different crate can now use the item); deleted statement `while (r + 1) * (r + 1) <= self.v { r += 1; }` at `k::<Big as Roots>::sqrt/S1`; added `k::Big::sqrt` (the public API changes: a different crate can now use the item) [semantics · code different]
+    lines: src/lib.rs:12, src/lib.rs:20, src/lib.rs:32, src/lib.rs:-11-12, src/lib.rs:-20
+◆ f4 extract (Semilla; R95.5-1, the MIR of `k::Big::cbrt` put in at the call is the MIR of the old code (10 element place(s) explained); an early `return`: 1 way(s) out of the callee, 2 write(s) of `()` with no reader (R95.5-1); the callee is public: a different crate can call it; the compiled code of this entry and of f1 is one extract that Semilla derives (R106.13-1)): added statement `Big::cbrt(self)` at `k::<Big as Roots>::cbrt/tail` [semantics · code different]
+    lines: src/lib.rs:33-36
+◆ f7 extract (Semilla; R95.5-1, the MIR of `k::Big::sqrt` put in at the call is the MIR of the old code (8 element place(s) explained); an early `return`: 1 way(s) out of the callee, 2 write(s) of `()` with no reader (R95.5-1); the callee is public: a different crate can call it; the compiled code of this entry and of f1 is one extract that Semilla derives (R106.13-1)): added statement `Big::sqrt(self)` at `k::<Big as Roots>::sqrt/tail` [semantics · code different]
+    lines: src/lib.rs:29-31

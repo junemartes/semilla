@@ -60,6 +60,9 @@ pub struct RecordDef {
     /// [R120.7-1] The type of a `const` or a `static`, by the compiler.
     #[serde(default)]
     pub y: Option<String>,
+    /// [R122-1] An impl: the bounds of its head, by the compiler.
+    #[serde(default)]
+    pub b: Option<String>,
 }
 
 /// One `cfg` or `cfg_attr` attribute of a record.
@@ -115,6 +118,9 @@ pub struct Def {
     /// [R120.7-1] The type of a `const`, an associated `const`, or a `static` (`type_of` of
     /// the compiler).
     pub value_type: Option<String>,
+    /// [R122-1] An impl: the bounds of its head (`clauses_of` of the compiler), in the order of
+    /// their text.
+    pub bounds: Option<String>,
 }
 
 /// What a name of the source means, by the compiler.
@@ -299,6 +305,7 @@ impl NameIndex {
                 ident: unit.place(def.i).map(|(_, r)| r),
                 trait_ref: def.t.clone(),
                 value_type: def.y.clone(),
+                bounds: def.b.clone(),
                 ..Def::default()
             });
             self.defs.len() - 1

@@ -70,7 +70,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   transformations:
   item `depot::a::Coin::twice`:
   ◆ f1 move (Semilla; R90.2-5, the pair check holds; equal code (R104.1-3): the compiled code of 1 body(ies) is equal under the name map): moved `depot::a::Coin::twice` → `depot::b::Coin::twice` [move · code equal]
-      proposed by Semilla, not confirmed by the agent: a move whose check holds, with each use; to refuse it: `semilla pair refuse depot::a::Coin::twice depot::b::Coin::twice --reason '…'` (R104.3-4); pair chosen by Semilla: `depot::a::Coin::twice` → `depot::b::Coin::twice` (by similarity)
+      proposed by Semilla, not confirmed by the agent: a move whose check holds, with each use; to refuse it: `semilla pair refuse depot::a::Coin::twice depot::b::Coin::twice --reason '…'` (R104.3-4); pair chosen by Semilla: `depot::a::Coin::twice` → `depot::b::Coin::twice` (by identity (R122-1): one self type and one name `depot::Coin::twice`, and an equal head `impl depot::Coin` by the record of the compiler)
   syntax only:
   item `depot::a::impl Coin`:
   ◆ f5 delete, syntax only (Semilla; R92.3-1, no MIR element and no partner; a different crate can use it (a public item)): removed `depot::a::impl Coin` with: `fn twice` [removed · code equal]

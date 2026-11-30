@@ -764,7 +764,10 @@ fn states(trees: [&Workspace; 2], outcome: &mut StepOutcome, method: Option<bool
                 _ => String::new(),
             };
             let chosen = match paths.as_slice() {
-                [old, new, ..] => format!("`{old}` → `{new}` (by similarity)"),
+                [old, new, ..] => {
+                    let words = crate::identity::identity_words(old, new, trees[0], trees[1]).unwrap_or_else(|| "by similarity".to_string());
+                    format!("`{old}` → `{new}` ({words})")
+                }
                 _ => String::new(),
             };
             proposal(format!("a {} whose check holds, with each use{refuse}", kind.name()), chosen)
@@ -809,7 +812,13 @@ fn states(trees: [&Workspace; 2], outcome: &mut StepOutcome, method: Option<bool
                     "a changed `use` line, and the compiled code of `{body}` that reads it changes (R111.2-2): a name can resolve to another item"
                 ))
             } else if matches!(fact.compare, Compare::CodeEqual | Compare::NoCode) {
-                derived(format!("syntax only: no MIR element ({})", fact.category.name()))
+                // [R122-1] An impl header: the record of the compiler gives one head.
+                let head = if fact.description.starts_with(crate::facts::HEAD_SPELLING) {
+                    "; one head by the record of the compiler (R122-1)"
+                } else {
+                    ""
+                };
+                derived(format!("syntax only: no MIR element ({}){head}", fact.category.name()))
             } else {
                 // [R106.4-1] A guarantee needs compiled code that is equal or no compiled code: a
                 // doc test or code that no checked configuration compiles has no compare.
@@ -1428,6 +1437,7 @@ fn sentences(trees: [&Workspace; 2], report: &StepReport) -> Vec<Sentence> {
             scope: agent.text.replace('`', ""),
             text: agent.sentences.join("; "),
             lines: Position::normal(lines),
+            items: agent.scope_roots.clone(),
         });
     }
     // A claim that is not proved: stated, not checked. Its scope is the positions of the entries
@@ -1444,18 +1454,17 @@ fn sentences(trees: [&Workspace; 2], report: &StepReport) -> Vec<Sentence> {
             .filter(|entry| entry.state == AstState::Claim && entry.by.split(", ").any(|id| id == claim.id))
             .map(|entry| entry.entry.as_str())
             .collect();
-        let lines: Vec<Position> = report
-            .facts
-            .iter()
-            .filter(|fact| entries.contains(fact.id.as_str()))
-            .flat_map(|fact| fact.positions.iter().cloned())
-            .collect();
+        let mapped: Vec<&Fact> = report.facts.iter().filter(|fact| entries.contains(fact.id.as_str())).collect();
+        let lines: Vec<Position> = mapped.iter().flat_map(|fact| fact.positions.iter().cloned()).collect();
         if !lines.is_empty() {
             out.push(Sentence {
                 id: claim.id.clone(),
                 scope: claim.text.clone(),
                 text: format!("a claim that is {}", claim.result.word()),
                 lines: Position::normal(lines),
+                // [R122-2] The scope of a claim is the entries that its anchors map: it names
+                // the items of their sites.
+                items: mapped.iter().flat_map(|fact| fact.site_items()).map(str::to_string).collect(),
             });
         }
     }

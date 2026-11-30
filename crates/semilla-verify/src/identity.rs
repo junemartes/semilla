@@ -31,7 +31,7 @@ use semilla_syntax::{EditKind, ItemKind, Workspace};
 use crate::{BodyOracle, ExprOracle, StepInput, StepOutcome};
 
 mod paths;
-pub(crate) use paths::{OwnPaths, one_item};
+pub(crate) use paths::{OwnPaths, head_change, identity_words, one_item, same_impl_head};
 
 /// [R104.3-4] The rule of a refusal of the agent.
 pub const RULE_REFUSED: &str = "R104.3-4";
@@ -41,6 +41,11 @@ pub const RULE_LIMITED_TIE: &str = "R104.3-2";
 
 /// The most entities of one kind in one owner for the search.
 pub const MAX_GROUP: usize = 4;
+
+/// [R122-3] Above the limit of a group, a candidate whose similarity is higher than the score of
+/// each other candidate of its two items by this value or more is the best candidate of its
+/// items (Decided by Claude: a tenth of the score).
+pub const BEST_MARGIN: f64 = 0.1;
 
 /// One candidate pair.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -255,8 +260,17 @@ fn candidates_without(before: &Workspace, after: &Workspace, stated: &[Candidate
     let free = |list: &mut Vec<(&str, ItemKind)>| list.retain(|(path, _)| !stated.iter().any(|pair| pair.new == *path));
     let mut added = only_in(after, before, &none);
     free(&mut added);
-    // [R110.6-1] A pair by path first: its items are in no other candidate.
-    let by_path = paths::path_pairs(before, after, &removed, &added);
+    // [R110.6-1] A pair by path first: its items are in no other candidate. [R122-1] An item of
+    // a new module is a candidate of a pair by path too: an impl block can move to a new module.
+    let new_modules: BTreeSet<&str> = after
+        .items
+        .values()
+        .filter(|item| item.kind == ItemKind::Mod && !before.items.contains_key(&item.path))
+        .map(|item| item.path.as_str())
+        .collect();
+    let mut each_added = only_in(after, before, &new_modules);
+    free(&mut each_added);
+    let by_path = paths::path_pairs(before, after, &removed, &each_added);
     let paired = |path: &str| by_path.iter().any(|pair| pair.old == path || pair.new == path);
     removed.retain(|(path, _)| !paired(path));
     added.retain(|(path, _)| !paired(path));
@@ -317,6 +331,7 @@ fn pairs_and_ties(
     let mut notes = BTreeSet::new();
     // (the candidate, true if it must be the one candidate of its two items)
     let mut all: Vec<(Candidate, bool)> = Vec::new();
+    let mut scores: BTreeMap<Candidate, f64> = BTreeMap::new();
     for (old, old_kind) in removed {
         for (new, new_kind) in added {
             if old_kind != new_kind {
@@ -366,17 +381,17 @@ fn pairs_and_ties(
             }
             // A rename or a move keeps the text, except for the name. A removed item and an added
             // item with different texts are not a candidate (no proof, no note).
-            if similarity(&before.items[*old], &after.items[*new]) < crate::PAIR_THRESHOLD {
+            let score = similarity(&before.items[*old], &after.items[*new]);
+            if score < crate::PAIR_THRESHOLD {
                 continue;
             }
-            all.push((
-                Candidate {
-                    old: old.to_string(),
-                    new: new.to_string(),
-                    op,
-                },
-                limited,
-            ));
+            let candidate = Candidate {
+                old: old.to_string(),
+                new: new.to_string(),
+                op,
+            };
+            scores.insert(candidate.clone(), score);
+            all.push((candidate, limited));
         }
     }
     let mut found = Vec::new();
@@ -393,6 +408,7 @@ fn pairs_and_ties(
         .filter(|(pair, limited)| !limited || !(usual.contains(pair.old.as_str()) || usual.contains(pair.new.as_str())))
         .cloned()
         .collect();
+    let all = best_by_margin(&all, &scores, &mut notes);
     for (pair, limited) in &all {
         if !limited {
             found.push(pair.clone());
@@ -443,6 +459,40 @@ fn pairs_and_ties(
         }
     }
     (found, notes.into_iter().collect(), ties)
+}
+
+/// [R122-3] Above the limit of a group: a candidate whose score is higher than the score of each
+/// other candidate of its two items by [`BEST_MARGIN`] or more is the best candidate of its items.
+/// It stays, and its rivals go; a note gives the scores. The pair stays a proposal of Semilla.
+/// Each other candidate stays as it is.
+fn best_by_margin(all: &[(Candidate, bool)], scores: &BTreeMap<Candidate, f64>, notes: &mut BTreeSet<String>) -> Vec<(Candidate, bool)> {
+    let score = |pair: &Candidate| scores.get(pair).copied().unwrap_or_default();
+    let rivals = |pair: &Candidate| -> Vec<&Candidate> {
+        all.iter()
+            .map(|(other, _)| other)
+            .filter(|other| *other != pair && (other.old == pair.old || other.new == pair.new))
+            .collect()
+    };
+    let best: Vec<&Candidate> = all
+        .iter()
+        .filter(|(pair, limited)| *limited && !rivals(pair).is_empty())
+        .map(|(pair, _)| pair)
+        .filter(|pair| rivals(pair).iter().all(|other| score(pair) >= score(other) + BEST_MARGIN))
+        .collect();
+    for pair in &best {
+        let next = rivals(pair).into_iter().map(score).fold(0.0, f64::max);
+        notes.insert(format!(
+            "`{}` → `{}`: the best candidate of its items by the similarity of the text ({:.2}; the next candidate {next:.2}; a margin of {BEST_MARGIN} or more, R122-3)",
+            pair.old,
+            pair.new,
+            score(pair)
+        ));
+    }
+    let beaten = |pair: &Candidate| {
+        best.iter()
+            .any(|winner| *winner != pair && (winner.old == pair.old || winner.new == pair.new))
+    };
+    all.iter().filter(|(pair, _)| !beaten(pair)).cloned().collect()
 }
 
 /// [R90.8-1] The names of the uses that the step changes (`a::two` → `a::dos`: (`two`, `dos`)): a

@@ -11,7 +11,7 @@ use semilla_syntax::{Edit, EditKind};
 use super::{NodeKind, RULE_ADD};
 
 /// [R111.1-1] The rule of a node with equal MIR and a new control dependence.
-pub(crate) const RULE_CONTROL: &str = "R111.1-1";
+pub(crate) const RULE_CONTROL: &str = semilla_core::report::RULE_CONTROL_MOVE;
 /// [R111.2-1] The rule of an added or a removed node that owns no element of its own.
 pub(crate) const RULE_NO_OWN_CODE: &str = "R111.2-1";
 

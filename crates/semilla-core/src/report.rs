@@ -1414,6 +1414,10 @@ pub struct AgentFact {
     pub scope_items: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub scope_files: Vec<String>,
+    /// [R122-2] The items that the scope of a `change` fact names, in the two trees: not the
+    /// items in them, and not a file.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub scope_roots: Vec<String>,
 }
 
 /// [R119-6] The start of the result of a fact that Semilla cannot check.
@@ -1967,6 +1971,9 @@ pub const ENTRY_SECTIONS: &[&str] = &["real edits", NO_EDIT_SECTION, "not mapped
 /// compiled code of a body with no edit, and a line of the public API of a rename or a move.
 pub const NO_EDIT_SECTION: &str = "compiled code that changes with no edit";
 
+/// [R111.1-1] The rule of a node whose code is equal and whose control dependence changes.
+pub const RULE_CONTROL_MOVE: &str = "R111.1-1";
+
 impl Fact {
     /// [R90.5-1] The section of the entry in the one list: an index of [`ENTRY_SECTIONS`].
     /// `None`: a record of an earlier version (the groups of today).
@@ -2009,6 +2016,37 @@ impl Fact {
     #[must_use]
     pub fn counts_as_real(&self) -> bool {
         self.section() == Some(0)
+    }
+
+    /// [R122-2] True for an entry of moved code: a move, an extract, or an inline that keeps
+    /// the code. A node that moves under a new control dependence (R111.1-1) can run under other
+    /// conditions: it is no such entry.
+    #[must_use]
+    pub fn moved_code(&self) -> bool {
+        matches!(self.kind, Some(EntryKind::Move | EntryKind::Extract | EntryKind::Inline)) && !self.check.starts_with(RULE_CONTROL_MOVE)
+    }
+
+    /// [R122-2] The items of the sites of the entry: the item of its place and the item of each
+    /// site of its fold.
+    #[must_use]
+    pub fn site_items(&self) -> std::collections::BTreeSet<&str> {
+        self.at
+            .iter()
+            .chain(self.sites.iter().flat_map(|group| group.sites.iter()))
+            .map(|anchor| anchor.item.as_str())
+            .collect()
+    }
+
+    /// [R122-2] True when a statement whose scope names the items `roots` explains the lines of
+    /// this entry. A sentence states no move: for an entry of moved code, only a scope that names
+    /// the item of a site (the function itself) confirms the proposal. A wider scope (an impl
+    /// block, a module, a file) holds the lines, but it does not say that the code moves.
+    #[must_use]
+    pub fn sentence_explains(&self, roots: &[String]) -> bool {
+        !self.moved_code() || {
+            let items = self.site_items();
+            roots.iter().any(|root| items.contains(root.as_str()))
+        }
     }
 
     /// [R90.5-1] The head of the entry before its text: the kind, the source, and the check.

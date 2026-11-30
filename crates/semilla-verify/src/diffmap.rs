@@ -159,6 +159,9 @@ fn is_type_change(edit: &Edit, trees: [&Workspace; 2]) -> bool {
         // [R120.7-1] A `const` or a `static` whose type by the compiler is the same on the two
         // sides: the edit changes its value, not its type.
         EditKind::Signature if same_value_type(edit, trees) => false,
+        // [R122-1] An impl header whose head by the compiler is the same on the two sides: the
+        // edit changes the spelling of the header, not a type.
+        EditKind::Signature if crate::facts::impl_head_spelling(edit, trees[0], trees[1]).is_some() => false,
         EditKind::Signature => !kinds.iter().flatten().any(|kind| *kind == ItemKind::Macro),
         // [R92.6-1] The member list of a variant is a part of the definition of its enum.
         EditKind::Members => kinds
@@ -1171,7 +1174,12 @@ pub(crate) fn entries(outcome: &mut StepOutcome, trees: [&Workspace; 2]) {
         // whose anchors map its nodes.
         let mut source: Vec<String> = Vec::new();
         let item = fact.at.as_ref().map(|at| at.item.clone());
-        for agent in agents.iter().filter(|agent| agent.holds) {
+        // [R122-2] A sentence (`change`) states no move: it is the source of an entry of moved
+        // code only when its scope names the item of a site.
+        for agent in agents
+            .iter()
+            .filter(|agent| agent.holds && (agent.kind != "change" || fact.sentence_explains(&agent.scope_roots)))
+        {
             let below = agent.facts.contains(&fact.id) || agent.partial.iter().any(|part| part.split([' ', ':']).next() == Some(fact.id.as_str()));
             let change = agent.kind == "change"
                 && item
