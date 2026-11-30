@@ -1,8 +1,9 @@
-note: the old code uses the value of the arm in its place (no local): the result of the site binds to the place
+note: the old code uses the value of the arm in its place (no local), and the new code has a block with a new `let` that the new closure does not have: the statement is false by the syntax (R110.1-1)
 rule+: R101.3-3
 option: --intent
 option: .semilla/intent/step.rs
-must_match: the form of `fn ok_or_unreachable` holds at 1 site\(s\)
+exit: 1
+must_match: false: no site by the syntax \(R110.1-1\)
 === both Cargo.toml
 [package]
 name = "shop"
@@ -40,40 +41,37 @@ fn ok_or_unreachable<T, E>() {
     )
 }
 === expected
-exit: 0
-accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+exit: 1
+rejected: step 0 "the change" is not stored
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  ✗ fact a1 of the agent is false: `--same 'rewrite fn ok_or_unreachable in .semilla/intent/step.rs'`
+  ✗ the intent claim i1 `#[rewrite()] fn ok_or_unreachable()` (.semilla/intent/step.rs:3): false: the check of `--same 'rewrite fn ok_or_unreachable in .semilla/intent/step.rs'` fails (fact a1 of the agent: false: no site by the syntax (R110.1-1): the old closure fits `shop::store` (src/lib.rs:-2), and the new code at this place does not fit the new closure)
+
   facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
-  ✓ a1 same: rewrite `fn ok_or_unreachable` (the closure form, .semilla/intent/step.rs) (holds: the closure pair fits 1 site(s), each with one binding (R97.2-2): `shop::store` (src/lib.rs:-2))
-      places: shop::store/S0/init
-      entries, in the list below: f1
+  ✗ a1 same: rewrite `fn ok_or_unreachable` (the closure form, .semilla/intent/step.rs) (false: no site by the syntax (R110.1-1): the old closure fits `shop::store` (src/lib.rs:-2), and the new code at this place does not fit the new closure)
   intent (0 claim(s), 1 hint(s); a claim is a proof only if it is proved):
-  · i1 `#[rewrite()] fn ok_or_unreachable()` (.semilla/intent/step.rs:3): hint: the check of `--same 'rewrite fn ok_or_unreachable in .semilla/intent/step.rs'` holds (fact a1 of the agent: holds: the closure pair fits 1 site(s), each with one binding (R97.2-2): `shop::store` (src/lib.rs:-2)); a hint pairs the old and the new code and explains no body: a claim states the behavior
+  ✗ i1 `#[rewrite()] fn ok_or_unreachable()` (.semilla/intent/step.rs:3): false: the check of `--same 'rewrite fn ok_or_unreachable in .semilla/intent/step.rs'` fails (fact a1 of the agent: false: no site by the syntax (R110.1-1): the old closure fits `shop::store` (src/lib.rs:-2), and the new code at this place does not fit the new closure)
+      the input is an exact input of the two versions: correct the claim or the code
   semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
+    ✗ false: i1 `#[rewrite()] fn ok_or_unreachable()`: the check of `--same 'rewrite fn ok_or_unreachable in .semilla/intent/step.rs'` fails (fact a1 of the agent: false: no site by the syntax (R110.1-1): the old closure fits `shop::store` (src/lib.rs:-2), and the new code at this place does not fit the new closure)
     changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
       MIR changes with no claim: `shop::store` (src/lib.rs:1): the full compare: `#[same(shop::store)] fn store_same() {}`; a difference: `#[change(shop::store)] fn store_change(r: Result<String, ()>, mut out_before: String, mut out_after: String) -> bool { … }` or `#[different(shop::store)] fn store_different() -> bool { … }`
-  changed lines: 6; stated: 6 (form: 6, sentence only: 0; 1 statement); for Semilla: 0; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); changed nodes: 1 in 2 entries, 1 real edits, 0 not mapped; control-flow changes: 8 in entries (0 implicit), 0 in the section of R92.4-1
+  changed lines: 6; stated: 0 (form: 0, sentence only: 0; 1 statement, 1 explain no line); for Semilla: 6; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 6 (1 statement); no proposal: 0 (0 hunks); changed nodes: 1 in 2 entries, 1 real edits, 0 not mapped; control-flow changes: 8 in entries (0 implicit), 0 in the section of R92.4-1
   what each statement proves:
-  #[rewrite] fn ok_or_unreachable at .semilla/intent/step.rs:3 (a1): the form holds; only it explains 6 changed line(s): src/lib.rs:2, src/lib.rs:3, src/lib.rs:4, src/lib.rs:-2, src/lib.rs:-3, src/lib.rs:-4
-  check: the closure pair fits 1 site(s), each with one binding (R97.2-2): `shop::store` (src/lib.rs:-2); at the first site the parameter `r` binds to `r`; case table: 1 undefined on the two sides, 1 equal code
-  judgment: equal code (case table: 1 undefined on the two sides, 1 equal code)
-  causes: control flow: +1 call (`Result::<String, ()>::unwrap_unchecked`), −1 branch (`r`), −1 panic, +2 arrows, −3 arrows; 0 indirect difference(s) name it as a possible cause
+  #[rewrite] fn ok_or_unreachable at .semilla/intent/step.rs:3 (a1): false; only it explains 0 changed line(s)
+  cause: no site by the syntax (R110.1-1): the old closure fits `shop::store` (src/lib.rs:-2), and the new code at this place does not fit the new closure
   no proposal: 0 of 6 changed line(s) after the file
   real edits:
   item `shop::store`:
-  ◆ f1 replace (a1; R97.3-1, the form of `fn ok_or_unreachable` holds at 1 site(s): `shop::store` (src/lib.rs:2); 2 case(s): 1 undefined on the two sides, 1 equal code (form); at the first site the parameter `r` binds to `r`; a real edit that the statement states (statement 1)): changed block_expr: [1] → `{ let result = r; unsafe { result.unwrap_unchecked() } }` at `shop::store/S0/init` [semantics · code different]
+  ◆ f1 replace (Semilla; R90.2-2, 5 changed MIR elements): changed block_expr: [1] → `{ let result = r; unsafe { result.unwrap_unchecked() } }` at `shop::store/S0/init` [semantics · code different]
         [1] match r {
             Ok(t) => t,
             Err(_) => unsafe { core::hint::unreachable_unchecked() },
             }
-      stated by a1: the form holds (`--same 'rewrite `fn ok_or_unreachable` (the closure form, .semilla/intent/step.rs)'`)
-      case 1 (`r` is `Err`): undefined on the two sides (the two paths end in `unreachable`)
-      case 2 (`r` is `Ok`): equal code (both returns `((r as Ok).Ok.0: T)`)
-      the types at the sites (R103.7-3): `shop::store` (`T` = `core::string::String`, `E` = `()`)
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 2 point(s) go away and 1 point(s) come in (graph: +1 call (`Result::<String, ()>::unwrap_unchecked`), −1 branch (`r`), −1 panic, +2 arrows, −3 arrows); to confirm it: `#[change(shop::store, reason = "")] fn store_sentence() {}`
       affected bodies: shop::store
-      graph: +1 call (`Result::<String, ()>::unwrap_unchecked`), −1 branch (`r`), −1 panic, +2 arrows, −3 arrows; see the case table
+      graph: +1 call (`Result::<String, ()>::unwrap_unchecked`), −1 branch (`r`), −1 panic, +2 arrows, −3 arrows
       control flow: + call `Result::<String, ()>::unwrap_unchecked` (src/lib.rs:4): return → drop `std::string::String`
       control flow: − branch `r` (src/lib.rs:-2): std::result::Result::Ok → drop `std::string::String`, std::result::Result::Err → panic `unreachable_unchecked`
       control flow: − panic `unreachable_unchecked` (src/lib.rs:-4)
@@ -94,10 +92,6 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     shop::store (src/lib.rs:1): graph changes: +1 call, −1 branch, −1 panic, +2 arrows, −3 arrows; MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
   ! spotlight: unsafe code: shop::store/S0/init
-
-remaining diff: 0 hunk(s), 0 of 6 changed line(s) with no proposal; 0 proposed by Semilla (0 statements)
+correct the intent file `.semilla/intent/step.rs` (each error and each false statement is above; `semilla intent check .semilla/intent/step.rs` checks the references and the types), then run: semilla step 'the change' --intent '.semilla/intent/step.rs'
 === positions
-◆ f1 replace (a1; R97.3-1, the form of `fn ok_or_unreachable` holds at 1 site(s): `shop::store` (src/lib.rs:2); 2 case(s): 1 undefined on the two sides, 1 equal code (form); at the first site the parameter `r` binds to `r`; a real edit that the statement states (statement 1)): changed block_expr: [1] → `{ let result = r; unsafe { result.unwrap_unchecked() } }` at `shop::store/S0/init` [semantics · code different]
-    lines: src/lib.rs:2-4, src/lib.rs:-2-4
-◆ f2 replace (Semilla; R92.4-1, no node and no changed line of its own): the compiled code of `shop::store` changes with no edit at its place: `*out`, `s` (before the step) [indirect · code different]
-    no position
+none: the runner has no accepted step for this case

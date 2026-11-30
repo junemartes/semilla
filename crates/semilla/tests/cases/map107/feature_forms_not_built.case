@@ -85,32 +85,30 @@ rejected: step 0 "the change" is not stored
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
   ! features that no checked configuration enables: `shop/extra` (`--features extra` checks it); no result covers the code or the dependencies that they enable
-  ✗ fact a2 of the agent is false: `--same 'rewrite fn extra__rewritten_in_2 in .semilla/intent/step.rs'`
   ✗ fact a3 of the agent is false: `--same 'relation fn extra__reshaped_3 in .semilla/intent/step.rs'`
   ✗ the intent claim i1 `#[change(shop::extra::run)] fn extra__changed_1()` (.semilla/intent/step.rs:3) (reason = "The run counts one more."): false: the compiler gives an error at this statement: error[E0433]: cannot find `extra` in `shop`
-  ✗ the intent claim i2 `#[rewrite(shop::extra::web)] fn extra__rewritten_in_2()` (.semilla/intent/step.rs:4): false: the compiler gives an error at this statement: error[E0433]: cannot find `extra` in `shop`
   ✗ the intent claim i3 `#[relation()] fn extra__reshaped_3(old: (u32, usize))` (.semilla/intent/step.rs:5): false: the compiler gives an error at this statement: error[E0433]: cannot find `extra` in `shop`
 
   facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
   ✓ a1 change: `shop::extra::run` "The run counts one more." (holds: the behavior of existing code can change in each item; covers 1 fact(s) in 1 item(s) with 2 changed line(s))
       places: shop::extra::run/tail
       entries, in the list below: f3
-  ✗ a2 same: rewrite `fn extra__rewritten_in_2` (the closure form, .semilla/intent/step.rs) (false: the intent crate gives no compiled closures for `fn extra__rewritten_in_2` (R97.1-1))
+  ✓ a2 same: rewrite `fn extra__rewritten_in_2` (the closure form, .semilla/intent/step.rs) (holds: the closure pair fits 1 site(s) by the syntax, each with one binding (R110.1-1): `shop::extra::web` (src/lib.rs:-20))
+      places: shop::extra::web/tail/callee
+      entries, in the list below: f5
   ✗ a3 same: relation `fn extra__reshaped_3` (the pair of types, .semilla/intent/step.rs) (false: the intent crate gives no compiled conversion for `fn extra__reshaped_3` (R103.1-1))
   intent (1 claim(s), 2 hint(s); a claim is a proof only if it is proved):
   ✗ i1 `#[change(shop::extra::run)] fn extra__changed_1()` (.semilla/intent/step.rs:3) (reason = "The run counts one more."): false: the compiler gives an error at this statement: error[E0433]: cannot find `extra` in `shop`
       the input is an exact input of the two versions: correct the claim or the code
-  ✗ i2 `#[rewrite(shop::extra::web)] fn extra__rewritten_in_2()` (.semilla/intent/step.rs:4): false: the compiler gives an error at this statement: error[E0433]: cannot find `extra` in `shop`
-      the input is an exact input of the two versions: correct the claim or the code
+  · i2 `#[rewrite(shop::extra::web)] fn extra__rewritten_in_2()` (.semilla/intent/step.rs:4): hint: the check of `--same 'rewrite fn extra__rewritten_in_2 in .semilla/intent/step.rs'` holds (fact a2 of the agent: holds: the closure pair fits 1 site(s) by the syntax, each with one binding (R110.1-1): `shop::extra::web` (src/lib.rs:-20)); a hint pairs the old and the new code and explains no body: a claim states the behavior
   ✗ i3 `#[relation()] fn extra__reshaped_3(old: (u32, usize))` (.semilla/intent/step.rs:5): false: the compiler gives an error at this statement: error[E0433]: cannot find `extra` in `shop`
       the input is an exact input of the two versions: correct the claim or the code
   semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
     ✗ false: i1 `#[change(shop::extra::run)] fn extra__changed_1()`: the compiler gives an error at this statement: error[E0433]: cannot find `extra` in `shop`
-    ✗ false: i2 `#[rewrite(shop::extra::web)] fn extra__rewritten_in_2()`: the compiler gives an error at this statement: error[E0433]: cannot find `extra` in `shop`
     ✗ false: i3 `#[relation()] fn extra__reshaped_3(old: (u32, usize))`: the compiler gives an error at this statement: error[E0433]: cannot find `extra` in `shop`
       note: the claims give no anchor: the intent crate has 4 error(s) of rustc and 2 error(s) of Semilla (`semilla intent check` shows them)
     changed bodies: no changed body
-  changed lines: 12; stated: 2 (form: 0, sentence only: 2; 3 statements, 2 explain no line); for Semilla: 10; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 10 (5 statements); no proposal: 0 (0 hunks); changed nodes: 8 in 6 entries, 2 real edits, 0 not mapped
+  changed lines: 12; stated: 4 (form: 2, sentence only: 2; 3 statements, 1 explain no line); for Semilla: 8; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 8 (4 statements); no proposal: 0 (0 hunks); changed nodes: 8 in 6 entries, 2 real edits, 0 not mapped
   a1 sentence on `shop::extra::run`: stated, not checked; only it explains 2 changed lines
   the errors of the intent files (the compiler; each statement at an error is false):
   > error[E0433]: cannot find `extra` in `shop`
@@ -185,8 +183,10 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   s.changed at .semilla/intent/step.rs:3 (group `extra`, a1): false; only it explains 2 changed line(s): src/lib.rs:27, src/lib.rs:-25
   cause: the compiler gives an error at this statement: error[E0433]: cannot find `extra` in `shop`
   causes: no control-flow change; 0 indirect difference(s) name it as a possible cause
-  s.rewritten_in at .semilla/intent/step.rs:4 (group `extra`, a2): false; only it explains 0 changed line(s)
-  cause: the compiler gives an error at this statement: error[E0433]: cannot find `extra` in `shop`
+  s.rewritten_in at .semilla/intent/step.rs:4 (group `extra`, a2): the form holds; only it explains 2 changed line(s): src/lib.rs:22, src/lib.rs:-20
+  check: the closure pair fits 1 site(s) by the syntax, each with one binding (R110.1-1): `shop::extra::web` (src/lib.rs:-20)
+  judgment: not decided: no compiled form of the fact: the intent crate gives no compiled closures for `fn extra__rewritten_in_2` (R97.1-1)
+  causes: no control-flow change; 0 indirect difference(s) name it as a possible cause
   s.reshaped at .semilla/intent/step.rs:5 (group `extra`, a3): false; only it explains 0 changed line(s)
   cause: the compiler gives an error at this statement: error[E0433]: cannot find `extra` in `shop`
   no proposal: 0 of 12 changed line(s) after the file
@@ -221,8 +221,8 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       note: no compare: no checked configuration compiles `shop::extra::start`
       ! spotlight: the same text as f1; it needs a reason: --reason 'shop::extra::start/tail=…'
   item `shop::extra::web`:
-  ◆ f5 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): changed path `crate::fee` → `low_fee` at `shop::extra::web/tail/callee` [semantics · no compare]
-      proposed by Semilla, not confirmed by the agent: a spotlight: inactive code: no checked configuration compiles the changed code (`#[cfg(feature = "extra")]` at src/lib.rs:5; `--features extra` checks it), so Semilla did not compare the edit; to confirm it: `s.reason_for("kind:inactive-code", "");`
+  ◆ f5 replace, syntax only (a2; R90.2-6, no MIR element; the matcher): changed path `crate::fee` → `low_fee` at `shop::extra::web/tail/callee` [semantics · no compare]
+      stated by a2: the form holds (`--same 'rewrite `fn extra__rewritten_in_2` (the closure form, .semilla/intent/step.rs)'`)
       note: no compare: no checked configuration compiles `shop::extra::web`
       ! spotlight: the same text as f1; it needs a reason: --reason 'shop::extra::web/tail/callee=…'
   cover: each of the 12 changed line(s) is in a fact

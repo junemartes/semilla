@@ -126,7 +126,7 @@ pub(crate) fn false_line(report: &semilla_core::report::StepReport, intent: &[se
     let found: Vec<String> = report
         .method_calls
         .iter()
-        .filter(|statement| statement.result == "false" && intent.iter().any(|file| file.path == statement.file))
+        .filter(|statement| statement.rejects() && intent.iter().any(|file| file.path == statement.file))
         .map(|statement| format!("{}:{}", statement.file, statement.line))
         .collect();
     (!found.is_empty()).then(|| {

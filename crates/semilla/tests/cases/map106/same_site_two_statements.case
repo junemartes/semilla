@@ -2,7 +2,8 @@ note: two statements with no scope and the same closures fit the same sites: one
 exit: 1
 option: --intent
 option: .semilla/intent/step.rs
-must_match: ✗ a1 same: rewrite `fn one`.*is a site of `fn one` and `fn two`, with the same scope and the same region: one place has one statement \(R106.2-4\)
+must_match: ✗ a1 same: rewrite `fn one`.*is a site of `fn one` and `fn two`, with the same scope: one place has one statement \(R106.2-4\)
+must_match: ✗ a2 same: rewrite `fn two`.*is a site of `fn one` and `fn two`, with the same scope: one place has one statement \(R106.2-4\)
 === both Cargo.toml
 [package]
 name = "shop"
@@ -55,29 +56,29 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
   ✗ fact a1 of the agent is false: `--same 'rewrite fn one in .semilla/intent/step.rs'`
   ✗ fact a2 of the agent is false: `--same 'rewrite fn two in .semilla/intent/step.rs'`
-  ✗ the intent claim i1 `#[rewrite()] fn one()` (.semilla/intent/step.rs:3): false: the check of `--same 'rewrite fn one in .semilla/intent/step.rs'` fails (fact a1 of the agent: false: the site `shop::first` (src/lib.rs:7) is a site of `fn one` and `fn two`, with the same scope and the same region: one place has one statement (R106.2-4))
-  ✗ the intent claim i2 `#[rewrite()] fn two()` (.semilla/intent/step.rs:8): false: the check of `--same 'rewrite fn two in .semilla/intent/step.rs'` fails (fact a2 of the agent: false: the site `shop::first` (src/lib.rs:7) is a site of `fn one` and `fn two`, with the same scope and the same region: one place has one statement (R106.2-4))
+  ✗ the intent claim i1 `#[rewrite()] fn one()` (.semilla/intent/step.rs:3): false: the check of `--same 'rewrite fn one in .semilla/intent/step.rs'` fails (fact a1 of the agent: false: the site `shop::first` (src/lib.rs:-7) is a site of `fn one` and `fn two`, with the same scope: one place has one statement (R106.2-4))
+  ✗ the intent claim i2 `#[rewrite()] fn two()` (.semilla/intent/step.rs:8): false: the check of `--same 'rewrite fn two in .semilla/intent/step.rs'` fails (fact a2 of the agent: false: the site `shop::first` (src/lib.rs:-7) is a site of `fn one` and `fn two`, with the same scope: one place has one statement (R106.2-4))
 
   facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
-  ✗ a1 same: rewrite `fn one` (the closure form, .semilla/intent/step.rs) (false: the site `shop::first` (src/lib.rs:7) is a site of `fn one` and `fn two`, with the same scope and the same region: one place has one statement (R106.2-4))
-  ✗ a2 same: rewrite `fn two` (the closure form, .semilla/intent/step.rs) (false: the site `shop::first` (src/lib.rs:7) is a site of `fn one` and `fn two`, with the same scope and the same region: one place has one statement (R106.2-4))
+  ✗ a1 same: rewrite `fn one` (the closure form, .semilla/intent/step.rs) (false: the site `shop::first` (src/lib.rs:-7) is a site of `fn one` and `fn two`, with the same scope: one place has one statement (R106.2-4))
+  ✗ a2 same: rewrite `fn two` (the closure form, .semilla/intent/step.rs) (false: the site `shop::first` (src/lib.rs:-7) is a site of `fn one` and `fn two`, with the same scope: one place has one statement (R106.2-4))
   intent (0 claim(s), 2 hint(s); a claim is a proof only if it is proved):
-  ✗ i1 `#[rewrite()] fn one()` (.semilla/intent/step.rs:3): false: the check of `--same 'rewrite fn one in .semilla/intent/step.rs'` fails (fact a1 of the agent: false: the site `shop::first` (src/lib.rs:7) is a site of `fn one` and `fn two`, with the same scope and the same region: one place has one statement (R106.2-4))
+  ✗ i1 `#[rewrite()] fn one()` (.semilla/intent/step.rs:3): false: the check of `--same 'rewrite fn one in .semilla/intent/step.rs'` fails (fact a1 of the agent: false: the site `shop::first` (src/lib.rs:-7) is a site of `fn one` and `fn two`, with the same scope: one place has one statement (R106.2-4))
       the input is an exact input of the two versions: correct the claim or the code
-  ✗ i2 `#[rewrite()] fn two()` (.semilla/intent/step.rs:8): false: the check of `--same 'rewrite fn two in .semilla/intent/step.rs'` fails (fact a2 of the agent: false: the site `shop::first` (src/lib.rs:7) is a site of `fn one` and `fn two`, with the same scope and the same region: one place has one statement (R106.2-4))
+  ✗ i2 `#[rewrite()] fn two()` (.semilla/intent/step.rs:8): false: the check of `--same 'rewrite fn two in .semilla/intent/step.rs'` fails (fact a2 of the agent: false: the site `shop::first` (src/lib.rs:-7) is a site of `fn one` and `fn two`, with the same scope: one place has one statement (R106.2-4))
       the input is an exact input of the two versions: correct the claim or the code
   semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
-    ✗ false: i1 `#[rewrite()] fn one()`: the check of `--same 'rewrite fn one in .semilla/intent/step.rs'` fails (fact a1 of the agent: false: the site `shop::first` (src/lib.rs:7) is a site of `fn one` and `fn two`, with the same scope and the same region: one place has one statement (R106.2-4))
-    ✗ false: i2 `#[rewrite()] fn two()`: the check of `--same 'rewrite fn two in .semilla/intent/step.rs'` fails (fact a2 of the agent: false: the site `shop::first` (src/lib.rs:7) is a site of `fn one` and `fn two`, with the same scope and the same region: one place has one statement (R106.2-4))
+    ✗ false: i1 `#[rewrite()] fn one()`: the check of `--same 'rewrite fn one in .semilla/intent/step.rs'` fails (fact a1 of the agent: false: the site `shop::first` (src/lib.rs:-7) is a site of `fn one` and `fn two`, with the same scope: one place has one statement (R106.2-4))
+    ✗ false: i2 `#[rewrite()] fn two()`: the check of `--same 'rewrite fn two in .semilla/intent/step.rs'` fails (fact a2 of the agent: false: the site `shop::first` (src/lib.rs:-7) is a site of `fn one` and `fn two`, with the same scope: one place has one statement (R106.2-4))
     changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
       MIR changes with no claim: `shop::first` (src/lib.rs:6): the full compare: `#[same(shop::first)] fn first_same() {}`; a difference: `#[change(shop::first)] fn first_change(c_before: &before::shop::Cart, c_after: &after::shop::Cart) -> bool { … }` or `#[different(shop::first)] fn first_different() -> bool { … }`
       MIR changes with no claim: `shop::second` (src/lib.rs:10): the full compare: `#[same(shop::second)] fn second_same() {}`; a difference: `#[change(shop::second)] fn second_change(c_before: &before::shop::Cart, c_after: &after::shop::Cart) -> bool { … }` or `#[different(shop::second)] fn second_different() -> bool { … }`
   changed lines: 4; stated: 0 (form: 0, sentence only: 0; 2 statements, 2 explain no line); for Semilla: 4; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 4 (1 statement); no proposal: 0 (0 hunks); changed nodes: 2 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 10 in entries (2 implicit), 0 in the section of R92.4-1
   what each statement proves:
   #[rewrite] fn one at .semilla/intent/step.rs:3 (a1): false; only it explains 0 changed line(s)
-  cause: the site `shop::first` (src/lib.rs:7) is a site of `fn one` and `fn two`, with the same scope and the same region: one place has one statement (R106.2-4)
+  cause: the site `shop::first` (src/lib.rs:-7) is a site of `fn one` and `fn two`, with the same scope: one place has one statement (R106.2-4)
   #[rewrite] fn two at .semilla/intent/step.rs:8 (a2): false; only it explains 0 changed line(s)
-  cause: the site `shop::first` (src/lib.rs:7) is a site of `fn one` and `fn two`, with the same scope and the same region: one place has one statement (R106.2-4)
+  cause: the site `shop::first` (src/lib.rs:-7) is a site of `fn one` and `fn two`, with the same scope: one place has one statement (R106.2-4)
   no proposal: 0 of 4 changed line(s) after the file
   real edits:
   item `shop::first`:

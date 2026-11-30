@@ -534,6 +534,14 @@ pub(crate) fn apply(input: &StepInput, bodies: &impl crate::BodyOracle, outcome:
     // not checked.
     let broken = matches!(bodies.intent_anchors(input.step), Some(Err(_)));
     let messages = if broken { bodies.intent_messages(input.step) } else { Vec::new() };
+    // [R110.1-2] The cause of no compiled form of each pair of code that holds by the syntax.
+    let untranslated: BTreeMap<String, String> = outcome
+        .transforms
+        .rewrites
+        .statements
+        .iter()
+        .filter_map(|statement| Some((statement.text(), statement.untranslated.clone()?)))
+        .collect();
     let report = &mut outcome.report;
     report.intent_messages = messages.iter().map(|(_, _, text)| text.clone()).collect();
     let mut found: Vec<MethodStatement> = Vec::new();
@@ -599,8 +607,9 @@ pub(crate) fn apply(input: &StepInput, bodies: &impl crate::BodyOracle, outcome:
                 .or_else(|| claim.map(|at| report.intent_claims[at].id.clone()))
                 .unwrap_or_default();
             // [R105.7-3] A compiler error: at the call, the statement is false; else a statement
-            // that needs the compiled file is not checked.
-            if broken {
+            // that needs the compiled file is not checked. [R110.1-2] A pair of code is checked
+            // on the syntax: the error gives only its judgment.
+            if broken && call.kind != "rewrite" {
                 let end = call.end_line.max(call.line);
                 if let Some((_, _, text)) = messages
                     .iter()
@@ -617,7 +626,7 @@ pub(crate) fn apply(input: &StepInput, bodies: &impl crate::BodyOracle, outcome:
                 }
                 let compiled = matches!(
                     call.kind.as_str(),
-                    "rewrite" | "relation" | "same" | "different" | "new" | "removed" | "invariant" | "contract" | "lemma"
+                    "relation" | "same" | "different" | "new" | "removed" | "invariant" | "contract" | "lemma"
                 ) || (call.kind == "change"
                     && claim.is_some_and(|at| !matches!(report.intent_claims[at].result, IntentResult::Stated)));
                 if compiled {
@@ -662,6 +671,10 @@ pub(crate) fn apply(input: &StepInput, bodies: &impl crate::BodyOracle, outcome:
                         fact.result = format!("false: {cause} (R105.3-8)");
                         entry.result = "false".into();
                         entry.cause = cause;
+                    } else if let Some(cause) = result.strip_prefix("not placed: ").filter(|_| !holds) {
+                        // [R110.2-2] A statement that the item tree cannot place.
+                        entry.result = "not placed".into();
+                        entry.cause = cause.to_string();
                     } else if !holds {
                         entry.result = "false".into();
                         entry.cause = std::iter::once(result.trim_start_matches("false: ").to_string())
@@ -695,7 +708,11 @@ pub(crate) fn apply(input: &StepInput, bodies: &impl crate::BodyOracle, outcome:
                                     format!("; case table: {}", count_text(&labels))
                                 };
                                 entry.check = format!("{}{binding}{table}", result.trim_start_matches("holds: "));
-                                entry.judgment = judgment;
+                                // [R110.1-2] A fact that pass B cannot translate is never equal code.
+                                entry.judgment = match untranslated.get(&report.agent_facts[at].text) {
+                                    Some(cause) => format!("not decided: no compiled form of the fact: {cause}"),
+                                    None => judgment,
+                                };
                             }
                             "rename" | "moved" => {
                                 entry.check = result.trim_start_matches("holds: ").to_string();

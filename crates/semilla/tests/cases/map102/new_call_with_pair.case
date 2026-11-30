@@ -52,18 +52,18 @@ build check: passes (the build of the compiled check)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
   facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
-  ✓ a1 same: rewrite `fn clamp_first` (the closure form, .semilla/intent/step.rs) (holds: the closure pair fits 1 site(s), each with one binding (R97.2-2): `depot::total` (src/lib.rs:-10))
+  ✓ a1 same: rewrite `fn clamp_first` (the closure form, .semilla/intent/step.rs) (holds: the closure pair fits 1 site(s) by the syntax, each with one binding (R110.1-1): `depot::total` (src/lib.rs:-10))
       places: depot::total/tail/args[0]
       entries, in the list below: f1
   intent (0 claim(s), 1 hint(s); a claim is a proof only if it is proved):
-  · i1 `#[rewrite(depot::total)] fn clamp_first()` (.semilla/intent/step.rs:3): hint: the check of `--same 'rewrite fn clamp_first in .semilla/intent/step.rs'` holds (fact a1 of the agent: holds: the closure pair fits 1 site(s), each with one binding (R97.2-2): `depot::total` (src/lib.rs:-10)); a hint pairs the old and the new code and explains no body: a claim states the behavior
+  · i1 `#[rewrite(depot::total)] fn clamp_first()` (.semilla/intent/step.rs:3): hint: the check of `--same 'rewrite fn clamp_first in .semilla/intent/step.rs'` holds (fact a1 of the agent: holds: the closure pair fits 1 site(s) by the syntax, each with one binding (R110.1-1): `depot::total` (src/lib.rs:-10)); a hint pairs the old and the new code and explains no body: a claim states the behavior
   semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
     changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
       MIR changes with no claim: `depot::total` (src/lib.rs:9): the full compare: `#[same(depot::total)] fn total_same() {}`; a difference: `#[change(depot::total)] fn total_change(x: u32) -> bool { … }` or `#[different(depot::total)] fn total_different() -> bool { … }`
   changed lines: 2; stated: 2 (form: 2, sentence only: 0; 1 statement); for Semilla: 0; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 4 in entries (0 implicit), 0 in the section of R92.4-1
   what each statement proves:
   #[rewrite(depot::total)] fn clamp_first at .semilla/intent/step.rs:3 (a1): the form holds; only it explains 2 changed line(s): src/lib.rs:10, src/lib.rs:-10
-  check: the closure pair fits 1 site(s), each with one binding (R97.2-2): `depot::total` (src/lib.rs:-10); at the first site the parameter `x` binds to `x`; case table: 1 changed
+  check: the closure pair fits 1 site(s) by the syntax, each with one binding (R110.1-1): `depot::total` (src/lib.rs:-10); at the first site the parameter `x` binds to `x`; case table: 1 changed
   judgment: not decided: the form cannot decide; the old code calls `double`, and the new code calls `double`, `clamp` (f1: case 1)
   causes: control flow: +1 call (`clamp`), +2 arrows, −1 arrow; 0 indirect difference(s) name it as a possible cause
   no proposal: 0 of 2 changed line(s) after the file

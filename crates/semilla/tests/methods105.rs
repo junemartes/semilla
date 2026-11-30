@@ -5,8 +5,8 @@
 //! - [R105.7-1] `semilla remaining --intent FILE` on a stored step gives the result of
 //!   `semilla step --intent FILE` for each statement (one check, one result), also for a false
 //!   statement.
-//! - [R106.21-3] In a step of `--fast` (no compiled code), a statement that pass A places waits
-//!   for the compiled check: it is not false, and its lines are pending.
+//! - [R110.4-1] In a step of `--fast` (no compiled code), a pair of code holds by the syntax:
+//!   its lines are a form that holds, and only its judgment waits for the compiled code.
 //! - [R106.30-1] `semilla step --early-map` prints the map of pass A on the error output before
 //!   the compiled check, and the final text of the step does not change.
 
@@ -231,9 +231,9 @@ fn the_check_on_a_stored_step_gives_the_result_of_the_step_for_each_statement() 
 }
 
 #[test]
-fn a_statement_that_pass_a_places_waits_for_the_compiled_check_in_a_fast_step() {
-    // [R106.21-3] With `--fast` and no background check, the two forms of the pair of code are
-    // pending: the step is stored, and the lines of the statement are not a form that holds.
+fn a_pair_of_code_holds_by_the_syntax_in_a_fast_step() {
+    // [R110.4-1] With `--fast` and no background check, the two forms of the pair of code hold by
+    // the syntax: the step is stored, and the lines of the statement are a form that holds.
     for (file, text) in [("methods.rs", METHODS), ("attributes.rs", ATTRIBUTES)] {
         let dir = common::TestDir::new();
         let repo = repo(dir.path());
@@ -243,12 +243,12 @@ fn a_statement_that_pass_a_places_waits_for_the_compiled_check_in_a_fast_step() 
         assert_eq!(code, 0, "{out}");
         assert!(out.contains("accepted (phase 1;"), "{out}");
         assert!(
-            out.lines().any(|line| line.trim_start().starts_with("… a1 same: rewrite")
-                && line.contains("(pending: the closure pair fits 1 site(s) by the syntax")),
+            out.lines()
+                .any(|line| line.trim_start().starts_with("✓ a1 same: rewrite")
+                    && line.contains("(holds: the closure pair fits 1 site(s) by the syntax")),
             "{out}"
         );
-        assert!(out.contains(", pending: 2; "), "{out}");
-        assert!(!out.contains("no compiled closures"), "{out}");
+        assert!(!out.contains(", pending: "), "{out}");
     }
     // Negative: closures that the syntax fits to no node are false, and the cause says why.
     let dir = common::TestDir::new();
@@ -261,7 +261,7 @@ fn a_statement_that_pass_a_places_waits_for_the_compiled_check_in_a_fast_step() 
         &[("SEMILLA_NO_WORKER", "1")],
     );
     assert_eq!(code, 1, "{out}");
-    assert!(out.contains("false: the closures fit no changed node by the syntax (R106.17-1)"), "{out}");
+    assert!(out.contains("false: no site by the syntax (R110.1-1)"), "{out}");
 }
 
 #[test]
@@ -292,7 +292,7 @@ fn the_map_of_pass_a_comes_first_on_the_error_output_and_the_final_text_does_not
         "{}",
         early.2
     );
-    assert!(early.2.contains("(pending: the closure pair fits 1 site(s) by the syntax"), "{}", early.2);
+    assert!(early.2.contains("(holds: the closure pair fits 1 site(s) by the syntax"), "{}", early.2);
     assert!(early.2.contains("pass A: end of the map"), "{}", early.2);
     // Negative: with no option and no terminal, the error output has no map, and the two
     // outputs are one text.

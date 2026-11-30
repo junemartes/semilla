@@ -1374,6 +1374,9 @@ struct PassA {
     owners: BTreeMap<usize, String>,
     entries: BTreeSet<Vec<usize>>,
     remaining: Vec<String>,
+    /// [R110.4-1] The result of each statement of the block "what each statement proves": the
+    /// method with its place, and the result (`the form holds`, `false`, `not placed`, …).
+    results: BTreeMap<String, String>,
 }
 
 /// [R106.11-1] The view of pass A from the full text of a step (`semilla expand --step 0`) and
@@ -1382,6 +1385,20 @@ struct PassA {
 fn pass_a_view(full_text: &str, remaining: &str) -> PassA {
     let mut view = PassA::default();
     let mut entries: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+    view.results = full_text
+        .lines()
+        .map(str::trim_start)
+        .skip_while(|line| *line != "what each statement proves:")
+        .filter_map(|line| {
+            let (head, rest) = line.split_once("): ")?;
+            let (statement, _) = head.rsplit_once(" (")?;
+            // A statement line names its place: `METHOD at FILE:LINE (…): RESULT; …`.
+            let (_, place) = statement.rsplit_once(" at ")?;
+            let (_, line) = place.rsplit_once(':')?;
+            (!line.is_empty() && line.chars().all(|character| character.is_ascii_digit()))
+                .then(|| (statement.to_string(), rest.split(';').next().unwrap_or_default().to_string()))
+        })
+        .collect();
     for line in full_text.lines().map(str::trim_start) {
         if let Some(count) = line.strip_prefix("each changed node (of ").and_then(|rest| rest.strip_suffix("):")) {
             view.nodes = count.parse().ok();
@@ -1456,6 +1473,23 @@ fn pass_b_differences(full: &PassA, alone: &PassA) -> Vec<String> {
             "the entries differ: with pass B {}; with no pass B {}",
             text(&full.entries),
             text(&alone.entries)
+        ));
+    }
+    let results: Vec<String> = full
+        .results
+        .iter()
+        .filter(|(statement, result)| alone.results.get(*statement) != Some(*result))
+        .map(|(statement, result)| {
+            format!(
+                "{statement}: {result} / {}",
+                alone.results.get(statement).map_or("no statement", String::as_str)
+            )
+        })
+        .collect();
+    if !results.is_empty() {
+        problems.push(format!(
+            "the result of a statement differs (with pass B / with no pass B): {}",
+            results.join(", ")
         ));
     }
     if full.remaining != alone.remaining {
@@ -1547,6 +1581,11 @@ impl PassB {
         let kinds: Vec<&str> = differences
             .iter()
             .filter_map(|text| {
+                // The words of a statement name (`fn count`) are no kind: a difference of a result
+                // has its own start.
+                if text.starts_with("the result of a statement") {
+                    return Some("result");
+                }
                 ["count", "owner", "entries", "remaining", "error"]
                     .into_iter()
                     .find(|kind| text.contains(kind))
@@ -3839,6 +3878,39 @@ fn the_twentieth_property_finds_a_node_in_another_entry_and_another_owner() {
     // Negative: one more node.
     let more = full.replace("(of 3)", "(of 4)");
     assert!(pass_b_differences(&view, &pass_a_view(&more, remaining))[0].contains("Some(3) with pass B and Some(4)"));
+}
+
+/// [R110.4-1] Property 20 compares the result of each statement too: the same result with pass
+/// B and with no pass B passes, another result fails with the kind "result".
+#[test]
+fn the_twentieth_property_finds_a_statement_with_another_result() {
+    let block = |result: &str| {
+        format!(
+            "  what each statement proves:\n  s.rewritten at .semilla/intent/step.rs:3 (group `g`, a1): {result}; only it explains 2 changed line(s): src/lib.rs:2\n  check: the closure pair fits 1 site(s)\n  judgment: equal code\n"
+        )
+    };
+    let full = pass_a_view(&block("the form holds"), "");
+    assert_eq!(
+        full.results.get("s.rewritten at .semilla/intent/step.rs:3").map(String::as_str),
+        Some("the form holds")
+    );
+    assert_eq!(full.results.len(), 1, "{:?}", full.results);
+    // A line of an entry below the block is no statement.
+    let more = format!(
+        "{}  ◆ f1 inline (a1; R94.2-1, the MIR at `shop::total/tail` (x): y) [semantics]\n  the types at the sites: `a` (`T` = `u32`): z\n",
+        block("the form holds")
+    );
+    assert_eq!(pass_a_view(&more, "").results, full.results);
+    assert_eq!(
+        pass_b_differences(&full, &pass_a_view(&block("the form holds"), "")),
+        Vec::<String>::new()
+    );
+    let problems = pass_b_differences(&full, &pass_a_view(&block("pending"), ""));
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    assert!(
+        problems[0].contains("s.rewritten at .semilla/intent/step.rs:3: the form holds / pending"),
+        "{problems:?}"
+    );
 }
 
 /// [R106.11-1] The known list of property 20 only gets shorter: a new difference fails, a case of

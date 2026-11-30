@@ -64,8 +64,10 @@ The decisions of batch 10n for each list of the audit are in design 65.3 and 65.
 | `crates/semilla-ui/src/api.rs` | `fn path "1"` | tool | the texts of a true value of an option of the review server |
 | `crates/semilla-ui/src/search.rs` | `const KEYS` | tool | the keys of the search of the review page (its own options) |
 | `crates/semilla-verify/src/agent.rs` | `fn plain_names "self"` | language | the keywords that are not names of items (`self`, `true`, `false`, `_`) |
-| `crates/semilla-verify/src/astmap/fit.rs` | `fn names "crate"` | language | the path keywords of Rust (`crate`, `self`, `super`, `Self`) before the parts of a path of the code; the syntax fit of a pair of code (R106.17-1); pass B gives the definitions |
-| `crates/semilla-verify/src/astmap/fit.rs` | `fn separates ","` | language | the tokens of Rust that end a value (`,`, `;`, `=>`); a hole of a pair of code never binds over them (R106.17-1) |
+| `crates/semilla-verify/src/astmap/fit/tok.rs` | `fn names "crate"` | language | the path keywords of Rust (`crate`, `self`, `super`, `Self`) before the parts of a path of the code; the syntax fit of a pair of code (R106.17-1); pass B gives the definitions |
+| `crates/semilla-verify/src/astmap/fit/tok.rs` | `fn separates ","` | language | the tokens of Rust that end a value (`,`, `;`, `=>`); a hole of a pair of code never binds over them (R106.17-1) |
+| `crates/semilla-verify/src/astmap/fit/tok.rs` | `const PATTERN_WORDS` | language | the keywords and the literal words of Rust that a pattern can have and that bind no name (`mut`, `ref`, `box`, `if`, `let`, `in`, `true`, `false`, `_`); a local of a closure is each other name of a pattern (R110.3-3) |
+| `crates/semilla-verify/src/astmap/fit.rs` | `fn type_path "mut"` | language | the words of Rust before the path of a type (`mut`, `dyn`, `impl`); the path of a type of a hole and of a parameter has no such word (R110.3-7) |
 | `crates/semilla-verify/src/astmap/types.rs` | `fn names_new "crate"` | language | the path keywords of Rust (`crate`, `self`, `super`) before the parts of a path of the new type; the syntax site of a stated pair of types (R106.20-1); pass B gives the definitions |
 | `crates/semilla-verify/src/checks.rs` | `fn check_add_statement "let"` | tool | the kinds of the statement nodes of the syntax tree of Semilla |
 | `crates/semilla-verify/src/checks.rs` | `fn check_add_statement "return"` | language | the jump expressions of the Rust language |
@@ -96,7 +98,7 @@ The decisions of batch 10n for each list of the audit are in design 65.3 and 65.
 | `crates/semilla-verify/src/lib.rs` | `fn line_counts "add-item"` | tool | the names of the claim operations of Semilla (its own options) |
 | `crates/semilla-verify/src/lib.rs` | `fn verify_core "no-io"` | tool | the names of the claim operations of Semilla (its own options) |
 | `crates/semilla-verify/src/linediff.rs` | `const REMOVED_ENV` | tool | the environment variables of git that change the repository of a command |
-| `crates/semilla-verify/src/methods.rs` | `fn apply "rewrite"` | tool | the attributes of the intent language whose check needs the compiled intent file (design 105, R105.7-3: such a statement is "not checked" after a compiler error) |
+| `crates/semilla-verify/src/methods.rs` | `fn apply "relation"` | tool | the attributes of the intent language whose check needs the compiled intent file (design 105, R105.7-3: such a statement is "not checked" after a compiler error; a pair of code is checked on the syntax, R110.1-2) |
 | `crates/semilla-verify/src/methods.rs` | `const KEEPS` | tool | the two labels of the case table of Semilla that keep the behavior (design 105, R105.5-1: `Same` holds when each case has one of them) |
 | `crates/semilla-verify/src/opaque.rs` | `const DOC_FEATURES` | tool | the features of the compiler that change only the documentation |
 | `crates/semilla-verify/src/opaque.rs` | `const NUMERIC` | language | the numeric types of the Rust language |

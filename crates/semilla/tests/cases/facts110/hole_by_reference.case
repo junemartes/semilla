@@ -1,0 +1,80 @@
+note: refusal class 1, positive: a hole of a reference type whose compiled form reborrows the place; the syntax has no reborrow, so the statement holds
+option: --intent
+option: .semilla/intent/step.rs
+exit: 0
+must_match: a1\): the form holds
+=== both Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+=== both .gitignore
+/.semilla/
+=== old src/lib.rs
+pub struct Cart {
+    pub items: Vec<u32>,
+}
+
+pub fn reset(c: &mut Cart) {
+    c.items.clear();
+}
+=== new src/lib.rs
+pub struct Cart {
+    pub items: Vec<u32>,
+}
+
+pub fn reset(c: &mut Cart) {
+    c.items.truncate(0);
+}
+=== new .semilla/intent/step.rs
+/// A reset keeps the capacity.
+fn reset_keeps(s: &mut Step) {
+    s.rewritten(
+        |c: &mut before::shop::Cart| c.items.clear(),
+        |c: &mut after::shop::Cart| c.items.truncate(0),
+        "The reset truncates the list.",
+    );
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
+  ✓ a1 same: rewrite `fn reset_keeps__rewritten_1` (the closure form, .semilla/intent/step.rs) (holds: the closure pair fits 1 site(s) by the syntax, each with one binding (R110.1-1): `shop::reset` (src/lib.rs:-6))
+      places: shop::reset/S0
+      entries, in the list below: f1
+  intent (0 claim(s), 1 hint(s); a claim is a proof only if it is proved):
+  · i1 `#[rewrite()] fn reset_keeps__rewritten_1()` (.semilla/intent/step.rs:3): hint: the check of `--same 'rewrite fn reset_keeps__rewritten_1 in .semilla/intent/step.rs'` holds (fact a1 of the agent: holds: the closure pair fits 1 site(s) by the syntax, each with one binding (R110.1-1): `shop::reset` (src/lib.rs:-6)); a hint pairs the old and the new code and explains no body: a claim states the behavior
+  semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
+    changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
+      MIR changes with no claim: `shop::reset` (src/lib.rs:5): the full compare: `#[same(shop::reset)] fn reset_same() {}`; a difference: `#[change(shop::reset)] fn reset_change(mut c_before: before::shop::Cart, mut c_after: after::shop::Cart) -> bool { … }` or `#[different(shop::reset)] fn reset_different() -> bool { … }`
+  changed lines: 2; stated: 2 (form: 2, sentence only: 0; 1 statement); for Semilla: 0; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 1 in entries (0 implicit), 0 in the section of R92.4-1
+  what each statement proves:
+  s.rewritten at .semilla/intent/step.rs:3 (group `reset_keeps`, a1): the form holds; only it explains 2 changed line(s): src/lib.rs:6, src/lib.rs:-6
+  check: the closure pair fits 1 site(s) by the syntax, each with one binding (R110.1-1): `shop::reset` (src/lib.rs:-6); at the first site the parameter `c` binds to `c`; case table: 1 removed, 2 new
+  judgment: different: f1: case 1 (each input): removed (before: returns `()`)
+  causes: hidden effects: 1 changed call target (`Vec::<u32>::clear` → `Vec::<u32>::truncate`); 0 indirect difference(s) name it as a possible cause
+  no proposal: 0 of 2 changed line(s) after the file
+  real edits:
+  item `shop::reset`:
+  ◆ f1 replace (a1; R97.3-1, the form of `fn reset_keeps__rewritten_1` holds at 1 site(s): `shop::reset` (src/lib.rs:6); 3 case(s): 1 removed, 2 new (form); at the first site the parameter `c` binds to `c`; a real edit that the statement states (statement 1)): changed method_call: `c.items.clear()` → `c.items.truncate(0)` at `shop::reset/S0` [semantics · code different]
+      stated by a1: the form holds (`--same 'rewrite `fn reset_keeps__rewritten_1` (the closure form, .semilla/intent/step.rs)'`)
+      case 1 (each input): removed (before: returns `()`)
+      case 2 (`Lt((((*c).Cart.items: Vec<u32>).Vec.len: usize), const usize = 0)` is `0`): new (after: returns `()`)
+      case 3 (`Lt((((*c).Cart.items: Vec<u32>).Vec.len: usize), const usize = 0)` is not `0`): new (after: returns `()`)
+      affected bodies: shop::reset
+      graph: same structure: 1 changed call target (`Vec::<u32>::clear` → `Vec::<u32>::truncate`); see the case table
+      control flow: ~ call `Vec::<u32>::clear` → `Vec::<u32>::truncate` (src/lib.rs:-6, src/lib.rs:6)
+      equivalence: MIR changes
+  cover: each of the 2 changed line(s) is in a fact
+  map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  control flow: 1 body
+    shop::reset (src/lib.rs:5): same structure: 1 changed call target; MIR changes
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 0 proposed by Semilla (0 statements)
+=== positions
+◆ f1 replace (a1; R97.3-1, the form of `fn reset_keeps__rewritten_1` holds at 1 site(s): `shop::reset` (src/lib.rs:6); 3 case(s): 1 removed, 2 new (form); at the first site the parameter `c` binds to `c`; a real edit that the statement states (statement 1)): changed method_call: `c.items.clear()` → `c.items.truncate(0)` at `shop::reset/S0` [semantics · code different]
+    lines: src/lib.rs:6, src/lib.rs:-6

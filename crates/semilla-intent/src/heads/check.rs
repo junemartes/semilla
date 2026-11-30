@@ -163,6 +163,7 @@ impl Checker<'_> {
             signature: function.signature.clone(),
             closure: false,
             closures: Vec::new(),
+            closure_types: Vec::new(),
             sentence: false,
             first: 0,
             conversion: false,
@@ -342,6 +343,14 @@ impl Checker<'_> {
         if let Some(ast::Expr::TupleExpr(tuple)) = function.item.body().and_then(|body| body.tail_expr()) {
             head.closures.extend(tuple.fields().filter_map(|field| match field {
                 ast::Expr::ClosureExpr(closure) => Some(closure_parts(&closure)),
+                _ => None,
+            }));
+            head.closure_types.extend(tuple.fields().filter_map(|field| match field {
+                ast::Expr::ClosureExpr(closure) => Some(closure.param_list().map_or_default(|list| {
+                    list.params()
+                        .map(|param| param.ty().map_or_default(|ty| ty.syntax().text().to_string()))
+                        .collect()
+                })),
                 _ => None,
             }));
         }

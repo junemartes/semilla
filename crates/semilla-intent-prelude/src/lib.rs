@@ -513,9 +513,16 @@ impl Step {
     /// sure), or `not decided` (for example: the two sides call two other functions). A closure calls the items of its version: `before::` in `old`,
     /// `after::` in `new`. Two closures can have no parameter (a pair of code with no hole).
     ///
-    /// **What does not change the fit.** The names of the parameters and of the bindings in a
-    /// closure (Semilla compares the compiled code, where a name is only a place), and an outer
-    /// `unsafe` block around the code (the compiled code is the same).
+    /// **How the code fits.** Semilla checks the statement on the syntax trees of the two
+    /// versions: at each site the old code is the old closure body and the new code is the new
+    /// closure body, token for token, with one value for each parameter. A parameter binds one or
+    /// more tokens of the code, never over `,`, `;`, or `=>`; `mut v` is the parameter `v`. A
+    /// closure with a block body (`{ let t = o; t.unwrap_or(0) }`) fits the statements of one
+    /// block. A name that the closure binds (after `let`, in an arm pattern) fits another name
+    /// of the code, the same name at each use. An outer `unsafe` block on one side does not
+    /// change the fit. A literal through a `let` of the code is other tokens: copy the `let` into
+    /// the closure. The compiled code gives only the judgment; it never makes the statement
+    /// false.
     ///
     /// **The limit of a closure.** An operation whose two operands can change their order (`+`,
     /// `*`, `&`, `|`, `^`, `==`, `!=`) gives two forms when one operand is a hole. A closure can

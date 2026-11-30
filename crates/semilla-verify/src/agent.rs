@@ -224,10 +224,10 @@ fn transformation(check: &Check, plan: &crate::transforms::Plan, inline: bool, b
         .collect()
 }
 
-/// [R97.2-2] [R97.5-1] The check of a closure form of `#[rewrite]` (design 97): the statement
-/// holds when its closure pair fits at least one site, and the nodes of its sites are below it.
-/// A statement with no site (or with an error of its closures) is false, with the nearest
-/// candidates.
+/// [R110.1-1] [R97.5-1] The check of a closure form of `#[rewrite]`: the statement holds when
+/// its closure pair fits at least one site by the syntax, and the nodes of its sites are below
+/// it. A statement with no site is false (or not placed), with the cause of pass A. The
+/// compiled check gives only the judgment.
 fn closure_statement(check: &Check, plan: &crate::transforms::Plan, name: &str, file: &str, result: &mut AgentFact) -> Vec<usize> {
     result.text = format!("rewrite `fn {name}` (the closure form, {file})");
     let Some(statement) = plan
@@ -243,66 +243,19 @@ fn closure_statement(check: &Check, plan: &crate::transforms::Plan, name: &str, 
         return Vec::new();
     };
     if let Some(cause) = &statement.error {
-        let near = if statement.nearest.is_empty() {
-            String::new()
-        } else {
-            format!("; the nearest candidates: {}", statement.nearest.join("; "))
-        };
-        result.result = format!("false: {cause}{near}");
+        result.result.clone_from(cause);
         return Vec::new();
     }
     result.holds = true;
-    let units = (0..check.units.len())
-        .filter(|unit| check.units[*unit].edit.is_some_and(|edit| statement.edits.contains(&edit)))
-        .collect();
-    // [R106.21-3] Pass A places the statement, and no compiled code is compared.
-    if statement.pending > 0 {
-        result.pending = true;
-        result.result = format!(
-            "pending: the closure pair fits {} site(s) by the syntax (R106.17-1); it waits for the compiled check ({}): no compiled code is compared, so it gives no guarantee",
-            statement.pending,
-            crate::rewrites::RULE_PENDING
-        );
-        return units;
-    }
-    let same = statement.sites.iter().filter(|site| site.same).count();
-    // [R107.5-2] The line of a site is a line of the old tree: it has the `-` sign.
-    let sites: Vec<String> = statement
-        .sites
-        .iter()
-        .map(|site| format!("`{}` ({}:-{})", site.body, site.file, site.line))
-        .collect();
-    let kept = if statement.kept.is_empty() {
-        String::new()
-    } else {
-        format!(
-            "; {} place(s) keep the old form with no edit ({})",
-            statement.kept.len(),
-            crate::rewrites::RULE_KEPT
-        )
-    };
-    let same = if same == 0 {
-        String::new()
-    } else {
-        format!("; {same} with the same compiled code ({})", crate::rewrites::RULE_ENTRY)
-    };
-    // [R106.2-4] A site of two statements belongs to one of them.
-    let given = if statement.given.is_empty() {
-        String::new()
-    } else {
-        format!(
-            "; {} site(s) belong to another statement (R106.2-4): {}",
-            statement.given.len(),
-            statement.given.join("; ")
-        )
-    };
     result.result = format!(
-        "holds: the closure pair fits {} site(s), each with one binding ({}): {}{same}{kept}{given}",
-        statement.sites.len(),
-        crate::rewrites::RULE_SITE,
-        sites.join(", ")
+        "holds: the closure pair fits {} site(s) by the syntax, each with one binding ({}): {}",
+        statement.places.len(),
+        crate::astmap::RULE_SYNTAX,
+        statement.places.join(", ")
     );
-    units
+    (0..check.units.len())
+        .filter(|unit| check.units[*unit].edit.is_some_and(|edit| statement.edits.contains(&edit)))
+        .collect()
 }
 
 /// [R103.1-1] [R103.4-1] The check of a pair of types `#[relation]` (design 103): the statement
