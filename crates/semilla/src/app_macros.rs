@@ -24,8 +24,7 @@ impl App {
             .outcomes
             .into_iter()
             .next()
-            .map(|outcome| outcome.renames)
-            .unwrap_or_default();
+            .map_or_default(|outcome| outcome.renames);
         let versions = semilla_verify::macros::Versions {
             units: [&units[0], &units[1]],
             trees: [&trees[0], &trees[1]],
