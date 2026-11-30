@@ -132,7 +132,7 @@ impl Pair {
         let start = [format!("fn {name}("), format!("fn {name}<")]
             .iter()
             .find_map(|head| text.find(head.as_str()))?;
-        let tokens = Tok::list(&text[start..], &BTreeSet::new())?;
+        let tokens = Tok::list(&text[start..])?;
         let open = tokens.iter().position(|token| matches!(token, Tok::Group('(', _)))?;
         // A generic parameter: the name after `<` or `,` of the list after the function name.
         let generics: BTreeSet<String> = tokens[2..open]
