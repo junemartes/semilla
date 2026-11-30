@@ -431,6 +431,10 @@ enum Command {
         /// Print only the expansion after the step.
         #[arg(long)]
         after: bool,
+        /// Print each macro call of the step whose expanded code differs, with the class of
+        /// each difference and its data (design 118). The step result does not change.
+        #[arg(long, conflicts_with_all = ["place", "before", "after", "full"])]
+        macros: bool,
     },
     /// Build the index of the working tree in `.semilla/index.json`.
     Index,

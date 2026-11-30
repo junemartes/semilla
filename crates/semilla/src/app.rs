@@ -37,6 +37,9 @@ mod status;
 mod summary;
 pub(crate) use summary::summary_line;
 
+#[path = "app_macros.rs"]
+mod macros;
+use macros::ExpansionSides;
 #[path = "app_tag.rs"]
 mod tag;
 
@@ -2456,12 +2459,20 @@ impl App {
             step.map_or_default(|step| format!(" --step {step}")),
             commit.map_or_default(|commit| format!(" --commit {commit}"))
         );
+        let (units, trees) = self.expansion_sides(&before, &after)?;
+        semilla_verify::expand::view(place, [&units[0], &units[1]], [&trees[0], &trees[1]], full, sides, &again)
+            .map_err(|error| anyhow::anyhow!(error))
+    }
+
+    /// The expansion records and the source trees of the two versions of a step: the build
+    /// code of the two trees, with the cache of the records.
+    pub(crate) fn expansion_sides(&mut self, before: &str, after: &str) -> Result<ExpansionSides> {
         let step = Step {
             index: 0,
             intent: "expand".into(),
             claims: Vec::new(),
-            tree_before: before.clone(),
-            tree_after: after.clone(),
+            tree_before: before.to_string(),
+            tree_after: after.to_string(),
             reasons: BTreeMap::default(),
             syntax_only: false,
             build_check: None,
@@ -2470,8 +2481,8 @@ impl App {
             configurations: Some(self.request_list()),
         };
         let set = ChangeSet {
-            base_tree: before.clone(),
-            head_tree: after.clone(),
+            base_tree: before.to_string(),
+            head_tree: after.to_string(),
             steps: vec![step.clone()],
             ..Default::default()
         };
@@ -2486,9 +2497,8 @@ impl App {
         };
         let units =
             semilla_verify::BodyOracle::expansions(&oracle, &step).context("the compiled build of the two trees gives no expansion records")?;
-        let trees = [self.workspace(&before)?, self.workspace(&after)?];
-        semilla_verify::expand::view(place, [&units[0], &units[1]], [&trees[0], &trees[1]], full, sides, &again)
-            .map_err(|error| anyhow::anyhow!(error))
+        let trees = [self.workspace(before)?, self.workspace(after)?];
+        Ok((units, trees))
     }
 
     /// The step that a full-text command names (R76.1-1), as a change set of the one step, and

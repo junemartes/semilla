@@ -114,6 +114,8 @@ pub struct ExpansionUnit {
     pub names: Option<std::sync::Arc<semilla_core::namerec::Record>>,
     /// [R112.2-1] The front end record of the unit (design 112), or `None`.
     pub front: Option<std::sync::Arc<semilla_core::front::Record>>,
+    /// [R118-1] The index file of the macro record of the unit (design 117), or `None`.
+    pub macros: Option<PathBuf>,
 }
 
 impl ExpansionUnit {
@@ -268,7 +270,7 @@ fn anchor(index: &semilla_syntax::ItemIndex, expansion: &Expansion) -> Option<se
 }
 
 /// A folder that the pass removes at its end.
-struct Scratch(PathBuf);
+pub(crate) struct Scratch(pub(crate) PathBuf);
 
 impl Drop for Scratch {
     fn drop(&mut self) {
@@ -1634,6 +1636,7 @@ mod tests {
             list,
             names: None,
             front: None,
+            macros: None,
         }
     }
 
@@ -1900,6 +1903,7 @@ mod tests {
             list: vec![call(2, "m", m_call, text), call(5, "n", "depot::n!(2)", "2")],
             names: None,
             front: None,
+            macros: None,
         }]
     }
 

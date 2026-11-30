@@ -1,0 +1,107 @@
+note: macro data, positive: an edit of the inner macro of a macro that calls a macro; the chain names the two definitions, the inner one changes
+must_match: the compiled code differs at `probe::nested`
+option: --intent
+option: .semilla/intent/step.rs
+command: expand --macros --step 0
+=== both Cargo.toml
+[package]
+name = "probe"
+version = "0.1.0"
+edition = "2021"
+=== old src/lib.rs
+macro_rules! inner {
+    ($v:expr) => {
+        $v - 1
+    };
+}
+
+macro_rules! outer {
+    ($v:expr) => {
+        inner!($v * 3)
+    };
+}
+
+pub fn nested() -> u32 {
+    outer!(5)
+}
+=== new src/lib.rs
+macro_rules! inner {
+    ($v:expr) => {
+        $v - 2
+    };
+}
+
+macro_rules! outer {
+    ($v:expr) => {
+        inner!($v * 3)
+    };
+}
+
+pub fn nested() -> u32 {
+    outer!(5)
+}
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.rs
+/// The step.
+fn step(s: &mut Step) {
+    s.intent("The inner macro subtracts 2.");
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  intent (0 claim(s); a claim is a proof only if it is proved):
+  · i1 "The inner macro subtracts 2." (.semilla/intent/step.rs:8): shown
+  semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
+    intent: "The inner macro subtracts 2."
+    changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
+      MIR changes with no claim: `probe::nested` (src/lib.rs:13): the full compare: `#[same(probe::nested)] fn nested_same() {}`; a difference: `#[change(probe::nested)] fn nested_change() -> bool { … }` or `#[different(probe::nested)] fn nested_different() -> bool { … }`
+  changed lines: 2; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 2; guaranteed by Semilla: 2 (1 entry); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); changed nodes: 1 in 2 entries, 0 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
+  what each statement proves:
+  s.intent at .semilla/intent/step.rs:3 (group `step`): shown
+  check: the intent of the step: Semilla does not check it
+  no proposal: 0 of 2 changed line(s) after the file
+  compiled code that changes with no edit:
+  item `probe::nested`:
+  ◆ f2 replace (Semilla; R92.4-1, no node and no changed line of its own): indirect change, cause not known: `probe::nested` (the MIR changed, but the text did not) [indirect · code different]
+      proposed by Semilla, not confirmed by the agent: a spotlight: an indirect change that Semilla cannot explain: give the cause as the reason; to confirm it: `s.reason_for("probe::nested", "");`
+      affected bodies: probe::nested
+      graph: same graph (the edit keeps the control flow)
+      ! spotlight: an indirect change that Semilla cannot explain: give the cause as the reason; it needs a reason: --reason 'probe::nested=…'
+  syntax only:
+  item `probe::inner!`:
+  ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): changed macro `inner`: `macro_rules! inner { ($v:expr) => { $v - 1 }; }` → `macro_rules! inner { ($v:expr) => { $v - 2 }; }` [declaration · code equal]
+      guaranteed by Semilla: syntax only: no MIR element (declaration)
+  cover: each of the 2 changed line(s) is in a fact
+  map check: 1 compiled difference(s): 0 direct, 0 indirect, 0 with no cause in the source; 1 mismatch(es)
+  the map check finds 1 mismatch(es) (an alarm: the compiled diff does not match the map; the map is not complete, and the step is not rejected):
+  ! map check mismatch (part 1, a defect of Semilla): the compiled code differs at `probe::nested` (src/lib.rs:13), and the map has no entry there
+  control flow: 1 body
+    probe::nested (src/lib.rs:13): same graph; no edit in the body; MIR changes
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 0 proposed by Semilla (0 statements); the map is not complete: 1 mismatch(es) of the map check
+=== positions
+◆ f2 replace (Semilla; R92.4-1, no node and no changed line of its own): indirect change, cause not known: `probe::nested` (the MIR changed, but the text did not) [indirect · code different]
+    no position
+◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): changed macro `inner`: `macro_rules! inner { ($v:expr) => { $v - 1 }; }` → `macro_rules! inner { ($v:expr) => { $v - 2 }; }` [declaration · code equal]
+    lines: src/lib.rs:3, src/lib.rs:-3
+=== command semilla expand --macros --step 0
+exit: 0
+Macro calls with a difference of expanded code: 1 (design 118: data only; no result of the step reads it)
+
+`outer` at src/lib.rs:14
+  differences: 1 open: a changed definition
+  open: a changed definition (1 of 1):
+    old: 1
+    new: 2
+    origins: none
+    chain: outer! (src/lib.rs:7); inner! (src/lib.rs:1)
+    changed definitions: `inner`: the `macro_rules!` definition at src/lib.rs:1 changes
+    changed inputs: none
+
+Changed definitions:
+  `inner` (src/lib.rs:1): the `macro_rules!` definition at src/lib.rs:1 changes

@@ -1,0 +1,364 @@
+//! [R118-4] The three data of a difference of expanded code, joined with the step, and its
+//! class.
+//!
+//! - The origins: each node with a span of the source (the relation `a`) is a copy only if its
+//!   tokens are equal to the source tokens at its place (the lexer of the parser library). A copy
+//!   is changed if its place overlaps a changed node of pass A on its side.
+//! - The chain: the definitions of each expansion between the source and the nodes.
+//! - The equality of each definition in the two versions: the digest of a `macro_rules!` macro;
+//!   the crate hash of a built-in macro (the tool chain); for a proc macro of a crate of the
+//!   workspace, no changed file of its package, of each member that it depends on, and of the
+//!   lock file; for a proc macro of a crate outside the workspace, the crate hash.
+//!
+//! The class: `from an edit` (a node is a copy of a changed source range), else `open: a
+//! changed definition`, else `follows` (the input of an expansion of the chain has a changed
+//! source range), else `no cause found`.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use semilla_core::macros::{Definition, MacroRecord};
+use semilla_syntax::{Edit, Workspace};
+
+use super::compare::Virtual;
+use super::{Lines, Side};
+
+/// The nodes of a difference on one side: each region (its index in the index of the record)
+/// with the marks of its nodes.
+pub(super) type NodeSet = Vec<(usize, Vec<usize>)>;
+
+/// The class of a difference.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Class {
+    /// A node is a copy of a changed source range: the difference belongs to that edit.
+    FromEdit,
+    /// A definition of the chain is not equal in the two versions.
+    ChangedDefinition,
+    /// Each definition is equal, and the input of an expansion has a changed source range.
+    Follows,
+    /// No changed input and no changed definition.
+    NoCause,
+}
+
+impl Class {
+    /// The name of the class for a reader.
+    #[must_use]
+    pub fn text(self) -> &'static str {
+        match self {
+            Class::FromEdit => "from an edit",
+            Class::ChangedDefinition => "open: a changed definition",
+            Class::Follows => "follows",
+            Class::NoCause => "no cause found",
+        }
+    }
+}
+
+/// One node with a span of the source: its place, if it is a copy, and if its place changes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Origin {
+    /// 0 for the old version, 1 for the new version.
+    pub side: usize,
+    /// `FILE:LINE`.
+    pub place: String,
+    pub copy: bool,
+    pub changed: bool,
+}
+
+/// One difference of expanded code with its data.
+#[derive(Clone, Debug)]
+pub struct Difference {
+    /// The expanded code of the difference in each version (empty: no node).
+    pub texts: [String; 2],
+    pub origins: Vec<Origin>,
+    /// The definitions of the chain, from the outside to the inside.
+    pub chain: Vec<String>,
+    /// Each definition that is not equal in the two versions, with where it changes.
+    pub definitions: Vec<String>,
+    /// Each changed source range of the input of an expansion of the chain.
+    pub inputs: Vec<String>,
+    pub class: Class,
+}
+
+/// The source ranges that pass A gives as changed, and the changed files, of a step.
+pub(super) struct Changed {
+    ranges: [BTreeMap<String, Vec<(usize, usize)>>; 2],
+    files: BTreeSet<String>,
+    crates: [BTreeMap<String, semilla_syntax::CrateInfo>; 2],
+}
+
+impl Changed {
+    pub(super) fn new(trees: [&Workspace; 2], edits: &[Edit]) -> Changed {
+        let ranges = [0, 1].map(|side| {
+            let mut out: BTreeMap<String, Vec<(usize, usize)>> = BTreeMap::new();
+            edits
+                .iter()
+                .filter(|edit| edit.view != semilla_core::View::File)
+                .filter_map(|edit| Lines::edit(trees[side], edit, side))
+                .for_each(|(file, range)| out.entry(file).or_default().push(range));
+            out
+        });
+        let files = trees[0]
+            .files
+            .iter()
+            .filter(|(path, entry)| trees[1].files.get(*path).is_none_or(|other| other.hash != entry.hash))
+            .map(|(path, _)| path.clone())
+            .chain(trees[1].files.keys().filter(|path| !trees[0].files.contains_key(*path)).cloned())
+            .collect();
+        let crates = [0, 1].map(|side| trees[side].crates.iter().map(|info| (info.name.clone(), info.clone())).collect());
+        Changed { ranges, files, crates }
+    }
+
+    /// True if a source range of a side overlaps a changed node of pass A.
+    fn overlaps(&self, side: usize, file: &str, (start, end): (usize, usize)) -> bool {
+        self.ranges[side]
+            .get(file)
+            .is_some_and(|ranges| ranges.iter().any(|(from, to)| *from < end.max(start + 1) && start < *to))
+    }
+
+    /// The cause of a change of a member crate: a changed file of its package or of a member
+    /// that it depends on, or a changed lock file. `None`: the crate is equal.
+    fn member_change(&self, name: &str, seen: &mut BTreeSet<String>) -> Option<String> {
+        if !seen.insert(name.to_string()) {
+            return None;
+        }
+        let Some(info) = self.crates[1].get(name).or_else(|| self.crates[0].get(name)) else {
+            return Some(format!("the crate `{name}` is a member in one version only"));
+        };
+        let prefix = if info.dir.is_empty() { String::new() } else { format!("{}/", info.dir) };
+        self.files
+            .iter()
+            .find(|path| path.starts_with(&prefix) || path.as_str() == "Cargo.lock")
+            .map(|path| format!("the step changes `{path}`"))
+            .or_else(|| info.deps.iter().find_map(|dep| self.member_change(dep, seen)))
+    }
+
+    /// The cause of a change of a definition between the two versions, or `None` if it is
+    /// equal.
+    fn definition_change(&self, old: Option<&Definition>, new: Option<&Definition>, place: Option<String>) -> Option<String> {
+        let (Some(old), Some(new)) = (old, new) else {
+            return Some("the definition exists in one version only".to_string());
+        };
+        let is_member = self.crates.iter().any(|crates| crates.contains_key(&new.c));
+        if new.k == "proc" && is_member {
+            return self
+                .member_change(&new.c, &mut BTreeSet::new())
+                .map(|cause| format!("proc macro crate `{}`: {cause}", new.c));
+        }
+        (old.i != new.i).then(|| match (new.k.as_str(), place) {
+            ("rules", Some(place)) => format!("the `macro_rules!` definition at {place} changes"),
+            ("builtin", _) => "the built-in macro changes with the tool chain".to_string(),
+            _ => format!("the crate `{}` of the macro changes (its version or the lock file)", new.c),
+        })
+    }
+}
+
+impl Changed {
+    /// Each definition of two records that is not equal in the two versions: its path, its
+    /// place, and its cause.
+    pub(super) fn definitions(&self, sides: &[Side<'_>; 2]) -> Vec<String> {
+        let paths: BTreeSet<&str> = sides
+            .iter()
+            .flat_map(|side| side.record.index.d.iter().map(|found| found.p.as_str()))
+            .collect();
+        paths
+            .into_iter()
+            .filter_map(|path| {
+                let find = |side: usize| sides[side].record.index.d.iter().find(|found| found.p == path);
+                let place = (0..2).rev().find_map(|side| Difference::definition_place(&sides[side], find(side)?));
+                let cause = self.definition_change(find(0), find(1), place.clone())?;
+                Some(format!("`{path}` ({}): {cause}", place.unwrap_or_else(|| "outside the tree".to_string())))
+            })
+            .collect()
+    }
+}
+
+/// The input of [`Difference::new`].
+pub(super) struct Context<'c, 'a> {
+    pub(super) sides: &'c [Side<'a>; 2],
+    pub(super) files: &'c [Virtual; 2],
+    pub(super) changed: &'c Changed,
+    pub(super) nodes: [NodeSet; 2],
+}
+
+impl Context<'_, '_> {
+    /// The plain text of the outermost nodes of a side, one line for each region.
+    fn text(&self, side: usize) -> String {
+        self.nodes[side]
+            .iter()
+            .filter_map(|(region, marks)| {
+                let placed = self.files[side].placed.iter().find(|placed| placed.region == *region)?;
+                let ranges: Vec<(usize, usize)> = marks.iter().filter_map(|mark| placed.marked.ranges.get(mark).copied()).collect();
+                let outer: Vec<&str> = ranges
+                    .iter()
+                    .filter(|(from, to)| !ranges.iter().any(|(start, end)| start <= from && to <= end && (start, end) != (from, to)))
+                    .filter_map(|(from, to)| placed.marked.plain.get(*from..*to))
+                    .collect();
+                Some(outer.join(" … "))
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    /// The rows of the nodes of a side, with the plain text of each node.
+    fn rows(&self, side: usize) -> Vec<(semilla_core::macros::Row, String)> {
+        self.nodes[side]
+            .iter()
+            .filter_map(|(region, marks)| Some((self.files[side].placed.iter().find(|placed| placed.region == *region)?, marks)))
+            .flat_map(|(placed, marks)| {
+                marks.iter().filter_map(|mark| {
+                    let row = placed.rows.get(mark.checked_sub(placed.first)?)?.clone();
+                    Some((row, placed.marked.node_text(*mark)?.to_string()))
+                })
+            })
+            .collect()
+    }
+
+    /// The origin of each node with a span of the source on a side.
+    fn origins(&self, side: usize) -> Vec<Origin> {
+        let found = &self.sides[side];
+        self.rows(side)
+            .into_iter()
+            .filter(|(row, _)| row.relation() == "a")
+            .filter_map(|(row, text)| {
+                let (file_index, start, end) = row.place()?;
+                let file = found.record.file((file_index, start, end))?;
+                let source = found.tree.rust_files.get(file)?;
+                let copy = semilla_syntax::marked::same_tokens(&text, source.get(start..end)?);
+                Some(Origin {
+                    side,
+                    place: format!("{file}:{}", Lines::pos(source, start).0),
+                    copy,
+                    changed: copy && self.changed.overlaps(side, file, (start, end)),
+                })
+            })
+            .collect()
+    }
+
+    /// The expansions of the chains of the nodes of a side, from the outside to the inside.
+    fn chain(&self, side: usize) -> Vec<usize> {
+        let record = &self.sides[side].record;
+        let regions = self.nodes[side].iter().map(|(region, _)| record.index.r[*region].x);
+        let contexts = self.rows(side).into_iter().filter_map(|(row, _)| row.context());
+        let mut seen = BTreeSet::new();
+        regions
+            .chain(contexts)
+            .flat_map(|expansion| record.chain(expansion))
+            .filter(|expansion| seen.insert(*expansion))
+            .collect()
+    }
+}
+
+impl Difference {
+    pub(super) fn new(context: &Context<'_, '_>) -> Difference {
+        let chains = [0, 1].map(|side| context.chain(side));
+        let origins: Vec<Origin> = [0, 1].into_iter().flat_map(|side| context.origins(side)).collect();
+        let chain = Self::chain_texts(context, &chains);
+        let definitions = Self::definitions(context, &chains);
+        let inputs = Self::inputs(context, &chains);
+        let class = if origins.iter().any(|origin| origin.changed) {
+            Class::FromEdit
+        } else if !definitions.is_empty() {
+            Class::ChangedDefinition
+        } else if !inputs.is_empty() {
+            Class::Follows
+        } else {
+            Class::NoCause
+        };
+        Difference {
+            texts: [context.text(0), context.text(1)],
+            origins,
+            chain,
+            definitions,
+            inputs,
+            class,
+        }
+    }
+
+    /// The side that has a chain (the new version first), with its record.
+    fn main_side<'r>(context: &'r Context<'_, '_>, chains: &[Vec<usize>; 2]) -> (usize, &'r MacroRecord) {
+        let side = usize::from(!chains[1].is_empty());
+        (side, &context.sides[side].record)
+    }
+
+    /// The words of one step of a chain: the macro as the source writes it, and the place of its
+    /// definition (`FILE:LINE` in the tree, else its crate).
+    fn chain_texts(context: &Context<'_, '_>, chains: &[Vec<usize>; 2]) -> Vec<String> {
+        let (side, record) = Self::main_side(context, chains);
+        chains[side]
+            .iter()
+            .filter_map(|expansion| record.expansion(*expansion))
+            .map(|expansion| {
+                let call = match expansion.k.as_str() {
+                    "bang" => format!("{}!", expansion.n),
+                    "derive" => format!("#[derive({})]", expansion.n),
+                    "attr" => format!("#[{}]", expansion.n),
+                    _ => format!("{} {}", expansion.k, expansion.n),
+                };
+                let at = expansion
+                    .d
+                    .and_then(|index| record.index.d.get(index))
+                    .map(|definition| Self::place(context, side, definition).unwrap_or_else(|| format!("crate `{}`", definition.c)));
+                at.map_or(call.clone(), |at| format!("{call} ({at})"))
+            })
+            .collect()
+    }
+
+    /// The place of a definition in the tree of a side, as `FILE:LINE`.
+    fn place(context: &Context<'_, '_>, side: usize, definition: &Definition) -> Option<String> {
+        Self::definition_place(&context.sides[side], definition)
+    }
+
+    /// The place of a definition in the tree of a side, as `FILE:LINE`.
+    fn definition_place(found: &Side<'_>, definition: &Definition) -> Option<String> {
+        let place = definition.s?;
+        let file = found.record.file(place)?;
+        Some(format!("{file}:{}", Lines::pos(found.tree.rust_files.get(file)?, place.1).0))
+    }
+
+    /// Each definition of the chains that is not equal in the two versions, with its cause.
+    fn definitions(context: &Context<'_, '_>, chains: &[Vec<usize>; 2]) -> Vec<String> {
+        let definition = |side: usize, expansion: usize| {
+            let record = &context.sides[side].record;
+            record.expansion(expansion)?.d.and_then(|index| record.index.d.get(index))
+        };
+        let paths: BTreeSet<&str> = [0, 1]
+            .into_iter()
+            .flat_map(|side| chains[side].iter().filter_map(move |expansion| definition(side, *expansion)))
+            .map(|found| found.p.as_str())
+            .collect();
+        paths
+            .into_iter()
+            .filter_map(|path| {
+                let find = |side: usize| context.sides[side].record.index.d.iter().find(|found| found.p == path);
+                let place = find(1).and_then(|found| Self::place(context, 1, found));
+                let cause = context.changed.definition_change(find(0), find(1), place)?;
+                Some(format!("`{path}`: {cause}"))
+            })
+            .collect()
+    }
+
+    /// Each changed source range of the input of an expansion of the chains: the call site, and
+    /// for an attribute or a derive the item of pass A that holds the call site.
+    fn inputs(context: &Context<'_, '_>, chains: &[Vec<usize>; 2]) -> Vec<String> {
+        let texts: BTreeSet<String> = [0, 1]
+            .into_iter()
+            .flat_map(|side| {
+                let found = &context.sides[side];
+                chains[side]
+                    .iter()
+                    .filter_map(|expansion| found.record.expansion(*expansion))
+                    .filter_map(|expansion| Some((expansion, expansion.c?)))
+                    .filter_map(|(expansion, place)| Some((expansion, found.record.file(place)?, place)))
+                    .flat_map(|(expansion, file, place)| {
+                        let item = matches!(expansion.k.as_str(), "attr" | "derive")
+                            .then(|| found.item(file, place.1, place.2).and_then(|item| Lines::item(found.tree, item)))
+                            .flatten();
+                        [Some((place.1, place.2)), item].into_iter().flatten().map(move |range| (file, range))
+                    })
+                    .filter(|(file, range)| context.changed.overlaps(side, file, *range))
+                    .filter_map(|(file, range)| Some(format!("{file}:{}", Lines::pos(found.tree.rust_files.get(file)?, range.0).0)))
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+        texts.into_iter().collect()
+    }
+}

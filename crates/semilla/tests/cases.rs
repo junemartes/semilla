@@ -80,6 +80,9 @@ struct Case {
     id: String,
     file: PathBuf,
     options: Vec<String>,
+    /// [R118-5] The commands that run after the step (`command: ARGS`, the words of a
+    /// `semilla` command). Each output is a part of the expected text.
+    commands: Vec<String>,
     exit: Option<i32>,
     must_match: Vec<String>,
     must_not_match: Vec<String>,
@@ -132,6 +135,7 @@ impl Case {
             id: id.to_string(),
             file: file.to_path_buf(),
             options: Vec::new(),
+            commands: Vec::new(),
             exit: None,
             must_match: Vec::new(),
             must_not_match: Vec::new(),
@@ -197,6 +201,7 @@ impl Case {
                         }
                     }
                     "option" => case.options.push(value.to_string()),
+                    "command" => case.commands.push(value.to_string()),
                     "exit" => case.exit = Some(value.parse().map_err(|_| format!("`{value}` is not an exit code"))?),
                     "must_match" => case.must_match.push(value.to_string()),
                     "must_not_match" => case.must_not_match.push(value.to_string()),
@@ -3490,6 +3495,12 @@ fn check(case: &Case) -> Result<Outcome, String> {
             );
         }
 
+        // [R118-5] The output of each command of the case is a part of the expected text.
+        case.commands.iter().try_for_each(|command| -> Result<(), String> {
+            let args: Vec<String> = command.split_whitespace().map(str::to_string).collect();
+            let _ = write!(text, "=== command semilla {command}\n{}", work.semilla(folder, &args)?.text());
+            Ok(())
+        })?;
         // Property 6: the reader. `status --verbose` and the Markdown review have each fact
         // line of the accepted step.
         let report = folder.join("review.md");

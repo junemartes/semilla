@@ -14089,3 +14089,81 @@ text: its text is the part of the outer text between its two marks.
 
 Test: `crates/semilla-normal/tests/macros.rs`. The mutation of each of the origin, the chain, and
 the identity fails it.
+
+## 118. The compare of the expanded code of the two versions, and the class of each difference
+
+Date: 2026-11-30. The words of the user: "We should check the macros the same way as the other
+code by expanding it"; "avoid special casing … make sure this rule works in general"; "a write
+to a macro itself must always be explained … and doesn't become a consequence". This section
+builds the data of the rules G1 to G3 (a changed source token is explained by a fact that covers
+each difference with a node of that origin; an uncovered difference is a consequence only if
+each definition of its chain is equal and each changed token that it comes from is explained;
+each other difference is open). No result of a step reads the data yet.
+
+1. [R118-1] **The reader and the store.** `semilla_core::macros::MacroRecord` reads the index
+   `<unit>.macros.json` in full (the files, the expansions, the definitions, the regions). The
+   code file is large: `MacroRecord::codes` parses only the lines of the regions that a caller
+   names. The build copies the two files to the cache next to the record file of the unit, with
+   the front end record (`store.put_file`, by content), and `ExpansionUnit::macros` names the
+   index of the unit. Test: the unit test `the_reader_gives_the_index_and_reads_the_code_of_a_named_region_only`.
+2. [R118-2] **The pair of two calls.** A call is the set of the outermost regions of one
+   expansion whose call is in the source (a nested call is a part of its outermost region). The
+   key of a call is the item of pass A that holds its call site, and the innermost node pair of
+   the tree compare of pass A (`BodyMaps::pairs`) that holds it, with the kind of the expansion
+   and the macro name. Two calls with one key pair in the order of the source when the two
+   sides have the same count of such calls; else each call of the key has no partner, and its
+   code is one difference (added or removed). The units of the two versions pair by the crate,
+   the kind, and the configuration (the hash of the unit name depends on the folder).
+3. [R118-3] **The differences of a pair.** For a pair with other digests, the marked text of
+   each region is parsed by the parser library (`semilla_syntax::marked::Marked`): a mark is a
+   comment token, so a mark in a string literal is a part of the literal. The plain texts go,
+   in the form that a source file takes (an item as it is, an associated item in an impl, a
+   pattern in a `match` arm, each other node as the body of a function), into one module for
+   each pair of a virtual crate on each side, and the diff of pass A (`semilla_syntax::diff`)
+   compares the two crates. Each edit is one difference, with the marks whose node is inside
+   the node of the edit. A node of the diff with no mark of its own (a statement, a type, a
+   path) takes the marks inside it; a node with no mark inside takes the innermost mark that
+   holds it. A name has only an end mark: its node starts at the token before the mark.
+4. [R118-4] **The three data and the class.** For each difference:
+   - the origins: each node with a span of the source (the relation `a`) is a copy only if its
+     tokens (the lexer of the parser library) are equal to the source tokens at its place; a
+     copy is changed if its place overlaps a node of an edit of pass A on its side;
+   - the chain: the definitions of each expansion between the source and the nodes;
+   - the equality of each definition: a `macro_rules!` macro by its digest; a built-in macro by
+     the crate hash of its crate of the tool chain; a proc macro of a member crate by no changed
+     file of its package, of each member that it depends on, and of `Cargo.lock`; a proc macro
+     of a crate outside the workspace by its crate hash;
+   - the class: `from an edit` (a node is a copy of a changed range), else `open: a changed
+     definition` (with the definition and where it changes), else `follows` (the call site of
+     an expansion of the chain, or for an attribute or a derive the item of pass A that holds
+     it, overlaps a changed range: the text names those ranges), else `no cause found`.
+5. [R118-5] **The option.** `semilla expand --macros --step N` prints each call with a
+   difference (its place in the two versions), the count of its differences by class, and one
+   example of each class with its old and new code and its data in plain words, and each changed
+   definition. A call of the source in two units with equal data is one call of the text. The
+   case runner has the key `command: ARGS`: the output of each command is a part of the
+   expected text. Cases: `macro118/` (10 cases, each with an intent file).
+6. **E7: the identity of R65.1-3.** The driver gives a `macro_rules!` macro of another crate the
+   digest of its head only (`ExpnData::def_site` is `macro_rules! name`), so a changed body keeps
+   its identity. Its users: `macro_identity` (the pair of two calls, R72.1-1 part e: the head
+   identity is right there, because a pair needs one macro, not one body); `chain_inputs` (the
+   owners of a changed expansion: a changed body of a dependency macro is not a changed
+   definition, but the version line of `Cargo.lock` is an owner); `context_sources` and
+   `moves_only` (R65.1-4, R112.1-5: a changed body changes the text with marks of the context,
+   so the rule does not apply); and the word `proc macro` (the kind). The new record (117) has
+   the digest of the tokens of the body. Decided by Claude: the code stays, because a new
+   identity changes the pair of R72.1-1 and the stored texts; the next step uses the identity
+   of the record of 117 for G2.
+7. **Limits.** A node whose span is the call with no expansion (the literal of `line!()` as the
+   full output of a macro) gives no region, so a call that only moves has no difference when
+   `line!()` is the whole output; with more output (`line!() + 0`) the class is `no cause
+   found`. The pair of calls with one key and other counts gives no pair (each call is added
+   or removed). The key of a call ignores the renames of the statements of the step. A changed
+   range of an item edit is the whole item (an attribute, a field list). The equality of a
+   crate outside the workspace is its crate hash, not its version and checksum (the metadata
+   record has no checksum). A difference with a copy of a changed range and a changed
+   definition is `from an edit`; its data still name the definition.
+8. **What the next step needs.** The fit of a fact on the expanded nodes (design 116) on the
+   plain texts of 3, G1 to G3 in the output of a step, and three general properties of the
+   case runner: no line of the git diff is in a consequence; no consequence has a changed
+   definition on its chain; each consequence names the stated edits that it comes from.
