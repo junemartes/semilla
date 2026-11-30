@@ -540,6 +540,7 @@ pub fn source_files(input: &Input, report: &mut StepReport) {
         let anchor = Anchor::item(&name);
         let place = anchor.to_string();
         report.facts.push(Fact {
+            expanded: Vec::new(),
             kind: None,
             state: None,
             template: None,

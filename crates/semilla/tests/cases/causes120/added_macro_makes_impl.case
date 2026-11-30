@@ -42,7 +42,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
     MIR changes with no claim: `<depot::A as depot::Get>::get` (src/lib.rs:11): no template: error[S0112]: the scope path `before::depot::A::get` names no item of the version
     MIR changes with no claim: `<depot::B as depot::Get>::get` (src/lib.rs:11): no template: error[S0112]: the scope path `before::depot::B::get` names no item of the version
-  changed lines: 13; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 13; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 13 (3 statements); no proposal: 0 (0 hunks); changed nodes: 3 in 3 entries, 1 real edits, 0 not mapped; control-flow changes: 6 in entries (0 implicit), 0 in the section of R92.4-1
+  changed lines: 13; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 13; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 13 (3 statements); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 2 open difference(s) (R119-10); changed nodes: 3 in 3 entries, 1 real edits, 0 not mapped; control-flow changes: 6 in entries (0 implicit), 0 in the section of R92.4-1
   real edits:
   item `depot::make!`:
   ◆ f1 add (Semilla; R90.2-3, a body of the new MIR only): added macro `make` [added · no code]
@@ -50,6 +50,8 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       graph: +2 bodys, +2 returns, +2 arrows
       control flow: + graph of `<depot::A as depot::Get>::get`: 2 points, 1 arrow (semilla expand --step 0)
       control flow: + graph of `<depot::B as depot::Get>::get`: 2 points, 1 arrow (semilla expand --step 0)
+      expanded code: open: a changed definition on its chain (`make`: the definition exists in one version only): (no node) → `impl Get  for A  { ` in the expanded code of `make!` at src/lib.rs:18; a proposal, not a guarantee (R119-10)
+      expanded code: open: a changed definition on its chain (`make`: the definition exists in one version only): (no node) → `impl Get  for B  { ` in the expanded code of `make!` at src/lib.rs:19; a proposal, not a guarantee (R119-10)
   syntax only:
   item `depot::make!#0`:
   ◆ f2 add, syntax only (Semilla; R92.3-1, no MIR element and no partner; no item of the other tree names it (the name record)): added macro call `make!(A, 1)` (makes: `impl Get for A`) [added · code different]

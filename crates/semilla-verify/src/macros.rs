@@ -17,6 +17,7 @@
 
 mod class;
 mod compare;
+pub(crate) mod output;
 mod ranges;
 mod view;
 
@@ -28,7 +29,7 @@ use semilla_syntax::tree::Pos;
 
 pub(crate) use class::Source;
 pub use class::{Class, Difference, Origin};
-pub(crate) use compare::{Copies, Crates};
+pub(crate) use compare::{Crates, Made, Names};
 
 use crate::expand::ExpansionUnit;
 

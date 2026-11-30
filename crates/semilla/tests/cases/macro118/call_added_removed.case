@@ -55,7 +55,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
       MIR changes with no claim: `probe::one` (src/lib.rs:7): the full compare: `#[same(probe::one)] fn one_same() {}`; a difference: `#[change(probe::one)] fn one_change() -> bool { … }` or `#[different(probe::one)] fn one_different() -> bool { … }`
       MIR changes with no claim: `probe::two` (src/lib.rs:11): the full compare: `#[same(probe::two)] fn two_same() {}`; a difference: `#[change(probe::two)] fn two_change() -> bool { … }` or `#[different(probe::two)] fn two_different() -> bool { … }`
-  changed lines: 4; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 4; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 4 (4 statements); no proposal: 0 (0 hunks); changed nodes: 4 in 4 entries, 4 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
+  changed lines: 4; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 4; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 4 (4 statements); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 2 open difference(s) (R119-10); changed nodes: 4 in 4 entries, 4 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
   what each statement proves:
   s.intent at .semilla/intent/step.rs:3 (group `step`): shown
   check: the intent of the step: Semilla does not check it
@@ -67,6 +67,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       affected bodies: probe::one (with 1 other edit of this body)
       graph: same graph (the edit keeps the control flow)
       equivalence: MIR changes
+      expanded code: open: it comes from f1, and no fact explains f1: `1  *  2` → (no node) in the expanded code of `twice!` at src/lib.rs:8 (R119-10)
   ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): added statement `1` at `probe::one/tail` [semantics · code different]
       proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.changed(after::probe::one, "");`
       affected bodies: probe::one (with 1 other edit of this body)
@@ -83,6 +84,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       affected bodies: probe::two (with 1 other edit of this body)
       graph: same graph (the edit keeps the control flow)
       equivalence: MIR changes
+      expanded code: open: it comes from f4, and no fact explains f4: (no node) → `7  *  2` in the expanded code of `twice!` at src/lib.rs:12 (R119-10)
   cover: each of the 4 changed line(s) is in a fact
   map check: 2 compiled difference(s): 2 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   control flow: 2 bodies

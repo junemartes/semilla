@@ -474,13 +474,14 @@ pub fn coverage_line(step: &StepReport, explained: &Explained) -> String {
         format!(", {follows} follow other entries")
     };
     format!(
-        "changed lines: {total}; stated: {} (form: {form}, sentence only: {sentence}; {}{silent}); for Semilla: {}; guaranteed by Semilla: {derived} ({}{follows}); proposed by Semilla: {proposed} ({}); no proposal: {remaining} ({})",
+        "changed lines: {total}; stated: {} (form: {form}, sentence only: {sentence}; {}{silent}); for Semilla: {}; guaranteed by Semilla: {derived} ({}{follows}); proposed by Semilla: {proposed} ({}); no proposal: {remaining} ({}){}",
         form + sentence,
         plural(count, "statement"),
         after_intent(explained),
         plural(entries, "entry").replace("entrys", "entries"),
         plural(proposal_count(explained), "statement"),
         plural(step.remaining.len(), "hunk"),
+        step.expanded_counts.count_part(),
     )
 }
 

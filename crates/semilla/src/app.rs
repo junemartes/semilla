@@ -340,6 +340,20 @@ impl semilla_verify::BodyOracle for Guard<'_> {
         self.on(step).and_then(|inner| inner.expansions(step))
     }
 
+    /// [R119-8] A step that this command does not build has the macro records of the store, by
+    /// the same key and reader as its front end record (R112.2-6). With no stored record of a
+    /// version, the fit on the expanded code waits.
+    fn macro_units(&self, step: &Step) -> Option<std::sync::Arc<[Vec<semilla_verify::expand::ExpansionUnit>; 2]>> {
+        match self.on(step) {
+            Some(inner) => inner.expansions(step),
+            None if step.syntax_only || self.skip.contains(&step.index) => None,
+            None => match self.stored.stored_units(step) {
+                [Some(old), Some(new)] => Some(std::sync::Arc::new([old, new])),
+                _ => None,
+            },
+        }
+    }
+
     /// [R112.2-1] A step that this command does not build (the fast run, the map of pass A
     /// before the build) has the front end record of each version that the store has
     /// (R112.2-6); each other version waits for the front end. A step whose build code the

@@ -6,14 +6,6 @@ compiled/equiv_quote  # owner, entries, remaining
 compiled/expand_attr_one_owner  # owner, entries, remaining
 compiled/reach_chain  # result
 compiled/reach_generic  # result
-fit116/macro_site  # result
-front112/test_module_item  # result
-macro119/argument_and_definition  # result
-macro119/arm_three_calls_stated  # result
-macro119/arm_three_calls_wrong  # result
-macro119/assert_eq_argument_stated  # result
-macro119/inner_macro_stated  # result
-macro119/unused_arm_stated  # result
 map101/arm_with_more_edit  # owner, entries, remaining
 map101/if_err_to_call  # owner, entries, remaining
 map102/intent_error_last_line  # result
@@ -25,7 +17,6 @@ map106p4/pair_no_syntax_fit  # owner, entries, remaining
 map94/extract_tie  # remaining
 map95/generic_two_impls  # owner, entries, remaining
 map95/trait_object_call  # owner, entries, remaining
-map97/site_in_macro  # result
 map97/tie_two_bindings  # remaining
 suggest75/confirmed  # result
 suggest75/mut_write  # result

@@ -194,6 +194,13 @@ pub struct StepReport {
     /// The facts of the agent with their check results (design 54).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub agent_facts: Vec<AgentFact>,
+    /// [R119-10] Each open difference of expanded code that no entry of the step has (no
+    /// changed source range is its input), one line each.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub expanded_open: Vec<String>,
+    /// [R119-10] The count of the consequences and of the open differences of expanded code.
+    #[serde(default, skip_serializing_if = "ExpandedCounts::is_empty")]
+    pub expanded_counts: ExpandedCounts,
     /// The claims of the intent files of the step with their results (design 67, part D).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub intent_claims: Vec<IntentClaim>,
@@ -1677,6 +1684,34 @@ pub struct PairBodies {
     pub compared: usize,
 }
 
+/// [R119-10] The count of the differences of expanded code of a step that no fact covers.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExpandedCounts {
+    /// G2: each definition on the chain is equal, and each changed source token is explained.
+    pub consequences: usize,
+    /// G3: each other difference.
+    pub open: usize,
+}
+
+impl ExpandedCounts {
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.consequences + self.open == 0
+    }
+
+    /// The part of the count line, or an empty text for a step with no such difference.
+    #[must_use]
+    pub fn count_part(&self) -> String {
+        if self.is_empty() {
+            return String::new();
+        }
+        format!(
+            "; expanded code: {} consequence(s), {} open difference(s) (R119-10)",
+            self.consequences, self.open
+        )
+    }
+}
+
 /// One derived fact: the difference in one part of a paired entity (design 22.5).
 // Each bool is a key of the stored record and of the JSON output.
 #[allow(clippy::struct_excessive_bools)]
@@ -1837,6 +1872,10 @@ pub struct Fact {
     /// record of an earlier version.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub state: Option<crate::explain::EntryState>,
+    /// [R119-10] Each difference of expanded code that an edit of the entry gives and that no
+    /// fact covers: a consequence (G2) or an open difference (G3), one line each.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub expanded: Vec<String>,
 }
 
 /// [R90.2-1] The kind of an entry of the map of the diff (design 90).
@@ -2780,6 +2819,7 @@ impl StepReport {
         let mut out = self.expansion_lines(full);
         // R70.1-1: a step with no name record says so in one line.
         out.extend(self.names_gap.iter().map(|gap| format!("names from the text: {gap}")));
+        out.extend(self.expanded_open.iter().map(|line| format!("expanded code with no entry: {line}")));
         out
     }
 

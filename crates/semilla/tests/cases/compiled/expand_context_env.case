@@ -40,7 +40,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
     MIR changes with no claim: `shop::about` (src/lib.rs:9): the full compare: `#[same(shop::about)] fn about_same() {}`; a difference: `#[change(shop::about)] fn about_change() -> bool { … }` or `#[different(shop::about)] fn about_different() -> bool { … }`
     MIR changes with no claim: `shop::home` (src/lib.rs:13): the full compare: `#[same(shop::home)] fn home_same() {}`; a difference: `#[change(shop::home)] fn home_change() -> bool { … }` or `#[different(shop::home)] fn home_different() -> bool { … }`
-  changed lines: 3; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 3; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 3 (1 statement); no proposal: 0 (0 hunks); changed nodes: 0 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
+  changed lines: 3; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 3; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 3 (1 statement); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 2 open difference(s) (R119-10); changed nodes: 0 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
   real edits:
   file `Cargo.toml`:
   ◆ f1 replace (Semilla; R90.3-2, a file edit (no tree)): Cargo.toml: package.description "a shop" → "a small shop" [manifest · code different]
@@ -65,6 +65,8 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   expansions: 2 changed
     `env!("CARGO_PKG_DESCRIPTION")` from `about!()` at `shop::about/tail` (src/lib.rs:10): expansion changed: `macro env` (crate core): only the context of the call changes: the environment variable `CARGO_PKG_DESCRIPTION` (`env!("CARGO_PKG_DESCRIPTION")`); changed code `shop` → `small shop`; the context of the call changes
     `option_env!("CARGO_PKG_HOMEPAGE")` from `home!()` at `shop::home/tail` (src/lib.rs:14): expansion changed: `macro option_env` (crate core): only the context of the call changes: the environment variable `CARGO_PKG_HOMEPAGE` (`option_env!("CARGO_PKG_HOMEPAGE")`); changed code `` → `https://shop.example`; the context of the call changes
+  expanded code with no entry: open: no cause found (no changed source range is a source or an input of it; chain: about! (src/lib.rs:1) < env! (crate `core`)): `"a shop"` → `"a small shop"` in the expanded code of `about!` at src/lib.rs:10 (R119-10)
+  expanded code with no entry: open: no cause found (no changed source range is a source or an input of it; chain: home! (src/lib.rs:5) < option_env! (crate `core`)): `""` → `"https://shop.example"` in the expanded code of `home!` at src/lib.rs:14 (R119-10)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 remaining diff: 0 hunk(s), 0 of 3 changed line(s) with no proposal; 3 proposed by Semilla (1 statement)

@@ -1434,6 +1434,78 @@ fn class_problems(output: &str, named: &[String]) -> Result<Vec<String>, String>
     Ok(problems)
 }
 
+/// Property 23 (R119-10): the consequences of expanded code (G2), with no list of macros.
+///
+/// 1. No line of the git diff is in a consequence: the place of a consequence is no line of
+///    the `lines:` list of an entry, and the count `C consequence(s)` of the count line is the
+///    count of the consequence lines (each one is outside the changed lines of the count).
+/// 2. No consequence has a changed definition on its chain: no entry of the step changes the
+///    macro of the call of a consequence (the words `changed macro` with its name), and no consequence line names
+///    a changed definition.
+/// 3. Each consequence names the stated edits that it comes from: each entry after `follows
+///    from` is an entry of the step, and its state line is a statement that holds or a
+///    guarantee of Semilla.
+fn expanded_problems(output: &str) -> Vec<String> {
+    let lines: Vec<&str> = output.lines().map(str::trim_start).collect();
+    let consequences: Vec<&str> = lines
+        .iter()
+        .filter_map(|line| line.strip_prefix("expanded code: consequence: "))
+        .collect();
+    let mut problems = Vec::new();
+    let more = lines.iter().any(|line| line.starts_with("expanded code: … "));
+    let counted = output
+        .split_once("; expanded code: ")
+        .and_then(|(_, rest)| rest.split(' ').next()?.parse::<usize>().ok());
+    if !more && counted.unwrap_or(0) != consequences.len() {
+        problems.push(format!(
+            "the count line gives {counted:?} consequence(s), and the step has {} consequence line(s)",
+            consequences.len()
+        ));
+    }
+    let changed: Vec<&str> = lines.iter().filter(|line| line.starts_with("lines: ")).copied().collect();
+    for line in &consequences {
+        let place = line
+            .rsplit_once(" at ")
+            .and_then(|(_, rest)| rest.split([';', ' ']).next())
+            .unwrap_or_default();
+        if changed.iter().any(|list| list.split([' ', ',']).any(|word| word == place)) {
+            problems.push(format!("a consequence is at a changed line of the git diff ({place}): {line}"));
+        }
+        let name = line
+            .split_once("in the expanded code of `")
+            .and_then(|(_, rest)| rest.split('!').next())
+            .unwrap_or_default();
+        if line.contains("changed definition") || output.contains(&format!("changed macro `{name}`")) {
+            problems.push(format!("a consequence has a changed definition on its chain: {line}"));
+        }
+        let ids = line
+            .strip_prefix("follows from ")
+            .and_then(|rest| rest.split(" (").next())
+            .unwrap_or_default();
+        for id in ids.split(", ").filter(|id| !id.is_empty()) {
+            let state = lines.iter().skip_while(|entry| !entry.starts_with(&format!("◆ {id} "))).find(|entry| {
+                ["stated by ", "guaranteed by ", "follows ", "remaining", "proposed"]
+                    .iter()
+                    .any(|word| entry.starts_with(word))
+            });
+            let holds = |state: &str| {
+                (state.starts_with("stated by ") && state.contains(": the form holds"))
+                    || state.starts_with("guaranteed by Semilla")
+                    || state.starts_with("follows ")
+            };
+            if !state.is_some_and(|state| holds(state)) {
+                problems.push(format!(
+                    "a consequence names {id}, and no statement that holds or guarantee explains {id}: {line}"
+                ));
+            }
+        }
+        if ids.is_empty() {
+            problems.push(format!("a consequence names no stated edit: {line}"));
+        }
+    }
+    problems
+}
+
 /// [R106.11-1] The view of pass A in the output of a step: the count of the changed nodes, the
 /// owner of each node (`claim IDS`, `Semilla`, or `not mapped`), the nodes of each entry, and
 /// the lines of the remaining diff.
@@ -3056,6 +3128,10 @@ fn check(case: &Case) -> Result<Outcome, String> {
         // (R106.23-1): each mismatch of the map check is named.
         for problem in class_problems(&output, &case.must_match)? {
             work.fail("classes", problem);
+        }
+        // Property 23 (R119-10): the consequences of expanded code.
+        for problem in expanded_problems(&output) {
+            work.fail("consequences", problem);
         }
         // Property 20 (R106.11-1): pass B never changes the entries, the owners, and the
         // remaining diff of pass A.

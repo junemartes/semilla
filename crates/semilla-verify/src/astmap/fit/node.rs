@@ -18,7 +18,7 @@ use semilla_syntax::tt::compare_text;
 
 use super::Binds;
 use crate::astmap::syntax::{RULE_FRONT, WAITS};
-use crate::macros::Copies;
+use crate::macros::{Made, Names};
 
 /// [R116-3] The key of a binding that only a diagnosis fit makes: a path of the closure that
 /// names another definition than the path of the code.
@@ -191,8 +191,9 @@ pub(in crate::astmap) struct Code<'a> {
     /// The source tree of the version: the tree itself, or for a virtual crate of expanded code
     /// the tree of the version whose records the crate reads.
     source: &'a Workspace,
-    /// [R119-5] For a virtual crate of expanded code: the source place of each copy of a name.
-    copies: Option<&'a Copies>,
+    /// [R119-5] [R119-9] For a virtual crate of expanded code: the source place of each copy of
+    /// a name, and the target of each name that the record of the driver gives.
+    copies: Option<&'a Names>,
 }
 
 impl<'a> Code<'a> {
@@ -210,8 +211,9 @@ impl<'a> Code<'a> {
 
     /// [R119-5] The code of a virtual crate of expanded code of a version: the records of the
     /// compiler are the records of the source tree, and a name of the expanded code has the
-    /// meaning of the source name that it copies. A name that the macro makes has no record.
-    pub(in crate::astmap) fn expanded(tree: &'a Workspace, side: usize, source: &'a Workspace, copies: &'a Copies) -> Code<'a> {
+    /// meaning of the source name that it copies. A name that the macro makes has the target that
+    /// the resolver gives in the record of the driver (R119-9).
+    pub(in crate::astmap) fn expanded(tree: &'a Workspace, side: usize, source: &'a Workspace, copies: &'a Names) -> Code<'a> {
         Code {
             front: source.front.get(),
             names: source.names.get(),
@@ -311,7 +313,20 @@ impl<'a> Code<'a> {
             Records::Index(_, names) => {
                 let own = (usize::from(range.start()), usize::from(range.end()));
                 let place = match self.copies {
-                    Some(copies) => copies.get(&own).map(|(file, start, end)| (file.as_str(), *start, *end)),
+                    Some(names) => match names.copies.get(&own) {
+                        Some((file, start, end)) => Some((file.as_str(), *start, *end)),
+                        // [R119-9] A name that the macro makes: the target of the record of the
+                        // driver.
+                        None => {
+                            return names.made.get(&own).map_or(Named::Unknown, |made| match made {
+                                Made::Local => Named::Local,
+                                Made::Def(path, place) => Named::Def(Definition {
+                                    path: path.clone(),
+                                    place: place.clone(),
+                                }),
+                            });
+                        }
+                    },
                     None => self.tree.items.get(item).map(|found| (found.file.as_str(), own.0, own.1)),
                 };
                 let Some((file, start, end)) = place else {

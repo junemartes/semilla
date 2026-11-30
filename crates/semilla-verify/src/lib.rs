@@ -875,6 +875,13 @@ pub trait BodyOracle {
         None
     }
 
+    /// [R119-8] The units of the two trees of the step with their macro records (design 117):
+    /// the units of the expansions, or, for a step that the command does not build, the units
+    /// of the store by the key of the front end record (R112.2-6). `None`: no data.
+    fn macro_units(&self, step: &Step) -> Option<std::sync::Arc<[Vec<expand::ExpansionUnit>; 2]>> {
+        self.expansions(step)
+    }
+
     /// The name records of the two trees of the step (design 70, R70.1-1): the records of the
     /// units of the expansion records. Records of an earlier driver with no name record give the
     /// cause (R70.1-1); an oracle with no data (a virtual crate of an expansion compare, a
@@ -1087,6 +1094,10 @@ pub struct StepOutcome {
     pub templates: template::Pending,
     /// [R94.1-1] The transformations of the map of the step (design 94).
     pub transforms: transforms::Plan,
+    /// [R119-10] The compare of the expanded code of the step (design 118), for the lines of G2
+    /// and G3. Data of the check only: the report has the lines.
+    #[serde(skip)]
+    pub macros: Option<std::sync::Arc<macros::Outcome>>,
     /// [R98.2-1] The graph changes of each body, from the graph compare to the map of design 98
     /// (`flowmap::apply`). Data of the check only: the report has the result.
     #[serde(skip)]
@@ -1341,6 +1352,7 @@ fn verify_step_records<'a, B: BodyOracle, E: ExprOracle>(
         // [R106.23-1] The map check, after the classes of the compiled differences.
         semilla_core::timing::phase(mapcheck::PHASE, || mapcheck::apply(input, &mut plain));
         semilla_core::timing::phase(remaining::PHASE, || remaining::apply(input, &mut plain));
+        macros::output::apply(input, &mut plain);
         return (plain, false);
     }
     // [R92.2-1] The pairs of the renamed and the moved items come before the check of the step
@@ -1391,6 +1403,8 @@ fn verify_step_records<'a, B: BodyOracle, E: ExprOracle>(
     // [R106.23-1] The map check, after the classes of the compiled differences.
     semilla_core::timing::phase(mapcheck::PHASE, || mapcheck::apply(input, &mut outcome));
     semilla_core::timing::phase(remaining::PHASE, || remaining::apply(input, &mut outcome));
+    // [R119-10] The differences of expanded code under the entries, after the state of each entry.
+    macros::output::apply(input, &mut outcome);
     // [R106.2-3] The caller runs the step again when a false pair of types took candidates.
     // [R106.19-1] In phase 1 (no MIR) no stated pair of types has its compiled conversion: the
     // statement waits for the compiled check (pass B), so it keeps the members of its types
@@ -3017,6 +3031,7 @@ pub(crate) fn verify_core<'a, B: BodyOracle, E: ExprOracle>(
     let mut seen = std::collections::BTreeSet::new();
     report.errors.retain(|error| seen.insert(error.clone()));
     StepOutcome {
+        macros: None,
         report,
         edits,
         owners,
@@ -4876,6 +4891,7 @@ pub fn verify_changeset_shared(
                     ..Default::default()
                 };
                 outcomes.push(StepOutcome {
+                    macros: None,
                     report: step_report,
                     edits: Vec::new(),
                     owners: Vec::new(),

@@ -27,7 +27,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
   changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
     MIR changes with no claim: `depot::a` (src/lib.rs:5): the full compare: `#[same(depot::a)] fn a_same() {}`; a difference: `#[change(depot::a)] fn a_change() -> bool { … }` or `#[different(depot::a)] fn a_different() -> bool { … }`
-  changed lines: 4; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 4; guaranteed by Semilla: 2 (1 entry); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); changed nodes: 0 in 3 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
+  changed lines: 4; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 4; guaranteed by Semilla: 2 (1 entry); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 1 open difference(s) (R119-10); changed nodes: 0 in 3 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
   real edits:
   item `depot::a`:
   ◆ f2 reorder, the order can matter (Semilla; R94.4-3, the items in another order): moved `depot::a` past 1 item that can give a macro: `depot::two!#1`; a macro has a textual scope: a macro call in `depot::a` can have a new meaning [macro · no code]
@@ -52,6 +52,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     depot::a (src/lib.rs:5): same graph; no edit in the body; MIR changes; the expansion of `two!()` changes (semilla expand src/lib.rs:5 --step 0)
   expansions: 1 changed, 1 equal
     `two!()` at `depot::a/tail` (src/lib.rs:5): expansion changed: `macro_rules! two` (src/lib.rs:3): changed literal `2` → `3` at `expansion` [semantics]; the input of the call changes
+  expanded code with no entry: open: a changed definition on its chain (`two`: the `macro_rules!` definition at src/lib.rs:3 changes): `2` → `3` in the expanded code of `two!` at src/lib.rs:5; a proposal, not a guarantee (R119-10)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no proposal; 2 proposed by Semilla (1 statement)

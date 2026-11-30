@@ -68,7 +68,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   changed bodies: 2 equal MIR, 0 explained by claims, 0 MIR changes with no claim
     equal MIR: `depot::mode_name` (src/lib.rs:15)
     equal MIR: `depot::state::Mode::busy` (src/lib.rs:22)
-  changed lines: 6; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 6; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 6 (3 statements); no proposal: 0 (0 hunks); changed nodes: 4 in 6 entries, 1 real edits, 0 not mapped; control-flow changes: 4 in entries (0 implicit, 4 explained by the check of a transformation), 4 in the section of R92.4-1
+  changed lines: 6; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 6; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 6 (3 statements); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 1 open difference(s) (R119-10); changed nodes: 4 in 6 entries, 1 real edits, 0 not mapped; control-flow changes: 4 in entries (0 implicit, 4 explained by the check of a transformation), 4 in the section of R92.4-1
   real edits:
   item `depot::mode_name`:
   ◆ f2 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): parameter of `depot::mode_name` `m: &Mode` → `m: &state::Mode` (the public API can change: a different crate can use the item) [declaration · code equal]
@@ -103,6 +103,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     depot::state::Mode::busy (src/lib.rs:22): graph changes: +2 arrows, −2 arrows; no edit in the body; equivalent (proved by equal MIR)
   expansions: 1 changed, 2 equal
     `#[test]` at `depot::tests::t_limit` (src/lib.rs:18): expansion changed: `attribute macro test` (crate core): only the context of the call changes: a value that the macro makes at the call (`#[test]`); the context of the call changes
+  expanded code with no entry: open: no cause found (no changed source range is a source or an input of it; chain: #[test] (crate `core`)): `pub static t_limit : test ::TestDescAndFn  =` → `pub static t_limit : test ::TestDescAndFn  =` in the expanded code of `test!` at src/lib.rs:18 (R119-10)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 remaining diff: 0 hunk(s), 0 of 6 changed line(s) with no proposal; 6 proposed by Semilla (3 statements)

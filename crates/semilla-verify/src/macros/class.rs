@@ -75,6 +75,8 @@ pub struct Difference {
     pub definitions: Vec<String>,
     /// Each changed source range of the input of an expansion of the chain.
     pub inputs: Vec<String>,
+    /// [R119-10] The changed source ranges of the input of an expansion of the chain.
+    pub(crate) input_at: Vec<Source>,
     pub class: Class,
     /// [R119-5] The source range of each node that comes from the source: a copy of a source
     /// range (the relation `a`), or a node of a macro definition (the relation `d`).
@@ -299,7 +301,16 @@ impl Difference {
         let origins: Vec<Origin> = [0, 1].into_iter().flat_map(|side| context.origins(side)).collect();
         let chain = Self::chain_texts(context, &chains);
         let definitions = Self::definitions(context, &chains);
-        let inputs = Self::inputs(context, &chains);
+        let input_at = Self::inputs(context, &chains);
+        let inputs: Vec<String> = input_at
+            .iter()
+            .filter_map(|source| {
+                let text = context.sides[source.side].tree.rust_files.get(&source.file)?;
+                Some(format!("{}:{}", source.file, Lines::pos(text, source.range.0).0))
+            })
+            .collect::<BTreeSet<String>>()
+            .into_iter()
+            .collect();
         let class = if origins.iter().any(|origin| origin.changed) {
             Class::FromEdit
         } else if !definitions.is_empty() {
@@ -315,6 +326,7 @@ impl Difference {
             chain,
             definitions,
             inputs,
+            input_at,
             class,
             sources: [0, 1].into_iter().flat_map(|side| context.sources(side)).collect(),
             at: None,
@@ -387,8 +399,8 @@ impl Difference {
 
     /// Each changed source range of the input of an expansion of the chains: the call site, and
     /// for an attribute or a derive the item of pass A that holds the call site.
-    fn inputs(context: &Context<'_, '_>, chains: &[Vec<usize>; 2]) -> Vec<String> {
-        let texts: BTreeSet<String> = [0, 1]
+    fn inputs(context: &Context<'_, '_>, chains: &[Vec<usize>; 2]) -> Vec<Source> {
+        [0, 1]
             .into_iter()
             .flat_map(|side| {
                 let found = &context.sides[side];
@@ -404,10 +416,13 @@ impl Difference {
                         [Some((place.1, place.2)), item].into_iter().flatten().map(move |range| (file, range))
                     })
                     .filter(|(file, range)| context.changed.overlaps(side, file, *range))
-                    .filter_map(|(file, range)| Some(format!("{file}:{}", Lines::pos(found.tree.rust_files.get(file)?, range.0).0)))
+                    .map(|(file, range)| Source {
+                        side,
+                        file: file.to_string(),
+                        range,
+                    })
                     .collect::<Vec<_>>()
             })
-            .collect();
-        texts.into_iter().collect()
+            .collect()
     }
 }

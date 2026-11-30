@@ -264,7 +264,7 @@ pub(crate) fn apply(input: &StepInput, bodies: &impl BodyOracle, outcome: &mut S
     // [R104.4-1] [R104.7-1] The maps of code across functions (design 104).
     semilla_core::timing::phase(crate::codemap::PHASE, || crate::codemap::plan(input, bodies, outcome));
     // [R119-5] The compare of the expanded code of the step, when the step has the records.
-    let macros = bodies.expansions(input.step).map(|units| {
+    let macros = bodies.macro_units(input.step).map(|units| {
         crate::macros::compare(&crate::macros::Versions {
             units: [&units[0], &units[1]],
             trees,
@@ -285,6 +285,7 @@ pub(crate) fn apply(input: &StepInput, bodies: &impl BodyOracle, outcome: &mut S
         crate::rewrites::plan(input, outcome, &compiled, &placed);
         placed
     });
+    outcome.macros = macros.map(std::sync::Arc::new);
     // [R106.18-1] The sites of each stated extract, inline, or map of code, and [R106.20-1] of
     // each stated pair of types, by the syntax (pass A).
     // [R110.1-5] The result of each such statement comes from its site.

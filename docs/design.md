@@ -14262,7 +14262,8 @@ must always be explained … and doesn't become a consequence"; "avoid special c
 this rule works in general". The plan has seven points: (1) the limits of design 118.7; (2) the
 fit of a fact on the expanded code; (3) G1, a fact about an edit of a macro; (4) G2 and G3 in
 the output of a step; (5) three properties of the case runner; (6) the cases; (7) the measure.
-This section has points 1 to 3. Points 4 to 7 are open (119.9).
+This section has points 1 to 4, two points A and B before point 4, and point 5. Points 6 (in part)
+and 7 are open (119.9).
 
 ### 119.1 The limits of design 118.7 (point 1)
 
@@ -14435,15 +14436,117 @@ of the units) fails 6 cases; a fact that is not checked and rejects fails `unuse
 The whole item as the range of a macro definition (no R119-7) survives: no case has a node of a
 definition outside the changed tokens in a difference of another edit (a known gap of the cases).
 
+### 119.5 The expansion record in a run with no build (point A)
+
+1. [R119-8] **The fast run reads the macro record from the store.** A step that the command does
+   not build (`--fast`, the map of pass A before the build) gets the units of each version from
+   the store by the key and the reader of its front end record (`NormalOracle::stored_units`,
+   R112.2-6): the unit list has the index of the macro record of each unit next to its record
+   file (R118-1). The oracle method `BodyOracle::macro_units` gives them (by default the units
+   of the expansions); only the compare of the expanded code reads it, so no other result of a
+   run with no build changes. With no stored record of a version the fit waits, as before.
+   The 9 cases of 119.4 with a fact on the expanded code leave the list of property 20.
+
+### 119.6 The definition of a path that a macro writes (point B)
+
+1. [R119-9] **The driver records the target of each name of the expanded code.** At the end of
+   the expansion the resolver has the target of each path segment and each binding, also for a
+   name that a macro writes. The walk of the source names of the front end record
+   (`frontnames.rs`, `Paths`) runs on the printed items and keeps the target of each name by
+   its span (`Paths::expanded`). The row of a name in the code file gets a sixth field: the
+   index of its definition in the new list `n` of the index (def path with the crate name
+   first, name, place), `-1` for a local, `-2` for a name that only the type check gives.
+2. [R119-9] **The fit reads it.** A name of expanded code that is a copy of a source name still
+   gets its meaning from the name record at its source place (R119-5); a name with no copy gets
+   the target of the record (`macros::Names`, `Made`), and a path of a fact with the facade
+   fits it by its definition (R116-3). No rule reads a name by its text. Tests: the driver test
+   `semilla-normal/tests/macros.rs` (the path `crate::f` of the arm of `call_f!` names
+   `probe::f`), the unit test of the reader, the cases `macro119/made_path_stated` (holds at the
+   one call; before: false, the made path had no record) and `made_path_other` (a different
+   function with the same last name: false).
+
+### 119.7 G2 and G3 in the output of a step (point 4)
+
+1. [R119-10] **The source edits of a difference.** The edits of pass A whose changed ranges
+   (R119-1, R119-7) hold a source of the difference (a copy of a changed source range, a node of
+   a definition) or an input of an expansion of its chain (the call site; the item of an
+   attribute or a derive) are its source edits. An edit is explained when its entry is stated
+   by a fact whose form holds, or Semilla guarantees it, or it follows another entry; a sentence
+   on a scope and a statement that Semilla does not check explain nothing.
+2. [R119-10] **Covered (G1).** A difference whose source edits are each a changed node of a
+   macro (an edit of a macro definition, or a node inside a macro call of the step, a changed
+   call too) and each explained is the difference of the fact that holds there (R119-6): it gets
+   no line.
+3. [R119-10] **A consequence (G2).** Each other difference with no changed definition on its
+   chain and each source edit explained is a consequence, under the entry of its first source
+   edit: `expanded code: consequence: follows from fN (the definition of each macro on its chain
+   is equal): OLD → NEW in the expanded code of NAME! at PLACE; pass B for BODY: …`. The judgment
+   of pass B is the compare of the body that holds the call.
+4. [R119-10] **An open difference (G3).** A changed definition on the chain gives `open: a
+   changed definition on its chain (THE DEFINITION AND WHERE IT CHANGES): …; a proposal, not a
+   guarantee`; a source edit that no fact explains gives `open: it comes from fN, and no fact
+   explains fM: …`; a difference with no source edit has no entry: `expanded code with no entry:
+   open: no cause found (…; chain: …): …` in the step part of the output. At most three lines
+   under one place, then `… N more (semilla expand --macros --step N)`. One call of the source
+   that two units build is one call.
+5. [R119-10] **The count.** A consequence has no line of the git diff and adds no line to the
+   count of the changed lines. The count line gets `expanded code: C consequence(s), O open
+   difference(s) (R119-10)` when the step has one.
+6. **The lines of design 63, 65, 112.1-4, and 112.1-5 stay** (Decided by Claude): the line
+   `expansion: … expansion changed: …` under an entry gives the compiled check of the bodies of
+   the call and the configurations, which the new data of pass A does not have; the made items
+   and the followers give the owners of a changed MIR body, which the map check reads. No line
+   is removed. The new lines say what the old ones do not: the class of each difference by G2
+   and G3, and the stated edits that a consequence comes from.
+
+**The limits of 118.7 and 119.9:** (a) `macro119/line_whole_output` keeps its mismatch of the
+map check: the difference has no source edit, and the output states it (`expanded code with no
+entry: open: no cause found … here!`); the map check does not read the line. (b)
+`macro119/argument_and_definition`: the false fact of the arm keeps its cause; the difference
+of the argument and the arm is an open line `a changed definition on its chain` under the
+entry of the argument.
+
+### 119.8 Property 23 and the cases (points 5 and 6)
+
+[R119-10] Property 23 of the case runner (`expanded_problems`), on each step of each case, with
+no list of macros: (1) the place of a consequence is no line of the `lines:` list of an entry,
+and the count `C consequence(s)` of the count line is the count of the consequence lines; (2)
+no entry changes the macro of the call of a consequence, and no consequence names a changed
+definition; (3) each entry after `follows from` is an entry of the step whose state line is a
+statement that holds, a guarantee of Semilla, or `follows`.
+
+The cases (each with an intent file; the expectation, then the result): `made_path_stated` and
+`made_path_other` (as expected); `call_only_moves` (no line of expanded code: as expected);
+`other_crate_body` (a `macro_rules!` macro of another member changes its body: open, a changed
+definition: as expected); `derive_field_sentence` (expected: consequences; result: open, because
+no checked form states a new field: `added` on a field is a sentence on a scope). The case
+`front112/test_module_item` has the one consequence of the set: the literal that the fact of
+`assert_eq!` states is also in the code of `#[test]`.
+
+**The changed expected texts** (the write run of the full set; each kind read, at least 10
+lines of each): 170 count lines get the part `expanded code: C consequence(s), O open
+difference(s)`; 11 consequence lines (each one an edit of the argument of a call that its
+entry explains, with an equal definition); 241 open lines (98 with a changed definition, 96
+with an edit that no fact explains, 47 with no cause found); 10 lines `… N more`. The 9 lines
+of the known list of property 20 go. No other line goes, no changed line of the diff goes
+away, and no guarantee comes in. Property 23 finds no problem in the set.
+
+**Mutations:** the fit with no target of a made name fails `made_path_stated`; a changed
+definition that does not make a line open fails `other_crate_body`.
+
+**Defects:** (1) an added call of an unchanged macro that the old version never calls (an added
+`format!`) has the cause "the definition exists in one version only": the record of a version
+lists only the definitions that its calls use, so the equality is not known. The line stays
+open (the safe side), but its words say "changed". (2) In the step of
+`macro118/proc_derive_unchanged_crate`, the derive call of the renamed struct pairs with no
+call (the command `expand --macros` pairs it), so its differences are "no cause found".
+
 ### 119.9 What is left
 
-Points 4 to 7 of the plan: G2 and G3 in the output of a step (a consequence under the entry of
-its source edit, an open entry that names the changed definition, the counts, the join with the
-lines of design 63, 65, 112.1-4, 112.1-5, and the entry of `macro119/line_whole_output`); the
-three properties of the case runner; the cases of `macro119/` for point 4 (a struct under
-built-in derives with its fact, a call that only moves, a derive of a workspace crate with an
-unchanged and a changed crate, a macro of another crate whose body changes); and the measure on
-three training pull requests.
+Point 6 in part: a derive of a workspace crate with an unchanged and a changed crate, stated by
+a fact, and a consequence through a derive (no checked form states a new field; a rename of a
+struct under a derive pairs no call, defect 2). Point 7: the measure on three training pull
+requests. The two defects of 119.8.
 
 Limits of point 1: the changed range of a doc line or a comment is each comment token of the
 item; the node pairs of an item with no body are not read (its calls pair by the key with no
@@ -14453,7 +14556,8 @@ Limits of points 2 and 3: a name that a macro makes has no record of the compile
 a fact with the facade does not fit it (the driver does not record the definition of such a
 path yet); the run with no build has no expansion record (the fit waits); a call whose argument
 and arm change in one step needs one fact for the two edits (`macro119/argument_and_definition`);
-a pair of code checks the expanded code only for a changed node with no source site.
+a pair of code checks the expanded code only for a changed node with no source site. Point B
+closes the limit of a made name, and point A the limit of the run with no build.
 
 ## 120. Batch 17c, parts 4 and 5: the possible causes of an indirect difference
 

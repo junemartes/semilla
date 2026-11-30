@@ -46,7 +46,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     intent: "The list gets a third value."
     changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
       MIR changes with no claim: `probe::arms` (src/lib.rs:7): the signature changes (`fn arms () -> [u32 ; 2]` → `fn arms () -> [u32 ; 3]`): `#[same(probe::arms)] fn arms() -> bool { let old = before::probe::arms(); let new = after::probe::arms(); true }`; a difference: `#[change(probe::arms)] fn arms_change() -> bool { … }` or `#[different(probe::arms)] fn arms_different() -> bool { … }`
-  changed lines: 4; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 4; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 4 (2 statements); no proposal: 0 (0 hunks); changed nodes: 2 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
+  changed lines: 4; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 4; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 4 (2 statements); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 1 open difference(s) (R119-10); changed nodes: 2 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
   what each statement proves:
   s.intent at .semilla/intent/step.rs:3 (group `step`): shown
   check: the intent of the step: Semilla does not check it
@@ -58,6 +58,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       affected bodies: probe::arms (with 1 other edit of this body)
       graph: same graph (the edit keeps the control flow)
       equivalence: not checked alone (the variant with only this edit does not compile); the body: MIR changes
+      expanded code: open: it comes from f2, and no fact explains f2: (no node) → `5  +  10` in the expanded code of `pick!` at src/lib.rs:8 (R119-10)
   ◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): return type of `probe::arms` `-> [u32; 2]` → `-> [u32; 3]` (the public API can change: a different crate can use the item) [declaration · code different]
       proposed by Semilla, not confirmed by the agent: a changed declaration; each use whose only change is the counterpart follows it; to confirm it: `s.changed(after::probe::arms, "");`
       affected bodies: probe::arms (with 1 other edit of this body)

@@ -1500,6 +1500,7 @@ mod tests {
             ..Default::default()
         };
         StepOutcome {
+            macros: None,
             report,
             edits: Vec::new(),
             owners: Vec::new(),

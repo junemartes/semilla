@@ -63,7 +63,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     ✗ false: i2 `#[rewrite()] fn step__rewritten_2()`: the check of `--same 'rewrite fn step__rewritten_2 in .semilla/intent/step.rs'` fails (fact a2 of the agent: false: the closure pair fits the expanded code of 1 of the 2 call(s) of the changed code at `probe::pick!` (src/lib.rs:-1); it does not fit the call `pick!` at src/lib.rs:11: `10` → `20` (R119-6))
     changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
       MIR changes with no claim: `probe::arms` (src/lib.rs:10): the full compare: `#[same(probe::arms)] fn arms_same() {}`; a difference: `#[change(probe::arms)] fn arms_change() -> bool { … }` or `#[different(probe::arms)] fn arms_different() -> bool { … }`
-  changed lines: 4; stated: 2 (form: 2, sentence only: 0; 2 statements, 1 explain no line); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); changed nodes: 2 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
+  changed lines: 4; stated: 2 (form: 2, sentence only: 0; 2 statements, 1 explain no line); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 2 open difference(s) (R119-10); changed nodes: 2 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
   what each statement proves:
   s.rewritten at .semilla/intent/step.rs:3 (group `step`, a1): the form holds; only it explains 2 changed line(s): src/lib.rs:11, src/lib.rs:-11
   check: the closure pair fits 1 site(s) by the syntax, each with one binding (R110.1-1): `probe::arms` (src/lib.rs:-11) in the expanded code of 1 call(s): src/lib.rs:11 (R119-6); case table: 1 changed
@@ -89,6 +89,8 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       graph: same graph (the edit keeps the control flow)
       expansion: `pick!(5)` at `probe::arms/tail/lhs/lhs` (src/lib.rs:11): expansion changed: changed literal `1` → `5` at `expansion/lhs` [semantics]; changed literal `10` → `20` at `expansion/rhs` [semantics] (also the change of f1)
       expansion: `pick!(2)` at `probe::arms/tail/lhs/rhs` (src/lib.rs:11): expansion changed: changed literal `10` → `20` at `expansion/rhs` [semantics] (also the change of f1)
+      expanded code: open: a changed definition on its chain (`pick`: the `macro_rules!` definition at src/lib.rs:1 changes): `10` → `20` in the expanded code of `pick!` at src/lib.rs:11; a proposal, not a guarantee (R119-10)
+      expanded code: open: a changed definition on its chain (`pick`: the `macro_rules!` definition at src/lib.rs:1 changes): `10` → `20` in the expanded code of `pick!` at src/lib.rs:11; a proposal, not a guarantee (R119-10)
   cover: each of the 4 changed line(s) is in a fact
   map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   control flow: 1 body

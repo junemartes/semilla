@@ -72,7 +72,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     MIR changes with no claim: `checks::{test-harness-main}` (no place): no result of the equivalence check; no template: error[S0112]: the scope path `before::depot::checks` names no item of the version
     MIR changes with no claim: `depot::checks::one` (src/checks.rs:4): no template: test, bench, or example code (the intent crate links the libraries only, design 78)
     MIR changes with no claim: `depot::checks::two` (src/checks.rs:10): no template: test, bench, or example code (the intent crate links the libraries only, design 78)
-  changed lines: 28; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 28; guaranteed by Semilla: 4 (2 entries); proposed by Semilla: 24 (3 statements); no proposal: 0 (0 hunks); changed nodes: 7 in 5 entries, 3 real edits, 0 not mapped; control-flow changes: 36 in entries (12 implicit), 0 in the section of R92.4-1
+  changed lines: 28; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 28; guaranteed by Semilla: 4 (2 entries); proposed by Semilla: 24 (3 statements); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 3 open difference(s) (R119-10); changed nodes: 7 in 5 entries, 3 real edits, 0 not mapped; control-flow changes: 36 in entries (12 implicit), 0 in the section of R92.4-1
   real edits:
   item `depot (test "checks")::one`:
   ◆ f4 add (Semilla; R90.2-3, a body of the new MIR only): added `depot (test "checks")::one` [added · code different]
@@ -99,6 +99,9 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: − graph of `depot::checks::two`: 5 points, 4 arrows (semilla expand --step 0)
       expansion: `#[test]` at `depot::checks::one` (src/checks.rs:-3): expansion removed: made `depot::checks::test`, `depot::checks::one`
       expansion: `#[test]` at `depot::checks::two` (src/checks.rs:-9): expansion removed: made `depot::checks::test`, `depot::checks::two`
+      expanded code: open: a changed definition on its chain (`core::macros::builtin::test`: the definition exists in one version only): `[ & one   ,` → `[]` in the expanded code of `test harness!` at ; a proposal, not a guarantee (R119-10)
+      expanded code: open: a changed definition on its chain (`core::macros::assert_eq`: the definition exists in one version only; `core::macros::builtin::test`: the definition exists in one version only): `extern crate test ;` → (no node) in the expanded code of `test!` at src/checks.rs:3; a proposal, not a guarantee (R119-10)
+      expanded code: open: a changed definition on its chain (`core::macros::assert_eq`: the definition exists in one version only; `core::macros::builtin::test`: the definition exists in one version only): `extern crate test ;` → (no node) in the expanded code of `test!` at src/checks.rs:9; a proposal, not a guarantee (R119-10)
       note: the item that `#[test]` makes next to its item follows it (2 items, 4 bodies; R112.1-4)
   syntax only:
   item `depot (test "checks")::use#0`:

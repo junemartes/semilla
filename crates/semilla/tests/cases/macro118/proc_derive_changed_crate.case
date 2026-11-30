@@ -101,6 +101,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       equivalence: `pm::named::{closure#1} |word| word != "struct"`: equivalent (proved by equal MIR)
       expansion: `format!("impl {name} {{ pub fn name() -> &'static str {{ \"{name}!\" }} }}")` at `pm::named/tail/recv/recv` (pm/src/lib.rs:14): expansion changed: changed literal `"impl {0} {{ pub fn name() -> &\'static str {{ \"{0}\" }} }}"` → `"impl {0} {{ pub fn name() -> &\'static str {{ \"{0}!\" }} }}"` at `expansion/args[0]/body/tail/args[0]/args[0]` [semantics]
       expansion: derived `pm::Named` of `probe (bin "probe")::Tagged`: expansion changed: changed literal `"Tagged"` → `"Tagged!"` at `probe::Tagged::name/tail` [semantics]
+      expanded code: open: it comes from f1, and no fact explains f1: `format_args!("impl {0} {{ pub fn name() -> &\'static str {{ \"{0}\" }} }}",` → `format_args!("impl {0} {{ pub fn name() -> &\'static str {{ \"{0}!\" }} }}",` in the expanded code of `format!` at pm/src/lib.rs:14 (R119-10)
   intent (0 claim(s); a claim is a proof only if it is proved):
   · i1 "The derive adds a mark to the name." (.semilla/intent/step.rs:8): shown
   semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
@@ -110,7 +111,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       MIR changes with no claim: `probe::Tagged::name` (probe/src/main.rs:1): no template: `probe::Tagged::name` is no item of the syntax tree (a body that the compiler makes)
       equal MIR: `pm::named::{closure#0} |tree| match tree { TokenTree::Ident(wo…` (pm/src/lib.rs:7)
       equal MIR: `pm::named::{closure#1} |word| word != "struct"` (pm/src/lib.rs:11)
-  changed lines: 2; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); changed nodes: 1 in 3 entries, 2 real edits, 0 not mapped; control-flow changes: 1 in entries (1 implicit), 0 in the section of R92.4-1
+  changed lines: 2; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 2 open difference(s) (R119-10); changed nodes: 1 in 3 entries, 2 real edits, 0 not mapped; control-flow changes: 1 in entries (1 implicit), 0 in the section of R92.4-1
   what each statement proves:
   s.intent at .semilla/intent/step.rs:3 (group `step`): shown
   check: the intent of the step: Semilla does not check it
@@ -135,6 +136,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   expansions: 2 changed, 1 equal
     `format!("impl {name} {{ pub fn name() -> &'static str {{ \"{name}!\" }} }}")` at `pm::named/tail/recv/recv` (pm/src/lib.rs:14): expansion changed: `macro format` (crate alloc): changed literal `"impl {0} {{ pub fn name() -> &\'static str {{ \"{0}\" }} }}"` → `"impl {0} {{ pub fn name() -> &\'static str {{ \"{0}!\" }} }}"` at `expansion/args[0]/body/tail/args[0]/args[0]` [semantics]; the input of the call changes
     derive `pm::Named` at `probe (bin "probe")::Tagged` (probe/src/main.rs:1): expansion changed: `derive pm::Named` (pm/src/lib.rs:4): changed literal `"Tagged"` → `"Tagged!"` at `probe::Tagged::name/tail` [semantics]; from `proc macro pm::Named` (pm/src/lib.rs:4)
+  expanded code with no entry: open: a changed definition on its chain (`pm::Named`: proc macro crate `pm`: the step changes `pm/src/lib.rs`): `"Tagged"` → `"Tagged!"` in the expanded code of `derive!` at probe/src/main.rs:1; a proposal, not a guarantee (R119-10)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 2 proposed by Semilla (1 statement); the map is not complete: 1 mismatch(es) of the map check

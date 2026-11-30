@@ -61,7 +61,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       note: Semilla shows `depot::fresh` as added: the fact covers no existing code
   changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
     MIR changes with no claim: `depot::fresh` (src/lib.rs:10): an added body: `#[new(depot::fresh)] fn fresh_new() -> bool { let new = after::depot::fresh(); true }`
-  changed lines: 1; stated: 1 (form: 0, sentence only: 1; 1 statement); for Semilla: 0; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 3 in entries (0 implicit), 0 in the section of R92.4-1
+  changed lines: 1; stated: 1 (form: 0, sentence only: 1; 1 statement); for Semilla: 0; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 1 open difference(s) (R119-10); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 3 in entries (0 implicit), 0 in the section of R92.4-1
   a1 sentence on `fresh`: stated, not checked; only it explains 1 changed line
   real edits:
   item `depot::fresh`:
@@ -77,6 +77,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     depot::fresh (src/lib.rs:10): graph added: 2 points, 1 arrow
   expansions: 1 changed, 1 equal
     `#[test]` at `depot::tests::t_limit` (src/lib.rs:20): expansion changed: `attribute macro test` (crate core): only the context of the call changes: a value that the macro makes at the call (`#[test]`); the context of the call changes
+  expanded code with no entry: open: no cause found (no changed source range is a source or an input of it; chain: #[test] (crate `core`)): `pub static t_limit : test ::TestDescAndFn  =` → `pub static t_limit : test ::TestDescAndFn  =` in the expanded code of `test!` at src/lib.rs:20 (R119-10)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 remaining diff: 0 hunk(s), 0 of 1 changed line(s) with no proposal; 0 proposed by Semilla (0 statements)

@@ -58,7 +58,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
     MIR changes with no claim: `<depot::f::Local as depot::Value>::get` (src/lib.rs:9): no template: error[S0112]: the scope path `before::depot::f::Local::get` names no item of the version
     MIR changes with no claim: `depot::f` (src/lib.rs:16): the full compare: `#[same(depot::f)] fn f_same() {}`; a difference: `#[change(depot::f)] fn f_change() -> bool { … }` or `#[different(depot::f)] fn f_different() -> bool { … }`
-  changed lines: 4; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 4; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 4 (4 statements); no proposal: 0 (0 hunks); changed nodes: 4 in 5 entries, 4 real edits, 0 not mapped; control-flow changes: 4 in entries (0 implicit), 3 in the section of R92.4-1
+  changed lines: 4; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 4; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 4 (4 statements); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 1 open difference(s) (R119-10); changed nodes: 4 in 5 entries, 4 real edits, 0 not mapped; control-flow changes: 4 in entries (0 implicit), 3 in the section of R92.4-1
   real edits:
   item `depot::f`:
   ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): deleted statement `1` at `depot::f/tail` [semantics · code different]
@@ -80,6 +80,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   ◆ f3 add (Semilla; R90.2-3, an added node with no MIR element of its own (R111.2-1): no compare of its own code): added macro statement `make!(Local);` at `depot::f/S1` [semantics · code equal]
       proposed by Semilla, not confirmed by the agent: added code with no partner: a part of `depot::f`; Semilla found no partner; to confirm it: `s.changed(after::depot::f, "");`
       equivalence: MIR changes
+      expanded code: open: a changed definition on its chain (`make`: the definition exists in one version only): (no node) → `struct Local ;` in the expanded code of `make!` at src/lib.rs:18; a proposal, not a guarantee (R119-10)
   compiled code that changes with no edit:
   item `<depot::f::Local as depot::Value>::get`:
   ◆ f5 replace (Semilla; R92.4-1, no node and no changed line of its own): code that Semilla does not see: `<depot::f::Local as depot::Value>::get` (the body exists only after the step) [indirect · code different]

@@ -78,12 +78,35 @@ pub struct Index {
     pub d: Vec<Definition>,
     #[serde(default)]
     pub r: Vec<Region>,
+    /// [R119-9] The definitions that the names of the expanded code name.
+    #[serde(default)]
+    pub n: Vec<Named>,
+}
+
+/// [R119-9] One definition that a name of the expanded code names: its def path (with the
+/// crate name first), its name, and its place.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+pub struct Named {
+    pub p: String,
+    #[serde(default)]
+    pub n: String,
+    #[serde(default)]
+    pub s: Option<Place>,
 }
 
 /// One row of a node: the kind, the expansion of the region, the expansion of the syntax
-/// context, the relation of the span (`a`, `d`, `c`, or `x`), and the place.
+/// context, the relation of the span (`a`, `d`, `c`, or `x`), the place, and for a name the
+/// target that the resolver gives (R119-9: an index in [`Index::n`], `-1` for a local, `-2` for
+/// a name whose meaning only the type check gives).
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
-pub struct Row(pub String, pub usize, pub Option<usize>, pub String, pub Option<Place>);
+pub struct Row(
+    pub String,
+    pub usize,
+    pub Option<usize>,
+    pub String,
+    pub Option<Place>,
+    #[serde(default)] pub Option<i64>,
+);
 
 impl Row {
     /// The kind of the node.
@@ -108,6 +131,12 @@ impl Row {
     #[must_use]
     pub fn place(&self) -> Option<Place> {
         self.4
+    }
+
+    /// [R119-9] The target of a name that the resolver gives.
+    #[must_use]
+    pub fn target(&self) -> Option<i64> {
+        self.5
     }
 }
 

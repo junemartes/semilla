@@ -68,7 +68,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
       MIR changes with no claim: `shop::tests::checks_the_limit` (src/lib.rs:12): no template: test, bench, or example code (the intent crate links the libraries only, design 78)
       MIR changes with no claim: `shop::tests::limit` (src/lib.rs:7): no template: test, bench, or example code (the intent crate links the libraries only, design 78)
-  changed lines: 4; stated: 4 (form: 4, sentence only: 0; 2 statements); for Semilla: 0; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); changed nodes: 2 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 2 in entries (2 implicit), 0 in the section of R92.4-1
+  changed lines: 4; stated: 4 (form: 4, sentence only: 0; 2 statements); for Semilla: 0; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); expanded code: 1 consequence(s), 0 open difference(s) (R119-10); changed nodes: 2 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 2 in entries (2 implicit), 0 in the section of R92.4-1
   the errors of the intent files (the compiler; each statement at an error is false):
   > error[E0433]: cannot find `tests` in `shop`
   >  --> .semilla/intent/step.rs:3:33
@@ -128,6 +128,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: ~ panic `assert_eq!(limit(100), 10)` → `assert_eq!(limit(100), 5)` (src/lib.rs:-13, src/lib.rs:13)
       equivalence: MIR changes
       expansion: `assert_eq!(limit(100), 5)` at `shop::tests::checks_the_limit/S0` (src/lib.rs:13): expansion changed: changed literal `10` → `5` at `expansion/S0/body/S0/scrutinee/elems[1]/operand` [semantics]
+      expanded code: consequence: follows from f1 (the definition of each macro on its chain is equal): `10` → `5` in the expanded code of `test!` at src/lib.rs:11; pass B for `shop::tests::checks_the_limit`: the compiled code differs (R119-10)
   item `shop::tests::limit`:
   ◆ f2 replace (a1; R90.2-2, 1 changed MIR element): changed literal `10` → `20` at `shop::tests::limit/tail/rhs` [semantics · code different]
       stated by a1: the form holds (`--same 'rewrite `fn limit_half__rewritten_in_1` (the closure form, .semilla/intent/step.rs)'`)

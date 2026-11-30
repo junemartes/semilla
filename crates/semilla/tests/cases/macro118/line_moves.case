@@ -48,7 +48,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
       MIR changes with no claim: `probe::at` (src/lib.rs:8): the full compare: `#[same(probe::at)] fn at_same() {}`; a difference: `#[change(probe::at)] fn at_change() -> bool { … }` or `#[different(probe::at)] fn at_different() -> bool { … }`
       MIR changes with no claim: `probe::other` (src/lib.rs:7): an added body: `#[new(probe::other)] fn other_new() -> bool { let new = after::probe::other(); true }`
-  changed lines: 1; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 1; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 1 (1 statement); no proposal: 0 (0 hunks); changed nodes: 1 in 2 entries, 1 real edits, 0 not mapped; control-flow changes: 3 in entries (0 implicit), 1 in the section of R92.4-1
+  changed lines: 1; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 1; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 1 (1 statement); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 1 open difference(s) (R119-10); changed nodes: 1 in 2 entries, 1 real edits, 0 not mapped; control-flow changes: 3 in entries (0 implicit), 1 in the section of R92.4-1
   what each statement proves:
   s.intent at .semilla/intent/step.rs:3 (group `step`): shown
   check: the intent of the step: Semilla does not check it
@@ -79,6 +79,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     probe::other (src/lib.rs:7): graph added: 2 points, 1 arrow
   expansions: 1 changed
     `here!()` at `probe::at/tail` (src/lib.rs:9): expansion changed: `macro_rules! here` (src/lib.rs:1): only the context of the call changes: the line of the call; the context of the call changes
+  expanded code with no entry: open: no cause found (no changed source range is a source or an input of it; chain: here! (src/lib.rs:1)): `8u32` → `9u32` in the expanded code of `here!` at src/lib.rs:9 (R119-10)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 remaining diff: 0 hunk(s), 0 of 1 changed line(s) with no proposal; 1 proposed by Semilla (1 statement)
