@@ -2,6 +2,7 @@
 //! public `use` lines.
 
 use super::*;
+use crate::records::testing::{Compiled, TestExport};
 
 pub(super) const LIB: &str = "mod camel;\nmod snake;\npub use camel::{AsCamel, ToCamel, ToPascal};\npub use snake::ToSnake;\n";
 pub(super) const CAMEL: &str =
@@ -18,15 +19,46 @@ fn files(lib: &'static str, camel: &'static str) -> [(&'static str, &'static str
     ]
 }
 
+/// [R114-6] The name `name` of the crate root from the `use` line at `line` of `src/lib.rs`,
+/// as the resolver gives it: the def path of its item, and the glob mark.
+pub(super) fn root(name: &'static str, path: &'static str, line: usize, glob: bool) -> TestExport<'static> {
+    TestExport {
+        module: "demo",
+        name,
+        path,
+        file: "src/lib.rs",
+        line,
+        glob,
+        public: true,
+    }
+}
+
+/// The names that the `use` lines of `LIB` give to the crate root.
+pub(super) fn lib_exports() -> [TestExport<'static>; 4] {
+    [
+        root("AsCamel", "demo::camel::AsCamel", 3, false),
+        root("ToCamel", "demo::camel::ToCamel", 3, false),
+        root("ToPascal", "demo::camel::ToPascal", 3, false),
+        root("ToSnake", "demo::snake::ToSnake", 4, false),
+    ]
+}
+
 /// The report and the API level of the step from the fixture crate to the crate with the
-/// root `lib` and the module `camel`.
+/// root `lib` and the module `camel`; `exports`: the names of the `use` lines of `lib`.
 /// Each tree has the record of the compiler: the library unit compiles each file, so each `use`
 /// line of the crate root gives its names to a different crate.
-pub(super) fn run_use_step(lib: &'static str, camel: &'static str) -> (StepReport, (&'static str, Vec<String>)) {
+pub(super) fn run_use_step(lib: &'static str, camel: &'static str, exports: &[TestExport]) -> (StepReport, (&'static str, Vec<String>)) {
     let (_d1, before) = load_files(&files(LIB, CAMEL));
     let (_d2, after) = load_files(&files(lib, camel));
+    let old = lib_exports();
     let report = verify_compiled(
-        [public(&[]), public(&[])],
+        [
+            Compiled {
+                exports: &old,
+                ..public(&[])
+            },
+            Compiled { exports, ..public(&[]) },
+        ],
         [&before, &after],
         &step(Vec::new()),
         &FakeBodies(BTreeMap::new()),

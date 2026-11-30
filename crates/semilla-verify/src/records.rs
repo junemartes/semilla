@@ -173,6 +173,36 @@ pub(crate) fn test_code(workspace: &Workspace, path: &str) -> Result<bool, Missi
     })
 }
 
+/// [R114-8] True if each unit that compiles `file` is a test build, or a unit of a test, a
+/// bench, or an example target: the root file of each unit (the unit record) is the root file
+/// of a target of that kind (cargo). The cause when the tree has no record or no unit compiles
+/// the file.
+pub(crate) fn test_target_file(workspace: &Workspace, file: &str) -> Result<bool, Missing> {
+    let names = workspace.names.get().ok_or(Missing::NoRecord)?;
+    let units = names
+        .file_units(file)
+        .ok_or_else(|| Missing::Unseen("the compiler did not see the code: no checked unit builds it".into()))?;
+    let kinds: Vec<&str> = names
+        .roots(file)
+        .into_iter()
+        .flatten()
+        .filter_map(|root| workspace.targets.iter().find(|target| target.file == *root))
+        .map(|target| target.kind.as_str())
+        .collect();
+    Ok(!units.outside_test || (!kinds.is_empty() && kinds.iter().all(|kind| matches!(*kind, "test" | "bench" | "example"))))
+}
+
+/// [R114-8] True for code of a test, a bench, or an example: test code by the compiler
+/// (R114-1), or an item of a file that only units of test, bench, and example targets compile.
+/// With no record, false: the answer waits for the build.
+pub(crate) fn test_target_code(workspace: &Workspace, path: &str) -> bool {
+    test_code(workspace, path) == Ok(true)
+        || workspace
+            .items
+            .get(path)
+            .is_some_and(|item| test_target_file(workspace, &item.file) == Ok(true))
+}
+
 /// [R114-2] The kinds of the units that build the place of an item with no definition of its
 /// own (a `use` line, a macro call): the innermost definition around it, or the file tables of
 /// the units. The cause when no unit builds it.
@@ -529,6 +559,8 @@ pub(crate) mod testing {
         pub unseen: &'a [&'a str],
         /// The unit is a binary: no unit of a library compiles the items.
         pub binary: bool,
+        /// [R114-6] The names of the imports of the modules, in the front end record.
+        pub exports: &'a [TestExport<'a>],
     }
 
     impl Compiled<'_> {
@@ -563,6 +595,10 @@ pub(crate) mod testing {
                 })
                 .collect();
             give_unit(ws, &defs, &[], if self.binary { "demo.bin.aaaa" } else { "demo.lib.aaaa" });
+            // The front end record of the same build: the definitions, with no import.
+            if ws.front.get().is_none() {
+                give_exports(ws, &[], self.exports);
+            }
         }
     }
 
@@ -659,12 +695,55 @@ pub(crate) mod testing {
         ws.names.set(Some(std::sync::Arc::new(index)));
     }
 
+    /// [R114-7] The unit records of a test tree: one unit for each target of cargo, whose file
+    /// table is its root file, with no definition. A test and a bench target are test builds.
+    pub(crate) fn give_units(ws: &Workspace) {
+        let units: Vec<(String, &str, Record)> = ws
+            .targets
+            .iter()
+            .enumerate()
+            .map(|(at, target)| {
+                let kind = match target.kind.as_str() {
+                    "test" | "bench" => "test",
+                    "lib" => "lib",
+                    _ => "bin",
+                };
+                let record = Record {
+                    f: vec![target.file.clone()],
+                    ..Record::default()
+                };
+                (format!("{}.{kind}.{at}", target.package), target.file.as_str(), record)
+            })
+            .collect();
+        let index = NameIndex::rooted(units.iter().map(|(target, root, record)| (target.as_str(), *root, record)));
+        ws.names.set(Some(std::sync::Arc::new(index)));
+    }
+
     /// [R112.2-1] The front end record that a test wants the compiler to give for `ws`: each
     /// module, type, function, trait, and constant of the item tree outside an impl at its place,
     /// as the definition of its name in its module, and each name of `names` (a module, a name,
     /// and the def path of its item: the name of a `use` line). The workspace gets the index of
     /// the record.
     pub(crate) fn give_front(ws: &Workspace, names: &[(&str, &str, &str)]) {
+        give_exports(ws, names, &[]);
+    }
+
+    /// [R114-6] One name that a test wants the resolver to give a module of a library: the
+    /// module, the name, the def path of its item, the line of its import in `file`, the glob
+    /// mark, and the visibility `pub`.
+    #[derive(Clone, Copy)]
+    pub(crate) struct TestExport<'a> {
+        pub module: &'a str,
+        pub name: &'a str,
+        pub path: &'a str,
+        pub file: &'a str,
+        pub line: usize,
+        pub glob: bool,
+        pub public: bool,
+    }
+
+    /// `give_front` with the names `exports` of the imports of the modules.
+    pub(crate) fn give_exports(ws: &Workspace, names: &[(&str, &str, &str)], exports: &[TestExport]) {
         use semilla_core::front::{FrontIndex, FrontState, Record, RecordItem, RecordName};
         use semilla_syntax::ItemKind;
         let mut record = Record::default();
@@ -689,6 +768,10 @@ pub(crate) mod testing {
                     n: name.to_string(),
                     s: space.to_string(),
                     p: item.path.clone(),
+                    w: "d".to_string(),
+                    // The test gives no visibility of a definition: the visibility of its module.
+                    v: Some(module.to_string()),
+                    u: None,
                 });
             }
         }
@@ -703,7 +786,19 @@ pub(crate) mod testing {
                 }
                 .to_string(),
                 p: (*path).to_string(),
+                w: "u".to_string(),
+                v: Some((*module).to_string()),
+                u: None,
             }
+        }));
+        record.names.extend(exports.iter().map(|export| RecordName {
+            m: export.module.to_string(),
+            n: export.name.to_string(),
+            s: "t".to_string(),
+            p: export.path.to_string(),
+            w: if export.glob { "g" } else { "u" }.to_string(),
+            v: Some(if export.public { "pub".to_string() } else { export.module.to_string() }),
+            u: Some((export.file.to_string(), export.line, 0)),
         }));
         ws.front.set(Some(std::sync::Arc::new(FrontState::Index(FrontIndex::new([&record])))));
     }

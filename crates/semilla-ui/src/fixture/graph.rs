@@ -69,7 +69,11 @@ fn edge(from: &str, to: &str, kind: GraphEdgeKind, status: Status) -> GraphEdge 
 #[must_use]
 pub fn demo_graph() -> WorkspaceGraph {
     let nodes = [crate_and_module_nodes(), core_item_nodes(), cli_and_external_nodes()].concat();
-    WorkspaceGraph { nodes, edges: graph_edges() }
+    WorkspaceGraph {
+        nodes,
+        edges: graph_edges(),
+        waits: false,
+    }
 }
 
 /// The nodes of the crates and the modules.

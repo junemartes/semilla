@@ -1712,11 +1712,11 @@ fn side_text(edit: &Edit, side: usize, trees: [&Workspace; 2]) -> String {
     }
 }
 
-/// True for code of a test, a bench, or an example: an item that only test builds compile, by
-/// the compiler (R114-1), or an item of a test, bench, or example target (R79.3-2). The intent
-/// crate links the libraries (design 78), so no claim names such an item.
+/// True for code of a test, a bench, or an example, by the compiler and cargo (R114-1,
+/// R114-8; R79.3-2). The intent crate links the libraries (design 78), so no claim names such
+/// an item.
 pub(crate) fn test_code(tree: &Workspace, item: &str) -> bool {
-    crate::records::test_code(tree, item) == Ok(true) || [" (test \"", " (bench \"", " (example \""].iter().any(|root| item.contains(root))
+    crate::records::test_target_code(tree, item)
 }
 
 /// [R79.1-1] The one map entry of one changed node.

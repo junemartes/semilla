@@ -101,6 +101,10 @@ pub(crate) struct Names {
     pub p: Vec<[i64; 4]>,
     pub u: Vec<[i64; 3]>,
     pub c: Vec<Cfg>,
+    /// [R114-9] The index in `d` of the entry function of the crate (`entry_fn`: the `main`
+    /// of a binary), when the crate has one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub e: Option<usize>,
 }
 
 struct Table<'tcx> {
@@ -245,6 +249,7 @@ pub(crate) fn collect(tcx: TyCtxt<'_>) -> Names {
     };
     tcx.hir_visit_all_item_likes_in_crate(&mut visitor);
     table.note_cfgs();
+    table.note_entry();
     table.names.c.sort_by(|a, b| (a.r, &a.t, &a.s, a.k).cmp(&(b.r, &b.t, &b.s, b.k)));
     table.names.c.dedup_by(|a, b| a.r == b.r && a.t == b.t && a.s == b.s && a.k == b.k);
     table.names.p.sort_unstable();
@@ -255,6 +260,11 @@ pub(crate) fn collect(tcx: TyCtxt<'_>) -> Names {
 }
 
 impl<'tcx> Table<'tcx> {
+    /// [R114-9] Records the entry function of the crate, as the compiler finds it.
+    fn note_entry(&mut self) {
+        self.names.e = self.tcx.entry_fn(()).and_then(|(def, _)| self.index.get(&def).copied());
+    }
+
     /// The definitions of the crate, with the variants and the fields of each type.
     fn definitions(tcx: TyCtxt<'tcx>) -> Vec<LocalDefId> {
         let mut locals: Vec<LocalDefId> = Vec::new();

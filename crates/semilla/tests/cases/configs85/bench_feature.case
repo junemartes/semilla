@@ -83,7 +83,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       ! spotlight: inactive code: no checked configuration compiles the changed code (no checked unit reads the file `benches/probe.rs`; `--features fast` checks it), so Semilla did not compare the edit; it needs a reason: --reason 'benches/probe.rs=…'
   syntax only:
   item `shop (bench "probe")::hash`:
-  ◆ f1 add, syntax only (Semilla; R90.2-6, no MIR element; the matcher): added early exit `if x == 0 { return 1; }` at `shop (bench "probe")::hash/S0` [semantics · no compare]
+  ◆ f1 add, syntax only (Semilla; R92.3-1, no MIR element and no partner; a statement of `shop (bench "probe")::hash`): added early exit `if x == 0 { return 1; }` at `shop (bench "probe")::hash/S0` [semantics · no compare]
       proposed by Semilla, not confirmed by the agent: no compiled code: Semilla cannot check the shape of the control flow (semantics with no MIR element); to confirm it: `s.changed("shop (bench \"probe\")::hash", "");`
       note: no compare: no checked configuration compiles `shop (bench "probe")::hash`
   cover: each of the 3 changed line(s) is in a fact
@@ -96,5 +96,5 @@ remaining diff: 0 hunk(s), 0 of 3 changed line(s) with no proposal; 3 proposed b
 === positions
 ◆ f2 replace (Semilla; R90.3-2, no changed node (the fact of today)): benches/probe.rs: each edit of this file is in code that no checked configuration compiles [text · no compare]
     no position
-◆ f1 add, syntax only (Semilla; R90.2-6, no MIR element; the matcher): added early exit `if x == 0 { return 1; }` at `shop (bench "probe")::hash/S0` [semantics · no compare]
+◆ f1 add, syntax only (Semilla; R92.3-1, no MIR element and no partner; a statement of `shop (bench "probe")::hash`): added early exit `if x == 0 { return 1; }` at `shop (bench "probe")::hash/S0` [semantics · no compare]
     lines: benches/probe.rs:2-4

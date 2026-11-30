@@ -283,7 +283,7 @@ fn use_prefix(signature: &str) -> String {
 
 /// The text of the public name changes of a `use` fact, or an empty text for a line that
 /// gives no public name.
-fn names_text(names: Option<Vec<crate::NameChange>>) -> String {
+fn names_text(names: Option<Vec<crate::reexport::NameChange>>) -> String {
     match names {
         None => String::new(),
         Some(names) if names.is_empty() => " (the public names are the same)".into(),
