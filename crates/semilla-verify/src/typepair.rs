@@ -23,7 +23,6 @@
 //! The check reads the data that the step already has: no solver.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::fmt::Write as _;
 
 use semilla_core::report::EntryKind;
 use semilla_syntax::{ItemKind, Workspace};
@@ -32,13 +31,16 @@ use crate::diffmap::NodeKind;
 use crate::rewrites::{Mir, locals_in, parse_mir, strip_facade};
 use crate::{BodyStatus, MirTable, StepInput, StepOutcome};
 
+mod body;
 mod derive;
+mod fields;
 mod folding;
 mod labels;
 mod pair;
 
+use body::BodyPair;
 use derive::derive;
-use folding::fold;
+use fields::FieldTable;
 pub(crate) use labels::apply as label_uses;
 use pair::check_pair;
 
@@ -834,288 +836,11 @@ fn read_forward(text: &str, trees: [&Workspace; 2]) -> Result<TypeMap, String> {
 
 /// The field table of a conversion (`read_forward`).
 fn read_fields(text: &str, trees: [&Workspace; 2]) -> Result<TypeMap, String> {
-    let mir = parse_mir(text);
-    if mir.args != 1 {
-        return Err(format!(
-            "the conversion has {} parameter(s): it has one, the old value ({RULE_FORM})",
-            mir.args
-        ));
-    }
-    let old = strip_facade(mir.locals.get(&1).map_or("", String::as_str));
-    let new = strip_facade(&mir.ret);
-    let Some((new_path, new_args)) = type_path(&new) else {
-        return Err(format!("the new type `{new}` is not a struct or an enum of the new tree ({RULE_FORM})"));
-    };
-    if old.starts_with('&') || new.starts_with('&') {
-        return Err(format!(
-            "the old value `{old}` is a reference: the conversion takes the old value ({RULE_FORM})"
-        ));
-    }
-    let holes = generic_names(text);
-    let defs = definitions(&mir);
-    let arms = arm_variants(&mir, &defs);
-    let mut map = TypeMap {
-        new_path: new_path.clone(),
-        new_args,
-        old: old.clone(),
-        holes,
-        ..TypeMap::default()
-    };
-    // The fields of the old type.
-    if let Some(parts) = tuple_parts(&old) {
-        map.old_fields
-            .insert(String::new(), (0..parts.len()).map(|index| index.to_string()).collect());
-    } else if let Some((old_path, _)) = type_path(&old) {
-        match tree_fields(trees[0], &old_path) {
-            Some(fields) => map.old_fields = fields,
-            None => {
-                return Err(format!(
-                    "the old type `{old}` is not a tuple, a struct, or an enum of the old tree ({RULE_FORM})"
-                ));
-            }
-        }
-    } else {
-        return Err(format!("the old type `{old}` is not a tuple, a struct, or an enum ({RULE_FORM})"));
-    }
-    let Some(new_fields) = tree_fields(trees[1], &new_path) else {
-        return Err(format!("the new type `{new}` is not a struct or an enum of the new tree ({RULE_FORM})"));
-    };
-    // The results: each `_0 = …`.
-    let mut produced: BTreeSet<String> = BTreeSet::new();
-    let mut mapped_old: BTreeSet<Vec<Proj>> = BTreeSet::new();
-    let mut lines: Vec<(Vec<Proj>, Line)> = Vec::new();
-    let mut variant_ok: BTreeMap<String, (Option<String>, bool)> = BTreeMap::new();
-    for (index, (element, block)) in mir.elements.iter().enumerate() {
-        let Some(value) = element.strip_prefix("_0 = ") else { continue };
-        let value = value.split(" -> [").next().unwrap_or(value);
-        let agg = match parse_agg(value) {
-            Some((agg, len)) if len == value.len() => Some(agg),
-            _ => match classify(value, &defs, 0) {
-                Class::Nested(agg) => Some(agg),
-                _ => None,
-            },
-        };
-        let Some(agg) = agg.filter(|agg| strip_facade(&agg.path) == new_path) else {
-            return Err(format!(
-                "the result of the conversion is not a value of `{new}` made at its place (`_0 = {}`): Semilla reads the fields of a struct or a variant expression ({RULE_TABLE})",
-                strip_facade(value)
-            ));
-        };
-        let variant = agg.variant.as_ref().map(|variant| strip_facade(variant));
-        let key = variant.clone().unwrap_or_default();
-        if !produced.insert(key.clone()) {
-            return Err(format!(
-                "the conversion makes the variant `{key}` at two places: Semilla reads one place for each variant ({RULE_TABLE})"
-            ));
-        }
-        let old_variant = arms.get(block).cloned();
-        let mut all = true;
-        // The leaves of the aggregate (a nested struct expression gives a chain).
-        let mut todo: Vec<(Vec<Proj>, Agg)> = vec![(variant.iter().map(|variant| Proj::Down(variant.clone())).collect(), agg)];
-        while let Some((prefix, agg)) = todo.pop() {
-            for (name, operand) in &agg.fields {
-                let mut chain = prefix.clone();
-                chain.push(Proj::Field(strip_facade(name), String::new()));
-                let shown = chain_text(&chain);
-                match classify(operand, &defs, 0) {
-                    Class::Nested(inner) => todo.push((chain, inner)),
-                    Class::Maps(old_projs) => {
-                        let old_projs = strip_projs(&old_projs);
-                        // A second new field of one old field, or of a part of it, is no map.
-                        let overlap = mapped_old
-                            .iter()
-                            .any(|known| known.starts_with(&old_projs) || old_projs.starts_with(known));
-                        let down_ok = match (&old_variant, old_projs.first()) {
-                            (Some(arm), Some(Proj::Down(down))) => down == arm,
-                            (Some(_), _) => old_projs.is_empty(),
-                            (None, Some(Proj::Down(_))) => false,
-                            (None, _) => true,
-                        };
-                        if overlap || !down_ok {
-                            all = false;
-                            let detail = if overlap {
-                                format!("a second copy of `{}`", old_text(&old, &old_projs))
-                            } else {
-                                format!("from `{}` in another arm", old_text(&old, &old_projs))
-                            };
-                            lines.push((
-                                chain,
-                                Line {
-                                    new: shown,
-                                    old: String::new(),
-                                    kind: "computed".into(),
-                                    detail,
-                                },
-                            ));
-                        } else {
-                            mapped_old.insert(old_projs.clone());
-                            lines.push((
-                                chain.clone(),
-                                Line {
-                                    new: shown,
-                                    old: old_text(&old, &old_projs),
-                                    kind: "maps".into(),
-                                    detail: String::new(),
-                                },
-                            ));
-                            map.chains.push(Chain {
-                                new: chain,
-                                old: old_projs,
-                                borrow: false,
-                            });
-                        }
-                    }
-                    Class::Borrow(old_projs) => {
-                        // [R106.3-2] A field that is a reference to an old field maps through the
-                        // borrow; a second reference to the same old field is an alias: no map.
-                        let old_projs = strip_projs(&old_projs);
-                        let overlap = mapped_old
-                            .iter()
-                            .any(|known| known.starts_with(&old_projs) || old_projs.starts_with(known));
-                        if overlap || old_projs.is_empty() || matches!(old_projs.first(), Some(Proj::Down(_))) {
-                            all = false;
-                            let detail = if overlap {
-                                format!("a second reference to `{}`: an alias", old_text(&old, &old_projs))
-                            } else {
-                                "a reference to the whole old value".to_string()
-                            };
-                            lines.push((
-                                chain,
-                                Line {
-                                    new: shown,
-                                    old: String::new(),
-                                    kind: "computed".into(),
-                                    detail,
-                                },
-                            ));
-                        } else {
-                            mapped_old.insert(old_projs.clone());
-                            lines.push((
-                                chain.clone(),
-                                Line {
-                                    new: shown,
-                                    old: old_text(&old, &old_projs),
-                                    kind: "maps".into(),
-                                    detail: format!("through a borrow ({RULE_BORROW})"),
-                                },
-                            ));
-                            map.chains.push(Chain {
-                                new: chain,
-                                old: old_projs,
-                                borrow: true,
-                            });
-                        }
-                    }
-                    Class::New(detail) => {
-                        all = false;
-                        lines.push((
-                            chain,
-                            Line {
-                                new: shown,
-                                old: String::new(),
-                                kind: "new".into(),
-                                detail,
-                            },
-                        ));
-                    }
-                    Class::Computed(detail) => {
-                        all = false;
-                        lines.push((
-                            chain,
-                            Line {
-                                new: shown,
-                                old: String::new(),
-                                kind: "computed".into(),
-                                detail,
-                            },
-                        ));
-                    }
-                }
-            }
-        }
-        variant_ok.insert(key, (old_variant, all));
-        let _ = index;
-    }
-    if produced.is_empty() {
-        return Err(format!(
-            "the conversion makes no value of `{new}`: each path of its code ends before a result ({RULE_TABLE})"
-        ));
-    }
-    // A variant of the new type that no old value converts to.
-    for variant in new_fields.keys().filter(|variant| !variant.is_empty() && !produced.contains(*variant)) {
-        lines.push((
-            vec![Proj::Down(variant.clone())],
-            Line {
-                new: variant.clone(),
-                old: String::new(),
-                kind: "new".into(),
-                detail: "no old value converts to this variant".into(),
-            },
-        ));
-    }
-    // [R103.2-1] Each field of the old type that the conversion does not read is dropped.
-    let mut read = BTreeSet::new();
-    let mut whole = false;
-    for (element, _) in &mir.elements {
-        reads(element, &BTreeMap::new(), 0, &mut read, &mut whole);
-    }
-    let read: Vec<Vec<Proj>> = read.iter().map(|projs| strip_projs(projs)).collect();
-    if !whole {
-        for (variant, fields) in &map.old_fields {
-            for field in fields {
-                let field_proj = Proj::Field(field.clone(), String::new());
-                let is_read = read.iter().any(|projs| {
-                    let skip = usize::from(matches!(projs.first(), Some(Proj::Down(down)) if down == variant));
-                    (variant.is_empty() || skip == 1)
-                        && projs
-                            .get(skip)
-                            .is_some_and(|proj| matches!((proj, &field_proj), (Proj::Field(a, _), Proj::Field(b, _)) if a == b))
-                });
-                if !is_read {
-                    let shown = if variant.is_empty() {
-                        old_text(&old, &[Proj::Field(field.clone(), String::new())])
-                    } else {
-                        field.clone()
-                    };
-                    lines.push((
-                        Vec::new(),
-                        Line {
-                            new: String::new(),
-                            old: shown,
-                            kind: "dropped".into(),
-                            detail: "the conversion does not read it".into(),
-                        },
-                    ));
-                }
-            }
-        }
-    }
-    // The variants that map: each field of the old variant and of the new variant maps.
-    for (new_variant, (old_variant, all)) in &variant_ok {
-        if new_variant.is_empty() || !*all {
-            continue;
-        }
-        let Some(old_variant) = old_variant else { continue };
-        let old_count = map.old_fields.get(old_variant).map_or(0, Vec::len);
-        let mapped = map
-            .chains
-            .iter()
-            .filter(|chain| chain.new.first() == Some(&Proj::Down(new_variant.clone())))
-            .count();
-        if old_count == mapped {
-            map.variants.push((new_variant.clone(), old_variant.clone()));
-        }
-    }
-    for (number, (chain, line)) in lines.iter().enumerate() {
-        if line.kind != "maps" && !chain.is_empty() {
-            map.blocked.push((chain.clone(), number));
-        }
-    }
-    map.lines = lines.into_iter().map(|(_, line)| line).collect();
-    if map.lines.is_empty() {
-        return Err(format!("the conversion gives no field of `{new}` ({RULE_TABLE})"));
-    }
-    Ok(map)
+    let mut table = FieldTable::new(text, trees)?;
+    table.results()?;
+    table.unconverted();
+    table.dropped();
+    table.finish()
 }
 
 /// The text of an old field for the reader: `.0` of a tuple, `shop::Pos.line`.
@@ -1615,177 +1340,10 @@ impl BodyCheck {
 /// names, the fold of each aggregate into its one use, and the compare with the old element of
 /// the alignment under a map of the locals.
 pub(crate) fn check_body(map: &TypeMap, table: &MirTable) -> BodyCheck {
-    // [R106.3-3] A conversion from the new value to the old value: the old code in the new names,
-    // so the check reads the table with the two sides in the other order.
     if map.reversed {
-        let swapped = MirTable {
-            texts: [table.texts[1].clone(), table.texts[0].clone()],
-            ranges: [table.ranges[1].clone(), table.ranges[0].clone()],
-            pairs: table.pairs.iter().map(|(a, b, same)| (*b, *a, *same)).collect(),
-            locals: table.locals.iter().map(|(a, b)| (*b, *a)).collect(),
-            decls: [table.decls[1].clone(), table.decls[0].clone()],
-            same: [table.same[1].clone(), table.same[0].clone()],
-            moved: table.moved.iter().map(|(a, b)| (*b, *a)).collect(),
-        };
-        let forward = TypeMap {
-            reversed: false,
-            ..map.clone()
-        };
-        let mut found = check_body(&forward, &swapped);
-        found.equal.swap(0, 1);
-        found.differ.swap(0, 1);
-        // A line of the table names an element of the old side here: no use of a new element.
-        found.lines.clear();
-        return found;
+        return map.check_reversed(table);
     }
-    let mirs = [parse_mir(&table.texts[0]), parse_mir(&table.texts[1])];
-    let mut result = BodyCheck {
-        mentions: table.texts[1].contains(&map.new_path),
-        ..BodyCheck::default()
-    };
-    if !result.mentions {
-        return result;
-    }
-    let refs = map.chains.iter().any(|chain| chain.borrow);
-    let sides = [fold(&mirs[0], refs), fold(&mirs[1], refs)];
-    let back: Vec<Result<String, Miss>> = sides[1].0.iter().map(|text| map.back(text)).collect();
-    let at = |side: usize| -> BTreeMap<usize, usize> {
-        sides[side]
-            .1
-            .iter()
-            .enumerate()
-            .flat_map(|(folded, from)| from.iter().map(move |index| (*index, folded)))
-            .collect()
-    };
-    let at = [at(0), at(1)];
-    // The candidate pairs: the longest common subsequence of the texts with no local numbers
-    // (the new text in the old names), in the order of the text; for a large body, the pairs of
-    // the alignment after the fold.
-    let keys: [Vec<String>; 2] = [
-        sides[0].0.iter().map(|text| masked(text)).collect(),
-        back.iter()
-            .enumerate()
-            .map(|(index, found)| found.as_ref().map_or_else(|_| format!("\u{0}{index}"), |text| masked(text)))
-            .collect(),
-    ];
-    let candidates: Vec<(usize, usize)> = if keys[0].len().saturating_mul(keys[1].len()) <= MOST_CELLS {
-        lcs(&keys[0], &keys[1])
-    } else {
-        let mut list: Vec<(usize, usize)> = Vec::new();
-        for (old, new, _) in &table.pairs {
-            if let (Some(a), Some(b)) = (at[0].get(old), at[1].get(new))
-                && !list.contains(&(*a, *b))
-            {
-                list.push((*a, *b));
-            }
-        }
-        list
-    };
-    // The map of the locals: the arguments and the result, the map of the table, then each pair
-    // whose texts are equal with no local numbers.
-    let mut forward: BTreeMap<usize, usize> = (0..=mirs[0].args.min(mirs[1].args)).map(|local| (local, local)).collect();
-    let mut reverse: BTreeMap<usize, usize> = forward.iter().map(|(a, b)| (*b, *a)).collect();
-    for (a, b) in &table.locals {
-        if !forward.contains_key(a) && !reverse.contains_key(b) {
-            forward.insert(*a, *b);
-            reverse.insert(*b, *a);
-        }
-    }
-    for (a, b) in &candidates {
-        let Ok(new) = &back[*b] else { continue };
-        let old = &sides[0].0[*a];
-        if masked(old) != masked(new) {
-            continue;
-        }
-        let (xs, ys) = (locals_in(old), locals_in(new));
-        let mut trial = Vec::new();
-        let fits = xs.iter().zip(&ys).all(|((_, _, x), (_, _, y))| match (forward.get(x), reverse.get(y)) {
-            (Some(known), _) => known == y,
-            (None, Some(_)) => false,
-            (None, None) => {
-                if !trial.iter().any(|(p, q): &(usize, usize)| p == x || q == y) {
-                    trial.push((*x, *y));
-                }
-                trial.iter().all(|(p, q)| (p == x) == (q == y))
-            }
-        });
-        if fits {
-            for (x, y) in trial {
-                forward.insert(x, y);
-                reverse.insert(y, x);
-            }
-        }
-    }
-    // The types of the mapped locals: equal under the map.
-    let bad: BTreeSet<usize> = forward
-        .iter()
-        .filter(|(a, b)| match (mirs[0].locals.get(a), mirs[1].locals.get(b)) {
-            (Some(old), Some(new)) => *old != map.types_back(new),
-            _ => false,
-        })
-        .map(|(a, _)| *a)
-        .collect();
-    let mut equal_folded: [BTreeSet<usize>; 2] = Default::default();
-    for (a, b) in &candidates {
-        let old = &sides[0].0[*a];
-        match &back[*b] {
-            Ok(new) => {
-                let renamed: Option<String> = {
-                    let mut out = String::new();
-                    let mut last = 0;
-                    let mut ok = true;
-                    for (start, end, local) in locals_in(old) {
-                        out.push_str(&old[last..start]);
-                        match forward.get(&local) {
-                            Some(partner) if !bad.contains(&local) => {
-                                let _ = write!(out, "_{partner}");
-                            }
-                            _ => ok = false,
-                        }
-                        last = end;
-                    }
-                    out.push_str(&old[last..]);
-                    ok.then_some(out)
-                };
-                if renamed.as_deref() == Some(new.as_str()) {
-                    equal_folded[0].insert(*a);
-                    equal_folded[1].insert(*b);
-                }
-            }
-            Err(Miss::Line(line)) => {
-                for index in &sides[1].1[*b] {
-                    result.lines.insert(*index, *line);
-                }
-            }
-            Err(Miss::Other) => {}
-        }
-    }
-    for side in 0..2 {
-        for (folded, from) in sides[side].1.iter().enumerate() {
-            let target = if equal_folded[side].contains(&folded) {
-                &mut result.equal[side]
-            } else {
-                &mut result.differ[side]
-            };
-            target.extend(from.iter().copied());
-        }
-    }
-    // A new element that uses a line of the table and has no partner.
-    for (folded, found) in back.iter().enumerate() {
-        if let Err(Miss::Line(line)) = found
-            && !equal_folded[1].contains(&folded)
-        {
-            for index in &sides[1].1[folded] {
-                result.lines.entry(*index).or_insert(*line);
-            }
-        }
-    }
-    // [R103.3-3] The signature: the arguments and the result.
-    let sig = |mir: &Mir| -> Vec<String> { (0..=mir.args).map(|local| mir.locals.get(&local).cloned().unwrap_or_default()).collect() };
-    let (old_sig, new_sig) = (sig(&mirs[0]), sig(&mirs[1]));
-    result.signature_changes = old_sig != new_sig;
-    result.signature = old_sig.len() == new_sig.len() && old_sig.iter().zip(&new_sig).all(|(old, new)| *old == map.types_back(new));
-    result
+    BodyPair::check(map, table)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -2551,6 +2109,9 @@ mod tests103;
 
 #[cfg(test)]
 mod tests106 {
+    use std::fmt::Write as _;
+
+    use super::folding::fold;
     use super::*;
 
     fn body(lines: &[&str]) -> Mir {
