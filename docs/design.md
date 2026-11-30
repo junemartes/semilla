@@ -13939,3 +13939,129 @@ Date: 2026-11-30. The words of the user: "We shouldn't keep anything hand made",
 - The list of property 20: `map106p4/pair_no_syntax_fit` and `map107/statement_numbers` leave it; `pairs110/trait_body_to_inherent` comes in (kind "entries"): the body move of R110.6-3 compares the locals of the two bodies by the name record, so the run with no build has no such proposal.
 
 No guarantee comes in. The training pull requests (release binaries, the intent files of the trial): 6 of 7 give the same statement results and count lines. hashbrown: the statement `clone_from_unwrap` is false now (keyword rule): its old closure is `unsafe { match r { … } }`, and the old code at `<RawTable as Clone>::clone_from` is a plain `match` inside an `unsafe` block of the function; the count line goes from `stated: 77 (form: 77)` to `stated: 61 (form: 61)`. Each other statement of hashbrown, indexmap, and uuid holds as before, also `option_unwrap` (its new closure is a block of two statements: it fits the block of the new code) and the closures that write `core::hint::unreachable_unchecked` for the code `hint::unreachable_unchecked` (R116-4). Mutations: a hole that binds two sibling nodes of a binary expression, a keyword compared as a separator, and a path compared by its last name: each one fails one unit test only (`a_hole_binds_one_node_so_a_fit_never_crosses_a_precedence`, `the_fit_compares_the_abstract_syntax_and_a_keyword_carries_meaning`, `a_path_fits_by_the_definition_that_the_compiler_resolved`).
+
+## 117. The expanded code of each macro call, with the origin and the chain of each node
+
+Rule index: R117.1-1 (the record) is the one rule. Semilla does not read the record yet.
+
+### 117.1 The three data
+
+The user decided that the compiler is the one front end of the macros, and that the parser
+library only parses text into nodes. The general rule for macros needs three data for each node
+of expanded code, the same way for each kind of macro:
+
+1. **The origin:** the source range that the node is a copy of, or "none" when the macro made it.
+2. **The chain:** each expansion between the source and the node, from the outside to the
+   inside, with the macro of each step.
+3. **The identity of each definition on the chain:** so that Semilla can say if a definition
+   is equal in the two versions of a step.
+
+This section builds the data. It does not build the rule.
+
+### 117.2 The data that the compiler gives (the table)
+
+The test crate has one example of each form (a workspace with a library and a proc macro crate,
+and the training repository `indexmap` for a derive of a dependency). The driver reads, for each
+node, its span: `Span::ctxt().outer_expn()` (the expansion of the syntax context),
+`ExpnId::expn_data()` (`kind`, `call_site`, `def_site`, `macro_def_id`, `parent`), and for a
+definition `def_path_str`, `crate_name`, `crate_hash`, and for a `macro_rules!` macro of
+another crate `CStore::load_macro_untracked` (the tokens of its body). The relation of a span
+to its expansion: `a` no expansion (a copy of source text), `d` inside the definition, `c`
+inside the call site, `x` each other place.
+
+| Form | Origin | Chain | Identity | Example (node: relation, origin) |
+|---|---|---|---|---|
+| Argument passed through (`assert_eq!(f(x) * 2, 4)`) | exact | exact (the region) | exact (tokens) | `f(x) * 2`: `a`, `lib.rs@84-92` |
+| `macro_rules!` arm, three calls | exact (the arm) | exact | exact (text digest) | `1 + 10`: root `d` at `$a + 10`; `3 * 4`: root `d` at `$a * $b` |
+| Macro that calls a macro | exact | exact (`outer` < `inner`) | exact | `5 * 3 - 1`: `$v - 1` (`d`, inner), `$v * 3` (`d`, outer), `5` (`a`) |
+| Recursive macro | exact | exact (one step for each depth) | exact | `count!(a b c)`: four regions; `0u32` has four steps |
+| Item name from an argument | exact | exact | exact | `made` in `pub fn made()`: `a`, the argument |
+| `stringify!` (transformed token) | coarse: the span of the call | exact | exact (crate hash) | `"made"`: `c`, `stringify!($name)` |
+| Built-in derives (`Clone`, `Debug`, `PartialEq`, `Default`) | none (made) or coarse | exact (`derive` < `Clone`) | coarse (hash of `core`) | `impl Clone for Point`: `c`, `Clone`; `Point`: `a`; `Default::default()` of a field: `x`, the field |
+| `println!` / `format_args!` | exact for the `macro_rules!` part | exact (`println` < `format_args_nl`) | tokens / crate hash | `::std::io::_print(..)`: `d` in `std` |
+| `line!()` | coarse: the call, with no expansion | **missing** | – | `71u32`: `a`, `line!()` (the text is not a copy) |
+| `include_str!` | exact (the read file) | exact | crate hash | `"hello\n"`: `x`, `data.txt@0-6` |
+| `cfg!`, `concat!` | none (made at the call) | exact | crate hash | `false`: `c`, `cfg!(test)` |
+| `matches!` | exact | exact | exact (tokens) | `Some(3)`: `a`; `match .. { .. }`: `d` |
+| Attribute proc macro that copies its item | exact for the copy | **missing** for the copy | coarse (crate hash) | the copied `fn kept` has no expansion mark, so it is no region |
+| Attribute proc macro, tokens from text | none (the call) | exact | coarse (crate hash) | `fn kept_extra`: `c`, `#[pm::keep]` |
+| Derive of a proc macro of the workspace (from text) | none (the call) | exact | coarse (crate hash) | `impl Tagged`: `c`, `pm::Named` |
+| Derive of a dependency (`serde_derive`) | none or a copy | exact | coarse (crate hash) | `const _: () = {..}`: `c`, `Deserialize`; `SeqIndexMap`: `a` |
+
+The data that the compiler does not give:
+
+- **The arm that matched.** The compiler keeps no record of it after the expansion. The origin
+  of each node of the arm is in the range of the arm, so the arm follows from the spans.
+- **A token that a built-in macro makes from the place of the call** (`line!`, `column!`,
+  `file!`): its span is the call in the source, with no expansion. The relation `a` is then not
+  a copy. The rule must not take `a` as a copy when the text of the node differs from the
+  source text at its origin.
+- **An item that an attribute proc macro gives back with the spans of its input:** no node of it
+  has an expansion. The chain of such a node is missing. Only the call of the macro is known.
+- **The identity of a built-in macro or a proc macro** is only the hash of its crate: a new tool
+  chain or a new build of the crate changes it. The hash of a proc macro crate of the workspace
+  also changes with the path of the tree (the test builds two versions in one folder).
+- For a `macro_rules!` macro of another crate, `ExpnData::def_site` is only its head
+  (`macro_rules! assert_eq`). The identity of R65.1-3 hashes that head only, so a change of the
+  body does not change it. This record hashes the tokens of the body from the metadata.
+
+### 117.3 The record
+
+The driver writes the record at the end of the expansion (the callback of the front end record),
+for each N0 unit, in two files next to the unit record:
+
+- `<unit>.macros.json`, the index (`v` 1): `f` the files; `x` the expansions (kind, name,
+  definition, call site, parent); `d` the definitions (kind `rules`, `proc`, or `builtin`, def
+  path, crate, place, identity `text D`, `tokens D`, or `crate H`); `r` the regions (expansion,
+  kind of the first node, its mark, the mark of the outer region, the digest of the tokens); `u`
+  each item that the printer refuses, with the cause; `l` the count of names of an expansion
+  outside each region; `us` the time.
+- `<unit>.macros.nodes`, the code: one JSON line for each outermost region: its mark, its marked
+  text, and one row for each mark (kind, region, expansion of the context, relation, place).
+
+A region is the code of one expansion that starts at one node: a node whose syntax context has
+an expansion that no open region has. The place of a call (the key of the expansion records) is
+the call site of the expansion. A reader compares the digests, and reads the code only for a
+region whose digest differs. A failed write never fails the build. The build crate keeps the two
+files next to the record file of the unit.
+
+### 117.4 The tie of a node to its data
+
+The printer of the compiler has a hook (`PpAnn`) that it calls before and after each expression,
+pattern, block, item, and associated item, and after each name. The driver prints each item with
+code of an expansion through `print_crate` with a hook that writes `/*<N*/` before and `/*N>*/`
+after each node of a region. `N` is the row of the node. The lexer of the compiler finds the
+marks in the printed text; a mark in a string literal is a part of the literal token. A comment
+is trivia for the parser library, so the marked text parses as the text with no marks, and the
+reader finds each node by its comment tokens. Decided by Claude: the hook, not a tree that the
+driver writes next to the text. The tree would need a match of the nodes of the compiler with the
+nodes of the parser library, and that match is hand-made. The hook ties each node to its text
+with no match. The check of `pretty.rs` runs on each item before the print (only `pretty.rs`
+calls the printer).
+
+### 117.5 Sizes and times
+
+`semilla step` with the intent file, the release driver, the sum of the units of both trees:
+
+| Pull request | Index | Code | Regions | Nodes | Time of the record |
+|---|---|---|---|---|---|
+| num-traits #334 (small) | 1.6 MB | 32.7 MB | 12,648 | 487,407 | 0.67 s |
+| indexmap #424 (medium) | 0.5 MB | 7.8 MB | 3,925 | 126,385 | 0.34 s |
+| winnow #891 (the largest) | 1.4 MB | 18.1 MB | 9,724 | 202,378 | 0.63 s |
+
+The largest code file is `cast.test` of num-traits (24 MB): its tests expand to 349,000 nodes.
+So the index and the code are two files (Decided by Claude). A nested region has no copy of its
+text: its text is the part of the outer text between its two marks.
+
+### 117.6 The limits
+
+- The hook has no call for a statement, a type, or a path. Their names have marks. A `let` from
+  a macro has marks on its pattern and its value, but the `let` word is in no node.
+- A name of an expansion outside each region (`l`) has no row.
+- An item that the printer refuses (`u`) has no region.
+- The identity of a `macro_rules!` macro of this crate is the digest of its source text, so a
+  changed comment in it changes the identity (the safe side).
+- The record is not in the cache of the step yet, and no reader exists yet.
+
+Test: `crates/semilla-normal/tests/macros.rs`. The mutation of each of the origin, the chain, and
+the identity fails it.
