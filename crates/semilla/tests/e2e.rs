@@ -2096,7 +2096,7 @@ fn a_rename_and_a_move_need_no_claim() {
     write(repo, "crates/shop-core/src/lib.rs", &core);
     write(repo, "crates/shop-app/src/main.rs", &app);
     let renamed = run(repo, &["step", "rename balance to cents"], 0);
-    assert!(renamed.starts_with("accepted: step 0") && renamed.contains("renamed `shop_core::Account.balance` → `shop_core::Account.cents` [rename · code different]\n      proposed by Semilla, not confirmed by the agent: a rename whose check holds, with each use; to refuse it: `semilla pair refuse shop_core::Account.balance shop_core::Account.cents --reason '…'` (R104.3-4); pair chosen by Semilla: `shop_core::Account.balance` → `shop_core::Account.cents` (by similarity); to confirm it: `s.changed(\"shop_core::Account.balance\", \"\");`\n      ! the compiled code changes: <shop_core::Account as std::fmt::Debug>::fmt"), "{renamed}");
+    assert!(renamed.starts_with("accepted: step 0") && renamed.contains("renamed `shop_core::Account.balance` → `shop_core::Account.cents` [rename · code different]\n      proposed by Semilla, not confirmed by the agent: a rename whose check holds, with each use; to refuse it: `semilla pair refuse shop_core::Account.balance shop_core::Account.cents --reason '…'` (R104.3-4); pair chosen by Semilla: `shop_core::Account.balance` → `shop_core::Account.cents` (by similarity); to confirm it: `s.changed(\"shop_core::Account.balance\", \"\");`\n      ! the compiled code changes: <shop_core::Account as core::fmt::Debug>::fmt"), "{renamed}");
     // The field is a part of the public API: the rename gets one more fact (batch 5x,
     // round 3).
     assert!(renamed.contains("public API: `shop_core::Account.balance` is now `shop_core::Account.cents` (a different crate can no longer use the old path) [rename · no code]"), "{renamed}");
@@ -2994,7 +2994,7 @@ fn a_property_claim_examines_each_body_that_can_run() {
     }
     // A nested type: `Vec<Loud>` runs `Debug::fmt` of `Loud`.
     assert!(
-        result(3).contains("refuted") && result(3).contains("`std::io::_print` in `shop_core::cart::<Loud as std::fmt::Debug>::fmt`"),
+        result(3).contains("refuted") && result(3).contains("`std::io::stdio::_print` in `shop_core::cart::<Loud as std::fmt::Debug>::fmt`"),
         "{text}"
     );
     // A panic in a local `Display` impl refutes `no-panic`.
@@ -3100,7 +3100,7 @@ fn a_field_reorder_owns_the_derived_bodies_and_keeps_the_readers_neutral() {
         0,
     );
     assert!(
-        out.contains("member order of `shop_core::Account`") && out.contains("<shop_core::Account as std::fmt::Debug>::fmt"),
+        out.contains("member order of `shop_core::Account`") && out.contains("<shop_core::Account as core::fmt::Debug>::fmt"),
         "{out}"
     );
     assert!(
@@ -3366,7 +3366,7 @@ fn a_member_order_change_alone_makes_no_noise() {
     );
     let order = fact_line(&out, "member order of `shop_core::members::Pair`");
     assert!(order.ends_with("code different]"), "{out}");
-    assert!(out.contains("<shop_core::members::Pair as std::fmt::Debug>::fmt"), "{out}");
+    assert!(out.contains("<shop_core::members::Pair as core::fmt::Debug>::fmt"), "{out}");
     assert!(
         !out.contains("indirect change") && !out.contains("members::first") && !out.contains("members::second") && !out.contains("members::make"),
         "{out}"

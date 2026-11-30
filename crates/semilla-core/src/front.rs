@@ -336,12 +336,17 @@ impl FrontIndex {
             _ => String::new(),
         };
         let last = |path: &str| path.rsplit("::").next().unwrap_or_default().to_string();
+        // [R111.8-6] "The same trait" is the same definition path. The written text of the impl
+        // matches the text of a statement. Only a trait text that does not resolve (a path of
+        // the standard library, a short name) matches by its last name (a tie gives more than
+        // one item).
+        let by_name = trait_path.is_empty();
         let heads = self.impls.get(&form).map_or(&[][..], Vec::as_slice);
         let paths: Vec<String> = heads
             .iter()
             .filter(|head| {
                 !head.trait_path.is_empty()
-                    && (head.trait_path == trait_path || head.written == trait_text || last(&head.trait_path) == last(trait_text))
+                    && (head.trait_path == trait_path || head.written == trait_text || by_name && last(&head.trait_path) == last(trait_text))
             })
             .map(|head| format!("{}::{}", head.path, name.trim()))
             .filter(|path| self.items.contains_key(path))

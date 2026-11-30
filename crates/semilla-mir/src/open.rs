@@ -35,11 +35,13 @@ pub(crate) const OPEN_VARIABLE: &str = "SEMILLA_INTENT_OPEN";
 type VisibilityFn = for<'tcx> fn(TyCtxt<'tcx>, DefId) -> ty::Visibility<ModId>;
 type ChildrenFn = for<'tcx> fn(TyCtxt<'tcx>, DefId) -> &'tcx [ModChild];
 type AdtFn = for<'tcx> fn(TyCtxt<'tcx>, DefId) -> ty::AdtDef<'tcx>;
+type VisibleFn = for<'tcx> fn(TyCtxt<'tcx>, ()) -> rustc_span::def_id::DefIdMap<DefId>;
 
 struct Defaults {
     visibility: VisibilityFn,
     module_children: ChildrenFn,
     adt_def: AdtFn,
+    visible_parent_map: VisibleFn,
 }
 
 static DEFAULTS: OnceLock<Defaults> = OnceLock::new();
@@ -80,15 +82,41 @@ pub(crate) fn install(config: &mut rustc_interface::interface::Config, folders: 
             visibility: providers.extern_queries.visibility,
             module_children: providers.extern_queries.module_children,
             adt_def: providers.extern_queries.adt_def,
+            visible_parent_map: providers.queries.visible_parent_map,
         });
+        providers.queries.visible_parent_map = visible_parent_map;
         providers.extern_queries.visibility = visibility;
         providers.extern_queries.module_children = module_children;
         providers.extern_queries.adt_def = adt_def;
     });
 }
 
+/// [R111.8-1] The visible parents of the intent compile: only the items of an open crate (a
+/// tree) keep the visible path through a facade (`before::shop::Cart`, R103.6-1). An item of
+/// each other crate prints by its definition path, as in the compile of a tree (`core::cmp::min`).
+fn visible_parent_map(tcx: TyCtxt<'_>, (): ()) -> rustc_span::def_id::DefIdMap<DefId> {
+    (defaults().visible_parent_map)(tcx, ())
+        .into_items()
+        .filter(|(child, _)| is_open(tcx, child.krate))
+        .collect()
+}
+
 fn defaults() -> &'static Defaults {
     DEFAULTS.get().expect("the default providers are stored")
+}
+
+/// [R111.8-1] Runs `work` with the print of each path of an item of a different crate as its
+/// definition path (the crate that defines the item and its path there), not as the visible
+/// path through a re-export of the crate that reads it. So one definition has one name in each
+/// record of a tree: `core::cmp::min` with `std` and with `#![no_std]`. The intent compile
+/// keeps the visible paths of the items of a tree, because a facade (`before::`, `after::`)
+/// names the tree of an item (R103.6-1); its other items print by definition too
+/// (`visible_parent_map`).
+pub(crate) fn by_definition<T>(work: impl FnOnce() -> T) -> T {
+    if FOLDERS.get().is_some() {
+        return work();
+    }
+    rustc_middle::ty::print::with_no_visible_paths!(work())
 }
 
 /// True if the metadata file of the crate is in an open folder.

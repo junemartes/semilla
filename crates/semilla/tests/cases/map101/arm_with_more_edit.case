@@ -79,7 +79,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       proposed by Semilla, not confirmed by the agent: a new shape of the control flow: points go away here (−1 branch (`r`), −1 overflow check (implicit), −2 panics (1 implicit), −5 arrows (2 implicit)) and other points come in at the same place (f3: +1 call (`Result::<u32, ()>::unwrap_unchecked`), +2 arrows); to confirm it: `#[change(shop::first, reason = "")] fn first_sentence() {}`
       affected bodies: shop::first (with 2 other edits of this body)
       graph: −1 branch (`r`), −1 overflow check (implicit), −2 panics (1 implicit), −5 arrows (2 implicit)
-      control flow: − branch `r` (src/lib.rs:-2): std::result::Result::Ok → return, std::result::Result::Err → check `overflow: *log += 1`
+      control flow: − branch `r` (src/lib.rs:-2): core::result::Result::Ok → return, core::result::Result::Err → check `overflow: *log += 1`
       control flow: − check `overflow: *log += 1` (src/lib.rs:-5): ok → panic `unreachable_unchecked`, fail → panic `overflow`
       control flow: − panic `unreachable_unchecked` (src/lib.rs:-6)
       control flow: … 2 more (semilla expand --step 0)

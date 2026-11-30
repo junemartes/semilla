@@ -83,7 +83,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       affected bodies: shop::first, shop::second
       graph: +2 calls, −2 branches, −2 panics, +4 arrows, −6 arrows; see the case table
       control flow: + call `Result::<u64, ()>::unwrap_unchecked` (src/lib.rs:2): return → return
-      control flow: − branch `r` (src/lib.rs:-2): std::result::Result::Ok → return, std::result::Result::Err → panic `unreachable_unchecked`
+      control flow: − branch `r` (src/lib.rs:-2): core::result::Result::Ok → return, core::result::Result::Err → panic `unreachable_unchecked`
       control flow: − panic `unreachable_unchecked` (src/lib.rs:-4)
       control flow: … 7 more (semilla expand --step 0)
       equivalence: `shop::first`: MIR changes

@@ -162,7 +162,7 @@ const STD_TYPES: [&str; 22] = [
 pub struct KnownTrait {
     /// The last segment of the path: the name in a `derive` and in an `impl` header.
     pub name: &'static str,
-    /// The path of the trait, as the compiler prints it.
+    /// The definition path of the trait (R111.8-1), as the compiler prints it.
     pub path: &'static str,
     /// The names that the trait gives to a type: its methods, and the items of each trait
     /// that a blanket impl gives to a type with the trait (`to_string` from `Display`).
@@ -179,85 +179,85 @@ pub struct KnownTrait {
 pub const KNOWN_TRAITS: [KnownTrait; 14] = [
     KnownTrait {
         name: "Display",
-        path: "std::fmt::Display",
+        path: "core::fmt::Display",
         names: &["fmt", "to_string"],
         derive: false,
     },
     KnownTrait {
         name: "Debug",
-        path: "std::fmt::Debug",
+        path: "core::fmt::Debug",
         names: &["fmt"],
         derive: true,
     },
     KnownTrait {
         name: "Clone",
-        path: "std::clone::Clone",
+        path: "core::clone::Clone",
         names: &["clone", "clone_from", "to_owned", "clone_into", "Owned", "clone_to_uninit"],
         derive: true,
     },
     KnownTrait {
         name: "Copy",
-        path: "std::marker::Copy",
+        path: "core::marker::Copy",
         names: &["cast_from", "cast_from_lossy"],
         derive: true,
     },
     KnownTrait {
         name: "Eq",
-        path: "std::cmp::Eq",
+        path: "core::cmp::Eq",
         names: &["assert_fields_are_eq", "assert_receiver_is_total_eq", "equivalent"],
         derive: true,
     },
     KnownTrait {
         name: "Send",
-        path: "std::marker::Send",
+        path: "core::marker::Send",
         names: &[],
         derive: false,
     },
     KnownTrait {
         name: "Sync",
-        path: "std::marker::Sync",
+        path: "core::marker::Sync",
         names: &[],
         derive: false,
     },
     KnownTrait {
         name: "PartialEq",
-        path: "std::cmp::PartialEq",
+        path: "core::cmp::PartialEq",
         names: &["eq", "ne"],
         derive: true,
     },
     KnownTrait {
         name: "PartialOrd",
-        path: "std::cmp::PartialOrd",
+        path: "core::cmp::PartialOrd",
         names: &["partial_cmp", "lt", "le", "gt", "ge", "__chaining_less", "__chaining_greater"],
         derive: true,
     },
     KnownTrait {
         name: "Ord",
-        path: "std::cmp::Ord",
+        path: "core::cmp::Ord",
         names: &["cmp", "max", "min", "clamp", "clamp_to"],
         derive: true,
     },
     KnownTrait {
         name: "Hash",
-        path: "std::hash::Hash",
+        path: "core::hash::Hash",
         names: &["hash", "hash_slice"],
         derive: true,
     },
     KnownTrait {
         name: "Default",
-        path: "std::default::Default",
+        path: "core::default::Default",
         names: &["default"],
         derive: true,
     },
     KnownTrait {
         name: "From",
-        path: "std::convert::From",
+        path: "core::convert::From",
         names: &["from", "into", "try_from", "try_into", "Error"],
         derive: false,
     },
     KnownTrait {
         name: "Error",
-        path: "std::error::Error",
+        path: "core::error::Error",
         names: &["source", "description", "cause", "provide", "type_id"],
         derive: false,
     },

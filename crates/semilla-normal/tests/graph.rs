@@ -187,7 +187,7 @@ const EXPECTED: &[(&str, &str)] = &[
     ),
     (
         "probe::f_match",
-        r"0 entry: →1; 1 branch `s`: probe::Shape::Dot→2, probe::Shape::Line→2, probe::Shape::Box→3; 2 return; 3 call `<&u32 as std::ops::Add>::add`: return→2",
+        r"0 entry: →1; 1 branch `s`: probe::Shape::Dot→2, probe::Shape::Line→2, probe::Shape::Box→3; 2 return; 3 call `<&u32 as core::ops::arith::Add>::add`: return→2",
     ),
     (
         "probe::f_while",
@@ -199,23 +199,23 @@ const EXPECTED: &[(&str, &str)] = &[
     ),
     (
         "probe::f_try",
-        r"0 entry: →1; 1 try `a?` {<std::option::Option<u32> as std::ops::FromResidual<std::option::Option<!>>>::from_residual, <std::option::Option<u32> as std::ops::Try>::branch}: continue→2, exit→3; 2 try `b?` {<std::option::Option<u32> as std::ops::FromResidual<std::option::Option<!>>>::from_residual, <std::option::Option<u32> as std::ops::Try>::branch}: continue→4, exit→3; 3 return; 4 check `overflow: x + y`: ok→3, fail→5; 5 panic `overflow`",
+        r"0 entry: →1; 1 try `a?` {<core::option::Option<u32> as core::ops::try_trait::FromResidual<core::option::Option<!>>>::from_residual, <core::option::Option<u32> as core::ops::try_trait::Try>::branch}: continue→2, exit→3; 2 try `b?` {<core::option::Option<u32> as core::ops::try_trait::FromResidual<core::option::Option<!>>>::from_residual, <core::option::Option<u32> as core::ops::try_trait::Try>::branch}: continue→4, exit→3; 3 return; 4 check `overflow: x + y`: ok→3, fail→5; 5 panic `overflow`",
     ),
     (
         "probe::f_for",
-        r"0 entry: →1; 1 call `core::slice::<impl [u32]>::iter`: return→2; 2 for `v.iter()` {<std::slice::Iter<'_, u32> as std::iter::IntoIterator>::into_iter, <std::slice::Iter<'_, u32> as std::iter::Iterator>::next}: done→3, next→4; 3 return; 4 call `probe::price`: return→5; 5 check `overflow: s += price(*x)`: ok→2, fail→6; 6 panic `overflow`",
+        r"0 entry: →1; 1 call `core::slice::<impl [u32]>::iter`: return→2; 2 for `v.iter()` {<core::slice::iter::Iter<'_, u32> as core::iter::traits::collect::IntoIterator>::into_iter, <core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::next}: done→3, next→4; 3 return; 4 call `probe::price`: return→5; 5 check `overflow: s += price(*x)`: ok→2, fail→6; 6 panic `overflow`",
     ),
     (
         "probe::f_return",
-        r"0 entry: →1; 1 branch `q == 0`: false→2, true→3; 2 call `probe::price`: return→4; 3 call `std::string::String::new`: return→4; 4 return",
+        r"0 entry: →1; 1 branch `q == 0`: false→2, true→3; 2 call `probe::price`: return→4; 3 call `alloc::string::String::new`: return→4; 4 return",
     ),
     (
         "probe::f_panic",
-        r#"0 entry: →1; 1 branch `q == 0`: false→2, true→3; 2 return; 3 panic `panic!("zero")` {std::fmt::Arguments::<'_>::from_str, std::rt::panic_fmt}"#,
+        r#"0 entry: →1; 1 branch `q == 0`: false→2, true→3; 2 return; 3 panic `panic!("zero")` {core::fmt::Arguments::<'_>::from_str, core::panicking::panic_fmt}"#,
     ),
     (
         "probe::f_assert",
-        r#"0 entry: →1; 1 branch `q > 1`: false→2, true→3; 2 panic `assert!(q > 1, "small")` {std::fmt::Arguments::<'_>::from_str, std::rt::panic_fmt}; 3 return"#,
+        r#"0 entry: →1; 1 branch `q > 1`: false→2, true→3; 2 panic `assert!(q > 1, "small")` {core::fmt::Arguments::<'_>::from_str, core::panicking::panic_fmt}; 3 return"#,
     ),
     (
         "probe::f_overflow",
@@ -226,15 +226,15 @@ const EXPECTED: &[(&str, &str)] = &[
     ("probe::f_ptr", r"0 entry: →1; 1 call `f` [pointer]: return→2; 2 return"),
     (
         "probe::f_iflet",
-        r"0 entry: →1; 1 branch `let Some(x) = o`: std::option::Option::Some→2, std::option::Option::None→3; 2 return; 3 call `probe::price`: return→2",
+        r"0 entry: →1; 1 branch `let Some(x) = o`: core::option::Option::Some→2, core::option::Option::None→3; 2 return; 3 call `probe::price`: return→2",
     ),
     (
         "probe::f_letelse",
-        r"0 entry: →1; 1 branch `let Some(x) = o`: std::option::Option::Some→2, std::option::Option::None→3; 2 return; 3 call `probe::price`: return→2",
+        r"0 entry: →1; 1 branch `let Some(x) = o`: core::option::Option::Some→2, core::option::Option::None→3; 2 return; 3 call `probe::price`: return→2",
     ),
     (
         "probe::f_label",
-        r"0 entry: →1; 1 for `0..n` {<std::ops::Range<u32> as std::iter::IntoIterator>::into_iter, std::iter::range::<impl std::iter::Iterator for std::ops::Range<u32>>::next}: done→2, next→3; 2 return; 3 for `0..n` {<std::ops::Range<u32> as std::iter::IntoIterator>::into_iter, std::iter::range::<impl std::iter::Iterator for std::ops::Range<u32>>::next}: done→1, next→4; 4 branch `i == j`: false→5, true→1; 5 branch `j > 5`: false→3, true→2",
+        r"0 entry: →1; 1 for `0..n` {<core::ops::range::Range<u32> as core::iter::traits::collect::IntoIterator>::into_iter, core::iter::range::<impl core::iter::traits::iterator::Iterator for core::ops::range::Range<u32>>::next}: done→2, next→3; 2 return; 3 for `0..n` {<core::ops::range::Range<u32> as core::iter::traits::collect::IntoIterator>::into_iter, core::iter::range::<impl core::iter::traits::iterator::Iterator for core::ops::range::Range<u32>>::next}: done→1, next→4; 4 branch `i == j`: false→5, true→1; 5 branch `j > 5`: false→3, true→2",
     ),
     (
         "probe::f_guard",
@@ -253,11 +253,11 @@ const EXPECTED: &[(&str, &str)] = &[
     ("probe::f_tgen", r"0 entry: →1; 1 call `<T as probe::Tax>::rate`: return→2; 2 return"),
     (
         "probe::f_parse",
-        r"0 entry: →1; 1 call `core::str::<impl str>::parse::<u64>`: return→2; 2 call `std::result::Result::<u64, std::num::ParseIntError>::ok`: return→3; 3 return",
+        r"0 entry: →1; 1 call `core::str::<impl str>::parse::<u64>`: return→2; 2 call `core::result::Result::<u64, core::num::error::ParseIntError>::ok`: return→3; 3 return",
     ),
     (
         "probe::f_count",
-        r"0 entry: →1; 1 for `Count(n)` {<probe::Count as std::iter::IntoIterator>::into_iter, <probe::Count as std::iter::Iterator>::next}: done→2, next→2; 2 return",
+        r"0 entry: →1; 1 for `Count(n)` {<probe::Count as core::iter::traits::collect::IntoIterator>::into_iter, <probe::Count as core::iter::traits::iterator::Iterator>::next}: done→2, next→2; 2 return",
     ),
     ("probe::f_todo", r"0 entry: →1; 1 panic `todo!()` {core::panicking::todo_default_msg}"),
     (
@@ -266,15 +266,15 @@ const EXPECTED: &[(&str, &str)] = &[
     ),
     (
         "probe::f_expect",
-        r"0 entry: →1; 1 call `std::option::Option::<u32>::expect`: return→2; 2 return",
+        r"0 entry: →1; 1 call `core::option::Option::<u32>::expect`: return→2; 2 return",
     ),
     (
         "probe::f_format",
-        r"0 entry: →1; 1 construct `{x}` {core::fmt::rt::Argument::<'_>::new_display::<u32>, std::fmt::Arguments::<'_>::new::<2, 1>}: return→2; 2 call `std::fmt::format`: return→3; 3 call `std::hint::must_use::<std::string::String>`: return→4; 4 return",
+        r"0 entry: →1; 1 construct `{x}` {core::fmt::Arguments::<'_>::new::<2, 1>, core::fmt::rt::Argument::<'_>::new_display::<u32>}: return→2; 2 call `alloc::fmt::format`: return→3; 3 call `core::hint::must_use::<alloc::string::String>`: return→4; 4 return",
     ),
     (
         "probe::f_sum",
-        r"0 entry: →1; 1 call `core::slice::<impl [u32]>::iter`: return→2; 2 call `<std::slice::Iter<'_, u32> as std::iter::Iterator>::map::<u32, probe::f_sum::{closure#0}> (trait default)`: return→3; 3 call `<std::iter::Map<std::slice::Iter<'_, u32>, probe::f_sum::{closure#0}> as std::iter::Iterator>::sum::<u32> (trait default)`: return→4; 4 return",
+        r"0 entry: →1; 1 call `core::slice::<impl [u32]>::iter`: return→2; 2 call `<core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::map::<u32, probe::f_sum::{closure#0}> (trait default)`: return→3; 3 call `<core::iter::adapters::map::Map<core::slice::iter::Iter<'_, u32>, probe::f_sum::{closure#0}> as core::iter::traits::iterator::Iterator>::sum::<u32> (trait default)`: return→4; 4 return",
     ),
 ];
 
@@ -349,7 +349,7 @@ fn each_construct_gives_its_points_and_its_arrows_and_two_runs_give_the_same_gra
             .collect();
         assert!(wrong.is_empty(), "{}", wrong.join("\n"));
         assert!(graph_text(&graph("probe::f_generic")).contains(
-            "call `std::vec::Vec::<u8>::new`: return→2; 2 call `std::vec::Vec::<u8>::push`: return→3; 3 call `std::mem::take::<std::vec::Vec<u8>>`"
+            "call `alloc::vec::Vec::<u8>::new`: return→2; 2 call `alloc::vec::Vec::<u8>::push`: return→3; 3 call `core::mem::take::<alloc::vec::Vec<u8>>`"
         ));
         // R60.2-2, the negative case: the call `v.iter()` before a `for` is its own point. The
         // `for` point has the text of the head of the loop.
@@ -370,7 +370,7 @@ fn each_construct_gives_its_points_and_its_arrows_and_two_runs_give_the_same_gra
         let body = graph("probe::f_async::{closure#0}");
         assert_eq!(
             graph_text(&body),
-            "0 entry: →1; 1 call `std::future::ready::<u32>`: return→2; 2 await `std::future::ready(x).await` {<std::future::Ready<u32> as std::future::Future>::poll, <std::future::Ready<u32> as std::future::IntoFuture>::into_future, std::future::get_context::<'_, '_>, std::pin::Pin::<&mut std::future::Ready<u32>>::new_unchecked}: done→3; 3 check `overflow: std::future::ready(x).await + 1`: ok→4, fail→5; 4 return; 5 panic `overflow`"
+            "0 entry: →1; 1 call `core::future::ready::ready::<u32>`: return→2; 2 await `std::future::ready(x).await` {<core::future::ready::Ready<u32> as core::future::future::Future>::poll, <core::future::ready::Ready<u32> as core::future::into_future::IntoFuture>::into_future, core::future::get_context::<'_, '_>, core::pin::Pin::<&mut core::future::ready::Ready<u32>>::new_unchecked}: done→3; 3 check `overflow: std::future::ready(x).await + 1`: ok→4, fail→5; 4 return; 5 panic `overflow`"
         );
         assert!(!body.co && body.p[0].r.is_some(), "{body:?}");
         assert!(!graph("probe::f_async").co);

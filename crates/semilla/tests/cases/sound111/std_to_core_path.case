@@ -1,0 +1,43 @@
+note: a source edit names one function by another path through a re-export (`std::cmp::min` → `core::cmp::min`): the compiled code is equal
+must_match: same code
+must_not_match: changed call target
+must_not_match: MIR changes with no claim: `
+must_not_match: equivalence: MIR changes
+=== both Cargo.toml
+[package]
+name = "depot"
+version = "0.1.0"
+edition = "2021"
+=== old src/lib.rs
+pub fn f(a: u32, b: u32) -> u32 {
+    std::cmp::min(a, b) + 1
+}
+=== new src/lib.rs
+pub fn f(a: u32, b: u32) -> u32 {
+    core::cmp::min(a, b) + 1
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  changed bodies: 1 equal MIR, 0 explained by claims, 0 MIR changes with no claim
+    equal MIR: `depot::f` (src/lib.rs:1)
+  changed lines: 2; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 2; guaranteed by Semilla: 2 (1 entry); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 0 real edits, 0 not mapped; control-flow changes: 1 in entries (1 implicit, 1 explained by the check of a transformation), 0 in the section of R92.4-1
+  transformations:
+  item `depot::f`:
+  ◆ f1 same code (Semilla; R90.2-1, equal MIR): changed path `std::cmp::min` → `core::cmp::min` at `depot::f/tail/lhs/callee` [semantics · code equal]
+      guaranteed by Semilla: same code
+      graph: no change after the check: the equal MIR at `n0` explains 1 graph change(s)
+      equivalence: equivalent (proved by equal MIR)
+  cover: each of the 2 changed line(s) is in a fact
+  map check: 0 compiled difference(s): 0 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  control flow: 1 body
+    depot::f (src/lib.rs:1): same structure: explained by f1 (1 graph change); equivalent (proved by equal MIR)
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 0 proposed by Semilla (0 statements)
+=== positions
+◆ f1 same code (Semilla; R90.2-1, equal MIR): changed path `std::cmp::min` → `core::cmp::min` at `depot::f/tail/lhs/callee` [semantics · code equal]
+    lines: src/lib.rs:2, src/lib.rs:-2

@@ -325,13 +325,13 @@ const EXPECTED: &[(&str, &str, &str)] = &[
     (
         "shop::two_panics",
         "different",
-        "before: \"panics (`std::rt::panic_fmt` with the message \\\"too large\\\")\", after: \"panics (`std::rt::panic_fmt` with the message \\\"odd\\\")",
+        "before: \"panics (`core::panicking::panic_fmt` with the message \\\"too large\\\")\", after: \"panics (`core::panicking::panic_fmt` with the message \\\"odd\\\")",
     ),
     ("shop::panic_and_pure", "equivalent", ""),
     (
         "shop::panic_and_write",
         "different",
-        "with `*a` = 3\", after: \"panics (`std::rt::panic_fmt` with the message \\\"too large\\\") with `*a` = 4",
+        "with `*a` = 3\", after: \"panics (`core::panicking::panic_fmt` with the message \\\"too large\\\") with `*a` = 4",
     ),
     ("shop::two_cells", "not decided", "the order of the calls changes: shop::touch"),
     ("shop::static_hits", "equivalent", ""),
@@ -388,7 +388,7 @@ const EXPECTED: &[(&str, &str, &str)] = &[
     (
         "shop::pairs",
         "not decided",
-        "the order of the calls changes: std::vec::Vec::<(u32, u32)>::push",
+        "the order of the calls changes: alloc::vec::Vec::<(u32, u32)>::push",
     ),
     ("shop::total", "not decided", ""),
     // R65.3-8: a panic is a callee that never returns and has `#[track_caller]`, not a name
@@ -472,7 +472,7 @@ fn each_effect_keeps_the_order_of_a_call_and_a_call_with_no_effect_is_a_value() 
         form_text("shop::caught_twice")
     );
     assert!(
-        form_text("shop::hook_pure").contains("\"p\":\"std::panic::take_hook\",\"e\":{\"w\":"),
+        form_text("shop::hook_pure").contains("\"p\":\"std::panicking::take_hook\",\"e\":{\"w\":"),
         "{}",
         form_text("shop::hook_pure")
     );

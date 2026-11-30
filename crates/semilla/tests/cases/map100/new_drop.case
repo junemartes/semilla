@@ -1,6 +1,6 @@
 note: design 100 (R100.6-1): a new value with drop glue gives a new drop point in the entry of the `let` that declares it
 rule+: R100.6-1
-must_match: graph: .*\+1 drop \(`names: std::vec::Vec<std::string::String>`\)
+must_match: graph: .*\+1 drop \(`names: alloc::vec::Vec<alloc::string::String>`\)
 === both Cargo.toml
 [package]
 name = "depot"
@@ -29,9 +29,9 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   ◆ f1 add (Semilla; R90.2-3, 2 new MIR elements): added `let` `let names: Vec<String> = Vec::new();` at `depot::count/S0` [semantics · code different]
       proposed by Semilla, not confirmed by the agent: added code with no partner: a part of `depot::count`; Semilla found no partner; to confirm it: `s.changed(after::depot::count, "");`
       affected bodies: depot::count (with 1 other edit of this body)
-      graph: +1 call (`Vec::<String>::new`), +1 drop (`names: std::vec::Vec<std::string::String>`), +4 arrows, −2 arrows
+      graph: +1 call (`Vec::<String>::new`), +1 drop (`names: alloc::vec::Vec<alloc::string::String>`), +4 arrows, −2 arrows
       control flow: + call `Vec::<String>::new` (src/lib.rs:2): return → call `Vec::<String>::len`
-      control flow: + drop `names: std::vec::Vec<std::string::String>` (src/lib.rs:4): → return
+      control flow: + drop `names: alloc::vec::Vec<alloc::string::String>` (src/lib.rs:4): → return
       control flow: + arrow entry (src/lib.rs:1) → call `Vec::<String>::new` (src/lib.rs:2)
       control flow: … 3 more (semilla expand --step 0)
       equivalence: no result alone (the body has 2 edits; an edit of the fact adds or removes a node); the body: MIR changes

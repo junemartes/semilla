@@ -1396,7 +1396,7 @@ fn a_derived_body_of_a_renamed_type_goes_to_the_rename() {
     write_tree(repo, &tree);
     let (code, output) = semilla(repo, &["step", "rename a type"]);
     assert_eq!(code, 0, "{output}");
-    assert!(output.contains("renamed `depot::stock::StockRecord` → `depot::stock::StockEntry` [rename · code different]\n      proposed by Semilla, not confirmed by the agent: a rename whose check holds, with each use; to refuse it: `semilla pair refuse depot::stock::StockRecord depot::stock::StockEntry --reason '…'` (R104.3-4); pair chosen by Semilla: `depot::stock::StockRecord` → `depot::stock::StockEntry` (by similarity); to confirm it: `s.became(before::depot::stock::StockRecord, after::depot::stock::StockEntry, \"\");`\n      ! the compiled code changes: <depot::stock::StockEntry as std::fmt::Debug>::fmt\n"), "{output}");
+    assert!(output.contains("renamed `depot::stock::StockRecord` → `depot::stock::StockEntry` [rename · code different]\n      proposed by Semilla, not confirmed by the agent: a rename whose check holds, with each use; to refuse it: `semilla pair refuse depot::stock::StockRecord depot::stock::StockEntry --reason '…'` (R104.3-4); pair chosen by Semilla: `depot::stock::StockRecord` → `depot::stock::StockEntry` (by similarity); to confirm it: `s.became(before::depot::stock::StockRecord, after::depot::stock::StockEntry, \"\");`\n      ! the compiled code changes: <depot::stock::StockEntry as core::fmt::Debug>::fmt\n"), "{output}");
     // No entry of the category "indirect", and no line that asks for a reason (R92.4-1).
     assert!(
         !output.contains("[indirect") && !output.contains("indirect change") && !output.contains("needs a reason"),
@@ -1404,7 +1404,7 @@ fn a_derived_body_of_a_renamed_type_goes_to_the_rename() {
     );
     // The class of the compiled difference (R106.22-1) names the entry of the rename.
     assert!(
-        output.contains("  indirect: `<depot::stock::StockEntry as std::fmt::Debug>::fmt` (depot/src/stock.rs:7): possible cause f1 ("),
+        output.contains("  indirect: `<depot::stock::StockEntry as core::fmt::Debug>::fmt` (depot/src/stock.rs:7): possible cause f1 ("),
         "{output}"
     );
 

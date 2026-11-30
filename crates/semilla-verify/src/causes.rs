@@ -196,6 +196,12 @@ impl Causes<'_> {
                 .filter(|fact| placed(fact) && key.listed(fact.affected.iter()))
                 .map(|fact| fact.id.clone())
                 .collect();
+            found.indirect_parts = self
+                .facts
+                .iter()
+                .filter(|fact| fact.section() == Some(1) && key.listed(fact.affected.iter()))
+                .map(|fact| fact.id.clone())
+                .collect();
             return found;
         }
         let (causes, by) = self.indirect(&key);

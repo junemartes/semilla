@@ -38,7 +38,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   item `shop::first`:
   ◆ f1 replace (Semilla; R97.7-1, the same edit at 2 sites: the old and the new MIR are equal after a rename of the locals: `shop::first` (src/lib.rs:2), `shop::second` (src/lib.rs:6); the compiled code of this entry and of f2 is one replace that Semilla derives (R106.13-1)): changed expression `v.len()` → `v.capacity()` at `shop::first/tail/lhs` [semantics · code different]
       proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed call target (`Vec::<T>::len` → `Vec::<T>::capacity`), 1 changed check (`overflow: v.len() + 1` → `overflow: v.capacity() + 1`, implicit)); to confirm it: `s.changed(after::shop::first, "");`
-      template: `#[rewrite] fn first_rewrite<T>() { (|v1: &std::vec::Vec<T>| v1.len(), |v1: &std::vec::Vec<T>| v1.capacity()) }`
+      template: `#[rewrite] fn first_rewrite<T>() { (|v1: &alloc::vec::Vec<T>| v1.len(), |v1: &alloc::vec::Vec<T>| v1.capacity()) }`
       affected bodies: shop::first
       graph: same structure: 1 changed call target (`Vec::<T>::len` → `Vec::<T>::capacity`), 1 changed check (`overflow: v.len() + 1` → `overflow: v.capacity() + 1`, implicit)
       control flow: ~ call `Vec::<T>::len` → `Vec::<T>::capacity` (src/lib.rs:-2, src/lib.rs:2)
