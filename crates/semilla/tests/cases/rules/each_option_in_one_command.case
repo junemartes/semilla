@@ -87,7 +87,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     MIR changes with no claim: `depot::wrap` (src/lib.rs:9): the full compare: `#[same(depot::wrap)] fn wrap_same() {}`; a difference: `#[change(depot::wrap)] fn wrap_change(x: u32) -> bool { … }` or `#[different(depot::wrap)] fn wrap_different() -> bool { … }`
     equal MIR: `depot::tests::t_limit` (src/lib.rs:19)
     equal MIR: `depot::uses_limit` (src/lib.rs:12)
-  changed lines: 18; stated: 18 (form: 16, sentence only: 2; 4 statements); for Semilla: 0; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 1 open difference(s) (R119-10); changed nodes: 3 in 6 entries, 1 real edits, 0 not mapped; control-flow changes: 16 in entries (8 implicit, 10 explained by the check of a transformation), 3 in the section of R92.4-1
+  changed lines: 18; stated: 18 (form: 16, sentence only: 2; 4 statements); for Semilla: 0; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); expanded code: 1 consequence(s), 0 open difference(s) (R119-10); changed nodes: 3 in 6 entries, 1 real edits, 0 not mapped; control-flow changes: 16 in entries (8 implicit, 10 explained by the check of a transformation), 3 in the section of R92.4-1
   a4 sentence on `wrap`: stated, not checked; only it explains 2 changed lines
   real edits:
   item `depot::wrap`:
@@ -125,6 +125,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   ◆ f2 rename (a1; R90.2-5, the pair check holds; equal code (R104.1-3): the compiled code of 1 body(ies) is equal under the name map): renamed `depot::limit` → `depot::cap` [rename · code equal]
       stated by a1: the form holds (`--same 'rename limit cap'`)
       expansion: `assert_eq!(cap(), 10)` at `depot::tests::t_limit/S0` (src/lib.rs:19): expansion changed: changed path `limit` → `cap` at `expansion/S0/body/S0/scrutinee/elems[0]/operand/callee` [semantics]
+      expanded code: consequence: follows from f2 (the definition of each macro on its chain is equal): `limit … limit` → `cap … cap` in the expanded code of `test!` at src/lib.rs:19; pass B for `depot::tests::t_limit`: the compiled code is equal (R119-10)
       note: 1 site(s) by name (the syntax tree does not give the type of the receiver or the target of the path)
   cover: each of the 18 changed line(s) is in a fact
   map check: 3 compiled difference(s): 3 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
@@ -136,7 +137,6 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     depot::wrap (src/lib.rs:9): graph changes: +1 check, +1 panic, +3 arrows, −1 arrow; MIR changes
   expansions: 1 changed, 1 equal
     `assert_eq!(cap(), 10)` at `depot::tests::t_limit/S0` (src/lib.rs:19): expansion changed: `macro assert_eq` (crate core): changed path `limit` → `cap` at `expansion/S0/body/S0/scrutinee/elems[0]/operand/callee` [semantics]; the input of the call changes
-  expanded code with no entry: open: no cause found (no changed source range is a source or an input of it; chain: #[test] (crate `core`) < assert_eq! (crate `core`)): `limit … limit` → `cap … cap` in the expanded code of `test!` at src/lib.rs:19 (R119-10)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 remaining diff: 0 hunk(s), 0 of 18 changed line(s) with no proposal; 0 proposed by Semilla (0 statements)

@@ -33,6 +33,9 @@ pub(crate) use compare::{Crates, Made, Names};
 
 use crate::expand::ExpansionUnit;
 
+/// The name of the phase of the compare in the timing of a run.
+pub(crate) const PHASE: &str = "the compare of the expanded code";
+
 /// The two versions of a step: the units of each version, its source tree, and the renames of
 /// the step (the item paths of pass A).
 pub struct Versions<'a> {

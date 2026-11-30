@@ -37,7 +37,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     shop::notes (src/lib.rs:1): same graph; no edit in the body; MIR changes; the expansion of `include_str!("../notes.txt")` changes (semilla expand src/lib.rs:2 --step 0)
   expansions: 1 changed
     `include_str!("../notes.txt")` at `shop::notes/tail` (src/lib.rs:2): expansion changed: `macro include_str` (crate core): only the context of the call changes: the file `notes.txt` (`include_str!("../notes.txt")`); changed code `nine` → `ten`; the code of the call reads `notes.txt`, which the step changes
-  expanded code with no entry: open: no cause found (no changed source range is a source or an input of it; chain: include_str! (crate `core`)): `"open at nine\n"` → `"open at ten\n"` in the expanded code of `include_str!` at src/lib.rs:2 (R119-10)
+  expanded code with no entry: open: no source edit: the expansion reads `notes.txt`, and the step changes it (R119-13; chain: include_str! (crate `core`)): `"open at nine\n"` → `"open at ten\n"` in the expanded code of `include_str!` at src/lib.rs:2 (R119-10)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 2 proposed by Semilla (1 statement)

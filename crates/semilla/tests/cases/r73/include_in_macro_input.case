@@ -41,7 +41,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     shop::rate (src/lib.rs:1): same graph; no edit in the body; MIR changes
   expansions: 1 changed, 1 equal
     `mkfn!(rate, include!("rate.in"))` at `shop::mkfn!#0` (src/lib.rs:3): expansion changed: `macro_rules! mkfn` (src/lib.rs:1): changed literal `10` → `12` at `shop::rate/tail` [semantics]; the code of the call reads `src/rate.in`, which the step changes
-  expanded code with no entry: open: no cause found (no changed source range is a source or an input of it; chain: mkfn! (src/lib.rs:1)): `10` → `12` in the expanded code of `mkfn!` at src/lib.rs:3 (R119-10)
+  expanded code with no entry: open: no source edit: the step changes `src/rate.in`, a file that is no Rust source and that the build can read (R119-13; chain: mkfn! (src/lib.rs:1)): `10` → `12` in the expanded code of `mkfn!` at src/lib.rs:3 (R119-10)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 2 proposed by Semilla (1 statement)

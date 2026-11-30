@@ -81,6 +81,9 @@ pub struct Index {
     /// [R119-9] The definitions that the names of the expanded code name.
     #[serde(default)]
     pub n: Vec<Named>,
+    /// [R119-12] The name and the hash of each crate that the unit loads.
+    #[serde(default)]
+    pub c: Vec<(String, String)>,
 }
 
 /// [R119-9] One definition that a name of the expanded code names: its def path (with the

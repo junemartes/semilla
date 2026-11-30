@@ -80,7 +80,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   ◆ f3 add (Semilla; R90.2-3, an added node with no MIR element of its own (R111.2-1): no compare of its own code): added macro statement `make!(Local);` at `depot::f/S1` [semantics · code equal]
       proposed by Semilla, not confirmed by the agent: added code with no partner: a part of `depot::f`; Semilla found no partner; to confirm it: `s.changed(after::depot::f, "");`
       equivalence: MIR changes
-      expanded code: open: a changed definition on its chain (`make`: the definition exists in one version only): (no node) → `struct Local ;` in the expanded code of `make!` at src/lib.rs:18; a proposal, not a guarantee (R119-10)
+      expanded code: open: it comes from f3, and no fact explains f3: (no node) → `struct Local ;` in the expanded code of `make!` at src/lib.rs:18 (R119-10)
   compiled code that changes with no edit:
   item `<depot::f::Local as depot::Value>::get`:
   ◆ f5 replace (Semilla; R92.4-1, no node and no changed line of its own): code that Semilla does not see: `<depot::f::Local as depot::Value>::get` (the body exists only after the step) [indirect · code different]

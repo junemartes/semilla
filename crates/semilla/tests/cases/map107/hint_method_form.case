@@ -1,6 +1,6 @@
-note: design 107 (R107.4-1): with no intent file the hints and the statements that confirm a proposal are in the method form (one text, R106.5-1): a free function is a path argument, a type is a string; each printed call passes the check (property 17)
+note: design 107 (R107.4-1): with no intent file the hints and the statements that confirm a proposal are in the method form (one text, R106.5-1): a free function is a path argument, a type is a string, an added field is `s.added` with a string (R119-11); each printed call passes the check (property 17)
 must_match: to confirm it: `s\.changed\(after::shop::pick, ""\);`
-must_match: to confirm it: `s\.changed\("shop::Cart\.limit", ""\);`
+must_match: to confirm it: `s\.added\("shop::Cart\.limit", ""\);`
 must_not_match: to explain it: `#\[change
 === both Cargo.toml
 [package]
@@ -49,7 +49,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::Cart.limit`:
   ◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies; 2 nodes): field `shop::Cart.limit` added: `u32` (the public API can change: a different crate can use the item) [added · no code]
-      proposed by Semilla, not confirmed by the agent: a new shape of the data: a field, a variant, or the members of a type change; Semilla does not derive the relation of the old and the new values; to confirm it: `s.changed("shop::Cart.limit", "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the data: a field, a variant, or the members of a type change; Semilla does not derive the relation of the old and the new values; to confirm it: `s.added("shop::Cart.limit", "");`
       ! public API: the compare does not cover the code of a different crate
   item `shop::pick`:
   ◆ f2 add (Semilla; R90.2-3, 4 new MIR elements): added early exit `if v > 9 { return 9; }` at `shop::pick/S1` [semantics · code different]

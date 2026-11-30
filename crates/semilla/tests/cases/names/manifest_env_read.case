@@ -41,7 +41,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     shop::about (src/lib.rs:1): same graph; no edit in the body; MIR changes; the expansion of `env!("CARGO_PKG_DESCRIPTION")` changes (semilla expand src/lib.rs:2 --step 0)
   expansions: 1 changed
     `env!("CARGO_PKG_DESCRIPTION")` at `shop::about/tail` (src/lib.rs:2): expansion changed: `macro env` (crate core): only the context of the call changes: the environment variable `CARGO_PKG_DESCRIPTION` (`env!("CARGO_PKG_DESCRIPTION")`); changed code `shop` → `small shop`; the context of the call changes
-  expanded code with no entry: open: no cause found (no changed source range is a source or an input of it; chain: env! (crate `core`)): `"a shop"` → `"a small shop"` in the expanded code of `env!` at src/lib.rs:2 (R119-10)
+  expanded code with no entry: open: no source edit: the step changes `Cargo.toml`, a file that is no Rust source and that the build can read (R119-13; chain: env! (crate `core`)): `"a shop"` → `"a small shop"` in the expanded code of `env!` at src/lib.rs:2 (R119-10)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 2 proposed by Semilla (1 statement)

@@ -49,7 +49,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `probe::Point.y`:
   ◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies; 2 nodes): field `probe::Point.y` added: `i32` (the public API can change: a different crate can use the item) [added · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the data: a field, a variant, or the members of a type change; Semilla does not derive the relation of the old and the new values; to confirm it: `s.changed("probe::Point.y", "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the data: a field, a variant, or the members of a type change; Semilla does not derive the relation of the old and the new values; to confirm it: `s.added("probe::Point.y", "");`
       affected bodies: <probe::Point as core::clone::Clone>::clone, <probe::Point as core::cmp::PartialEq>::eq, <probe::Point as core::default::Default>::default, <probe::Point as core::fmt::Debug>::fmt
       through: `probe::Point` (4 bodies), `probe::Point.y` (2 bodies)
       graph: +2 calls, +4 arrows, −2 arrows
@@ -61,10 +61,9 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       expansion: derived `Debug` of `probe::Point`: expansion changed: changed call: `::core::fmt::Formatter::debug_struct_field1_finish(f, "Point", "x", &&self.x)` → `::core::fmt::Formatter::debug_struct_field2_finish(f, "Point", "x", &self.x, "y", &&self.y)` at `probe::<Point as ::core::fmt::Debug>::fmt/tail` [semantics]
       expansion: derived `PartialEq` of `probe::Point`: expansion changed: changed expression `self.x == other.x` → `self.x == other.x && self.y == other.y` at `probe::<Point as ::core::cmp::PartialEq>::eq/tail` [semantics]
       expansion: … 1 more (semilla expand --step 0)
-      expanded code: open: it comes from f1, and no fact explains f1: `Point  {` → `Point  {` in the expanded code of `derive!` at src/lib.rs:1 (R119-10)
+      expanded code: open: it comes from f1, and no fact explains f1: `Point  {` → `Point  {` in the expanded code of `derive!` at src/lib.rs:1 (2 times) (R119-10)
       expanded code: open: it comes from f1, and no fact explains f1: `self  .x   ==` → `self  .x  ` in the expanded code of `derive!` at src/lib.rs:1 (R119-10)
-      expanded code: open: it comes from f1, and no fact explains f1: `Point  {` → `Point  {` in the expanded code of `derive!` at src/lib.rs:1 (R119-10)
-      expanded code: … 1 more (semilla expand --macros --step 0)
+      expanded code: open: it comes from f1, and no fact explains f1: `::core ::fmt ::Formatter ::debug_struct_field1_finish  ( f  ,` → `::core ::fmt ::Formatter ::debug_struct_field2_finish  ( f  ,` in the expanded code of `derive!` at src/lib.rs:1 (R119-10)
       ! public API: the compare does not cover the code of a different crate
   compiled code that changes with no edit:
   body `<probe::Point as core::cmp::PartialEq>::eq` (src/lib.rs:1): graph: +1 branch (`PartialEq: pub x: i32`), +3 arrows, −1 arrow (no entry: no changed node, R98.4-1); the compiled code of the body is in the list of f1

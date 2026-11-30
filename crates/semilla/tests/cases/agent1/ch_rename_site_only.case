@@ -74,6 +74,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   ◆ f1 rename (Semilla; R90.2-5, the pair check holds; equal code (R104.1-3): the compiled code of 1 body(ies) is equal under the name map): renamed `depot::limit` → `depot::cap` [rename · code equal]
       proposed by Semilla, not confirmed by the agent: a rename whose check holds, with each use; to refuse it: `semilla pair refuse depot::limit depot::cap --reason '…'` (R104.3-4); pair chosen by Semilla: `depot::limit` → `depot::cap` (by similarity); to confirm it: `s.became(before::depot::limit, after::depot::cap, "");`
       expansion: `assert_eq!(cap(), 10)` at `depot::tests::t_limit/S0` (src/lib.rs:19): expansion changed: changed path `limit` → `cap` at `expansion/S0/body/S0/scrutinee/elems[0]/operand/callee` [semantics]
+      expanded code: open: it comes from f1, and no fact explains f1: `limit … limit` → `cap … cap` in the expanded code of `test!` at src/lib.rs:19 (R119-10)
       note: 1 site(s) by name (the syntax tree does not give the type of the receiver or the target of the path)
   cover: each of the 6 changed line(s) is in a fact
   map check: 0 compiled difference(s): 0 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
@@ -82,7 +83,6 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     depot::uses_limit (src/lib.rs:12): same structure: 1 changed check; no edit in the body; equivalent (proved by equal MIR)
   expansions: 1 changed, 1 equal
     `assert_eq!(cap(), 10)` at `depot::tests::t_limit/S0` (src/lib.rs:19): expansion changed: `macro assert_eq` (crate core): changed path `limit` → `cap` at `expansion/S0/body/S0/scrutinee/elems[0]/operand/callee` [semantics]; the input of the call changes
-  expanded code with no entry: open: no cause found (no changed source range is a source or an input of it; chain: #[test] (crate `core`) < assert_eq! (crate `core`)): `limit … limit` → `cap … cap` in the expanded code of `test!` at src/lib.rs:19 (R119-10)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 correct each false fact and run the step again. Or run the step with no false fact: Semilla then shows the edits of its items as facts, and the gap list names the items that can change the behavior.
 run again (without the false fact): semilla step 'the change'

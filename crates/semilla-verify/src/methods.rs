@@ -582,6 +582,56 @@ fn placed_result(cause: &str) -> &'static str {
     }
 }
 
+/// The judgment of an added or a removed thing.
+fn one_side_judgment(added: bool) -> String {
+    format!(
+        "not decided: {} code with no {} partner",
+        if added { "new" } else { "removed" },
+        if added { "old" } else { "new" }
+    )
+}
+
+/// [R119-11] The node of a field that a string names by the path of its item and its name
+/// (`shop::Point.y`): the record of the compiler names the item, and the field is a member of
+/// its node in the item tree. `None`: no such field.
+fn member_node(input: &StepInput, side: usize, text: &str) -> Option<String> {
+    let (parent, field) = text.trim().rsplit_once('.')?;
+    let resolver = crate::astmap::SyntaxClaims::new([input.before, input.after]);
+    let node = format!("{}.{field}", resolver.found(side, parent)?);
+    let tree = if side == 0 { input.before } else { input.after };
+    tree.items
+        .get(&node)
+        .filter(|item| item.kind == semilla_syntax::ItemKind::Field)
+        .map(|_| node)
+}
+
+/// [R119-11] The check of an `added` or a `removed` statement whose strings each name an item
+/// or a member of the item tree (not a file, not a manifest key), on its side only (the check
+/// of R105.3-8 holds). `None`: another statement.
+fn member_check(input: &StepInput, call: &Call) -> Option<String> {
+    let (added, side) = match call.method.as_str() {
+        "added" => (true, 1),
+        "removed" => (false, 0),
+        _ => return None,
+    };
+    let tree = if added { input.after } else { input.before };
+    let nodes: Option<Vec<String>> = call
+        .strings
+        .iter()
+        .map(|text| {
+            let own = tree.items.get(text.trim()).filter(|item| item.kind != semilla_syntax::ItemKind::Use);
+            own.map(|item| item.path.clone()).or_else(|| member_node(input, side, text))
+        })
+        .collect();
+    nodes.filter(|nodes| !nodes.is_empty()).map(|nodes| {
+        format!(
+            "the step {} `{}` (R105.3-8, R119-11)",
+            if added { "adds" } else { "removes" },
+            nodes.join("`, `")
+        )
+    })
+}
+
 fn one_side(input: &StepInput, item: &str, added: bool) -> Result<String, String> {
     let resolver = crate::astmap::SyntaxClaims::new([input.before, input.after]);
     // [R112.2-1] Before the front end record, the name waits: no tree path places it.
@@ -750,7 +800,10 @@ pub(crate) fn apply(input: &StepInput, bodies: &impl crate::BodyOracle, outcome:
                     // [R105.3-8] A string: present on its side only.
                     let mut side_cause = None;
                     for text in &call.strings {
-                        let (old, new) = (present(input.before, text), present(input.after, text));
+                        let (old, new) = (
+                            present(input.before, text) || member_node(input, 0, text).is_some(),
+                            present(input.after, text) || member_node(input, 1, text).is_some(),
+                        );
                         side_cause = match call.method.as_str() {
                             "added" if !new => Some(format!("`{text}` is not in the new tree")),
                             "added" if old => Some(format!(
@@ -784,6 +837,12 @@ pub(crate) fn apply(input: &StepInput, bodies: &impl crate::BodyOracle, outcome:
                             .chain(nearest)
                             .collect::<Vec<_>>()
                             .join("; ");
+                    } else if let Some(check) = member_check(input, call) {
+                        // [R119-11] An added or a removed item or member of the item tree, named
+                        // by a string: the check of R105.3-8 is its form.
+                        entry.result = "the form holds".into();
+                        entry.check = check;
+                        entry.judgment = one_side_judgment(call.method == "added");
                     } else if sentence {
                         entry.result = "stated".into();
                         entry.check = format!("a sentence ({})", result.trim_start_matches("holds: "));
@@ -861,11 +920,7 @@ pub(crate) fn apply(input: &StepInput, bodies: &impl crate::BodyOracle, outcome:
                         Ok(found) => {
                             entry.result = "the form holds".into();
                             entry.check = format!("the step {} `{found}` ({RULE_ONE_SIDE})", if added { "adds" } else { "removes" });
-                            entry.judgment = format!(
-                                "not decided: {} code with no {} partner",
-                                if added { "new" } else { "removed" },
-                                if added { "old" } else { "new" }
-                            );
+                            entry.judgment = one_side_judgment(added);
                         }
                         Err(cause) => {
                             // An error of the claim itself (an anchor of the wrong kind) stays.

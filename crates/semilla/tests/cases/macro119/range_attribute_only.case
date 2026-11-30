@@ -74,7 +74,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     probe::at (src/lib.rs:8): same structure: 1 changed check; no edit in the body; MIR changes; the expansion of `here!()` changes (semilla expand src/lib.rs:9 --step 0)
   expansions: 1 changed
     `here!()` at `probe::at/tail` (src/lib.rs:9): expansion changed: `macro_rules! here` (src/lib.rs:1): only the context of the call changes: the line of the call; the context of the call changes
-  expanded code with no entry: open: no cause found (no changed source range is a source or an input of it; chain: here! (src/lib.rs:1)): `8u32` → `9u32` in the expanded code of `here!` at src/lib.rs:9 (R119-10)
+  expanded code with no entry: open: no source edit: the call moves from src/lib.rs:8 to src/lib.rs:9, and code that the compiler makes at a call can hold the place of the call (R119-13; chain: here! (src/lib.rs:1)): `8u32` → `9u32` in the expanded code of `here!` at src/lib.rs:9 (R119-10)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 remaining diff: 0 hunk(s), 0 of 1 changed line(s) with no proposal; 0 proposed by Semilla (0 statements)

@@ -442,19 +442,45 @@ fn innermost<'w>(tree: &'w Workspace, file: &str, line: usize) -> Option<&'w sem
 /// The statements of the agent whose form holds and that state each place of the entry: a fact
 /// of the kind `same` that has the entry fully below it, and a proved claim whose anchor maps a
 /// node of the entry. The state is "form".
-fn form_source(fact: &Fact, report: &StepReport) -> Option<(String, String, State)> {
+/// [R119-11] An `added` or a `removed` statement whose thing is on its side only (an item or a
+/// member of the item tree) states an entry of its scope when each changed line of the entry
+/// is a line of the node of its item: the new or the removed code itself. A use of the thing
+/// in another node (a struct literal that sets a new field) is an edit that it does not state.
+fn form_source(fact: &Fact, report: &StepReport, trees: [&Workspace; 2]) -> Option<(String, String, State)> {
+    let inside = item_of(fact).is_some_and(|item| {
+        fact.positions.iter().all(|position| {
+            trees[usize::from(!position.old)]
+                .items
+                .get(item)
+                .is_some_and(|node| node.file == position.file && node.line_start <= position.start && position.end <= node.line_end)
+        })
+    });
+    let one_side = |id: &str| {
+        report
+            .method_calls
+            .iter()
+            .find(|call| inside && call.id == id && call.result == "the form holds")
+            .map(|call| (id.to_string(), format!("{}: {}", call.method, call.check), State::Form))
+    };
     for id in &fact.source {
         if let Some(agent) = report.agent_facts.iter().find(|agent| &agent.id == id) {
             let partial = agent.partial.iter().any(|part| part.split([' ', ':']).next() == Some(fact.id.as_str()));
             if agent.holds && agent.kind == "same" && !partial {
                 return Some((id.clone(), format!("`--same '{}'`", agent.text), State::Form));
             }
-            continue;
+            match one_side(id) {
+                Some(found) if agent.holds && agent.kind == "change" => return Some(found),
+                _ => continue,
+            }
         }
-        if let Some(claim) = report.intent_claims.iter().find(|claim| &claim.id == id)
-            && claim.result == IntentResult::Proved
-        {
+        let Some(claim) = report.intent_claims.iter().find(|claim| &claim.id == id) else {
+            continue;
+        };
+        if claim.result == IntentResult::Proved {
             return Some((id.clone(), format!("the claim is proved: {}", claim.text), State::Form));
+        }
+        if let Some(found) = one_side(id).filter(|_| matches!(claim.kind.as_str(), "new" | "removed")) {
+            return Some(found);
         }
     }
     None
@@ -547,7 +573,7 @@ fn states(trees: [&Workspace; 2], outcome: &mut StepOutcome, method: Option<bool
         };
         let item = item_of(fact).map(str::to_string);
         let tie = item.as_ref().and_then(|item| ties.iter().find(|tie| tie.items.contains(item)));
-        let mut state = if let Some((id, why, form)) = form_source(fact, &outcome.report) {
+        let mut state = if let Some((id, why, form)) = form_source(fact, &outcome.report, trees) {
             EntryState {
                 state: form,
                 by: id,
@@ -971,6 +997,16 @@ pub(crate) fn proposal_statement(
                 format!("#[removed({})] fn {short}_removed() {{}}", statement_item(item, "before", false))
             }
         }
+        // [R119-11] A member (a field, a variant) of one tree only, with no pair and no line in
+        // another item: `added` or `removed`.
+        _ if method_form
+            && !matches!(kind, EntryKind::Rename | EntryKind::Move)
+            && position_items(fact, trees).len() <= 1
+            && let Some(side) = member_side(trees, item) =>
+        {
+            let (method, version) = if side == 1 { ("added", "after") } else { ("removed", "before") };
+            format!("s.{method}({}, \"\");", statement_item(item, version, true))
+        }
         _ => {
             // An edit with lines in more than one item (the same edit at many sites): one
             // sentence for each item, so that the statements confirm each line of the entry. A
@@ -985,6 +1021,21 @@ pub(crate) fn proposal_statement(
             }
             sentence_statement(item, form, sentences, trees[1], "")
         }
+    }
+}
+
+/// [R119-11] The side of a member of the item tree (a field, a variant) that only one tree has.
+fn member_side(trees: [&Workspace; 2], item: &str) -> Option<usize> {
+    let member = |side: usize| {
+        trees[side]
+            .items
+            .get(item)
+            .is_some_and(|found| matches!(found.kind, ItemKind::Field | ItemKind::Variant))
+    };
+    match (member(0), member(1)) {
+        (true, false) if !trees[1].items.contains_key(item) => Some(0),
+        (false, true) if !trees[0].items.contains_key(item) => Some(1),
+        _ => None,
     }
 }
 

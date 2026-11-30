@@ -622,13 +622,19 @@ pub fn remaining_lines(step: &StepReport, limit: Option<usize>, command: &str) -
 }
 
 /// [R102.6-2] The line of each sentence: the count of the lines that only it explains, and a
-/// note for a sentence that explains no line.
+/// note for a sentence that explains no line. [R119-11] A statement whose form holds explains
+/// its lines as a form (an added or a removed thing): with no line as a sentence, it has no
+/// line here, and the block of its statement gives it.
 #[must_use]
 pub fn sentence_lines(step: &StepReport, explained: &Explained) -> Vec<String> {
     step.sentences
         .iter()
-        .map(|sentence| {
+        .filter_map(|sentence| {
             let only = explained.lines.iter().filter(|line| line.group == Group::Sentence && line.by == sentence.id).count();
+            let form = explained.lines.iter().any(|line| line.group == Group::Form && line.by == sentence.id);
+            (only > 0 || !form).then_some((sentence, only))
+        })
+        .map(|(sentence, only)| {
             // A claim that is not proved is stated, not checked: its scope is its anchors.
             if let Some(word) = sentence.text.strip_prefix("a claim that is ") {
                 return match only {

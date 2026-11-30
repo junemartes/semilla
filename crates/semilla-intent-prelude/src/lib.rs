@@ -694,6 +694,13 @@ impl Step {
     /// manifest key (`"Cargo.toml: dependencies.serde"`), or an item path of the syntax tree (a
     /// module, a test function, an `impl` block).
     ///
+    /// A member of an item is a thing too: a field (`|p: &after::shop::Point| p.y`, or the string
+    /// `"shop::Point.y"`), a variant (`after::shop::Shape::Line`), an associated item. With
+    /// `removed`, the closure of a field takes the old type (`|p: &before::shop::Point| p.y`).
+    /// A statement that holds states the code of the member; the code that a derive or another
+    /// macro makes from it follows (a consequence). A use of the member in another body (a
+    /// struct literal) is an edit of its own.
+    ///
     /// **What the output shows.** The lines that only this statement explains, and the result.
     ///
     /// Semilla derives most added items alone. Use it to give the reason, or for an added item

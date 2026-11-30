@@ -14559,6 +14559,138 @@ and arm change in one step needs one fact for the two edits (`macro119/argument_
 a pair of code checks the expanded code only for a changed node with no source site. Point B
 closes the limit of a made name, and point A the limit of the run with no build.
 
+### 119.10 An added or a removed member of an item is a checked form (R119-11)
+
+1. [R119-11] **`added` and `removed` of a member are checked on the syntax as for an item.** A
+   member is a node of the item tree with a name: a field (`shop::Point.y`), a variant
+   (`shop::Shape::Line`), an associated item. The statement names it with the forms that exist:
+   the path of a variant or an associated item (`after::shop::Shape::Line`), the closure of a
+   field (`|p: &after::shop::Point| p.y`, which the intent crate lowers to the member
+   `shop::Point.y`), or a string with the path of the item tree. The record of the compiler
+   names the item (a variant and a field have no item of the record: the member is the node of
+   its item, by its name). The result: the form holds (the member is in the tree of its side
+   only), false (it is in the other tree too, or in no tree), or not placed (the name waits for
+   the front end).
+2. [R119-11] **A statement whose form holds states the entries of its scope that are inside the
+   node.** An `added` or a `removed` statement that holds (an item, a member, R110.1-4, R105.3-8)
+   gives the entry the state "stated by aN: the form holds" when each changed line of the entry
+   is a line of the node of the item of the entry. A use of the thing in another node (a struct
+   literal that sets the new field) is an edit that the statement does not state: such an entry
+   keeps the state of a sentence. The entry of an added item is stated by the form too (before:
+   "stated, not checked"), so the count line counts its lines as `form`.
+3. [R119-11] **The hint of an added or a removed member** is `s.added("shop::Point.y", "")` or
+   `s.removed(…)`, not a sentence `s.changed(…)`.
+4. Then the entry is explained, and each difference of expanded code that comes from it and has
+   no changed definition on its chain is a consequence (G2, R119-10). The judgment of pass B of a
+   derive: the compiled bodies that the expansions at the line of the call make (the struct of a
+   derive has no compiled body).
+
+### 119.11 Two defects (R119-12)
+
+1. [R119-12] **A definition that one version calls nowhere still exists in it.** The record of a
+   unit lists only the definitions that its calls use. A definition with a record on one side
+   only is equal when: a proc macro of a member crate: its crate is equal (R118); a
+   `macro_rules!` macro of the crate of the unit: pass A changes no range of its definition; a
+   macro of another crate: its crate has one hash in the two versions. The driver records the
+   name and the hash of each crate that the unit loads (index field `c`). With no hash of the
+   crate in a version, the line says that the record has no hash of the crate.
+2. [R119-12] **The entry of a difference with no source edit is the entry whose lines hold a
+   source.** A pair of items (a rename, a move) has no edit of pass A at a name that only the
+   pair changes. A difference whose sources and inputs no edit holds goes to the entry whose
+   changed lines hold one of them. So the derive call of a renamed struct has the rename as its
+   source edit, as `semilla expand --macros` gives it.
+
+### 119.12 The cause of a difference with no source edit (R119-13)
+
+`open: no source edit: CAUSE (R119-13; chain: …)`. The cause, from the data of the record and the
+files of the step, in this order: (1) the expansion reads a file that the step changes (a node with
+the relation `x`, such as the file of `include_str!`); (2) the call moves (its place in the two
+versions differs, and code that the compiler makes at a call can hold the place of the call:
+`line!()`, the descriptor of `#[test]`); (3) the step changes a file that is no Rust source (a
+manifest: the edition, the environment of `env!`); else "the record has no other data of the
+expansion (the environment and the settings of the build are not in it)". No rule reads a macro
+name.
+
+### 119.13 Equal lines join (R119-14)
+
+Equal lines under one place (the same text with another place of the call) join into one line with
+the count of the calls and the first three places: `… in the expanded code of `unit!` at 5 calls:
+src/lib.rs:8, src/lib.rs:12, src/lib.rs:16, …`. The counts of the count line stay the counts of the
+differences.
+
+### 119.14 The cases, the measure, and the limits (points 1 to 5)
+
+**The cases** (`macro119/`, each with an intent file; the expectation, then the result):
+
+| Case | Expected | Result |
+|---|---|---|
+| `derive_field_stated` | a new field under `Clone` and `PartialEq`, stated with the field closure: the form holds, 2 consequences | as expected |
+| `derive_field_sentence` | the same under four derives, stated with a string (before: open, a negative case) | the form holds; 4 consequences (3 lines, one of them at one call 2 times) |
+| `derive_field_no_fact` | no statement: open, "no fact explains f1"; the hint is `s.added("probe::Point.y", "")` | as expected |
+| `derive_variant_added` | a new variant under `Debug`, stated with its path: 1 consequence | as expected after the variant rule of the resolver (property 20 found the owner `Semilla` in the run with no pass B) |
+| `derive_field_removed` | a removed field, stated with the closure of the old version: 1 consequence | as expected |
+| `derive_field_wrong` | `added` of the field `x` that the old struct has: false, the step is rejected | as expected |
+| `proc_derive_field_changed_crate` | a stated field under a derive of a workspace proc macro crate that changes: open, a changed definition | as expected; the entry of the field also holds the struct literal of `main`, so it stays a sentence (a limit) |
+| `call_added_unchanged_macro` | a new call of `format!` and of a local macro that the old version never calls: no changed definition | as expected |
+| `proc_derive_rename_stated` | a struct under `Debug` with a stated new name: the differences follow from the rename | as expected |
+| `join_equal_lines` | five equal open lines join into one line with `5 calls` | as expected |
+
+`macro118/proc_derive_unchanged_crate` (defect 2b): its five lines "no cause found" are now "open:
+it comes from f1" (the rename entry that Semilla proposes).
+
+**The changed expected texts** (the write run of the full set, then the changed cases again after
+two fixes; each kind read): 97 case files (12 new). The class 2a moves 62 lines from "a changed
+definition" to other classes (most become "open: it comes from fN"); the 47 lines "no cause found"
+become 40 lines with a cause (18 a moving call, 6 a changed file that is no Rust source, 2 a read
+file) or with the data that the record does not have (14: a `module_path!` of a moved module, the
+standard library imports of a crate that gets `#![no_std]`, a `#[test]` of a generated module, a
+derive under an attribute macro of another crate); the count lines and the entries of 8 cases with
+an `added` of an item get `form` in place of `sentence only`; 19 hints become `s.added` or
+`s.removed`. No guarantee comes in, and no changed line of the git diff goes away. Two checks of
+the case runner read the new lines: property 23 counts a joined line by its count, and the check of
+the same facts with and without the options skips the lines of expanded code (their class depends
+on the statements, as the state line).
+
+**The measure** (three training pull requests with their intent files, debug build):
+
+| Pull request | Changed lines | Calls with a difference | Consequences | Open lines | Lines of expanded code in the output (joined lines) | Output lines | Step (cold) | Warm check |
+|---|---|---|---|---|---|---|---|---|
+| small (hashbrown) | 144 | not known (the step is rejected: its intent file has one false statement, so no step is stored) | 0 | 6 (all with no source edit: a `#[test]` that moves) | 4 | 488 | 129 s | 1.8 s |
+| medium (num-traits) | 504 | 89 | 0 | 173 (18 changed definition, the rest from edits that no fact explains) | 42 (20 joined) | 2002 | 218 s | 1.0 s |
+| largest (winnow) | 1516 | 3 | 0 | 3 | 3 | 2438 | 161 s | 1.5 s |
+
+The intent files of the measure state no added member and few edits, so no consequence comes in.
+The compare runs in the step check only; a warm check reads the stored result, and the time of the
+compare is not a separate line of its timing (the whole check takes 0.6 s to 1.1 s).
+
+**The read of the lines against the code.** The 3 open lines of the largest pull request are true
+(a new `write!` call and a new derive of a new type, and a removed `write!`); each helps: it names
+the entry. Of 10 open lines of the medium pull request, each is true, but the lines under `#[test]`
+repeat the edit of the body of the test (the expansion of `#[test]` copies the body), so they add
+little; their list of source entries is long (15 ids). The 13 consequence lines of the case set are
+true (a new field, a variant, a rename, an added macro item, an edit of a test body), and each
+names the stated entry and the judgment of pass B.
+
+**The size of the output (R119-14).** The medium pull request has 42 lines of expanded code for
+173 differences: 20 of them join equal lines (for example `… at 5 calls: tests/cast.rs:154, …`).
+At most 3 lines show under one place, then `… N more`.
+
+**Mutations** (each one on the cases of `macro118/` and `macro119/`): no member form (the entry of
+an added member is never stated) fails 4 derive cases; no entry by the lines of a difference fails
+`proc_derive_unchanged_crate` and `proc_derive_rename_stated`; no join fails 7 cases; a local
+definition with one record that is always changed (the whole file as its range) fails
+`call_added_unchanged_macro`.
+
+**Limits.** (1) An entry of a new field that also holds a use in another body (a struct literal)
+is not stated by `added`: its generated differences stay open. (2) A parameter has no node with a
+path in the item tree: no member form names it. (3) A difference with no source edit has a cause
+only from the record and the files of the step: the environment of `env!`, the module of
+`module_path!`, and the edition are not in the record. (4) A record that the driver wrote before
+the field `c` has no crate hashes: a definition with one record is then open with "the record of
+the … version has no hash of the crate". (5) The expansion of `#[test]` copies the body of the
+test, so an edit in a test body also gives open lines under the test.
+
+
 ## 120. Batch 17c, parts 4 and 5: the possible causes of an indirect difference
 
 Outside readers audited the output of real pull requests. In two audits, 4 of 10 and 12 of 12 sampled indirect lines named a cause that is not a cause. This section changes only the possible causes of the class "indirect" of R106.22-1. It changes no class, no entry, no owner, no compare result, and no judgment.

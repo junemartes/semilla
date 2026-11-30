@@ -107,6 +107,10 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       proposed by Semilla, not confirmed by the agent: a rename whose check holds, with each use; to refuse it: `semilla pair refuse probe (bin "probe")::Tagged probe (bin "probe")::Label --reason '…'` (R104.3-4); pair chosen by Semilla: `probe (bin "probe")::Tagged` → `probe (bin "probe")::Label` (by similarity); to confirm it: `s.became("probe (bin \"probe\")::Tagged", "probe (bin \"probe\")::Label", "");`
       expansion: derived `pm::Named` of `probe (bin "probe")::Label`: expansion changed: moved `probe::Tagged::name` → `probe::Label::name` [move]; changed literal `"Tagged"` → `"Label"` at `probe::Label::name/tail` [semantics]; removed `probe::impl Tagged` with: `fn name` [removed]; added `probe::impl Label` with: `fn name` [added]
       expansion: `println!("{}", Label::name())` at `probe (bin "probe")::main/S0` (probe/src/main.rs:5): expansion changed: changed path `Tagged::name` → `Label::name` at `expansion/S0/body/S0/args[0]/args[1]/callee` [semantics]
+      expanded code: open: it comes from f1, and no fact explains f1: `pub fn name () -> &'static  str   {` → (no node) in the expanded code of `derive!` at probe/src/main.rs:1 (R119-10)
+      expanded code: open: it comes from f1, and no fact explains f1: `impl Tagged  { ` → (no node) in the expanded code of `derive!` at probe/src/main.rs:1 (R119-10)
+      expanded code: open: it comes from f1, and no fact explains f1: (no node) → `pub fn name () -> &'static  str   {` in the expanded code of `derive!` at probe/src/main.rs:1 (R119-10)
+      expanded code: … 2 more (semilla expand --macros --step 0)
       note: 1 site(s) by name (the syntax tree does not give the type of the receiver or the target of the path)
   cover: each of the 4 changed line(s) is in a fact
   map check: 1 compiled difference(s): 0 direct, 1 indirect, 0 with no cause in the source; 0 mismatch(es)
@@ -116,10 +120,6 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   expansions: 2 changed, 1 equal
     derive `pm::Named` at `probe (bin "probe")::Label` (probe/src/main.rs:1): expansion changed: `derive pm::Named` (pm/src/lib.rs:4): moved `probe::Tagged::name` → `probe::Label::name` [move]; changed literal `"Tagged"` → `"Label"` at `probe::Label::name/tail` [semantics]; removed `probe::impl Tagged` with: `fn name` [removed]; added `probe::impl Label` with: `fn name` [added]; the input of the call changes
     `println!("{}", Label::name())` at `probe (bin "probe")::main/S0` (probe/src/main.rs:5): expansion changed: `macro println` (crate std): changed path `Tagged::name` → `Label::name` at `expansion/S0/body/S0/args[0]/args[1]/callee` [semantics]; the input of the call changes
-  expanded code with no entry: open: no cause found (no changed source range is a source or an input of it; chain: #[derive] (crate `core`) < #[derive(pm::Named)] (pm/src/lib.rs:4)): `pub fn name () -> &'static  str   {` → (no node) in the expanded code of `derive!` at probe/src/main.rs:1 (R119-10)
-  expanded code with no entry: open: no cause found (no changed source range is a source or an input of it; chain: #[derive] (crate `core`) < #[derive(pm::Named)] (pm/src/lib.rs:4)): `impl Tagged  { ` → (no node) in the expanded code of `derive!` at probe/src/main.rs:1 (R119-10)
-  expanded code with no entry: open: no cause found (no changed source range is a source or an input of it; chain: #[derive] (crate `core`) < #[derive(pm::Named)] (pm/src/lib.rs:4)): (no node) → `pub fn name () -> &'static  str   {` in the expanded code of `derive!` at probe/src/main.rs:1 (R119-10)
-  expanded code with no entry: … 2 more (semilla expand --macros --step 0)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no proposal; 4 proposed by Semilla (1 statement)

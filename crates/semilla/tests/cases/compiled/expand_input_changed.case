@@ -49,7 +49,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: + arrow entry (src/lib.rs:5) → return (src/lib.rs:5)
       control flow: … 1 more (semilla expand --step 0)
       equivalence: MIR changes
-      expanded code: open: a changed definition on its chain (`other`: the definition exists in one version only): `v   +  1` → (no node) in the expanded code of `other!` at src/lib.rs:5; a proposal, not a guarantee (R119-10)
+      expanded code: open: a changed definition on its chain (`other`: the `macro_rules!` definition in `src/lib.rs` changes (the new version calls it nowhere)): `v   +  1` → (no node) in the expanded code of `other!` at src/lib.rs:5; a proposal, not a guarantee (R119-10)
   ◆ f3 replace (Semilla; R90.2-2, 1 changed MIR element): added statement `v` at `shop::g/tail` [semantics · code different]
       proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.changed(after::shop::g, "");`
       affected bodies: shop::g (with 1 other edit of this body)

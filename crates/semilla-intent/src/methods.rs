@@ -151,8 +151,10 @@ fn string_value(expr: &ast::Expr) -> Option<String> {
 enum ItemArg {
     /// A path (`after::shop::total`), as written on one line.
     Path(String),
-    /// A type or a field: the closure `|c: &T| c.f` or `|_: &T| ()`; the path of the type.
+    /// A type: the closure `|_: &T| ()`; the path of the type.
     Type(String),
+    /// A field: the closure `|c: &T| c.f`; the path of the type and the name of the field.
+    Field(String, String),
     /// A string: a thing that Rust cannot name.
     Text(String),
 }
@@ -161,7 +163,7 @@ impl ItemArg {
     /// The scope text of the attribute statement.
     fn scope(&self) -> String {
         match self {
-            ItemArg::Path(path) | ItemArg::Type(path) => path.clone(),
+            ItemArg::Path(path) | ItemArg::Type(path) | ItemArg::Field(path, _) => path.clone(),
             // [R105.3-8] A manifest key (`Cargo.toml: dependencies.serde`): the sentence is on its
             // file; the check of the key is R105.3-8.
             ItemArg::Text(text) => match text.split_once(": ") {
@@ -248,15 +250,20 @@ impl Reader<'_> {
                 let ty = param.ty().map_or_default(|ty| one_line(ty.syntax()));
                 let field = body
                     .strip_prefix(&format!("{name}."))
-                    .is_some_and(|rest| !rest.is_empty() && rest.chars().all(|c| c.is_alphanumeric() || c == '_'));
+                    .filter(|rest| !rest.is_empty() && rest.chars().all(|c| c.is_alphanumeric() || c == '_'))
+                    .map(str::to_string);
                 let unit = body == "()" || body == "{}" || body == "{ }";
-                match type_path(&ty).filter(|path| has_version(path)) {
-                    Some(path) if field || unit => Some(ItemArg::Type(path)),
-                    _ => {
-                        self.add(NOT_AN_ITEM, range, format!("`{shown}` is not an item: a closure names a type (`|_: &after::shop::Cart| ()`) or a field (`|c: &after::shop::Cart| c.count`) of a type of a version"), None);
-                        None
+                let found = type_path(&ty).filter(|path| has_version(path)).and_then(|path| {
+                    if unit {
+                        Some(ItemArg::Type(path))
+                    } else {
+                        field.map(|field| ItemArg::Field(path, field))
                     }
+                });
+                if found.is_none() {
+                    self.add(NOT_AN_ITEM, range, format!("`{shown}` is not an item: a closure names a type (`|_: &after::shop::Cart| ()`) or a field (`|c: &after::shop::Cart| c.count`) of a type of a version"), None);
                 }
+                found
             }
             _ => {
                 let strings_text = if strings {
