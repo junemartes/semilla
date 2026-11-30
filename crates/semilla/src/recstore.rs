@@ -1370,6 +1370,7 @@ pub(crate) fn read_expansions(folder: &Path) -> Option<Vec<semilla_verify::expan
             list: unit.expansions?,
             names: unit.names.map(Arc::new),
             front: front_record(&file),
+            macros: macros_index(&file),
         });
     }
     Some(out)
@@ -1382,6 +1383,12 @@ fn front_record(file: &Path) -> Option<Arc<semilla_core::front::Record>> {
     semilla_core::front::Record::parse(&text).map(Arc::new)
 }
 
+/// [R118-1] The index file of the macro record of the unit of a record file, or `None`.
+fn macros_index(file: &Path) -> Option<std::path::PathBuf> {
+    let name = file.file_name()?.to_string_lossy();
+    Some(file.with_file_name(semilla_normal::macros_file(&name))).filter(|index| index.is_file())
+}
+
 /// The expansions of a folder by the generic parse (the path before batch 14d).
 fn generic_expansions(folder: &Path) -> Option<Vec<semilla_verify::expand::ExpansionUnit>> {
     let units = semilla_normal::read_expansions(folder)?;
@@ -1390,6 +1397,7 @@ fn generic_expansions(folder: &Path) -> Option<Vec<semilla_verify::expand::Expan
             .into_iter()
             .map(|unit| semilla_verify::expand::ExpansionUnit {
                 front: front_record(&folder.join(format!("{}.jsonl", unit.target))),
+                macros: macros_index(&folder.join(format!("{}.jsonl", unit.target))),
                 config: String::new(),
                 target: unit.target,
                 package: unit.package,

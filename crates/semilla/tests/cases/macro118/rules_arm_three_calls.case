@@ -1,0 +1,96 @@
+note: macro data, positive: an edit of one arm of a `macro_rules!` macro with three calls; the two calls of the arm differ with a changed definition, the third call has no difference
+option: --intent
+option: .semilla/intent/step.rs
+command: expand --macros --step 0
+=== both Cargo.toml
+[package]
+name = "probe"
+version = "0.1.0"
+edition = "2021"
+=== old src/lib.rs
+macro_rules! pick {
+    ($a:expr) => {
+        $a + 10
+    };
+    ($a:expr, $b:expr) => {
+        $a * $b
+    };
+}
+
+pub fn arms() -> u32 {
+    pick!(1) + pick!(2) + pick!(3, 4)
+}
+=== new src/lib.rs
+macro_rules! pick {
+    ($a:expr) => {
+        $a + 20
+    };
+    ($a:expr, $b:expr) => {
+        $a * $b
+    };
+}
+
+pub fn arms() -> u32 {
+    pick!(1) + pick!(2) + pick!(3, 4)
+}
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.rs
+/// The step.
+fn step(s: &mut Step) {
+    s.intent("The first arm adds 20.");
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  intent (0 claim(s); a claim is a proof only if it is proved):
+  · i1 "The first arm adds 20." (.semilla/intent/step.rs:8): shown
+  semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
+    intent: "The first arm adds 20."
+    changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
+      MIR changes with no claim: `probe::arms` (src/lib.rs:10): the full compare: `#[same(probe::arms)] fn arms_same() {}`; a difference: `#[change(probe::arms)] fn arms_change() -> bool { … }` or `#[different(probe::arms)] fn arms_different() -> bool { … }`
+  changed lines: 2; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 0 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
+  what each statement proves:
+  s.intent at .semilla/intent/step.rs:3 (group `step`): shown
+  check: the intent of the step: Semilla does not check it
+  no proposal: 0 of 2 changed line(s) after the file
+  syntax only:
+  item `probe::pick!`:
+  ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): changed macro `pick`: [1] → [2] [declaration · code different]
+        [1] macro_rules! pick { ($a:expr) => { $a + 10 }; ($a:expr, $b:expr) => { $a * $b }; }
+        [2] macro_rules! pick { ($a:expr) => { $a + 20 }; ($a:expr, $b:expr) => { $a * $b }; }
+      proposed by Semilla, not confirmed by the agent: syntax only (declaration), and Semilla did not compare its compiled code (`code different`); to confirm it: `s.changed("probe::pick!", "");`
+      affected bodies: probe::arms
+      expansion: 2 calls of `pick`: expansion changed: changed literal `10` → `20` at `expansion/rhs` [semantics]: `probe::arms/tail/lhs/lhs`, `probe::arms/tail/lhs/rhs` (semilla expand --step 0)
+  cover: each of the 2 changed line(s) is in a fact
+  map check: 1 compiled difference(s): 0 direct, 1 indirect, 0 with no cause in the source; 0 mismatch(es)
+    indirect: `probe::arms` (src/lib.rs:10): possible cause f1 (the expansion of a macro call; an affected body of the entry)
+  control flow: 1 body
+    probe::arms (src/lib.rs:10): same graph; no edit in the body; MIR changes; the expansion of `pick!(1)` changes (semilla expand src/lib.rs:11 --step 0)
+  expansions: 2 changed, 1 equal
+    2 calls: expansion changed: `macro_rules! pick` (src/lib.rs:1): changed literal `10` → `20` at `expansion/rhs` [semantics]; from `macro_rules! pick` (src/lib.rs:1): `probe::arms/tail/lhs/lhs`, `probe::arms/tail/lhs/rhs` (semilla expand --step 0)
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 2 proposed by Semilla (1 statement)
+=== positions
+◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): changed macro `pick`: [1] → [2] [declaration · code different]
+    lines: src/lib.rs:3, src/lib.rs:-3
+=== command semilla expand --macros --step 0
+exit: 0
+Macro calls with a difference of expanded code: 1 (design 118: data only; no result of the step reads it)
+
+`pick` at src/lib.rs:11
+  differences: 1 open: a changed definition
+  open: a changed definition (1 of 1):
+    old: 10
+    new: 20
+    origins: none
+    chain: pick! (src/lib.rs:1)
+    changed definitions: `pick`: the `macro_rules!` definition at src/lib.rs:1 changes
+    changed inputs: none
+
+Changed definitions:
+  `pick` (src/lib.rs:1): the `macro_rules!` definition at src/lib.rs:1 changes

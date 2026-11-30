@@ -38,6 +38,7 @@ pub mod intent;
 pub mod itempairs;
 mod joint;
 pub mod links;
+pub mod macros;
 pub mod made;
 mod mapcheck;
 pub mod methods;

@@ -328,7 +328,12 @@ impl App {
                 full,
                 before,
                 after,
+                macros,
             } => {
+                if macros {
+                    print!("{}", self.expand_macros(step, commit.as_deref())?);
+                    return Ok(ExitCode::SUCCESS);
+                }
                 let sides = if before {
                     semilla_verify::expand::Sides::Before
                 } else if after {
