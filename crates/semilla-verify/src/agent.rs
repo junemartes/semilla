@@ -16,6 +16,9 @@ use crate::identity::Candidate;
 use crate::paths::Index;
 use crate::{StepInput, StepOutcome};
 
+mod scopes;
+pub(crate) use scopes::Scopes;
+
 /// The forms of a `same` claim.
 const SAME_FORMS: &str = "the forms are `rename OLD NEW`, `move FROM TO`, `rewrite FROM => TO`, `extract BODY CALLEE`, and `inline BODY CALLEE`";
 

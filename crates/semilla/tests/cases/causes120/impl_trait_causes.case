@@ -1,0 +1,138 @@
+note: R120.6-1, control: a sentence on an `impl Trait for Type` block with an edit of its header and of its two methods: the `causes:` line of the statement covers the entries of the methods (right before this change; the mechanism of the audit does not show in a small case)
+must_match: causes: control flow: \+2 calls, \+3 arrows, −1 arrow, \+1 call
+option: --intent
+option: .semilla/intent/step.rs
+=== both Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+=== both .gitignore
+/.semilla/
+=== old src/lib.rs
+pub trait Shape {
+    fn area(&self) -> u32;
+    fn name(&self) -> u32;
+}
+
+pub struct Dot<T> {
+    pub r: T,
+}
+
+impl<T: Copy + Into<u32>> Shape for Dot<T> {
+    fn area(&self) -> u32 {
+        self.r.into()
+    }
+
+    fn name(&self) -> u32 {
+        1
+    }
+}
+=== new src/lib.rs
+pub trait Shape {
+    fn area(&self) -> u32;
+    fn name(&self) -> u32;
+}
+
+pub struct Dot<T> {
+    pub r: T,
+}
+
+impl<T: Copy + Into<u32> + Default> Shape for Dot<T> {
+    fn area(&self) -> u32 {
+        let r: u32 = self.r.into();
+        r.checked_mul(3).unwrap_or(0)
+    }
+
+    fn name(&self) -> u32 {
+        if self.area() > 2 { 2 } else { 1 }
+    }
+}
+=== new .semilla/intent/step.rs
+/// The shape of a dot.
+fn dot(s: &mut Step) {
+    s.changed("shop::impl <Dot as Shape>", "The area of a dot is three times its radius.");
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
+  ✓ a1 change: `shop::impl <Dot as Shape>` "The area of a dot is three times its radius." (holds: the behavior of existing code can change in each item; covers 6 fact(s) in 3 item(s) with 7 changed line(s))
+      places: shop::<Dot as Shape>::area/tail, shop::<Dot as Shape>::area/S0, shop::<Dot as Shape>::name/S0, shop::<Dot as Shape>::name/S0/else/tail, shop::impl <Dot as Shape>
+      entries, in the list below: f1, f2, f3, f4, f5, f6
+  intent (1 claim(s); a claim is a proof only if it is proved):
+  · i1 `#[change(shop::impl <Dot as Shape>)] fn dot__changed_1()` (.semilla/intent/step.rs:3) (reason = "The area of a dot is three times its radius."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of its scope that nothing else explains (design 102)
+  semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
+    changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
+      MIR changes with no claim: `<shop::Dot<T> as shop::Shape>::area` (src/lib.rs:11): the full compare: `#[same(<shop::Dot<T> as shop::Shape>::area)] fn area_same() {}`; a difference: `#[change(<shop::Dot<T> as shop::Shape>::area)] fn area_change() -> bool { … }` or `#[different(<shop::Dot<T> as shop::Shape>::area)] fn area_different() -> bool { … }`
+      MIR changes with no claim: `<shop::Dot<T> as shop::Shape>::name` (src/lib.rs:16): the full compare: `#[same(<shop::Dot<T> as shop::Shape>::name)] fn name_same() {}`; a difference: `#[change(<shop::Dot<T> as shop::Shape>::name)] fn name_change() -> bool { … }` or `#[different(<shop::Dot<T> as shop::Shape>::name)] fn name_different() -> bool { … }`
+  changed lines: 7; stated: 7 (form: 0, sentence only: 7; 1 statement); for Semilla: 0; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); changed nodes: 6 in 6 entries, 5 real edits, 0 not mapped; control-flow changes: 13 in entries (0 implicit), 0 in the section of R92.4-1
+  a1 sentence on `shop::impl <Dot as Shape>`: stated, not checked; only it explains 7 changed lines
+  what each statement proves:
+  s.changed at .semilla/intent/step.rs:3 (group `dot`, a1): stated; only it explains 7 changed line(s): src/lib.rs:10, src/lib.rs:12, src/lib.rs:13, src/lib.rs:17, src/lib.rs:-10, src/lib.rs:-12, and 1 more
+  check: a sentence (the behavior of existing code can change in each item)
+  judgment: not decided: a sentence has no form check
+  causes: control flow: +2 calls, +3 arrows, −1 arrow, +1 call (`<Dot<T> as Shape>::area`), +1 branch (`self.area() > 2`), +4 arrows, −1 arrow; 0 indirect difference(s) name it as a possible cause
+  no proposal: 0 of 7 changed line(s) after the file
+  real edits:
+  item `shop::<Dot as Shape>::area`:
+  ◆ f3 replace (a1; R90.2-2, 1 changed MIR element): deleted statement `self.r.into()` at `shop::<Dot as Shape>::area/tail` [semantics · code different]
+      stated by a1, not checked (a sentence on a scope); confirms the proposal of Semilla: no graph data: Semilla is not sure that the edit keeps the shape of the control flow
+      affected bodies: shop::<Dot as Shape>::area (with 2 other edits of this body)
+      equivalence: MIR changes
+  ◆ f4 replace (a1; the same check as f3): added `let` `let r: u32 = self.r.into();` at `shop::<Dot as Shape>::area/S0` [semantics · code different]
+      stated by a1, not checked (a sentence on a scope); confirms the proposal of Semilla: no graph data: Semilla is not sure that the edit keeps the shape of the control flow
+      affected bodies: shop::<Dot as Shape>::area (with 2 other edits of this body)
+      equivalence: MIR changes
+  ◆ f5 add (a1; R90.2-3, 2 new MIR elements): added statement `r.checked_mul(3).unwrap_or(0)` at `shop::<Dot as Shape>::area/tail` [semantics · code different]
+      stated by a1, not checked (a sentence on a scope); confirms the proposal of Semilla: added code with no partner: a part of `shop::<Dot as Shape>::area`; Semilla found no partner
+      affected bodies: shop::<Dot as Shape>::area (with 2 other edits of this body)
+      graph: +2 calls, +3 arrows, −1 arrow
+      control flow: + call `num::<impl u32>::checked_mul` (src/lib.rs:13): return → call `Option::<u32>::unwrap_or`
+      control flow: + call `Option::<u32>::unwrap_or` (src/lib.rs:13): return → return
+      control flow: + arrow call `<T as Into<u32>>::into` (src/lib.rs:12) → call `num::<impl u32>::checked_mul` (src/lib.rs:13) (return)
+      control flow: … 1 more (semilla expand --step 0)
+      equivalence: MIR changes
+  item `shop::<Dot as Shape>::name`:
+  ◆ f6 add (a1; R90.2-3, 6 new MIR elements): added `if` `if self.area() > 2 { 2 } else { 1 }` (inner statements: 1 moved to a different place; 1 not in a deleted statement: `2`) at `shop::<Dot as Shape>::name/S0` [semantics · code different]
+      stated by a1, not checked (a sentence on a scope); confirms the proposal of Semilla: a new shape of the control flow: the added statement brings `+1 branch (`self.area() > 2`)`
+      affected bodies: shop::<Dot as Shape>::name
+      graph: +1 call (`<Dot<T> as Shape>::area`), +1 branch (`self.area() > 2`), +4 arrows, −1 arrow
+      control flow: + call `<Dot<T> as Shape>::area` (src/lib.rs:17): return → branch `self.area() > 2`
+      control flow: + branch `self.area() > 2` (src/lib.rs:17): false → return, true → return
+      control flow: + arrow entry (src/lib.rs:16) → call `<Dot<T> as Shape>::area` (src/lib.rs:17)
+      control flow: … 1 more (semilla expand --step 0)
+      equivalence: no result alone (the body has 2 edits; an edit of the fact adds or removes a node); the body: MIR changes
+  item `shop::impl <Dot as Shape>`:
+  ◆ f1 type change (a1; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): generics of `shop::impl <Dot as Shape>`: `impl<T: Copy + Into<u32>> Shape for Dot<T> { }` → `impl<T: Copy + Into<u32> + Default> Shape for Dot<T> { }` (the public API can change: a different crate can use the item) [declaration · code equal]
+      stated by a1, not checked (a sentence on a scope); confirms the proposal of Semilla: a changed declaration; each use whose only change is the counterpart follows it
+      ! public API: the compare does not cover the code of a different crate
+  transformations:
+  item `shop::<Dot as Shape>::name`:
+  ◆ f2 move (a1; R111.1-1, equal MIR of the node, and its control dependence changes: it moves from the block `shop::<Dot as Shape>::name` to the block `shop::<Dot as Shape>::name/S0/else`): moved statement `1` from `shop::<Dot as Shape>::name/tail` to `shop::<Dot as Shape>::name/S0/else/tail` [semantics · code equal]
+      stated by a1, not checked (a sentence on a scope); confirms the proposal of Semilla: a move under a new control dependence (R111.1-1): it moves from the block `shop::<Dot as Shape>::name` to the block `shop::<Dot as Shape>::name/S0/else`
+      equivalence: equivalent alone (proved by equal MIR); the body: MIR changes
+  cover: each of the 7 changed line(s) is in a fact
+  map check: 2 compiled difference(s): 2 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  control flow: 2 bodies
+    <shop::Dot<T> as shop::Shape>::area (src/lib.rs:11): graph changes: +2 calls, +3 arrows, −1 arrow; MIR changes
+    <shop::Dot<T> as shop::Shape>::name (src/lib.rs:16): graph changes: +1 branch, +1 call, +4 arrows, −1 arrow; MIR changes
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+remaining diff: 0 hunk(s), 0 of 7 changed line(s) with no proposal; 0 proposed by Semilla (0 statements)
+=== positions
+◆ f3 replace (a1; R90.2-2, 1 changed MIR element): deleted statement `self.r.into()` at `shop::<Dot as Shape>::area/tail` [semantics · code different]
+    lines: src/lib.rs:-12
+◆ f4 replace (a1; the same check as f3): added `let` `let r: u32 = self.r.into();` at `shop::<Dot as Shape>::area/S0` [semantics · code different]
+    lines: src/lib.rs:12
+◆ f5 add (a1; R90.2-3, 2 new MIR elements): added statement `r.checked_mul(3).unwrap_or(0)` at `shop::<Dot as Shape>::area/tail` [semantics · code different]
+    lines: src/lib.rs:13
+◆ f6 add (a1; R90.2-3, 6 new MIR elements): added `if` `if self.area() > 2 { 2 } else { 1 }` (inner statements: 1 moved to a different place; 1 not in a deleted statement: `2`) at `shop::<Dot as Shape>::name/S0` [semantics · code different]
+    lines: src/lib.rs:17
+◆ f1 type change (a1; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): generics of `shop::impl <Dot as Shape>`: `impl<T: Copy + Into<u32>> Shape for Dot<T> { }` → `impl<T: Copy + Into<u32> + Default> Shape for Dot<T> { }` (the public API can change: a different crate can use the item) [declaration · code equal]
+    lines: src/lib.rs:10, src/lib.rs:-10
+◆ f2 move (a1; R111.1-1, equal MIR of the node, and its control dependence changes: it moves from the block `shop::<Dot as Shape>::name` to the block `shop::<Dot as Shape>::name/S0/else`): moved statement `1` from `shop::<Dot as Shape>::name/tail` to `shop::<Dot as Shape>::name/S0/else/tail` [semantics · code equal]
+    lines: src/lib.rs:17, src/lib.rs:-16

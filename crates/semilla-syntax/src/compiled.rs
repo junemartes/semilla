@@ -47,6 +47,13 @@ impl Workspace {
         self.item_def(&*self.names.get()?, path).map(|def| def.entry)
     }
 
+    /// [R120.7-1] The type of a `const` or a `static` by the compiler. `None` as for
+    /// [`Workspace::test_code`], and for an item of a different kind.
+    #[must_use]
+    pub fn value_type(&self, path: &str) -> Option<String> {
+        self.item_def(&*self.names.get()?, path)?.value_type
+    }
+
     /// [R114-3] True if a different crate can name an item: its effective visibility by the
     /// compiler. `None` as for [`Workspace::test_code`].
     #[must_use]

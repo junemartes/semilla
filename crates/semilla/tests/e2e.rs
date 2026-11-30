@@ -1109,8 +1109,9 @@ fn a_function_moves_to_another_crate() {
     // body.
     write(repo, "crates/shop-app/src/main.rs", &app_after(">="));
     let check = run(repo, &["check", "--full"], 0);
+    // [R120.3-1] The tag of the move gives the count of the bodies that differ.
     assert!(
-        fact_line(&check, "moved `shop_core::over` → `shop_app (bin \"shop-app\")::over`").ends_with("[move · code equal]"),
+        fact_line(&check, "moved `shop_core::over` → `shop_app (bin \"shop-app\")::over`").ends_with("[move · 1 of 1 bodies differ]"),
         "{check}"
     );
     assert!(
@@ -2115,8 +2116,9 @@ fn a_rename_and_a_move_need_no_claim() {
     write(repo, "crates/shop-core/src/lib.rs", &core_after);
     write(repo, "crates/shop-app/src/main.rs", &app_after(">="));
     let hidden = run(repo, &["step", "move over to the app"], 0);
+    // [R120.3-1] The tag of the move gives the count of the bodies that differ.
     assert!(
-        fact_line(&hidden, "moved `shop_core::over` → `shop_app (bin \"shop-app\")::over`").ends_with("[move · code equal]"),
+        fact_line(&hidden, "moved `shop_core::over` → `shop_app (bin \"shop-app\")::over`").ends_with("[move · 1 of 1 bodies differ]"),
         "{hidden}"
     );
     assert!(

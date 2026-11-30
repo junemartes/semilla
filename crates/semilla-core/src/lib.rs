@@ -35,5 +35,5 @@ pub use claim::{
 pub use ops::{Category, Compare, OpInfo, OpKind, OpLevel};
 pub use report::{
     AgentFact, AstEntry, AstMap, AstState, BodyCover, ClaimResult, ClaimStatus, CommentState, CoverState, EntryKind, Fact, Gap, IntentClaim,
-    IntentResult, LineCounts, NodeMir, PairWarning, Place, Position, RelatedComment, Report, SiteGroup, StepReport, Tag, Uncovered, View,
+    IntentResult, LineCounts, NodeMir, PairBodies, PairWarning, Place, Position, RelatedComment, Report, SiteGroup, StepReport, Tag, Uncovered, View,
 };

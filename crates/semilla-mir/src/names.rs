@@ -70,6 +70,9 @@ pub(crate) struct Def {
     /// (R70.2-1 (f)). An attribute macro is not on the definition after the expansion.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub h: Vec<String>,
+    /// [R120.7-1] A `const`, an associated `const`, or a `static`: its type (`type_of`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub y: Option<String>,
 }
 
 fn is_false<T: Default + PartialEq>(value: &T) -> bool {
@@ -324,6 +327,10 @@ impl<'tcx> Table<'tcx> {
         entry.t = trait_ref;
         entry.r = of;
         entry.o = default;
+        entry.y = matches!(kind, DefKind::Const | DefKind::AssocConst | DefKind::Static { .. }).then(|| {
+            let ty = tcx.type_of(def_id).instantiate_identity().skip_norm_wip();
+            ty::print::with_no_visible_paths!(ty::print::with_resolve_crate_name!(ty::print::with_no_trimmed_paths!(format!("{ty}"))))
+        });
     }
 
     /// The trait reference (or the self type of an inherent impl), the trait or the trait

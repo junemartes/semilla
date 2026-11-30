@@ -519,6 +519,7 @@ impl Derive<'_, '_> {
             // result comes later, from the bodies of the fact.
             category: part_category(&key.1, descriptions, edit_indexes.iter().any(|&i| derive_changed(&edits[i]))),
             compare: crate::Compare::default(),
+            pair_bodies: None,
             affected,
             spotlight: spotlight_why.is_some(),
             spotlight_why,

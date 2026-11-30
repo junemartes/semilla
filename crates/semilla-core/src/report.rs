@@ -1669,6 +1669,14 @@ fn is_zero<T: Default + PartialEq>(count: &T) -> bool {
     *count == T::default()
 }
 
+/// The bodies of a pair entry under the name map: the count compared and the count whose
+/// compiled code differs (R120.3-1).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PairBodies {
+    pub differ: usize,
+    pub compared: usize,
+}
+
 /// One derived fact: the difference in one part of a paired entity (design 22.5).
 // Each bool is a key of the stored record and of the JSON output.
 #[allow(clippy::struct_excessive_bools)]
@@ -1700,6 +1708,10 @@ pub struct Fact {
     /// A fact of a step with no compiled check has no such field (design 50).
     #[serde(default = "Compare::off", skip_serializing_if = "Compare::is_off")]
     pub compare: Compare,
+    /// The bodies of a pair entry that the compare checks under the name map (R120.3-1). The
+    /// tag of the entry reads this count, and the mismatch mark reads only `compare`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pair_bodies: Option<PairBodies>,
     /// The bodies whose MIR changed (design 22.6, F5).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub affected: Vec<String>,
@@ -2329,12 +2341,19 @@ impl Fact {
 
     /// The text in the brackets of the first line of the fact: "rename · code equal". A fact
     /// of a step with no compiled check has the category only: "rename" (design 50).
+    /// [R120.3-1] A pair entry with the result `code equal` and a compiled body that differs
+    /// under the name map gives the count: "rename · 1 of 2 bodies differ".
     #[must_use]
     pub fn label(&self) -> String {
         if self.compare.is_off() {
             return self.category.name().to_string();
         }
-        format!("{} · {}", self.category.name(), self.compare.name())
+        match self.pair_bodies {
+            Some(bodies) if self.compare == Compare::CodeEqual && bodies.differ > 0 => {
+                format!("{} · {} of {} bodies differ", self.category.name(), bodies.differ, bodies.compared)
+            }
+            _ => format!("{} · {}", self.category.name(), self.compare.name()),
+        }
     }
 
     /// True if the fact has the mismatch mark (design 35.2): the text of the change gives no
@@ -4574,6 +4593,24 @@ mod tests {
             ..StepReport::default()
         };
         assert!(!step.accepted());
+    }
+
+    #[test]
+    fn the_tag_of_a_pair_counts_the_bodies_that_differ_and_the_mismatch_reads_the_compare() {
+        let mut fact = Fact {
+            category: Category::Rename,
+            compare: Compare::CodeEqual,
+            pair_bodies: Some(PairBodies { differ: 1, compared: 2 }),
+            ..Default::default()
+        };
+        assert_eq!(fact.label(), "rename · 1 of 2 bodies differ");
+        assert!(!fact.mismatch(), "the count changes the tag only");
+        fact.pair_bodies = Some(PairBodies { differ: 0, compared: 2 });
+        assert_eq!(fact.label(), "rename · code equal");
+        fact.compare = Compare::CodeDifferent;
+        fact.pair_bodies = Some(PairBodies { differ: 1, compared: 2 });
+        assert_eq!(fact.label(), "rename · code different");
+        assert!(fact.mismatch());
     }
 
     #[test]

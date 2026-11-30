@@ -12,7 +12,7 @@ use crate::{BodyStatus, StepInput, StepOutcome};
 /// [R104.1-2] [R104.1-3] The state of each pair of items of the step, in the check of its entry.
 pub(crate) fn apply(input: &StepInput, outcome: &mut StepOutcome) {
     let body_index = BodyIndex::new(&outcome.bodies, input.after, input.before);
-    let mut updates: Vec<(usize, String)> = Vec::new();
+    let mut updates: Vec<(usize, String, semilla_core::PairBodies)> = Vec::new();
     // [R104.1-3] A pair whose bodies the compare did not pair has no compare word "code equal":
     // "equal code" is a guarantee only for compared code.
     let mut not_compared: Vec<usize> = Vec::new();
@@ -21,7 +21,7 @@ pub(crate) fn apply(input: &StepInput, outcome: &mut StepOutcome) {
         if !pair.alone.is_empty() {
             not_compared.push(index);
         }
-        updates.push((index, pair.state_line(fact)));
+        updates.push((index, pair.state_line(fact), pair.bodies()));
     }
     for index in not_compared {
         let fact = &mut outcome.report.facts[index];
@@ -29,8 +29,10 @@ pub(crate) fn apply(input: &StepInput, outcome: &mut StepOutcome) {
             fact.compare = semilla_core::Compare::NoCompare;
         }
     }
-    for (index, state) in updates {
-        write_state(&mut outcome.report.facts[index], &state);
+    for (index, state, bodies) in updates {
+        let fact = &mut outcome.report.facts[index];
+        fact.pair_bodies = Some(bodies);
+        write_state(fact, &state);
     }
 }
 
@@ -193,6 +195,15 @@ impl Pair {
     }
 
     /// The state of the pair, with the text of its gate.
+    /// [R120.3-1] The count of the bodies of the pair that differ under the name map, and the
+    /// count of the compared bodies.
+    fn bodies(&self) -> semilla_core::PairBodies {
+        semilla_core::PairBodies {
+            differ: self.differ.len(),
+            compared: self.compared,
+        }
+    }
+
     fn state_line(&self, fact: &Fact) -> String {
         let (compared, differ, others, maps_text) = (self.compared, &self.differ, &self.others, &self.maps_text);
         let state = if fact.compare == semilla_core::Compare::Pending {

@@ -572,6 +572,7 @@ pub fn source_files(input: &Input, report: &mut StepReport) {
             status: "derived".into(),
             category: Category::File,
             compare: crate::Compare::default(),
+            pair_bodies: None,
             affected: vec![name.clone()],
             spotlight: true,
             spotlight_why: Some(why),

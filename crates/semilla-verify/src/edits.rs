@@ -770,7 +770,10 @@ impl MacroRename {
 /// type change (trial 4, C5): "type `u32` → `u64` in 8 places: …". The places go to the `sites`
 /// of the fact, and the text of a type fold names each place. A fact with a different text or a
 /// different category or compare result never folds.
-pub fn fold(facts: &mut Vec<Fact>, fact_of: &mut [Option<usize>]) {
+/// [R120.4-1] Two facts in the scopes of two different statements never fold: `statement`
+/// gives the statement whose scope holds a fact, so an entry that a statement states has only
+/// the sites in its scope, and equal code outside it is an entry of its own.
+pub fn fold(facts: &mut Vec<Fact>, fact_of: &mut [Option<usize>], statement: impl Fn(&Fact) -> Option<usize>) {
     let key = |fact: &Fact| -> Option<(String, String)> {
         if fact.spotlight || fact.reason.is_some() || !fact.sites.is_empty() {
             return None;
@@ -782,8 +785,13 @@ pub fn fold(facts: &mut Vec<Fact>, fact_of: &mut [Option<usize>]) {
         // Design 42: the "branches:" line is a part of the key. A fact whose compiled code
         // changes its branches does not fold with a fact whose branches stay.
         let class = format!(
-            "{:?} {:?} {:?} {:?} {:?}",
-            fact.category, fact.compare, fact.note, fact.content, fact.branches
+            "{:?} {:?} {:?} {:?} {:?} {:?}",
+            fact.category,
+            fact.compare,
+            fact.note,
+            fact.content,
+            fact.branches,
+            statement(fact)
         );
         if let Some((old, new, _)) = type_change(fact) {
             let text = format!("type `{old}` → `{new}`");

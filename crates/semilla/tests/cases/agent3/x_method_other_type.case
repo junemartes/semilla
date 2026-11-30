@@ -137,8 +137,8 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       graph: +1 body, +1 return, +1 arrow
       control flow: + graph of `depot::money::<impl depot::stock::Bin>::cents`: 2 points, 1 arrow (semilla expand --step 0)
   item `depot::money::super::stock::Bin::cents`:
-  ◆ f2 add (Semilla; R90.2-3, a body of the new MIR only): changed cast: `self.0` → `self.0 as u64` at `depot::money::super::stock::Bin::cents/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: the added statement brings `−1 return`; to confirm it: `s.changed("depot::money::impl Price", ""); s.changed("depot::money::impl super::stock::Bin", "");`
+  ◆ f2 replace (Semilla; R120.7-2, a changed node of a body that the compare has on one side only): changed cast: `self.0` → `self.0 as u64` at `depot::money::super::stock::Bin::cents/tail` [semantics · code different]
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 2 point(s) go away (graph: −1 body, −1 return, −1 arrow); to confirm it: `s.changed("depot::money::impl Price", ""); s.changed("depot::money::impl super::stock::Bin", "");`
       affected bodies: depot::money::super::stock::Bin::cents
       graph: −1 body, −1 return, −1 arrow
       control flow: − graph of `depot::money::Price::cents`: 2 points, 1 arrow (semilla expand --step 0)
@@ -170,7 +170,7 @@ run again (without the false fact): semilla step 'the change' --reason 'depot::m
 the step is not accepted; the positions are from: semilla step 'the change' --reason 'depot::money::Price::cents=the reason of the test'
 ◆ f3 add (Semilla; R90.2-3, a body of the new MIR only): added `depot::money::impl super::stock::Bin` with: `fn cents` [added · code different]
     lines: src/lib.rs:14
-◆ f2 add (Semilla; R90.2-3, a body of the new MIR only): changed cast: `self.0` → `self.0 as u64` at `depot::money::super::stock::Bin::cents/tail` [semantics · code different]
+◆ f2 replace (Semilla; R120.7-2, a changed node of a body that the compare has on one side only): changed cast: `self.0` → `self.0 as u64` at `depot::money::super::stock::Bin::cents/tail` [semantics · code different]
     lines: src/lib.rs:13-14, src/lib.rs:-13
 ◆ f4 replace (Semilla; R92.4-1, no node and no changed line of its own): indirect change, cause not known: `depot::money::Price::cents` (the body exists only before the step) [indirect · code different]
     no position

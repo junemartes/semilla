@@ -222,17 +222,17 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       graph: no graph change of its own
   transformations:
   item `shop::View::clear_all`:
-  ◆ f1 move (a2; R90.2-5, the pair check holds; a pair with 1 other entries (R104.1-3): f8; the compiled code of 1 of 1 body(ies) differs under the name map): moved `shop::View::clear_all` → `shop::Core::clear_all` [move · code equal]
+  ◆ f1 move (a2; R90.2-5, the pair check holds; a pair with 1 other entries (R104.1-3): f8; the compiled code of 1 of 1 body(ies) differs under the name map): moved `shop::View::clear_all` → `shop::Core::clear_all` [move · 1 of 1 bodies differ]
       stated by a2: the form holds (`--same 'move shop::View::clear_all shop::Core::clear_all'`)
   item `shop::View::clear_and_push`:
   ◆ f2 move (a4; R90.2-5, the pair check holds; a pair with no other entry (R104.1-3); the compiled code of 1 of 1 body(ies) differs under the name map): moved `shop::View::clear_and_push` → `shop::Core::clear_and_push` [move · code different]
       stated by a4: the form holds (`--same 'move shop::View::clear_and_push shop::Core::clear_and_push'`)
       ! the compiled code changes: shop::Core::clear_and_push
   item `shop::View::push_item`:
-  ◆ f3 move (a1; R90.2-5, the pair check holds; a pair with no other entry (R104.1-3); the compiled code of 1 of 1 body(ies) differs under the name map): moved `shop::View::push_item` → `shop::Core::push_item` [move · code equal]
+  ◆ f3 move (a1; R90.2-5, the pair check holds; a pair with no other entry (R104.1-3); the compiled code of 1 of 1 body(ies) differs under the name map): moved `shop::View::push_item` → `shop::Core::push_item` [move · 1 of 1 bodies differ]
       stated by a1: the form holds (`--same 'move shop::View::push_item shop::Core::push_item'`)
   item `shop::View::sum_items`:
-  ◆ f4 move (a3; R90.2-5, the pair check holds; a pair with 1 other entries (R104.1-3): f9; the compiled code of 1 of 1 body(ies) differs under the name map): moved `shop::View::sum_items` → `shop::Core::sum_items` [move · code equal]
+  ◆ f4 move (a3; R90.2-5, the pair check holds; a pair with 1 other entries (R104.1-3): f9; the compiled code of 1 of 1 body(ies) differs under the name map): moved `shop::View::sum_items` → `shop::Core::sum_items` [move · 1 of 1 bodies differ]
       stated by a3: the form holds (`--same 'move shop::View::sum_items shop::Core::sum_items'`)
   syntax only:
   item `shop::View`:
@@ -273,13 +273,13 @@ remaining diff: 0 hunk(s), 0 of 25 changed line(s) with no proposal; 25 proposed
     lines: src/lib.rs:-12-15
 ◆ f10 delete (Semilla; R90.2-3, 10 removed or changed MIR elements): removed `shop::impl View` with: `fn push_item`, `fn clear_all`, `fn sum_items`, `fn clear_and_push` [removed · code different]
     lines: src/lib.rs:-33, src/lib.rs:-36, src/lib.rs:-41, src/lib.rs:-45
-◆ f1 move (a2; R90.2-5, the pair check holds; a pair with 1 other entries (R104.1-3): f8; the compiled code of 1 of 1 body(ies) differs under the name map): moved `shop::View::clear_all` → `shop::Core::clear_all` [move · code equal]
+◆ f1 move (a2; R90.2-5, the pair check holds; a pair with 1 other entries (R104.1-3): f8; the compiled code of 1 of 1 body(ies) differs under the name map): moved `shop::View::clear_all` → `shop::Core::clear_all` [move · 1 of 1 bodies differ]
     no position
 ◆ f2 move (a4; R90.2-5, the pair check holds; a pair with no other entry (R104.1-3); the compiled code of 1 of 1 body(ies) differs under the name map): moved `shop::View::clear_and_push` → `shop::Core::clear_and_push` [move · code different]
     no position
-◆ f3 move (a1; R90.2-5, the pair check holds; a pair with no other entry (R104.1-3); the compiled code of 1 of 1 body(ies) differs under the name map): moved `shop::View::push_item` → `shop::Core::push_item` [move · code equal]
+◆ f3 move (a1; R90.2-5, the pair check holds; a pair with no other entry (R104.1-3); the compiled code of 1 of 1 body(ies) differs under the name map): moved `shop::View::push_item` → `shop::Core::push_item` [move · 1 of 1 bodies differ]
     no position
-◆ f4 move (a3; R90.2-5, the pair check holds; a pair with 1 other entries (R104.1-3): f9; the compiled code of 1 of 1 body(ies) differs under the name map): moved `shop::View::sum_items` → `shop::Core::sum_items` [move · code equal]
+◆ f4 move (a3; R90.2-5, the pair check holds; a pair with 1 other entries (R104.1-3): f9; the compiled code of 1 of 1 body(ies) differs under the name map): moved `shop::View::sum_items` → `shop::Core::sum_items` [move · 1 of 1 bodies differ]
     no position
 ◆ f7 delete, syntax only (Semilla; R92.3-1, no MIR element and no partner; reached from `shop::Core::add`, `shop::Core::again`, `shop::Core::reset`, `shop::Core::total` (the name record); 3 nodes): removed `shop::View` [removed · no code]
     lines: src/lib.rs:-6-10

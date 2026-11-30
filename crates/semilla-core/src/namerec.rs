@@ -57,6 +57,9 @@ pub struct RecordDef {
     pub o: bool,
     #[serde(default)]
     pub h: Vec<String>,
+    /// [R120.7-1] The type of a `const` or a `static`, by the compiler.
+    #[serde(default)]
+    pub y: Option<String>,
 }
 
 /// One `cfg` or `cfg_attr` attribute of a record.
@@ -109,6 +112,9 @@ pub struct Def {
     /// The last names of the attributes that the compiler keeps on the definition with no
     /// meaning of its own: a derive helper attribute, a tool attribute (R70.2-1 (f)).
     pub inert: BTreeSet<String>,
+    /// [R120.7-1] The type of a `const`, an associated `const`, or a `static` (`type_of` of
+    /// the compiler).
+    pub value_type: Option<String>,
 }
 
 /// What a name of the source means, by the compiler.
@@ -292,6 +298,7 @@ impl NameIndex {
                 span: at.as_ref().map(|(_, r)| *r),
                 ident: unit.place(def.i).map(|(_, r)| r),
                 trait_ref: def.t.clone(),
+                value_type: def.y.clone(),
                 ..Def::default()
             });
             self.defs.len() - 1

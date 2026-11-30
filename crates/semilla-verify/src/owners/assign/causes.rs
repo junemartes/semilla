@@ -322,6 +322,7 @@ impl<'m> Assign<'m> {
             status: "derived".into(),
             category: Category::Indirect,
             compare: crate::Compare::default(),
+            pair_bodies: None,
             affected: vec![name.to_string()],
             spotlight: true,
             spotlight_why: Some(why),
