@@ -1,6 +1,7 @@
 //! The syntax view of semilla.
 //!
 //! - [`load`]: loads a Cargo workspace into the entity tree.
+//! - [`metadata`]: the typed output of `cargo metadata`.
 //! - [`rs`]: the lossless parse of Rust code with `ra_ap_syntax`.
 //! - [`tree`]: the node tree inside an item.
 //! - [`tt`]: the token trees and the compare text.
@@ -17,6 +18,7 @@ pub mod flow;
 pub mod graph;
 pub mod load;
 mod mapper;
+pub mod metadata;
 mod net;
 mod num;
 pub mod rs;
@@ -226,7 +228,7 @@ mod tests {
     pub(crate) fn workspace(files: &[(&str, &str)]) -> (tempfile::TempDir, Workspace) {
         let dir = tempfile::tempdir().unwrap();
         write_files(dir.path(), files);
-        let ws = Workspace::load(dir.path()).unwrap();
+        let ws = Workspace::load_for_tests(dir.path()).unwrap();
         // Design 52.1: each source text of the tests has the parts of each node.
         for item in ws.items.values() {
             assert_eq!(item.body.as_ref().and_then(|body| body.parts_fault(&mut 0)), None, "{}", item.path);
@@ -476,7 +478,10 @@ mod tests {
         let new_dir = files(&[0, 1, 2, 0xff, 0xfe, 7], &[0xff, 0xfe, b'\n'], "pub fn f() -> u32 { 1 }\n");
         set_mode(&new_dir.path().join("run.sh"), 0o755);
         std::fs::write(new_dir.path().join("build.rs"), "fn main() { println!(\"x\"); }\n").unwrap();
-        let (old, new) = (Workspace::load(old_dir.path()).unwrap(), Workspace::load(new_dir.path()).unwrap());
+        let (old, new) = (
+            Workspace::load_for_tests(old_dir.path()).unwrap(),
+            Workspace::load_for_tests(new_dir.path()).unwrap(),
+        );
         let edits = diff(&old, &new, &Renames::default());
         // The formatting change of the parsed file `src/lib.rs` gives no edit.
         assert_eq!(

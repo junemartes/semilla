@@ -333,12 +333,17 @@ pub fn compare(old: &Expansion, new: &Expansion, crate_name: &str, exprs: &impl 
         std::fs::create_dir_all(dir.join("src"))?;
         std::fs::write(
             dir.join("Cargo.toml"),
-            format!("[package]\nname = \"{name}\"\nversion = \"0.0.0\"\nedition = \"2021\"\n"),
+            format!("[package]\nname = \"{name}\"\nversion = \"0.0.0\"\nedition = \"2021\"\n\n[lib]\npath = \"src/lib.rs\"\n"),
         )?;
         std::fs::write(dir.join("src/lib.rs"), virtual_file(expansion))?;
         Ok(dir)
     };
-    let load = |dir: &Path| Workspace::load(dir).map_err(|error| format!("{error:#}"));
+    // The manifest of the virtual crate names each fact of the record: one package with one
+    // library at `src/lib.rs`, in the edition 2021.
+    let load = |dir: &Path| {
+        let metadata = semilla_syntax::metadata::CargoMetadata::one_library(dir, name, "2021", &dir.join("src/lib.rs"));
+        Workspace::load_with_metadata(dir, &metadata).map_err(|error| format!("{error:#}"))
+    };
     let before = load(&write("old", old).map_err(|error| error.to_string())?)?;
     let after = load(&write("new", new).map_err(|error| error.to_string())?)?;
     let step = Step {
@@ -1513,7 +1518,7 @@ mod tests {
             )
             .unwrap();
             std::fs::write(dir.path().join("src/lib.rs"), format!("fn f() {{\n{text}\n}}\n")).unwrap();
-            let ws = Workspace::load(dir.path()).unwrap();
+            let ws = Workspace::load_for_tests(dir.path()).unwrap();
             (dir, ws)
         };
         let ((_a, before), (_b, after)) = (write(old), write(new));
@@ -1870,7 +1875,7 @@ mod tests {
             format!("pub fn f() -> u32 {{\n    depot::m!({input})\n}}\npub fn g() -> u32 {{\n    depot::n!(2)\n}}\n"),
         )
         .unwrap();
-        let ws = Workspace::load(dir.path()).unwrap();
+        let ws = Workspace::load_for_tests(dir.path()).unwrap();
         (dir, ws)
     }
 

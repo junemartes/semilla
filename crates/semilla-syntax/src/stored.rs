@@ -582,7 +582,7 @@ mod tests {
             "/// A cart.\npub struct Cart { pub items: Vec<u32> }\nimpl Cart {\n    pub fn total(&self) -> u32 {\n        // add\n        self.items.iter().sum()\n    }\n}\npub enum E { A(u8), B { x: u8 } }\npub fn bad( {}\n",
         );
         write(root, "README.md", "text\n");
-        let workspace = Workspace::load(root).unwrap();
+        let workspace = Workspace::load_for_tests(root).unwrap();
         (dir, workspace)
     }
 

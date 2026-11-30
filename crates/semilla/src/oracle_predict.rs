@@ -2,11 +2,12 @@
 //! candidates, the units with the feature atoms of the configuration, and the root files of the
 //! targets that only this configuration builds.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use semilla_normal::cargo::{Configuration, Features};
+use semilla_syntax::metadata::CargoMetadata;
 
-use super::package_folders;
+use crate::app::Selected;
 
 /// The configurations of the search for an option, in its order: one feature with `dev`,
 /// `release`, one feature with `release`, no default features, each set of `feature-sets`, all
@@ -31,11 +32,19 @@ pub(super) fn candidates(features: &[String], sets: Vec<Vec<String>>, checked: &
     candidates
 }
 
-/// The units of `truth` with the feature atoms of `config` (by the feature tables of the
-/// manifests in `data`) and with `debug_assertions` on only for `dev`.
-pub(super) fn predicted_truth(config: &Configuration, data: &serde_json::Value, truth: &semilla_verify::ConfigTruth) -> semilla_verify::ConfigTruth {
-    let state = semilla_normal::cargo::feature_state(data, &config.features);
-    let folders = package_folders(data);
+/// The units of `truth` with the feature atoms of `config` (the features of each member in the
+/// dependency graph of cargo for the selection, design 115) and with `debug_assertions` on only
+/// for `dev`. With no graph of cargo for the selection, the prediction has no units and is not
+/// known.
+pub(super) fn predicted_truth(config: &Configuration, selected: &Selected, truth: &semilla_verify::ConfigTruth) -> semilla_verify::ConfigTruth {
+    if !matches!(selected, Selected::Graph(_)) {
+        return semilla_verify::ConfigTruth {
+            name: config.name(),
+            known: false,
+            units: Vec::new(),
+        };
+    }
+    let state = selected.by_folder();
     semilla_verify::ConfigTruth {
         name: config.name(),
         known: truth.known,
@@ -49,13 +58,7 @@ pub(super) fn predicted_truth(config: &Configuration, data: &serde_json::Value, 
                     .filter(|atom| !atom.starts_with("feature=") && *atom != "debug_assertions")
                     .cloned()
                     .collect();
-                let on = folders.get(&unit.package).and_then(|name| state.get(name));
-                cfg.extend(
-                    on.into_iter()
-                        .flatten()
-                        .filter(|name| !name.contains([':', '/', '?']))
-                        .map(|name| format!("feature=\"{name}\"")),
-                );
+                cfg.extend(state.get(&unit.package).into_iter().flatten().map(|name| format!("feature=\"{name}\"")));
                 if !config.release {
                     cfg.insert("debug_assertions".to_string());
                 }
@@ -65,38 +68,24 @@ pub(super) fn predicted_truth(config: &Configuration, data: &serde_json::Value, 
     }
 }
 
-/// The root file of each target whose `required-features` `config` has and no checked
-/// configuration has, relative to the workspace root of `data`.
-pub(super) fn new_target_roots(config: &Configuration, checked: &[Configuration], data: &serde_json::Value) -> BTreeSet<String> {
+/// The root file of each target of a member whose `required-features` the selection `selected`
+/// turns on and no checked selection turns on, relative to the workspace root of `data`. The
+/// features come from the dependency graph of cargo for each selection (design 115).
+pub(super) fn new_target_roots(data: &CargoMetadata, selected: &Selected, checked: &[Selected]) -> BTreeSet<String> {
+    let has = |selected: &Selected, package: &str, required: &[String]| {
+        let Selected::Graph(graph) = selected else { return false };
+        let on = graph.member_features(package);
+        !required.is_empty() && required.iter().all(|feature| on.contains(feature))
+    };
+    let root = std::path::Path::new(&data.workspace_root);
     let mut roots = BTreeSet::new();
-    let state = semilla_normal::cargo::feature_state(data, &config.features);
-    let checked_states: Vec<_> = checked
-        .iter()
-        .map(|known| semilla_normal::cargo::feature_state(data, &known.features))
-        .collect();
-    let root = std::path::Path::new(data["workspace_root"].as_str().unwrap_or(""));
-    for package in data["packages"].as_array().into_iter().flatten() {
-        let name = package["name"].as_str().unwrap_or("");
-        let has = |state: &BTreeMap<String, BTreeSet<String>>, target: &serde_json::Value| {
-            target["required-features"].as_array().is_some_and(|list| {
-                !list.is_empty()
-                    && list
-                        .iter()
-                        .filter_map(|f| f.as_str())
-                        .all(|feature| state.get(name).is_some_and(|on| on.contains(feature)))
-            })
-        };
-        for target in package["targets"].as_array().into_iter().flatten() {
-            if has(&state, target)
-                && !checked_states.iter().any(|known| has(known, target))
-                && let Some(path) = target["src_path"].as_str().and_then(|path| {
-                    std::path::Path::new(path)
-                        .strip_prefix(root)
-                        .ok()
-                        .map(|path| path.to_string_lossy().to_string())
-                })
+    for package in data.members() {
+        for target in &package.targets {
+            if has(selected, &package.name, &target.required_features)
+                && !checked.iter().any(|known| has(known, &package.name, &target.required_features))
+                && let Ok(path) = std::path::Path::new(&target.src_path).strip_prefix(root)
             {
-                roots.insert(path);
+                roots.insert(path.to_string_lossy().to_string());
             }
         }
     }

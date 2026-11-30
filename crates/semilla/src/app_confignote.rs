@@ -81,7 +81,7 @@ impl NoteParts<'_> {
             // [R77.3-8] The features of each built package that no checked configuration of the
             // tree after the step enables (the true `feature` atoms of the compiler, by unit).
             if configs.truth[1].iter().all(|truth| truth.known) {
-                self.add_features_off(step, after, configs);
+                self.add_features_off(step, configs);
             }
         }
     }
@@ -142,8 +142,8 @@ impl NoteParts<'_> {
     }
 
     /// Adds the features of each built package of the tree after the step that no checked
-    /// configuration enables.
-    fn add_features_off(&mut self, step: &Step, after: &Workspace, configs: &StepConfigs) {
+    /// configuration enables. The features of a package come from `cargo metadata` (design 115).
+    fn add_features_off(&mut self, step: &Step, configs: &StepConfigs) {
         let mut enabled: BTreeMap<&str, BTreeSet<String>> = BTreeMap::new();
         for unit in configs.truth[1].iter().flat_map(|truth| &truth.units) {
             let on = enabled.entry(unit.package.as_str()).or_default();
@@ -154,26 +154,11 @@ impl NoteParts<'_> {
             );
         }
         for (package, on) in &enabled {
-            let manifest = if package.is_empty() {
-                "Cargo.toml".to_string()
-            } else {
-                format!("{package}/Cargo.toml")
-            };
-            let Some(table) = after.other_files.get(&manifest).and_then(|text| text.parse::<toml::Table>().ok()) else {
+            let Some((name, features)) = configs.features.get(*package) else {
                 continue;
             };
-            let name = table
-                .get("package")
-                .and_then(|package| package.get("name"))
-                .and_then(|name| name.as_str())
-                .unwrap_or(package)
-                .to_string();
-            let features = table
-                .get("features")
-                .and_then(|features| features.as_table())
-                .map_or_default(|features| features.keys().cloned().collect::<Vec<_>>());
-            for feature in features.into_iter().filter(|feature| feature != "default" && !on.contains(feature)) {
-                self.add_feature_off(step, package, &name, &feature);
+            for feature in features.iter().filter(|feature| !on.contains(*feature)) {
+                self.add_feature_off(step, package, name, feature);
             }
         }
     }

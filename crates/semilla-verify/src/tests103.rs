@@ -14,7 +14,7 @@ fn tree(name: &str, lib: &str) -> (tempfile::TempDir, Workspace) {
     .unwrap();
     std::fs::create_dir_all(dir.path().join("src")).unwrap();
     std::fs::write(dir.path().join("src/lib.rs"), lib).unwrap();
-    let ws = Workspace::load(dir.path()).unwrap();
+    let ws = Workspace::load_for_tests(dir.path()).unwrap();
     (dir, ws)
 }
 

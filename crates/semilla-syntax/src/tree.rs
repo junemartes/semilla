@@ -804,7 +804,7 @@ mod tests {
     #[test]
     fn the_own_tokens_and_the_children_are_the_tokens_of_each_node() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let mut workspaces = vec![crate::Workspace::load(&root).unwrap()];
+        let mut workspaces = vec![crate::Workspace::load_for_tests(&root).unwrap()];
         let mut holders = Vec::new();
         let cases = root.join("spikes/s1/cases");
         for case in std::fs::read_dir(&cases).unwrap() {

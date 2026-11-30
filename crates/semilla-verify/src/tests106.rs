@@ -66,7 +66,7 @@ fn a_type_covers_each_impl_block_of_the_type_in_its_crate() {
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
         std::fs::write(file, text).unwrap();
     }
-    let tree = semilla_syntax::Workspace::load(dir.path()).unwrap();
+    let tree = semilla_syntax::Workspace::load_for_tests(dir.path()).unwrap();
     let root = tree.items.get("shop::a::Core").unwrap();
     let covered = crate::remaining::type_blocks(&tree, root);
     // R106.7-1 (positive): the impl block in another module and its method.

@@ -331,6 +331,11 @@ pub(crate) struct StepConfigs {
     pub same: Vec<(String, String)>,
     /// [R85.4-3] True if the list of the step is not the full list (design 85).
     pub partial: bool,
+    /// [R115.3-1] The features of each member of the tree after the step, by the folder of the
+    /// member: the package name and each feature of its table but `default`, as `cargo
+    /// metadata` gives them (with the implicit feature of each optional dependency).
+    #[serde(default)]
+    pub features: BTreeMap<String, (String, Vec<String>)>,
 }
 
 /// The configurations of each compared step, by the two trees of the step.
@@ -370,53 +375,60 @@ fn one_side_cause(before: &[String], after: &[String]) -> Option<String> {
     ))
 }
 
-/// [R85.4-4] The feature state of a selection by the folder of each package (the form of
-/// [`semilla_verify::Unit::package`]).
-fn by_folder(metadata: &serde_json::Value, features: &Features) -> BTreeMap<String, std::collections::BTreeSet<String>> {
-    let state = semilla_normal::cargo::feature_state(metadata, features);
-    package_folders(metadata)
-        .into_iter()
-        .filter_map(|(folder, name)| state.get(&name).map(|on| (folder, on.clone())))
-        .collect()
+impl crate::app::Selected {
+    /// [R85.4-4] The features of each member for the selection by the folder of the member
+    /// (the form of [`semilla_verify::Unit::package`]), from the dependency graph of cargo.
+    /// Empty when cargo has no graph for the selection.
+    fn by_folder(&self) -> BTreeMap<String, std::collections::BTreeSet<String>> {
+        let crate::app::Selected::Graph(metadata) = self else {
+            return BTreeMap::new();
+        };
+        metadata
+            .member_folders()
+            .into_iter()
+            .map(|(folder, name)| {
+                let on = metadata.member_features(&name);
+                (folder, on)
+            })
+            .collect()
+    }
+
+    /// The features of each package of the graph for the selection, or `None` when cargo has no
+    /// graph for it.
+    fn state(&self) -> Option<semilla_syntax::metadata::FeatureState> {
+        match self {
+            crate::app::Selected::Graph(metadata) => metadata.feature_state(),
+            _ => None,
+        }
+    }
+
+    /// The features of the selection that cargo does not find in the tree. `None` when cargo
+    /// fails for a different cause.
+    fn missing(&self) -> Option<&[String]> {
+        match self {
+            crate::app::Selected::Graph(_) => Some(&[]),
+            crate::app::Selected::Missing(names) => Some(names),
+            crate::app::Selected::Failed => None,
+        }
+    }
 }
 
-/// [R85.4-4] The dependencies of each package folder, by the manifests: the name (the rename,
-/// if the manifest has one), and true for an optional dependency.
-fn dependencies_by_folder(metadata: &serde_json::Value) -> BTreeMap<String, BTreeMap<String, bool>> {
-    let folders: BTreeMap<String, String> = package_folders(metadata).into_iter().map(|(folder, name)| (name, folder)).collect();
+/// [R85.4-4] The dependencies of each member folder, as cargo reports them: the name (the
+/// rename, if the manifest has one), and true for an optional dependency.
+fn dependencies_by_folder(metadata: &semilla_syntax::metadata::CargoMetadata) -> BTreeMap<String, BTreeMap<String, bool>> {
+    let folders: BTreeMap<String, String> = metadata.member_folders().into_iter().map(|(folder, name)| (name, folder)).collect();
     let mut out = BTreeMap::new();
-    for package in metadata["packages"].as_array().into_iter().flatten() {
-        let Some(folder) = package["name"].as_str().and_then(|name| folders.get(name)) else {
+    for package in metadata.members() {
+        let Some(folder) = folders.get(&package.name) else {
             continue;
         };
         let list: &mut BTreeMap<String, bool> = out.entry(folder.clone()).or_default();
-        for dependency in package["dependencies"].as_array().into_iter().flatten() {
-            let Some(name) = dependency["rename"].as_str().or(dependency["name"].as_str()) else {
-                continue;
-            };
-            let optional = dependency["optional"].as_bool() == Some(true);
+        for dependency in &package.dependencies {
+            let name = dependency.rename.as_deref().unwrap_or(&dependency.name);
             // A name with an optional and a plain entry (two kinds) is used by each build.
-            let entry = list.entry(name.to_string()).or_insert(optional);
-            *entry = *entry && optional;
+            let entry = list.entry(name.to_string()).or_insert(dependency.optional);
+            *entry = *entry && dependency.optional;
         }
-    }
-    out
-}
-
-/// The package name of each package folder of a `cargo metadata` text: the folder of the
-/// manifest, relative to the workspace root (the form of [`semilla_verify::Unit::package`]).
-fn package_folders(metadata: &serde_json::Value) -> BTreeMap<String, String> {
-    let root = std::path::Path::new(metadata["workspace_root"].as_str().unwrap_or(""));
-    let mut out = BTreeMap::new();
-    for package in metadata["packages"].as_array().into_iter().flatten() {
-        let (Some(name), Some(manifest)) = (package["name"].as_str(), package["manifest_path"].as_str()) else {
-            continue;
-        };
-        let folder = std::path::Path::new(manifest)
-            .parent()
-            .and_then(|folder| folder.strip_prefix(root).ok())
-            .map_or_default(|folder| folder.to_string_lossy().to_string());
-        out.insert(folder, name.to_string());
     }
     out
 }
@@ -437,8 +449,13 @@ fn first_error_line(text: &str) -> String {
     line.chars().take(160).collect()
 }
 
-/// The `cargo metadata` data of each tree of this process.
-static METADATA: std::sync::Mutex<BTreeMap<String, Option<serde_json::Value>>> = std::sync::Mutex::new(BTreeMap::new());
+/// The `cargo metadata` output of each tree of this process (design 115).
+static METADATA: std::sync::Mutex<BTreeMap<String, Option<std::sync::Arc<semilla_syntax::metadata::CargoMetadata>>>> =
+    std::sync::Mutex::new(BTreeMap::new());
+
+/// The `cargo metadata` output with the dependency graph of each tree and feature selection of
+/// this process (design 115), by the tree and the cargo arguments of the selection.
+static SELECTED: std::sync::Mutex<BTreeMap<(String, Vec<String>), crate::app::Selected>> = std::sync::Mutex::new(BTreeMap::new());
 
 /// The name of the file that marks the records of a tree with changed build code. The file
 /// holds the base tree of the change set.
@@ -613,18 +630,15 @@ impl NormalOracle {
     /// the list that no tree has is an error. The error line gives the names of the full list.
     pub(crate) fn check_list(&self, step: &Step) -> Result<()> {
         let Some(list) = self.list_of(step)? else { return Ok(()) };
-        let metadata = [self.metadata(&step.tree_before), self.metadata(&step.tree_after)];
         for config in &list {
-            let missing: Vec<Vec<String>> = metadata
-                .iter()
-                .map(|data| {
-                    data.as_ref()
-                        .map_or_default(|data| semilla_normal::cargo::missing_features(data, &config.features))
-                })
-                .collect();
-            // A tree that cargo cannot read has no list of features: the build gives the error.
-            let known = metadata.iter().all(Option::is_some);
-            let Some(bad) = missing[0].iter().find(|name| missing[1].contains(name)).filter(|_| known) else {
+            // [R115.2-1] Cargo decides each feature of the selection: a run of `cargo metadata`
+            // with the selection names the features that it does not find.
+            let selected = [&step.tree_before, &step.tree_after].map(|tree| self.selected(tree, &config.features));
+            // A tree for which cargo fails for a different cause: the build gives the error.
+            let (Some(before), Some(after)) = (selected[0].missing(), selected[1].missing()) else {
+                continue;
+            };
+            let Some(bad) = before.iter().find(|name| after.contains(name)) else {
                 continue;
             };
             let names: Vec<String> = self
@@ -663,24 +677,28 @@ impl NormalOracle {
         let trees = [&step.tree_before, &step.tree_after];
         let truths = trees.map(|tree| self.truth(tree, base));
         let metadata = trees.map(|tree| self.metadata(tree));
+        let checked_states = trees.map(|tree| checked.iter().map(|known| self.selected(tree, &known.features)).collect::<Vec<_>>());
         let features: Vec<String> = self.feature_names(&step.tree_after).into_iter().take(MOST_FEATURES).collect();
         let sets = self.feature_sets(&[&step.tree_before, &step.tree_after])?;
         let candidates = predict::candidates(&features, sets, &checked);
         let mut out = Vec::new();
         for config in candidates {
+            let selected = trees.map(|tree| self.selected(tree, &config.features));
             let mut predicted: [semilla_verify::ConfigTruth; 2] = Default::default();
             for side in 0..2 {
-                let Some(data) = &metadata[side] else { continue };
-                predicted[side] = predict::predicted_truth(&config, data, &truths[side]);
+                if metadata[side].is_none() {
+                    continue;
+                }
+                predicted[side] = predict::predicted_truth(&config, &selected[side], &truths[side]);
             }
             // The root file of each target whose `required-features` the configuration has and
             // no checked configuration has.
             let mut roots: [std::collections::BTreeSet<String>; 2] = Default::default();
             for side in 0..2 {
                 let Some(data) = &metadata[side] else { continue };
-                roots[side] = predict::new_target_roots(&config, &checked, data);
+                roots[side] = predict::new_target_roots(data, &selected[side], &checked_states[side]);
             }
-            let states = [0, 1].map(|side| metadata[side].as_ref().map_or_default(|data| by_folder(data, &config.features)));
+            let states = selected.map(|selected| selected.by_folder());
             out.push(semilla_verify::OtherConfig {
                 name: config.name(),
                 option: crate::configs::option_of(&config),
@@ -692,41 +710,42 @@ impl NormalOracle {
         Ok(out)
     }
 
-    /// The features of the packages of a tree, by the manifests: each entry of each feature
-    /// table but `default`, and each optional dependency.
+    /// The features of the members of a tree, as cargo reports them: each entry of each feature
+    /// table but `default`, with the implicit feature of each optional dependency.
     fn feature_names(&self, tree: &str) -> Vec<String> {
         let Some(data) = self.metadata(tree) else { return Vec::new() };
-        let mut names: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
-        for package in data["packages"].as_array().into_iter().flatten() {
-            names.extend(
-                package["features"]
-                    .as_object()
-                    .into_iter()
-                    .flatten()
-                    .map(|(name, _)| name.clone())
-                    .filter(|name| name != "default"),
-            );
-            names.extend(
-                package["dependencies"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .filter(|dependency| dependency["optional"].as_bool() == Some(true))
-                    .filter_map(|dependency| dependency["rename"].as_str().or(dependency["name"].as_str()).map(str::to_string)),
-            );
-        }
+        let names: std::collections::BTreeSet<String> = data
+            .members()
+            .flat_map(|package| package.features.keys())
+            .filter(|name| *name != "default")
+            .cloned()
+            .collect();
         names.into_iter().collect()
     }
 
-    /// The `cargo metadata` data of a tree (the manifests), or `None` if cargo cannot read them.
-    fn metadata(&self, tree: &str) -> Option<serde_json::Value> {
+    /// The `cargo metadata` output of a tree, or `None` if cargo cannot read the manifests.
+    fn metadata(&self, tree: &str) -> Option<std::sync::Arc<semilla_syntax::metadata::CargoMetadata>> {
         if let Some(known) = METADATA.lock().ok().and_then(|cache| cache.get(tree).cloned()) {
             return known;
         }
         // [R88.5-1] From the store when it has the output.
-        let found = crate::app::tree_metadata(&self.repo, tree).ok();
+        let found = crate::app::tree_metadata(&self.repo, tree).ok().map(std::sync::Arc::new);
         if let Ok(mut cache) = METADATA.lock() {
             cache.insert(tree.to_string(), found.clone());
+        }
+        found
+    }
+
+    /// The `cargo metadata` output of a tree with the dependency graph for the feature
+    /// selection `features` (design 115).
+    fn selected(&self, tree: &str, features: &Features) -> crate::app::Selected {
+        let key = (tree.to_string(), features.cargo_args());
+        if let Some(known) = SELECTED.lock().ok().and_then(|cache| cache.get(&key).cloned()) {
+            return known;
+        }
+        let found = crate::app::selection_metadata(&self.repo, tree, features);
+        if let Ok(mut cache) = SELECTED.lock() {
+            cache.insert(key, found.clone());
         }
         found
     }
@@ -754,16 +773,13 @@ impl NormalOracle {
                 .map(|set| (Features::Listed(set), false)),
         );
         selections.extend(extra.iter().map(|features| (features.clone(), true)));
-        let metadata = [self.metadata(before), self.metadata(after)];
         let mut seen: Vec<(Vec<_>, Features)> = Vec::new();
         let mut kept = Vec::new();
         let mut same = Vec::new();
         for (selection, added) in selections {
             // A tree with manifests that cargo cannot read has no state: the selection stays.
-            let state: Vec<_> = metadata
-                .iter()
-                .map(|data| data.as_ref().map(|data| semilla_normal::cargo::feature_state(data, &selection)))
-                .collect();
+            // [R115.1-1] The state of each package of the graph of cargo for the selection.
+            let state: Vec<_> = [before, after].map(|tree| self.selected(tree, &selection).state()).into();
             if state.iter().all(Option::is_some)
                 && let Some((_, first)) = seen.iter().find(|(known, _)| *known == state)
             {
@@ -792,15 +808,11 @@ impl NormalOracle {
     /// each such configuration with the earlier one. Semilla adds no configuration (R85.5-1).
     #[allow(clippy::type_complexity)]
     fn configurations_of(&self, before: &str, after: &str, list: &[Configuration]) -> (Vec<(Configuration, bool)>, Vec<(String, String)>) {
-        let metadata = [self.metadata(before), self.metadata(after)];
         let mut seen: Vec<(Vec<_>, Configuration)> = Vec::new();
         let mut kept = Vec::new();
         let mut same = Vec::new();
         for config in list {
-            let state: Vec<_> = metadata
-                .iter()
-                .map(|data| data.as_ref().map(|data| semilla_normal::cargo::feature_state(data, &config.features)))
-                .collect();
+            let state: Vec<_> = [before, after].map(|tree| self.selected(tree, &config.features).state()).into();
             if state.iter().all(Option::is_some)
                 && let Some((_, first)) = seen.iter().find(|(known, first)| *known == state && first.release == config.release)
             {
@@ -3162,13 +3174,14 @@ impl BodyOracle for NormalOracle {
     fn feature_table(&self, step: &Step) -> Option<semilla_verify::FeatureTable> {
         self.list_of(step).ok()??;
         let checked = self.checked(step).ok()?;
-        let metadata = [self.metadata(&step.tree_before), self.metadata(&step.tree_after)];
+        let trees = [&step.tree_before, &step.tree_after];
+        let metadata = trees.map(|tree| self.metadata(tree));
         let mut table = semilla_verify::FeatureTable::default();
         for side in 0..2 {
             let data = metadata[side].as_ref()?;
             table.dependencies[side] = dependencies_by_folder(data);
             for config in &checked {
-                for (folder, on) in by_folder(data, &config.features) {
+                for (folder, on) in self.selected(trees[side], &config.features).by_folder() {
                     table.checked[side].entry(folder).or_default().extend(on);
                 }
             }
@@ -3416,15 +3429,9 @@ impl NormalOracle {
         };
         // A feature that only one tree has (design 37.7): the configuration is a configuration
         // of that tree only. Semilla does not build it, and the output names the feature.
-        let metadata = [self.metadata(&step.tree_before), self.metadata(&step.tree_after)];
         let one_side = |config: &Configuration| -> Option<String> {
-            let missing: Vec<Vec<String>> = metadata
-                .iter()
-                .map(|data| {
-                    data.as_ref()
-                        .map_or_default(|data| semilla_normal::cargo::missing_features(data, &config.features))
-                })
-                .collect();
+            let missing =
+                [&step.tree_before, &step.tree_after].map(|tree| self.selected(tree, &config.features).missing().unwrap_or_default().to_vec());
             one_side_cause(&missing[0], &missing[1])
         };
         let (listed, one_sided): (Vec<_>, Vec<_>) = listed.into_iter().partition(|(config, _)| one_side(config).is_none());
@@ -3445,9 +3452,20 @@ impl NormalOracle {
             .map(|(config, _)| config.narrowed())
             .collect();
         let mut smaller = self.build_all(step, &narrow)?.into_iter();
+        let features = self.metadata(&step.tree_after).map_or_default(|data| {
+            data.member_folders()
+                .into_iter()
+                .filter_map(|(folder, name)| {
+                    let package = data.member(&name)?;
+                    let names = package.features.keys().filter(|feature| *feature != "default").cloned().collect();
+                    Some((folder, (name, names)))
+                })
+                .collect()
+        });
         let mut log = StepConfigs {
             same,
             partial: list.is_some(),
+            features,
             ..StepConfigs::default()
         };
         let checked = self.record_checked(step, listed, built, &mut smaller, &mut log);
@@ -3924,51 +3942,9 @@ mod tests {
         assert_eq!(Configuration::NARROW, semilla_core::report::ConfigNote::NARROW);
     }
 
-    // Batch 5s, A2: a feature selection with the feature state of an earlier one gives no build.
-    #[test]
-    fn the_feature_state_comes_from_the_manifests() {
-        use semilla_normal::cargo::feature_state;
-        let metadata = serde_json::json!({ "packages": [
-            { "name": "plain", "features": {}, "dependencies": [] },
-            { "name": "rich", "features": { "default": ["std"], "std": [], "extra": ["std"] }, "dependencies": [{ "name": "serde", "optional": true }] },
-        ]});
-        let state = |features: Features| feature_state(&metadata, &features);
-        let set = |names: &[&str]| {
-            names
-                .iter()
-                .map(std::string::ToString::to_string)
-                .collect::<std::collections::BTreeSet<String>>()
-        };
-        assert_eq!(state(Features::Default)["plain"], set(&[]));
-        assert_eq!(state(Features::NoDefault)["plain"], state(Features::All)["plain"]);
-        assert_eq!(state(Features::Default)["rich"], set(&["default", "std"]));
-        assert_eq!(state(Features::NoDefault)["rich"], set(&[]));
-        assert_eq!(state(Features::All)["rich"], set(&["default", "std", "extra", "dep:serde"]));
-        assert_eq!(state(Features::Listed(vec!["extra".into()]))["rich"], set(&["default", "std", "extra"]));
-        // `std` is a default feature: the listed set is the default set.
-        assert_eq!(state(Features::Listed(vec!["std".into()])), state(Features::Default));
-        // Batch 5u, part C: a listed set with no default features.
-        assert_eq!(state(Features::NoDefaultListed(vec!["extra".into()]))["rich"], set(&["std", "extra"]));
-        assert_eq!(state(Features::NoDefaultListed(vec!["extra".into()]))["plain"], set(&[]));
-    }
-
-    // Batch 7c, part 3.2 (design 37.7).
+    // Batch 7c, part 3.2 (design 37.7). Cargo names the missing features (design 115).
     #[test]
     fn a_feature_of_one_tree_only_gives_a_configuration_with_no_compare() {
-        use semilla_normal::cargo::missing_features;
-        let metadata = serde_json::json!({ "packages": [
-            { "name": "plain", "features": {}, "dependencies": [] },
-            { "name": "rich", "features": { "default": ["std"], "std": [] }, "dependencies": [{ "name": "serde", "optional": true }, { "name": "real", "rename": "alias", "optional": true }, { "name": "log" }] },
-        ]});
-        let missing = |names: &[&str]| missing_features(&metadata, &Features::Listed(names.iter().map(std::string::ToString::to_string).collect()));
-        // A feature of the table, and an optional dependency with its name in the manifest.
-        assert_eq!(missing(&["std", "serde", "alias"]), [] as [std::string::String; 0]);
-        assert_eq!(missing(&["std", "serde1", "real", "log"]), ["serde1", "real", "log"]);
-        // `package/feature`: a feature of one package. A package of a different workspace is not known.
-        assert_eq!(missing(&["rich/std", "plain/std", "other/std"]), ["plain/std"]);
-        assert_eq!(missing_features(&metadata, &Features::All), [] as [std::string::String; 0]);
-        assert_eq!(missing_features(&metadata, &Features::NoDefaultListed(vec!["none".into()])), ["none"]);
-
         let list = |names: &[&str]| names.iter().map(std::string::ToString::to_string).collect::<Vec<String>>();
         assert_eq!(
             one_side_cause(&[], &list(&["serde1"])).unwrap(),

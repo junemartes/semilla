@@ -2604,7 +2604,7 @@ mod tests {
         )
         .unwrap();
         std::fs::write(dir.path().join("src/lib.rs"), text).unwrap();
-        let workspace = Workspace::load(dir.path()).unwrap();
+        let workspace = Workspace::load_for_tests(dir.path()).unwrap();
         (dir, workspace)
     }
 

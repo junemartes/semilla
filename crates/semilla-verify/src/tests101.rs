@@ -542,7 +542,7 @@ fn the_binding_of_a_temporary_shows_the_text_that_makes_it() {
     std::fs::create_dir_all(dir.path().join("src")).unwrap();
     let source = "pub fn f(a: u32, b: u32) -> u32 {\n    g(a.wrapping_add(b))\n}\npub fn g(x: u32) -> u32 {\n    x\n}\n";
     std::fs::write(dir.path().join("src/lib.rs"), source).unwrap();
-    let tree = Workspace::load(dir.path()).unwrap();
+    let tree = Workspace::load_for_tests(dir.path()).unwrap();
     let start = source.find("a.wrapping_add(b)").unwrap();
     let place = ("src/lib.rs".to_string(), start, start + "a.wrapping_add(b)".len());
     let text = "fn _(_1: u32, _2: u32) -> u32 {\n    let _0: u32;\n    let _3: u32;\n    bb0: {\n        _3 = const fn(u32, u32) -> u32 {core::num::<impl u32>::wrapping_add}(_1, _2) -> [return: bb1, unwind continue];\n    }\n    bb1: {\n        _0 = const fn(u32) -> u32 {shop::g}(_3) -> [return: bb2, unwind continue];\n    }\n    bb2: {\n        return;\n    }\n}\n";
