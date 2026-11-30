@@ -3,19 +3,15 @@
 //! them. Pass A needs no compiled code. Pass B compares the moved code of each site; it changes
 //! no site.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use semilla_core::{Anchor, EntryKind};
 use semilla_syntax::{Edit, EditKind, Workspace};
 
-use super::fit::Tok;
+use super::fit::{Pattern, Tok, Versions};
 use super::syntax::SyntaxClaims;
 use crate::transforms::MovedSite;
 use crate::{StepInput, StepOutcome};
-
-/// The longest text of a body that the search of moved code reads: a longer body gives no
-/// site (the search tries each run of its tokens).
-const MAX_TEXT: usize = 8000;
 
 /// The longest code of a node that the cause of a false statement quotes.
 const NEAREST_TEXT: usize = 80;
@@ -33,7 +29,7 @@ fn calls(tokens: &[Tok], name: &str) -> bool {
 /// The tokens of the node of an anchor in a tree, with no last `;`.
 pub(super) fn tokens_at(tree: &Workspace, anchor: &Anchor) -> Option<Vec<Tok>> {
     let node = semilla_syntax::resolve_node(tree, anchor)?;
-    let mut tokens = Tok::list(&node.text, &BTreeSet::new())?;
+    let mut tokens = Tok::list(&node.text)?;
     if matches!(tokens.last(), Some(Tok::Word(mark)) if mark == ";") {
         tokens.pop();
     }
@@ -154,51 +150,23 @@ impl Moved {
     }
 
     /// True when the syntax shows the moved code of a callee that one version has: its body,
-    /// with each parameter as a hole, fits a run of the code of the body on the other side.
-    /// Else the code of the callee is a real edit (pass B finds no moved code), and the callee
-    /// has no site in pass A.
-    fn code_moved(&self, trees: [&Workspace; 2], callee: &Callee) -> bool {
+    /// with each parameter as a hole, fits a node or a run of statements of the body on the
+    /// other side (R116-1). Else the code of the callee is a real edit (pass B finds no moved
+    /// code), and the callee has no site in pass A.
+    fn code_moved(&self, versions: &Versions<'_>, callee: &Callee) -> bool {
         let other = 1 - self.side;
         let (Some(item), Some(body)) = (callee.items[self.side].as_deref(), self.body[other].as_deref()) else {
             return false;
         };
-        let Some(found) = trees[self.side].items.get(item) else {
+        let Some(pattern) = Pattern::function(versions.code(self.side), item).filter(Pattern::shows_code) else {
             return false;
         };
-        let holes = Self::params(&found.signature);
-        let pattern = found.body.as_ref().and_then(|node| Tok::list(&node.text, &holes));
-        let pattern = match pattern.as_deref() {
-            Some([Tok::Group('{', inner)]) => inner.clone(),
-            Some(tokens) => tokens.to_vec(),
-            None => return false,
+        let code = versions.code(other);
+        let Some(node) = code.tree.items.get(body).and_then(|found| found.body.as_ref()) else {
+            return false;
         };
-        let whole = Anchor {
-            item: body.to_string(),
-            path: Vec::new(),
-        };
-        // A body of holes only fits each code: it shows no moved code.
-        let shows = pattern.iter().any(|token| !matches!(token, Tok::Hole(_)));
-        let short = semilla_syntax::resolve_node(trees[other], &whole).is_some_and(|node| node.text.len() <= MAX_TEXT);
-        shows && short && tokens_at(trees[other], &whole).is_some_and(|code| Tok::fits_in(&pattern, &code))
-    }
-
-    /// The names of the parameters of a function signature (not `self`).
-    fn params(signature: &str) -> BTreeSet<String> {
-        let tokens = Tok::list(signature, &BTreeSet::new()).unwrap_or_default();
-        let Some(Tok::Group(_, inner)) = tokens.iter().find(|token| matches!(token, Tok::Group('(', _))) else {
-            return BTreeSet::new();
-        };
-        inner
-            .split(Tok::separates)
-            .filter_map(|param| {
-                param.iter().find_map(|token| match token {
-                    Tok::Word(word) if word != "mut" && word != "self" && word.starts_with(|first: char| first.is_alphabetic() || first == '_') => {
-                        Some(word.clone())
-                    }
-                    _ => None,
-                })
-            })
-            .collect()
+        let matcher = versions.matcher(&pattern, other, body, false);
+        code.at(body, node).nodes().iter().any(|root| matcher.fits_in(root))
     }
 
     /// The changed nodes of the callee (not a moved node with the same text on the two sides).
@@ -225,8 +193,9 @@ impl Moved {
     /// [R110.1-5] The result of the statement by the syntax: the nodes of its site (two or more),
     /// or the cause of a false statement with the first callee whose moved code the syntax does
     /// not show.
-    fn result(&self, trees: [&Workspace; 2], edits: &[(usize, &Edit)], body: &str) -> Result<BTreeSet<usize>, String> {
-        let site = self.site(trees, edits);
+    fn result(&self, versions: &Versions<'_>, edits: &[(usize, &Edit)], body: &str) -> Result<BTreeSet<usize>, String> {
+        let trees = versions.trees();
+        let site = self.site(versions, edits);
         if site.len() >= 2 {
             return Ok(site);
         }
@@ -241,7 +210,7 @@ impl Moved {
         } else if let Some(callee) = self
             .callees
             .iter()
-            .find(|callee| callee.items[other].is_none() && !self.code_moved(trees, callee))
+            .find(|callee| callee.items[other].is_none() && !self.code_moved(versions, callee))
         {
             format!(
                 "the body of `{}` (each parameter a hole) fits no run of the code of the {} `{body}`",
@@ -290,7 +259,8 @@ impl Moved {
     /// part of it with the nodes of the body that call it, when the syntax shows its moved code.
     /// The callees of the two versions (a map of code between bodies) are a part of it with the
     /// nodes of the body whose code is in each of them.
-    fn site(&self, trees: [&Workspace; 2], edits: &[(usize, &Edit)]) -> BTreeSet<usize> {
+    fn site(&self, versions: &Versions<'_>, edits: &[(usize, &Edit)]) -> BTreeSet<usize> {
+        let trees = versions.trees();
         if self.callees.iter().any(|callee| Self::tracks_caller(trees, callee)) {
             return BTreeSet::new();
         }
@@ -298,7 +268,7 @@ impl Moved {
         let (kept, new): (Vec<&Callee>, Vec<&Callee>) = self.callees.iter().partition(|callee| callee.items[other].is_some());
         let mut site: BTreeSet<usize> = new
             .into_iter()
-            .filter(|callee| self.code_moved(trees, callee))
+            .filter(|callee| self.code_moved(versions, callee))
             .filter_map(|callee| {
                 let own = self.own(trees, callee, edits);
                 let body: BTreeSet<usize> = edits
@@ -336,16 +306,15 @@ pub(crate) struct BodyMove {
 }
 
 impl BodyMove {
-    /// The tokens of the body of a function of a tree, with no outer braces, and each parameter
-    /// of the function as a hole when `holes` is true.
-    fn body_tokens(tree: &Workspace, path: &str, holes: bool) -> Option<Vec<Tok>> {
-        let item = tree.items.get(path)?;
-        let names = if holes { Moved::params(&item.signature) } else { BTreeSet::new() };
-        let node = item.body.as_ref().filter(|node| node.text.len() <= MAX_TEXT)?;
-        match Tok::list(&node.text, &names)?.as_slice() {
-            [Tok::Group('{', inner)] => Some(inner.clone()),
-            other => Some(other.to_vec()),
-        }
+    /// [R116-1] True when the pattern of a new body fits each statement of the old body of the
+    /// function `old`, in order.
+    fn fits_body(versions: &Versions<'_>, pattern: &Pattern, old: &str) -> bool {
+        let code = versions.code(0);
+        let Some(node) = code.tree.items.get(old).and_then(|found| found.body.as_ref()) else {
+            return false;
+        };
+        let matcher = versions.matcher(pattern, 0, old, false);
+        code.at(old, node).nodes().iter().any(|block| matcher.fits_block(block))
     }
 
     /// The text of the entry: the move and the rule.
@@ -363,6 +332,7 @@ impl BodyMove {
 /// (`taken`) is in no such move.
 pub(super) fn body_moves(trees: [&Workspace; 2], edits: &[Edit], indices: &[usize], taken: &BTreeSet<usize>) -> Vec<BodyMove> {
     let paths = [crate::identity::OwnPaths::new(trees[0]), crate::identity::OwnPaths::new(trees[1])];
+    let versions = Versions::new(trees);
     let open: Vec<(usize, &Edit)> = indices
         .iter()
         .filter(|index| !taken.contains(*index))
@@ -379,11 +349,10 @@ pub(super) fn body_moves(trees: [&Workspace; 2], edits: &[Edit], indices: &[usiz
         .filter_map(|(index, edit)| {
             let new = item_of(edit, 1)?;
             let self_type = paths[1].owner_type(&new)?;
-            let pattern = BodyMove::body_tokens(trees[1], &new, true).filter(|tokens| !tokens.is_empty())?;
-            let mut fits = edited.iter().filter(|old| {
-                paths[0].owner_type(old).as_ref() == Some(&self_type)
-                    && BodyMove::body_tokens(trees[0], old, false).is_some_and(|code| Tok::fit(&pattern, &code, BTreeMap::new()).is_some())
-            });
+            let pattern = Pattern::function(versions.code(1), &new).filter(Pattern::shows_code)?;
+            let mut fits = edited
+                .iter()
+                .filter(|old| paths[0].owner_type(old).as_ref() == Some(&self_type) && BodyMove::fits_body(&versions, &pattern, old));
             let (Some(old), None) = (fits.next(), fits.next()) else {
                 return None;
             };
@@ -440,6 +409,7 @@ pub(super) fn propose_body_moves(
 /// `edits` of the step, or the cause of a false or a not placed statement. A node is in the site
 /// of the first statement that has it. The compiled code changes no result.
 pub(super) fn sites(input: &StepInput, trees: [&Workspace; 2], edits: &[Edit], indices: &[usize]) -> Vec<MovedSite> {
+    let versions = Versions::new(trees);
     let resolver = SyntaxClaims::new(trees);
     let mut taken: BTreeSet<usize> = BTreeSet::new();
     crate::transforms::statements(input)
@@ -450,7 +420,7 @@ pub(super) fn sites(input: &StepInput, trees: [&Workspace; 2], edits: &[Edit], i
                 .filter(|index| !taken.contains(*index))
                 .map(|index| (*index, &edits[*index]))
                 .collect();
-            let result = Moved::of_option(&resolver, inline, &body, &callee).and_then(|moved| moved.result(trees, &open, &body));
+            let result = Moved::of_option(&resolver, inline, &body, &callee).and_then(|moved| moved.result(&versions, &open, &body));
             taken.extend(result.iter().flatten().copied());
             MovedSite {
                 inline,

@@ -982,9 +982,9 @@ fn the_closures_of_a_statement_fit_their_sites_by_the_syntax_and_each_site_is_on
     let run = run79(&files(&lib(OLD_FIT)), &files(&lib(NEW_FIT)), Some(scoped), None, false);
     assert_ne!(run.fact_at("demo::total/tail/lhs"), run.fact_at("demo::twice/tail/lhs"));
     // The removed `match` and the added `unsafe` block of one site are one entry: the two
-    // closures fit them with one binding of `r`, and the inner `unsafe` block of the old
-    // code (not in the old closure) does not change the fit.
-    let pair = "use semilla_intent::prelude::*;\n#[rewrite]\nfn ok_or_unreachable<T, E>() {\n    (\n        |r: Result<T, E>| match r {\n            Ok(v) => v,\n            Err(_) => core::hint::unreachable_unchecked(),\n        },\n        |r: Result<T, E>| unsafe { r.unwrap_unchecked() },\n    )\n}\n";
+    // closures fit them with one binding of `r`. [R116-2] The old closure states the inner
+    // `unsafe` block of the old code: the keyword carries meaning.
+    let pair = "use semilla_intent::prelude::*;\n#[rewrite]\nfn ok_or_unreachable<T, E>() {\n    (\n        |r: Result<T, E>| match r {\n            Ok(v) => v,\n            Err(_) => unsafe { core::hint::unreachable_unchecked() },\n        },\n        |r: Result<T, E>| unsafe { r.unwrap_unchecked() },\n    )\n}\n";
     let run = run79(&files(&lib(OLD_FIT)), &files(&lib(NEW_FIT)), Some(pair), None, false);
     let site: Vec<String> = run
         .map()
@@ -995,6 +995,12 @@ fn the_closures_of_a_statement_fit_their_sites_by_the_syntax_and_each_site_is_on
         .collect();
     assert_eq!(site.len(), 2, "{:#?}", run.map().entries);
     assert_eq!(site[0], site[1], "{:#?}", run.map().entries);
+    // Negative: [R116-2] with no `unsafe` in the old closure, the plain call of the closure
+    // does not fit the `unsafe` block of the code, and the statement is false.
+    let plain = pair.replace("unsafe { core::hint::unreachable_unchecked() }", "core::hint::unreachable_unchecked()");
+    let run = run79(&files(&lib(OLD_FIT)), &files(&lib(NEW_FIT)), Some(&plain), None, false);
+    let fact = agent_one(&run);
+    assert!(!fact.holds && fact.result.starts_with("false: no site by the syntax"), "{fact:#?}");
     // Negative: closures that fit no site join nothing and split nothing.
     let other = "use semilla_intent::prelude::*;\n#[rewrite]\nfn other() {\n    (|c: &before::demo::Cart| c.items.first(), |c: &after::demo::Cart| c.count)\n}\n";
     let run = run79(&files(&lib(OLD_FIT)), &files(&lib(NEW_FIT)), Some(other), None, false);
@@ -1158,7 +1164,7 @@ fn the_result_of_a_pair_of_types_comes_from_the_syntax_and_the_compiled_check_gi
 fn the_result_of_a_pair_of_code_comes_from_the_syntax_and_the_compiled_check_gives_the_judgment() {
     // [R110.1-1] No compiled code: the closures fit one site by the syntax. The statement holds
     // (it does not wait), it keeps its places, and its lines are a form that holds.
-    let pair = "use semilla_intent::prelude::*;\n#[rewrite]\nfn ok_or_unreachable<T, E>() {\n    (\n        |r: Result<T, E>| match r {\n            Ok(v) => v,\n            Err(_) => core::hint::unreachable_unchecked(),\n        },\n        |r: Result<T, E>| unsafe { r.unwrap_unchecked() },\n    )\n}\n";
+    let pair = "use semilla_intent::prelude::*;\n#[rewrite]\nfn ok_or_unreachable<T, E>() {\n    (\n        |r: Result<T, E>| match r {\n            Ok(v) => v,\n            Err(_) => unsafe { core::hint::unreachable_unchecked() },\n        },\n        |r: Result<T, E>| unsafe { r.unwrap_unchecked() },\n    )\n}\n";
     let run = run79(&files(&lib(OLD_FIT)), &files(&lib(NEW_FIT)), Some(pair), None, false);
     let fact = agent_one(&run);
     assert!(fact.holds, "{fact:#?}");
