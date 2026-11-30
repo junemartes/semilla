@@ -473,10 +473,6 @@ pub(crate) mod sexp {
         out
     }
 
-    pub(crate) fn parse_one(text: &str) -> Option<Sexp> {
-        parse_all(text).into_iter().next()
-    }
-
     fn tokenize(text: &str) -> Vec<String> {
         let mut tokens = Vec::new();
         let mut chars = text.chars().peekable();

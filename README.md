@@ -226,7 +226,7 @@ Semilla adds the cover rule (each changed line is in a fact), proofs from the co
 | `semilla-syntax` | The lossless parse (`ra_ap_syntax`), the entity tree from the source, anchors, the syntax diff, flow views, the workspace graph |
 | `semilla-mir` | The rustc driver: canonical MIR at each level, N3 inlining, N4 terms |
 | `semilla-normal` | Runs the driver on a workspace, and compares bodies (N0 to N4, with `egglog` for N4) |
-| `semilla-smt` | Condition effects and expression equivalence with Z3 |
+| `semilla-smt` | The equivalence of two versions of a body and the claims of an intent file, on the MIR, with Z3 |
 | `semilla-verify` | The verifier (the trusted core) and the views |
 | `semilla-ui` | The local review UI |
 | `semilla` | The command line and the MCP server |

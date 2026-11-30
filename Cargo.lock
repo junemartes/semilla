@@ -1056,7 +1056,6 @@ dependencies = [
  "anyhow",
  "semilla-core",
  "semilla-intent",
- "semilla-syntax",
  "serde",
 ]
 
