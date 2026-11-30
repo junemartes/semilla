@@ -26,8 +26,10 @@ struct Causes<'a> {
     flow: &'a FlowReport,
     bodies: &'a [BodyChanges],
     /// The entry of the changed macro definition of each body with no edit (R100.7-1), by the
-    /// index of the body.
-    by_macro: Vec<Vec<String>>,
+    /// index of the body. [R119-26] The first list: the tokens are in a macro definition; the
+    /// second: the tokens are outside a definition (the input of the call, such as the struct
+    /// of a derive).
+    by_macro: Vec<[Vec<String>; 2]>,
     /// [R120.1-1] The entries of the edits that hold a changed MIR element of each body (its
     /// tokens, or the macro call that makes it), by the index of the body.
     by_element: Vec<Vec<String>>,
@@ -305,10 +307,10 @@ impl Causes<'_> {
             self.record(name).map_or_default(|at| self.by_element[at].clone()),
             "an edit holds a changed element of the body",
         );
-        add(
-            self.record(name).map_or_default(|at| self.by_macro[at].clone()),
-            "the code of a changed macro definition",
-        );
+        let by_macro = self.record(name).map_or_default(|at| self.by_macro[at].clone());
+        let [definition, call] = by_macro;
+        add(definition, "the code of a changed macro definition");
+        add(call, "the input of the macro call changes");
         add(
             self.flow
                 .expansions
@@ -478,10 +480,26 @@ pub(crate) fn apply(input: &crate::StepInput, outcome: &mut crate::StepOutcome) 
         fact_of: &outcome.fact_of,
         facts,
     };
-    let by_macro: Vec<Vec<String>> = outcome
+    let trees = [input.before, input.after];
+    let in_definition = |(side, place): &&(usize, crate::MirPlace)| {
+        trees[*side]
+            .items
+            .values()
+            .filter(|item| item.macro_definition && item.file == place.0)
+            .filter_map(|item| crate::macros::Lines::item(trees[*side], item))
+            .any(|(from, to)| from <= place.1 && place.2 <= to)
+    };
+    let by_macro: Vec<[Vec<String>; 2]> = outcome
         .flow_changes
         .iter()
-        .map(|body| holders.ids(body.elements.iter().flat_map(|element| element.anchor.macro_tokens.iter())))
+        .map(|body| {
+            let (definition, call): (Vec<_>, Vec<_>) = body
+                .elements
+                .iter()
+                .flat_map(|element| element.anchor.macro_tokens.iter())
+                .partition(in_definition);
+            [holders.ids(definition.into_iter()), holders.ids(call.into_iter())]
+        })
         .collect();
     let by_element: Vec<Vec<String>> = outcome
         .flow_changes

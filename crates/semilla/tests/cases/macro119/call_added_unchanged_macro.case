@@ -1,5 +1,5 @@
 note: a function gets a call of `format!` and of a local `macro_rules!` macro, and the old version calls neither: each definition is equal (the crate of `format!` has one hash in the two versions, and pass A changes no range of the local definition), so no line says "a changed definition" (R119-12)
-must_match: expanded code: open: it comes from f[0-9]+, and no fact explains f[0-9]+: \(no node\) → `::alloc
+must_match: expanded code: open: it comes from f[0-9]+, and only a sentence states f[0-9]+ \(Semilla does not check a sentence\): \(no node\) → `::alloc
 must_not_match: a changed definition
 must_not_match: exists in one version only
 option: --intent
@@ -76,7 +76,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: + panic `overflow` (src/lib.rs:8)
       control flow: … 3 more (semilla expand --step 0)
       equivalence: MIR changes
-      expanded code: open: it comes from f2, and no fact explains f2: (no node) → `::alloc ::__export ::must_use  (  {` in the expanded code of `format!` at src/lib.rs:8 (R119-10)
+      expanded code: open: it comes from f2, and only a sentence states f2 (Semilla does not check a sentence): (no node) → `::alloc ::__export ::must_use  (  {` in the expanded code of `format!` at src/lib.rs:8 (R119-10)
   cover: each of the 2 changed line(s) is in a fact
   map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   control flow: 1 body

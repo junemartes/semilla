@@ -99,7 +99,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: − graph of `depot::checks::two`: 5 points, 4 arrows (semilla expand --step 0)
       expansion: `#[test]` at `depot::checks::one` (src/checks.rs:-3): expansion removed: made `depot::checks::test`, `depot::checks::one`
       expansion: `#[test]` at `depot::checks::two` (src/checks.rs:-9): expansion removed: made `depot::checks::test`, `depot::checks::two`
-      expanded code: open: it comes from f1, f3, and no fact explains f3: `[ & one   ,` → `[]` in the expanded code of `test harness!` at  (R119-10)
+      expanded code: open: it comes from f3, and no fact explains f3: `[ & one   ,` → `[]` in the expanded code of `test harness!` at  (R119-10)
       expanded code: open: it comes from f3, and no fact explains f3: `extern crate test ;` → (no node) in the expanded code of `test!` at 2 calls: src/checks.rs:3, src/checks.rs:9 (R119-10)
       note: the item that `#[test]` makes next to its item follows it (2 items, 4 bodies; R112.1-4)
   syntax only:

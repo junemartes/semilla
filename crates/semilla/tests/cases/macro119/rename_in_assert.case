@@ -1,0 +1,145 @@
+note: an enum gets a new name by a stated rename, and a test compares with a value of the enum in `assert_eq!` and also changes two other arguments on the same line: a changed node of expanded code that copies the renamed name comes from the entry of the rename, not from the entries of the body (R119-24)
+option: --intent
+option: .semilla/intent/step.rs
+=== both Cargo.toml
+[package]
+name = "probe"
+version = "0.1.0"
+edition = "2021"
+=== old src/lib.rs
+#[derive(Debug, PartialEq)]
+pub enum OldError {
+    Empty,
+}
+
+pub fn first(list: &[u32]) -> Result<u32, OldError> {
+    list.first().copied().ok_or(OldError::Empty)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn empty_list() {
+        assert_eq!(first(&[]), Err(OldError::Empty), "an empty list");
+    }
+}
+=== new src/lib.rs
+#[derive(Debug, PartialEq)]
+pub enum NewError {
+    Empty,
+}
+
+pub fn first(list: &[u32]) -> Result<u32, NewError> {
+    list.first().copied().ok_or(NewError::Empty)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn empty_list() {
+        assert_eq!(first(&[0][..0]), Err(NewError::Empty), "the empty list");
+    }
+}
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.rs
+/// The step.
+fn step(s: &mut Step) {
+    s.became(before::probe::OldError, after::probe::NewError, "The error gets the name `NewError`.");
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
+  ✓ a1 same: rename probe::OldError probe::NewError (holds: Semilla derives the rename from the syntax tree)
+      places: probe::OldError, probe::NewError
+      entries, in the list below: f1, f4
+  intent (0 claim(s), 1 hint(s); a claim is a proof only if it is proved):
+  · i1 `#[rename(probe::OldError, probe::NewError)] fn step__became_1()` (.semilla/intent/step.rs:3): hint: the check of `--same 'rename probe::OldError probe::NewError'` holds (fact a1 of the agent: holds: Semilla derives the rename from the syntax tree); a hint pairs the old and the new code and explains no body: a claim states the behavior
+  semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
+      note: the claims give no anchor: the intent crate has 2 error(s) of rustc and 0 error(s) of Semilla (`semilla intent check` shows them)
+    changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
+      MIR changes with no claim: `probe::tests::empty_list` (src/lib.rs:15): no template: test, bench, or example code (the intent crate links the libraries only, design 78)
+  changed lines: 8; stated: 6 (form: 6, sentence only: 0; 1 statement); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); expanded code: 10 consequence(s), 1 open difference(s), 2 copied edit(s) (R119-10); changed nodes: 2 in 4 entries, 2 real edits, 0 not mapped; control-flow changes: 6 in entries (1 implicit), 0 in the section of R92.4-1
+  the errors of the intent files (the compiler; each statement at an error is false):
+  > error[E0423]: cannot find value `OldError` in crate `before::probe`
+  >  --> .semilla/intent/step.rs:3:29
+  >   |
+  > 3 |     s.became(before::probe::OldError, after::probe::NewError, "The error gets the name `NewError`.");
+  >   |                             ^^^^^^^^
+  >   |
+  >   = note: an enum named `before::probe::OldError` exists in another namespace
+  >   = note: you might have meant to use one of the enum's variants
+  > error[E0423]: cannot find value `NewError` in crate `after::probe`
+  >  --> .semilla/intent/step.rs:3:53
+  >   |
+  > 3 |     s.became(before::probe::OldError, after::probe::NewError, "The error gets the name `NewError`.");
+  >   |                                                     ^^^^^^^^
+  >   |
+  >   = note: an enum named `after::probe::NewError` exists in another namespace
+  >   = note: you might have meant to use one of the enum's variants
+  what each statement proves:
+  s.became at .semilla/intent/step.rs:3 (group `step`, a1): the form holds; only it explains 6 changed line(s): src/lib.rs:2, src/lib.rs:6, src/lib.rs:7, src/lib.rs:-2, src/lib.rs:-6, src/lib.rs:-7
+  check: Semilla derives the rename from the syntax tree
+  judgment: not decided: no compiled form of the fact: the compiler gives an error at this statement: error[E0423]: cannot find value `OldError` in crate `before::probe`
+  causes: no control-flow change; 0 indirect difference(s) name it as a possible cause
+  no proposal: 0 of 8 changed line(s) after the file
+  real edits:
+  item `probe::tests::empty_list`:
+  ◆ f2 replace (Semilla; R90.2-2, 7 changed MIR elements; the compiled code of this entry and of f3 shares a changed MIR element (R106.12-1)): changed expression `[]` → `[0][..0]` at `probe::tests::empty_list/S0/args[0]/args[0]/operand` [semantics · code different]
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 1 point(s) come in (graph: +1 call (`array::<impl Index<RangeTo<usize>> for [u32; 1]>::index`), 1 changed condition (`assert_eq!(first(&[]), Err(OldError::Empty), "an empty list")` → `assert_eq!(first(&[0][..0]), Err(NewError::Empty), "the empty list")`, implicit), 1 changed panic call (`assert_eq!(first(&[]), Err(OldError::Empty), "an empty list")` → `assert_eq!(first(&[0][..0]), Err(NewError::Empty), "the empty list")`), +2 arrows, −1 arrow); to confirm it: `s.changed("probe::tests::empty_list", "");`
+      affected bodies: probe::tests::empty_list (with 1 other edit of this body)
+      graph: +1 call (`array::<impl Index<RangeTo<usize>> for [u32; 1]>::index`), 1 changed condition (`assert_eq!(first(&[]), Err(OldError::Empty), "an empty list")` → `assert_eq!(first(&[0][..0]), Err(NewError::Empty), "the empty list")`, implicit), 1 changed panic call (`assert_eq!(first(&[]), Err(OldError::Empty), "an empty list")` → `assert_eq!(first(&[0][..0]), Err(NewError::Empty), "the empty list")`), +2 arrows, −1 arrow
+      control flow: + call `array::<impl Index<RangeTo<usize>> for [u32; 1]>::index` (src/lib.rs:16): return → call `first`
+      control flow: ~ branch `assert_eq!(first(&[]), Err(OldError::Empty), "an empty list")` → `assert_eq!(first(&[0][..0]), Err(NewError::Empty), "the empty list")` (src/lib.rs:-16, src/lib.rs:16)
+      control flow: ~ panic `assert_eq!(first(&[]), Err(OldError::Empty), "an empty list")` → `assert_eq!(first(&[0][..0]), Err(NewError::Empty), "the empty list")` (src/lib.rs:-16, src/lib.rs:16)
+      control flow: … 2 more (semilla expand --step 0)
+      equivalence: MIR changes alone; the body: MIR changes
+      expansion: `assert_eq!(first(&[0][..0]), Err(NewError::Empty), "the empty list")` at `probe::tests::empty_list/S0` (src/lib.rs:16): expansion changed: changed expression `[]` → `[0][..0]` at `expansion/S0/body/S0/scrutinee/elems[0]/operand/args[0]/operand` [semantics]; changed path `OldError::… (164 characters more; `semilla expand f2 --step 0` shows the full line) …nsion/S0/body/S0/arm[0].body/S0/then/S1/args[3]/args[0]/args[0]` [semantics] (also the change of f3)
+      expanded code: open: it comes from f2, f3, and no fact explains f2, f3: `format_args!("an empty list")` → `format_args!("the empty list")` in the expanded code of `test!` at src/lib.rs:14 (R119-10)
+  ◆ f3 replace (Semilla; R90.2-2, 3 changed MIR elements; the compiled code of this entry and of f2 shares a changed MIR element (R106.12-1)): changed literal `"an empty list"` → `"the empty list"` at `probe::tests::empty_list/S0/args[2]` [semantics · code different]
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.changed("probe::tests::empty_list", "");`
+      affected bodies: probe::tests::empty_list (with 1 other edit of this body)
+      graph: no graph change of its own
+      equivalence: MIR changes alone; the body: MIR changes
+  compiled code that changes with no edit:
+  item `probe::NewError`:
+  ◆ f4 rename (a1; R92.4-1, a line of the public API of a pair; the pair check holds (R90.2-5)): public API: `probe::OldError` is now `probe::NewError` (a different crate can no longer use the old path) [rename · no code]
+      stated by a1: the form holds (`--same 'rename probe::OldError probe::NewError'`)
+  transformations:
+  item `probe::OldError`:
+  ◆ f1 rename (a1; R90.2-5, the pair check holds; equal code (R104.1-3): no other difference, and the pair has no compiled body): renamed `probe::OldError` → `probe::NewError` [rename · code equal]
+      stated by a1: the form holds (`--same 'rename probe::OldError probe::NewError'`)
+      expansion: derived `Debug` of `probe::NewError`: expansion changed: trait impl `<OldError as ::core::fmt::Debug>` removed with: `fn fmt` (the public API can change: a different crate can use the item) [removed]; trait impl `<NewError as ::core::fmt::Debug>` added with: `fn fmt` (the public API can change: a different crate can use the item) [added]
+      expansion: derived `PartialEq` of `probe::NewError`: expansion changed: trait impl `<OldError as ::core::cmp::PartialEq>` removed with: `fn eq` (the public API can change: a different crate can use the item) [removed]; trait impl `<OldError as ::core::marker::StructuralPartialEq>` removed (the… (254 characters more; `semilla expand f1 --step 0` shows the full line) …:StructuralPartialEq>` added (the public API can change: a different crate can use the item) [added]
+      expanded code: consequence: follows from f1 (the definition of each macro on its chain is equal): `#[inline ]` → (no node) in the expanded code of `derive!` at src/lib.rs:1 (2 times); pass B for the 2 body(ies) of the expansions at src/lib.rs:1: the compiled code is equal (R119-10)
+      expanded code: consequence: follows from f1 (the definition of each macro on its chain is equal): `impl ::core ::cmp ::PartialEq  for` → (no node) in the expanded code of `derive!` at src/lib.rs:1; pass B for the 2 body(ies) of the expansions at src/lib.rs:1: the compiled code is equal (R119-10)
+      expanded code: consequence: follows from f1 (the definition of each macro on its chain is equal): `impl ::core ::fmt ::Debug  for OldError ` → (no node) in the expanded code of `derive!` at src/lib.rs:1; pass B for the 2 body(ies) of the expansions at src/lib.rs:1: the compiled code is equal (R119-10)
+      expanded code: … 5 more (semilla expand --macros --step 0)
+  cover: each of the 8 changed line(s) is in a fact
+  map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  control flow: 1 body
+    probe::tests::empty_list (src/lib.rs:15): graph changes: +1 call, 1 changed condition, 1 changed panic call, +2 arrows, −1 arrow; MIR changes
+  expansions: 3 changed, 1 equal
+    derive `Debug` at `probe::NewError` (src/lib.rs:1): expansion changed: `derive Debug` (crate core): trait impl `<OldError as ::core::fmt::Debug>` removed with: `fn fmt` (the public API can change: a different crate can use the item) [removed]; trait impl `<NewError as ::core::fmt::Debug>` added with: `fn fmt` (the public API can change: a different crate can use the item) [added]; the input of the call changes
+    derive `PartialEq` at `probe::NewError` (src/lib.rs:1): expansion changed: `derive PartialEq` (crate core): trait impl `<OldError as ::core::cmp::PartialEq>` removed with: `fn eq` (the public API can change: a different crate can use the item) [removed]; trait impl `<OldError as ::core::marker::… (319 characters more; `semilla expand --step 0` shows the full line) …he public API can change: a different crate can use the item) [added]; the input of the call changes
+    `assert_eq!(first(&[0][..0]), Err(NewError::Empty), "the empty list")` at `probe::tests::empty_list/S0` (src/lib.rs:16): expansion changed: `macro assert_eq` (crate core): changed expression `[]` → `[0][..0]` at `expansion/S0/body/S0/scrutinee/elems[0]/operand/args[0]/operand` [semantics]; chang… (190 characters more; `semilla expand --step 0` shows the full line) …0/body/S0/arm[0].body/S0/then/S1/args[3]/args[0]/args[0]` [semantics]; the input of the call changes
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+remaining diff: 0 hunk(s), 0 of 8 changed line(s) with no proposal; 2 proposed by Semilla (1 statement)
+=== positions
+◆ f2 replace (Semilla; R90.2-2, 7 changed MIR elements; the compiled code of this entry and of f3 shares a changed MIR element (R106.12-1)): changed expression `[]` → `[0][..0]` at `probe::tests::empty_list/S0/args[0]/args[0]/operand` [semantics · code different]
+    lines: src/lib.rs:16, src/lib.rs:-16
+◆ f3 replace (Semilla; R90.2-2, 3 changed MIR elements; the compiled code of this entry and of f2 shares a changed MIR element (R106.12-1)): changed literal `"an empty list"` → `"the empty list"` at `probe::tests::empty_list/S0/args[2]` [semantics · code different]
+    lines: src/lib.rs:16, src/lib.rs:-16
+◆ f4 rename (a1; R92.4-1, a line of the public API of a pair; the pair check holds (R90.2-5)): public API: `probe::OldError` is now `probe::NewError` (a different crate can no longer use the old path) [rename · no code]
+    no position
+◆ f1 rename (a1; R90.2-5, the pair check holds; equal code (R104.1-3): no other difference, and the pair has no compiled body): renamed `probe::OldError` → `probe::NewError` [rename · code equal]
+    lines: src/lib.rs:2, src/lib.rs:6-7, src/lib.rs:-2, src/lib.rs:-6-7

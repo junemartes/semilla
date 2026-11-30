@@ -447,6 +447,27 @@ fn follow_lines(fact: &Fact, trees: [&Workspace; 2]) -> Vec<Position> {
     Position::normal(out)
 }
 
+/// [R119-21] True when no line of the list holds a token of the parser library that is not
+/// trivia: each line has only layout and comments.
+fn layout_only(tree: &Workspace, file: &str, lines: &[usize]) -> bool {
+    use semilla_syntax::rs::{self, AstNode, Edition, SyntaxElement};
+    let Some(text) = tree.rust_files.get(file) else {
+        return false;
+    };
+    let (source, _) = rs::parse_checked(text, Edition::CURRENT);
+    let index = rs::Lines::new(text);
+    source
+        .syntax()
+        .descendants_with_tokens()
+        .filter_map(SyntaxElement::into_token)
+        .filter(|token| !token.kind().is_trivia())
+        .all(|token| {
+            let range = token.text_range();
+            let (first, last) = (index.pos(usize::from(range.start())).0, index.pos(usize::from(range.end())).0);
+            !lines.iter().any(|line| (first..=last).contains(line))
+        })
+}
+
 /// The innermost item of a tree that has a line of a file.
 fn innermost<'w>(tree: &'w Workspace, file: &str, line: usize) -> Option<&'w semilla_syntax::Item> {
     tree.items
@@ -462,13 +483,19 @@ fn innermost<'w>(tree: &'w Workspace, file: &str, line: usize) -> Option<&'w sem
 /// member of the item tree) states an entry of its scope when each changed line of the entry
 /// is a line of the node of its item: the new or the removed code itself. A use of the thing
 /// in another node (a struct literal that sets a new field) is an edit that it does not state.
+/// [R119-21] A line of the entry outside the node that holds no token of the parser library (a
+/// blank line, a comment between two items) is no part of an edit: it does not take the
+/// statement away.
 fn form_source(fact: &Fact, report: &StepReport, trees: [&Workspace; 2]) -> Option<(String, String, State)> {
     let inside = item_of(fact).is_some_and(|item| {
         fact.positions.iter().all(|position| {
-            trees[usize::from(!position.old)]
-                .items
-                .get(item)
-                .is_some_and(|node| node.file == position.file && node.line_start <= position.start && position.end <= node.line_end)
+            let tree = trees[usize::from(!position.old)];
+            tree.items.get(item).is_some_and(|node| {
+                let outside: Vec<usize> = (position.start..=position.end)
+                    .filter(|line| !(node.line_start..=node.line_end).contains(line))
+                    .collect();
+                node.file == position.file && (outside.is_empty() || layout_only(tree, &position.file, &outside))
+            })
         })
     });
     let one_side = |id: &str| {

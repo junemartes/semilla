@@ -75,7 +75,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       graph: +1 body, +4 calls, +3 branches, +1 panic (`assert!(Flags(3).clone() == Flags(3) && Flags(3).size() == 3 && Flags::NAME == "Flags")`), +1 return, +11 arrows
       control flow: + graph of `depot::tests::made::made_type`: 10 points, 11 arrows (semilla expand --step 0)
       expansion: `#[test]` at `depot::tests::made::made_type` (src/tests/made.rs:3): expansion added: makes `depot::tests::made::test`, `depot::tests::made::made_type`
-      expanded code: open: it comes from f1, f2, and no fact explains f2: `[ & base_is_one   ]` → `[ & base_is_one   ,` in the expanded code of `test harness!` at  (R119-10)
+      expanded code: open: it comes from f2, and no fact explains f2: `[ & base_is_one   ]` → `[ & base_is_one   ,` in the expanded code of `test harness!` at  (R119-10)
       expanded code: open: it comes from f2, and no fact explains f2: (no node) → `extern crate test ;` in the expanded code of `test!` at src/tests/made.rs:3 (R119-10)
       note: the item that `#[test]` makes next to its item follows it (1 item, 2 bodies; R112.1-4)
   compiled code that changes with no edit:

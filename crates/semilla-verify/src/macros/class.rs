@@ -87,6 +87,9 @@ pub struct Difference {
     /// [R119-17] Each node of the difference is a copy of a changed source range (the relation
     /// `a`, with equal tokens): the difference is the source edit, seen through the macro.
     pub(crate) copies: bool,
+    /// [R119-22] A node of the difference is no copy of a source range: the macro makes it (a
+    /// node of its definition, a node at the call site, a node with no span of the source).
+    pub(crate) made: bool,
     /// [R119-5] The edit of the diff of the expanded code, for the fit of a fact. `None`: a call
     /// with no partner.
     pub(crate) at: Option<At>,
@@ -100,6 +103,9 @@ pub(crate) struct Source {
     pub(crate) side: usize,
     pub(crate) file: String,
     pub(crate) range: (usize, usize),
+    /// [R119-24] The definition that the resolver gives for a copied name (its def path), from
+    /// the record of the driver (R119-9).
+    pub(crate) target: Option<String>,
 }
 
 /// [R119-5] A difference of expanded code as an edit of the diff of the two virtual crates.
@@ -321,10 +327,16 @@ impl Context<'_, '_> {
                     "a" => semilla_syntax::marked::same_tokens(&text, source.get(start..end)?),
                     relation => relation == "d",
                 };
+                let target = row
+                    .target()
+                    .and_then(|target| usize::try_from(target).ok())
+                    .and_then(|target| found.record.index.n.get(target))
+                    .map(|named| named.p.clone());
                 kept.then(|| Source {
                     side,
                     file: file.to_string(),
                     range: (start, end),
+                    target,
                 })
             })
             .collect()
@@ -356,6 +368,13 @@ impl Context<'_, '_> {
             .get(file)
             .and_then(|source| source.get(start..end))
             .is_some_and(|source| semilla_syntax::marked::same_tokens(text, source) && self.changed.overlaps(side, file, (start, end)))
+    }
+
+    /// [R119-22] True when the difference has a node that is no copy of a source range (the
+    /// relation `a` with equal tokens): the macro makes it.
+    fn made(&self, origins: &[Origin]) -> bool {
+        let nodes: usize = self.nodes.iter().flatten().map(|(_, marks)| marks.len()).sum();
+        nodes > origins.iter().filter(|origin| origin.copy).count()
     }
 
     /// [R119-13] The file of each node of a side whose span has the relation `x` (a span outside
@@ -399,6 +418,7 @@ impl Difference {
             .collect::<BTreeSet<String>>()
             .into_iter()
             .collect();
+        let made = context.made(&origins);
         let class = if origins.iter().any(|origin| origin.changed) {
             Class::FromEdit
         } else if !definitions.is_empty() {
@@ -419,6 +439,7 @@ impl Difference {
             sources: [0, 1].into_iter().flat_map(|side| context.sources(side)).collect(),
             reads: [0, 1].into_iter().flat_map(|side| context.reads(side)).collect(),
             copies: context.copies(),
+            made,
             at: None,
             call: 0,
         }
@@ -488,7 +509,10 @@ impl Difference {
     }
 
     /// Each changed source range of the input of an expansion of the chains: the call site, and
-    /// for an attribute or a derive the item of pass A that holds the call site.
+    /// for an attribute or a derive the item of pass A that holds the call site. [R119-23] A pass
+    /// of the compiler over the syntax tree (the kind `pass` of the record, such as the test
+    /// harness) has no call that the source writes, so it has no input: its nodes come from the
+    /// inner expansions of its chain.
     fn inputs(context: &Context<'_, '_>, chains: &[Vec<usize>; 2]) -> Vec<Source> {
         [0, 1]
             .into_iter()
@@ -497,6 +521,7 @@ impl Difference {
                 chains[side]
                     .iter()
                     .filter_map(|expansion| found.record.expansion(*expansion))
+                    .filter(|expansion| expansion.k != "pass")
                     .filter_map(|expansion| Some((expansion, expansion.c?)))
                     .filter_map(|(expansion, place)| Some((expansion, found.record.file(place)?, place)))
                     .flat_map(|(expansion, file, place)| {
@@ -510,6 +535,7 @@ impl Difference {
                         side,
                         file: file.to_string(),
                         range,
+                        target: None,
                     })
                     .collect::<Vec<_>>()
             })

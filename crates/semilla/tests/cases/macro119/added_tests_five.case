@@ -1,0 +1,225 @@
+note: five test functions with `assert_eq!` calls come into a test module, with comments and blank lines between them; five equal `added` statements: each form holds, and the entry, the list of the statements, and the summary say the same thing for each (R119-21); the line of the test harness comes from the five entries, not from the comment entry or the changed `use` line (R119-23)
+option: --intent
+option: .semilla/intent/step.rs
+=== both Cargo.toml
+[package]
+name = "probe"
+version = "0.1.0"
+edition = "2021"
+=== old src/lib.rs
+pub fn two() -> u32 {
+    2
+}
+
+#[cfg(test)]
+mod tests {
+    use super::two;
+
+    #[test]
+    fn two_is_two() {
+        assert_eq!(two(), 2);
+    }
+}
+=== new src/lib.rs
+pub fn two() -> u32 {
+    2
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn two_is_two() {
+        assert_eq!(two(), 2);
+    }
+
+    // The sum of two calls.
+    #[test]
+    fn sum_is_four() {
+        assert_eq!(two() + two(), 4);
+    }
+
+    // The product of two calls.
+
+    #[test]
+    fn product_is_four() {
+        assert_eq!(two() * two(), 4);
+    }
+
+    /// The difference of two calls.
+    #[test]
+    fn difference_is_zero() {
+        assert_eq!(two() - two(), 0);
+        assert_eq!(two(), two());
+    }
+
+    #[test]
+    fn quotient_is_one() {
+        assert_eq!(two() / two(), 1);
+    }
+
+
+    // The rest of a division.
+    #[test]
+    fn rest_is_zero() {
+        assert_eq!(two() % two(), 0);
+    }
+}
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.rs
+/// The step.
+fn step(s: &mut Step) {
+    s.added("probe::tests::sum_is_four", "A test of the sum.");
+    s.added("probe::tests::product_is_four", "A test of the product.");
+    s.added("probe::tests::difference_is_zero", "A test of the difference.");
+    s.added("probe::tests::quotient_is_one", "A test of the quotient.");
+    s.added("probe::tests::rest_is_zero", "A test of the rest.");
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
+  ✓ a1 change: `probe::tests::sum_is_four` "A test of the sum." (holds: no reject)
+      places: probe::tests::sum_is_four
+      note: Semilla shows `probe::tests::sum_is_four` as added: the fact covers no existing code
+  ✓ a2 change: `probe::tests::product_is_four` "A test of the product." (holds: no reject)
+      places: probe::tests::product_is_four
+      note: Semilla shows `probe::tests::product_is_four` as added: the fact covers no existing code
+  ✓ a3 change: `probe::tests::difference_is_zero` "A test of the difference." (holds: no reject)
+      places: probe::tests::difference_is_zero
+      note: Semilla shows `probe::tests::difference_is_zero` as added: the fact covers no existing code
+  ✓ a4 change: `probe::tests::quotient_is_one` "A test of the quotient." (holds: no reject)
+      places: probe::tests::quotient_is_one
+      note: Semilla shows `probe::tests::quotient_is_one` as added: the fact covers no existing code
+  ✓ a5 change: `probe::tests::rest_is_zero` "A test of the rest." (holds: no reject)
+      places: probe::tests::rest_is_zero
+      note: Semilla shows `probe::tests::rest_is_zero` as added: the fact covers no existing code
+  intent (5 claim(s); a claim is a proof only if it is proved):
+  · i1 `#[change(probe::tests::sum_is_four)] fn step__added_1()` (.semilla/intent/step.rs:3) (reason = "A test of the sum."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of its scope that nothing else explains (design 102)
+  · i2 `#[change(probe::tests::product_is_four)] fn step__added_2()` (.semilla/intent/step.rs:4) (reason = "A test of the product."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of its scope that nothing else explains (design 102)
+  · i3 `#[change(probe::tests::difference_is_zero)] fn step__added_3()` (.semilla/intent/step.rs:5) (reason = "A test of the difference."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of its scope that nothing else explains (design 102)
+  · i4 `#[change(probe::tests::quotient_is_one)] fn step__added_4()` (.semilla/intent/step.rs:6) (reason = "A test of the quotient."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of its scope that nothing else explains (design 102)
+  · i5 `#[change(probe::tests::rest_is_zero)] fn step__added_5()` (.semilla/intent/step.rs:7) (reason = "A test of the rest."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of its scope that nothing else explains (design 102)
+  semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
+    changed bodies: 0 equal MIR, 0 explained by claims, 5 MIR changes with no claim
+      MIR changes with no claim: `probe::tests::difference_is_zero` (src/lib.rs:29): no template: test, bench, or example code (the intent crate links the libraries only, design 78)
+      MIR changes with no claim: `probe::tests::product_is_four` (src/lib.rs:23): no template: test, bench, or example code (the intent crate links the libraries only, design 78)
+      MIR changes with no claim: `probe::tests::quotient_is_one` (src/lib.rs:35): no template: test, bench, or example code (the intent crate links the libraries only, design 78)
+      MIR changes with no claim: `probe::tests::rest_is_zero` (src/lib.rs:42): no template: test, bench, or example code (the intent crate links the libraries only, design 78)
+      MIR changes with no claim: `probe::tests::sum_is_four` (src/lib.rs:16): no template: test, bench, or example code (the intent crate links the libraries only, design 78)
+  changed lines: 34; stated: 25 (form: 25, sentence only: 0; 5 statements); for Semilla: 9; guaranteed by Semilla: 9 (2 entries); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); expanded code: 6 consequence(s), 0 open difference(s) (R119-10); changed nodes: 8 in 7 entries, 5 real edits, 0 not mapped; control-flow changes: 83 in entries (38 implicit), 0 in the section of R92.4-1
+  what each statement proves:
+  s.added at .semilla/intent/step.rs:3 (group `step`, a1): the form holds; only it explains 4 changed line(s): src/lib.rs:15, src/lib.rs:16, src/lib.rs:17, src/lib.rs:18
+  check: the step adds `probe::tests::sum_is_four` (R105.3-8, R119-11)
+  judgment: not decided: new code with no old partner
+  causes: hidden effects: +1 overflow check (implicit), +1 branch (`assert_eq!(two() + two(), 4)`, implicit), +1 panic (implicit), +4 arrows (implicit); control flow: +1 body, +2 calls, +1 panic (`assert_eq!(two() + two(), 4)`), +1 return, +3 arrows; 0 indirect difference(s) name it as a possible cause
+  s.added at .semilla/intent/step.rs:4 (group `step`, a2): the form holds; only it explains 4 changed line(s): src/lib.rs:22, src/lib.rs:23, src/lib.rs:24, src/lib.rs:25
+  check: the step adds `probe::tests::product_is_four` (R105.3-8, R119-11)
+  judgment: not decided: new code with no old partner
+  causes: hidden effects: +1 overflow check (implicit), +1 branch (`assert_eq!(two() * two(), 4)`, implicit), +1 panic (implicit), +4 arrows (implicit); control flow: +1 body, +2 calls, +1 panic (`assert_eq!(two() * two(), 4)`), +1 return, +3 arrows; 0 indirect difference(s) name it as a possible cause
+  s.added at .semilla/intent/step.rs:5 (group `step`, a3): the form holds; only it explains 8 changed line(s): src/lib.rs:26, src/lib.rs:27, src/lib.rs:28, src/lib.rs:29, src/lib.rs:30, src/lib.rs:31, and 2 more
+  check: the step adds `probe::tests::difference_is_zero` (R105.3-8, R119-11)
+  judgment: not decided: new code with no old partner
+  causes: hidden effects: +1 overflow check (implicit), +2 branches (implicit), +1 panic (implicit), +6 arrows (implicit); control flow: +1 body, +4 calls, +2 panics, +1 return, +5 arrows; 0 indirect difference(s) name it as a possible cause
+  s.added at .semilla/intent/step.rs:6 (group `step`, a4): the form holds; only it explains 5 changed line(s): src/lib.rs:34, src/lib.rs:35, src/lib.rs:36, src/lib.rs:37, src/lib.rs:38
+  check: the step adds `probe::tests::quotient_is_one` (R105.3-8, R119-11)
+  judgment: not decided: new code with no old partner
+  causes: hidden effects: +1 division by zero check (implicit), +1 branch (`assert_eq!(two() / two(), 1)`, implicit), +1 panic (implicit), +4 arrows (implicit); control flow: +1 body, +2 calls, +1 panic (`assert_eq!(two() / two(), 1)`), +1 return, +3 arrows; 0 indirect difference(s) name it as a possible cause
+  s.added at .semilla/intent/step.rs:7 (group `step`, a5): the form holds; only it explains 4 changed line(s): src/lib.rs:41, src/lib.rs:42, src/lib.rs:43, src/lib.rs:44
+  check: the step adds `probe::tests::rest_is_zero` (R105.3-8, R119-11)
+  judgment: not decided: new code with no old partner
+  causes: hidden effects: +1 remainder by zero check (implicit), +1 branch (`assert_eq!(two() % two(), 0)`, implicit), +1 panic (implicit), +4 arrows (implicit); control flow: +1 body, +2 calls, +1 panic (`assert_eq!(two() % two(), 0)`), +1 return, +3 arrows; 0 indirect difference(s) name it as a possible cause
+  no proposal: 0 of 34 changed line(s) after the file
+  real edits:
+  item `probe::tests::difference_is_zero`:
+  ◆ f3 add (a3; R90.2-3, a body of the new MIR only): added `probe::tests::difference_is_zero` [added · code different]
+      stated by a3: the form holds (s.added: the step adds `probe::tests::difference_is_zero` (R105.3-8, R119-11))
+      affected bodies: probe::tests::difference_is_zero
+      graph: +1 body, +4 calls, +1 overflow check (implicit), +2 branches (implicit), +3 panics (1 implicit), +1 return, +11 arrows (6 implicit)
+      control flow: + graph of `probe::tests::difference_is_zero`: 12 points, 11 arrows (semilla expand --step 0)
+      expansion: `#[test]` at `probe::tests::difference_is_zero` (src/lib.rs:28): expansion added: makes `probe::tests::test`, `probe::tests::difference_is_zero`
+      expanded code: consequence: follows from f3, f4, f5, f6, f7 (the definition of each macro on its chain is equal): `[ & two_is_two   ]` → `[ & difference_is_zero   ,` in the expanded code of `test harness!` at  (R119-10)
+      expanded code: consequence: follows from f3 (the definition of each macro on its chain is equal): (no node) → `extern crate test ;` in the expanded code of `test!` at src/lib.rs:28; pass B for `probe::tests::difference_is_zero`: the body is in one version only (R119-10)
+      note: the item that `#[test]` makes next to its item follows it (1 item, 2 bodies; R112.1-4)
+  item `probe::tests::product_is_four`:
+  ◆ f4 add (a2; R90.2-3, a body of the new MIR only): added `probe::tests::product_is_four` [added · code different]
+      stated by a2: the form holds (s.added: the step adds `probe::tests::product_is_four` (R105.3-8, R119-11))
+      affected bodies: probe::tests::product_is_four
+      graph: +1 body, +2 calls, +1 overflow check (implicit), +1 branch (`assert_eq!(two() * two(), 4)`, implicit), +2 panics (1 implicit), +1 return, +7 arrows (4 implicit)
+      control flow: + graph of `probe::tests::product_is_four`: 8 points, 7 arrows (semilla expand --step 0)
+      expansion: `#[test]` at `probe::tests::product_is_four` (src/lib.rs:22): expansion added: makes `probe::tests::test`, `probe::tests::product_is_four`
+      expanded code: consequence: follows from f4 (the definition of each macro on its chain is equal): (no node) → `extern crate test ;` in the expanded code of `test!` at src/lib.rs:22; pass B for `probe::tests::product_is_four`: the body is in one version only (R119-10)
+      note: the item that `#[test]` makes next to its item follows it (1 item, 2 bodies; R112.1-4)
+  item `probe::tests::quotient_is_one`:
+  ◆ f5 add (a4; R90.2-3, a body of the new MIR only): added `probe::tests::quotient_is_one` [added · code different]
+      stated by a4: the form holds (s.added: the step adds `probe::tests::quotient_is_one` (R105.3-8, R119-11))
+      affected bodies: probe::tests::quotient_is_one
+      graph: +1 body, +2 calls, +1 division by zero check (implicit), +1 branch (`assert_eq!(two() / two(), 1)`, implicit), +2 panics (1 implicit), +1 return, +7 arrows (4 implicit)
+      control flow: + graph of `probe::tests::quotient_is_one`: 8 points, 7 arrows (semilla expand --step 0)
+      expansion: `#[test]` at `probe::tests::quotient_is_one` (src/lib.rs:34): expansion added: makes `probe::tests::test`, `probe::tests::quotient_is_one`
+      expanded code: consequence: follows from f5 (the definition of each macro on its chain is equal): (no node) → `extern crate test ;` in the expanded code of `test!` at src/lib.rs:34; pass B for `probe::tests::quotient_is_one`: the body is in one version only (R119-10)
+      note: the item that `#[test]` makes next to its item follows it (1 item, 2 bodies; R112.1-4)
+  item `probe::tests::rest_is_zero`:
+  ◆ f6 add (a5; R90.2-3, a body of the new MIR only): added `probe::tests::rest_is_zero` [added · code different]
+      stated by a5: the form holds (s.added: the step adds `probe::tests::rest_is_zero` (R105.3-8, R119-11))
+      affected bodies: probe::tests::rest_is_zero
+      graph: +1 body, +2 calls, +1 remainder by zero check (implicit), +1 branch (`assert_eq!(two() % two(), 0)`, implicit), +2 panics (1 implicit), +1 return, +7 arrows (4 implicit)
+      control flow: + graph of `probe::tests::rest_is_zero`: 8 points, 7 arrows (semilla expand --step 0)
+      expansion: `#[test]` at `probe::tests::rest_is_zero` (src/lib.rs:41): expansion added: makes `probe::tests::test`, `probe::tests::rest_is_zero`
+      expanded code: consequence: follows from f6 (the definition of each macro on its chain is equal): (no node) → `extern crate test ;` in the expanded code of `test!` at src/lib.rs:41; pass B for `probe::tests::rest_is_zero`: the body is in one version only (R119-10)
+      note: the item that `#[test]` makes next to its item follows it (1 item, 2 bodies; R112.1-4)
+  item `probe::tests::sum_is_four`:
+  ◆ f7 add (a1; R90.2-3, a body of the new MIR only): added `probe::tests::sum_is_four` [added · code different]
+      stated by a1: the form holds (s.added: the step adds `probe::tests::sum_is_four` (R105.3-8, R119-11))
+      affected bodies: probe::tests::sum_is_four
+      graph: +1 body, +2 calls, +1 overflow check (implicit), +1 branch (`assert_eq!(two() + two(), 4)`, implicit), +2 panics (1 implicit), +1 return, +7 arrows (4 implicit)
+      control flow: + graph of `probe::tests::sum_is_four`: 8 points, 7 arrows (semilla expand --step 0)
+      expansion: `#[test]` at `probe::tests::sum_is_four` (src/lib.rs:15): expansion added: makes `probe::tests::test`, `probe::tests::sum_is_four`
+      expanded code: consequence: follows from f7 (the definition of each macro on its chain is equal): (no node) → `extern crate test ;` in the expanded code of `test!` at src/lib.rs:15; pass B for `probe::tests::sum_is_four`: the body is in one version only (R119-10)
+      note: the item that `#[test]` makes next to its item follows it (1 item, 2 bodies; R112.1-4)
+  syntax only:
+  item `probe::tests::use#0`:
+  ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher; an old node and a new node of one fact: the old node becomes the new node (R92.6-1); 2 nodes): changed `use` line: `use super::two;` → `use super::*;` in `probe::tests` [import · code equal]
+      guaranteed by Semilla: syntax only: no MIR element (import)
+  item `probe::tests`:
+  ◆ f2 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): added comment `// The sum of two calls. // The product of two calls. // The rest of a division.` [docs · no code]
+      guaranteed by Semilla: syntax only: no MIR element (docs)
+  cover: each of the 34 changed line(s) is in a fact
+  map check: 5 compiled difference(s): 5 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  control flow: 5 bodies
+    probe::tests::difference_is_zero (src/lib.rs:29): graph added: 12 points, 11 arrows
+    probe::tests::product_is_four (src/lib.rs:23): graph added: 8 points, 7 arrows
+    probe::tests::quotient_is_one (src/lib.rs:35): graph added: 8 points, 7 arrows
+    probe::tests::rest_is_zero (src/lib.rs:42): graph added: 8 points, 7 arrows
+    probe::tests::sum_is_four (src/lib.rs:16): graph added: 8 points, 7 arrows
+  expansions: 11 added, 2 equal
+    `#[test]` at `probe::tests::sum_is_four` (src/lib.rs:15): expansion added: `attribute macro test` (crate core): makes `probe::tests::test`, `probe::tests::sum_is_four`; the step adds the call or its input
+    6 calls: expansion added: `macro assert_eq` (crate core): 11 line(s) of code; the step adds the call or its input: `probe::tests::sum_is_four/S0`, `probe::tests::product_is_four/S0`, `probe::tests::difference_is_zero/S0`, and 3 more (semilla expand --step 0)
+    `#[test]` at `probe::tests::product_is_four` (src/lib.rs:22): expansion added: `attribute macro test` (crate core): makes `probe::tests::test`, `probe::tests::product_is_four`; the step adds the call or its input
+    `#[test]` at `probe::tests::difference_is_zero` (src/lib.rs:28): expansion added: `attribute macro test` (crate core): makes `probe::tests::test`, `probe::tests::difference_is_zero`; the step adds the call or its input
+    `#[test]` at `probe::tests::quotient_is_one` (src/lib.rs:34): expansion added: `attribute macro test` (crate core): makes `probe::tests::test`, `probe::tests::quotient_is_one`; the step adds the call or its input
+    `#[test]` at `probe::tests::rest_is_zero` (src/lib.rs:41): expansion added: `attribute macro test` (crate core): makes `probe::tests::test`, `probe::tests::rest_is_zero`; the step adds the call or its input
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+  note: 0 removed and 5 added function(s) in `probe::tests`: above 4, Semilla derives a rename or a move only for an item with one candidate
+
+remaining diff: 0 hunk(s), 0 of 34 changed line(s) with no proposal; 0 proposed by Semilla (0 statements)
+=== positions
+◆ f3 add (a3; R90.2-3, a body of the new MIR only): added `probe::tests::difference_is_zero` [added · code different]
+    lines: src/lib.rs:26-33
+◆ f4 add (a2; R90.2-3, a body of the new MIR only): added `probe::tests::product_is_four` [added · code different]
+    lines: src/lib.rs:22-25
+◆ f5 add (a4; R90.2-3, a body of the new MIR only): added `probe::tests::quotient_is_one` [added · code different]
+    lines: src/lib.rs:34-38
+◆ f6 add (a5; R90.2-3, a body of the new MIR only): added `probe::tests::rest_is_zero` [added · code different]
+    lines: src/lib.rs:41-44
+◆ f7 add (a1; R90.2-3, a body of the new MIR only): added `probe::tests::sum_is_four` [added · code different]
+    lines: src/lib.rs:15-18
+◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher; an old node and a new node of one fact: the old node becomes the new node (R92.6-1); 2 nodes): changed `use` line: `use super::two;` → `use super::*;` in `probe::tests` [import · code equal]
+    lines: src/lib.rs:7, src/lib.rs:-7
+◆ f2 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): added comment `// The sum of two calls. // The product of two calls. // The rest of a division.` [docs · no code]
+    lines: src/lib.rs:13-14, src/lib.rs:19-21, src/lib.rs:39-40
