@@ -50,190 +50,230 @@ fn removed_argument(args: &Value) -> Option<String> {
     }
 }
 
-/// Runs one tool call.
-fn call(app: &mut App, name: &str, args: &Value) -> Result<String> {
-    let text = |key: &str| args.get(key).and_then(Value::as_str);
-    // [R83.1-1] A removed argument of the mode is one error line (design 83).
-    if let Some(line) = removed_argument(args) {
-        anyhow::bail!("{line}");
+/// One tool call: the name of the tool and its arguments.
+struct ToolCall<'a> {
+    name: &'a str,
+    args: &'a Value,
+}
+
+impl ToolCall<'_> {
+    /// The text of the argument `key`, if it is a string.
+    fn text(&self, key: &str) -> Option<&str> {
+        self.args.get(key).and_then(Value::as_str)
     }
-    // Each tool runs the build code that the change set changes, in the sandbox (design 28).
-    // Each proof that depends on it has the mark (I6). The result of a tagged commit and
-    // `verify` are reviewer commands: with a limit of the sandbox missing, they do not run it.
-    let (mode, guard) = match name {
-        "verify" => crate::buildcode::reviewer_mode(crate::buildcode::Mode::Run, false),
-        "results" if text("commit").is_some() => crate::buildcode::reviewer_mode(crate::buildcode::Mode::Run, false),
-        _ => (crate::buildcode::Mode::Run, None),
-    };
-    app.mode = mode;
-    // [R85.2-4] The list of the build configurations of the arguments (design 85), as for the
-    // options of the command line.
-    let words = |key: &str| match args.get(key) {
-        Some(Value::Array(list)) => list.iter().filter_map(Value::as_str).map(str::to_string).collect(),
-        Some(Value::String(text)) => vec![text.clone()],
-        _ => Vec::new(),
-    };
-    let flag = |key: &str| args.get(key).and_then(Value::as_bool).unwrap_or(false);
-    let list = crate::configs::Options {
-        release: flag("release"),
-        features: words("features"),
-        all_features: flag("all_features"),
-        no_default_features: flag("no_default_features"),
-        configurations: words("configurations"),
+
+    /// The value of the flag `key`: `false` when it is missing or not a boolean.
+    fn flag(&self, key: &str) -> bool {
+        self.args.get(key).and_then(Value::as_bool).unwrap_or(false)
     }
-    .list()?;
-    app.new_list = Vec::new();
-    crate::configs::set_override(None);
-    match (name, list) {
-        (_, None) => {}
-        ("step" | "tag" | "replay_apply", Some(list)) => app.new_list = list,
-        ("results" | "verify", Some(list)) => crate::configs::set_override(Some(list)),
-        (_, Some(_)) => anyhow::bail!(
-            "{}",
-            crate::configs::form_error(&format!("the tool `{name}` takes no argument of the build configurations"))
-        ),
+
+    /// The strings of the array argument `key`: no entry when it is missing or not an array.
+    fn strings(&self, key: &str) -> Vec<String> {
+        self.args
+            .get(key)
+            .and_then(Value::as_array)
+            .map_or_default(|list| list.iter().filter_map(Value::as_str).map(str::to_string).collect::<Vec<_>>())
     }
-    let guard = guard.map_or_default(|line| format!("{line}\n"));
-    match name {
-        "ops" => {
-            let ops: Vec<&semilla_core::ops::OpInfo> = semilla_core::ops::OPS
-                .iter()
-                .filter(|op| crate::onestep::CLAIMS.contains(&op.name))
-                .collect();
-            Ok(serde_json::to_string_pretty(&ops)?)
+
+    /// The words of the argument `key` of the build configurations: an array of strings or one string.
+    fn words(&self, key: &str) -> Vec<String> {
+        match self.args.get(key) {
+            Some(Value::Array(list)) => list.iter().filter_map(Value::as_str).map(str::to_string).collect(),
+            Some(Value::String(text)) => vec![text.clone()],
+            _ => Vec::new(),
         }
-        "step" => {
-            let strings = |key: &str| {
-                args.get(key)
-                    .and_then(Value::as_array)
-                    .map_or_default(|list| list.iter().filter_map(Value::as_str).map(str::to_string).collect::<Vec<_>>())
-            };
-            let reasons = match args.get("reasons") {
-                Some(Value::Object(map)) => map
+    }
+
+    /// The argument `step` as an index; a value above `usize::MAX` becomes `usize::MAX`.
+    fn step(&self) -> Option<usize> {
+        self.args
+            .get("step")
+            .and_then(Value::as_u64)
+            .map(|step| usize::try_from(step).unwrap_or(usize::MAX))
+    }
+
+    /// Runs the tool call.
+    fn run(&self, app: &mut App) -> Result<String> {
+        let guard = self.prepare(app)?;
+        self.dispatch(app, &guard)
+    }
+
+    /// Sets the mode and the build configurations of the call on `app`, and gives the guard line of
+    /// the sandbox (empty, or one line with its end of line).
+    fn prepare(&self, app: &mut App) -> Result<String> {
+        // [R83.1-1] A removed argument of the mode is one error line (design 83).
+        if let Some(line) = removed_argument(self.args) {
+            anyhow::bail!("{line}");
+        }
+        // Each tool runs the build code that the change set changes, in the sandbox (design 28).
+        // Each proof that depends on it has the mark (I6). The result of a tagged commit and
+        // `verify` are reviewer commands: with a limit of the sandbox missing, they do not run it.
+        let (mode, guard) = match self.name {
+            "verify" => crate::buildcode::reviewer_mode(crate::buildcode::Mode::Run, false),
+            "results" if self.text("commit").is_some() => crate::buildcode::reviewer_mode(crate::buildcode::Mode::Run, false),
+            _ => (crate::buildcode::Mode::Run, None),
+        };
+        app.mode = mode;
+        // [R85.2-4] The list of the build configurations of the arguments (design 85), as for the
+        // options of the command line.
+        let list = crate::configs::Options {
+            release: self.flag("release"),
+            features: self.words("features"),
+            all_features: self.flag("all_features"),
+            no_default_features: self.flag("no_default_features"),
+            configurations: self.words("configurations"),
+        }
+        .list()?;
+        app.new_list = Vec::new();
+        crate::configs::set_override(None);
+        match (self.name, list) {
+            (_, None) => {}
+            ("step" | "tag" | "replay_apply", Some(list)) => app.new_list = list,
+            ("results" | "verify", Some(list)) => crate::configs::set_override(Some(list)),
+            (_, Some(_)) => anyhow::bail!(
+                "{}",
+                crate::configs::form_error(&format!("the tool `{}` takes no argument of the build configurations", self.name))
+            ),
+        }
+        Ok(guard.map_or_default(|line| format!("{line}\n")))
+    }
+
+    /// Runs the tool of the call by its name.
+    fn dispatch(&self, app: &mut App, guard: &str) -> Result<String> {
+        match self.name {
+            "ops" => {
+                let ops: Vec<&semilla_core::ops::OpInfo> = semilla_core::ops::OPS
                     .iter()
-                    .map(|(anchor, text)| format!("{anchor}={}", text.as_str().unwrap_or("")))
-                    .collect(),
-                _ => strings("reasons"),
-            };
-            let request = crate::onestep::StepRequest {
-                intent: text("intent").context("`intent` is required")?.to_string(),
-                group: text("group").map(str::to_string),
-                claims: strings("claims"),
-                same: strings("same"),
-                change: strings("change"),
-                intent_files: app.read_intent_files(&strings("intent").iter().map(std::path::PathBuf::from).collect::<Vec<_>>())?,
-                tags: strings("tags"),
-                reasons,
-                tree: args.get("tree").and_then(Value::as_bool).unwrap_or(false),
-                fast: args.get("fast").and_then(Value::as_bool).unwrap_or(false),
-                configurations: app.new_list.clone(),
-                early: false,
-            };
-            let (text, stored) = app.step_once(&request)?;
-            // [R96.9-1] The answer of the tool has the text: the store write comes first here.
-            app.finish_deferred()?;
-            if !stored {
-                anyhow::bail!("{text}");
+                    .filter(|op| crate::onestep::CLAIMS.contains(&op.name))
+                    .collect();
+                Ok(serde_json::to_string_pretty(&ops)?)
             }
-            Ok(text)
-        }
-        "fact" => {
-            let strings = |key: &str| {
-                args.get(key)
-                    .and_then(Value::as_array)
-                    .map_or_default(|list| list.iter().filter_map(Value::as_str).map(str::to_string).collect::<Vec<_>>())
-            };
-            let step = args
-                .get("step")
-                .and_then(Value::as_u64)
-                .map(|step| usize::try_from(step).unwrap_or(usize::MAX));
-            // Design 62: `reasons` maps a key to its text, as for the tool `step`.
-            let reasons: Vec<String> = args.get("reasons").and_then(Value::as_object).map_or_default(|map| {
-                map.iter()
-                    .map(|(key, value)| format!("{key}={}", value.as_str().unwrap_or_default()))
-                    .collect()
-            });
-            let (text, stored) = match text("commit") {
-                Some(commit) => app.add_to_commit(commit, step, &strings("same"), &strings("change"), &strings("tags"), &reasons)?,
-                // R68.11-1: a reason for a stored step of the session too.
-                None => app.add_facts(
-                    step,
-                    &crate::onestep::FactOptions {
-                        same: &strings("same"),
-                        change: &strings("change"),
-                        tags: &strings("tags"),
-                        reasons: &reasons,
-                        intent: &[],
-                    },
-                    false,
-                )?,
-            };
-            if !stored {
-                anyhow::bail!("{text}");
+            "step" => self.step_tool(app),
+            "fact" => self.fact_tool(app),
+            "remaining" => self.remaining_tool(app),
+            "undo" => app.undo(),
+            "pair_refuse" => app.pair_refuse(
+                self.text("old").context("`old` is required")?,
+                self.text("new").context("`new` is required")?,
+                self.text("reason"),
+            ),
+            "replay_begin" => app.replay_begin(self.text("commit")),
+            "replay_status" => app.replay_status(),
+            "replay_plan" => Ok(serde_json::to_string_pretty(&app.replay_plan()?)?),
+            "replay_apply" => {
+                let plan: crate::plan::Plan = serde_json::from_value(self.args.get("plan").cloned().context("`plan` is required")?)?;
+                let applied = app.replay_apply(&plan, self.flag("full"))?;
+                Ok(applied.text)
             }
-            Ok(text)
+            "replay_end" => app.replay_end(),
+            "replay_abort" => app.replay_abort(),
+            "results" => Ok(format!(
+                "{guard}{}",
+                app.status(self.text("commit"), self.args.get("wait").and_then(Value::as_u64), self.flag("verbose"))?
+            )),
+            "verify" => self.verify_tool(app, guard),
+            "tag" => {
+                let options = crate::aftertag::TagOptions { again: self.flag("again") };
+                // An open item is not an error of the tool: the text names each one.
+                Ok(app.tag_command(self.text("commit"), &options)?.0)
+            }
+            other => anyhow::bail!("unknown tool `{other}`"),
         }
-        "remaining" => {
-            let paths: Vec<std::path::PathBuf> = args
-                .get("intent")
-                .and_then(Value::as_array)
-                .map_or_default(|list| list.iter().filter_map(Value::as_str).map(std::path::PathBuf::from).collect());
-            let files = app.read_intent_files(&paths)?;
-            app.remaining(
-                args.get("step")
-                    .and_then(Value::as_u64)
-                    .map(|step| usize::try_from(step).unwrap_or(usize::MAX)),
-                &files,
+    }
+
+    /// The tool `step`: checks and stores one step.
+    fn step_tool(&self, app: &mut App) -> Result<String> {
+        let reasons = match self.args.get("reasons") {
+            Some(Value::Object(map)) => map
+                .iter()
+                .map(|(anchor, text)| format!("{anchor}={}", text.as_str().unwrap_or("")))
+                .collect(),
+            _ => self.strings("reasons"),
+        };
+        let request = crate::onestep::StepRequest {
+            intent: self.text("intent").context("`intent` is required")?.to_string(),
+            group: self.text("group").map(str::to_string),
+            claims: self.strings("claims"),
+            same: self.strings("same"),
+            change: self.strings("change"),
+            intent_files: app.read_intent_files(&self.strings("intent").iter().map(std::path::PathBuf::from).collect::<Vec<_>>())?,
+            tags: self.strings("tags"),
+            reasons,
+            tree: self.flag("tree"),
+            fast: self.flag("fast"),
+            configurations: app.new_list.clone(),
+            early: false,
+        };
+        let (text, stored) = app.step_once(&request)?;
+        // [R96.9-1] The answer of the tool has the text: the store write comes first here.
+        app.finish_deferred()?;
+        if !stored {
+            anyhow::bail!("{text}");
+        }
+        Ok(text)
+    }
+
+    /// The tool `fact`: adds facts of the agent to a stored step or to a step of a tagged commit.
+    fn fact_tool(&self, app: &mut App) -> Result<String> {
+        let step = self.step();
+        // Design 62: `reasons` maps a key to its text, as for the tool `step`.
+        let reasons: Vec<String> = self.args.get("reasons").and_then(Value::as_object).map_or_default(|map| {
+            map.iter()
+                .map(|(key, value)| format!("{key}={}", value.as_str().unwrap_or_default()))
+                .collect()
+        });
+        let (text, stored) = match self.text("commit") {
+            Some(commit) => app.add_to_commit(
+                commit,
+                step,
+                &self.strings("same"),
+                &self.strings("change"),
+                &self.strings("tags"),
+                &reasons,
+            )?,
+            // R68.11-1: a reason for a stored step of the session too.
+            None => app.add_facts(
+                step,
+                &crate::onestep::FactOptions {
+                    same: &self.strings("same"),
+                    change: &self.strings("change"),
+                    tags: &self.strings("tags"),
+                    reasons: &reasons,
+                    intent: &[],
+                },
                 false,
-                true,
-            )
-            .map(|(text, _)| text)
+            )?,
+        };
+        if !stored {
+            anyhow::bail!("{text}");
         }
-        "undo" => app.undo(),
-        "pair_refuse" => app.pair_refuse(
-            text("old").context("`old` is required")?,
-            text("new").context("`new` is required")?,
-            text("reason"),
-        ),
-        "replay_begin" => app.replay_begin(text("commit")),
-        "replay_status" => app.replay_status(),
-        "replay_plan" => Ok(serde_json::to_string_pretty(&app.replay_plan()?)?),
-        "replay_apply" => {
-            let plan: crate::plan::Plan = serde_json::from_value(args.get("plan").cloned().context("`plan` is required")?)?;
-            let flag = |key: &str| args.get(key).and_then(Value::as_bool).unwrap_or(false);
-            let applied = app.replay_apply(&plan, flag("full"))?;
-            Ok(applied.text)
-        }
-        "replay_end" => app.replay_end(),
-        "replay_abort" => app.replay_abort(),
-        "results" => Ok(format!(
-            "{guard}{}",
-            app.status(
-                text("commit"),
-                args.get("wait").and_then(Value::as_u64),
-                args.get("verbose").and_then(Value::as_bool).unwrap_or(false)
-            )?
-        )),
-        "verify" => {
-            let (cover, result) = app.verify(args.get("final").and_then(Value::as_bool).unwrap_or(false))?;
-            // The line that says what the result covers (batch 5y, A1), then the build code line
-            // of the result (design 28.4), then the configurations.
-            let head: String = crate::app::App::build_code_notice(&result.report)
-                .into_iter()
-                .chain(crate::app::config_lines(&result.report))
-                .fold(String::new(), |mut out, line| {
-                    let _ = writeln!(out, "{line}");
-                    out
-                });
-            Ok(format!("{guard}{cover}\n{head}{}\n{}", result.text, result.tree.render()))
-        }
-        "tag" => {
-            let flag = |key: &str| args.get(key).and_then(Value::as_bool).unwrap_or(false);
-            let options = crate::aftertag::TagOptions { again: flag("again") };
-            // An open item is not an error of the tool: the text names each one.
-            Ok(app.tag_command(text("commit"), &options)?.0)
-        }
-        other => anyhow::bail!("unknown tool `{other}`"),
+        Ok(text)
+    }
+
+    /// The tool `remaining`: the remaining diff of a stored step.
+    fn remaining_tool(&self, app: &mut App) -> Result<String> {
+        let paths: Vec<std::path::PathBuf> = self
+            .args
+            .get("intent")
+            .and_then(Value::as_array)
+            .map_or_default(|list| list.iter().filter_map(Value::as_str).map(std::path::PathBuf::from).collect());
+        let files = app.read_intent_files(&paths)?;
+        app.remaining(self.step(), &files, false, true).map(|(text, _)| text)
+    }
+
+    /// The tool `verify`: checks the full change set.
+    fn verify_tool(&self, app: &mut App, guard: &str) -> Result<String> {
+        let (cover, result) = app.verify(self.flag("final"))?;
+        // The line that says what the result covers, then the build code line of the result
+        // (design 28.4), then the configurations.
+        let head: String = crate::app::App::build_code_notice(&result.report)
+            .into_iter()
+            .chain(crate::app::config_lines(&result.report))
+            .fold(String::new(), |mut out, line| {
+                let _ = writeln!(out, "{line}");
+                out
+            });
+        Ok(format!("{guard}{cover}\n{head}{}\n{}", result.text, result.tree.render()))
     }
 }
 
@@ -278,7 +318,7 @@ pub(crate) fn handle(app: &mut App, message: &Value) -> Option<Value> {
         "tools/call" => {
             let name = params.get("name").and_then(Value::as_str).unwrap_or("");
             let args = params.get("arguments").cloned().unwrap_or(json!({}));
-            Ok(match call(app, name, &args) {
+            Ok(match (ToolCall { name, args: &args }).run(app) {
                 Ok(text) => json!({"content": [{"type": "text", "text": text}]}),
                 Err(error) => {
                     let text = match error.downcast_ref::<crate::app::Rejected>() {
