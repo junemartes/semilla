@@ -42,7 +42,6 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   intent (0 claim(s), 1 hint(s); a claim is a proof only if it is proved):
   · i1 `#[rewrite(shop::fee)] fn fee_half__rewritten_in_1()` (.semilla/intent/step.rs:3): hint: the check of `--same 'rewrite fn fee_half__rewritten_in_1 in .semilla/intent/step.rs'` holds (fact a1 of the agent: holds: the closure pair fits 1 site(s) by the syntax, each with one binding (R110.1-1): `shop::fee` (src/lib.rs:-3)); a hint pairs the old and the new code and explains no body: a claim states the behavior
   semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
-      note: the claims give no anchor: the intent crate has 1 error(s) of rustc and 1 error(s) of Semilla (`semilla intent check` shows them)
     changed bodies: no changed body
   changed lines: 2; stated: 2 (form: 2, sentence only: 0; 1 statement); for Semilla: 0; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 0 real edits, 0 not mapped
   the errors of the intent files (the compiler; each statement at an error is false):
@@ -80,7 +79,6 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
   ! spotlight: inactive code: shop::fee/tail/rhs (no checked configuration compiles `shop::fee`)
   note: to check the changed code that no checked configuration compiles, add `--features fast` to the command (or `--configuration full`)
-  note: the scope `after::shop::fee` of a statement waits for the compiled check (R106.15-1): the item tree of pass A gives no single item of the source for it (a name through a macro, a `cfg` condition, a trait method, or a path of its body that the tree does not resolve)
   note: the scope `after::shop::fee` of a statement names an item that a false `cfg` removes in each checked configuration of the new version: `cfg(feature = "fast")` (R112.2-2); the statement is a fact of the source, and the compiled code has no form of it
 
 remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 0 proposed by Semilla (0 statements)

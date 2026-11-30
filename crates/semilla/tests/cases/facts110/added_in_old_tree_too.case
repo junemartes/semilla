@@ -69,7 +69,6 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
     ✗ false: i2 `#[new(shop::lev)] fn lev_new__added_1()`: `shop::lev` is not in the new tree: it is not an item that the step adds (R110.1-4); the nearest names: `shop::levy` (R105.3-8)
       ✗ anchor: i1 .semilla/intent/step.rs:14:7: [S0120] `#[new(after::shop::tax)]` expects an item that the step adds, and `shop::tax` has a node in the two trees; write `#[change(after::shop::tax)]` or `#[same(after::shop::tax)]`
-      note: the claims give no anchor: the intent crate has 1 error(s) of rustc and 1 error(s) of Semilla (`semilla intent check` shows them)
     changed bodies: 0 equal MIR, 0 explained by claims, 4 MIR changes with no claim, 1 with a claim that is checked later
       MIR changes with no claim: `shop::Bits` (src/lib.rs:1): no template: error[S0112]: the scope path `before::shop::Bits` names no item of the version; candidates: `before::shop::std`
       MIR changes with no claim: `shop::levy` (src/lib.rs:15): an added body: `#[new(shop::levy)] fn levy_new(x: u32) -> bool { let new = after::shop::levy(x); true }`
@@ -161,7 +160,6 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     shop::start (src/lib.rs:3): same graph (the edit keeps the control flow); MIR changes
     shop::tax (src/lib.rs:11): same graph (the edit keeps the control flow); MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
-  note: the scope `after::shop::lev` of a statement waits for the compiled check (R106.15-1): the item tree of pass A gives no single item of the source for it (a name through a macro, a `cfg` condition, a trait method, or a path of its body that the tree does not resolve)
   note: the statement i1 `#[new(after::shop::tax)] fn tax_new__added_1` maps no node: no item of the scope is in the trees of the step
   note: the statement i2 `#[new(after::shop::lev)] fn lev_new__added_1` maps no node: no item of the scope is in the trees of the step
 correct the intent file `.semilla/intent/step.rs` (each error and each false statement is above; `semilla intent check .semilla/intent/step.rs` checks the references and the types), then run: semilla step 'the change' --intent '.semilla/intent/step.rs'

@@ -199,6 +199,9 @@ pub struct FrontIndex {
     pub early: Option<Box<crate::frontnames::EarlyNames>>,
     /// [R114-6] The names that each module of a unit of a library exports.
     exports: BTreeMap<String, BTreeSet<Export>>,
+    /// [R121-2] Each module and name with two definitions in one unit: the unit compiles one,
+    /// and a false `cfg` removes the other one.
+    twins: BTreeSet<(String, String)>,
 }
 
 /// [R112.2-1] The front end record of one tree in a check of a step.
@@ -268,6 +271,9 @@ impl FrontIndex {
                 .insert((name.s.clone(), name.p.clone()));
         }
         for off in &record.off {
+            if record.names.iter().any(|name| name.m == off.m && name.n == off.n && name.w == "d") {
+                self.twins.insert((off.m.clone(), off.n.clone()));
+            }
             let file = usize::try_from(off.r[0])
                 .ok()
                 .and_then(|at| record.f.get(at))
@@ -352,7 +358,7 @@ impl FrontIndex {
         }
         let key = (parent.to_string(), name.to_string());
         let Some(found) = self.names.get(&key) else {
-            if let Some(off) = self.off.get(&key) {
+            if let Some(off) = self.off.get(&key).or_else(|| self.off_twin(parent)) {
                 return Lookup::Off(off);
             }
             return Lookup::Missing(self.nearest_names(parent, name));
@@ -365,6 +371,16 @@ impl FrontIndex {
             return Lookup::Missing(self.nearest_names(parent, name));
         };
         self.one_of(&paths)
+    }
+
+    /// [R121-2] The second definition of the module `parent` that a false `cfg` removes in each
+    /// unit (`#[cfg(feature = "f")] mod m` next to `#[cfg(not(feature = "f"))] mod m`): a name
+    /// that the module of the unit does not have can be in that code, which the compiler did
+    /// not see. `None`: the module has no such definition.
+    fn off_twin(&self, parent: &str) -> Option<&OffItem> {
+        let (module, name) = parent.rsplit_once("::")?;
+        let key = (module.to_string(), name.to_string());
+        self.twins.contains(&key).then(|| self.off.get(&key)).flatten()
     }
 
     /// The answer for the item paths of one name.

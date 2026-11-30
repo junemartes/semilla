@@ -64,7 +64,6 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   · i1 `#[rewrite(shop::tests::limit)] fn limit_half__rewritten_in_1()` (.semilla/intent/step.rs:3): hint: the check of `--same 'rewrite fn limit_half__rewritten_in_1 in .semilla/intent/step.rs'` holds (fact a1 of the agent: holds: the closure pair fits 1 site(s) by the syntax, each with one binding (R110.1-1): `shop::tests::limit` (src/lib.rs:-8)); a hint pairs the old and the new code and explains no body: a claim states the behavior
   · i2 `#[rewrite(shop::tests::checks_the_limit)] fn limit_half__rewritten_in_2()` (.semilla/intent/step.rs:4): hint: the check of `--same 'rewrite fn limit_half__rewritten_in_2 in .semilla/intent/step.rs'` holds (fact a2 of the agent: holds: the closure pair fits 1 site(s) by the syntax, each with one binding (R110.1-1): `shop::tests::checks_the_limit` (src/lib.rs:-13) in the expanded code of 1 call(s): src/lib.rs:11 (R119-6)); a hint pairs the old and the new code and explains no body: a claim states the behavior
   semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
-      note: the claims give no anchor: the intent crate has 2 error(s) of rustc and 2 error(s) of Semilla (`semilla intent check` shows them)
     changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
       MIR changes with no claim: `shop::tests::checks_the_limit` (src/lib.rs:12): no template: test, bench, or example code (the intent crate links the libraries only, design 78)
       MIR changes with no claim: `shop::tests::limit` (src/lib.rs:7): no template: test, bench, or example code (the intent crate links the libraries only, design 78)
@@ -111,11 +110,11 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   what each statement proves:
   s.rewritten_in at .semilla/intent/step.rs:3 (group `limit_half`, a1): the form holds; only it explains 2 changed line(s): src/lib.rs:8, src/lib.rs:-8
   check: the closure pair fits 1 site(s) by the syntax, each with one binding (R110.1-1): `shop::tests::limit` (src/lib.rs:-8)
-  judgment: not decided: no compiled form of the fact: the compiler gives an error at this statement: error[E0433]: cannot find `tests` in `shop`
+  judgment: not decided: no compiled form of the fact: the statement names test, bench, or example code: the record of the compiler has the item, and the intent crate links the libraries only (design 78)
   causes: no control-flow change; 0 indirect difference(s) name it as a possible cause
   s.rewritten_in at .semilla/intent/step.rs:4 (group `limit_half`, a2): the form holds; only it explains 2 changed line(s): src/lib.rs:13, src/lib.rs:-13
   check: the closure pair fits 1 site(s) by the syntax, each with one binding (R110.1-1): `shop::tests::checks_the_limit` (src/lib.rs:-13) in the expanded code of 1 call(s): src/lib.rs:11 (R119-6)
-  judgment: not decided: no compiled form of the fact: the compiler gives an error at this statement: error[E0433]: cannot find `tests` in `shop`
+  judgment: not decided: no compiled form of the fact: the statement names test, bench, or example code: the record of the compiler has the item, and the intent crate links the libraries only (design 78)
   causes: hidden effects: 1 changed condition (`assert_eq!(limit(100), 10)` → `assert_eq!(limit(100), 5)`, implicit), 1 changed panic call (`assert_eq!(limit(100), 10)` → `assert_eq!(limit(100), 5)`, implicit); 0 indirect difference(s) name it as a possible cause
   no proposal: 0 of 4 changed line(s) after the file
   real edits:

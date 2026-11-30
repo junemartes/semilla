@@ -42,8 +42,13 @@ pub fn definition_paths(path: &str, text: &str, links: &BTreeMap<String, Option<
             if resolved == item || resolved.contains('<') || !(resolved.starts_with("before::") || resolved.starts_with("after::")) {
                 continue;
             }
-            for line in text_lines.iter_mut().take(call.lines.1).skip(call.lines.0.saturating_sub(1)) {
-                *line = replace_path(line, item, resolved);
+            // [R121-1] The lowered text is Rust code: a definition path that is no path of the
+            // language (a made name of the item tree) never goes into it, and the statement keeps
+            // the path of the writer. The compiler resolves that path for the version.
+            let range = call.lines.0.saturating_sub(1)..call.lines.1.min(text_lines.len());
+            let changed: Vec<String> = text_lines[range.clone()].iter().map(|line| replace_path(line, item, resolved)).collect();
+            if semilla_intent::methods::is_rust(&changed.join("\n")) {
+                text_lines.splice(range, changed);
             }
         }
     }
@@ -642,7 +647,7 @@ fn member_check(input: &StepInput, call: &Call) -> Option<String> {
 fn one_side(input: &StepInput, item: &str, added: bool) -> Result<String, String> {
     let resolver = crate::astmap::SyntaxClaims::new([input.before, input.after]);
     // [R112.2-1] Before the front end record, the name waits: no tree path places it.
-    let near = resolver.nearest(item);
+    let near = resolver.nearest(&format!("{}{item}", if added { "after::" } else { "before::" }));
     if near.contains(crate::astmap::WAITS) {
         return Err(format!("not placed: `{item}` has no item yet{near}"));
     }
@@ -688,7 +693,8 @@ pub(crate) fn apply(input: &StepInput, bodies: &impl crate::BodyOracle, outcome:
     // them, a statement at their place is false, and a statement that needs the compiled file is
     // not checked.
     let broken = matches!(bodies.intent_anchors(input.step), Some(Err(_)));
-    let messages = if broken { bodies.intent_messages(input.step) } else { Vec::new() };
+    // [R121-3] An error at one statement leaves the file compiled: the messages come also then.
+    let messages = bodies.intent_messages(input.step);
     // [R110.1-2] The cause of no compiled form of each pair of code that holds by the syntax.
     let untranslated: BTreeMap<String, String> = outcome
         .transforms
@@ -780,7 +786,14 @@ pub(crate) fn apply(input: &StepInput, bodies: &impl crate::BodyOracle, outcome:
                 .map(|(_, _, text)| text.lines().next().unwrap_or("").to_string());
             let on_syntax = SYNTAX_KINDS.contains(&call.kind.as_str())
                 && !(call.kind == "change" && claim.is_some_and(|at| !matches!(report.intent_claims[at].result, IntentResult::Stated)));
-            if broken && !on_syntax {
+            let facade_limit = error_here.is_some() && crate::astmap::facade_limit(input, &call.items);
+            if (broken || error_here.is_some()) && !on_syntax {
+                if facade_limit {
+                    entry.result = "not checked".into();
+                    entry.cause = crate::astmap::FACADE_LIMIT.into();
+                    found.push(entry);
+                    continue;
+                }
                 if let Some(text) = &error_here {
                     entry.result = "false".into();
                     entry.cause = format!("the compiler gives an error at this statement: {text}");
@@ -989,7 +1002,11 @@ pub(crate) fn apply(input: &StepInput, bodies: &impl crate::BodyOracle, outcome:
                 }
             }
             if let Some(text) = error_here.filter(|_| matches!(entry.result.as_str(), "the form holds" | "stated")) {
-                entry.judgment = format!("not decided: no compiled form of the fact: the compiler gives an error at this statement: {text}");
+                entry.judgment = if facade_limit {
+                    format!("not decided: no compiled form of the fact: {}", crate::astmap::FACADE_LIMIT)
+                } else {
+                    format!("not decided: no compiled form of the fact: the compiler gives an error at this statement: {text}")
+                };
             }
             found.push(entry);
         }

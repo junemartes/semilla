@@ -6,13 +6,12 @@ use ra_ap_syntax::{AstNode, Edition, TextRange};
 use super::{Body, Finding, Head, KINDS, Kind, Lines, OPTIONS, Scope, arguments, bad_scope_path, closure_form_error, path_list, text_size};
 
 /// [R78.3-2] Reads the heads of the claims of one file and checks the meaning of each attribute.
-/// A file that rustc cannot parse gives no finding here: rustc gives the error.
+/// [R121-3] An item that rustc cannot parse gives no head and no finding here (rustc gives the
+/// error); each other item of the file keeps its head.
 #[must_use]
 pub fn check(path: &str, text: &str) -> (Vec<Head>, Vec<Finding>) {
     let parse = ast::SourceFile::parse(text, Edition::Edition2024);
-    if !parse.errors().is_empty() {
-        return (Vec::new(), Vec::new());
-    }
+    let errors: Vec<TextRange> = parse.errors().iter().map(ra_ap_syntax::SyntaxError::range).collect();
     let mut checker = Checker {
         path,
         text,
@@ -20,7 +19,11 @@ pub fn check(path: &str, text: &str) -> (Vec<Head>, Vec<Finding>) {
         heads: Vec::new(),
         findings: Vec::new(),
     };
-    for item in parse.tree().items() {
+    let clean = |item: &ast::Item| {
+        let range = item.syntax().text_range();
+        !errors.iter().any(|error| range.contains_range(*error) || error.contains_range(range))
+    };
+    for item in parse.tree().items().filter(clean) {
         checker.item(item);
     }
     (checker.heads, checker.findings)

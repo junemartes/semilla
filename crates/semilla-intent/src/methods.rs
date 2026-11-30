@@ -19,7 +19,7 @@ use std::fmt::Write as _;
 
 use crate::heads::{Finding, Lines};
 
-pub use lower::lower;
+pub use lower::{is_rust, lower};
 
 /// [R105.4-1] The marker line before the statements that Semilla reads from the calls. The text
 /// after it is a function of the text before it: Semilla writes it again at each read.

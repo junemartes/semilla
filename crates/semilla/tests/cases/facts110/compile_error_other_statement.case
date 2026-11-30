@@ -56,7 +56,6 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       the input is an exact input of the two versions: correct the claim or the code
   semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
     ✗ false: i2 `#[rewrite()] fn tax_name__rewritten_1()`: the check of `--same 'rewrite fn tax_name__rewritten_1 in .semilla/intent/step.rs'` fails (fact a2 of the agent: false: no site by the syntax (R110.1-1): the old closure fits no changed node of the scope)
-      note: the claims give no anchor: the intent crate has 2 error(s) of rustc and 0 error(s) of Semilla (`semilla intent check` shows them)
     changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
       MIR changes with no claim: `shop::fee` (src/lib.rs:1): the full compare: `#[same(shop::fee)] fn fee_same() {}`; a difference: `#[change(shop::fee)] fn fee_change(x: u32) -> bool { … }` or `#[different(shop::fee)] fn fee_different() -> bool { … }`
       MIR changes with no claim: `shop::tax` (src/lib.rs:5): the full compare: `#[same(shop::tax)] fn tax_same() {}`; a difference: `#[change(shop::tax)] fn tax_change(x: u32) -> bool { … }` or `#[different(shop::tax)] fn tax_different() -> bool { … }`
@@ -74,16 +73,20 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   >   |                                                                       ^^^^ not found in `after::shop`
   what each statement proves:
   s.rewritten_in at .semilla/intent/step.rs:3 (group `fee_half`, a1): the form holds; only it explains 2 changed line(s): src/lib.rs:2, src/lib.rs:-2
-  check: the closure pair fits 1 site(s) by the syntax, each with one binding (R110.1-1): `shop::fee` (src/lib.rs:-2)
-  judgment: not decided: no compiled form of the fact: the intent crate gives no compiled closures for `fn fee_half__rewritten_in_1` (R97.1-1)
+  check: the closure pair fits 1 site(s) by the syntax, each with one binding (R110.1-1): `shop::fee` (src/lib.rs:-2); at the first site the parameter `x` binds to `x`; case table: 2 removed, 2 new
+  judgment: different: f1: case 1 (`assert !Eq(const u32 = 0, const u32 = 10), division_by_zero(x)` is `fails`): removed (before: a panic (`assert !Eq(const u32 = 0, const u32 = 10), division_by_zero(x)`))
   causes: no control-flow change; 0 indirect difference(s) name it as a possible cause
   s.rewritten at .semilla/intent/step.rs:8 (group `tax_name`, a2): false; only it explains 0 changed line(s)
   cause: no site by the syntax (R110.1-1): the old closure fits no changed node of the scope
   no proposal: 0 of 4 changed line(s) after the file
   real edits:
   item `shop::fee`:
-  ◆ f1 replace (a1; R90.2-2, 1 changed MIR element): changed literal `10` → `20` at `shop::fee/tail/rhs` [semantics · code different]
+  ◆ f1 replace (a1; R97.3-1, the form of `fn fee_half__rewritten_in_1` holds at 1 site(s): `shop::fee` (src/lib.rs:2); 4 case(s): 2 removed, 2 new (form); at the first site the parameter `x` binds to `x`; a real edit that the statement states (statement 1)): changed literal `10` → `20` at `shop::fee/tail/rhs` [semantics · code different]
       stated by a1: the form holds (`--same 'rewrite `fn fee_half__rewritten_in_1` (the closure form, .semilla/intent/step.rs)'`)
+      case 1 (`assert !Eq(const u32 = 0, const u32 = 10), division_by_zero(x)` is `fails`): removed (before: a panic (`assert !Eq(const u32 = 0, const u32 = 10), division_by_zero(x)`))
+      case 2 (`assert !Eq(const u32 = 0, const u32 = 10), division_by_zero(x)` is `holds`): removed (before: returns `Div(x, const u32 = 10)`)
+      case 3 (`assert !Eq(const u32 = 0, const u32 = 20), division_by_zero(x)` is `fails`): new (after: a panic (`assert !Eq(const u32 = 0, const u32 = 20), division_by_zero(x)`))
+      case 4 (`assert !Eq(const u32 = 0, const u32 = 20), division_by_zero(x)` is `holds`): new (after: returns `Div(x, const u32 = 20)`)
       affected bodies: shop::fee
       graph: same graph (the edit keeps the control flow)
       equivalence: MIR changes

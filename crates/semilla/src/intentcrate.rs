@@ -7,6 +7,8 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result};
 use semilla_normal::intent::{Compiled, Libraries, Source, compile, fnv, prepare, read_libraries};
 
+mod alone;
+
 /// The result of `semilla intent check` (design 78, part C).
 #[derive(Debug)]
 pub(crate) struct Check {
@@ -23,6 +25,8 @@ pub(crate) struct Check {
     pub took: Duration,
     /// [R78.1-2] The second build of the old tree: its time and true if this check ran it.
     pub second: Option<(Duration, bool)>,
+    /// [R121-3] The place of each statement with an error: the compiled data have no part of it.
+    pub alone: Vec<alone::Place>,
 }
 
 impl Check {
@@ -31,6 +35,40 @@ impl Check {
         let rustc = self.compiled.diagnostics.iter().filter(|d| d.level == "error").count();
         let semilla = self.findings.iter().filter(|f| f.error).count();
         (rustc, semilla)
+    }
+
+    /// [R121-3] The errors of rustc and of Semilla that are not at a statement with an error: an
+    /// error of the file (a `use` line), so no statement of the file has its compiled form.
+    pub(crate) fn file_errors(&self) -> (usize, usize) {
+        let at_file = |file: Option<&str>, line: usize| file.is_none_or(|file| !self.is_alone(file, line));
+        let rustc = self
+            .compiled
+            .diagnostics
+            .iter()
+            .filter(|d| d.level == "error" && at_file(d.file.as_deref(), d.line))
+            .count();
+        let semilla = self.findings.iter().filter(|f| f.error && at_file(Some(&f.file), f.line)).count();
+        (rustc, semilla)
+    }
+
+    /// [R121-5] Each statement with an error, by the path of its file and the name of its
+    /// function: pass A places it by the syntax.
+    pub(crate) fn alone_functions(&self, sources: &[Source]) -> std::collections::BTreeSet<(String, String)> {
+        sources
+            .iter()
+            .flat_map(|source| {
+                semilla_intent::heads::check(&source.path, &source.text)
+                    .0
+                    .into_iter()
+                    .filter(|head| self.is_alone(&source.path, head.line))
+                    .map(|head| (source.path.clone(), head.function))
+            })
+            .collect()
+    }
+
+    /// [R121-3] True if a line of a file is a line of a statement with an error.
+    fn is_alone(&self, file: &str, line: usize) -> bool {
+        self.alone.iter().any(|place| place.has(file, line))
     }
 }
 
@@ -63,8 +101,9 @@ pub(crate) fn check_fast(cache_root: &std::path::Path, root: &std::path::Path, s
     let sources = compile_sources(files, &heads, &findings);
     let mut compiled = compile(&prepared, &sources, root)?;
     clean_panic(&mut compiled, &heads, &sources, |sources| compile(&prepared, sources, root).ok());
-    gated_notes(&mut compiled);
     findings.extend(link_findings(&compiled, &heads));
+    let alone = alone::Statements::new(&sources, &heads).isolate(&mut compiled, &findings, |sources| compile(&prepared, sources, root).ok());
+    gated_notes(&mut compiled);
     generated_places(&mut compiled, &mut findings, files);
     Ok(Some(Check {
         compiled,
@@ -74,6 +113,7 @@ pub(crate) fn check_fast(cache_root: &std::path::Path, root: &std::path::Path, s
         build: Duration::ZERO,
         took: started.elapsed(),
         second: None,
+        alone,
     }))
 }
 
@@ -339,10 +379,13 @@ fn finish(
     clean_panic(&mut compiled, &heads, &sources, |sources| {
         compile(prepared, sources, &oracle.repo.root).ok()
     });
-    gated_notes(&mut compiled);
     qualified_links(&mut compiled, &heads);
     let mut findings = findings;
     findings.extend(link_findings(&compiled, &heads));
+    let alone =
+        alone::Statements::new(&sources, &heads).isolate(&mut compiled, &findings, |sources| compile(prepared, sources, &oracle.repo.root).ok());
+    gated_notes(&mut compiled);
+    qualified_links(&mut compiled, &heads);
     generated_places(&mut compiled, &mut findings, files);
     let build = made.build;
     Ok(Check {
@@ -353,6 +396,7 @@ fn finish(
         build: if build.as_millis() > 50 { build } else { Duration::ZERO },
         took: made.checking.elapsed(),
         second: made.second,
+        alone,
     })
 }
 

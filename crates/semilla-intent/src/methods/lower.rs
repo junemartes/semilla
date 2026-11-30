@@ -55,6 +55,14 @@ pub fn lower(path: &str, text: &str) -> Option<Lowered> {
     })
 }
 
+/// [R121-1] True if a text of lowered statements is Rust code: the parser of the workspace reads
+/// it with no error. A made name of the item tree of Semilla (`k::word#0`, `k::use#1`) is no
+/// path of the language, so a statement with one is not Rust code.
+#[must_use]
+pub fn is_rust(text: &str) -> bool {
+    ast::SourceFile::parse(text, Edition::Edition2024).errors().is_empty()
+}
+
 /// The state of the lowering of one file: the full text, its last line, and the calls.
 struct Lowering<'t> {
     reader: Reader<'t>,

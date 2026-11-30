@@ -68,7 +68,6 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       the input is an exact input of the two versions: correct the claim or the code
   semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
     ✗ false: i2 `#[rewrite()] fn tax_name__rewritten_1()`: the check of `--same 'rewrite fn tax_name__rewritten_1 in .semilla/intent/step.rs'` fails (fact a1 of the agent: false: no site by the syntax (R110.1-1): the old closure fits no changed node of the scope)
-      note: the claims give no anchor: the intent crate has 2 error(s) of rustc and 0 error(s) of Semilla (`semilla intent check` shows them)
     changed bodies: 0 equal MIR, 0 explained by claims, 4 MIR changes with no claim, 1 with a claim that is checked later
       MIR changes with no claim: `shop::Bits` (src/lib.rs:1): no template: error[S0112]: the scope path `before::shop::Bits` names no item of the version; candidates: `before::shop::std`
       with a claim that is checked later: `shop::levy` (src/lib.rs:15): claim i1 (`#[new]`): the check of `#[new]` comes in batch 13d
