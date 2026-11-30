@@ -100,6 +100,7 @@ impl<'a> Kept<'a> {
         for group in &mut fact.sites {
             group.sites.retain(|anchor| !gone_items.contains(&anchor.item));
         }
+        fact.sites.retain(|group| !group.sites.is_empty());
         fold_text(fact);
         let id = fact.id.clone();
         let gone_lines: Vec<String> = outcome

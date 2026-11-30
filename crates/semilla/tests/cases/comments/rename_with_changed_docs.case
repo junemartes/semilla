@@ -45,7 +45,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       docs of `shop::new_tax`, changed in this step: see f3
       comment in the attributes of `shop::new_tax`, changed in this step: see f4
   ◆ f2 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): parameter of `shop::new_tax` added: `y: u32` (the public API can change: a different crate can use the item) [declaration · code different]
-      proposed by Semilla, not confirmed by the agent: a changed declaration; each use whose only change is the counterpart follows it; to confirm it: `s.changed("shop::new_tax", "");`
+      proposed by Semilla, not confirmed by the agent: a changed declaration; the entry has no line of a use; to confirm it: `s.added("shop::new_tax/sig/param[y]", "");`
       affected bodies: shop::new_tax (with 1 other edit of this body)
       graph: no graph change of its own
       equivalence: no result alone (the body has 2 edits; an edit of the fact adds or removes a node); the body: MIR changes

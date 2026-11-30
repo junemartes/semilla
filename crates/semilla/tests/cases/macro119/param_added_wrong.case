@@ -1,0 +1,77 @@
+note: negative: `added` of the parameter `v` that the old signature has too: false, the step is rejected (R119-16)
+must_match: s.added at .semilla/intent/step.rs:3 \(group `step`, a1\): false
+option: --intent
+option: .semilla/intent/step.rs
+=== both Cargo.toml
+[package]
+name = "probe"
+version = "0.1.0"
+edition = "2021"
+=== old src/lib.rs
+pub fn scale(v: i32) -> i32 {
+    v
+}
+
+pub fn run() -> i32 {
+    scale(3)
+}
+=== new src/lib.rs
+pub fn scale(v: i32, k: i32) -> i32 {
+    v
+}
+
+pub fn run() -> i32 {
+    scale(3, 2)
+}
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.rs
+/// The step.
+fn step(s: &mut Step) {
+    s.added("probe::scale/sig/param[v]", "The scale gets a value.");
+}
+=== expected
+exit: 1
+rejected: step 0 "the change" is not stored
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  ✗ fact a1 of the agent is false: `--change 'probe::scale/sig/param[v]=The scale gets a value.'`
+
+  facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
+  ✗ a1 change: `probe::scale/sig/param[v]` "The scale gets a value." (false: `probe::scale/sig/param[v]` is in the old tree too: an added thing has no old partner (write `s.changed`) (R105.3-8))
+      Semilla sees no edit in `probe::scale/sig/param[v]`
+  intent (1 claim(s); a claim is a proof only if it is proved):
+  · i1 `#[change(probe::scale/sig/param[v])] fn step__added_1()` (.semilla/intent/step.rs:3) (reason = "The scale gets a value."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of its scope that nothing else explains (design 102)
+  semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
+    changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
+      MIR changes with no claim: `probe::run` (src/lib.rs:5): the full compare: `#[same(probe::run)] fn run_same() {}`; a difference: `#[change(probe::run)] fn run_change() -> bool { … }` or `#[different(probe::run)] fn run_different() -> bool { … }`
+      MIR changes with no claim: `probe::scale` (src/lib.rs:1): the signature changes (`fn scale (v : i32) -> i32` → `fn scale (v : i32 , k : i32) -> i32`): `#[same(probe::scale)] fn scale(v: i32, k: i32) -> bool { after::probe::scale(v, k) == before::probe::scale(v) }`; a difference: `#[change(probe::scale)] fn scale_change() -> bool { … }` or `#[different(probe::scale)] fn scale_different() -> bool { … }`
+  changed lines: 4; stated: 0 (form: 0, sentence only: 0; 1 statement, 1 explain no line); for Semilla: 4; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 4 (2 statements); no proposal: 0 (0 hunks); changed nodes: 2 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
+  what each statement proves:
+  s.added at .semilla/intent/step.rs:3 (group `step`, a1): false; only it explains 0 changed line(s)
+  cause: `probe::scale/sig/param[v]` is in the old tree too: an added thing has no old partner (write `s.changed`)
+  no proposal: 0 of 4 changed line(s) after the file
+  real edits:
+  item `probe::run`:
+  ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): changed statement `probe::run/tail`: `scale (3)` → `scale (3 , 2)` [declaration · code different]
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.changed(after::probe::run, "");`
+      affected bodies: probe::run
+      graph: same graph (the edit keeps the control flow)
+      equivalence: `probe::run`: MIR changes
+  item `probe::scale`:
+  ◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): parameter of `probe::scale` added: `k: i32` (the public API can change: a different crate can use the item) [declaration · code different]
+      proposed by Semilla, not confirmed by the agent: a changed declaration; the entry has no line of a use; to confirm it: `s.added("probe::scale/sig/param[k]", "");`
+      affected bodies: probe::scale
+      graph: same graph (the edit keeps the control flow)
+      equivalence: `probe::scale`: MIR changes
+      ! public API: the compare does not cover the code of a different crate
+  cover: each of the 4 changed line(s) is in a fact
+  map check: 2 compiled difference(s): 1 direct, 1 indirect, 0 with no cause in the source; 0 mismatch(es)
+    indirect: `probe::scale` (src/lib.rs:1): possible cause f1 (the body names a changed symbol)
+  control flow: 2 bodies
+    probe::run (src/lib.rs:5): same graph (the edit keeps the control flow); MIR changes
+    probe::scale (src/lib.rs:1): same graph; no edit in the body; MIR changes
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+correct the intent file `.semilla/intent/step.rs` (each error and each false statement is above; `semilla intent check .semilla/intent/step.rs` checks the references and the types), then run: semilla step 'the change' --intent '.semilla/intent/step.rs'
+=== positions
+none: the runner has no accepted step for this case

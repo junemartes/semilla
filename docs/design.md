@@ -14691,6 +14691,160 @@ the … version has no hash of the crate". (5) The expansion of `#[test]` copies
 test, so an edit in a test body also gives open lines under the test.
 
 
+### 119.15 The uses of a member, a parameter as a member, and repeats of a source edit (R119-15 to R119-17)
+
+1. [R119-15] **The node of an added or a removed member is one edit.** A member is a node of an
+   item with a name: a field or a variant (an item of the tree that the step adds or removes, of a
+   type that the two trees have), or a parameter of a function (a part `param[NAME]` of the
+   signature on one side only). Each node of the fact of the member that is no declaration node
+   and that is not in the node of a member (a field of a struct literal, a pattern, a `match` arm,
+   a call, a body edit of the function) is an edit of its own: the nodes of one item make one
+   entry (`diffmap/member.rs`, `Members::split`, with the split of R97.4-1 and the trim of
+   R120.5-1). A field of a new variant stays with the variant. The split runs after the shape of
+   the entries, before the sites of the statements, so a pair of code, a stated move, and a stated
+   pair of types join their nodes as before. Then an `added` or a `removed` statement of the
+   member states the entry of the member (R119-11), and the consequences of a derive follow by
+   R119-10. The entry of a use is stated by its own fact or is a proposal of Semilla: no guarantee
+   comes in by the split. The trim also removes a site group with no site left.
+2. [R119-16] **A parameter is a member.** The statement names it by the place of its node, the
+   form of the places of the output: `s.added("shop::scale/sig/param[k]", "")`. The record of the
+   compiler names the function; the parser names the parameter. The scope of the statement is the
+   one node (`Target::node` in `agent.rs`), so it states no other edit of the function. Results:
+   the form holds (the parameter is in the signature of its side only), false (it is in the other
+   signature too), not placed (no parameter of the two trees: the nearest names are not given).
+   `semilla intent doc` (the doc of `s.added`) says how to name it.
+3. [R119-17] **A difference that only repeats the source edit gets no line.** When each node of a
+   difference of expanded code (the two sides) is a copy of a changed source range (the relation
+   `a` with equal tokens, a place that overlaps a changed range of pass A), the copied ranges
+   belong to one entry, and no definition on the chain changes, the difference is the edit of that
+   entry seen through the macro: the entry already shows it. The entries of the copied nodes count,
+   not the input of an outer expansion (the item of `#[test]` holds the edits of other entries).
+   A copy of a name that only a pair of items changes (a rename) has no edit of pass A: its
+   entry is the entry whose lines hold the copied range (R119-12).
+   The count line gets `, N copied edit(s)` (R119-17; a first, longer text made the count line of a step of pull request size longer than the 500 characters of design 38.5). A
+   difference with a node that the macro makes (the pieces of a format string) or with a changed
+   definition stays a line. No rule reads a macro name.
+4. **Property 23, part 4** (`repeat_problems` of the case runner): no line of expanded code under
+   an entry has an old text and a new text that are each a part of the head line of that entry
+   (with no layout), except a line with a changed definition on its chain.
+
+**The cases** (`macro119/`, each with an intent file; the expectation, then the result):
+
+| Case | Expected | Result |
+|---|---|---|
+| `derive_field_literal_stated` | a new field under two derives, a literal in `origin` stated by `s.rewritten`: the member entry is stated by the form, the literal entry by the pair, 2 consequences | as expected |
+| `derive_field_literal_proposed` | the same with no statement of the literal: the literal is a proposal; 2 consequences | as expected |
+| `derive_variant_match_arm` | a new variant under `Debug` and a new arm in `size`: 1 consequence under the variant | as expected (the statement is the claim `i1`) |
+| `derive_field_removed_literal` | a removed field and its literal: 2 consequences | as expected |
+| `param_added_call_site` | a new parameter, stated by its place; the call in `run` is a proposal of its own | as expected; the old line of the signature also shows in the entry of the call (a defect, below) |
+| `param_added_wrong` | `added` of the parameter `v` that the old signature has: false | as expected |
+| `test_body_repeat` | an edit of an argument of `assert_eq!` in a test: no line, the count gives 1 repeat; the edit of the format string stays a line | as expected after one fix: the entries of the input of `#[test]` first gave two entries |
+| `proc_derive_field_changed_crate` | the member entry is stated by the form now (before: a sentence); the derive output stays open (a changed definition) | as expected |
+
+**The changed expected texts** (the write run of the full set, 1140 cases, then eight cases again
+after the rename rule; each line read): 40 case files (7 new). (a) 24 lines of expanded code go
+away, each a copy of the changed argument or literal of its entry: under `test!` (9), `assert_eq!`
+(3), `vec!` (2), `println!` (3, one a renamed path), `format!` (2), and a local or a proc macro
+(5); one of them was a consequence (`front112/test_module_item`), the rest open lines; one more
+in `macro119/proc_derive_rename_stated` (the derive copies the renamed name), and after the
+rename rule 6 lines in 6 more cases (`agent1/ren_*`, `agent1/ch_rename_site_only`,
+`macro118/proc_derive_unchanged_crate`, `rules/each_option_in_one_command`): the copy of a
+renamed name under `test!` or a derive (`limit … limit` → `cap … cap`). The count lines
+give the count of the repeats (27 in the set). (b) A new parameter or a new field with uses
+(`map102/signature_callers_follow`, `map104/call_follows_param`, `rules/call_site_full_text`,
+`rules/field_literal_site`, `macro119/proc_derive_field_changed_crate`): each caller or literal
+is an entry of its own, a proposal; the line `N line(s) follow it` and the site lines go; their
+`must_match` lines and notes follow the new rule. No count of guaranteed lines changes, no form
+count goes down, and no changed line of the git diff goes away. Six unit tests of the old shape
+(`a_parameter_fact_owns_its_call_sites` and others) assert the new rule. Property 23, part 4,
+found 3 lines in the first write run: the copy of a renamed name (fixed by the rule of R119-12
+above), and two lines from three entries (the property reads now only lines from one entry).
+
+**Decided by Claude.** The uses of one item make one entry (an old node and a new node of one
+literal stay one replace, R92.6-1). Only an added or a removed member splits: a changed field type
+and a changed signature keep their uses (the follows of R102.5-1). A repeat with a changed
+definition on its chain stays a line (the safe side).
+
+**Defects and limits.** (1) The old line of a signature with a new parameter has no node on the
+old side: the line assignment gives it also to the entry of a call site in the same file
+(`param_added_call_site`, line `-1`). (2) The hint of an unstated new parameter is still a
+sentence on the function (`s.changed`), not `s.added("…/sig/param[k]")`. (3) The split moves the
+sites of a type change (design 22.6) to the entries of the uses: the head line of the member no
+longer counts its sites. (4) The measure of point 4 (training pull requests with member
+statements) and point 5 (the data for a line "no source edit") are not done. Section 119.16
+corrects (1) and (2) and gives the measure of (4).
+
+### 119.16 The lines and the hint of a parameter entry, and the measure with member statements (R119-18 to R119-20)
+
+1. [R119-18] **A changed line that no edit has goes to the entries whose edits are in the item
+   that holds the line.** The positions pass gives a changed line with no own edit (a line of a
+   hunk next to the line of an edit) to its fact; after a split, the line went to each entry
+   that has an edit of that fact (`remaining::edit_positions`). Now the line goes to the entries
+   with an edit in the innermost item of the line on its side (an anchor of the edit on the old
+   or the new side names that item); with no such entry, to each entry, as before. So the old
+   line of a signature with a new parameter (no node of the parameter on the old side) stays
+   with the entry of the declaration, and the entry of a call site in another function does not
+   get it. No line leaves each entry, and no line goes to an entry that did not have it.
+2. [R119-19] **The hint of an unstated parameter of one signature only is the member form**:
+   `s.added("shop::scale/sig/param[k]", "")` or `s.removed(…)`, the place of the node of the
+   entry (`parameter_side` in `remaining.rs`: the parser resolves the node in one tree only), as
+   for a field (R119-11). The statement passes the check of R119-16.
+3. [R119-20] **An entry of a changed declaration with no line of a use does not say that a use
+   follows it.** The text is `a changed declaration; the entry has no line of a use`; the text
+   `each use whose only change is the counterpart follows it` stays for an entry with follow
+   lines (the lines of the entry outside the item of the declaration).
+
+Test: `a_new_parameter_keeps_its_old_signature_line_and_has_the_member_hint` (the lines of the
+two entries, the hint, the text; each of the three rules off fails it). Cases:
+`macro119/param_added_not_stated` (new: a stated call site and an unstated parameter: the
+member hint, the text of R119-20, the old line `-1` in the parameter entry only), and
+`macro119/param_added_call_site` (the line `-1` leaves the entry of the call site; its hint is
+now one sentence on `probe::run`).
+
+**The changed expected texts** (one write run of the full set, 1148 cases, each changed line
+read): 43 case files. 42 change only the text of R119-20 (49 lines: each entry had no follow
+line). `rules/call_site_full_text` also gets R119-18 (the old line 9 of `wrap` leaves the entry
+of the call site in `both`) and R119-19 (the hint `s.added("depot::wrap/sig/param[by]", "")`).
+No count line changes, no guarantee comes in or goes away, and no changed line of the git diff
+goes away.
+
+**The measure with member statements** (two training pull requests that add or remove members,
+each with a copy of its intent file and the member statements that a writer makes from the git
+diff; before: the binary of the base, after: this change; debug build):
+
+| Pull request | Member statements | Hold | Consequences | Open lines | Repeats | Entries | Output lines (before → after) |
+|---|---|---|---|---|---|---|---|
+| uuid (545 changed lines) | 3: a field of a tuple variant, a removed field, a new trait method | 3 | 0 | 7 | 0 | 93 → 98 | 647 → 657 |
+| indexmap (529 changed lines) | 9: 1 removed and 2 added fields, 2 removed and 4 added methods | 9 | 0 | 12 | 0 | 187 → 187 | 2203 → 2203 |
+
+The base has the member forms (R119-11), so the statements hold before too; the differences are
+the split of R119-15 (uuid: the 5 struct literals of `UuidReadableVisitor` without `expecting`
+are 5 entries of their own, 5 more confirm statements) and the texts of R119-19 and R119-20
+(uuid 17 lines, indexmap 13 lines; one hint of indexmap is `s.added("…::reserve_entries/sig/param[self]", "")`:
+a free function that becomes a method). No consequence comes in: the derive differences of uuid
+(`ErrorKind`, 4 derives) come from the stated variant field and from a second entry of the
+parentheses of the variant (`ParseOther` → `ParseOther( )`) that no fact states (a limit,
+below). 14 open lines read against the code: each is true (a new or a removed assert macro in an
+added or a removed method of indexmap, a removed `write!`, the derive output of the variant, a
+moved `#[test]`). 10 consequence lines of the case set read against the code: each is true. The
+step time does not change (59 s and 59 s, 69 s and 71 s).
+
+**Decided by Claude.** R119-18 reads the innermost item of the line, not the node: a line of a
+hunk with no node is a line of an item. The text of R119-20 applies to each entry of a changed
+declaration, not only to a parameter: the old text was false for each such entry with no use.
+
+**Limits.** (1) A new field of a tuple variant gives two entries: the tuple fields and the
+parentheses of the variant; the second is not stated by `added`, so the derive differences stay
+open (uuid `ErrorKind::ParseOther`). (2) The entry of a removed field whose struct moves in the
+file also holds a line of the struct: `removed` holds but does not state the entry (uuid
+`UuidReadableVisitor.expecting`). (3) An added or a removed method gives open lines for each
+macro call in it that makes code (`debug_assert_eq!`): the line repeats the added item (R119-17
+reads only copies). (4) The data of a line "no source edit" (`module_path!`, `env!`, the edition)
+is not in the record: the expansion data of the compiler has the parent module
+(`ExpnData::parent_module`) and the edition (`ExpnData::edition`) of each expansion, and the
+session has each environment variable that `env!` and `option_env!` read
+(`ParseSess::env_depinfo`); the driver does not record them yet.
+
 ## 120. Batch 17c, parts 4 and 5: the possible causes of an indirect difference
 
 Outside readers audited the output of real pull requests. In two audits, 4 of 10 and 12 of 12 sampled indirect lines named a cause that is not a cause. This section changes only the possible causes of the class "indirect" of R106.22-1. It changes no class, no entry, no owner, no compare result, and no judgment.

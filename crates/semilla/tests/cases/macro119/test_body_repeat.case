@@ -1,0 +1,122 @@
+note: an edit of an argument of `assert_eq!` in a test: the expansion copies the argument, so its difference has only copies of the changed source tokens of the entry; it is no line of its own, and the count line counts it (R119-17); the edit of the format string is made into new nodes by `format!` and stays a line
+must_match: , 1 copied edit\(s\) \(R119-10\)
+option: --intent
+option: .semilla/intent/step.rs
+=== both Cargo.toml
+[package]
+name = "probe"
+version = "0.1.0"
+edition = "2021"
+=== old src/lib.rs
+pub fn two() -> u32 {
+    2
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn two_is_two() {
+        let value = super::two();
+        let text = format!("{} items", value);
+        assert_eq!(text.len(), 7);
+    }
+}
+=== new src/lib.rs
+pub fn two() -> u32 {
+    2
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn two_is_two() {
+        let value = super::two();
+        let text = format!("{} thing", value);
+        assert_eq!(text.len() + 0, 7);
+    }
+}
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.rs
+/// The step.
+fn step(s: &mut Step) {
+    s.changed(after::probe::tests::two_is_two, "The test counts other words and adds zero.");
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
+  ✓ a1 change: `probe::tests::two_is_two` "The test counts other words and adds zero." (holds: the behavior of existing code can change in each item; covers 2 fact(s) in 1 item(s) with 4 changed line(s))
+      places: probe::tests::two_is_two/S1/init/args[0], probe::tests::two_is_two/S2/args[0]
+      entries, in the list below: f1, f2
+  intent (1 claim(s); a claim is a proof only if it is proved):
+  · i1 `#[change(probe::tests::two_is_two)] fn step__changed_1()` (.semilla/intent/step.rs:3) (reason = "The test counts other words and adds zero."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of its scope that nothing else explains (design 102)
+  semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
+      note: the claims give no anchor: the intent crate has 1 error(s) of rustc and 1 error(s) of Semilla (`semilla intent check` shows them)
+    changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
+      MIR changes with no claim: `probe::tests::two_is_two` (src/lib.rs:8): no template: test, bench, or example code (the intent crate links the libraries only, design 78)
+  changed lines: 4; stated: 4 (form: 0, sentence only: 4; 1 statement); for Semilla: 0; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 1 open difference(s), 1 copied edit(s) (R119-10); changed nodes: 2 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 8 in entries (8 implicit), 0 in the section of R92.4-1
+  a1 sentence on `probe::tests::two_is_two`: stated, not checked; only it explains 4 changed lines
+  the errors of the intent files (the compiler; each statement at an error is false):
+  > error[E0433]: cannot find `tests` in `probe`
+  >  --> .semilla/intent/step.rs:3:29
+  >   |
+  > 3 |     s.changed(after::probe::tests::two_is_two, "The test counts other words and adds zero.");
+  >   |                             ^^^^^ could not find `tests` in `probe`
+  >   |
+  > note: found an item that was configured out
+  >  --> src/lib.rs:6:5
+  >   |
+  > 5 | #[cfg(test)]
+  >   |       ---- the item is gated here
+  > 6 | mod tests {
+  >   |     ^^^^^
+  > error[S0112]: the scope path `after::probe::tests::two_is_two` names no item of the version (in `s.changed`)
+  >  --> .semilla/intent/step.rs:3:5
+  >   |
+  > 3 |     s.changed(after::probe::tests::two_is_two, "The test counts other words and adds zero.");
+  >   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  >   = note: `semilla intent explain S0112`
+  what each statement proves:
+  s.changed at .semilla/intent/step.rs:3 (group `step`, a1): stated; only it explains 4 changed line(s): src/lib.rs:10, src/lib.rs:11, src/lib.rs:-10, src/lib.rs:-11
+  check: a sentence (the behavior of existing code can change in each item)
+  judgment: not decided: no compiled form of the fact: the compiler gives an error at this statement: error[E0433]: cannot find `tests` in `probe`
+  causes: hidden effects: +1 overflow check (implicit), +1 panic (implicit), 1 changed condition (`assert_eq!(text.len(), 7)` → `assert_eq!(text.len() + 0, 7)`, implicit), 1 changed panic call (`assert_eq!(text.len(), 7)` → `assert_eq!(text.len() + 0, 7)`, implicit), +3 arrows (implicit), −1 arrow (implicit); 0 indirect difference(s) name it as a possible cause
+  no proposal: 0 of 4 changed line(s) after the file
+  real edits:
+  item `probe::tests::two_is_two`:
+  ◆ f1 replace (a1, i1; R90.2-2, 2 changed MIR elements): changed literal `"{} items"` → `"{} thing"` at `probe::tests::two_is_two/S1/init/args[0]` [semantics · code different]
+      stated by a1, not checked (a sentence on a scope); confirms the proposal of Semilla: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own)
+      affected bodies: probe::tests::two_is_two (with 1 other edit of this body)
+      graph: no graph change of its own
+      equivalence: MIR changes alone; the body: MIR changes
+      expansion: `format!("{} thing", value)` at `probe::tests::two_is_two/S1/init` (src/lib.rs:10): expansion changed: changed literal `"{0} items"` → `"{0} thing"` at `expansion/args[0]/body/tail/args[0]/args[0]` [semantics]
+      expanded code: open: it comes from f1, f2, and no fact explains f1, f2: `format_args!("{0} items",` → `format_args!("{0} thing",` in the expanded code of `test!` at src/lib.rs:7 (R119-10)
+  ◆ f2 replace (a1, i1; R90.2-2, 4 changed MIR elements): changed expression `text.len()` → `text.len() + 0` at `probe::tests::two_is_two/S2/args[0]` [semantics · code different]
+      stated by a1, not checked (a sentence on a scope); confirms the proposal of Semilla: a new shape of the control flow: 2 point(s) come in (graph: +1 overflow check (implicit), +1 panic (implicit), 1 changed condition (`assert_eq!(text.len(), 7)` → `assert_eq!(text.len() + 0, 7)`, implicit), 1 changed panic call (`assert_eq!(text.len(), 7)` → `assert_eq!(text.len() + 0, 7)`, implicit), +3 arrows (implicit), −1 arrow (implicit))
+      affected bodies: probe::tests::two_is_two (with 1 other edit of this body)
+      graph: +1 overflow check (implicit), +1 panic (implicit), 1 changed condition (`assert_eq!(text.len(), 7)` → `assert_eq!(text.len() + 0, 7)`, implicit), 1 changed panic call (`assert_eq!(text.len(), 7)` → `assert_eq!(text.len() + 0, 7)`, implicit), +3 arrows (implicit), −1 arrow (implicit)
+      control flow: + check `overflow: text.len() + 0` (src/lib.rs:11): ok → branch `assert_eq!(text.len() + 0, 7)`, fail → panic `overflow`
+      control flow: + panic `overflow` (src/lib.rs:11)
+      control flow: ~ branch `assert_eq!(text.len(), 7)` → `assert_eq!(text.len() + 0, 7)` (src/lib.rs:-11, src/lib.rs:11)
+      control flow: … 3 more (semilla expand --step 0)
+      equivalence: MIR changes alone; the body: MIR changes
+      expansion: `assert_eq!(text.len() + 0, 7)` at `probe::tests::two_is_two/S2` (src/lib.rs:11): expansion changed: changed expression `text.len()` → `text.len() + 0` at `expansion/S0/body/S0/scrutinee/elems[0]/operand` [semantics]
+  cover: each of the 4 changed line(s) is in a fact
+  map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  control flow: 1 body
+    probe::tests::two_is_two (src/lib.rs:8): graph changes: +1 check, +1 panic, 1 changed condition, 1 changed panic call, +3 arrows, −1 arrow; MIR changes
+  expansions: 2 changed, 1 equal
+    `format!("{} thing", value)` at `probe::tests::two_is_two/S1/init` (src/lib.rs:10): expansion changed: `macro format` (crate alloc): changed literal `"{0} items"` → `"{0} thing"` at `expansion/args[0]/body/tail/args[0]/args[0]` [semantics]; the input of the call changes
+    `assert_eq!(text.len() + 0, 7)` at `probe::tests::two_is_two/S2` (src/lib.rs:11): expansion changed: `macro assert_eq` (crate core): changed expression `text.len()` → `text.len() + 0` at `expansion/S0/body/S0/scrutinee/elems[0]/operand` [semantics]; the input of the call changes
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no proposal; 0 proposed by Semilla (0 statements)
+=== positions
+◆ f1 replace (a1, i1; R90.2-2, 2 changed MIR elements): changed literal `"{} items"` → `"{} thing"` at `probe::tests::two_is_two/S1/init/args[0]` [semantics · code different]
+    lines: src/lib.rs:10, src/lib.rs:-10
+◆ f2 replace (a1, i1; R90.2-2, 4 changed MIR elements): changed expression `text.len()` → `text.len() + 0` at `probe::tests::two_is_two/S2/args[0]` [semantics · code different]
+    lines: src/lib.rs:11, src/lib.rs:-11

@@ -84,6 +84,9 @@ pub struct Difference {
     /// [R119-13] The files that a node of the difference reads (a span of the relation `x`: a
     /// file that the expansion reads, such as the file of `include_str!`).
     pub(crate) reads: BTreeSet<String>,
+    /// [R119-17] Each node of the difference is a copy of a changed source range (the relation
+    /// `a`, with equal tokens): the difference is the source edit, seen through the macro.
+    pub(crate) copies: bool,
     /// [R119-5] The edit of the diff of the expanded code, for the fit of a fact. `None`: a call
     /// with no partner.
     pub(crate) at: Option<At>,
@@ -327,6 +330,34 @@ impl Context<'_, '_> {
             .collect()
     }
 
+    /// [R119-17] True when each node of the two sides is a copy of a changed source range, and
+    /// the difference has a node.
+    fn copies(&self) -> bool {
+        let rows: Vec<(usize, semilla_core::macros::Row, String)> = [0, 1]
+            .into_iter()
+            .flat_map(|side| self.rows(side).into_iter().map(move |(row, text)| (side, row, text)))
+            .collect();
+        !rows.is_empty() && rows.iter().all(|(side, row, text)| self.changed_copy(*side, row, text))
+    }
+
+    /// [R119-17] True for a node that is a copy of a changed source range: the relation `a`,
+    /// the tokens of the source at its place, and a place that overlaps a changed range.
+    fn changed_copy(&self, side: usize, row: &semilla_core::macros::Row, text: &str) -> bool {
+        let found = &self.sides[side];
+        let Some((file_index, start, end)) = row.place().filter(|_| row.relation() == "a") else {
+            return false;
+        };
+        let Some(file) = found.record.file((file_index, start, end)) else {
+            return false;
+        };
+        found
+            .tree
+            .rust_files
+            .get(file)
+            .and_then(|source| source.get(start..end))
+            .is_some_and(|source| semilla_syntax::marked::same_tokens(text, source) && self.changed.overlaps(side, file, (start, end)))
+    }
+
     /// [R119-13] The file of each node of a side whose span has the relation `x` (a span outside
     /// the source and the definition: a file that the expansion reads).
     fn reads(&self, side: usize) -> Vec<String> {
@@ -387,6 +418,7 @@ impl Difference {
             class,
             sources: [0, 1].into_iter().flat_map(|side| context.sources(side)).collect(),
             reads: [0, 1].into_iter().flat_map(|side| context.reads(side)).collect(),
+            copies: context.copies(),
             at: None,
             call: 0,
         }

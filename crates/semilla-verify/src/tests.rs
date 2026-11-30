@@ -2409,21 +2409,28 @@ fn call_bodies(k_calls: bool) -> Vec<(&'static str, BodyStatus, Vec<&'static str
 }
 
 #[test]
-fn a_parameter_fact_owns_its_call_sites() {
+fn a_parameter_fact_gives_each_call_site_an_entry_of_its_own() {
+    // [R119-15] The node of the new parameter is one entry; the call sites of each item are an
+    // entry of their own, with the body of the item.
     let report = run_calls(CALLS, &calls_after(), call_bodies(true));
     assert!(report.uncovered.is_empty(), "{:#?}", report.uncovered);
-    assert_eq!(facts_of(&report), ["parameter demo::f/sig/param[b]"]);
-    let groups: Vec<(String, usize)> = report.facts[0].sites.iter().map(|g| (g.edit.clone(), g.sites.len())).collect();
     assert_eq!(
-        groups,
-        [("add the argument `None`".to_string(), 2), ("add the argument `Some (4)`".to_string(), 1)]
+        facts_of(&report),
+        [
+            "parameter demo::f/sig/param[b]",
+            "parameter demo::g",
+            "parameter demo::h",
+            "parameter demo::k"
+        ]
     );
+    assert!(report.facts[0].sites.is_empty(), "{:?}", report.facts[0].sites);
     assert!(
-        ["demo::g", "demo::h", "demo::k"]
+        report.facts[1..]
             .iter()
-            .all(|b| report.facts[0].affected.contains(&b.to_string())),
-        "{:?}",
-        report.facts[0].affected
+            .zip(["demo::g", "demo::h", "demo::k"])
+            .all(|(fact, body)| fact.affected == [body]),
+        "{:#?}",
+        report.facts
     );
     assert!(report.accepted(), "{report:#?}");
     // A site with more than the forced edit is an ordinary edit (F6).
@@ -2458,8 +2465,10 @@ fn a_removed_argument_with_a_side_effect_is_in_the_spotlight() {
     ];
     let report = run_calls(before, &after, bodies);
     assert!(report.uncovered.is_empty(), "{:#?}", report.uncovered);
+    // [R119-15] The call sites are entries of their own; the entry of the parameter keeps the
+    // spotlight of the side effect that a call loses.
     let fact = &report.facts[0];
-    assert_eq!(fact.sites.len(), 2, "{:?}", fact.sites);
+    assert!(fact.sites.is_empty(), "{:?}", fact.sites);
     assert!(
         fact.spotlight && fact.spotlight_why.as_deref().is_some_and(|w| w.contains("demo::q")),
         "{fact:?}"
@@ -2468,7 +2477,7 @@ fn a_removed_argument_with_a_side_effect_is_in_the_spotlight() {
 }
 
 #[test]
-fn a_field_fact_owns_its_literals_and_patterns() {
+fn a_field_fact_gives_its_literals_and_patterns_an_entry_of_their_own() {
     let before = "pub struct A {\n    pub x: u32,\n}\npub fn make() -> A {\n    A { x: 1 }\n}\npub fn read(a: A) -> u32 {\n    let A { x } = a;\n    x\n}\npub fn other() -> u32 {\n    7\n}\n";
     let after = before
         .replace("    pub x: u32,\n}", "    pub x: u32,\n    pub y: u8,\n}")
@@ -2481,12 +2490,12 @@ fn a_field_fact_owns_its_literals_and_patterns() {
     ];
     let report = run_calls(before, &after, bodies.clone());
     assert!(report.uncovered.is_empty(), "{:#?}", report.uncovered);
-    assert_eq!(facts_of(&report), ["member added demo::A.y"]);
-    let groups: Vec<(String, usize)> = report.facts[0].sites.iter().map(|g| (g.edit.clone(), g.sites.len())).collect();
+    // [R119-15] The literal and the pattern are edits of their own items.
     assert_eq!(
-        groups,
-        [("add the field `y : 0`".to_string(), 1), ("add `..` to the pattern".to_string(), 1)]
+        facts_of(&report),
+        ["member added demo::A.y", "member added demo::make", "member added demo::read"]
     );
+    assert!(report.facts[0].sites.is_empty(), "{:?}", report.facts[0].sites);
     assert!(report.accepted(), "{report:#?}");
     // A changed body that does not use the type stays an indirect-change error.
     let mut changed = bodies;
@@ -4736,10 +4745,10 @@ fn equal_facts_fold_and_different_facts_do_not() {
         texts.contains(&"2 site(s): changed literal `1` → `2`".to_string()) && texts.iter().any(|t| t.starts_with("changed literal `1` → `3`")),
         "{texts:?}"
     );
-    // Phase 1 of the new protocol: the syntax call graph puts the call sites under the parameter.
+    // [R119-15] The call sites of a new parameter are entries of their own, one for each item.
     let report = run_derived(CALLS, &calls_after(), &[]);
-    assert_eq!(report.facts.len(), 1, "{:#?}", report.facts);
-    assert_eq!(report.facts[0].sites.iter().map(|g| g.sites.len()).sum::<usize>(), 3);
+    assert_eq!(report.facts.len(), 4, "{:#?}", report.facts);
+    assert!(report.facts[0].sites.is_empty(), "{:#?}", report.facts);
 }
 
 #[test]
@@ -5084,24 +5093,24 @@ fn each_body_of_a_site_is_affected_or_equal() {
         .iter()
         .find(|fact| fact.description.starts_with("parameter of `demo::charge` added: `rate: u64`"))
         .unwrap_or_else(|| panic!("{:#?}", report.facts));
-    let sites: BTreeSet<String> = fact
-        .sites
-        .iter()
-        .flat_map(|group| group.sites.iter().map(|site| site.item.clone()))
-        .collect();
-    assert_eq!(sites, ["demo::schedule".to_string(), "demo::withdraw".to_string()].into(), "{fact:#?}");
-    assert_eq!(fact.affected, ["demo::charge", "demo::withdraw"], "{fact:#?}");
-    assert_eq!(fact.equal_sites, ["demo::schedule"], "{fact:#?}");
-    // Each body of a site is in one of the two lists.
+    // [R119-15] The call sites are entries of their own: each one keeps its body, affected or
+    // equal, and the entry of the parameter keeps its own body.
+    assert!(fact.sites.is_empty(), "{fact:#?}");
+    assert_eq!(fact.affected, ["demo::charge"], "{fact:#?}");
+    let of = |body: &str| report.facts.iter().find(|fact| fact.at.as_ref().is_some_and(|at| at.item == body));
     assert!(
-        sites.iter().all(|site| fact.affected.contains(site) != fact.equal_sites.contains(site)),
-        "{fact:#?}"
+        of("demo::schedule").is_some_and(|fact| fact.equal_sites == ["demo::schedule"]),
+        "{:#?}",
+        report.facts
+    );
+    assert!(
+        of("demo::withdraw").is_some_and(|fact| fact.affected == ["demo::withdraw"]),
+        "{:#?}",
+        report.facts
     );
     let text = views::text_report(std::slice::from_ref(&report));
     assert!(
-        text.contains(
-            "      affected bodies: demo::charge, demo::withdraw\n      bodies with a changed call site and equal compiled code: demo::schedule\n"
-        ),
+        text.contains("      bodies with a changed call site and equal compiled code: demo::schedule\n"),
         "{text}"
     );
 }
@@ -13053,18 +13062,14 @@ fn a_pattern_site_names_the_exact_edit() {
         );
     let report = run_tree(PATTERNS, &after);
     assert!(report.uncovered.is_empty(), "{report:#?}");
-    assert_eq!(plain_texts(&report), ["field `demo::Tank.cap` added: `u32`"]);
-    let groups: Vec<(String, usize)> = report.facts[0]
-        .sites
-        .iter()
-        .map(|group| (group.edit.clone(), group.sites.len()))
-        .collect();
+    // [R119-15] Each pattern is an entry of its own, with the exact edit as its text.
     assert_eq!(
-        groups,
+        plain_texts(&report),
         [
-            ("add `..` to the pattern".to_string(), 1),
-            ("add the field `cap` to the pattern".to_string(), 1),
-            ("add the field `cap : _c` to the pattern".to_string(), 1)
+            "field `demo::Tank.cap` added: `u32`",
+            "changed expression `demo::a/S0/pat`: `Tank { level }` → `Tank { level , .. }`",
+            "changed expression `demo::b/S0/pat`: `Tank { level }` → `Tank { level , cap }`",
+            "changed expression `demo::c/S0/pat`: `Tank { level }` → `Tank { level , cap : _c }`"
         ]
     );
     // A pattern with a second difference is not a site of the field fact.
@@ -18943,4 +18948,33 @@ fn a_second_look_up_of_a_bad_place_counts_a_second_map_error() {
     // Another place is a new look-up.
     let good = text.find("abc + 5").unwrap();
     assert!(map.node(1, &("src/lib.rs".to_string(), good, good + 3)).is_some());
+}
+
+#[test]
+fn a_new_parameter_keeps_its_old_signature_line_and_has_the_member_hint() {
+    // [R119-18] The old line of the signature has no node of the parameter: it stays with the
+    // entry of the declaration, not with the entry of the call site.
+    let before = "pub fn scale(v: i32) -> i32 {\n    v\n}\n\npub fn run() -> i32 {\n    scale(3)\n}\n";
+    let after = before.replace("v: i32)", "v: i32, k: i32)").replace("scale(3)", "scale(3, 2)");
+    let bodies = vec![
+        ("demo::scale", different(false), vec![]),
+        ("demo::run", different(false), vec!["demo::scale"]),
+    ];
+    let report = run_calls(before, &after, bodies);
+    let lines = |id: &str| {
+        report
+            .facts
+            .iter()
+            .find(|fact| fact.id == id)
+            .map(|fact| fact.positions.iter().map(|position| (position.old, position.start)).collect::<Vec<_>>())
+    };
+    assert_eq!(lines("f1"), Some(vec![(false, 1), (true, 1)]), "{:#?}", report.facts);
+    assert_eq!(lines("f2"), Some(vec![(false, 6), (true, 6)]), "{:#?}", report.facts);
+    // [R119-19] The hint is the member form; [R119-20] the entry has no use, so no use follows it.
+    let text = views::text_report(std::slice::from_ref(&report));
+    assert!(
+        text.contains("a changed declaration; the entry has no line of a use; to confirm it: `s.added(\"demo::scale/sig/param[k]\", \"\");`"),
+        "{text}"
+    );
+    assert!(!text.contains("counterpart follows it"), "{text}");
 }

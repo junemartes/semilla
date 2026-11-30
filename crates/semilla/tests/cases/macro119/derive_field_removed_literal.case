@@ -1,0 +1,116 @@
+note: a removed field under two built-in derives, and the struct literal of a different function that set it: the member node is one entry that `removed` states, the literal is an entry of its own; the derive output follows from the member (R119-15, R119-11, G2)
+must_match: s.removed at .semilla/intent/step.rs:3 \(group `step`, a1\): the form holds
+must_match: expanded code: consequence: follows from f1
+must_match: expanded code: 2 consequence\(s\), 0 open difference\(s\)
+option: --intent
+option: .semilla/intent/step.rs
+=== both Cargo.toml
+[package]
+name = "probe"
+version = "0.1.0"
+edition = "2021"
+=== old src/lib.rs
+#[derive(Clone, PartialEq)]
+pub struct Point {
+    pub x: i32,
+    pub y: i32,
+}
+
+pub fn origin() -> Point {
+    Point { x: 0, y: 0 }
+}
+=== new src/lib.rs
+#[derive(Clone, PartialEq)]
+pub struct Point {
+    pub x: i32,
+}
+
+pub fn origin() -> Point {
+    Point { x: 0 }
+}
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.rs
+/// The step.
+fn step(s: &mut Step) {
+    s.removed(|p: &before::probe::Point| p.y, "The point loses the field `y`.");
+    s.changed(after::probe::origin, "The origin sets one field.");
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
+  ✓ a1 change: `probe::Point.y` "The point loses the field `y`." (holds: no reject)
+      places: probe::Point.y
+      note: Semilla shows `probe::Point.y` as removed: the fact covers no existing code
+  ✓ a2 change: `probe::origin` "The origin sets one field." (holds: no reject)
+      places: probe::origin
+      note: Semilla shows `probe::origin` as removed: the fact covers no existing code
+  intent (2 claim(s); a claim is a proof only if it is proved):
+  · i1 `#[change(probe::Point.y)] fn step__removed_1()` (.semilla/intent/step.rs:3) (reason = "The point loses the field `y`."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of its scope that nothing else explains (design 102)
+  · i2 `#[change(probe::origin)] fn step__changed_2()` (.semilla/intent/step.rs:4) (reason = "The origin sets one field."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of its scope that nothing else explains (design 102)
+  semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
+    changed bodies: 0 equal MIR, 0 explained by claims, 3 MIR changes with no claim
+      MIR changes with no claim: `<probe::Point as core::clone::Clone>::clone` (src/lib.rs:1): the full compare: `#[same(<probe::Point as core::clone::Clone>::clone)] fn clone_same() {}`; a difference: `#[change(<probe::Point as core::clone::Clone>::clone)] fn clone_change() -> bool { … }` or `#[different(<probe::Point as core::clone::Clone>::clone)] fn clone_different() -> bool { … }`
+      MIR changes with no claim: `<probe::Point as core::cmp::PartialEq>::eq` (src/lib.rs:1): the full compare: `#[same(<probe::Point as core::cmp::PartialEq>::eq)] fn eq_same() {}`; a difference: `#[change(<probe::Point as core::cmp::PartialEq>::eq)] fn eq_change() -> bool { … }` or `#[different(<probe::Point as core::cmp::PartialEq>::eq)] fn eq_different() -> bool { … }`
+      MIR changes with no claim: `probe::origin` (src/lib.rs:6): a type of the signature changes (the type `Point` changes: `probe::Point`: − `y: i32`): `#[same(probe::origin)] fn origin() -> bool { let old = before::probe::origin(); let new = after::probe::origin(); true }`; a difference: `#[change(probe::origin)] fn origin_change() -> bool { … }` or `#[different(probe::origin)] fn origin_different() -> bool { … }`
+  changed lines: 3; stated: 3 (form: 1, sentence only: 2; 2 statements); for Semilla: 0; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); expanded code: 2 consequence(s), 0 open difference(s) (R119-10); changed nodes: 3 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 4 in entries (0 implicit), 5 in the section of R92.4-1
+  a2 sentence on `probe::origin`: stated, not checked; only it explains 2 changed lines
+  what each statement proves:
+  s.removed at .semilla/intent/step.rs:3 (group `step`, a1): the form holds; only it explains 1 changed line(s): src/lib.rs:-4
+  check: the step removes `probe::Point.y` (R105.3-8, R119-11)
+  judgment: not decided: removed code with no new partner
+  causes: control flow: −1 call (`impls::<impl Clone for i32>::clone`), +1 arrow, −2 arrows; 2 indirect difference(s) name it as a possible cause
+  s.changed at .semilla/intent/step.rs:4 (group `step`, a2): stated; only it explains 2 changed line(s): src/lib.rs:7, src/lib.rs:-8
+  check: a sentence (no reject)
+  judgment: not decided: a sentence has no form check
+  causes: no control-flow change; 0 indirect difference(s) name it as a possible cause
+  no proposal: 0 of 3 changed line(s) after the file
+  real edits:
+  item `probe::Point.y`:
+  ◆ f1 type change (a1; R90.2-4, a changed declaration; the uses with a MIR change are its bodies; 2 nodes): field `probe::Point.y` removed: `i32` (the public API can change: a different crate can use the item) [removed · code different]
+      stated by a1: the form holds (s.removed: the step removes `probe::Point.y` (R105.3-8, R119-11))
+      affected bodies: <probe::Point as core::clone::Clone>::clone, <probe::Point as core::cmp::PartialEq>::eq
+      through: `probe::Point` (2 bodies), `probe::Point.y` (1 body)
+      graph: −1 call (`impls::<impl Clone for i32>::clone`), +1 arrow, −2 arrows
+      control flow: − call `impls::<impl Clone for i32>::clone` (src/lib.rs:-1): return → return
+      control flow: + arrow call `impls::<impl Clone for i32>::clone` (src/lib.rs:1) → return (src/lib.rs:1) (return)
+      control flow: − arrow call `impls::<impl Clone for i32>::clone` (src/lib.rs:-1) → call `impls::<impl Clone for i32>::clone` (src/lib.rs:-1) (return)
+      equivalence: MIR changes
+      expansion: derived `Clone` of `probe::Point`: expansion changed: changed struct: `Point { x: ::core::clone::Clone::clone(&self.x), y: ::core::clone::Clone::clone(&self.y), }` → `Point { x: ::core::clone::Clone::clone(&self.x) }` at `probe::<Point as ::core::clone::Clone>::clone/tail` [semantics]
+      expansion: derived `PartialEq` of `probe::Point`: expansion changed: changed expression `self.x == other.x && self.y == other.y` → `self.x == other.x` at `probe::<Point as ::core::cmp::PartialEq>::eq/tail` [semantics]
+      expanded code: consequence: follows from f1 (the definition of each macro on its chain is equal): `Point  {` → `Point  {` in the expanded code of `derive!` at src/lib.rs:1; pass B for the 2 body(ies) of the expansions at src/lib.rs:1: the compiled code differs (R119-10)
+      expanded code: consequence: follows from f1 (the definition of each macro on its chain is equal): `self  .x  ` → `self  .x   ==` in the expanded code of `derive!` at src/lib.rs:1; pass B for the 2 body(ies) of the expansions at src/lib.rs:1: the compiled code differs (R119-10)
+      ! public API: the compare does not cover the code of a different crate
+  item `probe::origin`:
+  ◆ f2 replace (a2, i2; R90.2-2, 1 changed MIR element): changed statement `probe::origin/tail`: `Point { x : 0 , y : 0 }` → `Point { x : 0 }` [removed · code different]
+      stated by a2, not checked (a sentence on a scope); confirms the proposal of Semilla: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow))
+      affected bodies: probe::origin
+      graph: same graph (the edit keeps the control flow)
+  compiled code that changes with no edit:
+  body `<probe::Point as core::cmp::PartialEq>::eq` (src/lib.rs:1): graph: −1 branch (`PartialEq: pub x: i32`), +1 arrow, −3 arrows (no entry: no changed node, R98.4-1); the compiled code of the body is in the list of f1
+      control flow: − branch `PartialEq: pub x: i32` (src/lib.rs:-1): false → return, true → return
+      control flow: + arrow entry (src/lib.rs:1) → return (src/lib.rs:1)
+      control flow: − arrow entry (src/lib.rs:-1) → branch `PartialEq: pub x: i32` (src/lib.rs:-1)
+  cover: each of the 3 changed line(s) is in a fact
+  map check: 3 compiled difference(s): 1 direct, 2 indirect, 0 with no cause in the source; 0 mismatch(es)
+    indirect: `<probe::Point as core::clone::Clone>::clone` (src/lib.rs:1): possible cause f1 (the body names a changed symbol; the code of a changed macro definition; the expansion of a macro call)
+    indirect: `<probe::Point as core::cmp::PartialEq>::eq` (src/lib.rs:1): possible cause f1 (the body names a changed symbol; the expansion of a macro call)
+  control flow: 3 bodies
+    <probe::Point as core::clone::Clone>::clone (src/lib.rs:1): graph changes: −1 call, +1 arrow, −2 arrows; no edit in the body; MIR changes; the expansion of derive `Clone` changes (semilla expand src/lib.rs:1 --step 0)
+    <probe::Point as core::cmp::PartialEq>::eq (src/lib.rs:1): graph changes: −1 branch, +1 arrow, −3 arrows; no edit in the body; MIR changes; the expansion of derive `PartialEq` changes (semilla expand src/lib.rs:1 --step 0)
+    probe::origin (src/lib.rs:6): same graph (the edit keeps the control flow); MIR changes
+  expansions: 2 changed
+    derive `Clone` at `probe::Point` (src/lib.rs:1): expansion changed: `derive Clone` (crate core): changed struct: `Point { x: ::core::clone::Clone::clone(&self.x), y: ::core::clone::Clone::clone(&self.y), }` → `Point { x: ::core::clone::Clone::clone(&self.x) }` at `probe::<Point as ::core::clone::Clone>::clone/tail` [semantics]; the input of the call changes
+    derive `PartialEq` at `probe::Point` (src/lib.rs:1): expansion changed: `derive PartialEq` (crate core): changed expression `self.x == other.x && self.y == other.y` → `self.x == other.x` at `probe::<Point as ::core::cmp::PartialEq>::eq/tail` [semantics]; the input of the call changes
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+remaining diff: 0 hunk(s), 0 of 3 changed line(s) with no proposal; 0 proposed by Semilla (0 statements)
+=== positions
+◆ f1 type change (a1; R90.2-4, a changed declaration; the uses with a MIR change are its bodies; 2 nodes): field `probe::Point.y` removed: `i32` (the public API can change: a different crate can use the item) [removed · code different]
+    lines: src/lib.rs:-4
+◆ f2 replace (a2, i2; R90.2-2, 1 changed MIR element): changed statement `probe::origin/tail`: `Point { x : 0 , y : 0 }` → `Point { x : 0 }` [removed · code different]
+    lines: src/lib.rs:7, src/lib.rs:-8

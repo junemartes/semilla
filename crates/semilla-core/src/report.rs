@@ -1691,12 +1691,16 @@ pub struct ExpandedCounts {
     pub consequences: usize,
     /// G3: each other difference.
     pub open: usize,
+    /// [R119-17] The differences whose nodes each copy a changed source token of their one
+    /// entry: the entry shows the edit, so they get no line.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub repeats: usize,
 }
 
 impl ExpandedCounts {
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.consequences + self.open == 0
+        self.consequences + self.open + self.repeats == 0
     }
 
     /// The part of the count line, or an empty text for a step with no such difference.
@@ -1705,8 +1709,13 @@ impl ExpandedCounts {
         if self.is_empty() {
             return String::new();
         }
+        let repeats = if self.repeats == 0 {
+            String::new()
+        } else {
+            format!(", {} copied edit(s)", self.repeats)
+        };
         format!(
-            "; expanded code: {} consequence(s), {} open difference(s) (R119-10)",
+            "; expanded code: {} consequence(s), {} open difference(s){repeats} (R119-10)",
             self.consequences, self.open
         )
     }

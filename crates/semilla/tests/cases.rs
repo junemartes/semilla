@@ -1523,7 +1523,48 @@ fn expanded_problems(output: &str) -> Vec<String> {
             problems.push(format!("a consequence names no stated edit: {line}"));
         }
     }
+    problems.extend(repeat_problems(&lines));
     problems
+}
+
+/// [R119-17] Part 4 of property 23: no line of expanded code under an entry has only the code of
+/// the edit of that entry (its old text and its new text are each a part of the text of the
+/// entry, with no layout). A line with a changed definition on its chain, or from more than one
+/// entry, stays.
+fn repeat_problems(lines: &[&str]) -> Vec<String> {
+    // A line that names one entry as its source; a line from more entries has the code of more
+    // than one edit.
+    let one_entry = |rest: &str| {
+        rest.split_once("from ")
+            .and_then(|(_, ids)| ids.split([' ', ',']).next())
+            .is_some_and(|id| !rest.contains(&format!("from {id}, ")))
+            && !rest.contains("(R119-12")
+    };
+    let flat = |text: &str| text.split_whitespace().collect::<String>();
+    let repeats = |head: &str, line: &str| {
+        line.strip_prefix("expanded code: ")
+            .filter(|rest| !head.is_empty() && !rest.contains("changed definition") && one_entry(rest))
+            .and_then(|rest| rest.split_once(": `"))
+            .and_then(|(_, rest)| rest.split_once(" in the expanded code of "))
+            .and_then(|(texts, _)| texts.split_once(" → "))
+            .map(|(old, new)| [old, new].map(|text| flat(text.trim_matches('`'))))
+            .is_some_and(|texts| {
+                texts
+                    .iter()
+                    .all(|text| !text.is_empty() && text != "(nonode)" && flat(head).contains(text.as_str()))
+            })
+    };
+    lines
+        .iter()
+        .scan("", |head, line| {
+            if line.starts_with("◆ ") {
+                *head = line;
+            }
+            Some((*head, *line))
+        })
+        .filter(|(head, line)| repeats(head, line))
+        .map(|(_, line)| format!("a line of expanded code only repeats the edit of its entry: {line}"))
+        .collect()
 }
 
 /// [R106.11-1] The view of pass A in the output of a step: the count of the changed nodes, the

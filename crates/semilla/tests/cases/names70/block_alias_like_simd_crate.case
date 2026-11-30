@@ -181,7 +181,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       ! unsafe code: the changed body has an `unsafe` block
   item `shop::Bits::get_unchecked`:
   ◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies; 2 nodes): parameter `subblock` of `shop::Bits::get_unchecked` renamed to `index`: `usize` [rename · code equal]
-      proposed by Semilla, not confirmed by the agent: a changed declaration; each use whose only change is the counterpart follows it; to confirm it: `s.changed("shop::Bits::get_unchecked", "");`
+      proposed by Semilla, not confirmed by the agent: a changed declaration; the entry has no line of a use; to confirm it: `s.removed("shop::Bits::get_unchecked/sig/param[subblock]", "");`
       equivalence: no result alone (the body has 2 edits); the body: equivalent (proved by equal MIR)
       docs of `shop::Bits::get_unchecked`, no edit in this step (src/lib.rs:22-23):
           | /// # Safety

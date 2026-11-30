@@ -695,11 +695,13 @@ impl Step {
     /// module, a test function, an `impl` block).
     ///
     /// A member of an item is a thing too: a field (`|p: &after::shop::Point| p.y`, or the string
-    /// `"shop::Point.y"`), a variant (`after::shop::Shape::Line`), an associated item. With
-    /// `removed`, the closure of a field takes the old type (`|p: &before::shop::Point| p.y`).
-    /// A statement that holds states the code of the member; the code that a derive or another
-    /// macro makes from it follows (a consequence). A use of the member in another body (a
-    /// struct literal) is an edit of its own.
+    /// `"shop::Point.y"`), a variant (`after::shop::Shape::Line`), an associated item, a
+    /// parameter of a function (the string `"shop::scale/sig/param[k]"`: the path of the
+    /// function, then `/sig/param[` and the name of the parameter). With `removed`, the closure
+    /// of a field takes the old type (`|p: &before::shop::Point| p.y`). A statement that holds
+    /// states the code of the member; the code that a derive or another macro makes from it
+    /// follows (a consequence). A use of the member in another item (a struct literal, a
+    /// pattern, a `match` arm, a call) is an edit of its own: state it with its own statement.
     ///
     /// **What the output shows.** The lines that only this statement explains, and the result.
     ///

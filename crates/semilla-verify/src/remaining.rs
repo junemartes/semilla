@@ -60,7 +60,7 @@ pub struct EditLines {
 /// the map (designs 92, 94, 97, 101): a part of a fact that a split moves keeps its lines. A line
 /// of a fact of the positions pass that no edit has goes to each fact that has one of its edits
 /// (a line of two entries is explained only when each is explained).
-fn edit_positions(outcome: &mut StepOutcome) {
+fn edit_positions(outcome: &mut StepOutcome, trees: [&Workspace; 2]) {
     let data = std::mem::take(&mut outcome.edit_lines);
     if data.facts.is_empty() {
         return;
@@ -96,9 +96,25 @@ fn edit_positions(outcome: &mut StepOutcome) {
             .collect();
         now.sort_unstable();
         now.dedup();
-        for fact in now {
-            extra[fact].extend(rest.iter().cloned());
-        }
+        // [R119-18] A line goes to the facts whose edits are in the item that holds the line on
+        // its side (the old line of a signature with a new parameter stays with the entry of the
+        // declaration); with no such fact, to each fact.
+        let near = |line: &Position| -> Vec<usize> {
+            let holder = innermost(trees[usize::from(!line.old)], &line.file, line.start).map(|item| item.path.as_str());
+            let held = |fact: &usize| {
+                edits
+                    .iter()
+                    .filter(|edit| outcome.fact_of.get(**edit).copied().flatten() == Some(*fact))
+                    .flat_map(|edit| [&outcome.edits[*edit].before, &outcome.edits[*edit].after])
+                    .flatten()
+                    .any(|anchor| holder == Some(anchor.item.as_str()))
+            };
+            let found: Vec<usize> = now.iter().copied().filter(held).collect();
+            if found.is_empty() { now.clone() } else { found }
+        };
+        rest.iter()
+            .flat_map(|line| near(line).into_iter().map(move |fact| (fact, line.clone())))
+            .for_each(|(fact, line)| extra[fact].push(line));
     }
     for (fact, lines) in outcome.report.facts.iter_mut().zip(extra) {
         if !lines.is_empty() {
@@ -109,7 +125,7 @@ fn edit_positions(outcome: &mut StepOutcome) {
 
 pub(crate) fn apply(input: &StepInput, outcome: &mut StepOutcome) {
     let trees = [input.before, input.after];
-    edit_positions(outcome);
+    edit_positions(outcome, trees);
     states(trees, outcome, Some(method_hints(input.step)));
     outcome.report.sentences = sentences(trees, &outcome.report);
     let explained = semilla_core::explain::explain(&outcome.report);
@@ -738,11 +754,15 @@ fn states(trees: [&Workspace; 2], outcome: &mut StepOutcome, method: Option<bool
             // alias): the agent states it (draft 5: `#[relation]`). (Decided by Claude.)
             described("a new shape of the data: a field, a variant, or the members of a type change; Semilla does not derive the relation of the old and the new values".into())
         } else if kind == EntryKind::TypeChange {
-            let mut state = proposal(
-                "a changed declaration; each use whose only change is the counterpart follows it".into(),
-                String::new(),
-            );
-            state.follows = follow_lines(fact, trees);
+            // [R119-20] An entry with no line of a use does not say that a use follows it.
+            let follows = follow_lines(fact, trees);
+            let why = if follows.is_empty() {
+                "a changed declaration; the entry has no line of a use"
+            } else {
+                "a changed declaration; each use whose only change is the counterpart follows it"
+            };
+            let mut state = proposal(why.into(), String::new());
+            state.follows = follows;
             state
         } else if matches!(kind, EntryKind::Add | EntryKind::Delete) {
             let whole = fact.at.as_ref().is_none_or(|at| at.path.is_empty());
@@ -1007,6 +1027,14 @@ pub(crate) fn proposal_statement(
             let (method, version) = if side == 1 { ("added", "after") } else { ("removed", "before") };
             format!("s.{method}({}, \"\");", statement_item(item, version, true))
         }
+        // [R119-19] A parameter of one signature only: `added` or `removed` with its place.
+        _ if method_form
+            && !matches!(kind, EntryKind::Rename | EntryKind::Move)
+            && position_items(fact, trees).len() <= 1
+            && let Some((side, place)) = parameter_side(fact, trees) =>
+        {
+            format!("s.{}({place:?}, \"\");", if side == 1 { "added" } else { "removed" })
+        }
         _ => {
             // An edit with lines in more than one item (the same edit at many sites): one
             // sentence for each item, so that the statements confirm each line of the entry. A
@@ -1035,6 +1063,21 @@ fn member_side(trees: [&Workspace; 2], item: &str) -> Option<usize> {
     match (member(0), member(1)) {
         (true, false) if !trees[1].items.contains_key(item) => Some(0),
         (false, true) if !trees[0].items.contains_key(item) => Some(1),
+        _ => None,
+    }
+}
+
+/// [R119-19] The side and the place of a parameter (`shop::scale/sig/param[k]`) that only one
+/// signature has: the node of the entry that the parser names `param[NAME]`.
+fn parameter_side(fact: &Fact, trees: [&Workspace; 2]) -> Option<(usize, String)> {
+    let at = fact.at.as_ref()?;
+    let place = at.to_string();
+    if !place.contains("/sig/param[") {
+        return None;
+    }
+    match trees.map(|tree| semilla_syntax::resolve_node(tree, at).is_some()) {
+        [false, true] => Some((1, place)),
+        [true, false] => Some((0, place)),
         _ => None,
     }
 }

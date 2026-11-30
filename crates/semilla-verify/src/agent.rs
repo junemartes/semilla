@@ -724,6 +724,8 @@ struct Target {
     /// A text for the result line. The path names two items or more that a path cannot tell
     /// apart (design 54.19), or it names a file that Semilla does not parse (design 54.20).
     mark: Option<String>,
+    /// [R119-16] The place of the one node that the target covers (a parameter of a function).
+    node: Option<String>,
 }
 
 struct Check<'a> {
@@ -853,6 +855,7 @@ impl<'a> Check<'a> {
             one_side,
             old: Vec::new(),
             mark: None,
+            node: None,
         }
     }
 
@@ -907,6 +910,9 @@ impl<'a> Check<'a> {
             }
         }
         let name = plain(query);
+        if let Some((function, part)) = name.split_once("/sig/param[") {
+            return self.parameter(function, part);
+        }
         let file = name.strip_prefix("./").unwrap_or(&name);
         // A loose file path: the last parts of one file path of the two trees.
         let files: BTreeSet<&String> = if name.as_bytes().ends_with(b".rs") || name.as_bytes().ends_with(b".toml") || name.contains('/') {
@@ -1035,6 +1041,7 @@ impl<'a> Check<'a> {
                     one_side,
                     old: found.iter().filter_map(|(old, _)| old.clone()).collect(),
                     mark: (count > 1).then(|| format!("{count} items with this path")),
+                    node: None,
                 })
             }
             count => {
@@ -1058,12 +1065,43 @@ impl<'a> Check<'a> {
         }
     }
 
+    /// [R119-16] The target of a parameter (`shop::scale/sig/param[k]`): the one node of the
+    /// signature of the function that the parser names so, with no item of its scope.
+    fn parameter(&self, function: &str, part: &str) -> Result<Target, Vec<String>> {
+        let function = self.resolve(function)?;
+        let node = format!("{}/sig/param[{part}", function.name);
+        let anchors = [
+            function.old.first().cloned().unwrap_or_else(|| function.name.clone()),
+            function.name.clone(),
+        ]
+        .map(|item| format!("{item}/sig/param[{part}").parse::<semilla_core::Anchor>().ok());
+        let [old, new] = [(self.before, &anchors[0]), (self.after, &anchors[1])]
+            .map(|(tree, anchor)| anchor.as_ref().is_some_and(|anchor| semilla_syntax::resolve_node(tree, anchor).is_some()));
+        let one_side = match (old, new) {
+            (false, true) => Some("added"),
+            (true, false) => Some("removed"),
+            (true, true) => None,
+            (false, false) => return Err(vec![format!("`{node}` names no parameter of the old tree or the new tree")]),
+        };
+        Ok(Target {
+            name: node.clone(),
+            scope: BTreeSet::new(),
+            file: None,
+            one_side,
+            old: Vec::new(),
+            mark: None,
+            node: Some(node),
+        })
+    }
+
     /// The units of a target.
     fn units_of(&self, target: &Target) -> Vec<usize> {
         (0..self.units.len())
             .filter(|&index| {
                 let unit = &self.units[index];
-                unit.items.iter().any(|item| target.scope.contains(item)) || (target.file.is_some() && unit.file == target.file)
+                unit.items.iter().any(|item| target.scope.contains(item))
+                    || (target.file.is_some() && unit.file == target.file)
+                    || target.node.as_ref() == Some(&unit.place)
             })
             .collect()
     }

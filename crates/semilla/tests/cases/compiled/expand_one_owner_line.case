@@ -83,7 +83,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       note: the item that `#[test]` makes next to its item follows it (2 items, 2 bodies; R112.1-4)
   item `shop::impl <Meters as From>`:
   ◆ f2 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): generics of `shop::impl <Meters as From>`: `impl From<u32> for Meters { }` → `impl From<u64> for Meters { }` (the public API can change: a different crate can use the item); generic arguments go by position: 3 site(s) in 3 other item(s) [declaration · code different]
-      proposed by Semilla, not confirmed by the agent: a changed declaration; each use whose only change is the counterpart follows it; to confirm it: `s.changed("shop::impl <Meters as From>", "");`
+      proposed by Semilla, not confirmed by the agent: a changed declaration; the entry has no line of a use; to confirm it: `s.changed("shop::impl <Meters as From>", "");`
       affected bodies: shop::<Meters as From>::from, shop::one, shop::two
       through: `<shop::Meters as core::convert::From<u32>>` (1 body), `<shop::Meters as core::convert::From<u64>>` (1 body)
       graph: no graph change of its own

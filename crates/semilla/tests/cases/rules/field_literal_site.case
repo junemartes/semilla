@@ -1,10 +1,10 @@
-note: design 50.4: the site line of a field fact has the full text of the field of each literal.
-note: a literal that only gets the new member is a site below the field fact. It has no fact of its own.
+note: design 50.4 and R119-15: each literal that gets the new field is an entry of its own, with the full text of the literal.
+note: the entry of the field holds only the node of the field.
 rule+: R50.4-5
 rule-: R50.4-4
 exit: 0
-must_match: \n      1 site\(s\): add the field `tag : 7 \+ 1` \(in depot::make\)
-must_match: \n      1 site\(s\): add the field `tag : 0` \(in depot::make2\)
+must_match: `Cart \{ total : 1 , items : Vec :: new \(\) , tag : 7 \+ 1 \}`
+must_match: `Cart \{ total : 2 , items : Vec :: new \(\) , tag : 0 \}`
 must_not_match: ◆ f[0-9]+ derived: changed
 === both Cargo.toml
 [package]
@@ -64,18 +64,24 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
     MIR changes with no claim: `depot::make` (src/lib.rs:20): a type of the signature changes (the type `Cart` changes: `depot::Cart`: + `tag: u8`): `#[same(depot::make)] fn make() -> bool { let old = before::depot::make(); let new = after::depot::make(); true }`; a difference: `#[change(depot::make)] fn make_change() -> bool { … }` or `#[different(depot::make)] fn make_different() -> bool { … }`
     MIR changes with no claim: `depot::make2` (src/lib.rs:21): a type of the signature changes (the type `Cart` changes: `depot::Cart`: + `tag: u8`): `#[same(depot::make2)] fn make2() -> bool { let old = before::depot::make2(); let new = after::depot::make2(); true }`; a difference: `#[change(depot::make2)] fn make2_change() -> bool { … }` or `#[different(depot::make2)] fn make2_different() -> bool { … }`
-  changed lines: 6; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 6; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 6 (1 statement); no proposal: 0 (0 hunks); changed nodes: 4 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
+  changed lines: 6; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 6; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 6 (3 statements); no proposal: 0 (0 hunks); changed nodes: 4 in 3 entries, 3 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
   real edits:
   item `depot::Cart.tag`:
-  ◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies; 4 nodes): field `depot::Cart.tag` added: `u8` (the public API can change: a different crate can use the item) [added · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the data: a field, a variant, or the members of a type change; Semilla does not derive the relation of the old and the new values; to confirm it: `s.changed("depot::Cart", ""); s.changed("depot::make", ""); s.changed("depot::make2", "");`
-      1 site(s): add the field `tag : 7 + 1` (in depot::make)
-      1 site(s): add the field `tag : 0` (in depot::make2)
-      affected bodies: depot::make, depot::make2
+  ◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies; 2 nodes): field `depot::Cart.tag` added: `u8` (the public API can change: a different crate can use the item) [added · code different]
+      proposed by Semilla, not confirmed by the agent: a new shape of the data: a field, a variant, or the members of a type change; Semilla does not derive the relation of the old and the new values; to confirm it: `s.added("depot::Cart.tag", "");`
+      ! public API: the compare does not cover the code of a different crate
+  item `depot::make2`:
+  ◆ f3 replace (Semilla; R90.2-2, 1 changed MIR element): changed statement `depot::make2/tail`: `Cart { total : 2 , items : Vec :: new () }` → `Cart { total : 2 , items : Vec :: new () , tag : 0 }` [added · code different]
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.changed(after::depot::make2, "");`
+      affected bodies: depot::make2
+      graph: same graph (the edit keeps the control flow)
+      equivalence: `depot::make2`: MIR changes
+  item `depot::make`:
+  ◆ f2 replace (Semilla; R90.2-2, 4 changed MIR elements): changed statement `depot::make/tail`: `Cart { total : 1 , items : Vec :: new () }` → `Cart { total : 1 , items : Vec :: new () , tag : 7 + 1 }` [added · code different]
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.changed(after::depot::make, "");`
+      affected bodies: depot::make
       graph: same graph (the edit keeps the control flow)
       equivalence: `depot::make`: MIR changes
-      equivalence: `depot::make2`: MIR changes
-      ! public API: the compare does not cover the code of a different crate
   cover: each of the 6 changed line(s) is in a fact
   map check: 2 compiled difference(s): 2 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   control flow: 2 bodies
@@ -83,7 +89,11 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     depot::make2 (src/lib.rs:21): same graph (the edit keeps the control flow); MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 6 changed line(s) with no proposal; 6 proposed by Semilla (1 statement)
+remaining diff: 0 hunk(s), 0 of 6 changed line(s) with no proposal; 6 proposed by Semilla (3 statements)
 === positions
-◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies; 4 nodes): field `depot::Cart.tag` added: `u8` (the public API can change: a different crate can use the item) [added · code different]
-    lines: src/lib.rs:1, src/lib.rs:20-21, src/lib.rs:-1, src/lib.rs:-20-21
+◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies; 2 nodes): field `depot::Cart.tag` added: `u8` (the public API can change: a different crate can use the item) [added · code different]
+    lines: src/lib.rs:1, src/lib.rs:-1
+◆ f3 replace (Semilla; R90.2-2, 1 changed MIR element): changed statement `depot::make2/tail`: `Cart { total : 2 , items : Vec :: new () }` → `Cart { total : 2 , items : Vec :: new () , tag : 0 }` [added · code different]
+    lines: src/lib.rs:21, src/lib.rs:-21
+◆ f2 replace (Semilla; R90.2-2, 4 changed MIR elements): changed statement `depot::make/tail`: `Cart { total : 1 , items : Vec :: new () }` → `Cart { total : 1 , items : Vec :: new () , tag : 7 + 1 }` [added · code different]
+    lines: src/lib.rs:20, src/lib.rs:-20
