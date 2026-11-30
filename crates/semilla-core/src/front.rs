@@ -12,6 +12,20 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Deserialize;
 
+/// [R112.2-1] The words of a name that waits for the record of the compiler. A statement whose
+/// cause has them has the result "waits for the front end": it is not false, and it does not
+/// reject a step (R112.2-5).
+pub const WAITS: &str = "waits for the front end";
+
+/// [R112.2-1] The cause of a tree whose build gives no front end record.
+pub const NO_RECORD: &str = "the build gives no front end record of the compiler (a record of an earlier driver, or an error of the driver)";
+
+/// [R112.2-5] True for the cause of a statement whose name waits for the record of the compiler.
+#[must_use]
+pub fn waits(cause: &str) -> bool {
+    cause.contains(WAITS)
+}
+
 /// The record of one unit, in the form of the driver.
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
 pub struct Record {

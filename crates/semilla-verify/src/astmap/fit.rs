@@ -71,7 +71,6 @@ impl<'a> Versions<'a> {
         Matcher {
             pattern,
             code: &self.codes[side],
-            resolver: &self.resolver,
             item,
             lenient,
         }

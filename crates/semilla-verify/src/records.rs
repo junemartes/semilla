@@ -379,6 +379,49 @@ pub(crate) mod testing {
     use semilla_core::namerec::{NameIndex, Record, RecordCfg, RecordDef};
     use semilla_syntax::Workspace;
 
+    /// The words of a text with their byte ranges.
+    pub(crate) fn words(text: &str) -> Vec<(usize, usize, String)> {
+        let bytes = text.as_bytes();
+        let mut out = Vec::new();
+        let mut at = 0;
+        while at < bytes.len() {
+            if bytes[at] == b'_' || bytes[at].is_ascii_alphabetic() {
+                let start = at;
+                while at < bytes.len() && (bytes[at] == b'_' || bytes[at].is_ascii_alphanumeric()) {
+                    at += 1;
+                }
+                out.push((start, at, text[start..at].to_string()));
+            } else {
+                at += 1;
+            }
+        }
+        out
+    }
+
+    /// [R116-3] The paths of a name record that a test wants the compiler to give for a text:
+    /// each word of `locals` names a local (a binding or a use), in the file of index 0.
+    pub(crate) fn local_paths(text: &str, locals: &[&str]) -> Vec<[i64; 4]> {
+        words(text)
+            .into_iter()
+            .filter(|(_, _, word)| locals.contains(&word.as_str()))
+            .map(|(start, end, _)| [0, crate::num::count_i64(start), crate::num::count_i64(end), -1])
+            .collect()
+    }
+
+    /// [R116-3] The front end record of the item tree of `ws` (`give_front`) and the name record
+    /// that a test wants the compiler to give for `src/lib.rs`: each word of `locals` names a
+    /// local. The workspace gets the two indexes.
+    pub(crate) fn give_locals(ws: &Workspace, locals: &[&str]) {
+        give_front(ws, &[]);
+        let text = ws.rust_files.get("src/lib.rs").cloned().unwrap_or_default();
+        let record = Record {
+            f: vec!["src/lib.rs".into()],
+            p: local_paths(&text, locals),
+            ..Record::default()
+        };
+        ws.names.set(Some(std::sync::Arc::new(NameIndex::new([("demo.lib.aaaa", &record)]))));
+    }
+
     /// One definition of a test record.
     #[derive(Default)]
     pub(crate) struct TestDef<'a> {
@@ -447,5 +490,54 @@ pub(crate) mod testing {
             record.f.push("src/lib.rs".into());
         }
         ws.names.set(Some(std::sync::Arc::new(NameIndex::new([("demo.lib.aaaa", &record)]))));
+    }
+
+    /// [R112.2-1] The front end record that a test wants the compiler to give for `ws`: each
+    /// module, type, function, trait, and constant of the item tree outside an impl at its place,
+    /// as the definition of its name in its module, and each name of `names` (a module, a name,
+    /// and the def path of its item: the name of a `use` line). The workspace gets the index of
+    /// the record.
+    pub(crate) fn give_front(ws: &Workspace, names: &[(&str, &str, &str)]) {
+        use semilla_core::front::{FrontIndex, FrontState, Record, RecordItem, RecordName};
+        use semilla_syntax::ItemKind;
+        let mut record = Record::default();
+        for item in ws.items.values().filter(|item| !item.path.contains(['<', '!', '.'])) {
+            let (kind, space) = match item.kind {
+                ItemKind::Mod => ("module", "t"),
+                ItemKind::Struct | ItemKind::Enum | ItemKind::Type => ("struct", "t"),
+                ItemKind::Trait => ("trait", "t"),
+                ItemKind::Fn => ("function", "v"),
+                ItemKind::Const | ItemKind::Static => ("constant", "v"),
+                _ => continue,
+            };
+            record.items.push(RecordItem {
+                p: item.path.clone(),
+                k: kind.to_string(),
+                s: (item.file.clone(), item.line_start, item.col_start),
+                ..RecordItem::default()
+            });
+            if let Some((module, name)) = item.path.rsplit_once("::") {
+                record.names.push(RecordName {
+                    m: module.to_string(),
+                    n: name.to_string(),
+                    s: space.to_string(),
+                    p: item.path.clone(),
+                });
+            }
+        }
+        record.names.extend(names.iter().map(|(module, name, path)| {
+            RecordName {
+                m: (*module).to_string(),
+                n: (*name).to_string(),
+                s: if path.rsplit("::").next().is_some_and(|last| last.starts_with(char::is_uppercase)) {
+                    "t"
+                } else {
+                    "v"
+                }
+                .to_string(),
+                p: (*path).to_string(),
+            }
+        }));
+        ws.front.set(Some(std::sync::Arc::new(FrontState::Index(FrontIndex::new([&record])))));
     }
 }

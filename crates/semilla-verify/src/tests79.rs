@@ -23,31 +23,13 @@ fn load_files(files: &[(&str, &str)]) -> (tempfile::TempDir, Workspace) {
     (dir, ws)
 }
 
-/// The words of a text with their byte ranges.
-fn words(text: &str) -> Vec<(usize, usize, String)> {
-    let bytes = text.as_bytes();
-    let mut out = Vec::new();
-    let mut at = 0;
-    while at < bytes.len() {
-        if bytes[at] == b'_' || bytes[at].is_ascii_alphabetic() {
-            let start = at;
-            while at < bytes.len() && (bytes[at] == b'_' || bytes[at].is_ascii_alphanumeric()) {
-                at += 1;
-            }
-            out.push((start, at, text[start..at].to_string()));
-        } else {
-            at += 1;
-        }
-    }
-    out
-}
-
 /// A name record of `src/lib.rs` in the form of the driver, for a test: a definition for each
 /// item of the tree (a field `T.f` is `T::f`), and a definition for the last name of each path of
-/// a `use` line (its path); each other word with the name of one definition resolves to it.
-fn record_of(ws: &Workspace) -> semilla_core::namerec::NameIndex {
+/// a `use` line (its path); each other word with the name of one definition resolves to it,
+/// and each word of `locals` names a local.
+fn record_of(ws: &Workspace, locals: &[&str]) -> semilla_core::namerec::NameIndex {
     let text = ws.rust_files.get("src/lib.rs").cloned().unwrap_or_default();
-    let found = words(&text);
+    let found = crate::records::testing::words(&text);
     let mut defs: Vec<serde_json::Value> = Vec::new();
     let mut by_name: BTreeMap<String, usize> = BTreeMap::new();
     let mut idents: BTreeSet<usize> = BTreeSet::new();
@@ -96,7 +78,7 @@ fn record_of(ws: &Workspace) -> semilla_core::namerec::NameIndex {
             serde_json::json!({"p": path.replace('.', "::"), "n": name, "k": kind, "s": [0, start, end], "i": [0, name_start, name_end], "v": vis}),
         );
     }
-    let mut paths: Vec<[i64; 4]> = Vec::new();
+    let mut paths: Vec<[i64; 4]> = crate::records::testing::local_paths(&text, locals);
     for (start, end, word) in &found {
         if idents.contains(start) {
             // The name of a `use` line resolves to its definition.
@@ -182,11 +164,39 @@ impl Run {
 /// Runs a step of the default mode with the files of each tree, the intent file `claims.rs`,
 /// the compiled claims, and the name records.
 fn run79(before: &[(&str, &str)], after: &[(&str, &str)], intent: Option<&str>, data: Option<Result<CompiledClaims, String>>, names: bool) -> Run {
+    run79_front(before, after, intent, data, names.then_some(&[]), [Some(&[]), Some(&[])])
+}
+
+/// [`run79`] with the name record of each tree, where each word of `locals` names a local: the
+/// fit of a pair of code reads the meaning of each name of the code from the compiler.
+fn run79_fit(before: &[(&str, &str)], after: &[(&str, &str)], intent: &str, data: Option<Result<CompiledClaims, String>>, locals: &[&str]) -> Run {
+    run79_front(before, after, Some(intent), data, Some(locals), [Some(&[]), Some(&[])])
+}
+
+/// The names of the `use` lines of a test record: a module, a name, and the def path of its item.
+type UseNames<'a> = &'a [(&'a str, &'a str, &'a str)];
+
+/// [`run79`] with the front end record that the test wants the compiler to give for each tree:
+/// the items of the tree and the names of its `use` lines (`records::testing::give_front`), or
+/// no record (`None`: a check with no data of a build, or a version before its build).
+fn run79_front(
+    before: &[(&str, &str)],
+    after: &[(&str, &str)],
+    intent: Option<&str>,
+    data: Option<Result<CompiledClaims, String>>,
+    names: Option<&[&str]>,
+    front: [Option<UseNames<'_>>; 2],
+) -> Run {
     let (d1, old) = load_files(before);
     let (d2, new) = load_files(after);
-    if names {
-        old.names.set(Some(std::sync::Arc::new(record_of(&old))));
-        new.names.set(Some(std::sync::Arc::new(record_of(&new))));
+    if let Some(locals) = names {
+        old.names.set(Some(std::sync::Arc::new(record_of(&old, locals))));
+        new.names.set(Some(std::sync::Arc::new(record_of(&new, locals))));
+    }
+    for (tree, names) in [&old, &new].into_iter().zip(front) {
+        if let Some(names) = names {
+            crate::records::testing::give_front(tree, names);
+        }
     }
     let mut step = Step {
         index: 0,
@@ -408,26 +418,36 @@ fn the_anchor_of_pass_a_comes_from_the_item_tree_and_rustc_names_the_same_item()
 
 #[test]
 fn pass_a_follows_a_use_line_and_a_cfg_condition_waits_for_the_compiled_check() {
-    // [R106.15-1] The scope `demo::f` names `demo::inner::f` through a `use` line of the item
-    // tree, with no compiled claims.
+    // [R106.15-1] [R112.2-1] The scope `demo::f` names `demo::inner::f` through a `use` line:
+    // the record of the compiler gives the name, with no compiled claims.
     let old = "mod inner {\n    pub fn f(x: u32) -> u32 {\n        x\n    }\n}\npub use inner::f;\n";
     let new = "mod inner {\n    pub fn f(x: u32) -> u32 {\n        let y = x;\n        y\n    }\n}\npub use inner::f;\n";
-    let run = run79(&[("src/lib.rs", old)], &[("src/lib.rs", new)], Some(CLAIM_F), None, false);
+    let reexport: &[(&str, &str, &str)] = &[("demo", "f", "demo::inner::f")];
+    let run = run79_front(
+        &[("src/lib.rs", old)],
+        &[("src/lib.rs", new)],
+        Some(CLAIM_F),
+        None,
+        None,
+        [Some(reexport); 2],
+    );
     let inserted = run.entry("added", "demo::inner::f/S0");
     assert_eq!((inserted.state, inserted.by.as_str()), (AstState::Claim, "i1"), "{:?}", run.map().anchors);
-    // Negative: an item with a `cfg` condition needs the configuration of the build, so the
-    // statement waits for pass B and maps no node.
-    let gated = |text: &str| text.replace("pub fn f", "#[cfg(any())]\n    pub fn f");
-    let run = run79(&[("src/lib.rs", &gated(old))], &[("src/lib.rs", &gated(new))], Some(CLAIM_F), None, false);
-    assert_ne!(run.entry("added", "demo::inner::f/S0").state, AstState::Claim, "{:?}", run.map().anchors);
-    assert!(
-        run.map()
-            .notes
-            .iter()
-            .any(|note| note.contains("the scope `demo::f` of a statement waits for the compiled check (R106.15-1)")),
-        "{:?}",
-        run.map().notes
-    );
+    // Negative: the `use` line alone gives no item. With a record that has no name for it, and
+    // with no record (a check with no data of a build), the statement maps no node and waits
+    // for the compiled check.
+    for front in [Some(&[][..]), None] {
+        let run = run79_front(&[("src/lib.rs", old)], &[("src/lib.rs", new)], Some(CLAIM_F), None, None, [front; 2]);
+        assert_ne!(run.entry("added", "demo::inner::f/S0").state, AstState::Claim, "{:?}", run.map().anchors);
+        assert!(
+            run.map()
+                .notes
+                .iter()
+                .any(|note| note.contains("the scope `demo::f` of a statement waits for the compiled check (R106.15-1)")),
+            "{:?}",
+            run.map().notes
+        );
+    }
 }
 
 const OLD_ADD: &str = "pub fn f(x: u32) -> u32 {\n    x + 1\n}\n";
@@ -960,6 +980,12 @@ fn an_added_impl_block_with_a_member_that_is_not_mapped_is_not_mapped() {
     );
 }
 
+/// The names of the locals of the fit tests (a parameter, a `let`, an arm binding): the name
+/// record of a test gives each one as a local.
+fn fit_locals() -> Vec<&'static str> {
+    vec!["c", "r", "v", "n", "o", "x", "t", "value"]
+}
+
 const OLD_FIT: &str = "pub struct Cart {\n    pub items: Vec<u32>,\n    pub count: usize,\n}\n\npub fn total(c: &Cart) -> usize {\n    c.items.len() + 1\n}\n\npub fn twice(c: &Cart) -> usize {\n    c.items.len() * 2\n}\n\npub fn first(r: Result<u32, ()>) -> u32 {\n    match r {\n        Ok(v) => v,\n        Err(_) => unsafe { core::hint::unreachable_unchecked() },\n    }\n}\n";
 const NEW_FIT: &str = "pub struct Cart {\n    pub items: Vec<u32>,\n    pub count: usize,\n}\n\npub fn total(c: &Cart) -> usize {\n    c.count + 1\n}\n\npub fn twice(c: &Cart) -> usize {\n    c.count * 2\n}\n\npub fn first(r: Result<u32, ()>) -> u32 {\n    unsafe { r.unwrap_unchecked() }\n}\n";
 
@@ -979,13 +1005,13 @@ fn the_closures_of_a_statement_fit_their_sites_by_the_syntax_and_each_site_is_on
     // [R106.17-1] [R106.17-2] Pass A (no compiled code): the closures fit `total` (the scope)
     // by the syntax; the same edit in `twice` is outside the scope and leaves the entry.
     let scoped = "use semilla_intent::prelude::*;\n#[rewrite(after::demo::total)]\nfn count() {\n    (|c: &before::demo::Cart| c.items.len(), |c: &after::demo::Cart| c.count)\n}\n";
-    let run = run79(&files(&lib(OLD_FIT)), &files(&lib(NEW_FIT)), Some(scoped), None, false);
+    let run = run79_fit(&files(&lib(OLD_FIT)), &files(&lib(NEW_FIT)), scoped, None, &fit_locals());
     assert_ne!(run.fact_at("demo::total/tail/lhs"), run.fact_at("demo::twice/tail/lhs"));
     // The removed `match` and the added `unsafe` block of one site are one entry: the two
     // closures fit them with one binding of `r`. [R116-2] The old closure states the inner
     // `unsafe` block of the old code: the keyword carries meaning.
     let pair = "use semilla_intent::prelude::*;\n#[rewrite]\nfn ok_or_unreachable<T, E>() {\n    (\n        |r: Result<T, E>| match r {\n            Ok(v) => v,\n            Err(_) => unsafe { core::hint::unreachable_unchecked() },\n        },\n        |r: Result<T, E>| unsafe { r.unwrap_unchecked() },\n    )\n}\n";
-    let run = run79(&files(&lib(OLD_FIT)), &files(&lib(NEW_FIT)), Some(pair), None, false);
+    let run = run79_fit(&files(&lib(OLD_FIT)), &files(&lib(NEW_FIT)), pair, None, &fit_locals());
     let site: Vec<String> = run
         .map()
         .entries
@@ -998,12 +1024,12 @@ fn the_closures_of_a_statement_fit_their_sites_by_the_syntax_and_each_site_is_on
     // Negative: [R116-2] with no `unsafe` in the old closure, the plain call of the closure
     // does not fit the `unsafe` block of the code, and the statement is false.
     let plain = pair.replace("unsafe { core::hint::unreachable_unchecked() }", "core::hint::unreachable_unchecked()");
-    let run = run79(&files(&lib(OLD_FIT)), &files(&lib(NEW_FIT)), Some(&plain), None, false);
+    let run = run79_fit(&files(&lib(OLD_FIT)), &files(&lib(NEW_FIT)), &plain, None, &fit_locals());
     let fact = agent_one(&run);
     assert!(!fact.holds && fact.result.starts_with("false: no site by the syntax"), "{fact:#?}");
     // Negative: closures that fit no site join nothing and split nothing.
     let other = "use semilla_intent::prelude::*;\n#[rewrite]\nfn other() {\n    (|c: &before::demo::Cart| c.items.first(), |c: &after::demo::Cart| c.count)\n}\n";
-    let run = run79(&files(&lib(OLD_FIT)), &files(&lib(NEW_FIT)), Some(other), None, false);
+    let run = run79_fit(&files(&lib(OLD_FIT)), &files(&lib(NEW_FIT)), other, None, &fit_locals());
     assert_eq!(run.fact_at("demo::total/tail/lhs"), run.fact_at("demo::twice/tail/lhs"));
     let site: BTreeSet<String> = run
         .map()
@@ -1013,6 +1039,33 @@ fn the_closures_of_a_statement_fit_their_sites_by_the_syntax_and_each_site_is_on
         .map(|entry| entry.entry.clone())
         .collect();
     assert_eq!(site.len(), 2, "{:#?}", run.map().entries);
+}
+
+#[test]
+fn a_pair_of_code_whose_new_version_has_no_record_yet_waits_for_the_front_end() {
+    // [R112.2-5] The old version has its record, the new version has none yet (the new version
+    // of a fast step): the scope `after::demo::total` waits; the statement is not false.
+    let scoped = "use semilla_intent::prelude::*;\n#[rewrite(after::demo::total)]\nfn count() {\n    (|c: &before::demo::Cart| c.items.len(), |c: &after::demo::Cart| c.count)\n}\n";
+    let run = run79_front(
+        &files(&lib(OLD_FIT)),
+        &files(&lib(NEW_FIT)),
+        Some(scoped),
+        None,
+        Some(&[]),
+        [Some(&[]), None],
+    );
+    let fact = agent_one(&run);
+    assert!(fact.waits() && !fact.rejects(), "{fact:#?}");
+    // Negative: with the record of the two versions, the statement holds.
+    let run = run79_front(
+        &files(&lib(OLD_FIT)),
+        &files(&lib(NEW_FIT)),
+        Some(scoped),
+        None,
+        Some(&[]),
+        [Some(&[]), Some(&[])],
+    );
+    assert!(agent_one(&run).holds, "{:#?}", agent_one(&run));
 }
 
 /// The old tree of the tests of R106.18-1: the code of `part` is in `total`.
@@ -1165,7 +1218,7 @@ fn the_result_of_a_pair_of_code_comes_from_the_syntax_and_the_compiled_check_giv
     // [R110.1-1] No compiled code: the closures fit one site by the syntax. The statement holds
     // (it does not wait), it keeps its places, and its lines are a form that holds.
     let pair = "use semilla_intent::prelude::*;\n#[rewrite]\nfn ok_or_unreachable<T, E>() {\n    (\n        |r: Result<T, E>| match r {\n            Ok(v) => v,\n            Err(_) => unsafe { core::hint::unreachable_unchecked() },\n        },\n        |r: Result<T, E>| unsafe { r.unwrap_unchecked() },\n    )\n}\n";
-    let run = run79(&files(&lib(OLD_FIT)), &files(&lib(NEW_FIT)), Some(pair), None, false);
+    let run = run79_fit(&files(&lib(OLD_FIT)), &files(&lib(NEW_FIT)), pair, None, &fit_locals());
     let fact = agent_one(&run);
     assert!(fact.holds, "{fact:#?}");
     assert!(fact.result.contains("fits 1 site(s) by the syntax"), "{fact:#?}");
@@ -1183,13 +1236,13 @@ fn the_result_of_a_pair_of_code_comes_from_the_syntax_and_the_compiled_check_giv
         )]),
         ..CompiledClaims::default()
     };
-    let run = run79(&files(&lib(OLD_FIT)), &files(&lib(NEW_FIT)), Some(pair), Some(Ok(data)), false);
+    let run = run79_fit(&files(&lib(OLD_FIT)), &files(&lib(NEW_FIT)), pair, Some(Ok(data)), &fit_locals());
     let fact = agent_one(&run);
     assert!(fact.holds && fact.result.contains("fits 1 site(s) by the syntax"), "{fact:#?}");
     assert!(run.outcome.transforms.rewrites.statements[0].untranslated.is_some());
     // Negative: closures that the syntax fits to no node are false, with the cause of pass A.
     let other = "use semilla_intent::prelude::*;\n#[rewrite]\nfn other() {\n    (|c: &before::demo::Cart| c.items.first(), |c: &after::demo::Cart| c.count)\n}\n";
-    let run = run79(&files(&lib(OLD_FIT)), &files(&lib(NEW_FIT)), Some(other), None, false);
+    let run = run79_fit(&files(&lib(OLD_FIT)), &files(&lib(NEW_FIT)), other, None, &fit_locals());
     let fact = agent_one(&run);
     assert!(!fact.holds, "{fact:#?}");
     assert!(fact.result.starts_with("false: no site by the syntax (R110.1-1)"), "{fact:#?}");
@@ -1230,7 +1283,7 @@ fn a_wrong_variant_of_the_new_code_breaks_a_pair_of_code_and_a_correct_variant_k
     ];
     let result = |statement: &str, new: &str| {
         let text = format!("use semilla_intent::prelude::*;\n{statement}");
-        agent_one(&run79(&files(&lib(old)), &files(&lib(new)), Some(&text), None, false)).clone()
+        agent_one(&run79_fit(&files(&lib(old)), &files(&lib(new)), &text, None, &fit_locals())).clone()
     };
     for (statement, right, wrong) in forms {
         let fact = result(statement, right);
@@ -1242,12 +1295,12 @@ fn a_wrong_variant_of_the_new_code_breaks_a_pair_of_code_and_a_correct_variant_k
                 .replace("o.", "x.")
                 .replace("= o;", "= x;")
         };
-        let fact = agent_one(&run79(
+        let fact = agent_one(&run79_fit(
             &files(&lib(&rename(&old.replace("Some(v) => v", "Some(n) => n")))),
             &files(&lib(&rename(right))),
-            Some(&format!("use semilla_intent::prelude::*;\n{statement}")),
+            &format!("use semilla_intent::prelude::*;\n{statement}"),
             None,
-            false,
+            &fit_locals(),
         ))
         .clone();
         assert!(fact.holds, "{statement}\n{fact:#?}");

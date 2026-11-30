@@ -1520,43 +1520,62 @@ fn pass_b_differences(full: &PassA, alone: &PassA) -> Vec<String> {
     problems
 }
 
-/// [R106.11-1] Property 20 (design 106): pass B never changes pass A. A third copy runs the
-/// step with no compiled code (`--fast`, with no background worker: the compare of the compiled
-/// bodies does not run), and the view of pass A of the two copies is the same.
+/// [R106.11-1] Property 20 (design 106): pass B never changes pass A. A new copy of the
+/// repository at the path of the first copy runs the step with no compiled code (`--fast`, with
+/// no background worker: the compare of the compiled bodies does not run), and the view of pass
+/// A of the two copies is the same. [R112.2-6] The new copy has the path and a copy of the cache of
+/// the first copy, so its run reads the front end records of the two versions from the store.
 fn pass_b_problems(work: &mut Work, first: &Path, options: &[String]) -> Result<Vec<String>, String> {
-    let alone = work.copy("p")?;
+    let (full_view, stated) = pass_a_of(work, first)?;
+    // The first copy and its cache stay as they are for the later checks: the run with no pass
+    // B gets a copy of the cache (a run writes the record of its printed text to the cache).
+    let full = first.join("repo-full");
+    let cache = first.join("cache-full");
+    std::fs::rename(first.join("repo"), &full).map_err(|error| format!("the move of the first copy: {error}"))?;
+    std::fs::rename(first.join("cache"), &cache).map_err(|error| format!("the move of the cache: {error}"))?;
+    copy_dir(&work.folder.join("template"), &first.join("repo")).map_err(|error| format!("the copy of the repository: {error}"))?;
+    copy_dir(&cache, &first.join("cache")).map_err(|error| format!("the copy of the cache: {error}"))?;
     let mut more = options.to_vec();
     more.push("--fast".to_string());
     NO_WORKER.with(|flag| flag.set(true));
-    let step = work.step(&alone, &more);
+    let step = work.step(first, &more);
     NO_WORKER.with(|flag| flag.set(false));
-    if step?.code == 2 {
+    // `None`: the step with no pass B stops with an error.
+    let alone = step.and_then(|run| {
+        if run.code == 2 {
+            Ok(None)
+        } else {
+            pass_a_of(work, first).map(|(view, _)| Some(view))
+        }
+    });
+    for (copy, kept) in [("repo", &full), ("cache", &cache)] {
+        std::fs::remove_dir_all(first.join(copy)).map_err(|error| format!("the removal of the {copy} with no pass B: {error}"))?;
+        std::fs::rename(kept, first.join(copy)).map_err(|error| format!("the move of the first {copy}: {error}"))?;
+    }
+    let Some(alone) = alone? else {
         return Ok(vec!["the step with no pass B stops with an error".to_string()]);
-    }
-    let mut views = Vec::new();
-    let mut stated = false;
-    let mut waits = false;
-    for folder in [first, alone.as_path()] {
-        NO_WORKER.with(|flag| flag.set(true));
-        let full_text = work.semilla(folder, &["expand".to_string(), "--step".to_string(), "0".to_string()])?;
-        let remaining = work.semilla(folder, &["remaining".to_string(), "--step".to_string(), "0".to_string()]);
-        NO_WORKER.with(|flag| flag.set(false));
-        stated |= full_text.stdout.contains(FALSE_STATEMENT_CAUSE);
-        waits |= folder == alone.as_path() && full_text.stdout.contains(WAITS_CAUSE);
-        views.push(pass_a_view(&full_text.stdout, &remaining?.stdout));
-    }
+    };
     // [R106.23-2] A statement that the compiled check finds false gives its places back to
-    // Semilla: the map of the full run differs, and the output names this cause. [R112.2-1] A
-    // statement of the run with no build waits for the front end: the run has no names of the
-    // compiler, so it gives no result to compare.
-    if stated || waits {
+    // Semilla: the map of the full run differs, and the output names this cause.
+    if stated {
         return Ok(Vec::new());
     }
-    Ok(pass_b_differences(&views[0], &views[1]))
+    Ok(pass_b_differences(&full_view, &alone))
 }
 
-/// [R112.2-1] The words of a statement whose name waits for the record of the compiler.
-const WAITS_CAUSE: &str = "waits for the front end";
+/// [R106.11-1] The view of pass A of the step of a copy (with no background worker), and true
+/// when the map check names a false statement whose places go back to Semilla.
+fn pass_a_of(work: &mut Work, folder: &Path) -> Result<(PassA, bool), String> {
+    NO_WORKER.with(|flag| flag.set(true));
+    let full_text = work.semilla(folder, &["expand".to_string(), "--step".to_string(), "0".to_string()]);
+    let remaining = work.semilla(folder, &["remaining".to_string(), "--step".to_string(), "0".to_string()]);
+    NO_WORKER.with(|flag| flag.set(false));
+    let full_text = full_text?;
+    Ok((
+        pass_a_view(&full_text.stdout, &remaining?.stdout),
+        full_text.stdout.contains(FALSE_STATEMENT_CAUSE),
+    ))
+}
 
 /// [R106.23-2] The words of the map check for a false statement whose places go back to Semilla.
 const FALSE_STATEMENT_CAUSE: &str = "is false; Semilla describes its places (R106.23-2)";

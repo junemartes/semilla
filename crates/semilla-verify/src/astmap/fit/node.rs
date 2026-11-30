@@ -16,7 +16,7 @@ use semilla_syntax::rs::{self, AstNode, NodeOrToken, SyntaxElement, SyntaxKind, 
 use semilla_syntax::tt::compare_text;
 
 use super::Binds;
-use crate::astmap::syntax::{RULE_FRONT, SyntaxClaims, WAITS};
+use crate::astmap::syntax::{RULE_FRONT, WAITS};
 
 /// [R116-3] The key of a binding that only a diagnosis fit makes: a path of the closure that
 /// names another definition than the path of the code.
@@ -139,8 +139,7 @@ impl Found {
     }
 }
 
-/// What a name means, by the record of the compiler (or, with no data of a build at all, by the
-/// resolver of the item tree).
+/// What a name means, by the record of the compiler.
 enum Named {
     Def(Definition),
     Local,
@@ -167,10 +166,9 @@ impl Definition {
 /// The records of a version for the fit.
 enum Records<'a> {
     Index(&'a FrontIndex, &'a NameIndex),
+    /// The two records of the version are not both there: the cause, as the end of a sentence.
+    /// The fit then waits; no other source gives a name.
     Waits(String),
-    /// No data of a build at all (a unit test, a syntax-only check): the resolver of the item
-    /// tree is the oracle, as for the names of pass A.
-    Oracle,
 }
 
 /// One version for the fit: its tree, its files parsed at the first use, and its records.
@@ -245,20 +243,16 @@ impl<'a> Code<'a> {
             ))
         };
         match (self.front.as_deref(), self.names.as_deref()) {
-            (None, _) => Records::Oracle,
             (Some(FrontState::Index(front)), Some(names)) => Records::Index(front, names),
             (Some(FrontState::Gap(cause)), _) => Records::Waits(format!("; the compiler did not see the code of {version}: {cause} ({RULE_FRONT})")),
-            (Some(FrontState::Index(_) | FrontState::Waits), _) => waits(),
+            (None | Some(FrontState::Index(_) | FrontState::Waits), _) => waits(),
         }
     }
 
     /// [R116-3] The definition that a path of a closure names in this version (the path with no
     /// facade and no generic arguments), by the front end record.
-    fn written(&self, resolver: &SyntaxClaims<'_>, plain: &str) -> Named {
+    fn written(&self, plain: &str) -> Named {
         match self.records() {
-            Records::Oracle => resolver
-                .found(self.side, plain)
-                .map_or(Named::Unknown, |path| Named::Def(Definition { path, place: None })),
             Records::Index(front, _) => match front.resolve(plain) {
                 Lookup::Item(item) => Named::Def(Definition {
                     path: item.path.clone(),
@@ -276,15 +270,10 @@ impl<'a> Code<'a> {
         }
     }
 
-    /// [R116-3] What a name of the code means (the name at `range` in the file of `item`, with
-    /// the segments of its path), by the name record.
-    fn resolved(&self, item: &str, range: TextRange, segments: &[&str]) -> Named {
+    /// [R116-3] What a name of the code means (the name at `range` in the file of `item`), by the
+    /// name record.
+    fn resolved(&self, item: &str, range: TextRange) -> Named {
         match self.records() {
-            Records::Oracle => match crate::sites::path_item(self.tree, item, segments) {
-                Some(path) => Named::Def(Definition { path, place: None }),
-                None if segments.len() == 1 => Named::Local,
-                None => Named::Unknown,
-            },
             Records::Index(_, names) => {
                 let Some(file) = self.tree.items.get(item).map(|found| found.file.as_str()) else {
                     return Named::Unknown;
@@ -318,7 +307,6 @@ impl<'a> Code<'a> {
 pub(in crate::astmap) struct Matcher<'a> {
     pub(in crate::astmap) pattern: &'a Pattern,
     pub(in crate::astmap) code: &'a Code<'a>,
-    pub(in crate::astmap) resolver: &'a SyntaxClaims<'a>,
     pub(in crate::astmap) item: &'a str,
     /// True for the diagnosis of a statement with no site: a path that names another
     /// definition, or a name that waits for the record, fits with a note in the bindings.
@@ -443,9 +431,7 @@ impl Matcher<'_> {
             .and_then(|segment| segment.name_ref())
             .map(|name| name.syntax().text_range());
         let text = compare_text(code).replace(' ', "");
-        let plain = crate::astmap::no_args(&text);
-        let segments: Vec<&str> = plain.split("::").collect();
-        let found = || range.map_or(Named::Unknown, |range| self.code.resolved(self.item, range, &segments));
+        let found = || range.map_or(Named::Unknown, |range| self.code.resolved(self.item, range));
         if let Some(name) = single(&own).filter(|name| self.pattern.locals.contains(name)) {
             return match (single(&other), found()) {
                 (Some(code_name), Named::Local) => self.local(binds, &name, &code_name),
@@ -461,7 +447,7 @@ impl Matcher<'_> {
             let full = crate::astmap::no_args(&own_text);
             return compare_text(pat) == compare_text(code) || matches!(found(), Named::Def(right) if right.path == full);
         };
-        let wanted = self.code.written(self.resolver, &crate::astmap::no_args(written));
+        let wanted = self.code.written(&crate::astmap::no_args(written));
         match (wanted, found()) {
             (Named::Def(left), Named::Def(right)) if left.same(&right) => self.generic_args(&own, &other, binds),
             (Named::Waits(cause), _) | (_, Named::Waits(cause)) => {
@@ -514,7 +500,7 @@ impl Matcher<'_> {
             return false;
         };
         let (own_text, code_text) = (own_name.text().to_string(), code_name.text().to_string());
-        let name_fits = match self.code.resolved(self.item, code_name.syntax().text_range(), &[code_text.as_str()]) {
+        let name_fits = match self.code.resolved(self.item, code_name.syntax().text_range()) {
             Named::Local => self.local(binds, &own_text, &code_text),
             Named::Waits(cause) => self.note(binds, WAITING, format!("the fit needs the meaning of the name `{code_text}`{cause}")),
             Named::Def(_) | Named::Unknown => own_text == code_text,

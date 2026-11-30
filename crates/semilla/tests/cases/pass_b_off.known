@@ -5,57 +5,20 @@
 compiled/equiv_quote  # owner, entries, remaining
 compiled/expand_attr_one_owner  # owner, entries, remaining
 compiled/reach_chain  # result
-compiled/reach_closure  # owner
 compiled/reach_generic  # result
-facts110/relation_compile_error_at_line  # entries, result
-facts110/relation_use_no_label  # entries, result
 map101/arm_with_more_edit  # owner, entries, remaining
 map101/if_err_to_call  # owner, entries, remaining
 map102/intent_error_last_line  # result
-map102/module_sentence_narrower_wins  # owner
-map102/qualified_trait_path  # owner
-map102/sentence_explains_no_line  # owner
 map103/derived_tie  # remaining
-map103/field_table_kinds  # entries, result
-map103/follows_and_more  # entries, result
-map103/generic_hole  # entries, result
-map103/nested_field  # entries, result
-map103/renamed_field  # entries, result
-map103/signature_more  # result
-map103/tuple_to_struct  # entries, result
-map103/variant_gets_field  # entries, result
-map105/changed_one_edit  # owner
-map105/changed_three_edits  # owner
-map105/feature_item  # owner
-map105/field_closure  # owner
-map105/private_item  # owner
-map105/reexport_path  # owner, result
-map105/reshaped_tuple_struct  # entries, result
-map105/trait_method  # owner
 map106/borrow_alias  # result
 map106/borrow_view_methods  # result
 map106/borrow_view_moves  # result
-map106/relation_against_field_rename  # entries, result
-map106/relation_owns_its_fields  # entries, result
-map106/two_kinds_one_place  # entries, result
-map106p3/scope_function_not_type  # owner
-map106p3/sentence_on_guarantee  # owner
-map106p4/joined_private_no_api_note  # entries, result
-map106p4/relation_waits_keeps_members  # entries, result
-map106p4/statement_by_item_tree  # owner, result
-map106p4/statement_cfg_waits  # owner
-map106p4/type_pair_by_syntax  # entries, result
-map106p4/type_pair_does_more  # result
-map107/count_line  # owner
+map106p4/pair_no_syntax_fit  # owner, entries, remaining
 map94/extract_tie  # remaining
 map95/generic_two_impls  # owner, entries, remaining
 map95/trait_object_call  # owner, entries, remaining
-names70/pub_use_through_use_name  # entries
-pairs110/impl_to_child_file  # count, owner, entries
-pairs110/trait_body_to_inherent  # entries
-r68/u4_pub_use_same_type  # entries
-r68/u9_std_core_impl  # count, owner, entries
-suggest75/confirmed  # owner, result
-suggest75/mut_write  # owner, result
-suggest75/own_debug  # owner, result
-suggest75/private_caller  # owner, result
+map97/tie_two_bindings  # remaining
+suggest75/confirmed  # result
+suggest75/mut_write  # result
+suggest75/own_debug  # result
+suggest75/private_caller  # result

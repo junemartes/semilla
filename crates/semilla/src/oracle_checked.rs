@@ -133,3 +133,40 @@ impl NormalOracle {
         anyhow::anyhow!("no configuration of the default list builds before the step")
     }
 }
+
+impl NormalOracle {
+    /// [R112.2-6] The unit records of the two trees of a step from the store, with no build: the
+    /// units of the folders of each configuration of the list, with their front end record and
+    /// their name record. `None`: a folder of the tree is not complete, so the tree waits for
+    /// its records. The configurations are the configurations of the list of the step (a build
+    /// can still remove one that does not build: the folder of such a configuration is not
+    /// complete, so the tree waits).
+    pub(crate) fn stored_units(&self, step: &Step) -> [Option<Vec<semilla_verify::expand::ExpansionUnit>>; 2] {
+        use crate::recstore::RecordStore as _;
+        let configs: Vec<Configuration> = match self.list_of(step) {
+            Ok(Some(list)) => self.configurations_of(&step.tree_before, &step.tree_after, &list).0,
+            Ok(None) => self
+                .configurations_with(&step.tree_before, &step.tree_after, &[])
+                .map(|(list, _)| list)
+                .unwrap_or_default(),
+            Err(_) => Vec::new(),
+        }
+        .into_iter()
+        .map(|(config, _)| config)
+        .collect();
+        let store = crate::recstore::store();
+        [&step.tree_before, &step.tree_after].map(|tree| {
+            configs
+                .iter()
+                .map(|config| {
+                    let (_, cache, _, _) = self.cache_folder(tree, "n0", config).ok()?;
+                    store.is_complete(&cache).then(|| store.expansions(&cache)).flatten()
+                })
+                .try_fold(Vec::new(), |mut all, found| {
+                    all.extend(found?.iter().cloned());
+                    Some(all)
+                })
+                .filter(|_| !configs.is_empty())
+        })
+    }
+}

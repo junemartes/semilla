@@ -671,7 +671,7 @@ fn phase1_ok(report: &semilla_core::Report) -> bool {
                 && step.uncovered.is_empty()
                 && step.facts.iter().all(|f| !f.spotlight || f.reason.is_some())
                 && step.claims.iter().all(|c| c.status.is_verified() || c.status.is_pending())
-                && step.agent_facts.iter().all(|fact| fact.holds)
+                && step.agent_facts.iter().all(|fact| !fact.rejects())
                 && step.tags.iter().all(|tag| tag.error.is_none())
         })
 }

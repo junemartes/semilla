@@ -764,7 +764,12 @@ impl NormalOracle {
     /// the list, with the selection that has the same feature state. An entry has the names
     /// of the two `dev` configurations. The `release` configurations have the same relation.
     #[allow(clippy::type_complexity)]
-    fn configurations_with(&self, before: &str, after: &str, extra: &[Features]) -> Result<(Vec<(Configuration, bool)>, Vec<(String, String)>)> {
+    pub(super) fn configurations_with(
+        &self,
+        before: &str,
+        after: &str,
+        extra: &[Features],
+    ) -> Result<(Vec<(Configuration, bool)>, Vec<(String, String)>)> {
         let mut selections = vec![(Features::Default, false), (Features::NoDefault, false), (Features::All, false)];
         selections.extend(
             self.feature_sets(&[before, after])?
@@ -807,7 +812,7 @@ impl NormalOracle {
     /// one, in the two trees, is not in the list (as for the full list). The second result has
     /// each such configuration with the earlier one. Semilla adds no configuration (R85.5-1).
     #[allow(clippy::type_complexity)]
-    fn configurations_of(&self, before: &str, after: &str, list: &[Configuration]) -> (Vec<(Configuration, bool)>, Vec<(String, String)>) {
+    pub(super) fn configurations_of(&self, before: &str, after: &str, list: &[Configuration]) -> (Vec<(Configuration, bool)>, Vec<(String, String)>) {
         let mut seen: Vec<(Vec<_>, Configuration)> = Vec::new();
         let mut kept = Vec::new();
         let mut same = Vec::new();

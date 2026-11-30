@@ -16,7 +16,11 @@ use super::{ClaimCalls, CompiledClaims, facade, no_args};
 pub(crate) const RULE_FRONT: &str = "R112.2-1";
 
 /// [R112.2-1] The words of a name that waits for the record of the compiler.
-pub(crate) const WAITS: &str = "waits for the front end";
+pub(crate) use semilla_core::front::WAITS;
+
+/// [R112.2-1] The words of a name in code that the compiler did not see (a false `cfg`, a build
+/// with no record): the statement is not placed.
+pub(crate) const UNSEEN: &str = "the compiler did not see the code";
 
 /// [R112.2-2] The rule of a statement about an item that a false `cfg` removes.
 const RULE_OFF: &str = "R112.2-2";
@@ -90,10 +94,10 @@ impl Named {
 }
 
 impl<'a> SyntaxClaims<'a> {
-    /// [R110.2-6] [R112.2-1] The nearest names of a path of a statement that the item tree does
-    /// not resolve: the text "; the nearest names: …" with the candidates of each version (by the
-    /// record of the compiler where the tree has one, else by the rule of R110.2-3), the
-    /// condition of a false `cfg`, or the note that the name waits for the front end; or no text.
+    /// [R110.2-6] [R112.2-1] The nearest names of a path of a statement that the record of the
+    /// compiler does not resolve: the text "; the nearest names: …" with the candidates of each
+    /// version, the condition of a false `cfg`, or the note that the name waits for the front
+    /// end; or no text.
     pub(crate) fn nearest(&self, path: &str) -> String {
         let plain = crate::rewrites::strip_facade(path.trim());
         let states = [0, 1].map(|side| self.trees[side].front.get());
@@ -107,7 +111,7 @@ impl<'a> SyntaxClaims<'a> {
                     Lookup::Missing(names) if !names.is_empty() => Some(names.iter().map(|name| format!("`{name}`")).collect::<Vec<_>>().join(", ")),
                     _ => None,
                 },
-                _ => siblings(self.trees[*side], &plain),
+                _ => None,
             })
             .collect();
         let mut names: Vec<&str> = found.iter().flat_map(|list| list.split(", ")).collect();
@@ -120,17 +124,18 @@ impl<'a> SyntaxClaims<'a> {
     }
 
     /// [R112.2-1] The note of the record of one version for a path that pass A does not place:
-    /// the path waits for the front end, a false `cfg` removes the item, or the path names more
-    /// than one item. `None`: no such note.
+    /// the path waits for the front end (also in a check with no data of a build: no rule of
+    /// the source answers for the compiler), a false `cfg` removes the item, or the path names
+    /// more than one item. `None`: no such note.
     fn record_note(state: Option<&FrontState>, side: usize, plain: &str) -> Option<String> {
-        match state? {
+        match state.unwrap_or(&FrontState::Waits) {
             FrontState::Waits => Some(format!(
                 "; {WAITS}: the name needs the record of the compiler for {} ({RULE_FRONT})",
                 super::version_words(side)
             )),
             FrontState::Index(index) => match index.resolve(&Self::plain_text(side, plain)) {
                 Lookup::Off(off) => Some(format!(
-                    "; the compiler did not see the code: a false `cfg` removes `{}` in each checked configuration of {}: `cfg({})` ({RULE_OFF})",
+                    "; {UNSEEN}: a false `cfg` removes `{}` in each checked configuration of {}: `cfg({})` ({RULE_OFF})",
                     off.name,
                     super::version_words(side),
                     off.cfg
@@ -148,10 +153,7 @@ impl<'a> SyntaxClaims<'a> {
                 Lookup::Outside(path) => Some(format!("; the path names `{path}`, an item of a dependency ({RULE_FRONT})")),
                 _ => None,
             },
-            FrontState::Gap(cause) => Some(format!(
-                "; the compiler did not see the code of {}: {cause} ({RULE_FRONT})",
-                super::version_words(side)
-            )),
+            FrontState::Gap(cause) => Some(format!("; {UNSEEN} of {}: {cause} ({RULE_FRONT})", super::version_words(side))),
         }
     }
 
@@ -217,60 +219,33 @@ impl<'a> SyntaxClaims<'a> {
     }
 
     /// The item of the source that a path of one version names in a checked configuration.
-    /// [R112.2-1] With the record of the compiler, the record names it: an item that a false
-    /// `cfg` removes in each unit has none. With no record, the resolver of the item tree, and
-    /// an item with a `cfg` condition has none (the condition needs the configuration of the
-    /// build: pass B). `None`: no single item, or a `use` line.
+    /// [R112.2-1] The record of the compiler names it: an item that a false `cfg` removes in
+    /// each unit has none. Before the record, and in a check with no record, no name has an
+    /// item: the name waits for the front end. `None`: no single item, or a `use` line.
     fn resolve(&self, side: usize, path: &str) -> Option<String> {
         match self.trees[side].front.get().as_deref() {
-            Some(FrontState::Index(index)) => return self.by_record(side, index, path),
-            Some(FrontState::Waits | FrontState::Gap(_)) => return None,
-            None => {}
+            Some(FrontState::Index(index)) => self.by_record(side, index, path),
+            _ => None,
         }
-        let tree = self.trees[side];
-        let found = self.found(side, path)?;
-        let gated = found
-            .match_indices("::")
-            .map(|(at, _)| &found[..at])
-            .chain(std::iter::once(found.as_str()))
-            .filter_map(|prefix| tree.items.get(prefix))
-            .any(|item| item.attrs.iter().any(|attr| !crate::cfgcond::own_conditions(attr).is_empty()));
-        (!gated).then_some(found)
     }
 
     /// The item of the source that a path of one version names, also when the item or a module
-    /// around it has a `cfg` condition. [R112.2-1] With the record of the compiler, the record
-    /// names the item (an item that a false `cfg` removes in each unit keeps its node of the
-    /// source, by the place of its condition); before the record and with no record of a build,
-    /// no name has an item; with no data of a build (a check with no oracle), the resolver of
-    /// the item tree. `None`: no single item, or a `use` line.
+    /// around it has a `cfg` condition. [R112.2-1] The record of the compiler names the item (an
+    /// item that a false `cfg` removes in each unit keeps its node of the source, by the place of
+    /// its condition). Before the record, and in a check with no record, no name has an item.
+    /// `None`: no single item, or a `use` line.
     pub(crate) fn found(&self, side: usize, path: &str) -> Option<String> {
-        match self.trees[side].front.get().as_deref() {
-            Some(FrontState::Index(index)) => match index.resolve(&Self::plain_text(side, path)) {
-                // [R112.2-2] A path into a module that a false `cfg` removes names code that the
-                // compiler did not see: no node.
-                Lookup::Off(off) if no_args(path.trim()).rsplit("::").next() == Some(off.name.as_str()) => self.off_node(side, off),
-                Lookup::Off(_) => None,
-                _ => self.by_record(side, index, path),
-            },
-            Some(FrontState::Waits | FrontState::Gap(_)) => None,
-            None => self.by_tree(side, path),
+        let state = self.trees[side].front.get();
+        let Some(FrontState::Index(index)) = state.as_deref() else {
+            return None;
+        };
+        match index.resolve(&Self::plain_text(side, path)) {
+            // [R112.2-2] A path into a module that a false `cfg` removes names code that the
+            // compiler did not see: no node.
+            Lookup::Off(off) if no_args(path.trim()).rsplit("::").next() == Some(off.name.as_str()) => self.off_node(side, off),
+            Lookup::Off(_) => None,
+            _ => self.by_record(side, index, path),
         }
-    }
-
-    /// The item of the source that a path of one version names by the item tree: the `use`
-    /// lines with a full path and the glob imports of the workspace. The resolver of a tree with
-    /// no record of the compiler.
-    fn by_tree(&self, side: usize, path: &str) -> Option<String> {
-        let tree = self.trees[side];
-        let segments: Vec<&str> = path.split("::").collect();
-        let first = *segments.first()?;
-        let context = tree
-            .items
-            .keys()
-            .find(|known| known.strip_prefix(first).is_some_and(|rest| rest.starts_with("::")))?;
-        let found = crate::sites::path_item(tree, context, &segments)?;
-        tree.items.get(&found).is_some_and(|item| item.kind != ItemKind::Use).then_some(found)
     }
 
     /// [R106.17-1] The item of each version that a scope path names (with or without the
@@ -279,7 +254,16 @@ impl<'a> SyntaxClaims<'a> {
     pub(super) fn scope_items(&self, scope: &str) -> Option<[Option<String>; 2]> {
         let path = Self::own_path(scope);
         let items = [0, 1].map(|side| self.resolve(side, &path));
-        items.iter().any(Option::is_some).then_some(items)
+        self.placed(items)
+    }
+
+    /// [R112.2-5] The items of a scope in the two versions, or `None` when no version has an
+    /// item, or when a version that has no item has no record yet: the scope waits for the
+    /// front end of that version (no half of a pair before its record).
+    fn placed(&self, items: [Option<String>; 2]) -> Option<[Option<String>; 2]> {
+        let waits = |side: usize| !matches!(self.trees[side].front.get().as_deref(), Some(FrontState::Index(_)));
+        let open = (0..2).any(|side| items[side].is_none() && waits(side));
+        (items.iter().any(Option::is_some) && !open).then_some(items)
     }
 
     /// [R110.2-1] The item of each version that the scope of a pair of code names, by the item
@@ -288,7 +272,7 @@ impl<'a> SyntaxClaims<'a> {
     pub(super) fn scope_items_of_each_configuration(&self, scope: &str) -> Option<[Option<String>; 2]> {
         let path = Self::own_path(scope);
         let items = [0, 1].map(|side| self.found(side, &path));
-        items.iter().any(Option::is_some).then_some(items)
+        self.placed(items)
     }
 
     /// The path of a scope with no generic arguments and with no facade of a version.
@@ -300,40 +284,15 @@ impl<'a> SyntaxClaims<'a> {
             .to_string()
     }
 
-    /// The method of a qualified scope `<TYPE as TRAIT>::NAME`: the one method of the tree
-    /// in an impl of a trait with the last name of `TRAIT` for the type of `TYPE`.
-    fn trait_method(&self, side: usize, scope: &str) -> Option<String> {
-        let inner = scope.trim().strip_prefix('<')?;
-        let (pair, name) = inner.split_once(">::")?;
-        let (type_text, trait_text) = pair.split_once(" as ")?;
-        let type_text = type_text.trim().strip_prefix(facade(side)).unwrap_or(type_text.trim());
-        let own = |text: &str| no_args(text.trim()).rsplit("::").next().unwrap_or_default().to_string();
-        let type_name = own(&self.resolve(side, &no_args(type_text))?);
-        let trait_name = own(trait_text);
-        let mut found = self.trees[side].items.values().filter(|item| {
-            item.kind == ItemKind::Fn
-                && item.path.strip_suffix(&format!(">::{}", name.trim())).is_some_and(|head| {
-                    head.rsplit_once("::<")
-                        .and_then(|(_, block)| block.split_once(" as "))
-                        .is_some_and(|(block_ty, block_tr)| own(block_ty) == type_name && own(block_tr) == trait_name)
-                })
-        });
-        let one = found.next()?;
-        found.next().is_none().then(|| one.path.clone())
-    }
-
     /// The item that one link of a scope names, with the facade of its version.
     fn link_item(&self, link: &str, scope: &str) -> Option<String> {
         let side = usize::from(link.starts_with(facade(1)));
         let path = link.strip_prefix(facade(side))?;
-        let qualified = scope.trim().starts_with('<');
-        // [R112.2-1] The record of the compiler names the item of a qualified path; before the
-        // record, the path waits for the front end.
-        let found = match self.trees[side].front.get().as_deref() {
-            Some(FrontState::Index(_)) if qualified => self.resolve(side, scope),
-            Some(FrontState::Waits | FrontState::Gap(_)) if qualified => None,
-            _ if qualified && scope.contains(" as ") => self.trait_method(side, scope),
-            _ => self.resolve(side, path),
+        // [R112.2-1] The record of the compiler names the item of a qualified path.
+        let found = if scope.trim().starts_with('<') {
+            self.resolve(side, scope)
+        } else {
+            self.resolve(side, path)
         }?;
         Some(format!("{}{found}", facade(side)))
     }
@@ -472,23 +431,4 @@ impl<'a> SyntaxClaims<'a> {
         };
         (calls, all)
     }
-}
-
-/// [R110.2-3] The nearest names of a path that the tree does not have, when no item has its last
-/// name: the items of the same parent whose names start with the first two letters of the name,
-/// or that hold the name (at most three).
-pub(crate) fn siblings(tree: &Workspace, item: &str) -> Option<String> {
-    let (parent, name) = item.rsplit_once("::")?;
-    let start: String = name.chars().take(2).collect();
-    let prefix = format!("{parent}::");
-    let found: Vec<String> = tree
-        .items
-        .range(prefix.clone()..)
-        .take_while(|(key, _)| key.starts_with(&prefix))
-        .map(|(key, _)| &key[prefix.len()..])
-        .filter(|rest| !rest.contains("::") && !rest.contains('.') && (rest.starts_with(&start) || rest.contains(name)))
-        .take(3)
-        .map(|rest| format!("`{prefix}{rest}`"))
-        .collect();
-    (!found.is_empty()).then(|| found.join(", "))
 }
