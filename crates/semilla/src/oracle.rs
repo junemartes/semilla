@@ -33,6 +33,9 @@ mod instances;
 
 #[path = "oracle_merge.rs"]
 mod merge;
+
+#[path = "oracle_forms.rs"]
+mod forms;
 use checked::with_hint;
 
 /// Runs the MIR driver on the snapshots, and compares the bodies with the normal forms.
@@ -2586,16 +2589,14 @@ impl PairCheck<'_> {
             equal_proof,
             budget,
         } = self;
-        let rename_text = |text: &str| {
-            if with_renames {
-                semilla_normal::paths::rename(text, renames)
-            } else {
-                text.to_string()
-            }
+        let rename = if with_renames {
+            forms::Rename::Paths(renames)
+        } else {
+            forms::Rename::Same
         };
         // An equal text is a proof only if each constant item that the two texts name by its
         // path has the same values (design 64, part D, R64.5-2).
-        if equal_proof && rename_text(&a.text) == b.text && changed_consts(Some(&a.cv), Some(&b.cv)).is_empty() {
+        if equal_proof && rename.text(&a.text) == b.text && changed_consts(Some(&a.cv), Some(&b.cv)).is_empty() {
             return pair::answer(Verdict::Equivalent("equal MIR".into()));
         }
         // [R66.10-5] The budget stops only the costly part: the compare of two equal MIR texts
@@ -2617,13 +2618,19 @@ impl PairCheck<'_> {
         let std_a = pair::with_changed(old, a);
         let std_b = pair::with_changed(new, b);
         STD_FORM_TIME.add(std_started);
-        let target_a = a.target.clone();
-        let target_b = b.target.clone();
-        let workspace_a = |name: &str| old.find(name, &target_a, &a.unit).and_then(record_form);
-        let workspace_b = |name: &str| new.find(name, &target_b, &b.unit).and_then(record_form);
-        let rename_a = |text: &str| rename_text(text);
-        let same = |text: &str| text.to_string();
-        let is_changed = |name: &str| changed.contains(name);
+        let workspace_a = forms::TreeForms {
+            side: old,
+            target: &a.target,
+            unit: &a.unit,
+            rename,
+        };
+        let workspace_b = forms::TreeForms {
+            side: new,
+            target: &b.target,
+            unit: &b.unit,
+            rename: forms::Rename::Same,
+        };
+        let is_changed = forms::ChangedSet(changed);
         let step = semilla_smt::mir::Step {
             changed: &is_changed,
             changed_names: &changed_names,
@@ -2632,13 +2639,11 @@ impl PairCheck<'_> {
             ir: form_a,
             workspace: &workspace_a,
             std: &std_a,
-            rename: &rename_a,
         };
         let side_b = semilla_smt::mir::Side {
             ir: form_b,
             workspace: &workspace_b,
             std: &std_b,
-            rename: &same,
         };
         let solve_started = std::time::Instant::now();
         let checked = semilla_smt::mir::check_bodies_until(solver, &side_a, &side_b, &step, budget);

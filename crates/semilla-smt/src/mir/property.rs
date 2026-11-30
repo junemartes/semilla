@@ -17,41 +17,42 @@
 //!   and R74.2-1): the claim calls the two versions, and it is not true for a free result of one
 //!   version.
 
-use std::cell::RefCell;
 use std::fmt::Write as _;
 
 use super::claim::ClaimVerdict;
+use joined::Joined;
 use query::{ClaimInputs, ClaimQuery, claimed};
 use trace::trace_case;
 
 mod free;
+mod joined;
 mod query;
 mod relation;
 mod trace;
 use super::{
-    Answer, Arc, BTreeMap, BTreeSet, CLAIM_RUN, Decls, Exit, Instant, Ir, IrTermKind, IrTy, Loc, LoopMode, Model, PathOut, Paths, Side, Solver,
-    Start, Step, Stop, T, TraceCall, Ty, V, and, bv_lit, call_value, discriminants, fits, flatten, input, lit_bool, method, not, or, outcome_differs,
-    outcome_text, panic_text, pattern, relations, run_case, rust_expr, same_type, sym_name, t, terms_of, value_key, value_text, with_free,
-    with_intent_model,
+    Answer, Arc, BTreeMap, BTreeSet, Bodies, CLAIM_RUN, Changes, Decls, Exit, Instant, Ir, IrTermKind, IrTy, Loc, Lookup, LoopMode, Model, PathOut,
+    Paths, Side, Solver, Start, Step, Stop, T, TraceCall, Ty, V, and, bv_lit, call_value, discriminants, fits, flatten, input, lit_bool, method, not,
+    or, outcome_differs, outcome_text, panic_text, pattern, relations, run_case, rust_expr, same_type, sym_name, t, terms_of, value_key, value_text,
+    with_free, with_intent_model,
 };
 
 /// One tree for the check of a claim MIR.
-pub struct Version<'a> {
-    /// The form of a body of the tree by its record name (`shop::parse`).
-    pub workspace: &'a dyn Fn(&str) -> Option<Arc<Ir>>,
+pub struct Version<'a, L: Lookup> {
+    /// The forms of the bodies of the tree by record name (`shop::parse`).
+    pub workspace: &'a L,
     /// The forms of the small callees of the standard library and of the instances, by the
     /// callee text of the tree.
     pub std: &'a BTreeMap<String, Arc<Ir>>,
-    /// True if the step changes the body with this record name.
-    pub changed: &'a dyn Fn(&str) -> bool,
+    /// The test if the step changes the body with a record name.
+    pub changed: &'a L::Changes,
 }
 
 /// One claim function of the intent crate.
-pub struct Property<'a> {
+pub struct Property<'a, L: Lookup> {
     /// The form of the claim function.
     pub ir: Arc<Ir>,
     /// The forms of the other bodies of the intent crate (closures, relations), by record name.
-    pub own: &'a dyn Fn(&str) -> Option<Arc<Ir>>,
+    pub own: &'a L::Own,
     /// The item of the claim: its record name in the old tree and in the new tree.
     pub item: (Option<String>, Option<String>),
     /// The forms of the small callees of the standard library of the claim (its own records).
@@ -112,21 +113,21 @@ fn record_name(text: &str) -> (&str, &str) {
 }
 
 /// The callees of the trees that a form and the forms of its own bodies call directly.
-fn direct_calls<O: Fn(&str) -> Option<Arc<Ir>> + ?Sized>(ir: &Ir, own: &O, out: &mut BTreeSet<String>, depth: usize) {
+fn direct_calls<O: Bodies>(ir: &Ir, own: &O, out: &mut BTreeSet<String>, depth: usize) {
     for block in &ir.b {
         if let IrTermKind::Call(callee, ..) = &block.t.k {
             let Some(name) = &callee.w else { continue };
             if name.starts_with(BEFORE) || name.starts_with(AFTER) {
                 out.insert(record_name(name).0.to_string() + record_name(name).1);
             } else if depth < 4
-                && let Some(form) = own(name)
+                && let Some(form) = own.body(name)
             {
                 direct_calls(&form, own, out, depth + 1);
             }
             // [R78.4-6] A closure that a call takes (a prelude function runs it).
             for (_, closure) in &callee.q {
                 if depth < 4
-                    && let Some(form) = own(closure)
+                    && let Some(form) = own.body(closure)
                 {
                     direct_calls(&form, own, out, depth + 1);
                 }
@@ -137,13 +138,19 @@ fn direct_calls<O: Fn(&str) -> Option<Arc<Ir>> + ?Sized>(ir: &Ir, own: &O, out: 
 
 /// [R78.4-4] Checks one claim MIR against the two trees, in a budget of solver steps (R77.2-1:
 /// no time decides a result).
-pub fn check_property(solver: &Solver, property: &Property, old: &Version, new: &Version, budget: Option<crate::budget::Budget>) -> PropertyCheck {
+pub fn check_property<L: Lookup>(
+    solver: &Solver,
+    property: &Property<L>,
+    old: &Version<L>,
+    new: &Version<L>,
+    budget: Option<crate::budget::Budget>,
+) -> PropertyCheck {
     let (mut checked, steps) = crate::budget::with(budget, || with_intent_model(|| check_in(solver, property, old, new)));
     checked.steps = steps;
     checked
 }
 
-fn check_in(solver: &Solver, property: &Property, old: &Version, new: &Version) -> PropertyCheck {
+fn check_in<L: Lookup>(solver: &Solver, property: &Property<L>, old: &Version<L>, new: &Version<L>) -> PropertyCheck {
     let started = Instant::now();
     let mut queries = 0;
     let mut reads = BTreeSet::new();
@@ -207,8 +214,8 @@ fn check_in(solver: &Solver, property: &Property, old: &Version, new: &Version) 
         let mut candidates: Vec<String> = inlined
             .iter()
             .filter(|name| match record_name(name) {
-                (BEFORE, rest) => (old.changed)(rest),
-                (AFTER, rest) => (new.changed)(rest),
+                (BEFORE, rest) => old.changed.changed(rest),
+                (AFTER, rest) => new.changed.changed(rest),
                 _ => false,
             })
             .map(|name| format!("{}{}", record_name(name).0, record_name(name).1))
@@ -242,11 +249,11 @@ fn check_in(solver: &Solver, property: &Property, old: &Version, new: &Version) 
 const MAX_DEPENDENCE: usize = 16;
 
 /// One run of the claim form and the solver query.
-fn run_claim(
+fn run_claim<L: Lookup>(
     solver: &Solver,
-    property: &Property,
-    old: &Version,
-    new: &Version,
+    property: &Property<L>,
+    old: &Version<L>,
+    new: &Version<L>,
     inline_all: bool,
     queries: &mut usize,
 ) -> (ClaimVerdict, BTreeSet<String>) {
@@ -255,11 +262,11 @@ fn run_claim(
     (verdict, inlined)
 }
 
-fn run_claim_in(
+fn run_claim_in<L: Lookup>(
     solver: &Solver,
-    property: &Property,
-    old: &Version,
-    new: &Version,
+    property: &Property<L>,
+    old: &Version<L>,
+    new: &Version<L>,
     inline_all: bool,
     queries: &mut usize,
     inlined: &mut BTreeSet<String>,
@@ -267,42 +274,15 @@ fn run_claim_in(
     if let Some(cause) = &property.ir.u {
         return claimed(format!("Semilla has no form of the claim ({cause})"));
     }
-    // The forms of the trees with the prefixes, made one time each.
-    let cache: RefCell<BTreeMap<String, Option<Arc<Ir>>>> = RefCell::new(BTreeMap::new());
-    let workspace = |name: &str| -> Option<Arc<Ir>> {
-        if let Some(found) = cache.borrow().get(name) {
-            return found.clone();
-        }
-        let form = match record_name(name) {
-            (BEFORE, rest) => (old.workspace)(rest).map(|ir| Arc::new(prefixed(&ir, BEFORE))),
-            (AFTER, rest) => (new.workspace)(rest).map(|ir| Arc::new(prefixed(&ir, AFTER))),
-            _ => (property.own)(name),
-        };
-        cache.borrow_mut().insert(name.to_string(), form.clone());
-        form
-    };
+    let joined = Joined::new(old, new, property.own);
     let std = prefixed_std(property.std, old, new);
-    let changed = |name: &str| match record_name(name) {
-        (BEFORE, rest) => (old.changed)(rest),
-        (AFTER, rest) => (new.changed)(rest),
-        _ => false,
-    };
-    // One function that the step does not change is one function in the two trees.
-    let rename = |text: &str| -> String {
-        match record_name(text) {
-            (BEFORE, rest) if !(old.changed)(rest) => text[BEFORE.len()..].to_string(),
-            (AFTER, rest) if !(new.changed)(rest) => text[AFTER.len()..].to_string(),
-            _ => text.to_string(),
-        }
-    };
     let side = Side {
         ir: property.ir.clone(),
-        workspace: &workspace,
+        workspace: &joined,
         std: &std,
-        rename: &rename,
     };
     let step = Step {
-        changed: &changed,
+        changed: &joined,
         changed_names: &[],
     };
     let mut decls = Decls::default();
@@ -320,12 +300,7 @@ fn run_claim_in(
             return claimed(cause);
         }
     };
-    let paths = Model {
-        side: &side,
-        step: &step,
-        inline_all,
-    }
-    .run_side(
+    let paths = Model::new(&side, &step, inline_all).run_side(
         &mut decls,
         &Start {
             inputs: &inputs,
@@ -440,9 +415,9 @@ fn unversioned_pat(pat: &mut semilla_core::run::Pat) {
 /// [R80.1-3] The condition of the relation of each pair of inputs of a claim: for each relation,
 /// the k-th input of its old type (or a reference to it) and the k-th input of its new type.
 /// Each item: the text of the pair and the condition.
-fn related_inputs(
-    side: &Side,
-    step: &Step,
+fn related_inputs<L: Lookup>(
+    side: &Side<L>,
+    step: &Step<L>,
     inline_all: bool,
     decls: &mut Decls,
     slots: &[V],
@@ -477,7 +452,7 @@ fn related_inputs(
         };
         let (olds, news) = (of(&old_ty), of(&new_ty));
         for ((old_name, old_value), (new_name, new_value)) in olds.into_iter().zip(news) {
-            let term = Model { side, step, inline_all }.relation_run(decls, slots, types, relation, (old_value, new_value), true)?;
+            let term = Model::new(side, step, inline_all).relation_run(decls, slots, types, relation, (old_value, new_value), true)?;
             related.push((format!("`{}({old_name}, {new_name})`", relation.short()), term));
         }
     }
@@ -511,13 +486,13 @@ fn vacuous(solver: &Solver, body: &str, related: &[(String, T)], queries: &mut u
 /// place of each version: the related places before the call must give related places after
 /// it. [R80.1-5] The proof must depend on each version: a check that stays true for a
 /// free result of one version is "claimed".
-pub fn check_related<O: Fn(&str) -> Option<Arc<Ir>>>(
+pub fn check_related<L: Lookup>(
     solver: &Solver,
     (old_item, new_item): (&str, &str),
-    own: &O,
+    own: &L::Own,
     own_std: &BTreeMap<String, Arc<Ir>>,
-    old: &Version,
-    new: &Version,
+    old: &Version<L>,
+    new: &Version<L>,
     budget: Option<crate::budget::Budget>,
 ) -> PropertyCheck {
     let (mut checked, steps) = crate::budget::with(budget, || {
@@ -527,13 +502,13 @@ pub fn check_related<O: Fn(&str) -> Option<Arc<Ir>>>(
     checked
 }
 
-fn related_in<O: Fn(&str) -> Option<Arc<Ir>>>(
+fn related_in<L: Lookup>(
     solver: &Solver,
     (old_item, new_item): (&str, &str),
-    own: &O,
+    own: &L::Own,
     own_std: &BTreeMap<String, Arc<Ir>>,
-    old: &Version,
-    new: &Version,
+    old: &Version<L>,
+    new: &Version<L>,
 ) -> PropertyCheck {
     let started = Instant::now();
     let reads = vec![format!("{BEFORE}{old_item}"), format!("{AFTER}{new_item}")];
@@ -549,47 +524,20 @@ fn related_in<O: Fn(&str) -> Option<Arc<Ir>>>(
         Ok(forms) => forms,
         Err(cause) => return done(ClaimVerdict::Claimed { cause }, Vec::new(), 0),
     };
-    // The forms of the trees with the prefixes (the rules of `run_claim_in`).
-    let cache: RefCell<BTreeMap<String, Option<Arc<Ir>>>> = RefCell::new(BTreeMap::new());
-    let workspace = |name: &str| -> Option<Arc<Ir>> {
-        if let Some(found) = cache.borrow().get(name) {
-            return found.clone();
-        }
-        let form = match record_name(name) {
-            (BEFORE, rest) => (old.workspace)(rest).map(|ir| Arc::new(prefixed(&ir, BEFORE))),
-            (AFTER, rest) => (new.workspace)(rest).map(|ir| Arc::new(prefixed(&ir, AFTER))),
-            _ => own(name),
-        };
-        cache.borrow_mut().insert(name.to_string(), form.clone());
-        form
-    };
+    let joined = Joined::new(old, new, own);
     let std = prefixed_std(own_std, old, new);
-    let changed = |name: &str| match record_name(name) {
-        (BEFORE, rest) => (old.changed)(rest),
-        (AFTER, rest) => (new.changed)(rest),
-        _ => false,
-    };
-    let rename = |text: &str| -> String {
-        match record_name(text) {
-            (BEFORE, rest) if !(old.changed)(rest) => text[BEFORE.len()..].to_string(),
-            (AFTER, rest) if !(new.changed)(rest) => text[AFTER.len()..].to_string(),
-            _ => text.to_string(),
-        }
-    };
     let old_side = Side {
         ir: Arc::new(prefixed(&old_ir, BEFORE)),
-        workspace: &workspace,
+        workspace: &joined,
         std: &std,
-        rename: &rename,
     };
     let new_side = Side {
         ir: Arc::new(prefixed(&new_ir, AFTER)),
-        workspace: &workspace,
+        workspace: &joined,
         std: &std,
-        rename: &rename,
     };
     let step = Step {
-        changed: &changed,
+        changed: &joined,
         changed_names: &[],
     };
     let names = (format!("{BEFORE}{old_item}"), format!("{AFTER}{new_item}"));
@@ -611,8 +559,8 @@ fn related_in<O: Fn(&str) -> Option<Arc<Ir>>>(
 }
 
 /// The forms of the two items, or the cause why Semilla has no form of one of them.
-fn item_forms((old_item, new_item): (&str, &str), old: &Version, new: &Version) -> Result<(Arc<Ir>, Arc<Ir>), String> {
-    let (Some(old_ir), Some(new_ir)) = ((old.workspace)(old_item), (new.workspace)(new_item)) else {
+fn item_forms<L: Lookup>((old_item, new_item): (&str, &str), old: &Version<L>, new: &Version<L>) -> Result<(Arc<Ir>, Arc<Ir>), String> {
+    let (Some(old_ir), Some(new_ir)) = (old.workspace.body(old_item), new.workspace.body(new_item)) else {
         return Err("the item has no form in each version".into());
     };
     for ir in [&old_ir, &new_ir] {
@@ -625,7 +573,7 @@ fn item_forms((old_item, new_item): (&str, &str), old: &Version, new: &Version) 
 
 /// The small callees of the standard library: the own forms, then the forms of each version
 /// with its prefix, and the forms of each version without a prefix where no form is there.
-fn prefixed_std(own_std: &BTreeMap<String, Arc<Ir>>, old: &Version, new: &Version) -> BTreeMap<String, Arc<Ir>> {
+fn prefixed_std<L: Lookup>(own_std: &BTreeMap<String, Arc<Ir>>, old: &Version<L>, new: &Version<L>) -> BTreeMap<String, Arc<Ir>> {
     let mut std: BTreeMap<String, Arc<Ir>> = own_std.clone();
     for (prefix, version) in [(BEFORE, old), (AFTER, new)] {
         for (key, form) in version.std {
@@ -637,15 +585,15 @@ fn prefixed_std(own_std: &BTreeMap<String, Arc<Ir>>, old: &Version, new: &Versio
 }
 
 /// The two sides of a relation check, the step, and the names of the two items.
-struct Related<'a> {
+struct Related<'a, L: Lookup> {
     solver: &'a Solver,
-    old: &'a Side<'a>,
-    new: &'a Side<'a>,
-    step: &'a Step<'a>,
+    old: &'a Side<'a, L>,
+    new: &'a Side<'a, L>,
+    step: &'a Step<'a, L>,
     names: &'a (String, String),
 }
 
-impl Related<'_> {
+impl<L: Lookup> Related<'_, L> {
     /// The verdict of the relation: the first try, the second try, and the check for a free
     /// result of each version.
     fn verdict(&self, queries: &mut usize) -> ClaimVerdict {

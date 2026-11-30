@@ -12,6 +12,9 @@ use std::sync::Arc;
 use semilla_smt::mir::claim::{ClaimOptions, ClaimVerdict, Tree, Trees, check_claim};
 use semilla_smt::mir::{Ir, Step};
 
+mod forms;
+use forms::{Names, Records};
+
 fn write(path: &Path, text: &str) {
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(path, text).unwrap();
@@ -110,17 +113,22 @@ impl Versions {
             .cloned()
             .collect();
         let changed_names: Vec<String> = changed.iter().cloned().collect();
-        let is_changed = |name: &str| changed.contains(name);
+        let is_changed = Names(&changed);
         let step = Step {
             changed: &is_changed,
             changed_names: &changed_names,
         };
         let find =
             |records: &[semilla_normal::BodyRecord], name: &str| records.iter().find(|record| record.name == name && record.q.is_some()).map(form);
-        let wa = |name: &str| find(&self.old, name);
-        let wb = |name: &str| find(&self.new, name);
+        let wa = Records {
+            records: &self.old,
+            find: &find,
+        };
+        let wb = Records {
+            records: &self.new,
+            find: &find,
+        };
         let (sa, sb) = (std_forms(&self.old), std_forms(&self.new));
-        let same = |text: &str| text.to_string();
         let names = |records: &[semilla_normal::BodyRecord]| -> Vec<String> {
             records
                 .iter()
@@ -133,13 +141,11 @@ impl Versions {
         let old = Tree {
             workspace: &wa,
             std: &sa,
-            rename: &same,
             names: &na,
         };
         let new = Tree {
             workspace: &wb,
             std: &sb,
-            rename: &same,
             names: &nb,
         };
         file.claims()

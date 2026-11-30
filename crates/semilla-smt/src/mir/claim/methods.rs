@@ -5,7 +5,7 @@ use std::ops::ControlFlow;
 
 use semilla_intent::{Expr, Version};
 
-use super::{Branches, Eval, Fail, Out, Val, World, candidate_text, fail, std_path, ty_text, variant_kind};
+use super::{Branches, Eval, Fail, Lookup, Out, Val, World, candidate_text, fail, std_path, ty_text, variant_kind};
 use crate::mir::{Arc, Ir, IrTy, Loc, T, Ty, V, bv_lit, eq_t, not};
 
 /// A function that a claim calls: its version, its record name, and its form.
@@ -16,7 +16,7 @@ pub(super) struct Called<'c> {
     pub(super) form: &'c Arc<Ir>,
 }
 
-impl Eval<'_, '_> {
+impl<L: Lookup> Eval<'_, '_, L> {
     pub(super) fn method(&mut self, e: &Expr, receiver: &Val, name: &str, args: &[Expr], world: World) -> Result<Branches, Fail> {
         let (world, value) = Self::deref_all(world, receiver.clone());
         // The methods of the modeled types of the prelude.
@@ -61,10 +61,10 @@ impl Eval<'_, '_> {
         if let (V::Seq(sq), "len" | "is_empty") = (&value.v, name) {
             return ControlFlow::Break(vec![if name == "len" {
                 let ty = self.usize_ty();
-                (world, Self::val(V::Bv(sq.n.clone(), 64), ty, None))
+                (world, Out::val(V::Bv(sq.n.clone(), 64), ty, None))
             } else {
                 let ty = self.bool_ty();
-                (world, Self::val(V::Bool(sq.is_empty()), ty, None))
+                (world, Out::val(V::Bool(sq.is_empty()), ty, None))
             }]);
         }
         let (Some(kind), V::Enum { d, w, ds, f }) = (variant_kind(&value.ty), &value.v) else {
@@ -75,10 +75,10 @@ impl Eval<'_, '_> {
         let bool_ty = self.bool_ty();
         match name {
             "is_some" | "is_ok" if (name == "is_some") == (kind == "Option") => {
-                ControlFlow::Break(vec![(world, Self::val(V::Bool(is_good), bool_ty, None))])
+                ControlFlow::Break(vec![(world, Out::val(V::Bool(is_good), bool_ty, None))])
             }
             "is_none" | "is_err" if (name == "is_none") == (kind == "Option") => {
-                ControlFlow::Break(vec![(world, Self::val(V::Bool(not(&is_good)), bool_ty, None))])
+                ControlFlow::Break(vec![(world, Out::val(V::Bool(not(&is_good)), bool_ty, None))])
             }
             "unwrap" => ControlFlow::Break(Self::unwrap_branches(e, &world, value, kind, &f[good][0], &is_good)),
             _ => ControlFlow::Continue(world),
@@ -92,7 +92,7 @@ impl Eval<'_, '_> {
         let Some(IrTy::Adt { v, .. }) = value.ty.get() else { unreachable!() };
         let field_ty = value.ty.at(v[good][0]);
         let mut out = Vec::new();
-        if let Some(next) = Self::with(world, &not(is_good)) {
+        if let Some(next) = World::with(world, &not(is_good)) {
             out.push((
                 next,
                 Out::Panic {
@@ -103,8 +103,8 @@ impl Eval<'_, '_> {
                 },
             ));
         }
-        if let Some(next) = Self::with(world, is_good) {
-            out.push((next, Self::val(field.clone(), field_ty, value.ver)));
+        if let Some(next) = World::with(world, is_good) {
+            out.push((next, Out::val(field.clone(), field_ty, value.ver)));
         }
         out
     }
@@ -113,7 +113,7 @@ impl Eval<'_, '_> {
     fn version_method(&mut self, e: &Expr, world: World, value: &Val, n: &str, name: &str, args: &[Expr]) -> Result<Branches, Fail> {
         let version = value.ver.unwrap_or(Version::After);
         let method = self.find_method(e, version, n, name)?;
-        let Some(form) = (self.tree(version).workspace)(&method) else {
+        let Some(form) = self.tree(version).workspace.body(&method) else {
             return Err(Fail::Claimed(format!(
                 "the method `{method}` has no MIR form in the {} version (no record of the body in this unit, or a record with no form), so the check cannot run it",
                 version.word()

@@ -4,16 +4,53 @@
 use std::collections::BTreeSet;
 
 use super::{
-    AFTER_PREFIX, BEFORE_PREFIX, Decls, Exit, IrTy, Loc, LoopMode, Paths, RELATING, Relation, Run, Side, State, Step, Stop, T, Ty, USED, V, and, or,
-    start_state,
+    AFTER_PREFIX, BEFORE_PREFIX, Changes, Decls, Exit, IrTy, Loc, Lookup, LoopMode, Paths, RELATING, Relation, Run, Side, State, Step, Stop, T, Ty,
+    USED, V, and, or, start_state,
 };
 
 /// The model of the runs of one side: the side, the facts of the step, and the inline mode.
 #[derive(Clone, Copy)]
-pub(super) struct Model<'m> {
-    pub(super) side: &'m Side<'m>,
-    pub(super) step: &'m Step<'m>,
+pub(super) struct Model<'m, L: Lookup> {
+    pub(super) side: &'m Side<'m, L>,
+    pub(super) step: &'m Step<'m, L>,
+    pub(super) changed: Changed,
     pub(super) inline_all: bool,
+}
+
+/// The bodies that a run counts as changed. A changed callee must be inlined.
+#[derive(Clone, Copy)]
+pub(super) enum Changed {
+    /// The bodies that the step changes.
+    Step,
+    /// The bodies that the step changes, and each body of the workspace of the side with no
+    /// version prefix (in the run of a relation: each body of the intent crate). The run of a
+    /// relation in this run has the same set.
+    StepAndOwn,
+}
+
+impl<'m, L: Lookup> Model<'m, L> {
+    /// The model of the runs of a check: the bodies that the step changes count as changed.
+    pub(super) fn new(side: &'m Side<'m, L>, step: &'m Step<'m, L>, inline_all: bool) -> Self {
+        Model {
+            side,
+            step,
+            changed: Changed::Step,
+            inline_all,
+        }
+    }
+}
+
+impl<L: Lookup> Run<'_, '_, L> {
+    /// True if the run counts the body with this name as changed.
+    pub(super) fn changes(&self, name: &str) -> bool {
+        match self.changed {
+            Changed::Step => self.step.changed.changed(name),
+            Changed::StepAndOwn => {
+                self.step.changed.changed(name)
+                    || (!name.starts_with(BEFORE_PREFIX) && !name.starts_with(AFTER_PREFIX) && self.side.workspace.body(name).is_some())
+            }
+        }
+    }
 }
 
 /// The start of a run from the entry of a body: the inputs, the shared slots and their types,
@@ -27,7 +64,7 @@ pub(super) struct Start<'s> {
     pub(super) old: bool,
 }
 
-impl Model<'_> {
+impl<L: Lookup> Model<'_, L> {
     /// Runs the side from the entry of its body.
     pub(super) fn run_side(&self, decls: &mut Decls, start: &Start, mode: LoopMode) -> Paths {
         let state = start_state(self.side, start.inputs, start.slots, start.types);
@@ -39,6 +76,7 @@ impl Model<'_> {
         let mut run = Run {
             side: self.side,
             step: self.step,
+            changed: self.changed,
             inline_all: self.inline_all,
             decls,
             steps: 0,
@@ -107,28 +145,20 @@ impl Model<'_> {
                 _ => inputs.push(value),
             }
         }
-        let side = self.side;
         let own = Side {
             ir: relation.form.clone(),
-            workspace: side.workspace,
-            std: side.std,
-            rename: side.rename,
+            workspace: self.side.workspace,
+            std: self.side.std,
         };
         let state = start_state(&own, &inputs, &slots, &types);
         // [R80.1-6] The relation runs with the model of the check that uses it (a claim body in the
         // same try): its callees in the same inline mode. Each body of the intent crate (another
         // relation, a helper) is inlined, as a callee that the step changes.
-        let workspace = side.workspace;
-        let own_body = |name: &str| !name.starts_with(BEFORE_PREFIX) && !name.starts_with(AFTER_PREFIX) && workspace(name).is_some();
-        let changed = |name: &str| (self.step.changed)(name) || own_body(name);
-        let inner = Step {
-            changed: &changed,
-            changed_names: self.step.changed_names,
-        };
         RELATING.with(|cell| cell.borrow_mut().push(relation.name.clone()));
         let model = Model {
             side: &own,
-            step: &inner,
+            step: self.step,
+            changed: Changed::StepAndOwn,
             inline_all: self.inline_all,
         };
         let paths = model.run_state(decls, state, &[], from_old, LoopMode::Plain);
@@ -180,6 +210,7 @@ impl Model<'_> {
         let mut run = Run {
             side: self.side,
             step: self.step,
+            changed: self.changed,
             inline_all: self.inline_all,
             decls,
             steps: 0,

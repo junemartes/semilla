@@ -4,7 +4,7 @@
 use std::ops::ControlFlow;
 
 use super::{
-    Arc, Effect, Frame, INTENT_MODEL, Ir, IrCallee, IrConst, IrOp, IrTy, IrUnwind, Loc, MAX_DEPTH, Next, Run, State, Stop, T, Ty, V,
+    Arc, Effect, Frame, INTENT_MODEL, Ir, IrCallee, IrConst, IrOp, IrTy, IrUnwind, Loc, Lookup, MAX_DEPTH, Next, Run, State, Stop, T, Ty, V,
     contains_mut_ref_inside, flatten, free_callee, has_opaque, literal_text, not, short_type, skipped_helper, small_std, sym_name, trait_method, tx,
     type_name, without_closure_places,
 };
@@ -46,7 +46,7 @@ struct OpaqueCall {
     sorts: Vec<String>,
 }
 
-impl Run<'_, '_> {
+impl<L: Lookup> Run<'_, '_, L> {
     /// [R69.3-1] The message of a panic is a value of its literal pieces: two messages with
     /// other pieces are two different values, and one text gives one value. The call has no
     /// effect (a `const fn` with constant arguments).
@@ -84,9 +84,9 @@ impl Run<'_, '_> {
         let workspace_form = if callee.g {
             instance_form
         } else {
-            callee.w.as_ref().and_then(|name| (self.side.workspace)(name))
+            callee.w.as_ref().and_then(|name| self.side.workspace.body(name))
         };
-        let changed = !free && callee.w.as_ref().is_some_and(|name| (self.step.changed)(name));
+        let changed = !free && callee.w.as_ref().is_some_and(|name| self.changes(name));
         let std_form = if callee.w.is_none() && callee.k.is_none() && callee.m.is_none() {
             self.side.std.get(&callee.p).cloned()
         } else {
@@ -257,7 +257,7 @@ impl Run<'_, '_> {
     /// through a pointer to a closure of the body.
     fn call_inputs(&mut self, state: &mut State, site: &CallSite) -> Result<ControlFlow<Next, (String, Vec<V>)>, Stop> {
         let callee = site.callee;
-        let mut renamed = (self.side.rename)(&callee.p);
+        let mut renamed = self.side.workspace.rename(&callee.p);
         // The inputs of the call: each argument, and the value behind each reference in it
         // (the read set of the call).
         let mut deep: Vec<V> = site.values.clone();
@@ -282,7 +282,7 @@ impl Run<'_, '_> {
         for (key, name) in &keys {
             let identity = self.closure_identity(key, name, key != name);
             deep.push(V::Opq(identity));
-            renamed = renamed.replace(&(self.side.rename)(name), "{closure}");
+            renamed = renamed.replace(&self.side.workspace.rename(name), "{closure}");
         }
         Ok(ControlFlow::Continue((renamed, deep)))
     }

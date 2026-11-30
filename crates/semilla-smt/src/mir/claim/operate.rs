@@ -2,10 +2,10 @@
 
 use semilla_intent::{BinOp, Expr};
 
-use super::{Branches, Eval, Fail, Out, Val, World, fail, int_of, ty_text};
+use super::{Branches, Eval, Fail, Lookup, Out, Val, World, fail, int_of, ty_text};
 use crate::mir::{Stop, T, V, and, binary, bv_lit, checked, eq_t, not, t};
 
-impl Eval<'_, '_> {
+impl<L: Lookup> Eval<'_, '_, L> {
     pub(super) fn operate(&mut self, expr: &Expr, op: BinOp, a: Val, b: Val, world: World) -> Result<Branches, Fail> {
         match op {
             BinOp::Eq | BinOp::Ne => {
@@ -14,7 +14,7 @@ impl Eval<'_, '_> {
                     return Ok(branches);
                 }
                 self.bind(branches, |_, world, value| match &value.v {
-                    V::Bool(term) => Ok(vec![(world, Self::val(V::Bool(not(term)), value.ty.clone(), None))]),
+                    V::Bool(term) => Ok(vec![(world, Out::val(V::Bool(not(term)), value.ty.clone(), None))]),
                     _ => Ok(vec![(world, Out::Val(value))]),
                 })
             }
@@ -51,10 +51,10 @@ impl Eval<'_, '_> {
         if matches!(op, BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge) {
             let found = int.result()?;
             let bool_ty = self.bool_ty();
-            return Ok(vec![(world, Self::val(found, bool_ty, None))]);
+            return Ok(vec![(world, Out::val(found, bool_ty, None))]);
         }
         if matches!(op, BinOp::BitAnd | BinOp::BitOr | BinOp::BitXor) {
-            return Ok(vec![(world, Self::val(int.result()?, a.ty.clone(), None))]);
+            return Ok(vec![(world, Out::val(int.result()?, a.ty.clone(), None))]);
         }
         // [R67.3-3] An operation of the claim has the checks of a debug build: an
         // overflow, a division by zero, and a shift past the width panic.
@@ -70,27 +70,12 @@ impl Eval<'_, '_> {
     fn bool_operation(expr: &Expr, op: BinOp, a: &Val, b: &Val, world: World) -> Result<Branches, Fail> {
         if let (V::Bool(_), V::Bool(_), BinOp::BitAnd | BinOp::BitOr | BinOp::BitXor) = (&a.v, &b.v, op) {
             let found = binary(op_name(op), &a.v, &b.v, false, None).map_err(|Stop(cause)| Fail::Claimed(cause))?;
-            return Ok(vec![(world, Self::val(found, a.ty.clone(), None))]);
+            return Ok(vec![(world, Out::val(found, a.ty.clone(), None))]);
         }
         Err(fail(
             &expr.place,
             format!("`{}` needs integers, not `{}` and `{}`", op.text(), ty_text(&a.ty), ty_text(&b.ty)),
         ))
-    }
-
-    /// The panic branch of `kind` at `expr` where `condition` can hold.
-    fn panic_where(world: &World, condition: &T, kind: String, expr: &Expr) -> Option<(World, Out)> {
-        Self::with(world, condition).map(|next| {
-            (
-                next,
-                Out::Panic {
-                    kind,
-                    args: Vec::new(),
-                    msg: None,
-                    at: expr.text.clone(),
-                },
-            )
-        })
     }
 }
 
@@ -151,16 +136,16 @@ impl IntOp<'_> {
             "remainder by zero"
         };
         let mut out = Vec::new();
-        out.extend(Eval::panic_where(world, &zero, zero_kind.into(), expr));
+        out.extend(World::panic_where(world, &zero, zero_kind.into(), expr));
         let rest = not(&zero);
-        out.extend(Eval::panic_where(
+        out.extend(World::panic_where(
             world,
             &and(&[rest.clone(), overflow.clone()]),
             format!("overflow {}", self.name),
             expr,
         ));
-        if let Some(next) = Eval::with(world, &and(&[rest, not(&overflow)])) {
-            out.push((next, Eval::val(found, self.a.ty.clone(), None)));
+        if let Some(next) = World::with(world, &and(&[rest, not(&overflow)])) {
+            out.push((next, Out::val(found, self.a.ty.clone(), None)));
         }
         Ok(out)
     }
@@ -172,9 +157,9 @@ impl IntOp<'_> {
         let V::Tup(parts) = checked_value else { unreachable!() };
         let V::Bool(fails) = &parts[1] else { unreachable!() };
         let mut out = Vec::new();
-        out.extend(Eval::panic_where(world, fails, format!("overflow {}", self.name), expr));
-        if let Some(next) = Eval::with(world, &not(fails)) {
-            out.push((next, Eval::val(parts[0].clone(), self.a.ty.clone(), None)));
+        out.extend(World::panic_where(world, fails, format!("overflow {}", self.name), expr));
+        if let Some(next) = World::with(world, &not(fails)) {
+            out.push((next, Out::val(parts[0].clone(), self.a.ty.clone(), None)));
         }
         Ok(out)
     }

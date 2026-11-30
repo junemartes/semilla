@@ -5,7 +5,7 @@ use std::fmt::Write as _;
 
 use semilla_intent::{Claim, Expr};
 
-use super::{Branches, ClaimVerdict, Eval, Fail, NO_EXACT, Out, Shown, Val, World, fail, ty_text};
+use super::{Branches, ClaimVerdict, Eval, Fail, Lookup, NO_EXACT, Out, Shown, Val, World, fail, ty_text};
 use crate::mir::{
     Answer, BTreeMap, Exit, IrTy, SeqE, Solver, Stop, T, Ty, V, and, bv_lit, flatten, input, lit_bool, lit_bv, not, terms_of, value_text,
 };
@@ -26,13 +26,13 @@ impl FailQuery<'_> {
     }
 }
 
-impl Eval<'_, '_> {
+impl<L: Lookup> Eval<'_, '_, L> {
     /// The bodies that the claim calls first: their forms have the types of the claim.
     pub(super) fn note_reads(&mut self, body: &Expr) {
         let mut calls = Vec::new();
         semilla_intent::calls_of(body, &mut calls);
         for (version, name) in calls {
-            if (self.tree(version).workspace)(&name).is_some() {
+            if self.tree(version).workspace.body(&name).is_some() {
                 self.reads.insert((version, name));
             }
         }

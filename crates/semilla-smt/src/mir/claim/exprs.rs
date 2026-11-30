@@ -3,10 +3,10 @@
 
 use semilla_intent::{Expr, Type};
 
-use super::{Branches, Eval, Fail, Out, World, fail, int_of, ty_text};
+use super::{Branches, Eval, Fail, Lookup, Out, World, fail, int_of, ty_text};
 use crate::mir::{IrTy, Loc, SeqE, Sq, Stop, Ty, V, bv_lit, cast, not, same_type};
 
-impl Eval<'_, '_> {
+impl<L: Lookup> Eval<'_, '_, L> {
     /// The element of a sequence at an index, and a panic for an index out of bounds.
     pub(super) fn index_value(&mut self, e: &Expr, base: &Expr, index: &Expr, world: World) -> Result<Branches, Fail> {
         let branches = self.eval(base, world, None)?;
@@ -30,7 +30,7 @@ impl Eval<'_, '_> {
                 };
                 let inside = sq.has(i);
                 let mut out = Vec::new();
-                if let Some(next) = Self::with(&world, &not(&inside)) {
+                if let Some(next) = World::with(&world, &not(&inside)) {
                     out.push((
                         next,
                         Out::Panic {
@@ -41,8 +41,8 @@ impl Eval<'_, '_> {
                         },
                     ));
                 }
-                if let Some(next) = Self::with(&world, &inside) {
-                    out.push((next, Self::val(sq.at(i), seq.ty.at(elem), seq.ver)));
+                if let Some(next) = World::with(&world, &inside) {
+                    out.push((next, Out::val(sq.at(i), seq.ty.at(elem), seq.ver)));
                 }
                 Ok(out)
             })
@@ -68,15 +68,15 @@ impl Eval<'_, '_> {
                 ));
             };
             let mut out = Vec::new();
-            if let Some(next) = Self::with(&world, c) {
+            if let Some(next) = World::with(&world, c) {
                 out.extend(ev.eval(then, next, want)?);
             }
-            if let Some(next) = Self::with(&world, &not(c)) {
+            if let Some(next) = World::with(&world, &not(c)) {
                 if let Some(other) = other {
                     out.extend(ev.eval(other, next, want)?);
                 } else {
                     let unit = ev.add(IrTy::Unit);
-                    out.push((next, Self::val(V::Unit, unit, None)));
+                    out.push((next, Out::val(V::Unit, unit, None)));
                 }
             }
             Ok(out)
@@ -100,7 +100,7 @@ impl Eval<'_, '_> {
             let target = world.slots.len() - 1;
             Ok(vec![(
                 world,
-                Self::val(
+                Out::val(
                     V::Ptr(Loc {
                         slot: target,
                         path: Vec::new(),
@@ -120,7 +120,7 @@ impl Eval<'_, '_> {
         };
         if items.is_empty() {
             let unit = self.add(IrTy::Unit);
-            return Ok(vec![(world, Self::val(V::Unit, unit, None))]);
+            return Ok(vec![(world, Out::val(V::Unit, unit, None))]);
         }
         self.sequence(items, &wants, world, &mut |ev, world, values| {
             let ids: Vec<u32> = values.iter().map(|value| ev.import(&value.ty)).collect();
@@ -128,7 +128,7 @@ impl Eval<'_, '_> {
             let ty = ev.add(IrTy::Tuple(ids));
             Ok(vec![(
                 world,
-                Self::val(V::Tup(values.into_iter().map(|value| value.v).collect()), ty, ver),
+                Out::val(V::Tup(values.into_iter().map(|value| value.v).collect()), ty, ver),
             )])
         })
     }
@@ -172,7 +172,7 @@ impl Eval<'_, '_> {
                     })
                 }
             };
-            Ok(vec![(world, Self::val(V::Seq(seq), ty, None))])
+            Ok(vec![(world, Out::val(V::Seq(seq), ty, None))])
         })
     }
 
@@ -183,7 +183,7 @@ impl Eval<'_, '_> {
         self.bind(branches, |_, world, value| {
             let from_signed = int_of(&value.ty).is_some_and(|(_, s)| s);
             let found = cast(value.v.clone(), target.get(), from_signed).map_err(|Stop(cause)| Fail::Claimed(format!("{cause} (`{}`)", e.text)))?;
-            Ok(vec![(world, Self::val(found, target.clone(), None))])
+            Ok(vec![(world, Out::val(found, target.clone(), None))])
         })
     }
 }

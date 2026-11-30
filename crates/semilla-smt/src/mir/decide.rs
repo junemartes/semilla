@@ -4,15 +4,15 @@
 use std::fmt::Write as _;
 
 use super::{
-    Answer, BTreeMap, BTreeSet, CallList, Decls, Exit, IrTy, PathOut, Paths, SeqE, Side, Solver, T, Ty, V, Verdict, bv_lit, call_order, flatten,
-    lit_bool, method, outcome_differs, outcome_text, past_deadline, run_case, stop_cause, terms_of, value_text,
+    Answer, BTreeMap, BTreeSet, CallList, Decls, Exit, IrTy, Lookup, PathOut, Paths, SeqE, Side, Solver, T, Ty, V, Verdict, bv_lit, call_order,
+    flatten, lit_bool, method, outcome_differs, outcome_text, past_deadline, run_case, stop_cause, terms_of, value_text,
 };
 
 /// The runs of the two sides of a check and the inputs that they share.
-pub(super) struct Decide<'d> {
+pub(super) struct Decide<'d, L: Lookup> {
     pub(super) solver: &'d Solver,
-    pub(super) old: &'d Side<'d>,
-    pub(super) new: &'d Side<'d>,
+    pub(super) old: &'d Side<'d, L>,
+    pub(super) new: &'d Side<'d, L>,
     pub(super) inline_all: bool,
     pub(super) decls: &'d Decls,
     pub(super) a: &'d Paths,
@@ -30,7 +30,7 @@ struct PairQuery {
     differs: Vec<Vec<T>>,
 }
 
-impl Decide<'_> {
+impl<L: Lookup> Decide<'_, L> {
     /// The verdict of the check, and the callees that the two runs inlined.
     pub(super) fn decide(&self, queries: &mut usize) -> (Verdict, BTreeSet<String>) {
         let mut inlined = self.a.inlined.clone();

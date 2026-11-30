@@ -14,6 +14,9 @@ use semilla_smt::mir::Ir;
 use semilla_smt::mir::claim::ClaimVerdict;
 use semilla_smt::mir::property::{Property, Version, check_property};
 
+mod forms;
+use forms::{Names, Records};
+
 fn write(path: &Path, text: &str) {
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(path, text).unwrap();
@@ -193,13 +196,22 @@ impl Pair {
             .filter(|name| ta.get(*name) != tb.get(*name))
             .cloned()
             .collect();
-        let is_changed = |name: &str| changed.contains(name);
+        let is_changed = Names(&changed);
         let find = |records: &[semilla_normal::BodyRecord], name: &str| {
             records.iter().find(|record| record.name == name && record.q.is_some()).and_then(form)
         };
-        let wa = |name: &str| find(&self.old, name);
-        let wb = |name: &str| find(&self.new, name);
-        let own = |name: &str| find(&compiled.records, name);
+        let wa = Records {
+            records: &self.old,
+            find: &find,
+        };
+        let wb = Records {
+            records: &self.new,
+            find: &find,
+        };
+        let own = Records {
+            records: &compiled.records,
+            find: &find,
+        };
         // The forms of the small callees of the standard library, as the oracle takes them: of
         // the claims, and of the bodies of each tree that the claims and their closures reach.
         let std_of = |records: &[&semilla_normal::BodyRecord]| {
@@ -312,13 +324,22 @@ impl Pair {
             .filter(|name| ta.get(*name) != tb.get(*name))
             .cloned()
             .collect();
-        let is_changed = |name: &str| changed.contains(name);
+        let is_changed = Names(&changed);
         let find = |records: &[semilla_normal::BodyRecord], name: &str| {
             records.iter().find(|record| record.name == name && record.q.is_some()).and_then(form)
         };
-        let wa = |name: &str| find(&self.old, name);
-        let wb = |name: &str| find(&self.new, name);
-        let own = |name: &str| find(&compiled.records, name);
+        let wa = Records {
+            records: &self.old,
+            find: &find,
+        };
+        let wb = Records {
+            records: &self.new,
+            find: &find,
+        };
+        let own = Records {
+            records: &compiled.records,
+            find: &find,
+        };
         let std_of = |records: &[semilla_normal::BodyRecord]| {
             let mut found: BTreeMap<String, Arc<Ir>> = BTreeMap::new();
             for record in records {
@@ -955,7 +976,7 @@ impl Pair {
             .cloned()
             .collect();
         let changed_names: Vec<String> = changed.iter().cloned().collect();
-        let is_changed = |name: &str| changed.contains(name);
+        let is_changed = Names(&changed);
         let step = semilla_smt::mir::Step {
             changed: &is_changed,
             changed_names: &changed_names,
@@ -963,8 +984,14 @@ impl Pair {
         let find = |records: &[semilla_normal::BodyRecord], name: &str| {
             records.iter().find(|record| record.name == name && record.q.is_some()).and_then(form)
         };
-        let wa = |name: &str| find(&self.old, name);
-        let wb = |name: &str| find(&self.new, name);
+        let wa = Records {
+            records: &self.old,
+            find: &find,
+        };
+        let wb = Records {
+            records: &self.new,
+            find: &find,
+        };
         let std_of = |records: &[semilla_normal::BodyRecord]| {
             let mut found: BTreeMap<String, Arc<Ir>> = BTreeMap::new();
             for record in records {
@@ -976,7 +1003,6 @@ impl Pair {
             found
         };
         let (sa, sb) = (std_of(&self.old), std_of(&self.new));
-        let same = |text: &str| text.to_string();
         let names = |records: &[semilla_normal::BodyRecord]| -> Vec<String> {
             records
                 .iter()
@@ -989,13 +1015,11 @@ impl Pair {
         let old = Tree {
             workspace: &wa,
             std: &sa,
-            rename: &same,
             names: &na,
         };
         let new = Tree {
             workspace: &wb,
             std: &sb,
-            rename: &same,
             names: &nb,
         };
         Some(

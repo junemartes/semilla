@@ -8,8 +8,8 @@ mod model;
 use super::super::claim::ClaimVerdict;
 use super::free::FreeValues;
 use super::{
-    Answer, Arc, BTreeSet, Decls, Exit, Ir, LoopMode, Model, PathOut, Paths, Related, Side, Start, Stop, T, Ty, V, flatten, input, lit_bool, method,
-    not, or, outcome_differs, points_into, same_type, sym_name, t, terms_of, vacuous,
+    Answer, Arc, BTreeSet, Decls, Exit, Ir, Lookup, LoopMode, Model, PathOut, Paths, Related, Side, Start, Stop, T, Ty, V, flatten, input, lit_bool,
+    method, not, or, outcome_differs, points_into, same_type, sym_name, t, terms_of, vacuous,
 };
 
 /// The parameters of the two versions: the input values of each version, the parameters whose
@@ -29,8 +29,8 @@ struct Params {
 
 /// One run of a relation check while it grows: the declarations, the memory of the inputs, and
 /// the `&mut` places of each version.
-struct Once<'r, 'a> {
-    rel: &'r Related<'a>,
+struct Once<'r, 'a, L: Lookup> {
+    rel: &'r Related<'a, L>,
     inline_all: bool,
     decls: Decls,
     slots: Vec<V>,
@@ -57,7 +57,7 @@ struct Query<'q> {
     symbols: &'q [String],
 }
 
-impl Related<'_> {
+impl<L: Lookup> Related<'_, L> {
     /// [R80.1-4] One run of the two bodies on corresponding inputs, and the query. `free`: the
     /// side whose outcome is a free function of its inputs (true: the old side), for the rule
     /// R80.1-5.
@@ -96,17 +96,13 @@ impl Related<'_> {
     }
 }
 
-impl<'r, 'a> Once<'r, 'a> {
+impl<'r, 'a, L: Lookup> Once<'r, 'a, L> {
     /// The model of the runs of one side of the relation check.
-    fn model(&self, side: &'a Side<'a>) -> Model<'a> {
-        Model {
-            side,
-            step: self.rel.step,
-            inline_all: self.inline_all,
-        }
+    fn model(&self, side: &'a Side<'a, L>) -> Model<'a, L> {
+        Model::new(side, self.rel.step, self.inline_all)
     }
 
-    fn new(rel: &'r Related<'a>, inline_all: bool, fo: &Arc<Ir>, fnew: &Arc<Ir>) -> Once<'r, 'a> {
+    fn new(rel: &'r Related<'a, L>, inline_all: bool, fo: &Arc<Ir>, fnew: &Arc<Ir>) -> Once<'r, 'a, L> {
         Once {
             rel,
             inline_all,
@@ -148,7 +144,7 @@ impl<'r, 'a> Once<'r, 'a> {
             },
         );
         let name = fnew.n.get(local - 1).cloned().unwrap_or_else(|| format!("_{local}"));
-        if same_type(&tb, &ta, 0, self.rel.old.rename) {
+        if same_type(&tb, &ta, 0, &|text: &str| self.rel.old.workspace.rename(text)) {
             let value = input(&mut self.decls, &ta, &name, &mut self.slots, &mut self.types, &mut self.muts, 0).map_err(|Stop(cause)| cause)?;
             self.decls.inputs.push((name, value.clone(), ta));
             params.old_inputs.push(value.clone());
@@ -327,7 +323,7 @@ impl<'r, 'a> Once<'r, 'a> {
         inlined: BTreeSet<String>,
         queries: &mut usize,
     ) -> (ClaimVerdict, BTreeSet<String>) {
-        let same_result = same_type(&self.rb, &self.ra, 0, self.rel.old.rename);
+        let same_result = same_type(&self.rb, &self.ra, 0, &|text: &str| self.rel.old.workspace.rename(text));
         let mut defines = Vec::new();
         for (at_a, x) in a.outs.iter().enumerate() {
             defines.push(format!("(define-fun |pa{at_a}| () Bool {})", x.pc.s));

@@ -3,8 +3,8 @@
 use std::fmt::Write as _;
 
 use super::{
-    Answer, BTreeMap, BTreeSet, ClaimVerdict, Decls, Exit, PathOut, Property, Solver, Stop, T, Ty, V, and, input, model_values, no_exact_cause, not,
-    panic_text, terms_of, trace_case, vacuous, value_text,
+    Answer, BTreeMap, BTreeSet, ClaimVerdict, Decls, Exit, Lookup, PathOut, Property, Solver, Stop, T, Ty, V, and, input, model_values,
+    no_exact_cause, not, panic_text, terms_of, trace_case, vacuous, value_text,
 };
 
 /// A claim that the check cannot prove, with its cause.
@@ -22,7 +22,7 @@ pub(super) struct ClaimInputs {
 
 impl ClaimInputs {
     /// Declares one input for each parameter of the claim, in the order of the parameters.
-    pub(super) fn declare(property: &Property, decls: &mut Decls) -> Result<Self, String> {
+    pub(super) fn declare<L: Lookup>(property: &Property<L>, decls: &mut Decls) -> Result<Self, String> {
         let mut out = Self {
             slots: Vec::new(),
             types: Vec::new(),
