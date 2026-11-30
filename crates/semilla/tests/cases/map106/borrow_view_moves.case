@@ -175,7 +175,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   what each statement proves:
   #[relation] fn view at .semilla/intent/step.rs:3 (a1): the form holds; only it explains 11 changed line(s): src/lib.rs:25, src/lib.rs:30, src/lib.rs:-6, src/lib.rs:-7, src/lib.rs:-8, src/lib.rs:-9, and 5 more
   check: `shop::View<'_>` → `shop::Core`, 2 field line(s); 3 node(s) follow in 3 body(ies) (R103.3-1)
-  judgment: equal code under the map for each use that follows (R103.3-1); not decided for each other use
+  judgment: equal code under the map for each use that follows (R103.3-1): `shop::View<'_>` → `shop::Core`, 2 field line(s), 3 node(s) follow in 3 body(ies); not decided for each other use
   causes: hidden effects: 1 changed check (`overflow: *self.count += 1` → `overflow: self.count += 1`, implicit); 1 indirect difference(s) name it as a possible cause
   #[moved(shop::View::push_item, shop::Core::push_item)] fn push_moved at .semilla/intent/step.rs:8 (a2): the form holds; only it explains 0 changed line(s)
   check: Semilla derives the move from the syntax tree

@@ -52,7 +52,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   judgment: equal code (the compiled code of 1 body(ies) is equal under the name map)
   causes: no control-flow change; 0 indirect difference(s) name it as a possible cause
   s.added at .semilla/intent/step.rs:4 (group `names`, i2): the form holds; only it explains 4 changed line(s): src/lib.rs:4, src/lib.rs:5, src/lib.rs:6, src/lib.rs:7
-  check: the step adds `shop::extra`
+  check: the step adds `shop::extra` (R110.1-4)
   judgment: not decided: new code with no old partner
   causes: hidden effects: +1 overflow check (implicit), +1 panic (implicit), +2 arrows (implicit); control flow: +1 body, +1 return, +1 arrow; 0 indirect difference(s) name it as a possible cause
   no proposal: 0 of 6 changed line(s) after the file

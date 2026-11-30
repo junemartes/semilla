@@ -12,7 +12,7 @@ use semilla_syntax::{ItemKind, Workspace};
 use super::{ClaimCalls, CompiledClaims, facade, no_args};
 
 /// The resolver of the paths of the intent files with the item trees of the two versions.
-pub(super) struct SyntaxClaims<'a> {
+pub(crate) struct SyntaxClaims<'a> {
     trees: [&'a Workspace; 2],
 }
 
@@ -80,7 +80,7 @@ impl Named {
 }
 
 impl<'a> SyntaxClaims<'a> {
-    pub(super) fn new(trees: [&'a Workspace; 2]) -> SyntaxClaims<'a> {
+    pub(crate) fn new(trees: [&'a Workspace; 2]) -> SyntaxClaims<'a> {
         SyntaxClaims { trees }
     }
 
@@ -103,7 +103,7 @@ impl<'a> SyntaxClaims<'a> {
     /// The item of the source that a path of one version names, by the item tree, also when the
     /// item or a module around it has a `cfg` condition. `None`: the tree gives no single item,
     /// or a `use` line.
-    pub(super) fn found(&self, side: usize, path: &str) -> Option<String> {
+    pub(crate) fn found(&self, side: usize, path: &str) -> Option<String> {
         let tree = self.trees[side];
         let segments: Vec<&str> = path.split("::").collect();
         let first = *segments.first()?;

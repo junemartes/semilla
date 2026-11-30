@@ -1,9 +1,9 @@
-note: a conversion whose result is a call is no field table: the statement is false and the step is rejected
+note: a conversion whose result is a call is no field table: the statement is false by the syntax (R110.1-3) and the step is rejected
 rule-: R103.2-1
 option: --intent
 option: .semilla/intent/step.rs
 must_match: ✗ a1 same: relation `fn pos`
-must_match: is not a value of `shop::Pos` made at its place
+must_match: is no struct or variant expression of `shop::Pos`
 === both Cargo.toml
 [package]
 name = "shop"
@@ -42,21 +42,21 @@ rejected: step 0 "the change" is not stored
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
   ✗ fact a1 of the agent is false: `--same 'relation fn pos in .semilla/intent/step.rs'`
-  ✗ the intent claim i1 `#[relation()] fn pos(old: before::shop::Pos)` (.semilla/intent/step.rs:3): false: the pair of types is false (fact a1 of the agent: false: the result of the conversion is not a value of `shop::Pos` made at its place (`_0 = const fn(u32) -> shop::Pos {shop::Pos::new}((_1.shop::Pos.line: u32))`): Semilla reads the fields of a struct or a variant expression (R103.2-1))
+  ✗ the intent claim i1 `#[relation()] fn pos(old: before::shop::Pos)` (.semilla/intent/step.rs:3): false: the pair of types is false (fact a1 of the agent: false: the result of `fn pos` is no struct or variant expression of `shop::Pos`: Semilla reads the fields of a struct or a variant expression (R103.2-1, R110.1-3))
 
   facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
-  ✗ a1 same: relation `fn pos` (the pair of types, .semilla/intent/step.rs) (false: the result of the conversion is not a value of `shop::Pos` made at its place (`_0 = const fn(u32) -> shop::Pos {shop::Pos::new}((_1.shop::Pos.line: u32))`): Semilla reads the fields of a struct or a variant expression (R103.2-1))
+  ✗ a1 same: relation `fn pos` (the pair of types, .semilla/intent/step.rs) (false: the result of `fn pos` is no struct or variant expression of `shop::Pos`: Semilla reads the fields of a struct or a variant expression (R103.2-1, R110.1-3))
   intent (0 claim(s), 1 hint(s); a claim is a proof only if it is proved):
-  ✗ i1 `#[relation()] fn pos(old: before::shop::Pos)` (.semilla/intent/step.rs:3): false: the pair of types is false (fact a1 of the agent: false: the result of the conversion is not a value of `shop::Pos` made at its place (`_0 = const fn(u32) -> shop::Pos {shop::Pos::new}((_1.shop::Pos.line: u32))`): Semilla reads the fields of a struct or a variant expression (R103.2-1))
+  ✗ i1 `#[relation()] fn pos(old: before::shop::Pos)` (.semilla/intent/step.rs:3): false: the pair of types is false (fact a1 of the agent: false: the result of `fn pos` is no struct or variant expression of `shop::Pos`: Semilla reads the fields of a struct or a variant expression (R103.2-1, R110.1-3))
       the input is an exact input of the two versions: correct the claim or the code
   semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
-    ✗ false: i1 `#[relation()] fn pos(old: before::shop::Pos)`: the pair of types is false (fact a1 of the agent: false: the result of the conversion is not a value of `shop::Pos` made at its place (`_0 = const fn(u32) -> shop::Pos {shop::Pos::new}((_1.shop::Pos.line: u32))`): Semilla reads the fields of a struct or a variant expression (R103.2-1))
+    ✗ false: i1 `#[relation()] fn pos(old: before::shop::Pos)`: the pair of types is false (fact a1 of the agent: false: the result of `fn pos` is no struct or variant expression of `shop::Pos`: Semilla reads the fields of a struct or a variant expression (R103.2-1, R110.1-3))
     changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
       MIR changes with no claim: `shop::Pos::new` (src/lib.rs:4): an added body: `#[new(shop::Pos::new)] fn new_new(row: u32) -> bool { let new = after::shop::Pos::new(row); true }`
   changed lines: 10; stated: 0 (form: 0, sentence only: 0; 1 statement, 1 explain no line); for Semilla: 10; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 10 (3 statements); no proposal: 0 (0 hunks); changed nodes: 2 in 4 entries, 2 real edits, 0 not mapped; control-flow changes: 3 in entries (0 implicit), 0 in the section of R92.4-1
   what each statement proves:
   #[relation] fn pos at .semilla/intent/step.rs:3 (a1): false; only it explains 0 changed line(s)
-  cause: the result of the conversion is not a value of `shop::Pos` made at its place (`_0 = const fn(u32) -> shop::Pos {shop::Pos::new}((_1.shop::Pos.line: u32))`): Semilla reads the fields of a struct or a variant expression (R103.2-1)
+  cause: the result of `fn pos` is no struct or variant expression of `shop::Pos`: Semilla reads the fields of a struct or a variant expression (R103.2-1, R110.1-3)
   no proposal: 0 of 10 changed line(s) after the file
   real edits:
   item `shop::Pos::new`:

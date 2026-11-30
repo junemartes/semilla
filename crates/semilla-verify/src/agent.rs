@@ -258,9 +258,10 @@ fn closure_statement(check: &Check, plan: &crate::transforms::Plan, name: &str, 
         .collect()
 }
 
-/// [R103.1-1] [R103.4-1] The check of a pair of types `#[relation]` (design 103): the statement
-/// holds when Semilla reads its field table and the step has code that names the new type; the
-/// nodes of its entry are below it. A statement with an error is false.
+/// [R103.1-1] [R110.1-3] The check of a pair of types `#[relation]` (design 103): the statement
+/// holds when the item tree resolves its two types and the syntax relates a changed node to
+/// them (pass A); the nodes of its site are below it. A statement with an error is false, and a
+/// statement whose types the item tree does not resolve is not placed.
 fn relation_statement(check: &Check, plan: &crate::transforms::Plan, name: &str, file: &str, result: &mut AgentFact) -> Vec<usize> {
     result.text = format!("relation `fn {name}` (the pair of types, {file})");
     let Some(pair) = plan.types.iter().find(|pair| pair.function == name && pair.file == file && !pair.derived) else {
@@ -271,20 +272,17 @@ fn relation_statement(check: &Check, plan: &crate::transforms::Plan, name: &str,
         return Vec::new();
     };
     if let Some(cause) = &pair.error {
-        result.result = format!("false: {cause}");
+        result.result = if cause.starts_with(crate::typepair::NOT_PLACED) {
+            cause.clone()
+        } else {
+            format!("false: {cause}")
+        };
         return Vec::new();
     }
+    // [R110.1-3] The result comes from the site of pass A; the compiled check gives the judgment.
     result.holds = true;
-    // [R106.21-3] Pass A places the statement, and no compiled code is compared.
-    if pair.pending {
-        result.pending = true;
-        result.result = format!(
-            "pending: the item tree resolves the two types, and the syntax relates {} node(s) to them (R106.20-1); it waits for the compiled check ({}): no compiled code is compared, so it gives no guarantee",
-            pair.edits.len(),
-            crate::rewrites::RULE_PENDING
-        );
-    } else {
-        result.result = format!(
+    result.result = if !pair.by_syntax {
+        format!(
             "holds: `{}` → `{}`, {} field line(s); {} node(s) follow in {} body(ies) ({})",
             pair.old,
             pair.new,
@@ -292,8 +290,14 @@ fn relation_statement(check: &Check, plan: &crate::transforms::Plan, name: &str,
             pair.follows.len(),
             pair.bodies.len(),
             crate::typepair::RULE_FOLLOWS
-        );
-    }
+        )
+    } else {
+        format!(
+            "holds: the item tree resolves the two types of `fn {name}`, and the syntax relates {} node(s) to them (R106.20-1, {})",
+            pair.edits.len(),
+            crate::typepair::RULE_SYNTAX
+        )
+    };
     (0..check.units.len())
         .filter(|unit| check.units[*unit].edit.is_some_and(|edit| pair.edits.contains(&edit)))
         .collect()
@@ -770,7 +774,7 @@ struct Check<'a> {
 /// The note of a macro call prints only if no item candidate has the name that the input of
 /// the call has (design 54.21): with such a candidate, the item is in the syntax tree. The
 /// note prints one time for each macro name, with the count of the calls.
-fn candidate_lines(query: &str, trees: &[&Index]) -> Vec<String> {
+pub(crate) fn candidate_lines(query: &str, trees: &[&Index]) -> Vec<String> {
     let mut near: Vec<(usize, String)> = Vec::new();
     for tree in trees {
         for path in tree.near(query) {

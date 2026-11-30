@@ -45,7 +45,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   changed lines: 4; stated: 0 (form: 0, sentence only: 0; 1 statement, 1 explain no line); for Semilla: 4; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 4 (1 statement); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 5 in entries (0 implicit), 0 in the section of R92.4-1
   what each statement proves:
   s.added at .semilla/intent/step.rs:3 (group `limit`, i1): false; only it explains 0 changed line(s)
-  cause: .semilla/intent/step.rs:9:7: [S0120] `#[new(after::shop::total)]` expects an item that the step adds, and `shop::total` has a node in the two trees; write `#[change(after::shop::total)]` or `#[same(after::shop::total)]`
+  cause: `shop::total` is in the old tree too: it is not an item that the step adds (R110.1-4)
   no proposal: 0 of 4 changed line(s) after the file
   real edits:
   item `shop::clamp`:

@@ -80,7 +80,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   what each statement proves:
   #[relation] fn pair at .semilla/intent/step.rs:3 (a1): the form holds; only it explains 5 changed line(s): src/lib.rs:-5, src/lib.rs:-6, src/lib.rs:-7, src/lib.rs:-8, src/lib.rs:-9
   check: `shop::Pair<'_>` → `shop::Core`, 2 field line(s); 0 node(s) follow in 0 body(ies) (R103.3-1)
-  judgment: equal code under the map for each use that follows (R103.3-1); not decided for each other use
+  judgment: equal code under the map for each use that follows (R103.3-1): `shop::Pair<'_>` → `shop::Core`, 2 field line(s), 0 node(s) follow in 0 body(ies); not decided for each other use
   causes: no control-flow change; 0 indirect difference(s) name it as a possible cause
   #[moved(shop::Pair::second, shop::Core::second)] fn second_moved at .semilla/intent/step.rs:8 (a2): the form holds; only it explains 0 changed line(s)
   check: Semilla derives the move from the syntax tree

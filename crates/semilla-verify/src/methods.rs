@@ -525,6 +525,86 @@ fn table_judgment(report: &StepReport, id: &str) -> (String, String) {
 /// [R105.5-1] [R105.6-1] [R105.6-2] The statement of each call of the method form and of each
 /// claim of the attribute form, with the result of its form check and the judgment that Semilla
 /// derives. A judgment never makes a statement false: only a form that does not hold does.
+/// [R110.1-2] The kinds of statement whose result comes from the syntax trees only: a compiler
+/// error of the intent file gives only their judgment.
+const SYNTAX_KINDS: [&str; 4] = ["rewrite", "relation", "new", "removed"];
+
+/// [R110.1-4] The result of an added or a removed item comes from the item trees.
+const RULE_ONE_SIDE: &str = "R110.1-4";
+
+/// [R110.1-4] [R110.2-3] The item that an added (`added`) or a removed statement names, by the
+/// item tree of each version (a `use` line, a glob import, also behind a `cfg` condition). The
+/// item is in the tree of its side only. A name that no tree has is an error with the nearest
+/// names of the two trees.
+fn one_side(input: &StepInput, item: &str, added: bool) -> Result<String, String> {
+    let resolver = crate::astmap::SyntaxClaims::new([input.before, input.after]);
+    let trees = [input.before, input.after];
+    let [old, new] = [0, 1].map(|side| {
+        resolver
+            .found(side, item)
+            .or_else(|| trees[side].items.contains_key(item).then(|| item.to_string()))
+    });
+    let (own, other, side, other_side) = if added { (new, old, "new", "old") } else { (old, new, "old", "new") };
+    match (own, other) {
+        (Some(found), None) => Ok(found),
+        (Some(found), Some(_)) => Err(format!(
+            "`{found}` is in the {other_side} tree too: it is not an item that the step {} ({RULE_ONE_SIDE})",
+            if added { "adds" } else { "removes" }
+        )),
+        (None, _) => {
+            let indices = [crate::paths::Index::new(input.before), crate::paths::Index::new(input.after)];
+            let mut near = crate::agent::candidate_lines(item, &[&indices[0], &indices[1]]);
+            if near.is_empty() {
+                near.extend(siblings(trees[usize::from(added)], item).map(|names| format!("candidates: {names}")));
+            }
+            let near = if near.is_empty() {
+                String::new()
+            } else {
+                format!("; {}", near.join("; "))
+            };
+            Err(format!(
+                "`{item}` is not in the {side} tree: it is not an item that the step {} ({RULE_ONE_SIDE}){near}",
+                if added { "adds" } else { "removes" }
+            ))
+        }
+    }
+}
+
+/// [R110.1-3] The judgment of a pair of types that holds by the syntax: the compiled conversion
+/// and the uses that follow it (R103.3-1), or "not decided" with no compiled form.
+fn relation_judgment(pair: &crate::typepair::Checked) -> String {
+    match &pair.untranslated {
+        Some(cause) => format!("not decided: no compiled form of the fact: {cause}"),
+        None => format!(
+            "equal code under the map for each use that follows (R103.3-1): `{}` → `{}`, {} field line(s), {} node(s) follow in {} body(ies); not decided for each other use",
+            pair.old,
+            pair.new,
+            pair.lines.len(),
+            pair.follows.len(),
+            pair.bodies.len()
+        ),
+    }
+}
+
+/// [R110.2-3] The nearest names of a path that the tree does not have, when no item has its last
+/// name: the items of the same parent whose names start with the first two letters of the name,
+/// or that hold the name (at most three).
+fn siblings(tree: &Workspace, item: &str) -> Option<String> {
+    let (parent, name) = item.rsplit_once("::")?;
+    let start: String = name.chars().take(2).collect();
+    let prefix = format!("{parent}::");
+    let found: Vec<String> = tree
+        .items
+        .range(prefix.clone()..)
+        .take_while(|(key, _)| key.starts_with(&prefix))
+        .map(|(key, _)| &key[prefix.len()..])
+        .filter(|rest| !rest.contains("::") && !rest.contains('.') && (rest.starts_with(&start) || rest.contains(name)))
+        .take(3)
+        .map(|rest| format!("`{prefix}{rest}`"))
+        .collect();
+    (!found.is_empty()).then(|| found.join(", "))
+}
+
 pub(crate) fn apply(input: &StepInput, bodies: &impl crate::BodyOracle, outcome: &mut StepOutcome) {
     if input.step.agent.intent.is_empty() {
         return;
@@ -541,6 +621,14 @@ pub(crate) fn apply(input: &StepInput, bodies: &impl crate::BodyOracle, outcome:
         .statements
         .iter()
         .filter_map(|statement| Some((statement.text(), statement.untranslated.clone()?)))
+        .collect();
+    // [R110.1-3] The judgment of each pair of types that holds by the syntax.
+    let relations: BTreeMap<String, String> = outcome
+        .transforms
+        .types
+        .iter()
+        .filter(|pair| !pair.derived && pair.error.is_none())
+        .map(|pair| (pair.text(), relation_judgment(pair)))
         .collect();
     let report = &mut outcome.report;
     report.intent_messages = messages.iter().map(|(_, _, text)| text.clone()).collect();
@@ -609,7 +697,7 @@ pub(crate) fn apply(input: &StepInput, bodies: &impl crate::BodyOracle, outcome:
             // [R105.7-3] A compiler error: at the call, the statement is false; else a statement
             // that needs the compiled file is not checked. [R110.1-2] A pair of code is checked
             // on the syntax: the error gives only its judgment.
-            if broken && call.kind != "rewrite" {
+            if broken && !SYNTAX_KINDS.contains(&call.kind.as_str()) {
                 let end = call.end_line.max(call.line);
                 if let Some((_, _, text)) = messages
                     .iter()
@@ -626,7 +714,7 @@ pub(crate) fn apply(input: &StepInput, bodies: &impl crate::BodyOracle, outcome:
                 }
                 let compiled = matches!(
                     call.kind.as_str(),
-                    "relation" | "same" | "different" | "new" | "removed" | "invariant" | "contract" | "lemma"
+                    "same" | "different" | "new" | "removed" | "invariant" | "contract" | "lemma"
                 ) || (call.kind == "change"
                     && claim.is_some_and(|at| !matches!(report.intent_claims[at].result, IntentResult::Stated)));
                 if compiled {
@@ -643,7 +731,6 @@ pub(crate) fn apply(input: &StepInput, bodies: &impl crate::BodyOracle, outcome:
                 (Some(at), _) => {
                     let fact = &report.agent_facts[at];
                     let (holds, result, sentence) = (fact.holds, fact.result.clone(), fact.kind == "change");
-                    let pending = fact.pending;
                     let nearest: Vec<String> = fact.notes.iter().take(2).cloned().collect();
                     // [R105.3-8] A string: present on its side only.
                     let mut side_cause = None;
@@ -681,11 +768,6 @@ pub(crate) fn apply(input: &StepInput, bodies: &impl crate::BodyOracle, outcome:
                             .chain(nearest)
                             .collect::<Vec<_>>()
                             .join("; ");
-                    } else if pending {
-                        // [R106.21-3] Pass A places the statement, and no compiled code is compared.
-                        entry.result = "pending".into();
-                        entry.check = result.trim_start_matches("pending: ").to_string();
-                        entry.judgment = format!("not decided: it waits for the compiled check ({})", crate::rewrites::RULE_PENDING);
                     } else if sentence {
                         entry.result = "stated".into();
                         entry.check = format!("a sentence ({})", result.trim_start_matches("holds: "));
@@ -744,13 +826,39 @@ pub(crate) fn apply(input: &StepInput, bodies: &impl crate::BodyOracle, outcome:
                             }
                             "relation" => {
                                 entry.check = result.trim_start_matches("holds: ").to_string();
-                                entry.judgment =
-                                    "equal code under the map for each use that follows (R103.3-1); not decided for each other use".into();
+                                entry.judgment = relations.get(&report.agent_facts[at].text).cloned().unwrap_or_default();
                             }
                             _ => {
                                 entry.check = result.trim_start_matches("holds: ").to_string();
                                 entry.judgment = "not decided: no compare of this statement".into();
                             }
+                        }
+                    }
+                }
+                (None, Some(at)) if matches!(call.kind.as_str(), "new" | "removed") => {
+                    // [R105.3-8] [R110.1-4] An added or a removed item: on its side only, by the
+                    // item trees.
+                    let added = call.kind == "new";
+                    let item = call.items.first().map_or_default(|item| plain(item));
+                    match one_side(input, &item, added) {
+                        Ok(found) => {
+                            entry.result = "the form holds".into();
+                            entry.check = format!("the step {} `{found}` ({RULE_ONE_SIDE})", if added { "adds" } else { "removes" });
+                            entry.judgment = format!(
+                                "not decided: {} code with no {} partner",
+                                if added { "new" } else { "removed" },
+                                if added { "old" } else { "new" }
+                            );
+                        }
+                        Err(cause) => {
+                            // An error of the claim itself (an anchor of the wrong kind) stays.
+                            let claim = &mut report.intent_claims[at];
+                            if claim.result != IntentResult::Error {
+                                claim.result = IntentResult::False;
+                                claim.detail = format!("{cause} (R105.3-8)");
+                            }
+                            entry.result = "false".into();
+                            entry.cause = cause;
                         }
                     }
                 }
@@ -779,42 +887,9 @@ pub(crate) fn apply(input: &StepInput, bodies: &impl crate::BodyOracle, outcome:
                             entry.cause = detail;
                         }
                         _ => {
-                            // [R105.3-8] An added or a removed item: on its side only.
-                            let item = call.items.first().map_or_default(|item| plain(item));
-                            let (old, new) = (input.before.items.contains_key(&item), input.after.items.contains_key(&item));
-                            let wrong = match call.kind.as_str() {
-                                "new" if !new || old => Some(format!(
-                                    "`{item}` is {}: it is not an item that the step adds",
-                                    if new { "in the old tree too" } else { "not in the new tree" }
-                                )),
-                                "removed" if !old || new => Some(format!(
-                                    "`{item}` is {}: it is not an item that the step removes",
-                                    if old { "in the new tree too" } else { "not in the old tree" }
-                                )),
-                                _ => None,
-                            };
-                            match wrong {
-                                Some(cause) => {
-                                    claim.result = IntentResult::False;
-                                    claim.detail = format!("{cause} (R105.3-8)");
-                                    entry.result = "false".into();
-                                    entry.cause = cause;
-                                }
-                                None if matches!(call.kind.as_str(), "new" | "removed") => {
-                                    entry.result = "the form holds".into();
-                                    entry.check = format!("the step {} `{item}`", if call.kind == "new" { "adds" } else { "removes" });
-                                    entry.judgment = format!(
-                                        "not decided: {} code with no {} partner",
-                                        if call.kind == "new" { "new" } else { "removed" },
-                                        if call.kind == "new" { "old" } else { "new" }
-                                    );
-                                }
-                                None => {
-                                    entry.result = "stated".into();
-                                    entry.check = format!("{}: {detail}", claim.result.word());
-                                    entry.judgment = "not decided: the claim is not checked".into();
-                                }
-                            }
+                            entry.result = "stated".into();
+                            entry.check = format!("{}: {detail}", claim.result.word());
+                            entry.judgment = "not decided: the claim is not checked".into();
                         }
                     }
                 }
