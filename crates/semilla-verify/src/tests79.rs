@@ -1128,29 +1128,121 @@ fn agent_one(run: &Run) -> &semilla_core::report::AgentFact {
 
 #[test]
 fn a_statement_that_pass_a_places_waits_for_the_compiled_check_when_no_compiled_code_is_compared() {
-    // [R106.21-3] No compiled code: the closures fit two sites by the syntax, and the two types
-    // of the relation resolve in the item tree. Each statement waits for the compiled check: it
-    // keeps its places, it is not false, and its lines are pending, not a form that holds.
-    let pair = "use semilla_intent::prelude::*;\n#[rewrite]\nfn ok_or_unreachable<T, E>() {\n    (\n        |r: Result<T, E>| match r {\n            Ok(v) => v,\n            Err(_) => core::hint::unreachable_unchecked(),\n        },\n        |r: Result<T, E>| unsafe { r.unwrap_unchecked() },\n    )\n}\n";
+    // [R106.21-3] No compiled code: the two types of the relation resolve in the item tree. The
+    // statement waits for the compiled check: it keeps its places, it is not false, and its lines
+    // are pending, not a form that holds.
     let relation = "use semilla_intent::prelude::*;\n#[relation]\nfn bits(old: (u32, usize)) -> after::demo::Bits {\n    after::demo::Bits { input: old.0, offset: old.1 }\n}\n";
     let types = NEW_TYPES.replace('X', "x");
-    for run in [
-        run79(&files(&lib(OLD_FIT)), &files(&lib(NEW_FIT)), Some(pair), None, false),
-        run79(&files(&lib(OLD_TYPES)), &files(&lib(&types)), Some(relation), None, false),
-    ] {
-        let fact = agent_one(&run);
-        assert!(fact.pending && fact.holds && fact.result.starts_with("pending: "), "{fact:#?}");
-        assert!(fact.result.contains("waits for the compiled check (R106.21-3)"), "{fact:#?}");
-        let explained = semilla_core::explain::explain(&run.outcome.report);
-        assert!(explained.count(semilla_core::explain::Group::Pending) > 0, "{explained:#?}");
-        assert_eq!(explained.count(semilla_core::explain::Group::Form), 0, "{explained:#?}");
-        let line = semilla_core::explain::coverage_line(&run.outcome.report, &explained);
-        assert!(line.contains(", pending: "), "{line}");
-    }
+    let run = run79(&files(&lib(OLD_TYPES)), &files(&lib(&types)), Some(relation), None, false);
+    let fact = agent_one(&run);
+    assert!(fact.pending && fact.holds && fact.result.starts_with("pending: "), "{fact:#?}");
+    assert!(fact.result.contains("waits for the compiled check (R106.21-3)"), "{fact:#?}");
+    let explained = semilla_core::explain::explain(&run.outcome.report);
+    assert!(explained.count(semilla_core::explain::Group::Pending) > 0, "{explained:#?}");
+    assert_eq!(explained.count(semilla_core::explain::Group::Form), 0, "{explained:#?}");
+    let line = semilla_core::explain::coverage_line(&run.outcome.report, &explained);
+    assert!(line.contains(", pending: "), "{line}");
+}
+
+#[test]
+fn the_result_of_a_pair_of_code_comes_from_the_syntax_and_the_compiled_check_gives_the_judgment() {
+    // [R110.1-1] No compiled code: the closures fit one site by the syntax. The statement holds
+    // (it does not wait), it keeps its places, and its lines are a form that holds.
+    let pair = "use semilla_intent::prelude::*;\n#[rewrite]\nfn ok_or_unreachable<T, E>() {\n    (\n        |r: Result<T, E>| match r {\n            Ok(v) => v,\n            Err(_) => core::hint::unreachable_unchecked(),\n        },\n        |r: Result<T, E>| unsafe { r.unwrap_unchecked() },\n    )\n}\n";
+    let run = run79(&files(&lib(OLD_FIT)), &files(&lib(NEW_FIT)), Some(pair), None, false);
+    let fact = agent_one(&run);
+    assert!(fact.holds && !fact.pending, "{fact:#?}");
+    assert!(fact.result.contains("fits 1 site(s) by the syntax"), "{fact:#?}");
+    let explained = semilla_core::explain::explain(&run.outcome.report);
+    assert!(explained.count(semilla_core::explain::Group::Form) > 0, "{explained:#?}");
+    assert_eq!(explained.count(semilla_core::explain::Group::Pending), 0, "{explained:#?}");
+    // [R110.1-2] The fact that holds has no compiled form: the cause is there for the judgment.
+    let statement = &run.outcome.transforms.rewrites.statements[0];
+    assert!(statement.untranslated.is_some(), "{statement:#?}");
+    // [R110.1-2] Compiled closures that fit no compiled site never make the statement false:
+    // they are the cause of no compiled form.
+    let data = CompiledClaims {
+        rewrites: BTreeMap::from([(
+            ("claims.rs".to_string(), "ok_or_unreachable".to_string()),
+            ["no MIR".to_string(), "no MIR".to_string()],
+        )]),
+        ..CompiledClaims::default()
+    };
+    let run = run79(&files(&lib(OLD_FIT)), &files(&lib(NEW_FIT)), Some(pair), Some(Ok(data)), false);
+    let fact = agent_one(&run);
+    assert!(fact.holds && fact.result.contains("fits 1 site(s) by the syntax"), "{fact:#?}");
+    assert!(run.outcome.transforms.rewrites.statements[0].untranslated.is_some());
     // Negative: closures that the syntax fits to no node are false, with the cause of pass A.
     let other = "use semilla_intent::prelude::*;\n#[rewrite]\nfn other() {\n    (|c: &before::demo::Cart| c.items.first(), |c: &after::demo::Cart| c.count)\n}\n";
     let run = run79(&files(&lib(OLD_FIT)), &files(&lib(NEW_FIT)), Some(other), None, false);
     let fact = agent_one(&run);
     assert!(!fact.holds && !fact.pending, "{fact:#?}");
-    assert!(fact.result.contains("the closures fit no changed node by the syntax"), "{fact:#?}");
+    assert!(fact.result.starts_with("false: no site by the syntax (R110.1-1)"), "{fact:#?}");
+}
+
+#[test]
+fn a_wrong_variant_of_the_new_code_breaks_a_pair_of_code_and_a_correct_variant_keeps_it() {
+    // [R110.3-1] [R110.3-2] [R110.3-3] [R110.3-4] The right constraints of the syntax fit, for a
+    // pair with no scope, a pair with a scope, and a pair with a block body: the statement holds
+    // for the new code of the statement and for a correct variant, and it is false for a wrong
+    // variant, with the place where the old closure fits.
+    let old = "pub fn get(o: Option<u32>) -> u32 {\n    match o {\n        Some(v) => v,\n        None => 0,\n    }\n}\n";
+    let forms = [
+        (
+            "#[rewrite]\nfn zero() {\n    (|o: Option<u32>| match o { Some(v) => v, None => 0 }, |o: Option<u32>| o.unwrap_or(0))\n}\n",
+            "pub fn get(o: Option<u32>) -> u32 {\n    o.unwrap_or(0)\n}\n",
+            [
+                "pub fn get(o: Option<u32>) -> u32 {\n    o.unwrap_or(1)\n}\n",
+                "pub fn get(o: Option<u32>) -> u32 {\n    o.unwrap()\n}\n",
+            ],
+        ),
+        (
+            "#[rewrite(after::demo::get)]\nfn zero() {\n    (|o: Option<u32>| match o { Some(v) => v, None => 0 }, |mut o: Option<u32>| o.take().unwrap_or(0))\n}\n",
+            "pub fn get(mut o: Option<u32>) -> u32 {\n    o.take().unwrap_or(0)\n}\n",
+            [
+                "pub fn get(mut o: Option<u32>) -> u32 {\n    o.take().unwrap_or(0) + 1\n}\n",
+                "pub fn get(mut o: Option<u32>) -> u32 {\n    o.unwrap_or(0)\n}\n",
+            ],
+        ),
+        (
+            "#[rewrite]\nfn zero() {\n    (|o: Option<u32>| match o { Some(v) => v, None => 0 }, |o: Option<u32>| { let t = o; t.unwrap_or(0) })\n}\n",
+            "pub fn get(o: Option<u32>) -> u32 {\n    let value = o;\n    value.unwrap_or(0)\n}\n",
+            [
+                "pub fn get(o: Option<u32>) -> u32 {\n    let value = o;\n    value.unwrap_or(2)\n}\n",
+                "pub fn get(o: Option<u32>) -> u32 {\n    let value = o;\n    o.unwrap_or(0)\n}\n",
+            ],
+        ),
+    ];
+    let result = |statement: &str, new: &str| {
+        let text = format!("use semilla_intent::prelude::*;\n{statement}");
+        agent_one(&run79(&files(&lib(old)), &files(&lib(new)), Some(&text), None, false)).clone()
+    };
+    for (statement, right, wrong) in forms {
+        let fact = result(statement, right);
+        assert!(fact.holds && fact.result.contains("by the syntax"), "{statement}\n{fact:#?}");
+        // A correct variant: other names of the arm binding and of the parameter of the code.
+        let rename = |text: &str| {
+            text.replace("o: Option", "x: Option")
+                .replace("match o", "match x")
+                .replace("o.", "x.")
+                .replace("= o;", "= x;")
+        };
+        let fact = agent_one(&run79(
+            &files(&lib(&rename(&old.replace("Some(v) => v", "Some(n) => n")))),
+            &files(&lib(&rename(right))),
+            Some(&format!("use semilla_intent::prelude::*;\n{statement}")),
+            None,
+            false,
+        ))
+        .clone();
+        assert!(fact.holds, "{statement}\n{fact:#?}");
+        for new in wrong {
+            let fact = result(statement, new);
+            assert!(!fact.holds, "{statement}\n{new}\n{fact:#?}");
+            assert!(
+                fact.result.contains("the old closure fits `demo::get` (src/lib.rs:-2)"),
+                "{new}\n{fact:#?}"
+            );
+        }
+    }
 }

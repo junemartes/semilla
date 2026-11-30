@@ -53,14 +53,14 @@ build check: passes (the build of the compiled check)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
   facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
-  ✓ a1 same: rewrite `fn everywhere` (the closure form, .semilla/intent/step.rs) (holds: the closure pair fits 2 site(s), each with one binding (R97.2-2): `shop::first` (src/lib.rs:-7), `shop::second` (src/lib.rs:-11))
+  ✓ a1 same: rewrite `fn everywhere` (the closure form, .semilla/intent/step.rs) (holds: the closure pair fits 2 site(s) by the syntax, each with one binding (R110.1-1): `shop::first` (src/lib.rs:-7), `shop::second` (src/lib.rs:-11))
       places: shop::first/tail/lhs, shop::second/tail/lhs
       entries, in the list below: f1
   ✓ a2 change: `shop::first` "the first value reads the count" (holds: the behavior of existing code can change in each item; covers 0 fact(s) in 0 item(s) with 0 changed line(s), and a part of 1 more fact(s))
       places: shop::first/tail/lhs
       a part of: f1 (below a different fact of the agent)
   intent (1 claim(s), 1 hint(s); a claim is a proof only if it is proved):
-  · i1 `#[rewrite()] fn everywhere()` (.semilla/intent/step.rs:3): hint: the check of `--same 'rewrite fn everywhere in .semilla/intent/step.rs'` holds (fact a1 of the agent: holds: the closure pair fits 2 site(s), each with one binding (R97.2-2): `shop::first` (src/lib.rs:-7), `shop::second` (src/lib.rs:-11)); a hint pairs the old and the new code and explains no body: a claim states the behavior
+  · i1 `#[rewrite()] fn everywhere()` (.semilla/intent/step.rs:3): hint: the check of `--same 'rewrite fn everywhere in .semilla/intent/step.rs'` holds (fact a1 of the agent: holds: the closure pair fits 2 site(s) by the syntax, each with one binding (R110.1-1): `shop::first` (src/lib.rs:-7), `shop::second` (src/lib.rs:-11)); a hint pairs the old and the new code and explains no body: a claim states the behavior
   · i2 `#[change(shop::first)] fn first_changes()` (.semilla/intent/step.rs:8) (reason = "the first value reads the count"): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of its scope that nothing else explains (design 102)
   semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
     changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
@@ -70,7 +70,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   a2 sentence on `shop::first`: stated, not checked; note: the sentence explains no line (each changed line of its scope has another explanation, or the scope has no changed line)
   what each statement proves:
   #[rewrite] fn everywhere at .semilla/intent/step.rs:3 (a1): the form holds; only it explains 4 changed line(s): src/lib.rs:7, src/lib.rs:11, src/lib.rs:-7, src/lib.rs:-11
-  check: the closure pair fits 2 site(s), each with one binding (R97.2-2): `shop::first` (src/lib.rs:-7), `shop::second` (src/lib.rs:-11); at the first site the parameter `c` binds to `c`; case table: 1 changed
+  check: the closure pair fits 2 site(s) by the syntax, each with one binding (R110.1-1): `shop::first` (src/lib.rs:-7), `shop::second` (src/lib.rs:-11); at the first site the parameter `c` binds to `c`; case table: 1 changed
   judgment: different: f1: case 1 (each input): changed (the result: `(((*c).Cart.items: Vec<u32>).Vec.len: usize)` → `((*c).Cart.count: usize)`; the effects: assume(Le((((*c).Cart.items: Vec<u32>).Vec.len: usize), const usize = unevaluated MAX_SLICE_LEN::<T> @MAX_SLICE_LEN)) → none)
   causes: hidden effects: 2 changed checks (implicit); control flow: −2 calls, +2 arrows, −4 arrows; 0 indirect difference(s) name it as a possible cause
   #[change(shop::first)] fn first_changes at .semilla/intent/step.rs:8 (a2): stated; only it explains 0 changed line(s)

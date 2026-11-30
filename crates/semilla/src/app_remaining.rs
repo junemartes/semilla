@@ -100,7 +100,7 @@ impl RemainingView<'_> {
         let wrong: Vec<String> = report
             .method_calls
             .iter()
-            .filter(|statement| statement.result == "false" && self.intent.iter().any(|file| file.path == statement.file))
+            .filter(|statement| statement.rejects() && self.intent.iter().any(|file| file.path == statement.file))
             .map(|statement| format!("{}:{}", statement.file, statement.line))
             .collect();
         value["false_statements"] = serde_json::json!(wrong);

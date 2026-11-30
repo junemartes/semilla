@@ -328,10 +328,11 @@ pub struct MethodStatement {
 }
 
 impl MethodStatement {
-    /// True for a result that rejects the step.
+    /// True for a result that rejects the step: a false statement, and a statement that the item
+    /// tree cannot place (R110.2-2).
     #[must_use]
     pub fn rejects(&self) -> bool {
-        self.result == "false"
+        matches!(self.result.as_str(), "false" | "not placed")
     }
 }
 

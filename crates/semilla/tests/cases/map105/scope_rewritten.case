@@ -54,11 +54,11 @@ build check: passes (the build of the compiled check)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
   facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
-  ✓ a1 same: rewrite `fn low__rewritten_1` (the closure form, .semilla/intent/step.rs) (holds: the closure pair fits 2 site(s), each with one binding (R97.2-2): `shop::store` (src/lib.rs:-14), `shop::web` (src/lib.rs:-10))
+  ✓ a1 same: rewrite `fn low__rewritten_1` (the closure form, .semilla/intent/step.rs) (holds: the closure pair fits 2 site(s) by the syntax, each with one binding (R110.1-1): `shop::store` (src/lib.rs:-14), `shop::web` (src/lib.rs:-10))
       places: shop::store/tail/callee, shop::web/tail/callee
       entries, in the list below: f1
   intent (0 claim(s), 1 hint(s); a claim is a proof only if it is proved):
-  · i1 `#[rewrite()] fn low__rewritten_1()` (.semilla/intent/step.rs:3): hint: the check of `--same 'rewrite fn low__rewritten_1 in .semilla/intent/step.rs'` holds (fact a1 of the agent: holds: the closure pair fits 2 site(s), each with one binding (R97.2-2): `shop::store` (src/lib.rs:-14), `shop::web` (src/lib.rs:-10)); a hint pairs the old and the new code and explains no body: a claim states the behavior
+  · i1 `#[rewrite()] fn low__rewritten_1()` (.semilla/intent/step.rs:3): hint: the check of `--same 'rewrite fn low__rewritten_1 in .semilla/intent/step.rs'` holds (fact a1 of the agent: holds: the closure pair fits 2 site(s) by the syntax, each with one binding (R110.1-1): `shop::store` (src/lib.rs:-14), `shop::web` (src/lib.rs:-10)); a hint pairs the old and the new code and explains no body: a claim states the behavior
   semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
     changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
       MIR changes with no claim: `shop::store` (src/lib.rs:13): the full compare: `#[same(shop::store)] fn store_same() {}`; a difference: `#[change(shop::store)] fn store_change(x: u32) -> bool { … }` or `#[different(shop::store)] fn store_different() -> bool { … }`
@@ -66,7 +66,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   changed lines: 4; stated: 4 (form: 4, sentence only: 0; 1 statement); for Semilla: 0; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); changed nodes: 2 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 2 in entries (0 implicit), 0 in the section of R92.4-1
   what each statement proves:
   s.rewritten at .semilla/intent/step.rs:3 (group `low`, a1): the form holds; only it explains 4 changed line(s): src/lib.rs:10, src/lib.rs:14, src/lib.rs:-10, src/lib.rs:-14
-  check: the closure pair fits 2 site(s), each with one binding (R97.2-2): `shop::store` (src/lib.rs:-14), `shop::web` (src/lib.rs:-10); at the first site the parameter `x` binds to `x`; case table: 1 changed
+  check: the closure pair fits 2 site(s) by the syntax, each with one binding (R110.1-1): `shop::store` (src/lib.rs:-14), `shop::web` (src/lib.rs:-10); at the first site the parameter `x` binds to `x`; case table: 1 changed
   judgment: not decided: the form cannot decide; the old code calls `fee`, and the new code calls `low_fee` (f1: case 1)
   causes: hidden effects: 2 changed call targets; 0 indirect difference(s) name it as a possible cause
   no proposal: 0 of 4 changed line(s) after the file

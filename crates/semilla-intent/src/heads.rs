@@ -339,6 +339,8 @@ pub struct Head {
     /// [R97.1-1] The parameter names of each closure of the closure form, and the source text of
     /// each closure body.
     pub closures: Vec<(Vec<String>, String)>,
+    /// [R110.3-7] The type text of each parameter of each closure of the closure form.
+    pub closure_types: Vec<Vec<String>>,
     /// [R102.6-1] True for a sentence on a scope: `#[change(SCOPE, reason = "…")]` with an empty
     /// body (design 102). Semilla never checks a sentence.
     pub sentence: bool,

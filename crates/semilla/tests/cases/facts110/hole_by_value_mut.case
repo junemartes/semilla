@@ -1,0 +1,91 @@
+note: R110.3-1 and refusal class 1, positive: a hole taken by value with `mut`; the compiled closure drops the hole and has a `mut` parameter that the body does not have, but the fit is a fit of the syntax, so the statement holds
+option: --intent
+option: .semilla/intent/step.rs
+exit: 0
+must_match: a1\): the form holds
+must_match: fits 1 site\(s\) by the syntax
+=== both Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+=== both .gitignore
+/.semilla/
+=== old src/lib.rs
+pub fn fill(mut v: Vec<u32>) -> Vec<u32> {
+    v.push(1);
+    v
+}
+=== new src/lib.rs
+pub fn fill(mut v: Vec<u32>) -> Vec<u32> {
+    v.push(2);
+    v
+}
+=== new .semilla/intent/step.rs
+/// The fill value is two.
+fn fill_two(s: &mut Step) {
+    s.rewritten(|mut v: Vec<u32>| v.push(1), |mut v: Vec<u32>| v.push(2), "The fill value is two.");
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
+  ✓ a1 same: rewrite `fn fill_two__rewritten_1` (the closure form, .semilla/intent/step.rs) (holds: the closure pair fits 1 site(s) by the syntax, each with one binding (R110.1-1): `shop::fill` (src/lib.rs:-2))
+      places: shop::fill/S0/args[0]
+      entries, in the list below: f1
+  intent (0 claim(s), 1 hint(s); a claim is a proof only if it is proved):
+  · i1 `#[rewrite()] fn fill_two__rewritten_1()` (.semilla/intent/step.rs:3): hint: the check of `--same 'rewrite fn fill_two__rewritten_1 in .semilla/intent/step.rs'` holds (fact a1 of the agent: holds: the closure pair fits 1 site(s) by the syntax, each with one binding (R110.1-1): `shop::fill` (src/lib.rs:-2)); a hint pairs the old and the new code and explains no body: a claim states the behavior
+  semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
+      note: the claims give no anchor: the intent crate has 2 error(s) of rustc and 0 error(s) of Semilla (`semilla intent check` shows them)
+    changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
+      MIR changes with no claim: `shop::fill` (src/lib.rs:1): the full compare: `#[same(shop::fill)] fn fill_same() {}`; a difference: `#[change(shop::fill)] fn fill_change(v: Vec<u32>) -> bool { … }` or `#[different(shop::fill)] fn fill_different() -> bool { … }`
+  changed lines: 2; stated: 2 (form: 2, sentence only: 0; 1 statement); for Semilla: 0; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
+  the errors of the intent files (the compiler; each statement at an error is false):
+  > error[E0596]: cannot borrow `v` as mutable, as it is not declared as mutable
+  >   --> .semilla/intent/step.rs:11:20
+  >    |
+  > 11 |     (|v: Vec<u32>| v.push(1),
+  >    |                    ^ cannot borrow as mutable
+  >    |
+  > help: consider changing this to be mutable
+  >    |
+  > 11 |     (|mut v: Vec<u32>| v.push(1),
+  >    |       +++
+  >   --> .semilla/intent/step.rs:3:5 (the statement that Semilla reads from `s.rewritten`)
+  > error[E0596]: cannot borrow `v` as mutable, as it is not declared as mutable
+  >   --> .semilla/intent/step.rs:12:20
+  >    |
+  > 12 |      |v: Vec<u32>| v.push(2))
+  >    |                    ^ cannot borrow as mutable
+  >    |
+  > help: consider changing this to be mutable
+  >    |
+  > 12 |      |mut v: Vec<u32>| v.push(2))
+  >    |       +++
+  >   --> .semilla/intent/step.rs:3:5 (the statement that Semilla reads from `s.rewritten`)
+  what each statement proves:
+  s.rewritten at .semilla/intent/step.rs:3 (group `fill_two`, a1): the form holds; only it explains 2 changed line(s): src/lib.rs:2, src/lib.rs:-2
+  check: the closure pair fits 1 site(s) by the syntax, each with one binding (R110.1-1): `shop::fill` (src/lib.rs:-2)
+  judgment: not decided: no compiled form of the fact: the intent crate gives no compiled closures for `fn fill_two__rewritten_1` (R97.1-1)
+  causes: no control-flow change; 0 indirect difference(s) name it as a possible cause
+  no proposal: 0 of 2 changed line(s) after the file
+  real edits:
+  item `shop::fill`:
+  ◆ f1 replace (a1; R90.2-2, 1 changed MIR element): changed literal `1` → `2` at `shop::fill/S0/args[0]` [semantics · code different]
+      stated by a1: the form holds (`--same 'rewrite `fn fill_two__rewritten_1` (the closure form, .semilla/intent/step.rs)'`)
+      affected bodies: shop::fill
+      graph: same graph (the edit keeps the control flow)
+      equivalence: MIR changes
+  cover: each of the 2 changed line(s) is in a fact
+  map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  control flow: 1 body
+    shop::fill (src/lib.rs:1): same graph (the edit keeps the control flow); MIR changes
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 0 proposed by Semilla (0 statements)
+=== positions
+◆ f1 replace (a1; R90.2-2, 1 changed MIR element): changed literal `1` → `2` at `shop::fill/S0/args[0]` [semantics · code different]
+    lines: src/lib.rs:2, src/lib.rs:-2

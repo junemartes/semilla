@@ -90,6 +90,21 @@ impl<'a> SyntaxClaims<'a> {
     /// configuration of the build: pass B).
     fn resolve(&self, side: usize, path: &str) -> Option<String> {
         let tree = self.trees[side];
+        let found = self.found(side, path)?;
+        let gated = found
+            .match_indices("::")
+            .map(|(at, _)| &found[..at])
+            .chain(std::iter::once(found.as_str()))
+            .filter_map(|prefix| tree.items.get(prefix))
+            .any(|item| item.attrs.iter().any(|attr| !crate::cfgcond::own_conditions(attr).is_empty()));
+        (!gated).then_some(found)
+    }
+
+    /// The item of the source that a path of one version names, by the item tree, also when the
+    /// item or a module around it has a `cfg` condition. `None`: the tree gives no single item,
+    /// or a `use` line.
+    pub(super) fn found(&self, side: usize, path: &str) -> Option<String> {
+        let tree = self.trees[side];
         let segments: Vec<&str> = path.split("::").collect();
         let first = *segments.first()?;
         let context = tree
@@ -97,28 +112,34 @@ impl<'a> SyntaxClaims<'a> {
             .keys()
             .find(|known| known.strip_prefix(first).is_some_and(|rest| rest.starts_with("::")))?;
         let found = crate::sites::path_item(tree, context, &segments)?;
-        let gated = found
-            .match_indices("::")
-            .map(|(at, _)| &found[..at])
-            .chain(std::iter::once(found.as_str()))
-            .filter_map(|prefix| tree.items.get(prefix))
-            .any(|item| item.attrs.iter().any(|attr| !crate::cfgcond::own_conditions(attr).is_empty()));
-        let usable = tree.items.get(&found).is_some_and(|item| item.kind != ItemKind::Use);
-        (usable && !gated).then_some(found)
+        tree.items.get(&found).is_some_and(|item| item.kind != ItemKind::Use).then_some(found)
     }
 
     /// [R106.17-1] The item of each version that a scope path names (with or without the
     /// facade of a version), by the item tree. `None`: no version has such an item (the
     /// statement waits for pass B).
     pub(super) fn scope_items(&self, scope: &str) -> Option<[Option<String>; 2]> {
-        let path = no_args(scope.trim());
-        let path = path
-            .strip_prefix(facade(0))
-            .or_else(|| path.strip_prefix(facade(1)))
-            .unwrap_or(&path)
-            .to_string();
+        let path = Self::own_path(scope);
         let items = [0, 1].map(|side| self.resolve(side, &path));
         items.iter().any(Option::is_some).then_some(items)
+    }
+
+    /// [R110.2-1] The item of each version that the scope of a pair of code names, by the item
+    /// tree, also behind a `cfg` condition: the condition is a part of the build configuration,
+    /// so it is a fact of pass B. `None`: no version has such an item.
+    pub(super) fn scope_items_of_each_configuration(&self, scope: &str) -> Option<[Option<String>; 2]> {
+        let path = Self::own_path(scope);
+        let items = [0, 1].map(|side| self.found(side, &path));
+        items.iter().any(Option::is_some).then_some(items)
+    }
+
+    /// The path of a scope with no generic arguments and with no facade of a version.
+    fn own_path(scope: &str) -> String {
+        let path = no_args(scope.trim());
+        path.strip_prefix(facade(0))
+            .or_else(|| path.strip_prefix(facade(1)))
+            .unwrap_or(&path)
+            .to_string()
     }
 
     /// The method of a qualified scope `<TYPE as TRAIT>::NAME`: the one method of the tree

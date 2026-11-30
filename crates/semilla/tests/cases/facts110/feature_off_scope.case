@@ -1,0 +1,95 @@
+note: refusal class 3, positive: the scope is behind a feature that is off, so the intent crate does not compile; the statement holds by the syntax, and its judgment is not decided
+option: --intent
+option: .semilla/intent/step.rs
+exit: 0
+must_match: a1\): the form holds
+must_match: judgment: not decided: no compiled form of the fact
+=== both Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+
+[features]
+fast = []
+=== both .gitignore
+/.semilla/
+=== old src/lib.rs
+#[cfg(feature = "fast")]
+pub mod fast {
+    pub fn sum(a: u32, b: u32) -> u32 {
+        a.wrapping_add(b)
+    }
+}
+=== new src/lib.rs
+#[cfg(feature = "fast")]
+pub mod fast {
+    pub fn sum(a: u32, b: u32) -> u32 {
+        a.saturating_add(b)
+    }
+}
+=== new .semilla/intent/step.rs
+/// The fast sum stops at the largest value.
+fn fast_sum(s: &mut Step) {
+    s.rewritten_in(after::shop::fast::sum, |a: u32, b: u32| a.wrapping_add(b), |a: u32, b: u32| a.saturating_add(b), "A sum saturates.");
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  ! features that no checked configuration enables: `shop/fast` (`--features fast` checks it); no result covers the code or the dependencies that they enable
+  facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
+  ✓ a1 same: rewrite `fn fast_sum__rewritten_in_1` (the closure form, .semilla/intent/step.rs) (holds: the closure pair fits 1 site(s) by the syntax, each with one binding (R110.1-1): `shop::fast::sum` (src/lib.rs:-4))
+      places: shop::fast::sum/tail
+      entries, in the list below: f1
+  intent (0 claim(s), 1 hint(s); a claim is a proof only if it is proved):
+  · i1 `#[rewrite(shop::fast::sum)] fn fast_sum__rewritten_in_1()` (.semilla/intent/step.rs:3): hint: the check of `--same 'rewrite fn fast_sum__rewritten_in_1 in .semilla/intent/step.rs'` holds (fact a1 of the agent: holds: the closure pair fits 1 site(s) by the syntax, each with one binding (R110.1-1): `shop::fast::sum` (src/lib.rs:-4)); a hint pairs the old and the new code and explains no body: a claim states the behavior
+  semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
+      note: the claims give no anchor: the intent crate has 1 error(s) of rustc and 1 error(s) of Semilla (`semilla intent check` shows them)
+    changed bodies: no changed body
+  changed lines: 2; stated: 2 (form: 2, sentence only: 0; 1 statement); for Semilla: 0; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 0 real edits, 0 not mapped
+  the errors of the intent files (the compiler; each statement at an error is false):
+  > error[E0433]: cannot find `fast` in `shop`
+  >  --> .semilla/intent/step.rs:3:33
+  >   |
+  > 3 |     s.rewritten_in(after::shop::fast::sum, |a: u32, b: u32| a.wrapping_add(b), |a: u32, b: u32| a.saturating_add(b), "A sum saturates...
+  >   |                                 ^^^^ could not find `fast` in `shop`
+  >   |
+  > note: found an item that was configured out
+  >  --> src/lib.rs:2:9
+  >   |
+  > 1 | #[cfg(feature = "fast")]
+  >   |       ---------------- the item is gated behind the `fast` feature
+  > 2 | pub mod fast {
+  >   |         ^^^^
+  >   = note: no checked configuration of the step compiles this item (the feature `fast`); `--features fast` on `semilla step` checks it, and the intent file then names the item
+  > error[S0112]: the scope path `after::shop::fast::sum` names no item of the version; candidates: `after::shop::std` (in `s.rewritten_in`)
+  >  --> .semilla/intent/step.rs:3:5
+  >   |
+  > 3 |     s.rewritten_in(after::shop::fast::sum, |a: u32, b: u32| a.wrapping_add(b), |a: u32, b: u32| a.saturating_add(b), "A sum saturates.");
+  >   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  >   = note: `semilla intent explain S0112`
+  what each statement proves:
+  s.rewritten_in at .semilla/intent/step.rs:3 (group `fast_sum`, a1): the form holds; only it explains 2 changed line(s): src/lib.rs:4, src/lib.rs:-4
+  check: the closure pair fits 1 site(s) by the syntax, each with one binding (R110.1-1): `shop::fast::sum` (src/lib.rs:-4)
+  judgment: not decided: no compiled form of the fact: the intent crate gives no compiled closures for `fn fast_sum__rewritten_in_1` (R97.1-1)
+  causes: no control-flow change; 0 indirect difference(s) name it as a possible cause
+  no proposal: 0 of 2 changed line(s) after the file
+  syntax only:
+  item `shop::fast::sum`:
+  ◆ f1 replace, syntax only (a1; R90.2-6, no MIR element; the matcher): changed method_call: `a.wrapping_add(b)` → `a.saturating_add(b)` at `shop::fast::sum/tail` [semantics · no compare]
+      stated by a1: the form holds (`--same 'rewrite `fn fast_sum__rewritten_in_1` (the closure form, .semilla/intent/step.rs)'`)
+      note: no compare: no checked configuration compiles `shop::fast::sum`
+      ! spotlight: inactive code: no checked configuration compiles the changed code (`#[cfg(feature = "fast")]` at src/lib.rs:1; `--features fast` checks it), so Semilla did not compare the edit; it needs a reason: --reason 'shop::fast::sum/tail=…'
+  cover: each of the 2 changed line(s) is in a fact
+  map check: 0 compiled difference(s): 0 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+  ! spotlight: inactive code: shop::fast::sum/tail (no checked configuration compiles `shop::fast::sum`)
+  note: to check the changed code that no checked configuration compiles, add `--features fast` to the command (or `--configuration full`)
+
+remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 0 proposed by Semilla (0 statements)
+=== positions
+◆ f1 replace, syntax only (a1; R90.2-6, no MIR element; the matcher): changed method_call: `a.wrapping_add(b)` → `a.saturating_add(b)` at `shop::fast::sum/tail` [semantics · no compare]
+    lines: src/lib.rs:4, src/lib.rs:-4

@@ -1,0 +1,93 @@
+note: refusal class 1, positive: the code names the old callee with a `crate::` path and the new callee with no path; a path of a closure fits a path of the code whose parts end it, so the statement holds
+option: --intent
+option: .semilla/intent/step.rs
+exit: 0
+must_match: a1\): the form holds
+=== both Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+=== both .gitignore
+/.semilla/
+=== old src/lib.rs
+pub mod shop {
+    pub fn fee(x: u32) -> u32 {
+        x / 10
+    }
+
+    pub fn web(x: u32) -> u32 {
+        crate::shop::fee(x)
+    }
+}
+=== new src/lib.rs
+pub mod shop {
+    pub fn fee(x: u32) -> u32 {
+        x / 10
+    }
+
+    pub fn low_fee(x: u32) -> u32 {
+        x / 20
+    }
+
+    pub fn web(x: u32) -> u32 {
+        low_fee(x)
+    }
+}
+=== new .semilla/intent/step.rs
+/// The web shop pays the low fee.
+fn web_fee(s: &mut Step) {
+    s.rewritten(|x: u32| before::shop::shop::fee(x), |x: u32| after::shop::shop::low_fee(x), "The web shop pays less.");
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
+  ✓ a1 same: rewrite `fn web_fee__rewritten_1` (the closure form, .semilla/intent/step.rs) (holds: the closure pair fits 1 site(s) by the syntax, each with one binding (R110.1-1): `shop::shop::web` (src/lib.rs:-7))
+      places: shop::shop::web/tail/callee
+      entries, in the list below: f1
+  intent (0 claim(s), 1 hint(s); a claim is a proof only if it is proved):
+  · i1 `#[rewrite()] fn web_fee__rewritten_1()` (.semilla/intent/step.rs:3): hint: the check of `--same 'rewrite fn web_fee__rewritten_1 in .semilla/intent/step.rs'` holds (fact a1 of the agent: holds: the closure pair fits 1 site(s) by the syntax, each with one binding (R110.1-1): `shop::shop::web` (src/lib.rs:-7)); a hint pairs the old and the new code and explains no body: a claim states the behavior
+  semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
+    changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
+      MIR changes with no claim: `shop::shop::low_fee` (src/lib.rs:6): an added body: `#[new(shop::shop::low_fee)] fn low_fee_new(x: u32) -> bool { let new = after::shop::shop::low_fee(x); true }`
+      MIR changes with no claim: `shop::shop::web` (src/lib.rs:10): the full compare: `#[same(shop::shop::web)] fn web_same() {}`; a difference: `#[change(shop::shop::web)] fn web_change(x: u32) -> bool { … }` or `#[different(shop::shop::web)] fn web_different() -> bool { … }`
+  changed lines: 6; stated: 2 (form: 2, sentence only: 0; 1 statement); for Semilla: 4; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 4 (1 statement); no proposal: 0 (0 hunks); changed nodes: 2 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 4 in entries (0 implicit), 0 in the section of R92.4-1
+  what each statement proves:
+  s.rewritten at .semilla/intent/step.rs:3 (group `web_fee`, a1): the form holds; only it explains 2 changed line(s): src/lib.rs:11, src/lib.rs:-7
+  check: the closure pair fits 1 site(s) by the syntax, each with one binding (R110.1-1): `shop::shop::web` (src/lib.rs:-7); at the first site the parameter `x` binds to `x`; case table: 1 changed
+  judgment: not decided: the form cannot decide; the old code calls `fee`, and the new code calls `low_fee` (f1: case 1)
+  causes: hidden effects: 1 changed call target (`fee` → `low_fee`); 0 indirect difference(s) name it as a possible cause
+  no proposal: 0 of 6 changed line(s) after the file
+  real edits:
+  item `shop::shop::low_fee`:
+  ◆ f2 add (Semilla; R90.2-3, a body of the new MIR only): added `shop::shop::low_fee` (the public API changes: a different crate can now use the item) [added · code different]
+      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `shop::shop::low_fee`; Semilla found no partner; to confirm it: `s.added(after::shop::shop::low_fee, "");`
+      affected bodies: shop::shop::low_fee
+      graph: +1 body, +1 return, +1 arrow
+      control flow: + graph of `shop::shop::low_fee`: 2 points, 1 arrow (semilla expand --step 0)
+      ! public API: the compare does not cover the code of a different crate
+  item `shop::shop::web`:
+  ◆ f1 replace (a1; R97.3-1, the form of `fn web_fee__rewritten_1` holds at 1 site(s): `shop::shop::web` (src/lib.rs:7); 1 case(s): 1 changed (form); at the first site the parameter `x` binds to `x`; a real edit that the statement states (statement 1)): changed path `crate::shop::fee` → `low_fee` at `shop::shop::web/tail/callee` [semantics · code different]
+      stated by a1: the form holds (`--same 'rewrite `fn web_fee__rewritten_1` (the closure form, .semilla/intent/step.rs)'`)
+      case 1 (each input): changed (the result: `fee(x)` → `low_fee(x)`; the effects: call `fee(x)` → call `low_fee(x)`)
+      affected bodies: shop::shop::web
+      graph: same structure: 1 changed call target (`fee` → `low_fee`); see the case table
+      control flow: ~ call `fee` → `low_fee` (src/lib.rs:-7, src/lib.rs:11)
+      equivalence: MIR changes
+  cover: each of the 6 changed line(s) is in a fact
+  map check: 2 compiled difference(s): 2 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  control flow: 2 bodies
+    shop::shop::low_fee (src/lib.rs:6): graph added: 2 points, 1 arrow
+    shop::shop::web (src/lib.rs:10): same structure: 1 changed call target; MIR changes
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+remaining diff: 0 hunk(s), 0 of 6 changed line(s) with no proposal; 4 proposed by Semilla (1 statement)
+=== positions
+◆ f2 add (Semilla; R90.2-3, a body of the new MIR only): added `shop::shop::low_fee` (the public API changes: a different crate can now use the item) [added · code different]
+    lines: src/lib.rs:6-9
+◆ f1 replace (a1; R97.3-1, the form of `fn web_fee__rewritten_1` holds at 1 site(s): `shop::shop::web` (src/lib.rs:7); 1 case(s): 1 changed (form); at the first site the parameter `x` binds to `x`; a real edit that the statement states (statement 1)): changed path `crate::shop::fee` → `low_fee` at `shop::shop::web/tail/callee` [semantics · code different]
+    lines: src/lib.rs:11, src/lib.rs:-7

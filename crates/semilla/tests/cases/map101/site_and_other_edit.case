@@ -44,18 +44,18 @@ build check: passes (the build of the compiled check)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
   facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
-  ✓ a1 same: rewrite `fn ok_or_unreachable` (the closure form, .semilla/intent/step.rs) (holds: the closure pair fits 1 site(s), each with one binding (R97.2-2): `shop::first` (src/lib.rs:-2))
+  ✓ a1 same: rewrite `fn ok_or_unreachable` (the closure form, .semilla/intent/step.rs) (holds: the closure pair fits 1 site(s) by the syntax, each with one binding (R110.1-1): `shop::first` (src/lib.rs:-2))
       places: shop::first/S0/init
       entries, in the list below: f1
   intent (0 claim(s), 1 hint(s); a claim is a proof only if it is proved):
-  · i1 `#[rewrite()] fn ok_or_unreachable()` (.semilla/intent/step.rs:3): hint: the check of `--same 'rewrite fn ok_or_unreachable in .semilla/intent/step.rs'` holds (fact a1 of the agent: holds: the closure pair fits 1 site(s), each with one binding (R97.2-2): `shop::first` (src/lib.rs:-2)); a hint pairs the old and the new code and explains no body: a claim states the behavior
+  · i1 `#[rewrite()] fn ok_or_unreachable()` (.semilla/intent/step.rs:3): hint: the check of `--same 'rewrite fn ok_or_unreachable in .semilla/intent/step.rs'` holds (fact a1 of the agent: holds: the closure pair fits 1 site(s) by the syntax, each with one binding (R110.1-1): `shop::first` (src/lib.rs:-2)); a hint pairs the old and the new code and explains no body: a claim states the behavior
   semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
     changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
       MIR changes with no claim: `shop::first` (src/lib.rs:1): the full compare: `#[same(shop::first)] fn first_same() {}`; a difference: `#[change(shop::first)] fn first_change(r: Result<u32, ()>, n: u32) -> bool { … }` or `#[different(shop::first)] fn first_different() -> bool { … }`
   changed lines: 7; stated: 5 (form: 5, sentence only: 0; 1 statement); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); changed nodes: 2 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 9 in entries (1 implicit), 0 in the section of R92.4-1
   what each statement proves:
   #[rewrite] fn ok_or_unreachable at .semilla/intent/step.rs:3 (a1): the form holds; only it explains 5 changed line(s): src/lib.rs:2, src/lib.rs:-2, src/lib.rs:-3, src/lib.rs:-4, src/lib.rs:-5
-  check: the closure pair fits 1 site(s), each with one binding (R97.2-2): `shop::first` (src/lib.rs:-2); at the first site the parameter `r` binds to `r`; case table: 1 undefined on the two sides, 1 equal code
+  check: the closure pair fits 1 site(s) by the syntax, each with one binding (R110.1-1): `shop::first` (src/lib.rs:-2); at the first site the parameter `r` binds to `r`; case table: 1 undefined on the two sides, 1 equal code
   judgment: equal code (case table: 1 undefined on the two sides, 1 equal code)
   causes: control flow: +1 call (`Result::<u32, ()>::unwrap_unchecked`), −1 branch (`r`), −1 panic, +2 arrows, −3 arrows; 0 indirect difference(s) name it as a possible cause
   no proposal: 0 of 7 changed line(s) after the file

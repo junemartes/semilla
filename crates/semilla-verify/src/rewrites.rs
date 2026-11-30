@@ -1414,35 +1414,48 @@ pub struct Checked {
     /// site and the cause.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub given: Vec<String>,
-    /// [R106.21-3] The count of the sites of pass A when no compiled code is compared: the
-    /// statement waits for the compiled check (0: the statement does not wait).
-    #[serde(skip_serializing_if = "is_zero")]
-    pub pending: usize,
-}
-
-/// True for 0 (a field that the serde form leaves out).
-fn is_zero(count: &usize) -> bool {
-    *count == 0
+    /// [R110.1-1] The place of each site of pass A (the item, the file, and the line).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub places: Vec<String>,
+    /// [R110.1-2] For a statement that holds: the cause of no compiled form of the fact (the
+    /// judgment "not decided: no compiled form of the fact: CAUSE").
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub untranslated: Option<String>,
 }
 
 impl Checked {
-    /// [R106.21-3] The result of the statement with no compiled code (phase 1, `--fast`): with
-    /// the sites of pass A (`sites`, R106.17-1), the statement waits for the compiled check, and
-    /// the nodes of the sites are its nodes; with no site, the statement is false, and the cause
-    /// says that the syntax fits no site. An error of the form of the statement stays.
-    pub(crate) fn wait(&mut self, sites: &[BTreeSet<usize>]) {
-        if !self.error.as_ref().is_some_and(|error| error.starts_with(NO_CLOSURES)) {
-            return;
-        }
-        if sites.is_empty() {
-            self.error = Some(format!(
-                "the closures fit no changed node by the syntax (R106.17-1), and the step compares no compiled code ({RULE_PENDING})"
-            ));
-            return;
-        }
-        self.error = None;
-        self.pending = sites.len();
-        self.edits = sites.iter().flatten().copied().collect();
+    /// [R110.1-1] [R110.1-2] The result of the statement from the syntax fit (`placed`): with no
+    /// site of pass A, the statement is false or not placed with the cause of pass A, and it
+    /// keeps no compiled site; with a site, it holds, and an error of the compiled check (or a
+    /// site of pass A with no compiled site) is the cause of no compiled form, for the judgment.
+    /// Each compiled site with no node of pass A goes. The nodes of the sites of pass A.
+    fn settle(&mut self, outcome: &StepOutcome, placed: Option<&crate::astmap::Placed>) -> BTreeSet<usize> {
+        let compiled = self.error.take();
+        let Some(placed) = placed.filter(|placed| !placed.sites.is_empty()) else {
+            self.error = Some(placed.and_then(|placed| placed.miss.clone()).unwrap_or_else(|| {
+                format!(
+                    "false: the closures of `fn {}` have no syntax fit ({})",
+                    self.function,
+                    crate::astmap::RULE_SYNTAX
+                )
+            }));
+            self.sites.clear();
+            self.nearest.clear();
+            return BTreeSet::new();
+        };
+        let nodes: BTreeSet<usize> = placed.sites.iter().flatten().copied().collect();
+        self.sites.retain(|site| nodes.iter().any(|edit| in_body(outcome, *edit, &site.body)));
+        self.places.clone_from(&placed.places);
+        self.untranslated = compiled.or_else(|| {
+            (self.sites.len() < placed.sites.len()).then(|| {
+                format!(
+                    "the compiled closures fit {} of the {} site(s) of the syntax ({RULE_SITE})",
+                    self.sites.len(),
+                    placed.sites.len()
+                )
+            })
+        });
+        nodes
     }
 }
 
@@ -1461,7 +1474,8 @@ impl Default for Checked {
             cases: Ok(Vec::new()),
             counts: String::new(),
             given: Vec::new(),
-            pending: 0,
+            places: Vec::new(),
+            untranslated: None,
         }
     }
 }
@@ -1810,15 +1824,20 @@ fn scope_record(scope: &(String, String), links: &BTreeMap<String, Option<String
     }
 }
 
-/// [R97.2-2] [R97.3-1] [R97.4-1] [R97.5-1] [R97.6-1] The check of each closure form of a step,
-/// and the kinds of the nodes of its sites.
-pub(crate) fn plan(
-    input: &StepInput,
-    outcome: &mut StepOutcome,
-    closures: &BTreeMap<(String, String), [String; 2]>,
-    callees: &crate::cases::Callees,
-    links: &BTreeMap<String, Option<String>>,
-) {
+/// The compiled data of the intent crate that the translation of a pair of code reads (pass B):
+/// the compiled closures of each statement, the small callees, and the links of the paths.
+pub(crate) struct Compiled<'a> {
+    pub(crate) closures: &'a BTreeMap<(String, String), [String; 2]>,
+    pub(crate) callees: &'a crate::cases::Callees,
+    pub(crate) links: &'a BTreeMap<String, Option<String>>,
+}
+
+/// [R110.1-1] [R97.2-2] [R97.3-1] [R97.4-1] [R97.5-1] [R97.6-1] The check of each closure form
+/// of a step: the result and the nodes come from the syntax fit (`placed`, pass A); the
+/// compiled check translates each statement that holds, and gives the kinds of the nodes of
+/// its sites that it finds too.
+pub(crate) fn plan(input: &StepInput, outcome: &mut StepOutcome, compiled: &Compiled<'_>, placed: &[crate::astmap::Placed]) {
+    let (closures, callees, links) = (compiled.closures, compiled.callees, compiled.links);
     let trees = [input.before, input.after];
     let mut checked = Vec::new();
     // [R97.8-1] The templates of the ties: the statement, the body, and the template.
@@ -2064,14 +2083,24 @@ pub(crate) fn plan(
     }
     // [R106.2-4] One place has one statement.
     one_owner(&mut checked);
+    // [R110.1-1] The result and the nodes of each statement from the syntax.
+    let stated: Vec<BTreeSet<usize>> = checked
+        .iter_mut()
+        .map(|result| {
+            result.settle(
+                outcome,
+                placed.iter().find(|placed| placed.name == (result.file.clone(), result.function.clone())),
+            )
+        })
+        .collect();
     // [R97.3-1] The nodes of the sites of each statement: one entry, one kind for each site.
     let nodes: Vec<usize> = (0..outcome.edits.len())
         .filter(|index| crate::astmap::is_node(&outcome.edits[*index]))
         .collect();
-    for (number, result) in checked.iter_mut().enumerate() {
+    for (number, (result, stated)) in checked.iter_mut().zip(&stated).enumerate() {
         let mut edits: Vec<(usize, bool)> = Vec::new();
         for site in &result.sites {
-            for edit in &nodes {
+            for edit in nodes.iter().filter(|edit| stated.contains(edit)) {
                 // [R106.1-1] A statement can take a node of a part that Semilla derives (phase 1
                 // comes first, design 106); a node of another statement stays with it.
                 if outcome.transforms.stated.contains(edit) || edits.iter().any(|(known, _)| known == edit) {
@@ -2152,7 +2181,18 @@ pub(crate) fn plan(
                 outcome.transforms.joins.push((*edit, *first));
             }
         }
-        result.edits = edits.into_iter().map(|(edit, _)| edit).collect();
+        // [R110.1-1] The nodes of the statement are the nodes of its sites of pass A, also where
+        // the compiled check gives no kind.
+        result.edits = edits
+            .into_iter()
+            .map(|(edit, _)| edit)
+            .chain(stated.iter().copied())
+            .fold(Vec::new(), |mut out, edit| {
+                if !out.contains(&edit) {
+                    out.push(edit);
+                }
+                out
+            });
         {
             let kept = &result.kept;
             if !kept.is_empty() {
