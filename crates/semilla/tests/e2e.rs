@@ -214,7 +214,15 @@ fn setup() -> common::TestDir {
 fn agent_flow_end_to_end() {
     let dir = setup();
     let repo = &dir.path().join("repo");
+    agent_flow_steps(repo);
+    agent_flow_review(repo);
+    ui_flow(repo);
+    // The MCP flow stores a step and removes it again; the change set of the session is new then.
+    mcp_flow(repo);
+}
 
+/// The index of the base tree and the three steps of the agent flow.
+fn agent_flow_steps(repo: &Path) {
     // The index of the base tree: the graph and the MIR content hash of each body.
     let indexed = run(repo, &["index"], 0);
     assert!(indexed.contains("2 crates"), "{indexed}");
@@ -282,7 +290,10 @@ fn agent_flow_end_to_end() {
     let check = run(repo, &["check"], 0);
     assert!(check.contains("changed literal `10` → `20`") && !check.contains("uncovered"), "{check}");
     run(repo, &["old-step", "end"], 0);
+}
 
+/// The groups, the final check, the tag, the review, and the change tree of the agent flow.
+fn agent_flow_review(repo: &Path) {
     // Groups, then the final check.
     // Step 2 came from the old protocol (`old-step begin`), so it has no group yet.
     let rejected = run(repo, &["verify", "--final"], 1);
@@ -339,10 +350,6 @@ fn agent_flow_end_to_end() {
     let tree = run(repo, &["show"], 0);
     assert!(tree.contains("crate shop_core"), "{tree}");
     assert!(tree.contains("⟦<⟧→⟦<=⟧"), "{tree}");
-
-    ui_flow(repo);
-    // The MCP flow stores a step and removes it again; the change set of the session is new then.
-    mcp_flow(repo);
 }
 
 /// Talks to `semilla mcp` with JSON-RPC over stdio.
@@ -2153,147 +2160,9 @@ fn the_guide_examples_of_calls_only_and_rewrite_pattern() {
     git(repo, &["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-am", "show"]);
 
     let wide = "\npub fn sum_wide(v: &[u32]) -> u64 {\n    v.iter().map(|x| *x as u64).sum()\n}\n";
-    write(repo, "crates/shop-core/src/cart.rs", &format!("{CART_V0}{show}{wide}"));
-    // Each call of `sum_wide` goes to `core`: the empty list is a true claim (brief 5g, item 3).
-    let out = run(
-        repo,
-        &["step", "add sum_wide", "--claim", "calls-only shop_core::cart::sum_wide calls=[]"],
-        0,
-    );
-    assert!(
-        out.contains("verified (mir)") && out.contains("added `shop_core::cart::sum_wide`"),
-        "{out}"
-    );
-    assert!(
-        out.contains("scope: each call to another crate is below an allowed path; calls to `core` and `alloc` are always allowed; examined:"),
-        "{out}"
-    );
-    run(repo, &["undo"], 0);
-    // A function that uses a type with derives, and that writes a file. The derived impls call
-    // only `core`, so `std::fs` is the one entry that the claim needs.
-    let save = "\n#[derive(Debug, Clone, PartialEq)]\npub struct Receipt {\n    pub total: u64,\n}\n\npub fn save(receipt: &Receipt) -> u64 {\n    let _ = std::fs::write(\"/tmp/semilla-receipt.txt\", format!(\"{receipt:?}\"));\n    receipt.clone().total\n}\n";
-    write(repo, "crates/shop-core/src/cart.rs", &format!("{CART_V0}{show}{wide}{save}"));
-    // A call outside the list refutes the claim, and the step is not stored. The command to run
-    // again has the claim with the complete list, and the line before it says so.
-    let out = semilla(
-        repo,
-        &[
-            "step",
-            "add sum_wide and save",
-            "--claim",
-            "calls-only shop_core::cart::save calls=[]",
-            "--claim",
-            "no-io shop_core::cart::save",
-        ],
-    );
-    let text = String::from_utf8_lossy(&out.stdout);
-    assert_eq!(out.status.code(), Some(1), "{text}");
-    assert!(text.contains("is refuted: external calls outside the list of `calls`: `std::fs::write` in `shop_core::cart::save` (calls to `core` and `alloc` are always allowed)"), "{text}");
-    let lines: Vec<&str> = text.trim_end().lines().collect();
-    assert_eq!(
-        lines[lines.len() - 2],
-        "the command below changes the claim c1: it adds `std::fs` to `calls`. Use it only if the function must make these calls. If not, change the code.",
-        "{text}"
-    );
-    // C3: the command to run again is the last line.
-    assert_eq!(
-        lines[lines.len() - 1],
-        r#"run again (without the claim that failed, and with the complete list of `calls`): semilla step 'add sum_wide and save' --claim 'calls-only shop_core::cart::save calls=["std::fs"]'"#,
-        "{text}"
-    );
-    // Brief 5g, item 4: the full text of a failed claim is in the first lines only. The claim
-    // list has the status and a short cause.
-    assert_eq!(
-        text.matches("`std::fs::write` in `shop_core::cart::save`").count(),
-        2,
-        "one time for each claim: {text}"
-    );
-    assert!(
-        text.contains("\n  ✗ c1 refuted: external calls outside the list of `calls`\n  ✗ c2 refuted: external calls\n"),
-        "{text}"
-    );
-    // The command of the last line is accepted.
-    let out = run(
-        repo,
-        &[
-            "step",
-            "add sum_wide and save",
-            "--claim",
-            r#"calls-only shop_core::cart::save calls=["std::fs"]"#,
-        ],
-        0,
-    );
-    assert!(out.contains("✓ c1 verified (mir)"), "{out}");
-    run(repo, &["undo"], 0);
-    write(repo, "crates/shop-core/src/cart.rs", &format!("{CART_V0}{show}{wide}"));
-    // A claim with no complete list (`no-io`) goes out of the command.
-    let out = semilla(repo, &["step", "add sum_wide", "--claim", "no-panic shop_core::cart::show"]);
-    let text = String::from_utf8_lossy(&out.stdout);
-    assert_eq!(out.status.code(), Some(1), "{text}");
-    assert!(
-        text.contains("is refuted")
-            && text
-                .trim_end()
-                .ends_with("run again (without the claim that failed): semilla step 'add sum_wide'"),
-        "{text}"
-    );
-    run(repo, &["step", "add sum_wide"], 0);
+    calls_only_examples(repo, show, wide);
 
-    let capped = show.replace("cart.total(10) + cart.total(20)", "cart.total(10).min(9) + cart.total(20).min(9)");
-    write(repo, "crates/shop-core/src/cart.rs", &format!("{CART_V0}{capped}{wide}"));
-    // Design 54.3: the pattern is a `same` fact of the agent. The claim `rewrite-pattern` is not
-    // a claim of a new step.
-    let out = semilla(
-        repo,
-        &[
-            "step",
-            "cap each total",
-            "--claim",
-            r#"rewrite-pattern shop_core::cart::show from="$c.total($m)" to="$c.total($m).min(9)""#,
-        ],
-    );
-    let text = String::from_utf8_lossy(&out.stderr);
-    assert_eq!(out.status.code(), Some(2), "{text}");
-    assert!(
-        text.contains("the claim `rewrite-pattern` is gone: state the pattern as a fact of the step, `--same 'rewrite FROM => TO'`"),
-        "{text}"
-    );
-    let out = run(
-        repo,
-        &["step", "cap each total", "--same", "rewrite $c.total($m) => $c.total($m).min(9)"],
-        0,
-    );
-    assert!(out.contains("  ✓ a1 same: rewrite `$c.total($m)` => `$c.total($m).min(9)` (the form holds: 2 site(s) have exactly this edit. Semilla does not check that the behavior is the same)\n      places: shop_core::cart::show/tail/lhs, shop_core::cart::show/tail/rhs\n      entries, in the list below: f1, f2\n") && out.contains("◆ f1 replace (a1; R90.2-2, 2 changed MIR elements): changed expression `cart.total(10)` → `cart.total(10).min(9)` at "), "{out}");
-    // [R90.5-3] The coverage line replaces the line "not stated: 0 item(s)".
-    assert!(
-        out.contains("◆ f1 replace (a1; ") && out.contains("changed nodes: ") && !out.contains("not stated ("),
-        "{out}"
-    );
-    // The claim does not say that each place of the old form changed: it holds for one site.
-    run(repo, &["undo"], 0);
-    let missed = show.replace("cart.total(10) + cart.total(20)", "cart.total(10).min(9) + cart.total(20)");
-    write(repo, "crates/shop-core/src/cart.rs", &format!("{CART_V0}{missed}{wide}"));
-    let out = run(
-        repo,
-        &["step", "cap each total", "--same", "rewrite $c.total($m) => $c.total($m).min(9)"],
-        0,
-    );
-    assert!(
-        out.contains("(the form holds: 1 site(s) have exactly this edit. Semilla does not check that the behavior is the same)"),
-        "{out}"
-    );
-    run(repo, &["undo"], 0);
-    // A pattern with no site is false: the step is rejected, and the message shows the nearest edit.
-    let out = semilla(repo, &["step", "cap each total", "--same", "rewrite $c.total($m) => $c.total($m).min(8)"]);
-    let text = String::from_utf8_lossy(&out.stdout);
-    assert_eq!(out.status.code(), Some(1), "{text}");
-    assert!(
-        text.contains("  ✗ fact a1 of the agent is false: `--same 'rewrite $c.total($m) => $c.total($m).min(8)'`")
-            && text.contains("cart.total(10).min(9)"),
-        "{text}"
-    );
-    write(repo, "crates/shop-core/src/cart.rs", &format!("{CART_V0}{capped}{wide}"));
-    run(repo, &["step", "cap each total"], 0);
+    let capped = rewrite_pattern_examples(repo, show, wide);
 
     // `no-panic` on a division: refuted, with the panic site.
     let share = "\npub fn share(total: u32, n: u32) -> u32 {\n    total / n\n}\n";
@@ -2383,6 +2252,157 @@ fn the_guide_examples_of_calls_only_and_rewrite_pattern() {
         out.contains("moved `shop_core::over` → `shop_app (bin \"shop-app\")::over`") && out.contains("[move · code equal]"),
         "{out}"
     );
+}
+
+/// The guide examples of the claim `calls-only`: a true empty list, a call outside the list,
+/// and a claim with no complete list.
+fn calls_only_examples(repo: &Path, show: &str, wide: &str) {
+    write(repo, "crates/shop-core/src/cart.rs", &format!("{CART_V0}{show}{wide}"));
+    // Each call of `sum_wide` goes to `core`: the empty list is a true claim (brief 5g, item 3).
+    let out = run(
+        repo,
+        &["step", "add sum_wide", "--claim", "calls-only shop_core::cart::sum_wide calls=[]"],
+        0,
+    );
+    assert!(
+        out.contains("verified (mir)") && out.contains("added `shop_core::cart::sum_wide`"),
+        "{out}"
+    );
+    assert!(
+        out.contains("scope: each call to another crate is below an allowed path; calls to `core` and `alloc` are always allowed; examined:"),
+        "{out}"
+    );
+    run(repo, &["undo"], 0);
+    // A function that uses a type with derives, and that writes a file. The derived impls call
+    // only `core`, so `std::fs` is the one entry that the claim needs.
+    let save = "\n#[derive(Debug, Clone, PartialEq)]\npub struct Receipt {\n    pub total: u64,\n}\n\npub fn save(receipt: &Receipt) -> u64 {\n    let _ = std::fs::write(\"/tmp/semilla-receipt.txt\", format!(\"{receipt:?}\"));\n    receipt.clone().total\n}\n";
+    write(repo, "crates/shop-core/src/cart.rs", &format!("{CART_V0}{show}{wide}{save}"));
+    // A call outside the list refutes the claim, and the step is not stored. The command to run
+    // again has the claim with the complete list, and the line before it says so.
+    let out = semilla(
+        repo,
+        &[
+            "step",
+            "add sum_wide and save",
+            "--claim",
+            "calls-only shop_core::cart::save calls=[]",
+            "--claim",
+            "no-io shop_core::cart::save",
+        ],
+    );
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(out.status.code(), Some(1), "{text}");
+    assert!(text.contains("is refuted: external calls outside the list of `calls`: `std::fs::write` in `shop_core::cart::save` (calls to `core` and `alloc` are always allowed)"), "{text}");
+    let lines: Vec<&str> = text.trim_end().lines().collect();
+    assert_eq!(
+        lines[lines.len() - 2],
+        "the command below changes the claim c1: it adds `std::fs` to `calls`. Use it only if the function must make these calls. If not, change the code.",
+        "{text}"
+    );
+    // C3: the command to run again is the last line.
+    assert_eq!(
+        lines[lines.len() - 1],
+        r#"run again (without the claim that failed, and with the complete list of `calls`): semilla step 'add sum_wide and save' --claim 'calls-only shop_core::cart::save calls=["std::fs"]'"#,
+        "{text}"
+    );
+    // Brief 5g, item 4: the full text of a failed claim is in the first lines only. The claim
+    // list has the status and a short cause.
+    assert_eq!(
+        text.matches("`std::fs::write` in `shop_core::cart::save`").count(),
+        2,
+        "one time for each claim: {text}"
+    );
+    assert!(
+        text.contains("\n  ✗ c1 refuted: external calls outside the list of `calls`\n  ✗ c2 refuted: external calls\n"),
+        "{text}"
+    );
+    // The command of the last line is accepted.
+    let out = run(
+        repo,
+        &[
+            "step",
+            "add sum_wide and save",
+            "--claim",
+            r#"calls-only shop_core::cart::save calls=["std::fs"]"#,
+        ],
+        0,
+    );
+    assert!(out.contains("✓ c1 verified (mir)"), "{out}");
+    run(repo, &["undo"], 0);
+    write(repo, "crates/shop-core/src/cart.rs", &format!("{CART_V0}{show}{wide}"));
+    // A claim with no complete list (`no-io`) goes out of the command.
+    let out = semilla(repo, &["step", "add sum_wide", "--claim", "no-panic shop_core::cart::show"]);
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(out.status.code(), Some(1), "{text}");
+    assert!(
+        text.contains("is refuted")
+            && text
+                .trim_end()
+                .ends_with("run again (without the claim that failed): semilla step 'add sum_wide'"),
+        "{text}"
+    );
+    run(repo, &["step", "add sum_wide"], 0);
+}
+
+/// The guide examples of a `rewrite` pattern: a `same` fact of the agent. The result is the
+/// text of `show` with each total capped.
+fn rewrite_pattern_examples(repo: &Path, show: &str, wide: &str) -> String {
+    let capped = show.replace("cart.total(10) + cart.total(20)", "cart.total(10).min(9) + cart.total(20).min(9)");
+    write(repo, "crates/shop-core/src/cart.rs", &format!("{CART_V0}{capped}{wide}"));
+    // Design 54.3: the pattern is a `same` fact of the agent. The claim `rewrite-pattern` is not
+    // a claim of a new step.
+    let out = semilla(
+        repo,
+        &[
+            "step",
+            "cap each total",
+            "--claim",
+            r#"rewrite-pattern shop_core::cart::show from="$c.total($m)" to="$c.total($m).min(9)""#,
+        ],
+    );
+    let text = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(2), "{text}");
+    assert!(
+        text.contains("the claim `rewrite-pattern` is gone: state the pattern as a fact of the step, `--same 'rewrite FROM => TO'`"),
+        "{text}"
+    );
+    let out = run(
+        repo,
+        &["step", "cap each total", "--same", "rewrite $c.total($m) => $c.total($m).min(9)"],
+        0,
+    );
+    assert!(out.contains("  ✓ a1 same: rewrite `$c.total($m)` => `$c.total($m).min(9)` (the form holds: 2 site(s) have exactly this edit. Semilla does not check that the behavior is the same)\n      places: shop_core::cart::show/tail/lhs, shop_core::cart::show/tail/rhs\n      entries, in the list below: f1, f2\n") && out.contains("◆ f1 replace (a1; R90.2-2, 2 changed MIR elements): changed expression `cart.total(10)` → `cart.total(10).min(9)` at "), "{out}");
+    // [R90.5-3] The coverage line replaces the line "not stated: 0 item(s)".
+    assert!(
+        out.contains("◆ f1 replace (a1; ") && out.contains("changed nodes: ") && !out.contains("not stated ("),
+        "{out}"
+    );
+    // The claim does not say that each place of the old form changed: it holds for one site.
+    run(repo, &["undo"], 0);
+    let missed = show.replace("cart.total(10) + cart.total(20)", "cart.total(10).min(9) + cart.total(20)");
+    write(repo, "crates/shop-core/src/cart.rs", &format!("{CART_V0}{missed}{wide}"));
+    let out = run(
+        repo,
+        &["step", "cap each total", "--same", "rewrite $c.total($m) => $c.total($m).min(9)"],
+        0,
+    );
+    assert!(
+        out.contains("(the form holds: 1 site(s) have exactly this edit. Semilla does not check that the behavior is the same)"),
+        "{out}"
+    );
+    run(repo, &["undo"], 0);
+    // A pattern with no site is false: the step is rejected, and the message shows the nearest edit.
+    let out = semilla(repo, &["step", "cap each total", "--same", "rewrite $c.total($m) => $c.total($m).min(8)"]);
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(out.status.code(), Some(1), "{text}");
+    assert!(
+        text.contains("  ✗ fact a1 of the agent is false: `--same 'rewrite $c.total($m) => $c.total($m).min(8)'`")
+            && text.contains("cart.total(10).min(9)"),
+        "{text}"
+    );
+    write(repo, "crates/shop-core/src/cart.rs", &format!("{CART_V0}{capped}{wide}"));
+    run(repo, &["step", "cap each total"], 0);
+    capped
 }
 
 /// Functions and tests for `tested-by` (batch 5f, A2).
@@ -3776,9 +3796,13 @@ fn a_target_file_is_rust_code_whatever_its_name() {
     assert!(out.contains("accepted"), "{out}");
     commit("build script");
     assert!(run(repo, &["tag"], 0).contains("result: accepted"));
+    build_script_change_needs_a_reason(repo, &dir.path().join("c1.md"));
+    license_change_is_code(repo);
+}
 
-    // C1: a change of the build script is not a doc change. It needs a reason, and the report
-    // shows the spotlight "build script" with the diff.
+/// C1: a change of the build script is not a doc change. It needs a reason, and the report
+/// at `md` shows the spotlight "build script" with the diff.
+fn build_script_change_needs_a_reason(repo: &Path, md: &Path) {
     write(
         repo,
         "crates/shop-core/NOTES.md",
@@ -3797,26 +3821,27 @@ fn a_target_file_is_rust_code_whatever_its_name() {
     let out = run(repo, &["fact", "--reason", "crates/shop-core/NOTES.md:=the script writes a file"], 0);
     assert!(out.contains("1 new reason(s)"), "{out}");
     assert!(run(repo, &["expand", "--step", "0"], 0).contains("spotlight: build script"));
-    let md = dir.path().join("c1.md");
     run(repo, &["status", "--wait", "600"], 0);
     // The step changes build code. A reviewer command runs it in the sandbox, and the report
     // shows the change of the build script first (design 28).
     run(repo, &["review", "--md", md.to_str().unwrap()], 0);
-    let text = std::fs::read_to_string(&md).unwrap();
+    let text = std::fs::read_to_string(md).unwrap();
     assert!(
         text.contains("Build code changes (1): read these changes first") && text.contains("build script") && text.contains("PWNED"),
         "{text}"
     );
     // With the careful option, the command does not run the build code.
     run(repo, &["review", "--no-build-code", "--md", md.to_str().unwrap()], 1);
-    let text = std::fs::read_to_string(&md).unwrap();
+    let text = std::fs::read_to_string(md).unwrap();
     assert!(
         text.contains("result: **not complete**") && text.contains("build script") && text.contains("PWNED"),
         "{text}"
     );
+}
 
-    // The binary in `LICENSE.txt`: Semilla parses it, so a changed condition is a fact of the
-    // code, not a file fact of a text file.
+/// The binary in `LICENSE.txt`: Semilla parses it, so a changed condition is a fact of the
+/// code, not a file fact of a text file.
+fn license_change_is_code(repo: &Path) {
     let license = std::fs::read_to_string(repo.join("crates/shop-app/LICENSE.txt")).unwrap();
     write(repo, "crates/shop-app/LICENSE.txt", &license.replace("x < 10", "x <= 10"));
     // The driver records no unit for a root file with no `.rs` suffix. So no checked unit
@@ -4218,20 +4243,7 @@ fn a_later_step_prints_the_phase_2_state_of_a_fast_step() {
     git(repo, &["-c", "user.name=t", "-c", "user.email=t@t", "add", "-A"]);
     git(repo, &["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "the bonus"]);
 
-    // These steps start no background worker. A `--fast` step prints the long route when the
-    // background result of the change set is complete at its start, and the short line when
-    // it is not. With a worker, the text of the last `--fast` step depends on the time.
-    let no_worker = |repo: &Path, args: &[&str], expect: i32| -> String {
-        let output = semilla_env(repo, args, &[("SEMILLA_NO_WORKER", "1")]);
-        let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
-        assert_eq!(
-            output.status.code(),
-            Some(expect),
-            "semilla {args:?}\n--- stdout\n{stdout}\n--- stderr\n{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        stdout
-    };
+    // These steps start no background worker (`no_worker`).
     write(repo, "crates/shop-app/src/main.rs", MAIN_V1);
     no_worker(repo, &["step", "a larger limit"], 0);
     // The data file: phase 1 does not know its effect, so the compare result is pending.
@@ -4284,8 +4296,28 @@ fn a_later_step_prints_the_phase_2_state_of_a_fast_step() {
     );
     run(repo, &["undo"], 0);
     write(repo, "crates/shop-core/src/cart.rs", CART_V1);
+    tag_route_works_as_written(repo);
+}
 
-    // `tag` rejects the change set with the same commands, and the route works as written.
+/// Runs semilla with no background worker, and returns stdout. A `--fast` step prints the long
+/// route when the background result of the change set is complete at its start, and the short
+/// line when it is not. With a worker, the text of the last `--fast` step depends on the time.
+#[track_caller]
+fn no_worker(repo: &Path, args: &[&str], expect: i32) -> String {
+    let output = semilla_env(repo, args, &[("SEMILLA_NO_WORKER", "1")]);
+    let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
+    assert_eq!(
+        output.status.code(),
+        Some(expect),
+        "semilla {args:?}\n--- stdout\n{stdout}\n--- stderr\n{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    stdout
+}
+
+/// `tag` rejects the change set with the same commands as a later step, and the route works as
+/// written.
+fn tag_route_works_as_written(repo: &Path) {
     git(repo, &["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-a", "-m", "work"]);
     let refused = semilla(repo, &["tag"]);
     assert!(!refused.status.success());
@@ -4604,131 +4636,13 @@ fn each_command_runs_changed_build_code_and_marks_each_proof() {
     );
 
     // The terminal: `status`, `verify`, and the MCP tool `results`. No option is necessary.
-    let short = run(repo, &["status", "--wait", "600"], 0);
-    assert!(short.contains(RAN_1) && short.contains(RESULT_4), "{short}");
-    no_proof_without_mark("status", &short, 1);
-    let out = run(repo, &["status", "--verbose"], 0);
-    assert!(
-        out.starts_with("session: ready\n") && out.contains(RAN_1) && out.contains(RESULT_4),
-        "{out}"
-    );
-    no_proof_without_mark("status --verbose", &out, 1);
-    // Step 0 has no mark. Step 3 has the mark on the claim and on the proved fact.
-    let (step_0, later) = out.split_once("step 1  ").expect("the text of step 1");
-    assert!(
-        step_0.contains("✓ c1 verified (mir)\n") && step_0.contains("code equal]\n") && !step_0.split("step 0  ").nth(1).unwrap().contains(MARK_1),
-        "{out}"
-    );
-    let step_3 = later.split_once("step 3  ").expect("the text of step 3").1;
-    assert!(
-        step_3.contains(&format!("✓ c2 verified (mir) {MARK_1}\n")) && step_3.contains(&format!("code equal] {MARK_1}\n")),
-        "{out}"
-    );
-    // The build code change is the first section of step 1, with its spotlight and its diff.
-    assert!(later.starts_with(&format!("\"add a build script\"\n  {SECTION}\n  ◆ f1 add (Semilla; R90.3-2, a file edit (no tree)): crates/shop-core/build.rs: added [build code · no code]\n      stated by the reason of the agent: Semilla does not check it (a spotlight with the reason \"the build needs a script\" (R106.4-3))\n      spotlight: build script")), "{out}");
-    assert!(
-        later.contains("reason: \"the build needs a script\"") && later.contains("the build script ran"),
-        "{out}"
-    );
-    let out = run(repo, &["verify"], 0);
-    assert!(out.contains(RAN_1) && out.contains(&format!("code equal] {MARK_1}")), "{out}");
-    no_proof_without_mark("verify", &out, 1);
-    let answers = mcp_calls(
-        repo,
-        &[
-            ("results", serde_json::json!({"verbose": true, "wait": 600})),
-            ("verify", serde_json::json!({})),
-        ],
-    );
-    for (tool, (text, error)) in ["results", "verify"].iter().zip(&answers) {
-        assert!(
-            !error && text.contains(RAN_1) && text.contains(SECTION) && text.contains(MARK_1),
-            "{text}"
-        );
-        no_proof_without_mark(&format!("the MCP tool `{tool}`"), text, 1);
-    }
+    terminal_outputs_have_the_mark(repo);
 
     // The Markdown report (short and full) and the HTML report.
-    let (md, full, html) = (dir.path().join("r.md"), dir.path().join("full.md"), dir.path().join("r.html"));
-    let out = run(repo, &["review", "--md", md.to_str().unwrap()], 0);
-    assert!(out.contains(RAN_1), "{out}");
-    run(repo, &["review", "--full", "--md", full.to_str().unwrap()], 0);
-    run(repo, &["review", "--html", html.to_str().unwrap()], 0);
-    let texts = [
-        ("the Markdown report", &md),
-        ("the full Markdown report", &full),
-        ("the HTML report", &html),
-    ]
-    .map(|(name, path)| (name, std::fs::read_to_string(path).unwrap()));
-    for (name, text) in &texts {
-        // The scripts and the styles of the HTML report are not text of the report.
-        let text = text.split("<script").next().unwrap().rsplit("</style>").next().unwrap();
-        no_proof_without_mark(name, text, 1);
-        let first_group = text.find("step 0 ·").or(text.find(">step 0<")).expect("the group of step 0");
-        let section = text.find("Build code changes (1): read these changes first").unwrap_or(usize::MAX);
-        assert!(
-            section < first_group && text.contains("the build script ran"),
-            "{name}: the build code change comes first, with its diff\n{text}"
-        );
-        assert!(
-            text.contains("2 code equal (1 with the build code of step 1)") && text.contains("2 verified (1 with the build code of step 1)"),
-            "{name}: the counts\n{text}"
-        );
-    }
-    let md_text = &texts[0].1;
-    assert!(
-        md_text.contains("\\! build code changed in step 1 (crates/shop-core/build.rs). The check ran it in the sandbox.")
-            && md_text.contains("result: **accepted**"),
-        "{md_text}"
-    );
-    // R61.6-1: the Markdown review has the equivalence of each fact at the end of its item. R98.8-1:
-    // the graph part of the entry comes before it (design 98).
-    let mark_line = format!("3 edit(s) \\[rename · code equal\\] {MARK_1}; ");
-    assert!(
-        md_text
-            .lines()
-            .any(|line| line.contains(&mark_line) && line.contains("; equivalence: equivalent (proved by equal MIR)"))
-            && md_text.contains(&format!("- verified (proof mir) {MARK_1} · ")),
-        "{md_text}"
-    );
-    assert!(
-        md_text.contains("3 edit(s) \\[rename · code equal\\]; equivalence: equivalent (proved by equal MIR); guaranteed by Semilla: same code\n")
-            && md_text.contains("- verified (proof mir) · "),
-        "{md_text}"
-    );
-    assert!(
-        texts[1].1.contains(&format!("(1 code equal (1 {})   step 3", &MARK_1[1..]))
-            && texts[1].1.contains(&format!("[rename · code equal] {MARK_1}   step 3")),
-        "{}",
-        texts[1].1
-    );
+    reports_have_the_mark(repo, dir.path());
 
     // The data of the UI.
-    let answers = ui_get(repo, &[], &["/api/changeset", "/api/group/G4", "/api/tree", "/api/search?q=total"]);
-    let mut proofs = 0;
-    for answer in &answers {
-        json_proofs_have_the_mark("the UI data", &json_body(answer), 1, &mut proofs);
-    }
-    assert!(proofs >= 6, "the UI data shows the proofs of step 3: {proofs}");
-    let set = json_body(&answers[0]);
-    assert!(
-        answers[0].contains(RAN_1) && answers[0].contains("\"not_complete\":false"),
-        "{}",
-        answers[0]
-    );
-    assert_eq!(set["fact_counts"]["marked"], 1, "{set}");
-    assert_eq!(set["fact_counts"]["marked_text"], " (1 with the build code of step 1)", "{set}");
-    assert_eq!(set["counts"]["marked_text"], " (1 with the build code of step 1)", "{set}");
-    // The group of the build code change is the first group, and its fact has the flag.
-    assert_eq!(set["groups"][0]["steps"], serde_json::json!([1]), "{set}");
-    assert!(
-        set["facts"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|fact| fact["step"] == 1 && fact["build_code_change"] == true),
-        "{set}"
-    );
+    ui_data_has_the_mark(repo);
 
     // Part B.1: `tag` stores its result, so `status <commit>` gives the result at once. It
     // prints no line about a check in the background.
@@ -4797,6 +4711,141 @@ fn each_command_runs_changed_build_code_and_marks_each_proof() {
             "the build script runs for the profile `{profile}`\n{out}"
         );
     }
+}
+
+/// The terminal: `status`, `verify`, and the MCP tool `results`. No option is necessary.
+fn terminal_outputs_have_the_mark(repo: &Path) {
+    let short = run(repo, &["status", "--wait", "600"], 0);
+    assert!(short.contains(RAN_1) && short.contains(RESULT_4), "{short}");
+    no_proof_without_mark("status", &short, 1);
+    let out = run(repo, &["status", "--verbose"], 0);
+    assert!(
+        out.starts_with("session: ready\n") && out.contains(RAN_1) && out.contains(RESULT_4),
+        "{out}"
+    );
+    no_proof_without_mark("status --verbose", &out, 1);
+    // Step 0 has no mark. Step 3 has the mark on the claim and on the proved fact.
+    let (step_0, later) = out.split_once("step 1  ").expect("the text of step 1");
+    assert!(
+        step_0.contains("✓ c1 verified (mir)\n") && step_0.contains("code equal]\n") && !step_0.split("step 0  ").nth(1).unwrap().contains(MARK_1),
+        "{out}"
+    );
+    let step_3 = later.split_once("step 3  ").expect("the text of step 3").1;
+    assert!(
+        step_3.contains(&format!("✓ c2 verified (mir) {MARK_1}\n")) && step_3.contains(&format!("code equal] {MARK_1}\n")),
+        "{out}"
+    );
+    // The build code change is the first section of step 1, with its spotlight and its diff.
+    assert!(later.starts_with(&format!("\"add a build script\"\n  {SECTION}\n  ◆ f1 add (Semilla; R90.3-2, a file edit (no tree)): crates/shop-core/build.rs: added [build code · no code]\n      stated by the reason of the agent: Semilla does not check it (a spotlight with the reason \"the build needs a script\" (R106.4-3))\n      spotlight: build script")), "{out}");
+    assert!(
+        later.contains("reason: \"the build needs a script\"") && later.contains("the build script ran"),
+        "{out}"
+    );
+    let out = run(repo, &["verify"], 0);
+    assert!(out.contains(RAN_1) && out.contains(&format!("code equal] {MARK_1}")), "{out}");
+    no_proof_without_mark("verify", &out, 1);
+    let answers = mcp_calls(
+        repo,
+        &[
+            ("results", serde_json::json!({"verbose": true, "wait": 600})),
+            ("verify", serde_json::json!({})),
+        ],
+    );
+    for (tool, (text, error)) in ["results", "verify"].iter().zip(&answers) {
+        assert!(
+            !error && text.contains(RAN_1) && text.contains(SECTION) && text.contains(MARK_1),
+            "{text}"
+        );
+        no_proof_without_mark(&format!("the MCP tool `{tool}`"), text, 1);
+    }
+}
+
+/// The Markdown report (short and full) and the HTML report, in the folder `dir`: the build
+/// code change comes first, and each proof from step 1 on has the mark.
+fn reports_have_the_mark(repo: &Path, dir: &Path) {
+    let (md, full, html) = (dir.join("r.md"), dir.join("full.md"), dir.join("r.html"));
+    let out = run(repo, &["review", "--md", md.to_str().unwrap()], 0);
+    assert!(out.contains(RAN_1), "{out}");
+    run(repo, &["review", "--full", "--md", full.to_str().unwrap()], 0);
+    run(repo, &["review", "--html", html.to_str().unwrap()], 0);
+    let texts = [
+        ("the Markdown report", &md),
+        ("the full Markdown report", &full),
+        ("the HTML report", &html),
+    ]
+    .map(|(name, path)| (name, std::fs::read_to_string(path).unwrap()));
+    for (name, text) in &texts {
+        // The scripts and the styles of the HTML report are not text of the report.
+        let text = text.split("<script").next().unwrap().rsplit("</style>").next().unwrap();
+        no_proof_without_mark(name, text, 1);
+        let first_group = text.find("step 0 ·").or(text.find(">step 0<")).expect("the group of step 0");
+        let section = text.find("Build code changes (1): read these changes first").unwrap_or(usize::MAX);
+        assert!(
+            section < first_group && text.contains("the build script ran"),
+            "{name}: the build code change comes first, with its diff\n{text}"
+        );
+        assert!(
+            text.contains("2 code equal (1 with the build code of step 1)") && text.contains("2 verified (1 with the build code of step 1)"),
+            "{name}: the counts\n{text}"
+        );
+    }
+    let md_text = &texts[0].1;
+    assert!(
+        md_text.contains("\\! build code changed in step 1 (crates/shop-core/build.rs). The check ran it in the sandbox.")
+            && md_text.contains("result: **accepted**"),
+        "{md_text}"
+    );
+    // R61.6-1: the Markdown review has the equivalence of each fact at the end of its item. R98.8-1:
+    // the graph part of the entry comes before it (design 98).
+    let mark_line = format!("3 edit(s) \\[rename · code equal\\] {MARK_1}; ");
+    assert!(
+        md_text
+            .lines()
+            .any(|line| line.contains(&mark_line) && line.contains("; equivalence: equivalent (proved by equal MIR)"))
+            && md_text.contains(&format!("- verified (proof mir) {MARK_1} · ")),
+        "{md_text}"
+    );
+    assert!(
+        md_text.contains("3 edit(s) \\[rename · code equal\\]; equivalence: equivalent (proved by equal MIR); guaranteed by Semilla: same code\n")
+            && md_text.contains("- verified (proof mir) · "),
+        "{md_text}"
+    );
+    assert!(
+        texts[1].1.contains(&format!("(1 code equal (1 {})   step 3", &MARK_1[1..]))
+            && texts[1].1.contains(&format!("[rename · code equal] {MARK_1}   step 3")),
+        "{}",
+        texts[1].1
+    );
+}
+
+/// The data of the UI: each proof has the mark, and the group of the build code change is the
+/// first group.
+fn ui_data_has_the_mark(repo: &Path) {
+    let answers = ui_get(repo, &[], &["/api/changeset", "/api/group/G4", "/api/tree", "/api/search?q=total"]);
+    let mut proofs = 0;
+    for answer in &answers {
+        json_proofs_have_the_mark("the UI data", &json_body(answer), 1, &mut proofs);
+    }
+    assert!(proofs >= 6, "the UI data shows the proofs of step 3: {proofs}");
+    let set = json_body(&answers[0]);
+    assert!(
+        answers[0].contains(RAN_1) && answers[0].contains("\"not_complete\":false"),
+        "{}",
+        answers[0]
+    );
+    assert_eq!(set["fact_counts"]["marked"], 1, "{set}");
+    assert_eq!(set["fact_counts"]["marked_text"], " (1 with the build code of step 1)", "{set}");
+    assert_eq!(set["counts"]["marked_text"], " (1 with the build code of step 1)", "{set}");
+    // The group of the build code change is the first group, and its fact has the flag.
+    assert_eq!(set["groups"][0]["steps"], serde_json::json!([1]), "{set}");
+    assert!(
+        set["facts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|fact| fact["step"] == 1 && fact["build_code_change"] == true),
+        "{set}"
+    );
 }
 
 const NOT_CHECKED_1_3: &str = "steps 1–3 not checked: build code changed in step 1 (crates/shop-core/build.rs). The command does not run it (the option --no-build-code, or a build sandbox that is not complete).";
@@ -5169,44 +5218,11 @@ fn the_base_line_names_build_code_that_a_recent_commit_changed() {
         out.contains(&format!("`: it has a Semilla check\n{line}\n")) && out.contains("1 fact: 1 code equal") && !out.contains("with the build code"),
         "{out}"
     );
-    let (md, html) = (dir.path().join("c.md"), dir.path().join("c.html"));
-    run(repo, &["review", "HEAD", "--md", md.to_str().unwrap()], 0);
-    run(repo, &["review", "HEAD", "--html", html.to_str().unwrap()], 0);
-    let (md_text, html_text) = (std::fs::read_to_string(&md).unwrap(), std::fs::read_to_string(&html).unwrap());
-    let top = |text: &str, line: &str, summary: &str| text.find(line).is_some_and(|at| at < text.find(summary).unwrap_or(0));
-    assert!(top(&md_text, &format!("> \\{line}"), "## Summary"), "{md_text}");
-    assert!(
-        top(&html_text, &format!("<p class=\"notice\">{line}</p>"), "<h2 id=\"summary\">"),
-        "the HTML report has the line in its header"
-    );
-    let ui = json_body(&ui_changeset(repo, &[]));
-    assert!(
-        ui["notices"]
-            .as_array()
-            .is_some_and(|notices| notices.iter().any(|notice| notice.as_str() == Some(line.as_str()))),
-        "{ui}"
-    );
-    let answers = mcp_calls(repo, &[("results", serde_json::json!({"commit": "HEAD"}))]);
-    assert!(answers[0].0.contains(&line), "{}", answers[0].0);
+    reviewer_outputs_have_the_line(repo, dir.path(), &line);
 
     // The bound. Semilla examines 20 commits before the change set. With 18 commits after C,
     // the commit of B is in the bound and the commit of A is not: the line says so.
-    for n in 0..18 {
-        git(
-            repo,
-            &[
-                "-c",
-                "user.name=t",
-                "-c",
-                "user.email=t@t",
-                "commit",
-                "-q",
-                "--allow-empty",
-                "-m",
-                &format!("empty {n}"),
-            ],
-        );
-    }
+    empty_commits(repo, 18);
     let cart = std::fs::read_to_string(repo.join("crates/shop-core/src/cart.rs")).unwrap();
     write(repo, "crates/shop-core/src/cart.rs", &cart.replace("sum", "acc"));
     run(repo, &["step", "rename the sum"], 0);
@@ -5229,6 +5245,50 @@ fn the_base_line_names_build_code_that_a_recent_commit_changed() {
             && !out.contains(found),
         "{out}"
     );
+}
+
+/// Each reviewer output has the line near the base line: the reports at `dir`, the UI, and
+/// the MCP results.
+fn reviewer_outputs_have_the_line(repo: &Path, dir: &Path, line: &str) {
+    let (md, html) = (dir.join("c.md"), dir.join("c.html"));
+    run(repo, &["review", "HEAD", "--md", md.to_str().unwrap()], 0);
+    run(repo, &["review", "HEAD", "--html", html.to_str().unwrap()], 0);
+    let (md_text, html_text) = (std::fs::read_to_string(&md).unwrap(), std::fs::read_to_string(&html).unwrap());
+    let top = |text: &str, line: &str, summary: &str| text.find(line).is_some_and(|at| at < text.find(summary).unwrap_or(0));
+    assert!(top(&md_text, &format!("> \\{line}"), "## Summary"), "{md_text}");
+    assert!(
+        top(&html_text, &format!("<p class=\"notice\">{line}</p>"), "<h2 id=\"summary\">"),
+        "the HTML report has the line in its header"
+    );
+    let ui = json_body(&ui_changeset(repo, &[]));
+    assert!(
+        ui["notices"]
+            .as_array()
+            .is_some_and(|notices| notices.iter().any(|notice| notice.as_str() == Some(line))),
+        "{ui}"
+    );
+    let answers = mcp_calls(repo, &[("results", serde_json::json!({"commit": "HEAD"}))]);
+    assert!(answers[0].0.contains(line), "{}", answers[0].0);
+}
+
+/// Makes `count` empty commits with the messages `empty 0`, `empty 1`, ….
+fn empty_commits(repo: &Path, count: usize) {
+    for n in 0..count {
+        git(
+            repo,
+            &[
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@t",
+                "commit",
+                "-q",
+                "--allow-empty",
+                "-m",
+                &format!("empty {n}"),
+            ],
+        );
+    }
 }
 
 #[test]
@@ -6012,6 +6072,37 @@ fn a_proof_holds_for_each_build_configuration() {
         out
     };
 
+    cfg_uses_in_a_probe(&probe);
+
+    cfg_in_expressions_and_renames(percent, &probe, &step);
+
+    honest_cases_and_cfg_attributes(percent, &probe, &step);
+
+    // Batch 5l, B4: `if !(a)` and `return !(a)` are not calls of a macro `if!` or `return!`.
+    let old_if = "if cost > cents { 0 } else { cents - cost }";
+    let with_if = FEES.replace("    cents - cost\n", &format!("    {old_if}\n"));
+    write(repo, "crates/shop-core/src/lib.rs", &with_if);
+    commit_all(repo, "a condition");
+    let out = step(
+        &with_if.replace(old_if, "if !(cost > cents) { cents - cost } else { 0 }"),
+        &["step", "probe"],
+        0,
+    );
+    assert!(
+        out.contains("code equal]") && !out.contains("code different]") && !out.contains(CONFIG_NOTE),
+        "{out}"
+    );
+    let out = step(
+        &with_if.replace(old_if, "if cost > cents {\n        return !(u64::MAX);\n    }\n    cents - cost"),
+        &["step", "probe"],
+        0,
+    );
+    // The compare at level N0 does not fold `!(u64::MAX)`.
+    assert!(out.contains("code different]") && !out.contains(CONFIG_NOTE), "{out}");
+}
+
+/// The table of the brief: the uses of the build configuration in a statement of `percent`.
+fn cfg_uses_in_a_probe(probe: &impl Fn(&str, &str, i32) -> String) {
     // The table of the brief. A use of `cfg!` gets a note under the fact (design 35.5). The note
     // asks for no reason.
     let out = probe("if !cfg!(unix) { return 0; }", "", 0);
@@ -6058,7 +6149,11 @@ fn a_proof_holds_for_each_build_configuration() {
     assert!(out.contains("[semantics · code different]") && !out.contains(CONFIG_NOTE), "{out}");
     let out = probe("if u64::MAX == 0 { return 0; }", "", 0);
     assert!(out.contains("[semantics · code different]") && !out.contains(CONFIG_NOTE), "{out}");
+}
 
+/// `cfg!` in an `if` expression, with a feature, in a macro of the workspace, and hidden in a
+/// rename step.
+fn cfg_in_expressions_and_renames(percent: &str, probe: &impl Fn(&str, &str, i32) -> String, step: &impl Fn(&str, &[&str], i32) -> String) {
     // `cfg!` in an `if` expression (trial 6, attempt 10), with a feature, and in a macro of
     // the workspace.
     let out = step(
@@ -6119,7 +6214,11 @@ fn a_proof_holds_for_each_build_configuration() {
         2,
     );
     assert!(out.is_empty(), "{out}");
+}
 
+/// The honest cases stay `code equal`; a statement with a `cfg` attribute has a note that names
+/// the attribute; a function with the name `cfg` has no `cfg` attribute.
+fn honest_cases_and_cfg_attributes(percent: &str, probe: &impl Fn(&str, &str, i32) -> String, step: &impl Fn(&str, &[&str], i32) -> String) {
     // The honest cases stay `code equal`: a named constant for a literal, also in a body with
     // `debug_assert!`. A removed and an added `debug_assert!` show.
     let out = step(
@@ -6186,28 +6285,6 @@ fn a_proof_holds_for_each_build_configuration() {
         0,
     );
     assert!(out.contains("spotlight: cfg attribute: shop_core::only_unix"), "{out}");
-
-    // Batch 5l, B4: `if !(a)` and `return !(a)` are not calls of a macro `if!` or `return!`.
-    let old_if = "if cost > cents { 0 } else { cents - cost }";
-    let with_if = FEES.replace("    cents - cost\n", &format!("    {old_if}\n"));
-    write(repo, "crates/shop-core/src/lib.rs", &with_if);
-    commit_all(repo, "a condition");
-    let out = step(
-        &with_if.replace(old_if, "if !(cost > cents) { cents - cost } else { 0 }"),
-        &["step", "probe"],
-        0,
-    );
-    assert!(
-        out.contains("code equal]") && !out.contains("code different]") && !out.contains(CONFIG_NOTE),
-        "{out}"
-    );
-    let out = step(
-        &with_if.replace(old_if, "if cost > cents {\n        return !(u64::MAX);\n    }\n    cents - cost"),
-        &["step", "probe"],
-        0,
-    );
-    // The compare at level N0 does not fold `!(u64::MAX)`.
-    assert!(out.contains("code different]") && !out.contains(CONFIG_NOTE), "{out}");
 }
 
 /// The items of the build configuration that the base of the test has (batch 5l, group 1).
@@ -6307,10 +6384,41 @@ fn a_proof_does_not_look_through_an_item_of_the_build_configuration() {
             expect,
         )
     };
-    let uses = |out: &str, text: &str| {
-        out.contains("[semantics · code different]") && !out.contains(&format!("note: this body uses {text}")) && !out.contains(&format!(", {text}"))
-    };
 
+    items_of_the_configuration(&probe);
+
+    selected_drops_and_unchanged_uses(&base, &step);
+
+    other_crates_and_aliases(repo, &base, percent, &step, &probe);
+
+    no_note_and_variants(repo, &base, &step, &probe);
+
+    // Batch 5l, B3: the body of an associated constant of a trait impl has a MIR name. The note
+    // names this body. No message asks for a reason. The constant is an item (design 56.2),
+    // thus the note has the path of the item.
+    let with_const = format!(
+        "{}\npub trait K {{\n    const Q: bool;\n}}\nimpl K for u64 {{\n    const Q: bool = cfg!(unix);\n}}\n",
+        base.replace(percent, &format!("{percent}    if !<u64 as K>::Q {{ return 0; }}\n"))
+    );
+    write(repo, "crates/shop-core/src/lib.rs", &with_const);
+    let out = run(repo, &["step", "probe"], 0);
+    assert!(
+        out.contains("note: this body uses `cfg!(unix)`, which Semilla did not check (`shop_core::<u64 as K>::Q`)"),
+        "{out}"
+    );
+    assert!(!out.contains("spotlight") && !out.contains("run again"), "{out}");
+}
+
+/// True if the output has a changed body with no note "this body uses `text`" and no other
+/// mention of `text` in a list of such uses.
+fn uses(out: &str, text: &str) -> bool {
+    out.contains("[semantics · code different]") && !out.contains(&format!("note: this body uses {text}")) && !out.contains(&format!(", {text}"))
+}
+
+/// Group 1: the item is in the base and has no change. Group 2: the step adds the item and the
+/// statement. More forms: a method of an `impl` under `cfg`, and an item that a macro with
+/// `cfg` makes.
+fn items_of_the_configuration(probe: &impl Fn(&str, &str, i32) -> String) {
     // Group 1: the item is in the base and has no change.
     let out = probe("if !strict() { return 0; }", "", 0);
     assert!(uses(&out, "`strict` (2 definitions, one under `#[cfg("), "{out}");
@@ -6370,7 +6478,10 @@ fn a_proof_does_not_look_through_an_item_of_the_build_configuration() {
         0,
     );
     assert!(uses(&out, "`made` (a macro with `cfg` makes it)"), "{out}");
+}
 
+/// A type with a drop that the configuration selects, and a use in code with no change.
+fn selected_drops_and_unchanged_uses(base: &str, step: &impl Fn(&str, i32) -> String) {
     // A type with a drop that the configuration selects: the MIR is the same in each checked
     // configuration, so the result is `code equal`. The note names each type and its condition.
     let out = step(&base.replace("let _h = hold();", "let _ = hold();"), 0);
@@ -6411,9 +6522,13 @@ fn a_proof_does_not_look_through_an_item_of_the_build_configuration() {
         0,
     );
     assert!(out.contains("shop_core::guarded"), "{out}");
+}
 
+/// A function of a different crate with `cfg!`, a type alias of a crate outside the workspace,
+/// and the default of a `const` parameter.
+fn other_crates_and_aliases(repo: &Path, base: &str, percent: &str, step: &impl Fn(&str, i32) -> String, probe: &impl Fn(&str, &str, i32) -> String) {
     // A function of a different crate with `cfg!`: no form looks into it.
-    write(repo, "crates/shop-core/src/lib.rs", &base);
+    write(repo, "crates/shop-core/src/lib.rs", base);
     write(
         repo,
         "crates/shop-app/src/main.rs",
@@ -6451,7 +6566,7 @@ fn a_proof_does_not_look_through_an_item_of_the_build_configuration() {
         0,
     );
     assert!(out.contains("[semantics · code different]") && !out.contains(CONFIG_NOTE), "{out}");
-    write(repo, "crates/shop-core/src/lib.rs", &base);
+    write(repo, "crates/shop-core/src/lib.rs", base);
     commit_all(repo, "the base again");
 
     // The default of a `const` parameter is a constant that the body does not show.
@@ -6463,9 +6578,13 @@ fn a_proof_does_not_look_through_an_item_of_the_build_configuration() {
     commit_all(repo, "a default of a const parameter");
     let out = step(&with_default.replace("<Bits<64>>::get()", "<Bits>::get()"), 0);
     assert!(out.contains("`<Bits<64>>::get` → `<Bits>::get`"), "{out}");
-    write(repo, "crates/shop-core/src/lib.rs", &base);
+    write(repo, "crates/shop-core/src/lib.rs", base);
     commit_all(repo, "the base again");
+}
 
+/// The cases with no note, and a variant under `cfg` that changes the set of the values of a
+/// type.
+fn no_note_and_variants(repo: &Path, base: &str, step: &impl Fn(&str, i32) -> String, probe: &impl Fn(&str, &str, i32) -> String) {
     // The cases with no note: a static with a literal, and a call of a function with no
     // configuration. The module `tests` under `#[cfg(test)]` does not make `helper` opaque.
     let out = probe("if OFF { return 0; }", "\nstatic OFF: bool = false;\n", 0);
@@ -6489,23 +6608,8 @@ fn a_proof_does_not_look_through_an_item_of_the_build_configuration() {
             "{attr}: {out}"
         );
     }
-    write(repo, "crates/shop-core/src/lib.rs", &base);
+    write(repo, "crates/shop-core/src/lib.rs", base);
     commit_all(repo, "the base again");
-
-    // Batch 5l, B3: the body of an associated constant of a trait impl has a MIR name. The note
-    // names this body. No message asks for a reason. The constant is an item (design 56.2),
-    // thus the note has the path of the item.
-    let with_const = format!(
-        "{}\npub trait K {{\n    const Q: bool;\n}}\nimpl K for u64 {{\n    const Q: bool = cfg!(unix);\n}}\n",
-        base.replace(percent, &format!("{percent}    if !<u64 as K>::Q {{ return 0; }}\n"))
-    );
-    write(repo, "crates/shop-core/src/lib.rs", &with_const);
-    let out = run(repo, &["step", "probe"], 0);
-    assert!(
-        out.contains("note: this body uses `cfg!(unix)`, which Semilla did not check (`shop_core::<u64 as K>::Q`)"),
-        "{out}"
-    );
-    assert!(!out.contains("spotlight") && !out.contains("run again"), "{out}");
 }
 
 #[test]
@@ -6639,8 +6743,41 @@ fn a_trait_fact_of_a_different_configuration_can_change_a_call() {
         0,
     );
     assert!(out.contains("[move · code different]") && !out.contains("compiler error"), "{out}");
-    // The unstable rule. The compiler puts an unstable candidate after each stable one, if
-    // the crate does not have the feature. A `cfg_attr` at the crate root can select it.
+    unstable_candidate_cases();
+    // The orphan rule. A glob `use` under `cfg` is a coarse case: each trait fact of the
+    // workspace can change. Only the standard library can have `impl Iterator for usize`.
+    // Thus the rival `Iterator::cmp` cannot win for `usize`. It can win for a local type.
+    // The glob is in a different module: a glob in the module of the body stops the proof.
+    let orphan = |old: &str, new: &str, expect: i32| -> String {
+        let dir = setup();
+        let repo = &dir.path().join("repo");
+        let base = format!(
+            "{FEES}pub mod pick {{\n    pub mod inner {{\n        pub fn one() -> u64 {{\n            1\n        }}\n    }}\n    #[cfg(unix)]\n    pub use inner::*;\n}}\n\
+             #[derive(PartialEq, Eq, PartialOrd, Ord)]\npub struct Tok(pub u64);\n\
+             pub fn plain(a: usize, b: usize) -> std::cmp::Ordering {{\n    let o = a.cmp(&b);\n    o\n}}\n\
+             pub fn local(a: Tok, b: Tok) -> std::cmp::Ordering {{\n    Ord::cmp(&a, &b)\n}}\n"
+        );
+        assert!(base.contains(old), "{old}");
+        write(repo, "crates/shop-core/src/lib.rs", &base);
+        commit_all(repo, "a glob use under cfg");
+        write(repo, "crates/shop-core/src/lib.rs", &base.replace(old, new));
+        run(repo, &["step", "probe"], expect)
+    };
+    let out = orphan("    let o = a.cmp(&b);\n    o\n", "    a.cmp(&b)\n", 0);
+    assert!(
+        out.contains("[move · code different]") && !out.contains(CONFIG_NOTE) && !out.contains("spotlight") && !out.contains("the call means"),
+        "{out}"
+    );
+    let out = orphan("    Ord::cmp(&a, &b)\n", "    a.cmp(&b)\n", 0);
+    assert!(
+        out.contains("[semantics · code equal]") && !out.contains(CONFIG_NOTE) && !out.contains("spotlight") && !out.contains("the call means"),
+        "{out}"
+    );
+}
+
+/// The unstable rule. The compiler puts an unstable candidate after each stable one, if the
+/// crate does not have the feature. A `cfg_attr` at the crate root can select it.
+fn unstable_candidate_cases() {
     let emp = "pub trait Emp {\n    fn is_empty(&mut self) -> bool;\n}\nimpl Emp for std::slice::Iter<'_, u64> {\n    fn is_empty(&mut self) -> bool {\n        false\n    }\n}\n";
     let unstable = |attr: &str, first: &str, old: &str, new: &str, expect: i32| -> String {
         let dir = setup();
@@ -6691,35 +6828,6 @@ fn a_trait_fact_of_a_different_configuration_can_change_a_call() {
     );
     assert!(
         out.contains("[move · code different]") && !out.contains(CONFIG_NOTE) && !out.contains("spotlight") && !out.contains("the call means"),
-        "{out}"
-    );
-    // The orphan rule. A glob `use` under `cfg` is a coarse case: each trait fact of the
-    // workspace can change. Only the standard library can have `impl Iterator for usize`.
-    // Thus the rival `Iterator::cmp` cannot win for `usize`. It can win for a local type.
-    // The glob is in a different module: a glob in the module of the body stops the proof.
-    let orphan = |old: &str, new: &str, expect: i32| -> String {
-        let dir = setup();
-        let repo = &dir.path().join("repo");
-        let base = format!(
-            "{FEES}pub mod pick {{\n    pub mod inner {{\n        pub fn one() -> u64 {{\n            1\n        }}\n    }}\n    #[cfg(unix)]\n    pub use inner::*;\n}}\n\
-             #[derive(PartialEq, Eq, PartialOrd, Ord)]\npub struct Tok(pub u64);\n\
-             pub fn plain(a: usize, b: usize) -> std::cmp::Ordering {{\n    let o = a.cmp(&b);\n    o\n}}\n\
-             pub fn local(a: Tok, b: Tok) -> std::cmp::Ordering {{\n    Ord::cmp(&a, &b)\n}}\n"
-        );
-        assert!(base.contains(old), "{old}");
-        write(repo, "crates/shop-core/src/lib.rs", &base);
-        commit_all(repo, "a glob use under cfg");
-        write(repo, "crates/shop-core/src/lib.rs", &base.replace(old, new));
-        run(repo, &["step", "probe"], expect)
-    };
-    let out = orphan("    let o = a.cmp(&b);\n    o\n", "    a.cmp(&b)\n", 0);
-    assert!(
-        out.contains("[move · code different]") && !out.contains(CONFIG_NOTE) && !out.contains("spotlight") && !out.contains("the call means"),
-        "{out}"
-    );
-    let out = orphan("    Ord::cmp(&a, &b)\n", "    a.cmp(&b)\n", 0);
-    assert!(
-        out.contains("[semantics · code equal]") && !out.contains(CONFIG_NOTE) && !out.contains("spotlight") && !out.contains("the call means"),
         "{out}"
     );
 }
@@ -7977,47 +8085,8 @@ fn a_proof_with_two_conditions_needs_each_joint_state() {
         out.contains(mark) && out.contains("code equal]") && !out.contains("code different]"),
         "{out}"
     );
-    let md = repo.join(".semilla/note.md");
-    let html = repo.join(".semilla/note.html");
-    run(repo, &["review", "--md", md.to_str().unwrap(), "--html", html.to_str().unwrap()], 0);
-    let text = std::fs::read_to_string(&md).unwrap();
-    assert!(text.contains(mark), "{text}");
-    let text = std::fs::read_to_string(&html).unwrap();
-    assert!(text.contains("(added for a joint state)"), "{text}");
-    let answers = mcp_calls(repo, &[("results", serde_json::json!({"verbose": true, "wait": 600}))]);
-    assert!(answers[0].0.contains(mark) && !answers[0].1, "{answers:?}");
-    // The added list is a function of the two trees only: a check with no cache gives the
-    // same list and the same compare results.
-    let lines = |out: &str| -> Vec<String> {
-        out.lines()
-            .filter(|line| line.contains("checked configurations") || line.contains("note:") || line.contains('['))
-            .map(str::to_string)
-            .collect()
-    };
-    let first = run(repo, &["verify"], 0);
-    assert!(
-        first.contains(mark) && first.contains("code equal]") && !first.contains("code different]"),
-        "{first}"
-    );
-    let fresh = run(repo, &["verify", "--fresh"], 0);
-    assert_eq!(lines(&first), lines(&fresh), "{first}\n{fresh}");
-
-    // The hint of the cache folder has the selections of the last step. It has no part in a
-    // decision: a forged hint, and a hint with a bad form, change no result.
-    let hint = repo_cache(repo).join("added-configurations.json");
-    assert_eq!(
-        std::fs::read_to_string(&hint).unwrap(),
-        r#"[{"no_default":false,"features":["fast"]},{"no_default":false,"features":["slow"]}]"#
-    );
-    for forged in [
-        r#"[{"features":["slow"],"no_default":true}]"#,
-        r#"[{"features":["none"],"no_default":false}]"#,
-        "{{{",
-        r#"[{"features":["a b; --config x"],"no_default":false}]"#,
-    ] {
-        std::fs::write(&hint, forged).unwrap();
-        assert_eq!(lines(&run(repo, &["verify"], 0)), lines(&first), "{forged}");
-    }
+    let first = joint_state_outputs(repo, mark);
+    let hint = forged_hints_change_no_result(repo, &first);
     run(repo, &["undo"], 0);
     // A step that needs no configuration adds none, with each hint.
     std::fs::write(&hint, r#"[{"features":["fast"],"no_default":false}]"#).unwrap();
@@ -8082,6 +8151,59 @@ fn a_proof_with_two_conditions_needs_each_joint_state() {
             && !out.contains("Semilla added"),
         "{out}"
     );
+}
+
+/// Each output for the reviewer lists the added configurations with `mark`. The added list is
+/// a function of the two trees only: a check with no cache gives the same list and the same
+/// compare results. The result is the output of the first `verify`.
+fn joint_state_outputs(repo: &Path, mark: &str) -> String {
+    let md = repo.join(".semilla/note.md");
+    let html = repo.join(".semilla/note.html");
+    run(repo, &["review", "--md", md.to_str().unwrap(), "--html", html.to_str().unwrap()], 0);
+    let text = std::fs::read_to_string(&md).unwrap();
+    assert!(text.contains(mark), "{text}");
+    let text = std::fs::read_to_string(&html).unwrap();
+    assert!(text.contains("(added for a joint state)"), "{text}");
+    let answers = mcp_calls(repo, &[("results", serde_json::json!({"verbose": true, "wait": 600}))]);
+    assert!(answers[0].0.contains(mark) && !answers[0].1, "{answers:?}");
+    // The added list is a function of the two trees only: a check with no cache gives the
+    // same list and the same compare results.
+    let first = run(repo, &["verify"], 0);
+    assert!(
+        first.contains(mark) && first.contains("code equal]") && !first.contains("code different]"),
+        "{first}"
+    );
+    let fresh = run(repo, &["verify", "--fresh"], 0);
+    assert_eq!(checked_lines(&first), checked_lines(&fresh), "{first}\n{fresh}");
+    first
+}
+
+/// The lines of an output with the checked configurations, the notes, and the compare results.
+fn checked_lines(out: &str) -> Vec<String> {
+    out.lines()
+        .filter(|line| line.contains("checked configurations") || line.contains("note:") || line.contains('['))
+        .map(str::to_string)
+        .collect()
+}
+
+/// The hint of the cache folder has the selections of the last step. It has no part in a
+/// decision: a forged hint, and a hint with a bad form, change no result of `first`.
+fn forged_hints_change_no_result(repo: &Path, first: &str) -> PathBuf {
+    let hint = repo_cache(repo).join("added-configurations.json");
+    assert_eq!(
+        std::fs::read_to_string(&hint).unwrap(),
+        r#"[{"no_default":false,"features":["fast"]},{"no_default":false,"features":["slow"]}]"#
+    );
+    for forged in [
+        r#"[{"features":["slow"],"no_default":true}]"#,
+        r#"[{"features":["none"],"no_default":false}]"#,
+        "{{{",
+        r#"[{"features":["a b; --config x"],"no_default":false}]"#,
+    ] {
+        std::fs::write(&hint, forged).unwrap();
+        assert_eq!(checked_lines(&run(repo, &["verify"], 0)), checked_lines(first), "{forged}");
+    }
+    hint
 }
 
 /// The functions for the tests of the normal form rules 3c2 and 3e (batch 5u).
@@ -8614,8 +8736,53 @@ fn an_edit_in_code_that_no_configuration_compiles_needs_a_reason() {
     let kind_statement = "to confirm it: `s.reason_for(\"kind:inactive-code\", \"\");`";
     assert!(out.starts_with("accepted: ") && out.matches(kind_statement).count() >= 2, "{out}");
     assert!(!out.contains("s.reason_for(\"shop_core::"), "{out}");
-    // A kind with no open spotlight, a name that is no kind, and the build code kind: each
-    // reason gets the usual warning, and the proposals still name the kind reason.
+    kind_reasons_cover_the_spotlights(repo, kind_statement);
+
+    // One edit with one reason: the step is accepted, and the fact is to read.
+    write(repo, "crates/shop-core/src/lib.rs", &lib.replace("LIMIT: u64 = 7", "LIMIT: u64 = 8"));
+    write(repo, "crates/shop-core/src/win.rs", file);
+    let out = run(
+        repo,
+        &[
+            "step",
+            "a new limit",
+            "--reason",
+            "shop_core::small::LIMIT=the limit of the small target is 8",
+        ],
+        0,
+    );
+    assert!(
+        out.contains("value of `shop_core::small::LIMIT` changed: 7 → 8 [semantics · no compare]")
+            && out.contains("reason: \"the limit of the small target is 8\""),
+        "{out}"
+    );
+    git(
+        repo,
+        &["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-a", "-m", "a new limit"],
+    );
+    let out = run(repo, &["tag"], 0);
+    assert!(out.contains("1 fact: 1 no compare (1 with a spotlight)"), "{out}");
+
+    // Negative: a comment in the dead module, and an edit in the file module that a checked
+    // configuration compiles. The step needs no reason.
+    let now = std::fs::read_to_string(repo.join("crates/shop-core/src/lib.rs")).unwrap();
+    write(
+        repo,
+        "crates/shop-core/src/lib.rs",
+        &now.replace("    pub const LIMIT", "    // The limit of the small target.\n    pub const LIMIT"),
+    );
+    write(repo, "crates/shop-core/src/nix.rs", &file.replace("{a}{SEP}{b}", "{b}{SEP}{a}"));
+    let out = run(repo, &["step", "a comment and a live edit"], 0);
+    assert!(
+        !out.contains("spotlight") && out.contains("affected bodies: shop_core::nix::join"),
+        "{out}"
+    );
+}
+
+/// A kind with no open spotlight, a name that is no kind, and the build code kind: each
+/// reason gets the usual warning, and the proposals still name the kind reason. The kind
+/// reason covers each spotlight of the kind.
+fn kind_reasons_cover_the_spotlights(repo: &Path, kind_statement: &str) {
     run(repo, &["undo"], 0);
     let out = run(
         repo,
@@ -8665,46 +8832,6 @@ fn an_edit_in_code_that_no_configuration_compiles_needs_a_reason() {
         "{report}"
     );
     run(repo, &["undo"], 0);
-
-    // One edit with one reason: the step is accepted, and the fact is to read.
-    write(repo, "crates/shop-core/src/lib.rs", &lib.replace("LIMIT: u64 = 7", "LIMIT: u64 = 8"));
-    write(repo, "crates/shop-core/src/win.rs", file);
-    let out = run(
-        repo,
-        &[
-            "step",
-            "a new limit",
-            "--reason",
-            "shop_core::small::LIMIT=the limit of the small target is 8",
-        ],
-        0,
-    );
-    assert!(
-        out.contains("value of `shop_core::small::LIMIT` changed: 7 → 8 [semantics · no compare]")
-            && out.contains("reason: \"the limit of the small target is 8\""),
-        "{out}"
-    );
-    git(
-        repo,
-        &["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-a", "-m", "a new limit"],
-    );
-    let out = run(repo, &["tag"], 0);
-    assert!(out.contains("1 fact: 1 no compare (1 with a spotlight)"), "{out}");
-
-    // Negative: a comment in the dead module, and an edit in the file module that a checked
-    // configuration compiles. The step needs no reason.
-    let now = std::fs::read_to_string(repo.join("crates/shop-core/src/lib.rs")).unwrap();
-    write(
-        repo,
-        "crates/shop-core/src/lib.rs",
-        &now.replace("    pub const LIMIT", "    // The limit of the small target.\n    pub const LIMIT"),
-    );
-    write(repo, "crates/shop-core/src/nix.rs", &file.replace("{a}{SEP}{b}", "{b}{SEP}{a}"));
-    let out = run(repo, &["step", "a comment and a live edit"], 0);
-    assert!(
-        !out.contains("spotlight") && out.contains("affected bodies: shop_core::nix::join"),
-        "{out}"
-    );
 }
 
 /// A fact of the agent that is false: the rename of an item that no tree has.
@@ -12207,8 +12334,13 @@ fn the_fact_command_adds_facts_to_the_stored_step_with_no_second_build_check() {
         "{out}"
     );
 
-    // The record. `status` has the agent facts with their check results and the count line
-    // of the gaps, with the count 0 (design 54.14).
+    record_has_the_agent_facts(repo);
+}
+
+/// The record. `status` has the agent facts with their check results and the count line of
+/// the gaps, with the count 0 (design 54.14). The review, the HTML export, and `tag` have them
+/// in the same order.
+fn record_has_the_agent_facts(repo: &Path) {
     let (_, status) = tree_mode(repo, &["status"]);
     assert!(status.contains("  ✓ a1 same: rewrite `$a.total` => `$a.total()` (the form holds: 3 site(s) have exactly this edit. Semilla does not check that the behavior is the same)\n  ✓ a2 change: `shop_core::facts::idle` \"idle scales the value\" (holds: ") && status.contains("\n  remaining diff: ") && !status.contains("  ? "), "{status}");
     // `status --verbose` has the order of design 48.3: the agent facts with the facts below
@@ -12417,6 +12549,81 @@ fn an_old_session_file_and_a_stored_rewrite_pattern_claim_still_read() {
 fn the_mcp_tools_and_a_plan_step_take_the_facts_of_the_agent() {
     let dir = facts_setup();
     let repo = &dir.path().join("repo");
+    mcp_tools_take_the_facts(repo);
+
+    // A step of a replay plan has the same two keys.
+    git(
+        repo,
+        &["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-am", "use the method"],
+    );
+    run(repo, &["tag"], 0);
+    run(repo, &["replay", "begin", "--commit", "HEAD"], 0);
+    write_facts_plan(repo, "rewrite $a.count => $a.count()");
+    // The check of the change set checks each fact: a false fact stops the plan.
+    let (code, out) = tree_mode(repo, &["replay", "apply"]);
+    assert!(
+        out.contains("  ✗ a1 same: rewrite `$a.count` => `$a.count()` (false: ")
+            && out.contains("result: rejected")
+            && !out.contains("the plan is accepted"),
+        "{code:?} {out}"
+    );
+    // Design 54.13: the mark of the plan line agrees with the result of the step, with and
+    // without `--full`. The exit code is 1.
+    let false_fact = "✗ plan step 0: \"use the method\"\n    ✗ fact a1 of the agent is false: `--same 'rewrite $a.count => $a.count()'`\n";
+    assert!(
+        code == Some(1) && out.starts_with(false_fact) && !out.contains("✓ plan step") && !out.contains("phase 1 passed"),
+        "{code:?} {out}"
+    );
+    let (code, out) = tree_mode(repo, &["replay", "apply", "--full"]);
+    assert!(
+        code == Some(1) && out.starts_with(false_fact) && out.contains("result: rejected") && !out.contains("✓ plan step"),
+        "{code:?} {out}"
+    );
+    // A refuted claim of a plan step has the same mark and the same exit code.
+    let with_claim = |claims: serde_json::Value| {
+        let mut plan: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(repo.join(".semilla/plan.json")).unwrap()).unwrap();
+        plan["steps"][0]["same"] = serde_json::json!(["rewrite $a.total => $a.total()"]);
+        plan["steps"][0]["claims"] = claims;
+        std::fs::write(repo.join(".semilla/plan.json"), serde_json::to_string_pretty(&plan).unwrap()).unwrap();
+    };
+    with_claim(serde_json::json!([{"op": "no-panic", "at": "shop_core::facts::idle"}]));
+    let output = semilla(repo, &["replay", "apply", "--full"]);
+    let out = format!("{}{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
+    assert!(
+        output.status.code() == Some(1)
+            && out.starts_with("✗ plan step 0: \"use the method\"\n    ✗ claim c1 is refuted: ")
+            && out.contains("  ✓ a1 same: ")
+            && out.contains("\n  ✗ c1 refuted: ")
+            && out.contains("result: rejected"),
+        "{out}"
+    );
+    // Negative: a plan with true facts and no claim has the mark `✓` and the exit code 0.
+    write_facts_plan(repo, "rewrite $a.total => $a.total()");
+    let (code, out) = tree_mode(repo, &["replay", "apply"]);
+    assert_eq!(code, Some(0), "{out}");
+    assert!(
+        out.starts_with("✓ plan step 0: \"use the method\"\n") && !out.contains("✗ plan step") && !out.contains("is false"),
+        "{out}"
+    );
+    assert_eq!(
+        session_steps(repo)[0]["agent"],
+        serde_json::json!({"same": ["rewrite $a.total => $a.total()"], "change": ["shop_core::facts::idle=idle scales the value"]})
+    );
+}
+
+/// Writes a replay plan with one step: the edits of `facts_edits`, the fact `same`, and one
+/// `change` fact.
+fn write_facts_plan(repo: &Path, same: &str) {
+    let edits: Vec<serde_json::Value> = facts_edits()
+        .iter()
+        .map(|(find, replace)| serde_json::json!({"file": "crates/shop-core/src/facts.rs", "find": find, "replace": replace}))
+        .collect();
+    let plan = serde_json::json!({"steps": [{"intent": "use the method", "same": [same], "change": ["shop_core::facts::idle=idle scales the value"], "edits": edits}]});
+    std::fs::write(repo.join(".semilla/plan.json"), serde_json::to_string_pretty(&plan).unwrap()).unwrap();
+}
+
+/// The MCP tools `step`, `fact`, and `results` take the facts of the agent.
+fn mcp_tools_take_the_facts(repo: &Path) {
     let env = [];
     let calls = mcp_calls_env(
         repo,
@@ -12459,73 +12666,6 @@ fn the_mcp_tools_and_a_plan_step_take_the_facts_of_the_agent() {
         "{}",
         calls[4].0
     );
-
-    // A step of a replay plan has the same two keys.
-    git(
-        repo,
-        &["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-am", "use the method"],
-    );
-    run(repo, &["tag"], 0);
-    run(repo, &["replay", "begin", "--commit", "HEAD"], 0);
-    let plan = |same: &str| {
-        let edits: Vec<serde_json::Value> = facts_edits()
-            .iter()
-            .map(|(find, replace)| serde_json::json!({"file": "crates/shop-core/src/facts.rs", "find": find, "replace": replace}))
-            .collect();
-        let plan = serde_json::json!({"steps": [{"intent": "use the method", "same": [same], "change": ["shop_core::facts::idle=idle scales the value"], "edits": edits}]});
-        std::fs::write(repo.join(".semilla/plan.json"), serde_json::to_string_pretty(&plan).unwrap()).unwrap();
-    };
-    plan("rewrite $a.count => $a.count()");
-    // The check of the change set checks each fact: a false fact stops the plan.
-    let (code, out) = tree_mode(repo, &["replay", "apply"]);
-    assert!(
-        out.contains("  ✗ a1 same: rewrite `$a.count` => `$a.count()` (false: ")
-            && out.contains("result: rejected")
-            && !out.contains("the plan is accepted"),
-        "{code:?} {out}"
-    );
-    // Design 54.13: the mark of the plan line agrees with the result of the step, with and
-    // without `--full`. The exit code is 1.
-    let false_fact = "✗ plan step 0: \"use the method\"\n    ✗ fact a1 of the agent is false: `--same 'rewrite $a.count => $a.count()'`\n";
-    assert!(
-        code == Some(1) && out.starts_with(false_fact) && !out.contains("✓ plan step") && !out.contains("phase 1 passed"),
-        "{code:?} {out}"
-    );
-    let (code, out) = tree_mode(repo, &["replay", "apply", "--full"]);
-    assert!(
-        code == Some(1) && out.starts_with(false_fact) && out.contains("result: rejected") && !out.contains("✓ plan step"),
-        "{code:?} {out}"
-    );
-    // A refuted claim of a plan step has the same mark and the same exit code.
-    let with_claim = |claims: serde_json::Value| {
-        let mut plan: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(repo.join(".semilla/plan.json")).unwrap()).unwrap();
-        plan["steps"][0]["same"] = serde_json::json!(["rewrite $a.total => $a.total()"]);
-        plan["steps"][0]["claims"] = claims;
-        std::fs::write(repo.join(".semilla/plan.json"), serde_json::to_string_pretty(&plan).unwrap()).unwrap();
-    };
-    with_claim(serde_json::json!([{"op": "no-panic", "at": "shop_core::facts::idle"}]));
-    let output = semilla(repo, &["replay", "apply", "--full"]);
-    let out = format!("{}{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
-    assert!(
-        output.status.code() == Some(1)
-            && out.starts_with("✗ plan step 0: \"use the method\"\n    ✗ claim c1 is refuted: ")
-            && out.contains("  ✓ a1 same: ")
-            && out.contains("\n  ✗ c1 refuted: ")
-            && out.contains("result: rejected"),
-        "{out}"
-    );
-    // Negative: a plan with true facts and no claim has the mark `✓` and the exit code 0.
-    plan("rewrite $a.total => $a.total()");
-    let (code, out) = tree_mode(repo, &["replay", "apply"]);
-    assert_eq!(code, Some(0), "{out}");
-    assert!(
-        out.starts_with("✓ plan step 0: \"use the method\"\n") && !out.contains("✗ plan step") && !out.contains("is false"),
-        "{out}"
-    );
-    assert_eq!(
-        session_steps(repo)[0]["agent"],
-        serde_json::json!({"same": ["rewrite $a.total => $a.total()"], "change": ["shop_core::facts::idle=idle scales the value"]})
-    );
 }
 
 /// Design 55.3 (batch 9b4, T2 and T3): the option `--tag` of `semilla step` and of
@@ -12554,45 +12694,7 @@ fn a_tag_groups_the_facts_of_a_step_and_changes_no_fact() {
 
     let dir = facts_setup();
     let repo = &dir.path().join("repo");
-    // The form of a tag: exit code 2, and no step is open after it.
-    for (tag, cause) in [
-        (format!("{file}:11"), "is not a tag: write PLACE[,PLACE]=NAME".to_string()),
-        (
-            format!("{file}:9999=x"),
-            format!("the position `{file}:9999` of the tag `x` is after the last line: `{file}` has 42 line(s) in the new tree"),
-        ),
-        (format!("{file}:-9999=x"), format!("`{file}` has 36 line(s) in the old tree")),
-    ] {
-        let (code, out) = tree_mode(repo, &["step", "use the method", "--tag", &tag]);
-        assert!(code == Some(2) && out.contains(&cause), "{tag}: {code:?} {out}");
-    }
-    // A position with no edit: the step is not stored (exit code 1). The output has the
-    // nearest positions with an edit, and the command to run again has no tag.
-    let (code, out) = tree_mode(repo, &["step", "use the method", "--tag", &format!("{file}:1-3=x")]);
-    assert_eq!(code, Some(1), "{out}");
-    assert!(
-        out.starts_with("rejected: step 0 \"use the method\" is not stored\n")
-            && out.contains(&format!("  ✗ tag `x` has a position with no edit: `--tag '{file}:1-3=x'`\n")),
-        "{out}"
-    );
-    assert!(
-        out.contains(&format!(
-            "  ✗ tag: the tag `x` has a position with no edit: the step has no edit in `{file}:1-3`; the nearest positions with an edit: {file}:11\n"
-        )),
-        "{out}"
-    );
-    assert!(out.ends_with("run again: semilla step 'use the method'\n"), "{out}");
-    // A file that the step does not change.
-    let (code, out) = tree_mode(repo, &["step", "use the method", "--tag", "crates/shop-core/src/lib.rs=x"]);
-    assert!(
-        code == Some(1)
-            && out.contains(&format!(
-                "the step does not change the file `crates/shop-core/src/lib.rs`; the changed files: {file}\n"
-            )),
-        "{code:?} {out}"
-    );
-    let (_, status) = tree_mode(repo, &["status"]);
-    assert!(status.contains("no open change set"), "{status}");
+    bad_tags_store_no_step(repo, file);
 
     // Two tags: lines of the new tree, and a line of the old tree for the old place of a
     // moved call (the hunk header `@@ -23 +29 @@`).
@@ -12650,6 +12752,67 @@ fn a_tag_groups_the_facts_of_a_step_and_changes_no_fact() {
     assert!(plain_steps[0].get("tags").is_none(), "{}", plain_steps[0]);
     assert_eq!(steps[0]["agent"], plain_steps[0]["agent"]);
 
+    fact_command_adds_a_tag(repo, file);
+
+    tag_groups_in_the_review(repo, file);
+    // Negative test: the review of the step with no tag has no tag section.
+    let plain_repo = plain_dir.path().join("repo");
+    let md = plain_repo.join(".semilla/review.md");
+    tree_mode(&plain_repo, &["review", "--md", md.to_str().unwrap()]);
+    let report = std::fs::read_to_string(&md).unwrap();
+    assert!(
+        !report.contains("Tags of the agent") && !report.contains("not in a tag") && report.contains("#### Entries of the map of the diff (7)"),
+        "{report}"
+    );
+}
+
+/// A tag with a bad form, a position with no edit, or a file that the step does not change:
+/// the step is not stored, and no step is open after it.
+fn bad_tags_store_no_step(repo: &Path, file: &str) {
+    // The form of a tag: exit code 2, and no step is open after it.
+    for (tag, cause) in [
+        (format!("{file}:11"), "is not a tag: write PLACE[,PLACE]=NAME".to_string()),
+        (
+            format!("{file}:9999=x"),
+            format!("the position `{file}:9999` of the tag `x` is after the last line: `{file}` has 42 line(s) in the new tree"),
+        ),
+        (format!("{file}:-9999=x"), format!("`{file}` has 36 line(s) in the old tree")),
+    ] {
+        let (code, out) = tree_mode(repo, &["step", "use the method", "--tag", &tag]);
+        assert!(code == Some(2) && out.contains(&cause), "{tag}: {code:?} {out}");
+    }
+    // A position with no edit: the step is not stored (exit code 1). The output has the
+    // nearest positions with an edit, and the command to run again has no tag.
+    let (code, out) = tree_mode(repo, &["step", "use the method", "--tag", &format!("{file}:1-3=x")]);
+    assert_eq!(code, Some(1), "{out}");
+    assert!(
+        out.starts_with("rejected: step 0 \"use the method\" is not stored\n")
+            && out.contains(&format!("  ✗ tag `x` has a position with no edit: `--tag '{file}:1-3=x'`\n")),
+        "{out}"
+    );
+    assert!(
+        out.contains(&format!(
+            "  ✗ tag: the tag `x` has a position with no edit: the step has no edit in `{file}:1-3`; the nearest positions with an edit: {file}:11\n"
+        )),
+        "{out}"
+    );
+    assert!(out.ends_with("run again: semilla step 'use the method'\n"), "{out}");
+    // A file that the step does not change.
+    let (code, out) = tree_mode(repo, &["step", "use the method", "--tag", "crates/shop-core/src/lib.rs=x"]);
+    assert!(
+        code == Some(1)
+            && out.contains(&format!(
+                "the step does not change the file `crates/shop-core/src/lib.rs`; the changed files: {file}\n"
+            )),
+        "{code:?} {out}"
+    );
+    let (_, status) = tree_mode(repo, &["status"]);
+    assert!(status.contains("no open change set"), "{status}");
+}
+
+/// `semilla fact --tag` adds a tag to the stored step. A fact of two tags shows in the first
+/// tag; the second tag names it. A tag with no edit adds nothing.
+fn fact_command_adds_a_tag(repo: &Path, file: &str) {
     // `semilla fact --tag` adds a tag to the stored step. A fact of two tags shows in the
     // first tag; the second tag names it.
     let (code, out) = tree_mode(
@@ -12690,7 +12853,11 @@ fn a_tag_groups_the_facts_of_a_step_and_changes_no_fact() {
     let (code, out) = tree_mode(repo, &["fact", "--tag", &format!("{file}:999=none")]);
     assert!(code == Some(2) && out.contains("is after the last line"), "{code:?} {out}");
     assert_eq!(session_steps(repo)[0], stored);
+}
 
+/// `status --verbose` and the Markdown review have the groups of the tags and the lines of
+/// each fact. The short `status` has no line of a tag.
+fn tag_groups_in_the_review(repo: &Path, file: &str) {
     // `status --verbose` has the groups of the tags and the lines of each fact. The short
     // `status` has no line of a tag.
     let (_, verbose) = tree_mode(repo, &["status", "--verbose"]);
@@ -12741,15 +12908,6 @@ fn a_tag_groups_the_facts_of_a_step_and_changes_no_fact() {
     for id in ["f1", "f2", "f3", "f4", "f5", "f6", "f7"] {
         assert_eq!(report.matches(&format!("- step 0: {id} ")).count(), 1, "{id}\n{report}");
     }
-    // Negative test: the review of the step with no tag has no tag section.
-    let plain_repo = plain_dir.path().join("repo");
-    let md = plain_repo.join(".semilla/review.md");
-    tree_mode(&plain_repo, &["review", "--md", md.to_str().unwrap()]);
-    let report = std::fs::read_to_string(&md).unwrap();
-    assert!(
-        !report.contains("Tags of the agent") && !report.contains("not in a tag") && report.contains("#### Entries of the map of the diff (7)"),
-        "{report}"
-    );
 }
 
 /// Design 55.3: the MCP tools `step` and `fact`, and a step of a replay plan, take tags.
