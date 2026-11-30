@@ -32,8 +32,15 @@ use crate::diffmap::NodeKind;
 use crate::rewrites::{Mir, locals_in, parse_mir, strip_facade};
 use crate::{BodyStatus, MirTable, StepInput, StepOutcome};
 
+mod derive;
+mod folding;
 mod labels;
+mod pair;
+
+use derive::derive;
+use folding::fold;
 pub(crate) use labels::apply as label_uses;
+use pair::check_pair;
 
 /// The name of the phase of design 103 in the timing lines (`SEMILLA_TIMING=1`).
 pub const PHASE: &str = "the pairs of types (design 103)";
@@ -1533,280 +1540,6 @@ fn same_step(a: &Proj, b: &Proj) -> bool {
 // ---------------------------------------------------------------------------------------------
 // The check of a body (R103.3-1, R103.3-3).
 
-/// The elements of a text after the fold of each aggregate into its one use in the next
-/// element of its block, with the original elements of each one.
-fn fold(mir: &Mir, refs: bool) -> (Vec<String>, Vec<Vec<usize>>) {
-    let mut texts: Vec<Option<String>> = mir.elements.iter().map(|(text, _)| Some(text.clone())).collect();
-    let mut origin: Vec<Vec<usize>> = (0..texts.len()).map(|index| vec![index]).collect();
-    if refs {
-        fold_references(mir, &mut texts, &mut origin);
-    }
-    let mut uses: BTreeMap<usize, usize> = BTreeMap::new();
-    for (text, _) in &mir.elements {
-        for (_, _, local) in locals_in(text) {
-            *uses.entry(local).or_default() += 1;
-        }
-    }
-    for block in mir.blocks.values() {
-        for pair in block.windows(2) {
-            let (first, second) = (pair[0], pair[1]);
-            let Some(text) = texts[first].clone() else { continue };
-            let Some((place, len)) = parse_place(&text) else { continue };
-            if !place.projs.is_empty() || place.root <= mir.args || uses.get(&place.root) != Some(&2) {
-                continue;
-            }
-            let Some(value) = text[len..].strip_prefix(" = ") else { continue };
-            if !(value.starts_with("adt ") || value.starts_with("tuple(")) || parse_agg(value).is_none_or(|(_, len)| len != value.len()) {
-                continue;
-            }
-            let Some(target) = texts[second].clone() else { continue };
-            let local = format!("_{}", place.root);
-            let found = locals_in(&target).into_iter().find(|(_, _, number)| *number == place.root);
-            let Some((start, end, _)) = found else { continue };
-            // The use is a whole operand: no projection, no borrow.
-            let before = &target[..start];
-            let after = &target[end..];
-            let operand_before = before.ends_with("= ")
-                || before.ends_with("move ")
-                || before.ends_with("copy ")
-                || before.ends_with(": ")
-                || before.ends_with(", ")
-                || (before.ends_with('(') && !before.ends_with("(*"));
-            let operand_after =
-                after.is_empty() || after.starts_with(')') || after.starts_with(',') || after.starts_with('}') || after.starts_with(" -> ");
-            if !operand_before || !operand_after || before.ends_with('&') {
-                continue;
-            }
-            let start = if before.ends_with("move ") {
-                start - "move ".len()
-            } else if before.ends_with("copy ") {
-                start - "copy ".len()
-            } else {
-                start
-            };
-            let _ = local;
-            texts[second] = Some(format!("{}{value}{after}", &target[..start]));
-            let moved = std::mem::take(&mut origin[first]);
-            origin[second].extend(moved);
-            texts[first] = None;
-        }
-    }
-    // An aggregate that the block makes just before the drop of a place, and that the first
-    // element of each target of the drop moves into a place: the aggregate is made at each use
-    // (rustc makes a struct value before the drop of the old value of the place, and a tuple in
-    // the place after the drop). Each operand is a constant or a local with no borrow in the
-    // body, so the drop cannot change it.
-    let body_text: String = mir.elements.iter().map(|(text, _)| text.as_str()).collect::<Vec<_>>().join("\n");
-    let borrowed = |local: usize| {
-        ["&shared ", "&mut ", "&raw const ", "&raw mut ", "&fake shallow "].iter().any(|prefix| {
-            locals_in(&body_text)
-                .iter()
-                .any(|(start, _, number)| *number == local && body_text[..*start].ends_with(prefix))
-        })
-    };
-    for block in mir.blocks.values() {
-        let [.., def, last] = block.as_slice() else { continue };
-        let (def, last) = (*def, *last);
-        let (Some(text), Some(term)) = (texts[def].clone(), texts[last].clone()) else {
-            continue;
-        };
-        if !term.starts_with("drop(") {
-            continue;
-        }
-        let Some((place, len)) = parse_place(&text) else { continue };
-        let Some(value) = text[len..].strip_prefix(" = ") else { continue };
-        if !place.projs.is_empty()
-            || place.root <= mir.args
-            || !(value.starts_with("adt ") || value.starts_with("tuple("))
-            || parse_agg(value).is_none_or(|(_, len)| len != value.len())
-        {
-            continue;
-        }
-        if locals_in(value).iter().any(|(_, _, local)| borrowed(*local)) || term.contains(&format!("_{}", place.root)) {
-            continue;
-        }
-        let targets: Vec<usize> = term
-            .match_indices(": bb")
-            .filter_map(|(at, _)| term[at + 4..].split(|c: char| !c.is_ascii_digit()).next()?.parse().ok())
-            .collect();
-        // The use in each target: the first element of the target that names the local; each
-        // element before it names no local of the aggregate.
-        let operands: BTreeSet<usize> = locals_in(value).into_iter().map(|(_, _, local)| local).collect();
-        let firsts: Vec<usize> = targets
-            .iter()
-            .filter_map(|target| {
-                let target_block = mir.blocks.get(target)?;
-                let at = target_block.iter().position(|index| {
-                    texts[*index]
-                        .as_ref()
-                        .is_some_and(|text| locals_in(text).iter().any(|(_, _, local)| *local == place.root))
-                })?;
-                target_block[..at]
-                    .iter()
-                    .all(|index| {
-                        texts[*index]
-                            .as_ref()
-                            .is_none_or(|text| locals_in(text).iter().all(|(_, _, local)| !operands.contains(local)))
-                    })
-                    .then_some(target_block[at])
-            })
-            .collect();
-        if firsts.len() != targets.len() {
-            continue;
-        }
-        let use_of = |text: &Option<String>| {
-            text.as_ref().and_then(|text| {
-                let (_, len) = parse_place(text)?;
-                let rest = text[len..].strip_prefix(" = ")?;
-                (bare(rest) == format!("_{}", place.root)).then(|| text[..len].to_string())
-            })
-        };
-        let lhs: Vec<Option<String>> = firsts.iter().map(|index| use_of(&texts[*index])).collect();
-        let uses = uses.get(&place.root).copied().unwrap_or(0);
-        if firsts.is_empty() || uses != 1 + firsts.len() || lhs.iter().any(Option::is_none) {
-            continue;
-        }
-        for (index, lhs) in firsts.iter().zip(lhs) {
-            let lhs = lhs.unwrap_or_default();
-            texts[*index] = Some(format!("{lhs} = {value}"));
-            let from = origin[def].clone();
-            origin[*index].extend(from);
-        }
-        origin[def].clear();
-        texts[def] = None;
-    }
-    let mut out = Vec::new();
-    let mut out_origin = Vec::new();
-    for (text, from) in texts.into_iter().zip(origin) {
-        if let Some(text) = text {
-            out.push(text);
-            out_origin.push(from);
-        }
-    }
-    (out, out_origin)
-}
-
-/// [R106.3-2] A copy of a reference field into a local whose each use is a dereference goes into
-/// its uses: `_3 = no_retag ((*_1).View.items: &mut T)` and `&mut (*_3)` give
-/// `&mut (*((*_1).View.items: &mut T))`. The fold needs a body that cannot change the field
-/// between the copy and a use: the field is never a written place or a borrowed place, and the
-/// root of the place is read only through its fields (no reborrow of the whole value, no copy of
-/// the root). Each other case keeps the local: a second path to the field (an alias) is not
-/// equal to an access of the field.
-fn fold_references(mir: &Mir, texts: &mut [Option<String>], origin: &mut [Vec<usize>]) {
-    let all: Vec<String> = mir.elements.iter().map(|(text, _)| text.clone()).collect();
-    // A reborrow of a new borrow: `_a = &mut P` and `_b = &mut (*_a)` (the one use of `_a`) give
-    // `_b = &mut P` (the same place and the same kind of borrow).
-    let mut use_count: BTreeMap<usize, usize> = BTreeMap::new();
-    for text in &all {
-        for (_, _, local) in locals_in(text) {
-            *use_count.entry(local).or_default() += 1;
-        }
-    }
-    for (index, text) in all.iter().enumerate() {
-        let Some((place, len)) = parse_place(text) else { continue };
-        if !place.projs.is_empty() || place.root <= mir.args || use_count.get(&place.root) != Some(&2) {
-            continue;
-        }
-        let Some(value) = text[len..].strip_prefix(" = ") else { continue };
-        let Some(kind) = ["&mut ", "&shared "].into_iter().find(|kind| value.starts_with(kind)) else {
-            continue;
-        };
-        let reborrow = format!("{kind}(*_{})", place.root);
-        let Some(at) = all
-            .iter()
-            .position(|other| other.ends_with(&reborrow) && other.contains(" = ") && other.split(" = ").nth(1) == Some(reborrow.as_str()))
-        else {
-            continue;
-        };
-        if let Some(target) = texts[at].clone() {
-            texts[at] = Some(target.replace(&reborrow, value));
-            let from = std::mem::take(&mut origin[index]);
-            origin[at].extend(from);
-            texts[index] = None;
-        }
-    }
-    let all: Vec<String> = texts.iter().map(|text| text.clone().unwrap_or_default()).collect();
-    for (index, text) in all.iter().enumerate() {
-        let Some((place, len)) = parse_place(text) else { continue };
-        if !place.projs.is_empty() || place.root <= mir.args {
-            continue;
-        }
-        let Some(value) = text[len..].strip_prefix(" = ") else { continue };
-        let source = value
-            .strip_prefix("no_retag ")
-            .or_else(|| value.strip_prefix("copy "))
-            .or_else(|| value.strip_prefix("move "))
-            .unwrap_or("");
-        let Some((field, field_len)) = parse_place(source) else { continue };
-        if field_len != source.len()
-            || !matches!(field.projs.last(), Some(Proj::Field(..)))
-            || field.projs.iter().any(|proj| matches!(proj, Proj::Down(_)))
-        {
-            continue;
-        }
-        let local = format!("_{}", place.root);
-        let deref = format!("(*{local})");
-        let root = format!("_{}", field.root);
-        let root_deref = format!("(*{root})");
-        // Each use of the local is a dereference, in the block of the copy and after it.
-        let block = mir.elements[index].1;
-        let Some(order) = mir.blocks.get(&block) else { continue };
-        let Some(from) = order.iter().position(|at| *at == index) else {
-            continue;
-        };
-        let users: Vec<usize> = all
-            .iter()
-            .enumerate()
-            .filter(|(at, other)| *at != index && locals_in(other).iter().any(|(_, _, number)| *number == place.root))
-            .map(|(at, _)| at)
-            .collect();
-        let uses_ok = !users.is_empty()
-            && users.iter().all(|at| order[from + 1..].contains(at))
-            && users.iter().all(|at| {
-                locals_in(&all[*at])
-                    .iter()
-                    .filter(|(_, _, number)| *number == place.root)
-                    .all(|(start, end, _)| all[*at][..*start].ends_with("(*") && all[*at][*end..].starts_with(')'))
-            });
-        // Between the copy and its last use nothing can change the field: no write of the field,
-        // no borrow of the whole root value (a call ends a block, so no call is between them).
-        let last = users
-            .iter()
-            .filter_map(|at| order.iter().position(|known| known == at))
-            .max()
-            .unwrap_or(from);
-        let between_ok = order[from + 1..last].iter().all(|at| {
-            let other = &all[*at];
-            !other.starts_with(&format!("{source} = "))
-                && !other.contains(&format!("&mut {root_deref}"))
-                && !other.contains(&format!("&shared {root_deref}"))
-                && !other.contains(&format!("&mut {source}"))
-        });
-        let field_ok = between_ok && root_deref.len() > 2;
-        if !uses_ok || !field_ok {
-            continue;
-        }
-        let mut used = false;
-        for (at, slot) in texts.iter_mut().enumerate() {
-            if at == index {
-                continue;
-            }
-            if let Some(other) = slot
-                && other.contains(&deref)
-            {
-                *other = other.replace(&deref, &format!("(*{source})"));
-                origin[at].push(index);
-                used = true;
-            }
-        }
-        if used {
-            texts[index] = None;
-            origin[index].clear();
-        }
-    }
-}
-
 /// The most cells of the table of the common subsequence of one body pair (design 40.3 has the
 /// same limit).
 const MOST_CELLS: usize = 4_000_000;
@@ -2058,6 +1791,40 @@ pub(crate) fn check_body(map: &TypeMap, table: &MirTable) -> BodyCheck {
 // ---------------------------------------------------------------------------------------------
 // The plan of the step (R103.4-1).
 
+/// [R106.3-3] The direction of the conversion that a statement of a pair of types gives. A
+/// record holds it as the bool `reversed`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum Direction {
+    /// The conversion from the old value to the new value.
+    #[default]
+    Forward,
+    /// The conversion from the new value to the old value.
+    Reversed,
+}
+
+impl Direction {
+    /// The direction of a table that is reversed or not.
+    fn of(reversed: bool) -> Self {
+        if reversed { Self::Reversed } else { Self::Forward }
+    }
+
+    fn is_forward(&self) -> bool {
+        self == &Self::Forward
+    }
+}
+
+impl serde::Serialize for Direction {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_bool(self == &Self::Reversed)
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for Direction {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        <bool as serde::Deserialize>::deserialize(deserializer).map(Self::of)
+    }
+}
+
 /// The result of the check of one pair of types.
 #[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
@@ -2085,9 +1852,9 @@ pub struct Checked {
     pub more: Vec<(usize, usize)>,
     /// True for a pair that Semilla derives alone.
     pub derived: bool,
-    /// [R106.3-3] True if the statement gives the conversion from the new value to the old value.
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub reversed: bool,
+    /// [R106.3-3] The direction of the conversion that the statement gives.
+    #[serde(rename = "reversed", skip_serializing_if = "Direction::is_forward")]
+    pub direction: Direction,
     /// [R106.2-5] True if the error is a place of two statements of two kinds: the check of the
     /// statement itself holds, so the step does not run again with no statement in the matcher.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
@@ -2181,7 +1948,7 @@ impl Checked {
 
     /// The two types for the reader: `OLD` → `NEW`, or `TYPE` (a new shape) for one path.
     fn shown(&self) -> String {
-        if self.reversed {
+        if self.direction == Direction::Reversed {
             return format!(
                 "`{}` → `{}` (the statement gives the conversion from the new value to the old value, {RULE_DIRECTION})",
                 self.old, self.new
@@ -2301,159 +2068,6 @@ fn part_of_type(path: &str, ty: &str) -> bool {
                 && path[ty.len() + 2..].chars().next().is_some_and(char::is_uppercase)))
 }
 
-/// [R103.3-1] [R103.3-3] [R103.4-1] The check of one pair: the bodies, the nodes that follow, the
-/// declaration nodes, and the uses that do more.
-fn check_pair(input: &StepInput, outcome: &StepOutcome, map: &TypeMap, result: &mut Checked, taken: &BTreeSet<usize>) {
-    let trees = [input.before, input.after];
-    let (old, new) = map.types();
-    // [R106.3-3] The map of a conversion from the new value to the old value reads the new type
-    // as its "old" side: the entry names the type of the old tree first.
-    if map.reversed {
-        result.old.clone_from(&new);
-        result.new.clone_from(&old);
-    } else {
-        result.old.clone_from(&old);
-        result.new.clone_from(&new);
-    }
-    result.lines.clone_from(&map.lines);
-    let old_path = type_path(&old).map_or_default(|(path, _)| path);
-    // [R103.3-1] Each table of a body pair: an element follows when it follows in each table
-    // that has its place.
-    let mut checks: BTreeMap<String, Vec<(BodyCheck, std::sync::Arc<MirTable>)>> = BTreeMap::new();
-    for (body, list) in tables(outcome) {
-        let found: Vec<(BodyCheck, std::sync::Arc<MirTable>)> = list.into_iter().map(|table| (check_body(map, &table), table)).collect();
-        if found.iter().any(|(check, _)| check.mentions) {
-            if found.iter().all(|(check, _)| check.all()) {
-                result.equal.push(body.clone());
-            }
-            checks.insert(body, found);
-        }
-    }
-    let nodes: Vec<usize> = (0..outcome.edits.len())
-        .filter(|index| crate::astmap::is_node(&outcome.edits[*index]))
-        .collect();
-    for edit in nodes {
-        // [R106.1-1] A statement can take a node of a part that Semilla derives; a pair that
-        // Semilla derives takes no node that another part has.
-        // [R106.2-5] A node of another statement stays in the check of a statement: the plan
-        // decides the owner of the place (`one_owner_of_kinds`).
-        let held = if result.derived {
-            outcome.transforms.nodes.contains_key(&edit)
-        } else {
-            false
-        };
-        if taken.contains(&edit) || held {
-            continue;
-        }
-        let anchors = [outcome.edits[edit].before.as_ref(), outcome.edits[edit].after.as_ref()];
-        let items: Vec<&str> = anchors.iter().flatten().map(|anchor| anchor.item.as_str()).collect();
-        // The declaration of a type of the pair (the type, its fields, its variants).
-        if items
-            .iter()
-            .any(|item| part_of_type(item, &map.new_path) || part_of_type(item, &old_path))
-        {
-            result.edits.push(edit);
-            continue;
-        }
-        let fact = outcome
-            .fact_of
-            .get(edit)
-            .copied()
-            .flatten()
-            .and_then(|fact| outcome.report.facts.get(fact));
-        let kind = crate::diffmap::node_kind(&outcome.edits[edit], outcome.report.node_mir.get(&edit), fact, trees);
-        if kind.syntax_only {
-            continue;
-        }
-        let empty = [BTreeSet::new(), BTreeSet::new()];
-        let mir = outcome.report.node_mir.get(&edit);
-        let places = mir.map_or(&empty, |mir| &mir.places);
-        // [R103.3-3] A changed signature that changes only by the map: the compiled signature
-        // of the body is equal under the map, and the text of the part (a parameter, the result,
-        // a bound, a `where` clause) is equal under the map of the names.
-        if kind.kind == EntryKind::TypeChange && places[0].is_empty() && places[1].is_empty() {
-            let Some(item) = items.first() else { continue };
-            let texts = (outcome.edits[edit].text_before.as_deref(), outcome.edits[edit].text_after.as_deref());
-            let text_follows = match texts {
-                (Some(old), Some(new)) => map.text_follows(old, new),
-                _ => false,
-            };
-            if let Some(found) = checks.get(*item)
-                && found.iter().all(|(check, _)| check.signature)
-                && text_follows
-            {
-                result.edits.push(edit);
-                result.follows.push(edit);
-            } else if checks.contains_key(*item) {
-                result.more.push((edit, 0));
-            }
-            continue;
-        }
-        if !matches!(kind.kind, EntryKind::Replace | EntryKind::Add | EntryKind::Delete | EntryKind::TypeChange)
-            || (places[0].is_empty() && places[1].is_empty())
-        {
-            continue;
-        }
-        let Some(mir) = mir else { continue };
-        // [R103.3-1] Each element of the node is equal under the map: each place of the node is
-        // an element of a table of one of its bodies, and in each table that has it the element
-        // is equal under the map.
-        let mut follows = !mir.bodies.is_empty();
-        let mut line: Option<usize> = None;
-        for body in &mir.bodies {
-            if !checks.contains_key(body)
-                && !outcome
-                    .bodies
-                    .iter()
-                    .any(|known| known.name == *body && matches!(known.status, BodyStatus::Equal { .. }))
-            {
-                follows = false;
-            }
-        }
-        for side in 0..2 {
-            for place in &places[side] {
-                let mut seen = false;
-                for found in mir.bodies.iter().filter_map(|body| checks.get(body)) {
-                    for (check, table) in found {
-                        for index in (0..table.ranges[side].len()).filter(|index| table.ranges[side][*index].0.as_ref() == Some(place)) {
-                            seen = true;
-                            if !check.equal[side].contains(&index) {
-                                follows = false;
-                                if side == 1
-                                    && let Some(found) = check.lines.get(&index)
-                                {
-                                    line = Some(*found);
-                                }
-                            }
-                        }
-                    }
-                }
-                if !seen {
-                    follows = false;
-                }
-            }
-        }
-        if follows {
-            result.edits.push(edit);
-            result.follows.push(edit);
-        } else if mir.bodies.iter().any(|body| checks.contains_key(body)) {
-            result.more.push((edit, line.map_or(0, |line| line + 1)));
-        }
-    }
-    let mut bodies: BTreeSet<String> = result.equal.iter().cloned().collect();
-    for edit in &result.follows {
-        if let Some(mir) = outcome.report.node_mir.get(edit) {
-            bodies.extend(mir.bodies.iter().cloned());
-        }
-        if let Some(anchor) = outcome.edits[*edit].before.as_ref()
-            && checks.contains_key(&anchor.item)
-        {
-            bodies.insert(anchor.item.clone());
-        }
-    }
-    result.bodies = bodies.into_iter().collect();
-}
-
 /// [R103.1-1] [R103.4-1] The check of each pair of types of a step (the statements, then the
 /// pairs that Semilla derives alone), and the kinds of the nodes of their entries.
 pub(crate) fn plan(
@@ -2494,7 +2108,7 @@ pub(crate) fn plan(
         };
         match read_table(text, trees) {
             Ok(map) => {
-                result.reversed = map.reversed;
+                result.direction = Direction::of(map.reversed);
                 check_pair(input, outcome, &map, &mut result, &taken);
                 // A pair whose declaration has an edit holds also when another rule explains each
                 // use (a field rename of the rename map, R90.8-1).
@@ -2895,165 +2509,6 @@ fn fitting_maps(old: &[(String, String)], new: &[(String, String)]) -> Vec<Vec<(
     maps
 }
 
-/// The rest of the fields on the two sides.
-type FieldPairs = (Vec<(String, String)>, Vec<(String, String)>);
-
-/// The candidates of a type pair: the two paths, the field pairs, and the names.
-type Candidates = Vec<(String, String, Vec<(String, String)>, Vec<(String, String)>, Vec<String>)>;
-
-/// [R103.5-1] [R103.5-2] The pairs of types that Semilla derives alone: a tuple that becomes a
-/// tuple struct with the same field types, and a struct whose fields get new names with the same
-/// types. A pair with two fitting maps is a tie: a note with a template for each candidate.
-fn derive(input: &StepInput, outcome: &mut StepOutcome, stated: &BTreeSet<String>) -> Vec<(TypeMap, Checked)> {
-    let trees = [input.before, input.after];
-    let mut out = Vec::new();
-    let mut seen: BTreeSet<String> = BTreeSet::new();
-    let mut candidates: Candidates = Vec::new();
-    for (old, new) in signature_pairs(outcome) {
-        let Some((new_path, new_args)) = type_path(&new) else { continue };
-        if stated.contains(&old)
-            || stated.iter().any(|known| type_path(known).is_some_and(|(path, _)| path == new_path))
-            || !seen.insert(new_path.clone())
-        {
-            continue;
-        }
-        let Some((fields, generics)) = struct_fields(trees[1], &new_path) else {
-            continue;
-        };
-        if generics.len() != new_args.len() {
-            continue;
-        }
-        // The new fields in the names of the arguments of the signature.
-        let binding: BTreeMap<String, String> = generics.iter().cloned().zip(new_args.iter().cloned()).collect();
-        let new_fields: Vec<(String, String)> = fields.iter().map(|(name, ty)| (name.clone(), replace_words(ty, &binding))).collect();
-        // A tuple that becomes a tuple struct.
-        if let Some(parts) = tuple_parts(&old) {
-            if trees[0].items.contains_key(&new_path) || fields.iter().any(|(name, _)| name.parse::<usize>().is_err()) {
-                continue;
-            }
-            let old_fields: Vec<(String, String)> = parts.iter().enumerate().map(|(index, ty)| (index.to_string(), ty.clone())).collect();
-            candidates.push((old.clone(), new.clone(), old_fields, new_fields, generics));
-            continue;
-        }
-        // A struct of the two trees whose fields get new names.
-        if let Some((old_path, _)) = type_path(&old)
-            && old_path == new_path
-            && let Some((old_fields, _)) = struct_fields(trees[0], &old_path)
-        {
-            let old_fields: Vec<(String, String)> = old_fields.into_iter().map(|(name, ty)| (name, replace_words(&ty, &binding))).collect();
-            candidates.push((old.clone(), new.clone(), old_fields, new_fields, generics));
-        }
-    }
-    // A struct with a renamed field and no changed signature: the fields of each struct of the
-    // two trees.
-    for (path, item) in &trees[1].items {
-        if item.kind != ItemKind::Struct
-            || seen.contains(path)
-            || stated.iter().any(|known| type_path(known).is_some_and(|(known, _)| known == *path))
-        {
-            continue;
-        }
-        let (Some((old_fields, generics)), Some((new_fields, _))) = (struct_fields(trees[0], path), struct_fields(trees[1], path)) else {
-            continue;
-        };
-        let old_names: BTreeSet<&String> = old_fields.iter().map(|(name, _)| name).collect();
-        let new_names: BTreeSet<&String> = new_fields.iter().map(|(name, _)| name).collect();
-        if old_names == new_names
-            || old_names.len() != new_names.len()
-            || old_names.iter().chain(new_names.iter()).any(|name| name.parse::<usize>().is_ok())
-        {
-            continue;
-        }
-        seen.insert(path.clone());
-        let ty = if generics.is_empty() {
-            path.clone()
-        } else {
-            format!("{path}<{}>", generics.join(", "))
-        };
-        candidates.push((ty.clone(), ty, old_fields, new_fields, generics));
-    }
-    for (old, new, old_fields, new_fields, generics) in candidates {
-        // The fields that keep their name and type stay: only the other fields need a map.
-        let keep: Vec<(String, String)> = new_fields.iter().filter(|field| old_fields.contains(field)).cloned().collect();
-        let tuple = tuple_parts(&old).is_some();
-        let (rest_old, rest_new): FieldPairs = if tuple {
-            (old_fields.clone(), new_fields.clone())
-        } else {
-            (
-                old_fields.iter().filter(|field| !keep.contains(field)).cloned().collect(),
-                new_fields.iter().filter(|field| !keep.contains(field)).cloned().collect(),
-            )
-        };
-        let mut maps = fitting_maps(&rest_old, &rest_new);
-        for map in &mut maps {
-            if !tuple {
-                map.extend(keep.iter().map(|(name, _)| (name.clone(), name.clone())));
-            }
-        }
-        let Some((new_path, _)) = type_path(&new) else { continue };
-        match maps.len() {
-            0 => {}
-            1 => {
-                // The holes: each generic parameter of the struct whose argument in the signature
-                // is a bare name (a generic parameter of the body); the old type in their names.
-                let new_args = type_path(&new).map_or_default(|(_, args)| args);
-                let rename: BTreeMap<String, String> = new_args
-                    .iter()
-                    .zip(&generics)
-                    .filter(|(arg, _)| {
-                        arg.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') && arg.chars().next().is_some_and(char::is_uppercase)
-                    })
-                    .map(|(arg, generic)| (arg.clone(), generic.clone()))
-                    .collect();
-                let holes: Vec<String> = rename.values().cloned().collect();
-                let pattern_new = if new_args.is_empty() {
-                    new_path.clone()
-                } else {
-                    format!(
-                        "{new_path}<{}>",
-                        new_args
-                            .iter()
-                            .map(|arg| rename.get(arg).cloned().unwrap_or_else(|| arg.clone()))
-                            .collect::<Vec<_>>()
-                            .join(", ")
-                    )
-                };
-                let pattern_old = replace_words(&old, &rename);
-                let map = typemap(&pattern_old, &pattern_new, &new_path, &holes, &maps[0], tuple);
-                let result = Checked {
-                    derived: true,
-                    old: old.clone(),
-                    new: new.clone(),
-                    ..Checked::default()
-                };
-                out.push((map, result));
-            }
-            _ => {
-                // [R103.5-2] A tie: no pair, a note, and a template for each candidate (one note
-                // for each template: the gate writes its verdict in the note).
-                outcome.report.notes.push(format!(
-                    "the pair of types `{old}` → `{new}` is a tie: {} field maps fit (two fields of one type); Semilla derives no pair ({RULE_TIE})",
-                    maps.len()
-                ));
-                for (at, map) in maps.iter().take(MOST_TIE_TEMPLATES).enumerate() {
-                    let text = match template(input, &old, &new, &new_path, &generics, map, tuple, at + 1) {
-                        Ok(text) => {
-                            outcome.templates.notes.push(text.clone());
-                            crate::template::note_template(&text)
-                        }
-                        Err(cause) => format!("no template: {cause}"),
-                    };
-                    outcome.report.notes.push(format!(
-                        "the pair of types `{old}` → `{new}`: the statement of candidate {} ({RULE_TIE}): {text}",
-                        at + 1
-                    ));
-                }
-            }
-        }
-    }
-    out
-}
-
 /// The map of a pair that Semilla derives: each new field maps one old field.
 fn typemap(old: &str, new: &str, new_path: &str, generics: &[String], fields: &[(String, String)], tuple: bool) -> TypeMap {
     let new_args = type_path(new).map_or_default(|(_, args)| args);
@@ -3088,59 +2543,6 @@ fn typemap(old: &str, new: &str, new_path: &str, generics: &[String], fields: &[
     names.sort();
     map.old_fields.insert(String::new(), names);
     map
-}
-
-/// [R103.5-2] The statement `#[relation]` of one candidate map, in the names of the intent crate.
-#[allow(clippy::too_many_arguments)]
-fn template(
-    input: &StepInput,
-    old: &str,
-    new: &str,
-    new_path: &str,
-    generics: &[String],
-    fields: &[(String, String)],
-    tuple: bool,
-    number: usize,
-) -> Result<String, String> {
-    let crates: BTreeSet<String> = input
-        .before
-        .crates
-        .iter()
-        .chain(&input.after.crates)
-        .map(|info| info.name.replace('-', "_"))
-        .collect();
-    let old_type = crate::rewrites::intent_type(old, 0, &crates)?;
-    let new_type = crate::rewrites::intent_type(new, 1, &crates)?;
-    let path = crate::rewrites::intent_type(new_path, 1, &crates)?;
-    let short = new_path.rsplit("::").next().unwrap_or("pair").to_lowercase();
-    let generics = if generics.is_empty() {
-        String::new()
-    } else {
-        format!("<{}>", generics.join(", "))
-    };
-    let new_tuple = fields.iter().all(|(name, _)| name.parse::<usize>().is_ok());
-    let mut sorted: Vec<&(String, String)> = fields.iter().collect();
-    sorted.sort_by_key(|(name, _)| name.parse::<usize>().unwrap_or(usize::MAX));
-    let value = |old_field: &str| format!("old.{old_field}");
-    let body = if new_tuple {
-        format!(
-            "{path}({})",
-            sorted.iter().map(|(_, old_field)| value(old_field)).collect::<Vec<_>>().join(", ")
-        )
-    } else {
-        format!(
-            "{path} {{ {} }}",
-            fields
-                .iter()
-                .map(|(new_field, old_field)| format!("{new_field}: {}", value(old_field)))
-                .collect::<Vec<_>>()
-                .join(", ")
-        )
-    };
-    let _ = tuple;
-    Ok(format!(
-        "#[relation] fn {short}_relation_{number}{generics}(old: {old_type}) -> {new_type} {{ {body} }}"
-    ))
 }
 
 #[cfg(test)]

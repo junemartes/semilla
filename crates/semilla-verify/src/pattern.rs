@@ -133,11 +133,11 @@ pub fn check(context: &Context<'_, impl ExprOracle + ?Sized>, claim: &Claim) -> 
     }
     // The scope: one item (the anchor), or the whole workspace.
     // The scope: an item, or a module or a crate (all its items).
-    let scope = claim.at.as_ref().map(|a| a.item.clone());
-    let in_scope = |item: &str| {
-        scope
-            .as_ref()
-            .is_none_or(|scope| item == scope || item.starts_with(&format!("{scope}::")))
+    let rewrite = Rewrite {
+        context,
+        pattern: &pattern,
+        to,
+        scope: claim.at.as_ref().map(|a| a.item.clone()),
     };
     // `sites`: `all` (the default), or the exact list of the site anchors.
     let listed: Option<Vec<String>> = match claim.args.get("sites") {
@@ -150,40 +150,9 @@ pub fn check(context: &Context<'_, impl ExprOracle + ?Sized>, claim: &Claim) -> 
     let mut explains = Vec::new();
     let mut rewritten = Vec::new();
     for (index, edit) in context.edits.iter().enumerate() {
-        let (Some(before_anchor), Some(after_anchor)) = (&edit.before, &edit.after) else {
-            continue;
-        };
-        if !in_scope(&before_anchor.item) {
-            continue;
-        }
-        // Walk up from the edit to the site that matches the pattern.
-        let mut site = before_anchor.clone();
-        let mut after_site = after_anchor.clone();
-        loop {
-            if let Some(node) = semilla_syntax::resolve_node(context.before, &site) {
-                let mut bindings = BTreeMap::new();
-                if matches(&pattern, node, &mut bindings) {
-                    let expected = instantiate(to, &bindings);
-                    let actual = semilla_syntax::resolve_node(context.after, &after_site).map(canonical);
-                    if expected.is_some() && expected == actual {
-                        explains.push(index);
-                        rewritten.push(site.clone());
-                    }
-                    break;
-                }
-            }
-            match (site.parent(), after_site.parent()) {
-                (Some(parent), Some(after_parent))
-                    if !parent.path.is_empty() && !matches!(parent.path.last(), Some(Segment::Stmt(_))) || site.path.len() > 1 =>
-                {
-                    site = parent;
-                    after_site = after_parent;
-                }
-                _ => break,
-            }
-            if site.path.is_empty() {
-                break;
-            }
+        if let Some(site) = rewrite.rewritten_site(edit) {
+            explains.push(index);
+            rewritten.push(site);
         }
     }
     if explains.is_empty() {
@@ -191,21 +160,7 @@ pub fn check(context: &Context<'_, impl ExprOracle + ?Sized>, claim: &Claim) -> 
     }
 
     if all_sites {
-        let mut missed = Vec::new();
-        for item in context.before.items.values().filter(|item| in_scope(&item.path)) {
-            let Some(body) = &item.body else { continue };
-            let mut found = Vec::new();
-            sites(&pattern, body, &mut found);
-            for (path, _, _) in found {
-                let anchor = to_anchor(&item.path, &path);
-                if !rewritten
-                    .iter()
-                    .any(|done| done == &anchor || done.contains(&anchor) || anchor.contains(done))
-                {
-                    missed.push(anchor.to_string());
-                }
-            }
-        }
+        let missed = rewrite.missed(&rewritten);
         if !missed.is_empty() {
             let mut result = outcome(
                 ClaimStatus::Refuted {
@@ -240,6 +195,88 @@ pub fn check(context: &Context<'_, impl ExprOracle + ?Sized>, claim: &Claim) -> 
     result.before = Some(from.to_string());
     result.after = Some(to.to_string());
     result
+}
+
+/// One `rewrite-pattern` claim: the pattern `from` and the text `to`, in its scope.
+struct Rewrite<'a, 'c, E: ExprOracle + ?Sized> {
+    context: &'a Context<'c, E>,
+    pattern: &'a Node,
+    to: &'a str,
+    scope: Option<String>,
+}
+
+impl<E: ExprOracle + ?Sized> Rewrite<'_, '_, E> {
+    /// True if the item is in the scope of the claim.
+    fn in_scope(&self, item: &str) -> bool {
+        self.scope
+            .as_ref()
+            .is_none_or(|scope| item == scope || item.starts_with(&format!("{scope}::")))
+    }
+
+    /// The site of the edit that matches the pattern before and equals `to` after, if any.
+    /// The walk goes up from the edit to the first site that matches the pattern.
+    fn rewritten_site(&self, edit: &semilla_syntax::Edit) -> Option<Anchor> {
+        let (Some(before_anchor), Some(after_anchor)) = (&edit.before, &edit.after) else {
+            return None;
+        };
+        if !self.in_scope(&before_anchor.item) {
+            return None;
+        }
+        let mut site = before_anchor.clone();
+        let mut after_site = after_anchor.clone();
+        loop {
+            if let Some(found) = self.match_at(&site, &after_site) {
+                return found.then_some(site);
+            }
+            match (site.parent(), after_site.parent()) {
+                (Some(parent), Some(after_parent))
+                    if !parent.path.is_empty() && !matches!(parent.path.last(), Some(Segment::Stmt(_))) || site.path.len() > 1 =>
+                {
+                    site = parent;
+                    after_site = after_parent;
+                }
+                _ => return None,
+            }
+            if site.path.is_empty() {
+                return None;
+            }
+        }
+    }
+
+    /// `None` if the site does not match the pattern; else true if the site after equals `to`
+    /// with the bindings of the match.
+    fn match_at(&self, site: &Anchor, after_site: &Anchor) -> Option<bool> {
+        let node = semilla_syntax::resolve_node(self.context.before, site)?;
+        let mut bindings = BTreeMap::new();
+        if !matches(self.pattern, node, &mut bindings) {
+            return None;
+        }
+        let expected = instantiate(self.to, &bindings);
+        let actual = semilla_syntax::resolve_node(self.context.after, after_site).map(canonical);
+        Some(expected.is_some() && expected == actual)
+    }
+
+    /// The sites in the scope that match the pattern and that no rewritten site covers.
+    fn missed(&self, rewritten: &[Anchor]) -> Vec<String> {
+        let mut missed = Vec::new();
+        for item in self.context.before.items.values().filter(|item| self.in_scope(&item.path)) {
+            let Some(body) = &item.body else { continue };
+            let mut found = Vec::new();
+            sites(self.pattern, body, &mut found);
+            missed.extend(
+                found
+                    .into_iter()
+                    .map(|(path, _, _)| to_anchor(&item.path, &path))
+                    .filter(|anchor| {
+                        !rewritten
+                            .iter()
+                            .any(|done| done == anchor || done.contains(anchor) || anchor.contains(done))
+                    })
+                    .map(|anchor| anchor.to_string()),
+            );
+        }
+        missed
+    }
 }
 
 fn outcome(status: ClaimStatus, explains: Vec<usize>) -> Outcome {

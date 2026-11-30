@@ -32,6 +32,10 @@ use semilla_syntax::{Edit, EditKind, Renames, Workspace};
 
 use crate::StepOutcome;
 
+mod fit;
+
+pub use fit::fit_line;
+
 fn edit_status(kind: EditKind, covered: bool) -> Status {
     if !covered {
         return Status::Uncovered;
@@ -1277,7 +1281,7 @@ fn is_spotlight_line(line: &str) -> bool {
 fn spotlight_runs(
     order: &[&semilla_core::report::Fact],
     names: bool,
-    place_of: &dyn Fn(&semilla_core::report::Fact) -> Result<usize, usize>,
+    place_of: &impl Fn(&semilla_core::report::Fact) -> Result<usize, usize>,
 ) -> Vec<Option<(usize, usize)>> {
     let none = Shared::default();
     let lines: Vec<Option<String>> = order
@@ -1306,215 +1310,6 @@ fn spotlight_runs(
 
 /// The longest line of the text output (design 38.5), in characters.
 pub const LINE_MAX: usize = 500;
-
-/// A line of the text output with at most [`LINE_MAX`] characters (design 38.5). A long list
-/// (items with ", " between them) shows its first items and its last items, with the count of
-/// the items that it does not show. Each other long line shows its start and its end. The cut
-/// names `command`, which shows the full line (R76.1-1): the command of the fact for a line of
-/// a fact, else the command of the step.
-///
-/// [R66.10-6] The cut keeps each result of a check: a result word ("equivalent", "different",
-/// "not decided", "not checked", also with "alone") and the list of its configurations ("in dev,
-/// release, dev, no default features (libraries and binaries only)"). If the cut above hides a
-/// part of a result, the cut hides other text in its place, in this order: items in the middle
-/// of the longest list of code names (items in backquotes, such as the inlined callees of a
-/// proof); items in the middle of the longest list with no result; characters in the middle of
-/// the longest text with no result. A cut that hides no part of a result stays as it was, so the
-/// lines with no result (the lines of phase 1 and of the syntax-only check) keep their text.
-#[must_use]
-pub fn fit_line(line: &str, command: &str) -> String {
-    const HEAD: usize = 300;
-    const TAIL: usize = 100;
-    let count = |text: &str| text.chars().count();
-    // R71.1-1: a line with a text in the form of the size rule has no cut: the rule bounds its
-    // unchanged parts, and its changed parts show in full.
-    if count(line) <= LINE_MAX || line.contains(semilla_core::budget::LARGE_TEXT_MARK) {
-        return line.to_string();
-    }
-    let full = format!("`{command}` shows the full line");
-    let full = full.as_str();
-    let parts: Vec<&str> = line.split(", ").collect();
-    // The byte range of each item in the line.
-    let mut ranges: Vec<(usize, usize)> = Vec::new();
-    let mut at = 0;
-    for part in &parts {
-        ranges.push((at, at + part.len()));
-        at += part.len() + 2;
-    }
-    let results = result_ranges(line);
-    let touches = |from: usize, to: usize| results.iter().any(|(a, b)| from < *b && *a < to);
-    // The cut of a list: its first items and its last items.
-    let mut old: Option<(String, (usize, usize))> = None;
-    if parts.len() >= 6 {
-        let mut head = 0;
-        let mut size = 0;
-        while head < parts.len() && size + count(parts[head]) + 2 <= HEAD {
-            size += count(parts[head]) + 2;
-            head += 1;
-        }
-        let mut tail = 0;
-        let mut size = 0;
-        while tail + head < parts.len() && size + count(parts[parts.len() - 1 - tail]) + 2 <= TAIL {
-            size += count(parts[parts.len() - 1 - tail]) + 2;
-            tail += 1;
-        }
-        if head >= 1 && tail >= 1 && head + tail < parts.len() {
-            let hidden = parts.len() - head - tail;
-            let text = format!(
-                "{}, … ({hidden} items more; {full}) …, {}",
-                parts[..head].join(", "),
-                parts[parts.len() - tail..].join(", ")
-            );
-            old = Some((text, (ranges[head].0, ranges[parts.len() - tail - 1].1)));
-        }
-    }
-    let old = old.unwrap_or_else(|| {
-        let chars: Vec<char> = line.chars().collect();
-        let start: String = chars[..HEAD].iter().collect();
-        let end: String = chars[chars.len() - TAIL..].iter().collect();
-        (
-            format!("{start}… ({} characters more; {full}) …{end}", chars.len() - HEAD - TAIL),
-            (start.len(), line.len() - end.len()),
-        )
-    });
-    if !touches(old.1.0, old.1.1) {
-        return old.0;
-    }
-    // The longest run of items with a test: the cut hides items in its middle.
-    let list_cut = |keep: &dyn Fn(usize) -> bool| -> Option<String> {
-        let mut best: Option<(usize, usize)> = None;
-        let mut index = 0;
-        while index < parts.len() {
-            if !keep(index) {
-                index += 1;
-                continue;
-            }
-            let mut end = index;
-            while end < parts.len() && keep(end) {
-                end += 1;
-            }
-            if best.is_none_or(|(a, b)| end - index > b - a) {
-                best = Some((index, end));
-            }
-            index = end;
-        }
-        let (start, end) = best.filter(|(start, end)| end - start >= 3)?;
-        // Keep the first items of the run and its last item; hide the fewest items.
-        (1..end - start - 1)
-            .rev()
-            .map(|kept| (kept, end - start - 1 - kept))
-            .map(|(kept, hidden)| {
-                format!(
-                    "{}, … ({hidden} items more; {full}) …, {}",
-                    parts[..start + kept].join(", "),
-                    parts[end - 1..].join(", ")
-                )
-            })
-            .find(|text| count(text) <= LINE_MAX)
-    };
-    let code = |index: usize| {
-        let part = parts[index].trim_end_matches([')', ';', '.']);
-        part.len() >= 2 && part.starts_with('`') && part.ends_with('`')
-    };
-    let free = |index: usize| !touches(ranges[index].0, ranges[index].1);
-    if let Some(text) = list_cut(&|index| code(index) && free(index)) {
-        return text;
-    }
-    if let Some(text) = list_cut(&free) {
-        return text;
-    }
-    // The longest text with no result and no cut mark: the cut hides characters in its middle,
-    // one text after another.
-    let marker = |hidden: usize| format!("… ({hidden} characters more; {full}) …");
-    let mut text = line.to_string();
-    for _ in 0..4 {
-        if count(&text) <= LINE_MAX {
-            return text;
-        }
-        let mut kept = result_ranges(&text);
-        let mut search = 0;
-        while let Some(offset) = text[search..].find(full) {
-            let at = search + offset;
-            let from = text[..at].rfind("… (").unwrap_or(at);
-            let to = text[at..].find(") …").map_or(at + full.len(), |end| at + end + ") …".len());
-            kept.push((from, to));
-            search = to;
-        }
-        kept.sort_unstable();
-        let mut gaps: Vec<(usize, usize)> = Vec::new();
-        let mut from = 0;
-        for (a, b) in kept {
-            if a > from {
-                gaps.push((from, a));
-            }
-            from = from.max(b);
-        }
-        if from < text.len() {
-            gaps.push((from, text.len()));
-        }
-        let Some((a, b)) = gaps.into_iter().max_by_key(|(a, b)| count(&text[*a..*b])) else {
-            break;
-        };
-        let gap: Vec<usize> = text[a..b].char_indices().map(|(offset, _)| a + offset).collect();
-        let need = count(&text) - LINE_MAX + count(&marker(count(&text)));
-        // Keep 10 characters at each end of the text.
-        let Some(room) = gap.len().checked_sub(20).filter(|room| *room > count(&marker(gap.len()))) else {
-            break;
-        };
-        let hidden = need.min(room);
-        let first = (gap.len() - hidden) / 2;
-        let (cut_from, cut_to) = (gap[first], gap.get(first + hidden).copied().unwrap_or(b));
-        text = format!("{}{}{}", &text[..cut_from], marker(count(&text[cut_from..cut_to])), &text[cut_to..]);
-    }
-    if count(&text) <= LINE_MAX {
-        return text;
-    }
-    old.0
-}
-
-/// The byte ranges of the results of a check in a line (R66.10-6): a result word, "alone", and
-/// the list of its configurations after " in " (to the start of the cause: ": ", "; ", or " (",
-/// but not " (libraries and binaries only)").
-fn result_ranges(line: &str) -> Vec<(usize, usize)> {
-    // The mark of a configuration that builds only the libraries and the binaries.
-    let only = semilla_core::report::ConfigNote::NARROW;
-    let bytes = line.as_bytes();
-    let mut found = Vec::new();
-    for word in crate::equiv::result_words() {
-        let mut search = 0;
-        while let Some(offset) = line[search..].find(word) {
-            let start = search + offset;
-            search = start + word.len();
-            if start > 0 && bytes[start - 1].is_ascii_alphanumeric() {
-                continue;
-            }
-            let mut end = start + word.len();
-            if line[end..].starts_with(" alone") {
-                end += " alone".len();
-            }
-            let rest = &line[end..];
-            let ends = rest.is_empty() || [" in ", ": ", "; ", " (", ")", ",", ";"].iter().any(|next| rest.starts_with(next));
-            if !ends {
-                continue;
-            }
-            if rest.starts_with(" in ") {
-                end += " in ".len();
-                while end < line.len() {
-                    let rest = &line[end..];
-                    if rest.starts_with(only) {
-                        end += only.len();
-                    } else if rest.starts_with(": ") || rest.starts_with("; ") || rest.starts_with(" (") || rest.starts_with(" …") {
-                        break;
-                    } else {
-                        end += rest.chars().next().map_or(1, char::len_utf8);
-                    }
-                }
-            }
-            found.push((start, end));
-        }
-    }
-    found
-}
 
 /// The facts of one step of the text report (design 37.13 to 37.18).
 /// - The order of the facts follows [`rank`]. A fact keeps its number.
@@ -1836,7 +1631,7 @@ struct Block {
 /// The lines of the tags of one step (design 55.3): each tag with its facts, in the order of
 /// the agent, then the group of the facts in no tag, then the facts with no position.
 /// `blocks` gives the lines of the facts of one group. A step with no tag gives no line.
-pub fn tag_lines(step: &StepReport, blocks: &dyn Fn(TagGroup) -> Vec<String>) -> Vec<String> {
+pub fn tag_lines(step: &StepReport, blocks: &impl Fn(TagGroup) -> Vec<String>) -> Vec<String> {
     let mut lines = Vec::new();
     if step.tags.is_empty() {
         return lines;
@@ -1885,7 +1680,7 @@ pub fn tag_lines(step: &StepReport, blocks: &dyn Fn(TagGroup) -> Vec<String>) ->
 /// The lines of the facts of the agent and of the gap list of one step (design 54.5, parts 1
 /// and 2). `below` gives the lines of the facts that are below one fact of the agent. With
 /// `limit`, the gap list shows its first lines and a count.
-pub fn agent_lines(step: &StepReport, limit: Option<usize>, below: &dyn Fn(usize) -> Vec<String>) -> Vec<String> {
+pub fn agent_lines(step: &StepReport, limit: Option<usize>, below: &impl Fn(usize) -> Vec<String>) -> Vec<String> {
     let mut lines = Vec::new();
     if !step.agent_facts.is_empty() {
         lines.push(format!("  facts of the agent ({}):", semilla_core::report::AGENT_FACTS_NOTE));
