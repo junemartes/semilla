@@ -41,10 +41,10 @@ accepted: step 0 "the change" stored in group G1 "the change"
 build check: passes (the build of the compiled check)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed lines: 4; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 4; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 4 (1 statement); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 0 real edits, 0 not mapped
-  syntax only:
+  changed lines: 4; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 4; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 4 (1 statement); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped
+  real edits:
   item `depot::sep#0`:
-  ◆ f1 add, syntax only (Semilla; R92.3-1, no MIR element and no partner; reached from `depot::sep#1`, `depot::sep#2`, `depot::sep#3` (the name record)): added `depot::sep#0` (the public API is not known: the compiler did not see the code: `cfg(target_os = "none")` is false) [added · no compare]
+  ◆ f1 add (Semilla; R123-3, no checked configuration compiles): added `depot::sep#0` (the public API is not known: the compiler did not see the code: `cfg(target_os = "none")` is false) [added · no compare]
       proposed by Semilla, not confirmed by the agent: a spotlight: a new item with an attribute that can change the behavior: `cfg` on `depot::sep#0`; inactive code: no checked configuration compiles the changed code (`#[cfg(target_os = "none")]` at src/lib.rs:1; not on this target), so Semilla did not compare the edit; to confirm it: `s.reason_for("depot::sep#0", "");`
       note: no compare: no checked configuration compiles `depot::sep#0`
       ! spotlight: a new item with an attribute that can change the behavior: `cfg` on `depot::sep#0`; inactive code: no checked configuration compiles the changed code (`#[cfg(target_os = "none")]` at src/lib.rs:1; not on this target), so Semilla did not compare the edit; it needs a reason: --reason 'depot::sep#0=…'
@@ -56,5 +56,5 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
 
 remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no proposal; 4 proposed by Semilla (1 statement)
 === positions
-◆ f1 add, syntax only (Semilla; R92.3-1, no MIR element and no partner; reached from `depot::sep#1`, `depot::sep#2`, `depot::sep#3` (the name record)): added `depot::sep#0` (the public API is not known: the compiler did not see the code: `cfg(target_os = "none")` is false) [added · no compare]
+◆ f1 add (Semilla; R123-3, no checked configuration compiles): added `depot::sep#0` (the public API is not known: the compiler did not see the code: `cfg(target_os = "none")` is false) [added · no compare]
     lines: src/lib.rs:1-4

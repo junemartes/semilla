@@ -46,7 +46,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
   changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
     MIR changes with no claim: `depot::imp::open` (src/unix.rs:1): the full compare: `#[same(depot::imp::open)] fn open_same() {}`; a difference: `#[change(depot::imp::open)] fn open_change() -> bool { … }` or `#[different(depot::imp::open)] fn open_different() -> bool { … }`
-  changed lines: 4; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 4; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 4 (2 statements); no proposal: 0 (0 hunks); changed nodes: 2 in 3 entries, 2 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
+  changed lines: 4; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 4; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 4 (2 statements); no proposal: 0 (0 hunks); changed nodes: 2 in 3 entries, 3 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
   real edits:
   file `src/other.rs`:
   ◆ f3 replace (Semilla; R90.3-2, no changed node (the fact of today)): src/other.rs: each edit of this file is in code that no checked configuration compiles [text · no compare]
@@ -58,10 +58,9 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       proposed by Semilla, not confirmed by the agent: no graph data: Semilla is not sure that the edit keeps the shape of the control flow; to confirm it: `s.changed("depot::imp#0::open", "");`
       affected bodies: depot::imp#0::open
       equivalence: MIR changes
-  syntax only:
   item `depot::imp#1::open`:
-  ◆ f2 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): changed literal `5` → `6` at `depot::imp#1::open/tail` [semantics · no compare]
-      proposed by Semilla, not confirmed by the agent: no compiled code: Semilla cannot check the shape of the control flow (semantics with no MIR element); to confirm it: `s.changed("depot::imp#1::open", "");`
+  ◆ f2 replace (Semilla; R123-3, no checked configuration compiles): changed literal `5` → `6` at `depot::imp#1::open/tail` [semantics · no compare]
+      proposed by Semilla, not confirmed by the agent: an edit with no compare of its compiled code: Semilla does not say that the compiled code is equal; the note gives the cause; to confirm it: `s.changed("depot::imp#1::open", "");`
       note: no compare: no checked configuration compiles `depot::imp#1::open`
   cover: each of the 4 changed line(s) is in a fact
   map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
@@ -78,5 +77,5 @@ remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no proposal; 4 proposed b
     no position
 ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `3` → `4` at `depot::imp#0::open/tail` [semantics · code different]
     lines: src/unix.rs:2, src/unix.rs:-2
-◆ f2 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): changed literal `5` → `6` at `depot::imp#1::open/tail` [semantics · no compare]
+◆ f2 replace (Semilla; R123-3, no checked configuration compiles): changed literal `5` → `6` at `depot::imp#1::open/tail` [semantics · no compare]
     lines: src/other.rs:2, src/other.rs:-2

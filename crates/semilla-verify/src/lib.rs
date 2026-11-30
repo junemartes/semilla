@@ -1339,6 +1339,10 @@ fn verify_step_records<'a, B: BodyOracle, E: ExprOracle>(
         intent::apply(input, bodies, &mut plain);
         tags::apply(input, &mut plain);
         diffmap::entries(&mut plain, [input.before, input.after]);
+        diffmap::inner::OwnCompare {
+            trees: [input.before, input.after],
+        }
+        .apply(&mut plain);
         // [R98.2-1] Each graph change goes to one entry of the complete map (design 98).
         semilla_core::timing::phase(flowmap::PHASE, || flowmap::apply(input, &mut plain));
         semilla_core::timing::phase("the comments of the facts", || comments::apply(input, &mut plain));
@@ -1385,6 +1389,10 @@ fn verify_step_records<'a, B: BodyOracle, E: ExprOracle>(
     intent::apply(input, bodies, &mut outcome);
     tags::apply(input, &mut outcome);
     diffmap::entries(&mut outcome, [input.before, input.after]);
+    diffmap::inner::OwnCompare {
+        trees: [input.before, input.after],
+    }
+    .apply(&mut outcome);
     // [R98.2-1] Each graph change goes to one entry of the complete map (design 98).
     semilla_core::timing::phase(flowmap::PHASE, || flowmap::apply(input, &mut outcome));
     semilla_core::timing::phase("the comments of the facts", || comments::apply(input, &mut outcome));
@@ -3226,7 +3234,7 @@ impl CompareInputs<'_> {
                     continue;
                 }
                 fact.compare = Compare::NoCompare;
-                note(fact, format!("{} no checked configuration compiles `{item}`", uncompiled::NO_COMPARE));
+                note(fact, format!("{} {} `{item}`", uncompiled::NO_COMPARE, uncompiled::NO_CONFIGURATION));
                 continue;
             }
             // An added or a removed item with no body (a type, a trait) has no compiled code. An

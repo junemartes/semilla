@@ -811,6 +811,41 @@ fn equal_label_problems(output: &str) -> Vec<String> {
     problems
 }
 
+/// Property 25 (design 123, R123-2, R123-3): the tag of an entry and the lines below it come
+/// from one value. No entry has the tag "code equal" with a line that says that its compiled code
+/// differs ("judgment: different", "equivalence: MIR changes", "differs under the name map"), and no entry has
+/// the tag "code different" with the line "equivalence: equivalent (proved by equal MIR)". No
+/// entry of code that no checked configuration compiles has the mark "syntax only".
+fn tag_problems(output: &str) -> Vec<String> {
+    facts(output)
+        .iter()
+        .filter_map(|fact| {
+            let equal = fact.head.contains(" · code equal]")
+                && fact.subs.iter().any(|sub| {
+                    sub.contains("judgment: different") || sub.starts_with("equivalence: MIR changes") || sub.contains("differs under the name map")
+                });
+            let different = fact.head.contains(" · code different]")
+                && fact
+                    .subs
+                    .iter()
+                    .any(|sub| sub.starts_with("equivalence: equivalent (proved by equal MIR)"));
+            let inactive = fact.head.contains(", syntax only (")
+                && fact
+                    .subs
+                    .iter()
+                    .any(|sub| sub.starts_with("note: no compare: no checked configuration compiles"));
+            [
+                (equal, "the tag \"code equal\" and a line of different compiled code"),
+                (different, "the tag \"code different\" and the line of equal MIR"),
+                (inactive, "the mark \"syntax only\" on code that no checked configuration compiles"),
+            ]
+            .into_iter()
+            .find(|(found, _)| *found)
+            .map(|(_, what)| format!("{what}: {}", fact.head))
+        })
+        .collect()
+}
+
 /// True for the text of a check or a graph line that says that the compiled code changes: "MIR
 /// changes", or a changed call target that no check explains.
 fn changed_code_line(text: Option<&str>) -> bool {
@@ -2277,8 +2312,8 @@ fn checked_entries(output: &str, state: &str, problems: &mut Vec<String>) -> BTr
                 || rest.starts_with(&format!("{kind}, syntax only ("))
                 || rest.starts_with(&format!("{kind}, the order can matter ("))
         });
-        // [R92.4-1] [R92.3-1] [R94.1-1] [R95.1-1] [R97.3-1] [R103.4-1] [R110.6-3] [R120.7-1] The rules of designs
-        // 92, 94, 95, 97, 103, 110, and 120 check an entry too.
+        // [R92.4-1] [R92.3-1] [R94.1-1] [R95.1-1] [R97.3-1] [R103.4-1] [R110.6-3] [R120.7-1] [R123-3] The rules of
+        // designs 92, 94, 95, 97, 103, 110, 120, and 123 check an entry too.
         let checked = rest.split_once("): ").is_some_and(|(head, _)| {
             head.contains("; R90.")
                 || head.contains("; R92.")
@@ -2290,6 +2325,7 @@ fn checked_entries(output: &str, state: &str, problems: &mut Vec<String>) -> BTr
                 || head.contains("; R110.")
                 || head.contains("; R111.")
                 || head.contains("; R120.")
+                || head.contains("; R123-")
                 || head.split_once("; the same check as ").is_some_and(|(_, id)| {
                     named.insert(id.split([';', ' ']).next().unwrap_or("").to_string());
                     true
@@ -3157,6 +3193,12 @@ fn check(case: &Case) -> Result<Outcome, String> {
     // (design 111, R111.8-3).
     for problem in equal_label_problems(&output) {
         work.fail("equal_label", problem);
+    }
+
+    // Property 25: the tag of an entry never contradicts a line of the entry (design 123,
+    // R123-2), and code that no checked configuration compiles is never "syntax only" (R123-3).
+    for problem in tag_problems(&output) {
+        work.fail("tag", problem);
     }
 
     // Property 2: no fact has an old text that is equal to its new text.

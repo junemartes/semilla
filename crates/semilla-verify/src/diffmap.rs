@@ -25,6 +25,7 @@ use semilla_syntax::{Edit, EditKind, ItemKind, Workspace};
 use crate::StepOutcome;
 
 mod control;
+pub(crate) mod inner;
 mod member;
 mod trim;
 pub(crate) use control::{CONTROL_WORDS, RULE_CONTROL};

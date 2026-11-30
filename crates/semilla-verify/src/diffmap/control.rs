@@ -15,6 +15,9 @@ pub(crate) const RULE_CONTROL: &str = "R111.1-1";
 /// [R111.2-1] The rule of an added or a removed node that owns no element of its own.
 pub(crate) const RULE_NO_OWN_CODE: &str = "R111.2-1";
 
+/// [R111.2-1] The words of the check of a node that owns no MIR element (R123-1 reads them).
+pub(crate) const OWN_CODE_WORDS: &str = "no compare of its own code";
+
 /// [R111.1-1] The words of the check before the change of the control dependence.
 pub(crate) const CONTROL_WORDS: &str = "its control dependence changes: ";
 
@@ -43,7 +46,7 @@ impl Context<'_> {
                     EntryKind::Replace,
                     false,
                     super::RULE_REPLACE,
-                    format!("a changed inner item with no MIR element of its own ({RULE_NO_OWN_CODE}): no compare of its own code"),
+                    format!("a changed inner item with no MIR element of its own ({RULE_NO_OWN_CODE}): {OWN_CODE_WORDS}"),
                 );
             }
             _ => return self.control(edit).map_or(found, |change| Self::moved(&change)),
@@ -55,7 +58,7 @@ impl Context<'_> {
             kind,
             false,
             RULE_ADD,
-            format!("{side} node with no MIR element of its own ({RULE_NO_OWN_CODE}): no compare of its own code"),
+            format!("{side} node with no MIR element of its own ({RULE_NO_OWN_CODE}): {OWN_CODE_WORDS}"),
         )
     }
 

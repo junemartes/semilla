@@ -48,14 +48,14 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
     intent: "The bench uses a larger input."
     changed bodies: no changed body
-  changed lines: 2; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 0 real edits, 0 not mapped
+  changed lines: 2; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped
   what each statement proves:
   s.intent at .semilla/intent/step.rs:3 (group `bench`): shown
   check: the intent of the step: Semilla does not check it
   no proposal: 0 of 2 changed line(s) after the file
-  syntax only:
+  real edits:
   item `shop::bench_fee`:
-  ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): changed literal `100` → `200` at `shop::bench_fee/tail/args[0]` [semantics · no compare]
+  ◆ f1 replace (Semilla; R123-3, no checked configuration compiles the changed code (`#[cfg(feature = "bench")]` at src/lib.rs:5; `--features bench` checks it), so Semilla did not compare the edit): changed literal `100` → `200` at `shop::bench_fee/tail/args[0]` [semantics · no compare]
       proposed by Semilla, not confirmed by the agent: a spotlight: inactive code: no checked configuration compiles the changed code (`#[cfg(feature = "bench")]` at src/lib.rs:5; `--features bench` checks it), so Semilla did not compare the edit; to confirm it: `s.reason_for("shop::bench_fee", "");`
       note: no compare: no checked configuration compiles `shop::bench_fee`
       ! spotlight: inactive code: no checked configuration compiles the changed code (`#[cfg(feature = "bench")]` at src/lib.rs:5; `--features bench` checks it), so Semilla did not compare the edit; it needs a reason: --reason 'shop::bench_fee/tail/args[0]=…'
@@ -67,5 +67,5 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
 
 remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 2 proposed by Semilla (1 statement)
 === positions
-◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): changed literal `100` → `200` at `shop::bench_fee/tail/args[0]` [semantics · no compare]
+◆ f1 replace (Semilla; R123-3, no checked configuration compiles the changed code (`#[cfg(feature = "bench")]` at src/lib.rs:5; `--features bench` checks it), so Semilla did not compare the edit): changed literal `100` → `200` at `shop::bench_fee/tail/args[0]` [semantics · no compare]
     lines: src/lib.rs:7, src/lib.rs:-7

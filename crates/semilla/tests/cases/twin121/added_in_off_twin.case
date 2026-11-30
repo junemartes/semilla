@@ -66,7 +66,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
     ✗ false: i1 `#[new(shop::word::slow)] fn slow_form__added_1()`: not placed: `shop::word::slow` has no item of the compiler; the compiler did not see the code: a false `cfg` removes `word` in each checked configuration of the new version: `cfg(feature = "tables")` (R112.2-2) (R105.3-8)
     changed bodies: no changed body
-  changed lines: 4; stated: 0 (form: 0, sentence only: 0; 1 statement, 1 explain no line); for Semilla: 4; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 4 (1 statement); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 0 real edits, 0 not mapped
+  changed lines: 4; stated: 0 (form: 0, sentence only: 0; 1 statement, 1 explain no line); for Semilla: 4; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 4 (1 statement); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped
   the errors of the intent files (the compiler; each statement at an error is false):
   > error[E0425]: cannot find value `slow` in module `after::shop::word`
   >  --> .semilla/intent/step.rs:3:32
@@ -83,9 +83,9 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   s.added at .semilla/intent/step.rs:3 (group `slow_form`, i1): not placed; only it explains 0 changed line(s)
   cause: not placed: `shop::word::slow` has no item of the compiler; the compiler did not see the code: a false `cfg` removes `word` in each checked configuration of the new version: `cfg(feature = "tables")` (R112.2-2)
   no proposal: 0 of 4 changed line(s) after the file
-  syntax only:
+  real edits:
   item `shop::word#0::slow`:
-  ◆ f1 add, syntax only (Semilla; R90.2-6, no MIR element; the matcher): added `shop::word#0::slow` (the public API is not known: the compiler did not see the code: `cfg(feature = "tables")` is false) [added · no compare]
+  ◆ f1 add (Semilla; R123-3, no checked configuration compiles the changed code (`#[cfg(feature = "tables")]` at src/lib.rs:1; `--features tables` checks it), so Semilla did not compare the edit): added `shop::word#0::slow` (the public API is not known: the compiler did not see the code: `cfg(feature = "tables")` is false) [added · no compare]
       proposed by Semilla, not confirmed by the agent: a spotlight: inactive code: no checked configuration compiles the changed code (`#[cfg(feature = "tables")]` at src/lib.rs:1; `--features tables` checks it), so Semilla did not compare the edit; to confirm it: `s.reason_for("shop::word#0::slow", "");`
       note: no compare: no checked configuration compiles `shop::word#0::slow`
       ! spotlight: inactive code: no checked configuration compiles the changed code (`#[cfg(feature = "tables")]` at src/lib.rs:1; `--features tables` checks it), so Semilla did not compare the edit; it needs a reason: --reason 'shop::word#0::slow=…'

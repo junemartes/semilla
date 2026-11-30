@@ -1,0 +1,77 @@
+note: a function under a feature that the checked configuration does not turn on changes: the entry says that the checked configuration does not compile it, with the condition and the option that checks it; it is never "syntax only"
+=== both Cargo.toml
+[package]
+name = "depot"
+version = "0.1.0"
+edition = "2021"
+
+[features]
+serde = []
+=== old src/lib.rs
+pub fn plain(n: u32) -> u32 {
+    n + 1
+}
+
+#[cfg(feature = "serde")]
+pub fn encode(n: u32) -> u32 {
+    n * 2
+}
+
+#[cfg(test)]
+mod tests {
+    #[cfg(feature = "serde")]
+    #[test]
+    fn encodes() {
+        assert_eq!(super::encode(3), 6);
+    }
+}
+=== new src/lib.rs
+pub fn plain(n: u32) -> u32 {
+    n + 1
+}
+
+#[cfg(feature = "serde")]
+pub fn encode(n: u32) -> u32 {
+    n * 3
+}
+
+#[cfg(test)]
+mod tests {
+    #[cfg(feature = "serde")]
+    #[test]
+    fn encodes() {
+        assert_eq!(super::encode(3), 9);
+    }
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  ! features that no checked configuration enables: `depot/serde` (`--features serde` checks it); no result covers the code or the dependencies that they enable
+  changed lines: 4; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 4; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 4 (2 statements); no proposal: 0 (0 hunks); changed nodes: 2 in 2 entries, 2 real edits, 0 not mapped
+  real edits:
+  item `depot::encode`:
+  ◆ f1 replace (Semilla; R123-3, no checked configuration compiles the changed code (`#[cfg(feature = "serde")]` at src/lib.rs:5; `--features serde` checks it), so Semilla did not compare the edit): changed literal `2` → `3` at `depot::encode/tail/rhs` [semantics · no compare]
+      proposed by Semilla, not confirmed by the agent: a spotlight: inactive code: no checked configuration compiles the changed code (`#[cfg(feature = "serde")]` at src/lib.rs:5; `--features serde` checks it), so Semilla did not compare the edit; to confirm it: `s.reason_for("depot::encode", "");`
+      note: no compare: no checked configuration compiles `depot::encode`
+      ! spotlight: inactive code: no checked configuration compiles the changed code (`#[cfg(feature = "serde")]` at src/lib.rs:5; `--features serde` checks it), so Semilla did not compare the edit; it needs a reason: --reason 'depot::encode/tail/rhs=…'
+  item `depot::tests::encodes`:
+  ◆ f2 replace (Semilla; R123-3, no checked configuration compiles the changed code (`#[cfg(feature = "serde")]` at src/lib.rs:12; `--features serde` checks it), so Semilla did not compare the edit): changed literal `6` → `9` at `depot::tests::encodes/S0/args[1]` [semantics · no compare]
+      proposed by Semilla, not confirmed by the agent: a spotlight: inactive code: no checked configuration compiles the changed code (`#[cfg(feature = "serde")]` at src/lib.rs:12; `--features serde` checks it), so Semilla did not compare the edit; to confirm it: `s.reason_for("depot::tests::encodes", "");`
+      note: no compare: no checked configuration compiles `depot::tests::encodes`
+      ! spotlight: inactive code: no checked configuration compiles the changed code (`#[cfg(feature = "serde")]` at src/lib.rs:12; `--features serde` checks it), so Semilla did not compare the edit; it needs a reason: --reason 'depot::tests::encodes/S0/args[1]=…'
+  cover: each of the 4 changed line(s) is in a fact
+  map check: 0 compiled difference(s): 0 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+  ! spotlight: inactive code: depot::encode/tail/rhs (no checked configuration compiles `depot::encode`)
+  ! spotlight: inactive code: depot::tests::encodes/S0/args[1] (no checked configuration compiles `depot::tests::encodes`)
+  note: to check the changed code that no checked configuration compiles, add `--features serde` to the command (or `--configuration full`)
+
+remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no proposal; 4 proposed by Semilla (2 statements)
+=== positions
+◆ f1 replace (Semilla; R123-3, no checked configuration compiles the changed code (`#[cfg(feature = "serde")]` at src/lib.rs:5; `--features serde` checks it), so Semilla did not compare the edit): changed literal `2` → `3` at `depot::encode/tail/rhs` [semantics · no compare]
+    lines: src/lib.rs:7, src/lib.rs:-7
+◆ f2 replace (Semilla; R123-3, no checked configuration compiles the changed code (`#[cfg(feature = "serde")]` at src/lib.rs:12; `--features serde` checks it), so Semilla did not compare the edit): changed literal `6` → `9` at `depot::tests::encodes/S0/args[1]` [semantics · no compare]
+    lines: src/lib.rs:15, src/lib.rs:-15
