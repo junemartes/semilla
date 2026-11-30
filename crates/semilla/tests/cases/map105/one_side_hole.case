@@ -72,7 +72,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   no proposal: 0 of 2 changed line(s) after the file
   real edits:
   item `shop::charge`:
-  ◆ f1 replace (a1; R97.3-1, the form of `fn vip_fee__rewritten_1` holds at 1 site(s): `shop::charge` (src/lib.rs:11); 3 case(s): 1 removed, 2 new (form); at the first site the parameter `x` binds to `x`; a real edit that the statement states (statement 1); 2 nodes; one change (R92.6-1); the nodes of other kinds: n2 same code (R106.12-2)): moved statement `fee(x)` from `shop::charge/tail` to `shop::charge/S1/else/tail`; added `if` `if vip { low_fee(x) } else { fee(x) }` (inner statements: 1 moved to a different place; 1 not in a deleted statement: `low_fee(x)`) at `shop::charge/S1` [semantics · code different]
+  ◆ f1 replace (a1; R97.3-1, the form of `fn vip_fee__rewritten_1` holds at 1 site(s): `shop::charge` (src/lib.rs:11); 3 case(s): 1 removed, 2 new (form); at the first site the parameter `x` binds to `x`; a real edit that the statement states (statement 1); 2 nodes; one change (R92.6-1); the nodes of other kinds: n2 move (R106.12-2)): moved statement `fee(x)` from `shop::charge/tail` to `shop::charge/S1/else/tail`; added `if` `if vip { low_fee(x) } else { fee(x) }` (inner statements: 1 moved to a different place; 1 not in a deleted statement: `low_fee(x)`) at `shop::charge/S1` [semantics · code different]
       stated by a1: the form holds (`--same 'rewrite `fn vip_fee__rewritten_1` (the closure form, .semilla/intent/step.rs)'`)
       case 1 (each input): removed (before: returns `fee(x)`)
       case 2 (`vip` is `0`): new (after: returns `fee(x)`)
@@ -93,5 +93,5 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
 
 remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 0 proposed by Semilla (0 statements)
 === positions
-◆ f1 replace (a1; R97.3-1, the form of `fn vip_fee__rewritten_1` holds at 1 site(s): `shop::charge` (src/lib.rs:11); 3 case(s): 1 removed, 2 new (form); at the first site the parameter `x` binds to `x`; a real edit that the statement states (statement 1); 2 nodes; one change (R92.6-1); the nodes of other kinds: n2 same code (R106.12-2)): moved statement `fee(x)` from `shop::charge/tail` to `shop::charge/S1/else/tail`; added `if` `if vip { low_fee(x) } else { fee(x) }` (inner statements: 1 moved to a different place; 1 not in a deleted statement: `low_fee(x)`) at `shop::charge/S1` [semantics · code different]
+◆ f1 replace (a1; R97.3-1, the form of `fn vip_fee__rewritten_1` holds at 1 site(s): `shop::charge` (src/lib.rs:11); 3 case(s): 1 removed, 2 new (form); at the first site the parameter `x` binds to `x`; a real edit that the statement states (statement 1); 2 nodes; one change (R92.6-1); the nodes of other kinds: n2 move (R106.12-2)): moved statement `fee(x)` from `shop::charge/tail` to `shop::charge/S1/else/tail`; added `if` `if vip { low_fee(x) } else { fee(x) }` (inner statements: 1 moved to a different place; 1 not in a deleted statement: `low_fee(x)`) at `shop::charge/S1` [semantics · code different]
     lines: src/lib.rs:11, src/lib.rs:-11

@@ -13736,6 +13736,70 @@ Known defects and limits:
 
 **The case set.** 1010 cases (996 of the base and 14 new in `facts110/`). The expected texts of 72 cases change: the result text of a pair of code names the sites of pass A (`by the syntax (R110.1-1)`, the item paths of the tree) in each of them; 9 statements change their result, each by a rule of this section: false by the syntax for an edit that the closure does not state (`map101/if_err_to_call`, `map101/new_let_block`, `map101/result_in_place`, `map106p4/pair_no_syntax_fit`: a new `let`), holds by the syntax with the judgment "not decided: no compiled form of the fact" (`map105/compiler_error_other_statement`, `map105/generic_missing_bound`, `map107/feature_forms_not_built`, `map97/operand_twice`, `map97/param_new_side_no_partner`). No guarantee comes in. Property 20 has the new kind "result": 44 cases of the known list have it, each with a form that this part does not move to the syntax: `#[relation]` or `reshaped` (22 cases), `#[same]` (7), `moved_code`, `#[extract]`, or `#[inlined]` (12), `changed` alone (3).
 
+## 111. Batch 17c: a guarantee of Semilla that is not true, and call changes that are not real
+
+An audit of real pull requests by readers that did not write Semilla found entries with the line `guaranteed by Semilla: same code` that are not the same code, and instance lines of a closure that only moves to another line. A guarantee is the one group of lines that a reviewer does not read, so a false guarantee hides a change. A missed guarantee costs one read. So each rule below makes an entry a proposal when Semilla is not sure.
+
+**The cause of D1 and D2.** The MIR alignment gives a node the mark `equal` when the node owns no element that differs (`NodeMir::equal`, R90.2-1). The projection (`diffmap::node_kind`) read the mark as "same code". That is true for a node whose own elements align with equal elements at the same place. It is not true for a node that has no element of its own (an inner item, a declaration: it owns nothing, so nothing differs), and it is not true for a node whose code is equal and whose context changes (a statement that moves into a branch). `remaining::states` then gave each entry of the kind "same code" the class "guarantee" (R106.4-1).
+
+### 111.1 A node with a new control dependence (D1)
+
+1. [R111.1-1] **A node whose control dependence changes is never "same code".** The control dependence of a place is the chain of its enclosing nodes: the item and the path of its parent block. A node of the two trees with equal MIR (R90.2-1) gets the kind "move" with the rule R111.1-1 when the chain changes (the node moves into or out of a branch, a loop, a closure, or a `match` arm, or to another item), or, for a node that changes its place in the block, when another edit of the step is at an enclosing node or in its head (a condition, a scrutinee, a pattern, a guard, the iterator of a loop; an edit in the other branch or another arm is no head). The check names the old and the new block, or the edit of the head. The entry keeps the label "code equal" and the text of the move (the old and the new place), and it is a proposal with the words `a move under a new control dependence (R111.1-1): …` (`diffmap::control::Context`); the entry of the new branch is its own entry in the same item. A node at the same place keeps its guards: an edit of a guard is an entry of its own, and a renamed local in a changed condition stays "same code". The rule runs in the projection, after `node_kind` and before the transformations of design 94: a move inside one block keeps its kind of design 94 (a reorder). The other readers of `node_kind` (the sites of a pair of code, the pairs of types) keep the equal MIR of the node: a statement of the agent states its places. Tests: `a_node_with_equal_mir_and_a_new_control_dependence_is_a_move_and_not_same_code` (positive: a new branch, an edit of the condition), `a_node_that_keeps_its_block_and_its_guards_keeps_same_code` (negative); the cases `sound111/moved_into_branch` (positive), `sound111/moved_same_block` (negative: a reorder as before), `sound111/moved_guard_changes`.
+
+### 111.2 A node with no compiled element of its own (D2)
+
+1. [R111.2-1] **An added or a removed node that owns no element is an addition or a removal, never "same code".** A node of one tree (an added or a removed statement or item) with the mark `equal` gets the kind "add" or "delete" (rule R90.2-3, with the words `no MIR element of its own (R111.2-1)`). It is a real edit and a proposal (`added code with no partner …`). A twin under a `cfg` that is off has the same kind; its spotlight of inactive code stays. So the words "same code" never stand next to "no compare" for such a node. A changed inner item (the node kind `item_stmt` of the syntax diff: an inner `use` line, an inner `const`) is a "replace" with the same words. Tests: `an_added_or_a_removed_node_with_no_element_of_its_own_is_never_same_code` (positive and negative: a removed node), the cases `sound111/inner_item_added`, `sound111/inner_item_added_cfg`, and `sound111/import_call_target_inner` (a changed inner `use` line).
+2. [R111.2-2] **A changed `use` line with a reader whose compiled code changes is no guarantee.** A `use` line can change the item that a name of a body resolves to (a method of another trait), with no edit of the body. A syntax-only `use` entry whose check names a reader (`reached from …`, the name record) whose compiled code differs is a proposal: `a changed `use` line, and the compiled code of `BODY` that reads it changes (R111.2-2)`. Tests: the cases `sound111/import_call_target` (positive), `map102/use_line_changes_target` (the same state with the new cause) (negative: the cases of the case set with a changed `use` line whose readers have equal code keep their guarantee).
+
+### 111.3 The paths to a guarantee
+
+The places that set the class "guarantee" (`State::Derived` and `State::Follows` in `remaining::states`), each with the reason why it is sound now:
+
+1. **"same code" (R90.2-1).** The node owns no element that differs, it has elements of its own (R111.2-1 removes the added, the removed, and the inner-item nodes), it keeps its control dependence (R111.1-1), and the step pairs its item in the two trees (R106.4-2 removes an item of one tree).
+2. **A new layout (R90.3-2, equal tokens).** The token texts are equal: no code changes.
+3. **A syntax-only entry with the compare `code equal` or `no code` (R106.4-1).** A doc text, a comment, a visibility, an attribute, a layout, or an import: none of them owns a MIR element. An added or a removed syntax-only node of another category is a proposal (R106.4-1). A changed `use` line with a changed reader is a proposal (R111.2-2).
+4. **A `use` line that follows other entries (R102.5-1, `State::Follows`).** Its names follow the uses of other entries; the lines of those entries are read.
+
+[R111.3-1] **Property 23 of the case runner: an entry whose text is an addition, a removal, or a move ("added …", "removed …", "deleted …", "moved …") and that has the line `guaranteed by Semilla` has the mark "syntax only".** Path 3 is the one short list of rules that can guarantee such an entry. Tests: `guarantee_problems` in each case (the write runs of this batch: 0 problems).
+
+### 111.4 The identity of a closure (D3)
+
+1. [R111.4-1] **The identity of a closure, an `async` block, or a coroutine in an instance text does not depend on its line or column.** The compiler names such a type by its place (`{closure@src/lib.rs:12:5: 12:9}`). The instance lines of a step (`oracle_instances::collect_instances`) give each such place of one record its number in the order of the places of the record (the file, the line, the column; one count for each kind): `{closure#0}`. The order of the places is the order of the definitions, so a shift of the lines keeps each number. A closure whose code changes is still a change: its own body has an entry. The MIR texts of the bodies already use `{closure#N}` (`normalize::stable_closure_names`). Tests: `a_closure_that_only_moves_to_another_line_keeps_its_name`, `two_closures_of_one_record_keep_two_names_and_a_text_with_no_place_stays`; the cases `sound111/closure_line_shift` (positive: no instance line, no changed body) and `sound111/closure_code_changes` (negative: the closure is a change).
+
+**The store keys.** The record store keeps a body that only moves by its relocation (design 99, `relocate.rs`): the places of a stored record, also the places in the names of closure types, move to the new lines, so a key does not change with a line shift. This batch changes no key and no stored format.
+
+### 111.5 Decided by Claude
+
+- A move under a new control dependence keeps the kind "move" and stays in the section of the transformations; its class is a proposal, so its lines are in the group "proposed by Semilla". It is not a real edit in the count of the map.
+- An added or a removed node with no element of its own is "add" or "delete" with no mark "syntax only": it is a real edit (an inner item that the code uses).
+- A plain block or an `unsafe` block around a statement counts as a new enclosing node: the anchor path does not say which blocks have no condition. The cost: a true guarantee becomes a proposal (2 cases of the case set, 2 entries of the training set).
+- The guard part of R111.1-1 reads only the syntax diff, not the dominating conditions of the compiled graph.
+
+### 111.6 Limits
+
+- A statement that moves inside one block over an early exit (a `return`, a `?`) keeps the kind of design 94 (a reorder, a proposal); R111.1-1 does not see the exit.
+- The number of a closure counts the closures of the instance texts of one record, not each closure of the item: an added closure before an old one gives the old one a new number, and the instance line shows a change.
+- R111.2-2 reads the readers that the check of a `use` entry names; a reader that the name record does not have is not found.
+- No property of the case runner compares the label "equal MIR" of an entry with the graph line of its body ("MIR changes", "changed call target").
+- The label `code equal` of an added inner item and of a changed inner `use` line is the compare of the body, not of the node.
+
+
+### 111.7 The results
+
+**The case set** (three write runs; the last one on the rebased tree, with 10 new cases in `sound111/`). The last run changes 11 expected texts of earlier cases and adds no problem. 13 old guarantees go, and no guarantee comes in:
+
+| Kind | Entries | Was the old guarantee true? |
+|---|---|---|
+| a move under a new control dependence (R111.1-1) | 6: `cover/if_unwrap`, `cover/if_wrap`, `map105/one_side_hole`, `map98/overflow_check` (into or out of a branch), `cover/unsafe_unwrap`, `map106p4/sugar_equal_code` (into or out of a plain or `unsafe` block) | 4 not true (the statement runs under another condition); 2 true (a block with no condition) |
+| an added or a removed node with no element of its own (R111.2-1) | 5: `comments/local_item` (a removed inner `use`), `cover/unsafe_unwrap` (a removed `unsafe` block), `map106p4/sugar_equal_code` (an added block), `map92/compiled_code_no_edit` (an added inner `use` and an added macro statement that makes an item) | 1 not true (the macro statement adds compiled code); 4 true |
+| an added `let` whose call aligns with the old call (R111.2-1) | 2: `facts110/let_in_closure`, `facts110/let_in_closure_extra_statement` | 2 true (the compiled code is equal) |
+
+All 13 entries are read in full (less than 10 of each kind exist). So 5 of the 13 old guarantees were not true. The text of `map102/use_line_changes_target` changes only by the cause of its proposal (R111.2-2). The first write run also made 4 renamed locals at an unchanged place proposals (the guard part with no change of the place); the rule now reads only a node that changes its place, and those texts did not change.
+
+**The training set** (each pull request with its intent file; the binary of `main` before, then this batch): the counts `guaranteed by Semilla` (lines, entries) do not change for 6 of 7 pull requests; hashbrown goes from 45 lines (11 entries) to 37 (7 entries): the moved value `new_table` out of a plain block and the added `unsafe` block are proposals now (both true guarantees before: the compiled code is equal). The instance lines (the lines `+ instance`, `− instance`, and the lines of a changed instance): 399 before, 267 after (hashbrown 20 → 0, itertools 18 → 0, winnow 148 → 54; the others do not change). In winnow, 121 instance lines with a closure place go to 0.
+
+**The mutations** (one change at a time, each undone): D1, no move rule: `a_node_with_equal_mir_and_a_new_control_dependence_is_a_move_and_not_same_code` fails; D2, no add rule: `an_added_or_a_removed_node_with_no_element_of_its_own_is_never_same_code` fails; R111.2-2, no reader rule: the case `sound111/import_call_target` fails; D3, no numbers: the two unit tests of R111.4-1 and the cases `sound111/closure_line_shift` and `sound111/closure_code_changes` fail. 4 of 4 found.
+
 ## 112. Batch 17b, step 2a: the front end of the compiler gives the expansions and the exact names
 
 The decision of the user (2026-11-30): the front end of the compiler (the macro expansion and the name resolution) is a layer of Semilla between the source syntax and the MIR. No fact and no statement is about expanded code. The plain source tree stays the base of the map, because the expansion removes each item whose `cfg` is off.

@@ -23,6 +23,9 @@ use semilla_syntax::{Edit, EditKind, ItemKind, Workspace};
 
 use crate::StepOutcome;
 
+mod control;
+pub(crate) use control::{CONTROL_WORDS, RULE_CONTROL};
+
 pub const RULE_SAME: &str = "R90.2-1";
 pub const RULE_REPLACE: &str = "R90.2-2";
 pub const RULE_ADD: &str = "R90.2-3";
@@ -230,6 +233,7 @@ pub fn node_kind(edit: &Edit, mir: Option<&NodeMir>, fact: Option<&Fact>, trees:
 /// template.
 pub(crate) fn nodes(outcome: &StepOutcome, trees: [&Workspace; 2], map: &mut AstMap, indices: &[usize]) -> Vec<usize> {
     let mut open = Vec::new();
+    let context = control::Context { edits: &outcome.edits };
     for (place, (entry, index)) in map.entries.iter_mut().zip(indices).enumerate() {
         let edit = &outcome.edits[*index];
         let fact = outcome
@@ -242,7 +246,12 @@ pub(crate) fn nodes(outcome: &StepOutcome, trees: [&Workspace; 2], map: &mut Ast
             outcome,
             *index,
             no_partner(
-                claimed(node_kind(edit, outcome.report.node_mir.get(index), fact, trees), entry, edit, trees),
+                claimed(
+                    context.kind(edit, node_kind(edit, outcome.report.node_mir.get(index), fact, trees)),
+                    entry,
+                    edit,
+                    trees,
+                ),
                 entry,
                 edit,
             ),
@@ -376,6 +385,7 @@ fn priority(kind: EntryKind) -> u8 {
 /// The kind of each node of the map (in the order of the entries of the map), after the AST pass
 /// and the projection (`nodes`).
 fn node_kinds(outcome: &StepOutcome, trees: [&Workspace; 2], map: &AstMap, indices: &[usize]) -> Vec<NodeKind> {
+    let context = control::Context { edits: &outcome.edits };
     map.entries
         .iter()
         .zip(indices)
@@ -390,7 +400,12 @@ fn node_kinds(outcome: &StepOutcome, trees: [&Workspace; 2], map: &AstMap, indic
             let found = transformed(
                 outcome,
                 *index,
-                claimed(node_kind(edit, outcome.report.node_mir.get(index), fact, trees), entry, edit, trees),
+                claimed(
+                    context.kind(edit, node_kind(edit, outcome.report.node_mir.get(index), fact, trees)),
+                    entry,
+                    edit,
+                    trees,
+                ),
             );
             // [R92.3-1] A syntax-only node with no partner: the projection gave its kind and who
             // reaches it.

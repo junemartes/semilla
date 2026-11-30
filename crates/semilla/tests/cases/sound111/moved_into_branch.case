@@ -1,0 +1,95 @@
+note: a statement of a loop body moves into a new branch: its code is equal, but it runs only under the condition, so it is no guarantee
+must_not_match: guaranteed by Semilla: same code
+=== both Cargo.toml
+[package]
+name = "depot"
+version = "0.1.0"
+edition = "2021"
+=== old src/lib.rs
+use std::sync::atomic::{AtomicU32, Ordering};
+
+static CALLS: AtomicU32 = AtomicU32::new(0);
+
+fn key_of(x: u32) -> u32 {
+    CALLS.fetch_add(1, Ordering::Relaxed);
+    x + 1
+}
+
+pub fn keys(xs: &[u32], w: u32) -> Vec<u32> {
+    let mut out = Vec::new();
+    for x in xs {
+        let key = key_of(*x);
+        out.push(key + w);
+    }
+    out
+}
+=== new src/lib.rs
+use std::sync::atomic::{AtomicU32, Ordering};
+
+static CALLS: AtomicU32 = AtomicU32::new(0);
+
+fn key_of(x: u32) -> u32 {
+    CALLS.fetch_add(1, Ordering::Relaxed);
+    x + 1
+}
+
+pub fn keys(xs: &[u32], w: u32) -> Vec<u32> {
+    let mut out = Vec::new();
+    for x in xs {
+        if w > 0 {
+            let key = key_of(*x);
+            out.push(key + w);
+        } else if w == 0 {
+            out.push(0);
+        }
+    }
+    out
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
+    MIR changes with no claim: `depot::keys` (src/lib.rs:10): the full compare: `#[same(depot::keys)] fn keys_same() {}`; a difference: `#[change(depot::keys)] fn keys_change(xs: &[u32], w: u32) -> bool { … }` or `#[different(depot::keys)] fn keys_different() -> bool { … }`
+  changed lines: 8; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 8; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 8 (1 statement); no proposal: 0 (0 hunks); changed nodes: 3 in 3 entries, 1 real edits, 0 not mapped; control-flow changes: 10 in entries (0 implicit), 0 in the section of R92.4-1
+  real edits:
+  item `depot::keys`:
+  ◆ f3 add (Semilla; R90.2-3, 10 new MIR elements): added `if` [1] (inner statements: 2 moved to a different place; 1 not in a deleted statement: `out.push(0);`) at `depot::keys/S1/body/S0` [semantics · code different]
+        [1] if w > 0 {
+                let key = key_of(*x);
+                out.push(key + w);
+            } else if w == 0 {
+                out.push(0);
+            }
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: the added statement brings `+2 branches`; to confirm it: `s.changed(after::depot::keys, "");`
+      affected bodies: depot::keys
+      graph: +2 branches, +1 call (`Vec::<u32>::push`), +6 arrows, −1 arrow
+      control flow: + branch `w > 0` (src/lib.rs:13): false → branch `w == 0`, true → call `key_of`
+      control flow: + branch `w == 0` (src/lib.rs:16): false → for `xs`, true → call `Vec::<u32>::push`
+      control flow: + call `Vec::<u32>::push` (src/lib.rs:17): return → for `xs`
+      control flow: … 2 more (semilla expand --step 0)
+      equivalence: no result alone (the body has 3 edits; an edit of the fact adds or removes a node); the body: MIR changes
+  transformations:
+  item `depot::keys`:
+  ◆ f1 move (Semilla; R111.1-1, equal MIR of the node, and its control dependence changes: it moves from the block `depot::keys/S1/body` to the block `depot::keys/S1/body/S0/then`): moved statement `let key = key_of(*x);` from `depot::keys/S1/body/S0` to `depot::keys/S1/body/S0/then/S0` [semantics · code equal]
+      proposed by Semilla, not confirmed by the agent: a move under a new control dependence (R111.1-1): it moves from the block `depot::keys/S1/body` to the block `depot::keys/S1/body/S0/then`; to confirm it: `s.changed(after::depot::keys, "");`
+      equivalence: equivalent alone (proved by equal MIR); the body: MIR changes
+  ◆ f2 move (Semilla; R111.1-1, equal MIR of the node, and its control dependence changes: it moves from the block `depot::keys/S1/body` to the block `depot::keys/S1/body/S0/then`): moved statement `out.push(key + w)` from `depot::keys/S1/body/S1` to `depot::keys/S1/body/S0/then/S1` [semantics · code equal]
+      proposed by Semilla, not confirmed by the agent: a move under a new control dependence (R111.1-1): it moves from the block `depot::keys/S1/body` to the block `depot::keys/S1/body/S0/then`; to confirm it: `s.changed(after::depot::keys, "");`
+      equivalence: equivalent alone (proved by equal MIR); the body: MIR changes
+  cover: each of the 8 changed line(s) is in a fact
+  map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  control flow: 1 body
+    depot::keys (src/lib.rs:10): graph changes: +2 branches, +1 call, +6 arrows, −1 arrow; MIR changes
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+remaining diff: 0 hunk(s), 0 of 8 changed line(s) with no proposal; 8 proposed by Semilla (1 statement)
+=== positions
+◆ f3 add (Semilla; R90.2-3, 10 new MIR elements): added `if` [1] (inner statements: 2 moved to a different place; 1 not in a deleted statement: `out.push(0);`) at `depot::keys/S1/body/S0` [semantics · code different]
+    lines: src/lib.rs:13-18
+◆ f1 move (Semilla; R111.1-1, equal MIR of the node, and its control dependence changes: it moves from the block `depot::keys/S1/body` to the block `depot::keys/S1/body/S0/then`): moved statement `let key = key_of(*x);` from `depot::keys/S1/body/S0` to `depot::keys/S1/body/S0/then/S0` [semantics · code equal]
+    lines: src/lib.rs:13-18, src/lib.rs:-13-14
+◆ f2 move (Semilla; R111.1-1, equal MIR of the node, and its control dependence changes: it moves from the block `depot::keys/S1/body` to the block `depot::keys/S1/body/S0/then`): moved statement `out.push(key + w)` from `depot::keys/S1/body/S1` to `depot::keys/S1/body/S0/then/S1` [semantics · code equal]
+    lines: src/lib.rs:13-18, src/lib.rs:-14

@@ -1043,12 +1043,12 @@ fn equal_code_under_a_chosen_pair_and_a_doc_test_are_proposals() {
     let out = run(repo, &["step", "move the tag"], 0);
     // Positive: the equal methods of the moved impl blocks and the doc test are proposals. The
     // methods are nodes of the entry of the added module (the fact of the syntax diff, R106.12-2):
-    // their equal compiled code is a label of the entry, not an entry of its own.
+    // an added node with no element of its own is an addition (R111.2-1), not "same code".
     let entry = |head: &str| {
         let at = out.find(head).unwrap_or_else(|| panic!("{head}\n{out}"));
         out[at..].lines().nth(1).unwrap_or_default().to_string()
     };
-    let methods = entry("3 nodes; the nodes of other kinds: n7 n8 same code (R106.12-2)): added `shop_core::tags`");
+    let methods = entry("(R111.2-1): no compare of its own code; 3 nodes): added `shop_core::tags`");
     assert!(
         methods.starts_with("      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `shop_core::tags`")
             && !out.contains("split by kind (R92.7-1)"),
