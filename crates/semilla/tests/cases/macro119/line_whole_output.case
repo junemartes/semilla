@@ -1,0 +1,94 @@
+note: macro data, limit (d): `line!()` as the whole output of a macro; the driver records the literal as the region of the call, so a call that moves one line has one difference (no cause found)
+must_match: ! map check mismatch \(part 1, a defect of Semilla\): the compiled code differs at `probe::at`
+option: --intent
+option: .semilla/intent/step.rs
+command: expand --macros --step 0
+=== both Cargo.toml
+[package]
+name = "probe"
+version = "0.1.0"
+edition = "2021"
+=== old src/lib.rs
+macro_rules! here {
+    () => {
+        line!()
+    };
+}
+
+pub fn at() -> u32 {
+    here!()
+}
+=== new src/lib.rs
+macro_rules! here {
+    () => {
+        line!()
+    };
+}
+
+// The line of the call.
+pub fn at() -> u32 {
+    here!()
+}
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.rs
+/// The step.
+fn step(s: &mut Step) {
+    s.intent("A comment before `at`.");
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  intent (0 claim(s); a claim is a proof only if it is proved):
+  · i1 "A comment before `at`." (.semilla/intent/step.rs:8): shown
+  semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
+    intent: "A comment before `at`."
+    changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
+      MIR changes with no claim: `probe::at` (src/lib.rs:8): the full compare: `#[same(probe::at)] fn at_same() {}`; a difference: `#[change(probe::at)] fn at_change() -> bool { … }` or `#[different(probe::at)] fn at_different() -> bool { … }`
+  changed lines: 1; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 1; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 1 (1 statement); no proposal: 0 (0 hunks); changed nodes: 0 in 2 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
+  what each statement proves:
+  s.intent at .semilla/intent/step.rs:3 (group `step`): shown
+  check: the intent of the step: Semilla does not check it
+  no proposal: 0 of 1 changed line(s) after the file
+  real edits:
+  file `src/lib.rs`:
+  ◆ f2 replace (Semilla; R90.3-2, no changed node (the fact of today)): comment in `src/lib.rs`: added `// The line of the call.` [docs · no code]
+      proposed by Semilla, not confirmed by the agent: a self-contained edit with no change of the compiled code; to confirm it: `s.changed("src/lib.rs", "");`
+  compiled code that changes with no edit:
+  item `probe::at`:
+  ◆ f1 replace (Semilla; R92.4-1, no node and no changed line of its own): the compiled code of `probe::at` changes with no edit at its place: `here!()` [indirect · code different]
+      proposed by Semilla, not confirmed by the agent: a spotlight: an indirect change that Semilla cannot explain: give the cause as the reason; to confirm it: `s.reason_for("probe::at", "");`
+      affected bodies: probe::at
+      graph: same graph (the edit keeps the control flow)
+      note: lines 9
+      ! spotlight: an indirect change that Semilla cannot explain: give the cause as the reason; it needs a reason: --reason 'probe::at=…'
+  cover: each of the 1 changed line(s) is in a fact
+  map check: 1 compiled difference(s): 0 direct, 0 indirect, 0 with no cause in the source; 1 mismatch(es)
+  the map check finds 1 mismatch(es) (an alarm: the compiled diff does not match the map; the map is not complete, and the step is not rejected):
+  ! map check mismatch (part 1, a defect of Semilla): the compiled code differs at `probe::at` (src/lib.rs:8), and the map has no entry there
+  control flow: 1 body
+    probe::at (src/lib.rs:8): same graph; no edit in the body; MIR changes
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+remaining diff: 0 hunk(s), 0 of 1 changed line(s) with no proposal; 1 proposed by Semilla (1 statement); the map is not complete: 1 mismatch(es) of the map check
+=== positions
+◆ f2 replace (Semilla; R90.3-2, no changed node (the fact of today)): comment in `src/lib.rs`: added `// The line of the call.` [docs · no code]
+    lines: src/lib.rs:7
+◆ f1 replace (Semilla; R92.4-1, no node and no changed line of its own): the compiled code of `probe::at` changes with no edit at its place: `here!()` [indirect · code different]
+    no position
+=== command semilla expand --macros --step 0
+exit: 0
+Macro calls with a difference of expanded code: 1 (design 118: data only; no result of the step reads it)
+
+`here` at src/lib.rs:9 (old: src/lib.rs:8)
+  differences: 1 no cause found
+  no cause found (1 of 1):
+    old: 8u32
+    new: 9u32
+    origins: new src/lib.rs:9: not a copy (other text at the place); old src/lib.rs:8: not a copy (other text at the place)
+    chain: here! (src/lib.rs:1)
+    changed definitions: none
+    changed inputs: none

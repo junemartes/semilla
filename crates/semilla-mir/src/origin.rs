@@ -340,9 +340,11 @@ impl Origins<'_> {
         let started = std::time::Instant::now();
         let (resolver, krate) = self.tcx.resolver_for_lowering();
         let (_resolver, krate) = (resolver.borrow(), krate.borrow());
-        let items: Vec<&rustc_ast::Item> = krate.items.iter().map(AsRef::as_ref).filter(|item| marks::Expanded::has(item)).collect();
-        let (checked, refused) = crate::pretty::checked_crate(&krate, marks::Expanded::has);
-        let marks = marks::Marks::new(&items);
+        let calls = marks::Calls::new();
+        let has = |item: &rustc_ast::Item| marks::Expanded(&calls).has(item);
+        let items: Vec<&rustc_ast::Item> = krate.items.iter().map(AsRef::as_ref).filter(|item| has(item)).collect();
+        let (checked, refused) = crate::pretty::checked_crate(&krate, has);
+        let marks = marks::Marks::new(&items, calls);
         let printed = checked.print(self.tcx, &marks);
         let walk = marks.walk.into_inner();
         let marked = cut::Marked::new(printed, walk.nodes.len());

@@ -2252,7 +2252,7 @@ fn detect_moves(edits: &mut Vec<Edit>) {
 }
 
 /// The longest common subsequence of two lists, as index pairs.
-pub(crate) fn lcs<T>(a: &[T], b: &[T], equal: impl Fn(&T, &T) -> bool) -> Vec<(usize, usize)> {
+pub fn lcs<T>(a: &[T], b: &[T], equal: impl Fn(&T, &T) -> bool) -> Vec<(usize, usize)> {
     let (len_a, len_b) = (a.len(), b.len());
     let mut table = vec![vec![0usize; len_b + 1]; len_a + 1];
     for i in (0..len_a).rev() {

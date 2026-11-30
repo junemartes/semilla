@@ -110,7 +110,7 @@ Macro calls with a difference of expanded code: 2 (design 118: data only; no res
 `twice` at src/lib.rs:8 (removed)
   differences: 1 from an edit
   from an edit (1 of 1):
-    old: 1 … 2
+    old: 1  *  2
     new: (no node)
     origins: old src/lib.rs:8: a copy of a changed range
     chain: twice! (src/lib.rs:1)
@@ -121,7 +121,7 @@ Macro calls with a difference of expanded code: 2 (design 118: data only; no res
   differences: 1 from an edit
   from an edit (1 of 1):
     old: (no node)
-    new: 7 … 2
+    new: 7  *  2
     origins: new src/lib.rs:12: a copy of a changed range
     chain: twice! (src/lib.rs:1)
     changed definitions: none
