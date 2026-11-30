@@ -1,0 +1,113 @@
+//! [R112.2-9] The units of a check build that get a record of the driver, from the unit graph
+//! of cargo (`--unit-graph`): the build plan of the run, with no compile.
+
+use std::collections::BTreeMap;
+use std::path::Path;
+
+use anyhow::{Context, Result, bail};
+
+use super::{CheckRun, Configuration, Mode, check_build, driver_fingerprint, find_driver, toolchain_root};
+
+/// The count of the units of each crate name that the driver writes a record for in the check
+/// build of a tree: the units of the packages of the workspace in the unit graph of cargo for
+/// the same arguments as the build. A build script has no record (`unit_files`), so it has no
+/// count.
+pub type UnitCounts = BTreeMap<String, usize>;
+
+/// The unit graph of the check build of `workspace` in a configuration, with the command, the
+/// folders, and the sandbox of the build. Cargo compiles nothing.
+///
+/// # Errors
+/// Returns an error when cargo cannot give the graph.
+pub fn record_units(workspace: &Path, out: &Path, target_dir: &Path, config: &Configuration) -> Result<UnitCounts> {
+    let driver = find_driver()?;
+    let fingerprint = driver_fingerprint(&driver)?;
+    let root = toolchain_root()?;
+    let folders = check_build::Folders::create(out, target_dir)?;
+    let mut command = folders.sandbox(workspace, &root, &driver)?;
+    let run = CheckRun {
+        workspace,
+        level: "n0",
+        out,
+        target_dir,
+        nonce: &fingerprint,
+        mode: Mode::Plain,
+        config,
+        trait_table: false,
+    };
+    folders.command(&mut command, run, &root, &driver, true);
+    command.args(["-Z", "unstable-options", "--unit-graph"]);
+    let output = crate::sandbox::run_and_stop(&mut command).context("cannot run cargo")?;
+    if !output.status.success() {
+        bail!("cargo gives no unit graph: {}", String::from_utf8_lossy(&output.stderr).trim());
+    }
+    counts(&String::from_utf8_lossy(&output.stdout))
+}
+
+/// The counts of a unit graph text: each unit of a package of a root unit (the packages of the
+/// workspace that the build selects), with no build script, by its crate name.
+///
+/// # Errors
+/// Returns an error when the text is no unit graph.
+pub fn counts(text: &str) -> Result<UnitCounts> {
+    #[derive(serde::Deserialize)]
+    struct Target {
+        kind: Vec<String>,
+        name: String,
+    }
+    #[derive(serde::Deserialize)]
+    struct Unit {
+        pkg_id: String,
+        target: Target,
+    }
+    #[derive(serde::Deserialize)]
+    struct Graph {
+        units: Vec<Unit>,
+        roots: Vec<usize>,
+    }
+    let start = text.find('{').unwrap_or_default();
+    let graph: Graph = serde_json::from_str(&text[start..]).context("cargo gives no unit graph")?;
+    let members: std::collections::BTreeSet<&str> = graph
+        .roots
+        .iter()
+        .filter_map(|index| graph.units.get(*index))
+        .map(|unit| unit.pkg_id.as_str())
+        .collect();
+    let mut counts = UnitCounts::new();
+    for unit in graph
+        .units
+        .iter()
+        .filter(|unit| members.contains(unit.pkg_id.as_str()) && !unit.target.kind.iter().any(|kind| kind == "custom-build"))
+    {
+        *counts.entry(unit.target.name.replace('-', "_")).or_default() += 1;
+    }
+    Ok(counts)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A unit of the graph: its package, its target kinds, and its name.
+    fn unit(package: &str, kind: &str, name: &str) -> serde_json::Value {
+        serde_json::json!({"pkg_id": package, "target": {"kind": [kind], "name": name}, "mode": "check"})
+    }
+
+    #[test]
+    fn the_units_with_a_record_are_the_units_of_the_selected_packages_with_no_build_script() {
+        let graph = serde_json::json!({
+            "version": 1,
+            "units": [
+                unit("path+file:///w/k#0.1.0", "lib", "my-k"),
+                unit("path+file:///w/k#0.1.0", "lib", "my-k"),
+                unit("path+file:///w/k#0.1.0", "test", "it"),
+                unit("path+file:///w/k#0.1.0", "custom-build", "build-script-build"),
+                unit("registry+https://x#dep@1.0.0", "lib", "dep"),
+            ],
+            "roots": [0, 1, 2],
+        });
+        let found = counts(&format!("warning: a line before the graph\n{graph}")).expect("a unit graph");
+        assert_eq!(found, UnitCounts::from([("my_k".to_string(), 2), ("it".to_string(), 1)]));
+        assert!(counts("no graph").is_err());
+    }
+}

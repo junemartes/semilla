@@ -972,10 +972,15 @@ impl NormalOracle {
         let started = std::time::Instant::now();
         self.repo.checkout_build(&build_dir, tree)?;
         let keys = base.join(format!("{name}-records.bodies"));
+        // [R112.2-9] The background check gives the records of the build while it runs.
+        let live = crate::live::Live::start(&base, &name, tree, config, level);
+        if let Some(live) = &live {
+            live.plan(&build_dir, &records, &target, config);
+        }
         // [R96.5-1] While the build runs, the tasks of Semilla use a limited count of threads.
         let building = semilla_core::tasks::Building::start();
         let span = semilla_core::tasks::span("a build");
-        let built = self.build_with_bodies(&build_dir, level, &records, &target, &keys, config);
+        let built = self.build_with_bodies(&build_dir, level, &records, &target, live.as_ref(), config);
         drop((building, span));
         let built = match built {
             Ok(built) => built,
@@ -1052,6 +1057,9 @@ impl NormalOracle {
             store.set_mark(&cache, BUILD_CODE_FILE, &format!("{}\n", self.code.base))?;
         }
         store.complete(&cache)?;
+        // [R112.2-9] The live file goes when the folder is complete, and before another build
+        // can take the folder.
+        drop(live);
         lock.unlock()?;
         note_sandbox(&cache);
         read_cached(&cache)
@@ -1067,9 +1075,13 @@ impl NormalOracle {
         level: &str,
         records: &std::path::Path,
         target: &std::path::Path,
-        keys: &std::path::Path,
+        live: Option<&crate::live::Live>,
         config: &Configuration,
     ) -> Result<semilla_normal::Built> {
+        // The keys folder of the records folder `<name>-records` is `<name>-records.bodies`.
+        let mut keys = records.as_os_str().to_owned();
+        keys.push(".bodies");
+        let keys = std::path::Path::new(&keys);
         let db = crate::recstore::database_for(&self.repo.cache_dir()).filter(|_| level == "n0" && std::env::var_os(FULL_DRIVER).is_none());
         let Some(db) = db else {
             return semilla_normal::run_cargo_check_delta_config(build_dir, level, records, target, config);
@@ -1084,7 +1096,8 @@ impl NormalOracle {
         // [R96.2-1] The task of each unit starts at the message of the unit, while cargo builds
         // the other units.
         let (built, missing) = UnitWork::run(&db, records, keys, |work| {
-            semilla_normal::cargo::run_cargo_check_delta_config_with(build_dir, level, records, target, config, Some(work))
+            let tap = crate::live::Tap { inner: work, live };
+            semilla_normal::cargo::run_cargo_check_delta_config_with(build_dir, level, records, target, config, Some(&tap))
         });
         semilla_normal::cargo::set_known_file(target, None);
         let _ = std::fs::remove_file(&file);

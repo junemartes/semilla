@@ -6,6 +6,7 @@ use std::process::Command;
 use anyhow::{Context, Result, bail};
 
 mod check_build;
+pub mod units;
 
 /// The toolchain file of the semilla workspace. The driver links to this exact nightly, so the
 /// checked workspace must use the same toolchain (the metadata of its crates must match).
