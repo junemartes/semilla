@@ -71,10 +71,10 @@ pub(crate) type Bodies = [BTreeMap<String, Seen>; 2];
 /// trees only, and their construction reads each item. A check with no compiled body (the
 /// syntax tree model, design 50) does not use them, and the search for a name map runs one
 /// check for each map.
-pub(crate) struct Recorder<'a, 'b> {
+pub(crate) struct Recorder<'a, 'b, S: crate::PhaseStore> {
     opaque: std::cell::OnceCell<crate::opaque::Opaque<'a>>,
     bodies: RefCell<Bodies>,
-    bases: &'b OpaqueBases<'a>,
+    bases: &'b OpaqueBases<'a, S>,
 }
 
 /// The opaque inputs that the runs of one check made (R61.15-2). The construction of the
@@ -91,12 +91,12 @@ const OPAQUE_PHASE: &str = "the construction of the opaque inputs";
 /// [R89.5-1] The phase name of the key, the read, and the write of the stored constructions.
 const STORE_PHASE: &str = "the stored constructions of the opaque inputs";
 
-pub(crate) struct OpaqueBases<'a> {
+pub(crate) struct OpaqueBases<'a, S: crate::PhaseStore> {
     sides: [&'a semilla_syntax::Workspace; 2],
     made: RefCell<Vec<(Vec<crate::cfgcond::Query>, crate::opaque::Opaque<'a>)>>,
     /// [R89.1-1] The store of the constructions, and the stored constructions of the two trees:
     /// the queries of each one, and its payload (read at the first use).
-    store: Option<std::sync::Arc<dyn crate::PhaseStore>>,
+    store: Option<std::sync::Arc<S>>,
     stored: RefCell<Option<StoredBases>>,
 }
 
@@ -111,8 +111,8 @@ struct StoredBases {
 /// joint rule.
 const MOST_SLOTS: usize = 8;
 
-impl<'a> OpaqueBases<'a> {
-    pub(crate) fn new(before: &'a semilla_syntax::Workspace, after: &'a semilla_syntax::Workspace) -> OpaqueBases<'a> {
+impl<'a, S: crate::PhaseStore> OpaqueBases<'a, S> {
+    pub(crate) fn new(before: &'a semilla_syntax::Workspace, after: &'a semilla_syntax::Workspace) -> OpaqueBases<'a, S> {
         OpaqueBases {
             sides: [before, after],
             made: RefCell::new(Vec::new()),
@@ -122,7 +122,7 @@ impl<'a> OpaqueBases<'a> {
     }
 
     /// The bases with a store of the constructions (R89.1-1).
-    pub(crate) fn with_store(mut self, store: Option<std::sync::Arc<dyn crate::PhaseStore>>) -> OpaqueBases<'a> {
+    pub(crate) fn with_store(mut self, store: Option<std::sync::Arc<S>>) -> OpaqueBases<'a, S> {
         self.store = store;
         self
     }
@@ -140,7 +140,7 @@ impl<'a> OpaqueBases<'a> {
         let store = self.store.as_ref()?;
         let mut stored = self.stored.borrow_mut();
         if stored.is_none() {
-            let key = semilla_core::timing::phase(STORE_PHASE, || OpaqueBases::key(store.as_ref(), self.sides[0], self.sides[1]));
+            let key = semilla_core::timing::phase(STORE_PHASE, || Self::key(store.as_ref(), self.sides[0], self.sides[1]));
             let mut slots = Vec::new();
             while slots.len() < MOST_SLOTS {
                 let Some(payload) = store.get(crate::PhaseKind::Opaque, &format!("{key} {}", slots.len())) else {
@@ -196,7 +196,7 @@ impl<'a> OpaqueBases<'a> {
 
     /// [R96.3-1] Takes the constructions of `other` (the same two workspaces) and its stored
     /// constructions: a run that has the answers of one of them uses it (R61.15-2).
-    pub(crate) fn adopt<'b>(&self, other: &OpaqueBases<'b>)
+    pub(crate) fn adopt<'b>(&self, other: &OpaqueBases<'b, S>)
     where
         'b: 'a,
     {
@@ -240,8 +240,8 @@ impl<'a> OpaqueBases<'a> {
     }
 }
 
-impl<'a, 'b> Recorder<'a, 'b> {
-    pub(crate) fn new(bases: &'b OpaqueBases<'a>) -> Recorder<'a, 'b> {
+impl<'a, 'b, S: crate::PhaseStore> Recorder<'a, 'b, S> {
+    pub(crate) fn new(bases: &'b OpaqueBases<'a, S>) -> Recorder<'a, 'b, S> {
         Recorder {
             opaque: std::cell::OnceCell::new(),
             bodies: RefCell::default(),
@@ -259,7 +259,7 @@ impl<'a, 'b> Recorder<'a, 'b> {
     }
 }
 
-impl crate::OpaqueInputs for Recorder<'_, '_> {
+impl<S: crate::PhaseStore> crate::OpaqueInputs for Recorder<'_, '_, S> {
     fn note(&self, after: bool, name: &str, span: Option<&(String, usize)>, types: &[String]) {
         self.opaque().note(after, name, span, types);
     }
@@ -1543,7 +1543,7 @@ mod tests {
         let (_dir, ws) = load_source("fa = []\n", source);
         let truths = truths(&[&["fa"], &[]]);
         let _scope = crate::cfgcond::enter(crate::cfgcond::Cover::new(&[(&ws, &truths), (&ws, &truths)]));
-        let bases = OpaqueBases::new(&ws, &ws);
+        let bases = OpaqueBases::<crate::NoStore>::new(&ws, &ws);
         let first = Recorder::new(&bases);
         let plain = top_answers(&first);
         assert_eq!(bases.made(), 1);
@@ -1583,15 +1583,15 @@ mod tests {
     fn a_guessed_construction_serves_a_run_only_with_the_same_answers() {
         let source = "#[cfg(feature = \"fa\")]\npub fn cut(a: u64) -> u64 {\n    a\n}\npub fn top() -> u64 {\n    1\n}\n";
         let (_dir, ws) = load_source("fa = []\n", source);
-        let guess = |bases: &OpaqueBases| {
+        let guess = |bases: &OpaqueBases<crate::NoStore>| {
             let truths = truths(&[&["fa"], &[]]);
             let _scope = crate::cfgcond::enter(crate::cfgcond::Cover::new(&[(&ws, &truths), (&ws, &truths)]));
             let _ = bases.get();
         };
         // The true configurations are the guess: the run uses the guessed construction.
-        let guessed = OpaqueBases::new(&ws, &ws);
+        let guessed = OpaqueBases::<crate::NoStore>::new(&ws, &ws);
         guess(&guessed);
-        let bases = OpaqueBases::new(&ws, &ws);
+        let bases = OpaqueBases::<crate::NoStore>::new(&ws, &ws);
         bases.adopt(&guessed);
         assert_eq!(bases.made(), 1);
         {
@@ -1602,9 +1602,9 @@ mod tests {
         assert_eq!(bases.made(), 1);
         // The negative case: no true configuration has `fa`, so the answer of its condition is
         // not the answer of the guess, and the run makes the inputs again.
-        let guessed = OpaqueBases::new(&ws, &ws);
+        let guessed = OpaqueBases::<crate::NoStore>::new(&ws, &ws);
         guess(&guessed);
-        let other = OpaqueBases::new(&ws, &ws);
+        let other = OpaqueBases::<crate::NoStore>::new(&ws, &ws);
         other.adopt(&guessed);
         {
             let truths = truths(&[&[], &[]]);

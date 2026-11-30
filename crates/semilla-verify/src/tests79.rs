@@ -119,6 +119,8 @@ fn record_of(ws: &Workspace) -> semilla_core::namerec::NameIndex {
 struct Claims(Option<Result<CompiledClaims, String>>);
 
 impl BodyOracle for Claims {
+    type Store = crate::NoStore;
+
     fn compare(&self, _: &Step, _: &BTreeMap<String, String>, _: &[String]) -> anyhow::Result<Vec<BodyComparison>> {
         Ok(Vec::new())
     }

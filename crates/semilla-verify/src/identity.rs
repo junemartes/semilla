@@ -876,12 +876,12 @@ fn tree_cause(input: &StepInput, pair: &Candidate) -> Option<String> {
 
 /// [R92.2-1] The check of the step with the claims of the pairs of a plan: one run of the core
 /// check. With no pair, the run is the check of the step with no claim of a pair.
-pub(crate) fn first_run<'a>(
+pub(crate) fn first_run<'a, B: BodyOracle, E: ExprOracle>(
     input: &StepInput<'_, 'a>,
-    bodies: &dyn BodyOracle,
-    exprs: &dyn ExprOracle,
+    bodies: &B,
+    exprs: &E,
     plan: &Plan,
-    bases: &crate::joint::OpaqueBases<'a>,
+    bases: &crate::joint::OpaqueBases<'a, B::Store>,
 ) -> (Vec<Claim>, StepOutcome) {
     if plan.map.is_empty() {
         return (Vec::new(), crate::verify_core(input, bodies, exprs, true, false, bases));
@@ -894,14 +894,14 @@ pub(crate) fn first_run<'a>(
 /// and each edit under the name map as its own fact. A pair that does not pass changes no other
 /// pair: one more run with the pairs that pass gives the result (it checks no pair a second
 /// time). A child of a pair that does not pass does not pass.
-pub(crate) fn settle<'a>(
+pub(crate) fn settle<'a, B: BodyOracle, E: ExprOracle>(
     input: &StepInput<'_, 'a>,
-    bodies: &dyn BodyOracle,
-    exprs: &dyn ExprOracle,
+    bodies: &B,
+    exprs: &E,
     plan: Plan,
     claims: &[Claim],
     first: StepOutcome,
-    bases: &crate::joint::OpaqueBases<'a>,
+    bases: &crate::joint::OpaqueBases<'a, B::Store>,
 ) -> StepOutcome {
     let Plan {
         map,
@@ -1325,12 +1325,12 @@ fn children(before: &Workspace, after: &Workspace, map: &[Candidate]) -> Vec<Can
 }
 
 /// Runs the core check of a step one time with the claims of the pairs of a map.
-fn run_map<'a>(
+fn run_map<'a, B: BodyOracle, E: ExprOracle>(
     input: &StepInput<'_, 'a>,
-    bodies: &dyn BodyOracle,
-    exprs: &dyn ExprOracle,
+    bodies: &B,
+    exprs: &E,
     map: &[Candidate],
-    bases: &crate::joint::OpaqueBases<'a>,
+    bases: &crate::joint::OpaqueBases<'a, B::Store>,
 ) -> (Vec<Claim>, StepOutcome) {
     let mut step = input.step.clone();
     let claims = claims_of(map);

@@ -385,7 +385,7 @@ pub fn queries(files: &[semilla_intent::File], dry: bool) -> Vec<Query> {
 /// [R77.1-1] The check of the claims of a step, before the gap list: the oracle answers each
 /// claim, and the coverage of the changed bodies gives the items that proved claims explain, so
 /// they leave the gap list (R77.1-3).
-pub(crate) fn check(input: &StepInput, bodies: &dyn BodyOracle, outcome: &mut StepOutcome) {
+pub(crate) fn check(input: &StepInput, bodies: &impl BodyOracle, outcome: &mut StepOutcome) {
     let files = &input.step.agent.intent;
     // [R84.2-1] A step with no intent file has the coverage too: each changed body is "equal
     // MIR" or "MIR changes with no claim" with its template.
@@ -679,7 +679,7 @@ fn coverage_with(
 }
 
 /// The claim lines of the step (design 67, part D).
-pub(crate) fn apply(input: &StepInput, bodies: &dyn BodyOracle, outcome: &mut StepOutcome) {
+pub(crate) fn apply(input: &StepInput, bodies: &impl BodyOracle, outcome: &mut StepOutcome) {
     let files = &input.step.agent.intent;
     if files.is_empty() {
         return;

@@ -210,32 +210,35 @@ pub(crate) struct App {
 }
 
 /// Gives no body data for the steps that the command does not check (`--no-build-code`): these
-/// steps get the answers of phase 1.
+/// steps get the answers of phase 1. With no normal oracle (`--no-bodies`), each step gets the
+/// answers of an oracle with no data (`NoOracle`): the default answers of the trait.
 struct Guard<'a> {
-    inner: &'a dyn semilla_verify::BodyOracle,
+    inner: Option<&'a NormalOracle>,
     skip: &'a BTreeSet<usize>,
     code: &'a BuildCode,
 }
 
-impl Guard<'_> {
-    /// True if the step gets no body data: a step that the command does not check, or a
-    /// syntax-only check (R83.1-3).
-    fn off(&self, step: &Step) -> bool {
-        step.syntax_only || self.skip.contains(&step.index)
+impl<'a> Guard<'a> {
+    /// The oracle of a step that gets body data: `None` for a step that the command does not
+    /// check, a syntax-only check (R83.1-3), and a command with no normal oracle.
+    fn on(&self, step: &Step) -> Option<&'a NormalOracle> {
+        if step.syntax_only || self.skip.contains(&step.index) {
+            None
+        } else {
+            self.inner
+        }
     }
 }
 
 impl semilla_verify::BodyOracle for Guard<'_> {
-    fn phase_store(&self, step: &Step) -> Option<std::sync::Arc<dyn semilla_verify::PhaseStore>> {
-        self.inner.phase_store(step)
+    type Store = crate::recstore::PhaseDb;
+
+    fn phase_store(&self, step: &Step) -> Option<std::sync::Arc<crate::recstore::PhaseDb>> {
+        self.inner.and_then(|inner| inner.phase_store(step))
     }
 
     fn compare(&self, step: &Step, renames: &BTreeMap<String, String>, added: &[String]) -> Result<Vec<semilla_verify::BodyComparison>> {
-        if self.off(step) {
-            Ok(Vec::new())
-        } else {
-            self.inner.compare(step, renames, added)
-        }
+        self.on(step).map_or(Ok(Vec::new()), |inner| inner.compare(step, renames, added))
     }
 
     fn compare_with(
@@ -243,41 +246,34 @@ impl semilla_verify::BodyOracle for Guard<'_> {
         step: &Step,
         renames: &BTreeMap<String, String>,
         added: &[String],
-        opaque: &dyn semilla_verify::OpaqueInputs,
+        opaque: &(impl semilla_verify::OpaqueInputs + ?Sized),
     ) -> Result<Vec<semilla_verify::BodyComparison>> {
-        if self.off(step) {
-            Ok(Vec::new())
-        } else {
-            self.inner.compare_with(step, renames, added, opaque)
-        }
+        self.on(step)
+            .map_or(Ok(Vec::new()), |inner| inner.compare_with(step, renames, added, opaque))
     }
 
     fn facts(&self, step: &Step) -> Result<Option<Vec<semilla_verify::BodyFacts>>> {
-        if self.off(step) { Ok(None) } else { self.inner.facts(step) }
+        self.on(step).map_or(Ok(None), |inner| inner.facts(step))
     }
 
     fn truths(&self, step: &Step) -> Result<[Vec<semilla_verify::ConfigTruth>; 2]> {
-        if self.off(step) {
-            Ok(Default::default())
-        } else {
-            self.inner.truths(step)
-        }
+        self.on(step).map_or_else(|| Ok(Default::default()), |inner| inner.truths(step))
     }
 
     fn truths_guess(&self, step: &Step) -> Option<[Vec<semilla_verify::ConfigTruth>; 2]> {
-        if self.off(step) { None } else { self.inner.truths_guess(step) }
+        self.on(step).and_then(|inner| inner.truths_guess(step))
     }
 
     fn tests(&self, step: &Step) -> Result<Option<[std::collections::BTreeSet<String>; 2]>> {
-        if self.off(step) { Ok(None) } else { self.inner.tests(step) }
+        self.on(step).map_or(Ok(None), |inner| inner.tests(step))
     }
 
     fn made(&self, step: &Step) -> Result<Option<[semilla_verify::made::Made; 2]>> {
-        if self.off(step) { Ok(None) } else { self.inner.made(step) }
+        self.on(step).map_or(Ok(None), |inner| inner.made(step))
     }
 
     fn defs(&self, step: &Step) -> Result<[semilla_verify::DefMap; 2]> {
-        if self.off(step) { Ok(Default::default()) } else { self.inner.defs(step) }
+        self.on(step).map_or_else(|| Ok(Default::default()), |inner| inner.defs(step))
     }
 
     fn build_code_files(&self, step: &Step) -> Vec<(String, String)> {
@@ -285,23 +281,19 @@ impl semilla_verify::BodyOracle for Guard<'_> {
     }
 
     fn set_selections(&self, step: &Step, selections: &[semilla_verify::Selection]) -> Result<bool> {
-        if self.off(step) {
-            Ok(false)
-        } else {
-            self.inner.set_selections(step, selections)
-        }
+        self.on(step).map_or(Ok(false), |inner| inner.set_selections(step, selections))
     }
 
     fn full_list(&self, step: &Step) -> bool {
-        self.off(step) || self.inner.full_list(step)
+        self.on(step).is_none_or(|inner| inner.full_list(step))
     }
 
     fn other_configs(&self, step: &Step) -> Vec<semilla_verify::OtherConfig> {
-        if self.off(step) { Vec::new() } else { self.inner.other_configs(step) }
+        self.on(step).map_or_else(Vec::new, |inner| inner.other_configs(step))
     }
 
     fn feature_table(&self, step: &Step) -> Option<semilla_verify::FeatureTable> {
-        if self.off(step) { None } else { self.inner.feature_table(step) }
+        self.on(step).and_then(|inner| inner.feature_table(step))
     }
 
     fn equivalence(
@@ -310,27 +302,20 @@ impl semilla_verify::BodyOracle for Guard<'_> {
         renames: &BTreeMap<String, String>,
         queries: &[semilla_verify::equiv::Query],
     ) -> Vec<Option<semilla_verify::equiv::Answer>> {
-        if self.off(step) {
-            vec![None; queries.len()]
-        } else {
-            self.inner.equivalence(step, renames, queries)
-        }
+        self.on(step)
+            .map_or_else(|| vec![None; queries.len()], |inner| inner.equivalence(step, renames, queries))
     }
 
     fn instances(&self, step: &Step, renames: &BTreeMap<String, String>) -> Vec<semilla_verify::equiv::InstanceLine> {
-        if self.off(step) {
-            Vec::new()
-        } else {
-            self.inner.instances(step, renames)
-        }
+        self.on(step).map_or_else(Vec::new, |inner| inner.instances(step, renames))
     }
 
     fn expansions(&self, step: &Step) -> Option<std::sync::Arc<[Vec<semilla_verify::expand::ExpansionUnit>; 2]>> {
-        if self.off(step) { None } else { self.inner.expansions(step) }
+        self.on(step).and_then(|inner| inner.expansions(step))
     }
 
     fn check_templates(&self, step: &Step, asks: &[semilla_verify::template::Ask]) -> Option<Vec<semilla_verify::template::Verdict>> {
-        if self.off(step) { None } else { self.inner.check_templates(step, asks) }
+        self.on(step).and_then(|inner| inner.check_templates(step, asks))
     }
 
     fn code_maps(
@@ -339,33 +324,29 @@ impl semilla_verify::BodyOracle for Guard<'_> {
         renames: &BTreeMap<String, String>,
         queries: &[semilla_verify::MapQuery],
     ) -> Option<Vec<semilla_verify::MapAnswer>> {
-        if self.off(step) {
-            None
-        } else {
-            self.inner.code_maps(step, renames, queries)
-        }
+        self.on(step).and_then(|inner| inner.code_maps(step, renames, queries))
     }
 
     fn equivalence_budget(&self, step: &Step) -> Option<String> {
-        if self.off(step) { None } else { self.inner.equivalence_budget(step) }
+        self.on(step).and_then(|inner| inner.equivalence_budget(step))
     }
 
     fn reach(&self, step: &Step, renames: &BTreeMap<String, String>) -> Option<semilla_verify::equiv::ReachReport> {
-        if self.off(step) { None } else { self.inner.reach(step, renames) }
+        self.on(step).and_then(|inner| inner.reach(step, renames))
     }
 
     fn intent_anchors(&self, step: &Step) -> Option<std::result::Result<semilla_verify::astmap::CompiledClaims, String>> {
         if self.skip.contains(&step.index) {
             return Some(Err("the command does not run the build code that the change set changes".to_string()));
         }
-        self.inner.intent_anchors(step)
+        self.inner.and_then(|inner| inner.intent_anchors(step))
     }
 
     fn intent_messages(&self, step: &Step) -> Vec<(String, usize, String)> {
         if self.skip.contains(&step.index) {
             Vec::new()
         } else {
-            self.inner.intent_messages(step)
+            self.inner.map_or_else(Vec::new, |inner| inner.intent_messages(step))
         }
     }
 
@@ -390,11 +371,7 @@ impl semilla_verify::BodyOracle for Guard<'_> {
                     .collect(),
             );
         }
-        if self.off(step) {
-            None
-        } else {
-            self.inner.intent(step, renames, queries)
-        }
+        self.on(step).and_then(|inner| inner.intent(step, renames, queries))
     }
 }
 
@@ -481,7 +458,7 @@ pub(crate) fn hard_problem(step: &semilla_core::report::StepReport) -> bool {
 /// later step checks each such claim again, with the tree before the earlier step and the tree
 /// after the later step. The line of the later step has the mark "stale" with the changed
 /// bodies. Only the compiled check has the reads of a claim.
-fn later_claims(set: &ChangeSet, all: &[Step], bodies: &dyn semilla_verify::BodyOracle, steps: &mut [semilla_core::report::StepReport]) {
+fn later_claims(set: &ChangeSet, all: &[Step], bodies: &impl semilla_verify::BodyOracle, steps: &mut [semilla_core::report::StepReport]) {
     let mut added: Vec<(usize, semilla_core::IntentClaim)> = Vec::new();
     for later in &set.steps {
         let Some(report) = steps.iter().find(|step| step.step == later.index) else {
@@ -1300,13 +1277,7 @@ impl App {
         // [R91.2-1] The syntax data of each file with a stored part comes from the store: only
         // the files with a new content or a new context are parsed.
         let files = crate::recstore::FileSyntaxDb::of(&cache);
-        let loaded = semilla_core::timing::phase(FILES_PHASE, || {
-            Workspace::load_with_store(
-                &dir,
-                &metadata,
-                files.as_ref().map(|files| files as &dyn semilla_syntax::load::FileSyntaxStore),
-            )
-        });
+        let loaded = semilla_core::timing::phase(FILES_PHASE, || Workspace::load_with_store(&dir, &metadata, files.as_ref()));
         let (from_store, parsed) = files.map_or((0, 0), crate::recstore::FileSyntaxDb::finish);
         let mut ws = loaded.with_context(|| format!("load the workspace of tree {tree}"))?;
         // The git tree has each entry, also a submodule and a file in an ignored folder. Its
@@ -3459,11 +3430,11 @@ impl App {
                 after_commit,
             }))
         };
-        let inner: &dyn semilla_verify::BodyOracle = match &normal {
-            Some(normal) => normal.as_ref(),
-            None => &semilla_verify::NoOracle,
+        let bodies = Guard {
+            inner: normal.as_deref(),
+            skip: &skip,
+            code,
         };
-        let bodies = Guard { inner, skip: &skip, code };
         // [R85.2-2] A feature of the list that no tree of a step has is an error of the command.
         if !self.no_bodies {
             let oracle = NormalOracle {
@@ -3520,13 +3491,11 @@ impl App {
             let (report, outcomes) = semilla_verify::verify_changeset_shared(
                 set,
                 &mut load,
-                &bodies,
-                &exprs,
+                &mut (&bodies, &exprs, &mut memo),
                 Options {
                     require_groups,
                     derive_edits: true,
                 },
-                &mut memo,
             );
             Ok((report, outcomes, started, cache))
         })?;

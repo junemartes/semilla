@@ -188,7 +188,8 @@ impl Sides {
                             mac: name.mac.clone(),
                             line: name.line,
                             rival: name.rival.clone(),
-                            count: name.count.max(1),
+                            // A record with no count field has the count 0: the name is in the body one time or more.
+                            count: std::num::NonZeroUsize::new(name.count).unwrap_or(std::num::NonZeroUsize::MIN),
                         })
                         .collect();
                     (span, names)
@@ -2715,8 +2716,10 @@ impl NormalOracle {
 }
 
 impl BodyOracle for NormalOracle {
-    fn phase_store(&self, step: &Step) -> Option<std::sync::Arc<dyn semilla_verify::PhaseStore>> {
-        Some(crate::recstore::PhaseDb::of(&self.repo.cache_dir(), &step.tree_before, &step.tree_after)?)
+    type Store = crate::recstore::PhaseDb;
+
+    fn phase_store(&self, step: &Step) -> Option<std::sync::Arc<crate::recstore::PhaseDb>> {
+        crate::recstore::PhaseDb::of(&self.repo.cache_dir(), &step.tree_before, &step.tree_after)
     }
 
     fn code_maps(
@@ -3009,7 +3012,7 @@ impl BodyOracle for NormalOracle {
         step: &Step,
         renames: &BTreeMap<String, String>,
         added: &[String],
-        opaque: &dyn semilla_verify::OpaqueInputs,
+        opaque: &(impl semilla_verify::OpaqueInputs + ?Sized),
     ) -> Result<Vec<BodyComparison>> {
         let checked = self.checked(step)?;
         // [R96.3-1] The records of the configurations that are not in memory are read in a task,
@@ -3593,7 +3596,7 @@ mod tests {
             .1
             .1
             .iter()
-            .map(|name| (name.word.as_str(), name.member, name.prefix, name.count, name.line))
+            .map(|name| (name.word.as_str(), name.member, name.prefix, name.count.get(), name.line))
             .collect();
         assert_eq!(names, [("len", true, false, 1, 0), ("Vec", false, true, 2, 4)]);
         assert_eq!((before[1].0.name.as_str(), &before[1].1.0, before[1].1.1.len()), ("demo::g", &None, 0));

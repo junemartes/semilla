@@ -668,12 +668,32 @@ pub trait PhaseStore: Send + Sync {
     fn put(&self, kind: PhaseKind, key: &str, payload: Vec<u8>);
 }
 
+/// The store of an oracle with no store: it has no value, so no call reaches its methods.
+pub enum NoStore {}
+
+impl PhaseStore for NoStore {
+    fn key(&self, _: PhaseKind, _: &[&[u8]]) -> String {
+        match *self {}
+    }
+
+    fn get(&self, _: PhaseKind, _: &str) -> Option<Vec<u8>> {
+        match *self {}
+    }
+
+    fn put(&self, _: PhaseKind, _: &str, _: Vec<u8>) {
+        match *self {}
+    }
+}
+
 pub trait BodyOracle {
+    /// The store of the phase results (R6: the seam between the check and the store of the app).
+    type Store: PhaseStore;
+
     /// [R89.1-1] The store of the phase results of the check of a step (design 89), or `None`.
     /// [R91.4-1] The store knows the pair of trees of the step: a stored construction has the
     /// pair in its key, so the clean can find the constructions of the pairs that no stored
     /// step has.
-    fn phase_store(&self, _step: &Step) -> Option<std::sync::Arc<dyn PhaseStore>> {
+    fn phase_store(&self, _step: &Step) -> Option<std::sync::Arc<Self::Store>> {
         None
     }
 
@@ -696,7 +716,7 @@ pub trait BodyOracle {
         step: &Step,
         renames: &BTreeMap<String, String>,
         added: &[String],
-        _opaque: &dyn OpaqueInputs,
+        _opaque: &(impl OpaqueInputs + ?Sized),
     ) -> anyhow::Result<Vec<BodyComparison>> {
         self.compare(step, renames, added)
     }
@@ -905,7 +925,7 @@ pub const MOST_SELECTIONS: usize = 4;
 
 /// One name of the expanded code of a body, by the compiler (batch 5p): an identifier after the
 /// macro expansion, with its form.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ExpandedName {
     pub word: String,
     /// After `.` or `::`.
@@ -919,11 +939,27 @@ pub struct ExpandedName {
     pub mac: Option<String>,
     /// The line of the name, or of the outermost macro call.
     pub line: usize,
-    pub count: usize,
+    /// The count of the name in the body: a name of the list is in the body one time or more.
+    pub count: std::num::NonZeroUsize,
     /// A method call or a path `Type::name` with a rival (batch 5q): a different item with
     /// the name wins if a trait fact changes. The kinds of the facts, then `|`, then the
     /// message.
     pub rival: Option<String>,
+}
+
+impl Default for ExpandedName {
+    fn default() -> ExpandedName {
+        ExpandedName {
+            word: String::new(),
+            member: false,
+            qual: None,
+            prefix: false,
+            mac: None,
+            line: 0,
+            count: std::num::NonZeroUsize::MIN,
+            rival: None,
+        }
+    }
 }
 
 /// The inputs of a proof that the build configuration can select, by the syntax tree of the
@@ -974,6 +1010,8 @@ pub trait ExprOracle {
 pub struct NoOracle;
 
 impl BodyOracle for NoOracle {
+    type Store = NoStore;
+
     fn compare(&self, _: &Step, _: &BTreeMap<String, String>, _: &[String]) -> anyhow::Result<Vec<BodyComparison>> {
         Ok(Vec::new())
     }
@@ -1073,13 +1111,13 @@ impl StepOutcome {
 
 /// Checks one step with the old protocol: an edit with no claim and no type-level fact is
 /// uncovered.
-pub fn verify_step(input: &StepInput, bodies: &dyn BodyOracle, exprs: &dyn ExprOracle) -> StepOutcome {
+pub fn verify_step(input: &StepInput, bodies: &impl BodyOracle, exprs: &impl ExprOracle) -> StepOutcome {
     verify_step_with(input, bodies, exprs, false)
 }
 
 /// Checks one step. With `derive_edits` (design 24.2), each edit with no claim gets a derived fact,
 /// so no edit is uncovered, and a step with no identity claim can get a derived identity.
-pub fn verify_step_with(input: &StepInput, bodies: &dyn BodyOracle, exprs: &dyn ExprOracle, derive_edits: bool) -> StepOutcome {
+pub fn verify_step_with(input: &StepInput, bodies: &impl BodyOracle, exprs: &impl ExprOracle, derive_edits: bool) -> StepOutcome {
     // [R96.3-1] While the builds of the step run, the opaque inputs are made with a guess of the
     // configurations (design 96): the construction reads the two workspaces and the answers of
     // the rule, not the records. A run of the check uses a guessed construction only if each
@@ -1129,12 +1167,12 @@ pub fn verify_step_with(input: &StepInput, bodies: &dyn BodyOracle, exprs: &dyn 
 }
 
 /// [`verify_step_with`] after the name records are in the two workspaces.
-fn verify_step_records<'a>(
+fn verify_step_records<'a, B: BodyOracle, E: ExprOracle>(
     input: &StepInput<'_, 'a>,
-    bodies: &dyn BodyOracle,
-    exprs: &dyn ExprOracle,
+    bodies: &B,
+    exprs: &E,
     derive_edits: bool,
-    guessed: &joint::OpaqueBases<'a>,
+    guessed: &joint::OpaqueBases<'a, B::Store>,
     relations: bool,
 ) -> (StepOutcome, bool) {
     // Design 38.3: an item that gets a twin keeps its key for the twin with its text.
@@ -1817,13 +1855,13 @@ pub const CORE_RUNS: &str = "the core checks of all searches";
 /// name of before design 92).
 pub const IDENTITY_PHASE: &str = "the search for a derived identity (with its core checks)";
 
-pub(crate) fn verify_core<'a>(
+pub(crate) fn verify_core<'a, B: BodyOracle, E: ExprOracle>(
     input: &StepInput<'_, 'a>,
-    bodies: &dyn BodyOracle,
-    exprs: &dyn ExprOracle,
+    bodies: &B,
+    exprs: &E,
     derive_edits: bool,
     derived_identity: bool,
-    shared: &joint::OpaqueBases<'a>,
+    shared: &joint::OpaqueBases<'a, B::Store>,
 ) -> StepOutcome {
     let step = input.step;
     // R86.5-1: the count of the core checks of a step (a test reads it).
@@ -2078,19 +2116,17 @@ pub(crate) fn verify_core<'a>(
     // An identity step (design 22.4): a step with a `rename` or a `move-item` claim must be neutral.
     let mut identity_derived: BTreeSet<String> = BTreeSet::new();
     let mut identity_reason = None;
-    let identity_status = identity_step(
+    let identity_status = IdentityInputs {
         step,
-        &results,
-        &edits,
-        &mut owners,
-        &bodies,
-        &body_index,
-        &renames,
-        input.before,
-        input.after,
-        &mut identity_derived,
-        derived_identity.then_some(&mut identity_reason),
-    );
+        results: &results,
+        edits: &edits,
+        bodies: &bodies,
+        body_index: &body_index,
+        renames: &renames,
+        before: input.before,
+        after: input.after,
+    }
+    .identity_step(&mut owners, &mut identity_derived, derived_identity.then_some(&mut identity_reason));
 
     for (claim, outcome) in &results {
         let mut status = outcome.status.clone();
@@ -2883,16 +2919,16 @@ pub(crate) fn verify_core<'a>(
     report.api_changes = api_changes;
 
     // The compare result of each fact (design 35).
-    set_compare(
-        &mut report,
-        &body_index,
-        input.before,
-        input.after,
-        &renames,
+    CompareInputs {
+        body_index: &body_index,
+        before: input.before,
+        after: input.after,
+        renames: &renames,
         build_failed,
-        &truths,
-        step.syntax_only,
-    );
+        truths: &truths,
+        syntax_only: step.syntax_only,
+    }
+    .set_compare(&mut report);
 
     // An edit in code that no checked configuration compiles has no compare (batch 5w, part A).
     if body_index.available {
@@ -2971,184 +3007,196 @@ pub(crate) fn verify_core<'a>(
     }
 }
 
-/// Sets the compare result of each fact (design 35, "Decided by Claude").
-///
-/// 1. A fact with the result `not checked` keeps it.
-/// 2. A doc test: `no compare`. Semilla does not compile a doc test.
-/// 3. A failed build: `no compare`, with the cause.
-/// 4. Phase 1 has no MIR: `pending`. A doc text, a comment, and a format change of a manifest
-///    have no code: `no code`.
-/// 5. A fact with a changed body (`affected`): `code different`.
-/// 6. A fact in a function that no checked configuration compiles: `no compare`.
-/// 7. A doc text, a comment, a manifest key, and a file with no changed body: `no code`.
-/// 8. Each other fact: `code equal`.
-#[allow(clippy::too_many_arguments)]
-fn set_compare(
-    report: &mut StepReport,
-    body_index: &checks::BodyIndex,
-    before: &Workspace,
-    after: &Workspace,
-    renames: &semilla_syntax::Renames,
+/// The inputs of the compare results of the facts of a step.
+struct CompareInputs<'a> {
+    body_index: &'a checks::BodyIndex,
+    before: &'a Workspace,
+    after: &'a Workspace,
+    renames: &'a semilla_syntax::Renames,
     build_failed: bool,
-    truths: &[Vec<ConfigTruth>; 2],
+    truths: &'a [Vec<ConfigTruth>; 2],
     syntax_only: bool,
-) {
-    let twin_compiled = |function: &str| twin_compiled(before, after, truths, function);
-    let note = |fact: &mut semilla_core::Fact, text: String| {
-        fact.note = Some(match fact.note.take() {
-            Some(old) if old.contains(&text) => old,
-            Some(old) => format!("{old}; {text}"),
-            None => text,
-        });
-    };
-    // A changed body with `unsafe` code (design 36.5): the body of the edit, and each body
-    // with changed compiled code. An edit of the signature only is not an edit of the body.
-    // R70.2-1 (a): the record of the compiler decides; a tree with no record of the item reads the
-    // tokens of the item (a comment, a doc comment, and a string are no tokens).
-    let has_unsafe = |item: &str| {
-        [after, before].iter().any(|ws| {
-            ws.items.get(item).is_some_and(|found| {
-                found.kind == semilla_syntax::ItemKind::Fn
-                    && found.body.is_some()
-                    && records::item_unsafe(ws, item).unwrap_or_else(|| {
-                        cfgcond::has_keyword(&found.text, "unsafe").unwrap_or_else(|| hints::words(&found.text).contains(&"unsafe"))
-                    })
+}
+
+impl CompareInputs<'_> {
+    /// Sets the compare result of each fact (design 35, "Decided by Claude").
+    ///
+    /// 1. A fact with the result `not checked` keeps it.
+    /// 2. A doc test: `no compare`. Semilla does not compile a doc test.
+    /// 3. A failed build: `no compare`, with the cause.
+    /// 4. Phase 1 has no MIR: `pending`. A doc text, a comment, and a format change of a manifest
+    ///    have no code: `no code`.
+    /// 5. A fact with a changed body (`affected`): `code different`.
+    /// 6. A fact in a function that no checked configuration compiles: `no compare`.
+    /// 7. A doc text, a comment, a manifest key, and a file with no changed body: `no code`.
+    /// 8. Each other fact: `code equal`.
+    fn set_compare(&self, report: &mut StepReport) {
+        let CompareInputs {
+            body_index,
+            before,
+            after,
+            renames,
+            build_failed,
+            truths,
+            syntax_only,
+        } = *self;
+        let twin_compiled = |function: &str| twin_compiled(before, after, truths, function);
+        let note = |fact: &mut semilla_core::Fact, text: String| {
+            fact.note = Some(match fact.note.take() {
+                Some(old) if old.contains(&text) => old,
+                Some(old) => format!("{old}; {text}"),
+                None => text,
+            });
+        };
+        // A changed body with `unsafe` code (design 36.5): the body of the edit, and each body
+        // with changed compiled code. An edit of the signature only is not an edit of the body.
+        // R70.2-1 (a): the record of the compiler decides; a tree with no record of the item reads the
+        // tokens of the item (a comment, a doc comment, and a string are no tokens).
+        let has_unsafe = |item: &str| {
+            [after, before].iter().any(|ws| {
+                ws.items.get(item).is_some_and(|found| {
+                    found.kind == semilla_syntax::ItemKind::Fn
+                        && found.body.is_some()
+                        && records::item_unsafe(ws, item).unwrap_or_else(|| {
+                            cfgcond::has_keyword(&found.text, "unsafe").unwrap_or_else(|| hints::words(&found.text).contains(&"unsafe"))
+                        })
+                })
             })
-        })
-    };
-    for fact in &mut report.facts {
-        let in_body = fact
-            .at
-            .as_ref()
-            .filter(|at| at.path.first().is_some_and(|first| first.to_string() != "sig"))
-            .is_some_and(|at| has_unsafe(&at.item));
-        fact.unsafe_code = in_body || fact.affected.iter().any(|item| has_unsafe(item));
-    }
-    // Two or more edits in one body with changed compiled code (design 36.5): the compare is
-    // a result of the edits together, and each fact says so.
-    let body_of = |fact: &semilla_core::Fact| {
-        fact.at
-            .as_ref()
-            .filter(|at| !at.path.is_empty() && fact.affected.contains(&at.item))
-            .map(|at| at.item.clone())
-    };
-    let edited: Vec<Option<String>> = report.facts.iter().map(body_of).collect();
-    for (index, fact) in report.facts.iter_mut().enumerate() {
-        fact.other_edits = match &edited[index] {
-            Some(body) => edited
-                .iter()
-                .enumerate()
-                .filter(|(other, item)| *other != index && item.as_ref() == Some(body))
-                .count(),
-            None => 0,
         };
-    }
-    for fact in &mut report.facts {
-        // A syntax-only check (R83.1-3): no fact has a compare result, and no note gives a cause
-        // for a compare that Semilla did not make.
-        if syntax_only {
-            fact.compare = Compare::Off;
-            continue;
+        for fact in &mut report.facts {
+            let in_body = fact
+                .at
+                .as_ref()
+                .filter(|at| at.path.first().is_some_and(|first| first.to_string() != "sig"))
+                .is_some_and(|at| has_unsafe(&at.item));
+            fact.unsafe_code = in_body || fact.affected.iter().any(|item| has_unsafe(item));
         }
-        if fact.compare == Compare::NotChecked {
-            continue;
-        }
-        let no_code = match fact.category {
-            Category::Docs => fact.part != "doc test",
-            Category::Manifest | Category::File | Category::BuildCode => true,
-            _ => false,
+        // Two or more edits in one body with changed compiled code (design 36.5): the compare is
+        // a result of the edits together, and each fact says so.
+        let body_of = |fact: &semilla_core::Fact| {
+            fact.at
+                .as_ref()
+                .filter(|at| !at.path.is_empty() && fact.affected.contains(&at.item))
+                .map(|at| at.item.clone())
         };
-        // A doc test, and a `doc(test(…))` attribute that changes each doc test of the crate.
-        let doc_test = fact.part == "doc test"
-            || fact
-                .spotlight_why
-                .as_deref()
-                .is_some_and(|why| why.starts_with(facts::DOC_TEST_SPOTLIGHT));
-        if doc_test {
-            fact.compare = Compare::NoCompare;
-            note(fact, format!("{} Semilla does not compile a doc test", uncompiled::NO_COMPARE));
-            continue;
-        }
-        if !body_index.available {
-            if build_failed {
-                fact.compare = Compare::NoCompare;
-                note(fact, format!("{} the build failed", uncompiled::NO_COMPARE));
-            } else {
-                // A manifest key and a file can change a body: only phase 2 knows.
-                let format_only = fact.category == Category::Manifest && fact.description.ends_with(": format only");
-                fact.compare = if fact.category == Category::Docs || format_only {
-                    Compare::NoCode
-                } else {
-                    Compare::Pending
-                };
-            }
-            continue;
-        }
-        if !fact.affected.is_empty() {
-            fact.compare = Compare::CodeDifferent;
-            continue;
-        }
-        // A member order has effects that no MIR body shows (batch 5e): the drop order, the
-        // output order of a derive, the discriminant values. Equal bodies are not a result.
-        if fact.part == "member order" {
-            fact.compare = Compare::NoCompare;
-            note(
-                fact,
-                format!("{} the MIR bodies do not show each effect of a member order", uncompiled::NO_COMPARE),
-            );
-            continue;
-        }
-        // A fact in a function that no checked configuration compiles. The functions of a fact:
-        // the item of the fact, and each function in the lines of the item (an impl, a module).
-        let functions = |ws: &Workspace, item: &str| -> Vec<String> {
-            let Some(outer) = ws.items.get(item) else { return Vec::new() };
-            let inside = |inner: &&semilla_syntax::Item| {
-                inner.kind == semilla_syntax::ItemKind::Fn
-                    && inner.body.is_some()
-                    && inner.file == outer.file
-                    && inner.line_start >= outer.line_start
-                    && inner.line_end <= outer.line_end
+        let edited: Vec<Option<String>> = report.facts.iter().map(body_of).collect();
+        for (index, fact) in report.facts.iter_mut().enumerate() {
+            fact.other_edits = match &edited[index] {
+                Some(body) => edited
+                    .iter()
+                    .enumerate()
+                    .filter(|(other, item)| *other != index && item.as_ref() == Some(body))
+                    .count(),
+                None => 0,
             };
-            ws.items.values().filter(inside).map(|inner| inner.path.clone()).collect()
-        };
-        let inactive = fact.at.as_ref().filter(|_| !no_code).and_then(|at| {
-            let mut found = functions(after, &at.item);
-            // A function with a new name or a new module has its body at the new path.
-            found.extend(
-                functions(before, &at.item)
-                    .into_iter()
-                    .map(|function| renames.items.get(&function).cloned().unwrap_or(function)),
-            );
-            found.into_iter().find(|function| !body_index.has_body(function))
-        });
-        if let Some(item) = inactive {
-            if matches!(fact.category, Category::Added | Category::Removed) && twin_compiled(&item) {
-                fact.compare = Compare::CodeDifferent;
-                fact.affected = vec![item];
+        }
+        for fact in &mut report.facts {
+            // A syntax-only check (R83.1-3): no fact has a compare result, and no note gives a cause
+            // for a compare that Semilla did not make.
+            if syntax_only {
+                fact.compare = Compare::Off;
                 continue;
             }
-            fact.compare = Compare::NoCompare;
-            note(fact, format!("{} no checked configuration compiles `{item}`", uncompiled::NO_COMPARE));
-            continue;
+            if fact.compare == Compare::NotChecked {
+                continue;
+            }
+            let no_code = match fact.category {
+                Category::Docs => fact.part != "doc test",
+                Category::Manifest | Category::File | Category::BuildCode => true,
+                _ => false,
+            };
+            // A doc test, and a `doc(test(…))` attribute that changes each doc test of the crate.
+            let doc_test = fact.part == "doc test"
+                || fact
+                    .spotlight_why
+                    .as_deref()
+                    .is_some_and(|why| why.starts_with(facts::DOC_TEST_SPOTLIGHT));
+            if doc_test {
+                fact.compare = Compare::NoCompare;
+                note(fact, format!("{} Semilla does not compile a doc test", uncompiled::NO_COMPARE));
+                continue;
+            }
+            if !body_index.available {
+                if build_failed {
+                    fact.compare = Compare::NoCompare;
+                    note(fact, format!("{} the build failed", uncompiled::NO_COMPARE));
+                } else {
+                    // A manifest key and a file can change a body: only phase 2 knows.
+                    let format_only = fact.category == Category::Manifest && fact.description.ends_with(": format only");
+                    fact.compare = if fact.category == Category::Docs || format_only {
+                        Compare::NoCode
+                    } else {
+                        Compare::Pending
+                    };
+                }
+                continue;
+            }
+            if !fact.affected.is_empty() {
+                fact.compare = Compare::CodeDifferent;
+                continue;
+            }
+            // A member order has effects that no MIR body shows (batch 5e): the drop order, the
+            // output order of a derive, the discriminant values. Equal bodies are not a result.
+            if fact.part == "member order" {
+                fact.compare = Compare::NoCompare;
+                note(
+                    fact,
+                    format!("{} the MIR bodies do not show each effect of a member order", uncompiled::NO_COMPARE),
+                );
+                continue;
+            }
+            // A fact in a function that no checked configuration compiles. The functions of a fact:
+            // the item of the fact, and each function in the lines of the item (an impl, a module).
+            let functions = |ws: &Workspace, item: &str| -> Vec<String> {
+                let Some(outer) = ws.items.get(item) else { return Vec::new() };
+                let inside = |inner: &&semilla_syntax::Item| {
+                    inner.kind == semilla_syntax::ItemKind::Fn
+                        && inner.body.is_some()
+                        && inner.file == outer.file
+                        && inner.line_start >= outer.line_start
+                        && inner.line_end <= outer.line_end
+                };
+                ws.items.values().filter(inside).map(|inner| inner.path.clone()).collect()
+            };
+            let inactive = fact.at.as_ref().filter(|_| !no_code).and_then(|at| {
+                let mut found = functions(after, &at.item);
+                // A function with a new name or a new module has its body at the new path.
+                found.extend(
+                    functions(before, &at.item)
+                        .into_iter()
+                        .map(|function| renames.items.get(&function).cloned().unwrap_or(function)),
+                );
+                found.into_iter().find(|function| !body_index.has_body(function))
+            });
+            if let Some(item) = inactive {
+                if matches!(fact.category, Category::Added | Category::Removed) && twin_compiled(&item) {
+                    fact.compare = Compare::CodeDifferent;
+                    fact.affected = vec![item];
+                    continue;
+                }
+                fact.compare = Compare::NoCompare;
+                note(fact, format!("{} no checked configuration compiles `{item}`", uncompiled::NO_COMPARE));
+                continue;
+            }
+            // An added or a removed item with no body (a type, a trait) has no compiled code. An
+            // item with a body that is here has a compiled body with an equal result (batch 7b,
+            // part 5.1): a different definition of the name gives the same code.
+            // A new version of a dependency (design 38.6): Semilla does not compare its code.
+            if fact.category == Category::Manifest && fact.at.is_none() && files::is_dependency_version(&fact.part) {
+                fact.compare = Compare::NoCompare;
+                note(
+                    fact,
+                    format!("{} Semilla does not compare the code of a dependency", uncompiled::NO_COMPARE),
+                );
+                continue;
+            }
+            let bodies = fact
+                .at
+                .as_ref()
+                .is_some_and(|at| !functions(after, &at.item).is_empty() || !functions(before, &at.item).is_empty());
+            let no_body = matches!(fact.category, Category::Added | Category::Removed) && !bodies;
+            fact.compare = if no_code || no_body { Compare::NoCode } else { Compare::CodeEqual };
         }
-        // An added or a removed item with no body (a type, a trait) has no compiled code. An
-        // item with a body that is here has a compiled body with an equal result (batch 7b,
-        // part 5.1): a different definition of the name gives the same code.
-        // A new version of a dependency (design 38.6): Semilla does not compare its code.
-        if fact.category == Category::Manifest && fact.at.is_none() && files::is_dependency_version(&fact.part) {
-            fact.compare = Compare::NoCompare;
-            note(
-                fact,
-                format!("{} Semilla does not compare the code of a dependency", uncompiled::NO_COMPARE),
-            );
-            continue;
-        }
-        let bodies = fact
-            .at
-            .as_ref()
-            .is_some_and(|at| !functions(after, &at.item).is_empty() || !functions(before, &at.item).is_empty());
-        let no_body = matches!(fact.category, Category::Added | Category::Removed) && !bodies;
-        fact.compare = if no_code || no_body { Compare::NoCode } else { Compare::CodeEqual };
     }
 }
 
@@ -3324,387 +3372,405 @@ fn new_module_of_move(module: &semilla_syntax::Item, renames: &semilla_syntax::R
     }) && count > 0
 }
 
-/// The check of an identity step (design 22.4). Returns the status (and the hint) of its identity
-/// claims, or `None` when the step has no verified identity claim.
-///
-/// 1. The identity claims make one name map (the renames).
-/// 2. Each MIR body must be equal at N0 or N1.
-/// 3. The MIR proof covers each edit inside a body with a MIR record (also a const initializer).
-///    So a second type with the same member name gives no false report.
-/// 4. An edit in a body without a MIR record stays uncovered (the name map did not remove it).
-/// 5. Outside the bodies, only the forced edits of the claims are allowed: the private `use`
-///    lines and the paths (from the claim checks), and a wider visibility of a moved item.
-/// 6. Any other claim (except `edit-doc`) or edit gives "split the step".
-///
-/// For a derived identity, `reason_out` is set: a derived body of another trait than `Debug` does
-/// not make the identity unproved. It gives the text for the spotlight of the identity fact, so the
-/// fact needs a reason, as a claimed identity does.
-#[allow(clippy::too_many_arguments)]
-fn identity_step(
-    step: &Step,
-    results: &[(&semilla_core::Claim, checks::Outcome)],
-    edits: &[Edit],
-    owners: &mut [Option<usize>],
-    bodies: &[BodyComparison],
-    body_index: &checks::BodyIndex,
-    renames: &semilla_syntax::Renames,
-    before: &Workspace,
-    after: &Workspace,
-    derived_out: &mut BTreeSet<String>,
-    reason_out: Option<&mut Option<String>>,
-) -> Option<(ClaimStatus, Option<String>)> {
-    use semilla_syntax::EditKind;
-    let identity: Vec<usize> = results
-        .iter()
-        .enumerate()
-        .filter(|(_, (claim, outcome))| is_identity(claim) && outcome.status.is_verified())
-        .map(|(index, _)| index)
-        .collect();
-    let &first = identity.first()?;
-    // Design 36.1: a derived rename or move does not stop for a second change. Each other
-    // change of the step stays an edit with its own fact, and each changed body gets its owner
-    // from the usual rules (`owners::assign`). Only an explicit claim keeps the rules of 22.4.
-    let with_changes = reason_out.is_some();
-    let split = |what: String| {
-        Some((
-            ClaimStatus::Refuted {
-                reason: format!("{OTHER_CHANGE}{what}"),
-            },
-            None,
-        ))
-    };
-    // A move keeps the `cfg` conditions on the path of the item (batch 5x, part B): a module
-    // with a different condition puts the item in a different set of builds.
-    // [R92.2-2] A derived pair has this check in the plan of the pairs (design 92): one pair
-    // that does not pass never stops the other pairs.
-    for (claim, _) in results
-        .iter()
-        .filter(|(claim, outcome)| claim.op == "move-item" && outcome.status.is_verified() && !with_changes)
-    {
-        let Some((old, new)) = claim.at.as_ref().and_then(|at| renames.items.get(&at.item).map(|new| (&at.item, new))) else {
-            continue;
+/// The inputs of the identity check of a step.
+struct IdentityInputs<'a> {
+    step: &'a Step,
+    results: &'a [(&'a semilla_core::Claim, checks::Outcome)],
+    edits: &'a [Edit],
+    bodies: &'a [BodyComparison],
+    body_index: &'a checks::BodyIndex,
+    renames: &'a semilla_syntax::Renames,
+    before: &'a Workspace,
+    after: &'a Workspace,
+}
+
+impl IdentityInputs<'_> {
+    /// The check of an identity step (design 22.4). Returns the status (and the hint) of its identity
+    /// claims, or `None` when the step has no verified identity claim.
+    ///
+    /// 1. The identity claims make one name map (the renames).
+    /// 2. Each MIR body must be equal at N0 or N1.
+    /// 3. The MIR proof covers each edit inside a body with a MIR record (also a const initializer).
+    ///    So a second type with the same member name gives no false report.
+    /// 4. An edit in a body without a MIR record stays uncovered (the name map did not remove it).
+    /// 5. Outside the bodies, only the forced edits of the claims are allowed: the private `use`
+    ///    lines and the paths (from the claim checks), and a wider visibility of a moved item.
+    /// 6. Any other claim (except `edit-doc`) or edit gives "split the step".
+    ///
+    /// For a derived identity, `reason_out` is set: a derived body of another trait than `Debug` does
+    /// not make the identity unproved. It gives the text for the spotlight of the identity fact, so the
+    /// fact needs a reason, as a claimed identity does.
+    fn identity_step(
+        &self,
+        owners: &mut [Option<usize>],
+        derived_out: &mut BTreeSet<String>,
+        reason_out: Option<&mut Option<String>>,
+    ) -> Option<(ClaimStatus, Option<String>)> {
+        use semilla_syntax::EditKind;
+        let IdentityInputs {
+            step,
+            results,
+            edits,
+            bodies,
+            body_index,
+            renames,
+            before,
+            after,
+        } = *self;
+        let identity: Vec<usize> = results
+            .iter()
+            .enumerate()
+            .filter(|(_, (claim, outcome))| is_identity(claim) && outcome.status.is_verified())
+            .map(|(index, _)| index)
+            .collect();
+        let &first = identity.first()?;
+        // Design 36.1: a derived rename or move does not stop for a second change. Each other
+        // change of the step stays an edit with its own fact, and each changed body gets its owner
+        // from the usual rules (`owners::assign`). Only an explicit claim keeps the rules of 22.4.
+        let with_changes = reason_out.is_some();
+        let split = |what: String| {
+            Some((
+                ClaimStatus::Refuted {
+                    reason: format!("{OTHER_CHANGE}{what}"),
+                },
+                None,
+            ))
         };
-        let (old_conditions, new_conditions) = (path_conditions(before, old), path_conditions(after, new));
-        if old_conditions != new_conditions {
-            let list = |conditions: &BTreeSet<String>| {
-                if conditions.is_empty() {
-                    "none".to_string()
-                } else {
-                    conditions.iter().map(|text| format!("`{text}`")).collect::<Vec<_>>().join(", ")
-                }
+        // A move keeps the `cfg` conditions on the path of the item (batch 5x, part B): a module
+        // with a different condition puts the item in a different set of builds.
+        // [R92.2-2] A derived pair has this check in the plan of the pairs (design 92): one pair
+        // that does not pass never stops the other pairs.
+        for (claim, _) in results
+            .iter()
+            .filter(|(claim, outcome)| claim.op == "move-item" && outcome.status.is_verified() && !with_changes)
+        {
+            let Some((old, new)) = claim.at.as_ref().and_then(|at| renames.items.get(&at.item).map(|new| (&at.item, new))) else {
+                continue;
             };
-            return Some((
+            let (old_conditions, new_conditions) = (path_conditions(before, old), path_conditions(after, new));
+            if old_conditions != new_conditions {
+                let list = |conditions: &BTreeSet<String>| {
+                    if conditions.is_empty() {
+                        "none".to_string()
+                    } else {
+                        conditions.iter().map(|text| format!("`{text}`")).collect::<Vec<_>>().join(", ")
+                    }
+                };
+                return Some((
                 ClaimStatus::Refuted { reason: format!("the move of `{old}` changes the `cfg` conditions on its path (before: {}; after: {}): the item is not in the same builds", list(&old_conditions), list(&new_conditions)) },
                 Some("Move the item to a module with the same `cfg` conditions. Or remove the identity claim: the items show as removed and added, with the changes as facts.".to_string()),
             ));
-        }
-    }
-    // The rules of design 22.4 for each body:
-    // 1. a body with no text edit can be equal at each level (N0 to N4);
-    // 2. a body with a text edit must be equal at N0 or N1;
-    // 3. a derived body of a type that a claim names (or owns a renamed member of) can differ;
-    // 4. every other body that differs rejects the step.
-    let edited: BTreeSet<String> = edits
-        .iter()
-        .filter_map(|edit| {
-            edit.after.as_ref().map(|a| a.item.clone()).or_else(|| {
-                edit.before
-                    .as_ref()
-                    .map(|b| renames.items.get(&b.item).cloned().unwrap_or_else(|| b.item.clone()))
-            })
-        })
-        .collect();
-    let claimed_types: Vec<String> = results
-        .iter()
-        .filter(|(claim, _)| is_identity(claim))
-        .filter_map(|(claim, _)| claim.at.as_ref().map(|at| at.item.clone()))
-        .flat_map(|item| {
-            let owner = item.rsplit_once('.').map_or_else(|| item.clone(), |(owner, _)| owner.to_string());
-            // The type of a variant, or of a field of a variant, is the enum (trial 4, D11: the
-            // derived `Debug` impl of the enum was "not a derived body" for a variant rename).
-            let is_variant = before
-                .items
-                .get(&owner)
-                .is_some_and(|found| found.kind == semilla_syntax::ItemKind::Variant);
-            let owner = if is_variant {
-                owner.rsplit_once("::").map(|(parent, _)| parent.to_string()).unwrap_or(owner)
-            } else {
-                owner
-            };
-            let new = renames.items.get(&owner).cloned().unwrap_or_else(|| owner.clone());
-            [owner, new]
-        })
-        .collect();
-    let mut derived: Vec<(String, String)> = Vec::new();
-    let bad: Vec<&str> = bodies
-        .iter()
-        .filter(|body| {
-            let item = body_index.item_of(body).unwrap_or_else(|| body.name.clone());
-            match &body.status {
-                BodyStatus::Equal { level, .. } if level == "n0" || level == "n1" => false,
-                BodyStatus::Equal { .. } => edited.contains(&item),
-                _ => match derived_body(&body.name, &claimed_types, before, after) {
-                    Some((trait_name, ty)) => {
-                        derived_out.insert(body.name.clone());
-                        derived.push((trait_name, ty));
-                        false
-                    }
-                    None => true,
-                },
-            }
-        })
-        .map(|body| body.name.as_str())
-        .collect();
-    // The MIR proof of a body covers the edits inside that body: the body must be equal at N0 or
-    // N1 (or the proof waits for phase 2). A changed body keeps its edits uncovered.
-    let equal_body = |item: &str| matches!(body_index.status(item), Some(BodyStatus::Equal { level, .. }) if level == "n0" || level == "n1");
-    {
-        for (index, edit) in edits.iter().enumerate() {
-            if owners[index].is_some() {
-                continue;
-            }
-            let item = edit.after.as_ref().map(|a| a.item.clone()).or_else(|| {
-                edit.before
-                    .as_ref()
-                    .map(|b| renames.items.get(&b.item).cloned().unwrap_or_else(|| b.item.clone()))
-            });
-            let Some(item) = item else { continue };
-            let in_body = matches!(
-                edit.kind,
-                EditKind::Inserted | EditKind::Deleted | EditKind::Moved | EditKind::Modified | EditKind::Replaced
-            );
-            // A const or a static has its initializer in its signature text (design 22.3, A6).
-            let initializer = edit.kind == EditKind::Signature
-                && matches!(edit.attr_before.as_deref(), Some("const" | "static"))
-                && edit.anchor().is_some_and(|a| a.path.is_empty());
-            // An equal compare never hides the text of an edit (design 35.1): with a derived
-            // identity, the edit keeps its own fact.
-            if !with_changes && (in_body || initializer) && (equal_body(&item) || !body_index.available) {
-                owners[index] = Some(first);
             }
         }
-    }
-    // A new path dependency on a crate of the workspace, when a move goes to another crate
-    // (design 23, rule 8).
-    let cross_crate = results.iter().any(|(claim, _)| {
-        claim.op == "move-item"
-            && claim
-                .at
-                .as_ref()
-                .zip(claim.arg_str("to"))
-                .is_some_and(|(at, to)| at.item.split("::").next() != to.split("::").next())
-    });
-    if cross_crate {
-        for (index, edit) in edits.iter().enumerate() {
-            let Some(file) = edit.file.as_deref().filter(|f| f.ends_with("Cargo.toml")) else {
-                continue;
-            };
-            if owners[index].is_some() || edit.kind != EditKind::FileChanged {
-                continue;
-            }
-            let changes = files::key_changes(
-                file,
-                before.other_files.get(file).map(String::as_str),
-                after.other_files.get(file).map(String::as_str),
-            );
-            if changes.is_some_and(|changes| files::is_workspace_path_dependency(&changes, before)) {
-                owners[index] = results.iter().position(|(claim, _)| claim.op == "move-item");
-            }
-        }
-    }
-    // A wider visibility of a moved item (`pub(crate)`, `pub(super)`, `pub`) does not stop the
-    // move. It stays its own fact to read, with no reason (batch 5x, part B): see `allowed`.
-    let moved_item = |edit: &Edit| {
-        edit.after.as_ref().is_some_and(|a| {
-            a.path.is_empty()
-                && results
-                    .iter()
-                    .any(|(claim, _)| claim.op == "move-item" && claim.at.as_ref().is_some_and(|at| renames.items.get(&at.item) == Some(&a.item)))
-        })
-    };
-    let wider = |edit: &Edit| {
-        edit.kind == EditKind::Visibility
-            && moved_item(edit)
-            && visibility_rank(edit.text_after.as_deref().unwrap_or("")) > visibility_rank(edit.text_before.as_deref().unwrap_or(""))
-    };
-    // A new module that has only the items of a move is a part of the move (batch 5x, part B).
-    for (index, edit) in edits.iter().enumerate() {
-        if owners[index].is_some() || edit.kind != EditKind::ItemAdded {
-            continue;
-        }
-        let Some(module) = edit.after.as_ref().filter(|a| a.path.is_empty()).and_then(|a| after.items.get(&a.item)) else {
-            continue;
-        };
-        if !new_module_of_move(module, renames, before, after) {
-            continue;
-        }
-        owners[index] = results.iter().position(|(claim, outcome)| {
-            claim.op == "move-item"
-                && outcome.status.is_verified()
-                && claim.arg_str("to").is_some_and(|to| {
-                    to.strip_prefix(module.path.as_str())
-                        .is_some_and(|rest| rest.starts_with("::") && !rest[2..].contains("::"))
+        // The rules of design 22.4 for each body:
+        // 1. a body with no text edit can be equal at each level (N0 to N4);
+        // 2. a body with a text edit must be equal at N0 or N1;
+        // 3. a derived body of a type that a claim names (or owns a renamed member of) can differ;
+        // 4. every other body that differs rejects the step.
+        let edited: BTreeSet<String> = edits
+            .iter()
+            .filter_map(|edit| {
+                edit.after.as_ref().map(|a| a.item.clone()).or_else(|| {
+                    edit.before
+                        .as_ref()
+                        .map(|b| renames.items.get(&b.item).cloned().unwrap_or_else(|| b.item.clone()))
                 })
-        });
-    }
-    // A syntax-only check (R83.1-3): the syntax tree is the proof of a derived rename or move.
-    // The check of the claim made the name map, and each edit that the map does not give keeps
-    // its own fact (`with_changes`).
-    if !body_index.available && with_changes && step.syntax_only {
-        return Some((ClaimStatus::Verified { proof: "syntax tree".into() }, None));
-    }
-    if !body_index.available {
-        return Some((
-            ClaimStatus::Pending {
-                reason: "the compare of the rename or the move runs in the background check (phase 2)".into(),
-            },
-            None,
-        ));
-    }
-    let other_claim = results
-        .iter()
-        .find(|(claim, _)| !is_identity(claim) && claim.op != "edit-doc")
-        .map(|(claim, _)| format!("the step also has the claim {} (`{}`)", claim.id, claim.op));
-    // B5: a doc change and a rename of a parameter do not stop the identity. Each one stays its
-    // own fact (a doc fact has the category `docs`). A parameter rename is allowed only when its
-    // body is equal (N0 or N1): a parameter name is a local in the MIR.
-    // A doc test change is not a plain doc change (brief 5h, B1): it stops the identity.
-    // An attribute of the `doc` family with no literal text (`#[doc(hidden)]`) is an attribute
-    // edit of its item (batch 6b, part 1). It is not a plain doc comment: it stops the identity
-    // (batch 5x, round 2). The line filter stays for an attribute line in a comment edit.
-    let attribute_lines = |text: &Option<String>| -> Vec<String> {
-        text.as_deref()
-            .unwrap_or("")
-            .lines()
-            .filter(|line| line.starts_with('#'))
-            .map(str::to_string)
-            .collect()
-    };
-    let allowed = |index: usize, edit: &Edit| {
-        (edit.kind == EditKind::Comment && attribute_lines(&edit.text_before) == attribute_lines(&edit.text_after))
-            || wider(edit)
-            || (edit.kind == EditKind::Docs && facts::doc_test_change(edit).is_none())
-            || (facts::is_parameter_rename(edits, index, before, after, renames)
-                && edit
-                    .anchor()
-                    .is_some_and(|a| equal_body(&renames.items.get(&a.item).cloned().unwrap_or_else(|| a.item.clone()))))
-    };
-    let other_edit = edits
-        .iter()
-        .zip(owners.iter())
-        .enumerate()
-        .find(|(index, (edit, owner))| owner.is_none() && !allowed(*index, edit))
-        .map(|(_, (edit, _))| {
-            format!(
-                "the step also has the change {}",
-                edit.anchor()
-                    .map(|a| format!("at `{a}`"))
-                    .or_else(|| edit.file.clone())
-                    .unwrap_or_default()
-            )
-        });
-    if let Some(name) = bad.first().filter(|_| !with_changes) {
-        // "Split the step" is a route only when the step has a second change.
-        if other_claim.is_some() || other_edit.is_some() {
-            return split(format!("the MIR of `{name}` changed"));
-        }
-        let remove = "Remove the identity claim: the items show as removed and added, with the changes as facts.";
-        // The old name in a string or in a macro call: only then the hint can be true.
-        let olds: BTreeSet<String> = renames
-            .items
-            .iter()
-            .filter(|&(old, new)| checks::last_segment(old) != checks::last_segment(new))
-            .map(|(old, _new)| checks::last_segment(old).to_string())
+            })
             .collect();
-        let item = body_index.item_of_name(name).unwrap_or_else(|| name.to_string());
-        let old_item = renames
-            .items
+        let claimed_types: Vec<String> = results
             .iter()
-            .find(|(_, new)| **new == item)
-            .map_or_else(|| item.clone(), |(old, _)| old.clone());
-        let look = before.items.get(&old_item).is_some_and(|found| names_in_text(&found.text, &olds));
-        let hint = if look {
-            format!(
-                "Look at `{name}`: it has the old name in a string or in a macro call. If the output of this code changes, the change is real. Then remove the identity claim: the items show as removed and added, with the changes as facts."
-            )
-        } else {
-            remove.to_string()
+            .filter(|(claim, _)| is_identity(claim))
+            .filter_map(|(claim, _)| claim.at.as_ref().map(|at| at.item.clone()))
+            .flat_map(|item| {
+                let owner = item.rsplit_once('.').map_or_else(|| item.clone(), |(owner, _)| owner.to_string());
+                // The type of a variant, or of a field of a variant, is the enum (trial 4, D11: the
+                // derived `Debug` impl of the enum was "not a derived body" for a variant rename).
+                let is_variant = before
+                    .items
+                    .get(&owner)
+                    .is_some_and(|found| found.kind == semilla_syntax::ItemKind::Variant);
+                let owner = if is_variant {
+                    owner.rsplit_once("::").map(|(parent, _)| parent.to_string()).unwrap_or(owner)
+                } else {
+                    owner
+                };
+                let new = renames.items.get(&owner).cloned().unwrap_or_else(|| owner.clone());
+                [owner, new]
+            })
+            .collect();
+        let mut derived: Vec<(String, String)> = Vec::new();
+        let bad: Vec<&str> = bodies
+            .iter()
+            .filter(|body| {
+                let item = body_index.item_of(body).unwrap_or_else(|| body.name.clone());
+                match &body.status {
+                    BodyStatus::Equal { level, .. } if level == "n0" || level == "n1" => false,
+                    BodyStatus::Equal { .. } => edited.contains(&item),
+                    _ => match derived_body(&body.name, &claimed_types, before, after) {
+                        Some((trait_name, ty)) => {
+                            derived_out.insert(body.name.clone());
+                            derived.push((trait_name, ty));
+                            false
+                        }
+                        None => true,
+                    },
+                }
+            })
+            .map(|body| body.name.as_str())
+            .collect();
+        // The MIR proof of a body covers the edits inside that body: the body must be equal at N0 or
+        // N1 (or the proof waits for phase 2). A changed body keeps its edits uncovered.
+        let equal_body = |item: &str| matches!(body_index.status(item), Some(BodyStatus::Equal { level, .. }) if level == "n0" || level == "n1");
+        {
+            for (index, edit) in edits.iter().enumerate() {
+                if owners[index].is_some() {
+                    continue;
+                }
+                let item = edit.after.as_ref().map(|a| a.item.clone()).or_else(|| {
+                    edit.before
+                        .as_ref()
+                        .map(|b| renames.items.get(&b.item).cloned().unwrap_or_else(|| b.item.clone()))
+                });
+                let Some(item) = item else { continue };
+                let in_body = matches!(
+                    edit.kind,
+                    EditKind::Inserted | EditKind::Deleted | EditKind::Moved | EditKind::Modified | EditKind::Replaced
+                );
+                // A const or a static has its initializer in its signature text (design 22.3, A6).
+                let initializer = edit.kind == EditKind::Signature
+                    && matches!(edit.attr_before.as_deref(), Some("const" | "static"))
+                    && edit.anchor().is_some_and(|a| a.path.is_empty());
+                // An equal compare never hides the text of an edit (design 35.1): with a derived
+                // identity, the edit keeps its own fact.
+                if !with_changes && (in_body || initializer) && (equal_body(&item) || !body_index.available) {
+                    owners[index] = Some(first);
+                }
+            }
+        }
+        // A new path dependency on a crate of the workspace, when a move goes to another crate
+        // (design 23, rule 8).
+        let cross_crate = results.iter().any(|(claim, _)| {
+            claim.op == "move-item"
+                && claim
+                    .at
+                    .as_ref()
+                    .zip(claim.arg_str("to"))
+                    .is_some_and(|(at, to)| at.item.split("::").next() != to.split("::").next())
+        });
+        if cross_crate {
+            for (index, edit) in edits.iter().enumerate() {
+                let Some(file) = edit.file.as_deref().filter(|f| f.ends_with("Cargo.toml")) else {
+                    continue;
+                };
+                if owners[index].is_some() || edit.kind != EditKind::FileChanged {
+                    continue;
+                }
+                let changes = files::key_changes(
+                    file,
+                    before.other_files.get(file).map(String::as_str),
+                    after.other_files.get(file).map(String::as_str),
+                );
+                if changes.is_some_and(|changes| files::is_workspace_path_dependency(&changes, before)) {
+                    owners[index] = results.iter().position(|(claim, _)| claim.op == "move-item");
+                }
+            }
+        }
+        // A wider visibility of a moved item (`pub(crate)`, `pub(super)`, `pub`) does not stop the
+        // move. It stays its own fact to read, with no reason (batch 5x, part B): see `allowed`.
+        let moved_item = |edit: &Edit| {
+            edit.after.as_ref().is_some_and(|a| {
+                a.path.is_empty()
+                    && results
+                        .iter()
+                        .any(|(claim, _)| claim.op == "move-item" && claim.at.as_ref().is_some_and(|at| renames.items.get(&at.item) == Some(&a.item)))
+            })
         };
-        return Some((
-            ClaimStatus::Refuted {
-                reason: format!("the MIR of `{name}` changes with the rename or the move, and `{name}` has no text edit and is not a derived body"),
-            },
-            Some(hint),
-        ));
-    }
-    // Batch 6a, B4 (trial 9): the only other change is a new `pub` module that has only the
-    // items of the move. The advice "split the step" is wrong: a new step gives the same result.
-    // The real cause is the new public module.
-    let others: Vec<&Edit> = edits
-        .iter()
-        .zip(owners.iter())
-        .enumerate()
-        .filter(|(index, (edit, owner))| owner.is_none() && !allowed(*index, edit))
-        .map(|(_, (edit, _))| edit)
-        .collect();
-    let public_module = match others.as_slice() {
-        [edit] if edit.kind == EditKind::ItemAdded && other_claim.is_none() => edit
-            .after
-            .as_ref()
-            .filter(|a| a.path.is_empty())
-            .and_then(|a| after.items.get(&a.item))
-            .filter(|module| {
-                let mut private = (*module).clone();
-                private.vis = String::new();
-                visibility_rank(&module.vis) > 2 && new_module_of_move(&private, renames, before, after)
-            }),
-        _ => None,
-    };
-    if let Some(module) = public_module.filter(|_| !with_changes) {
-        return Some((
-            ClaimStatus::Refuted {
-                reason: format!(
-                    "the new module `{}` is `pub`, so the move changes the public API. Semilla does not derive a move into a new public module: this is a known limit",
-                    module.path
-                ),
-            },
-            None,
-        ));
-    }
-    if let Some(what) = other_claim.or(other_edit).filter(|_| !with_changes) {
-        return split(what);
-    }
-    // Rule 3: the derived bodies. `Debug` shows the name, which is expected. Any other trait (serde
-    // and others) can change an output format, so the claim needs a reason.
-    derived.sort();
-    derived.dedup();
-    let others: Vec<&(String, String)> = derived.iter().filter(|(trait_name, _)| trait_name != "Debug").collect();
-    if !others.is_empty() {
-        let anchor = results[first].0.at.as_ref().map_or_default(std::string::ToString::to_string);
-        let list = others.iter().map(|(t, ty)| format!("{t} for {ty}")).collect::<Vec<_>>().join(", ");
-        if let Some(out) = reason_out {
-            *out = Some(format!("the derived output of {list} changes with the rename"));
-        } else if !step.reasons.contains_key(&anchor) {
+        let wider = |edit: &Edit| {
+            edit.kind == EditKind::Visibility
+                && moved_item(edit)
+                && visibility_rank(edit.text_after.as_deref().unwrap_or("")) > visibility_rank(edit.text_before.as_deref().unwrap_or(""))
+        };
+        // A new module that has only the items of a move is a part of the move (batch 5x, part B).
+        for (index, edit) in edits.iter().enumerate() {
+            if owners[index].is_some() || edit.kind != EditKind::ItemAdded {
+                continue;
+            }
+            let Some(module) = edit.after.as_ref().filter(|a| a.path.is_empty()).and_then(|a| after.items.get(&a.item)) else {
+                continue;
+            };
+            if !new_module_of_move(module, renames, before, after) {
+                continue;
+            }
+            owners[index] = results.iter().position(|(claim, outcome)| {
+                claim.op == "move-item"
+                    && outcome.status.is_verified()
+                    && claim.arg_str("to").is_some_and(|to| {
+                        to.strip_prefix(module.path.as_str())
+                            .is_some_and(|rest| rest.starts_with("::") && !rest[2..].contains("::"))
+                    })
+            });
+        }
+        // A syntax-only check (R83.1-3): the syntax tree is the proof of a derived rename or move.
+        // The check of the claim made the name map, and each edit that the map does not give keeps
+        // its own fact (`with_changes`).
+        if !body_index.available && with_changes && step.syntax_only {
+            return Some((ClaimStatus::Verified { proof: "syntax tree".into() }, None));
+        }
+        if !body_index.available {
             return Some((
-                ClaimStatus::Refuted {
-                    reason: format!("the derived output of {list} changes with the rename; give a reason with `--reason '{anchor}=<why>'`"),
+                ClaimStatus::Pending {
+                    reason: "the compare of the rename or the move runs in the background check (phase 2)".into(),
                 },
-                Some("A derived trait other than `Debug` (for example serde) can change a data format. Say why the change is correct.".into()),
+                None,
             ));
         }
+        let other_claim = results
+            .iter()
+            .find(|(claim, _)| !is_identity(claim) && claim.op != "edit-doc")
+            .map(|(claim, _)| format!("the step also has the claim {} (`{}`)", claim.id, claim.op));
+        // B5: a doc change and a rename of a parameter do not stop the identity. Each one stays its
+        // own fact (a doc fact has the category `docs`). A parameter rename is allowed only when its
+        // body is equal (N0 or N1): a parameter name is a local in the MIR.
+        // A doc test change is not a plain doc change (brief 5h, B1): it stops the identity.
+        // An attribute of the `doc` family with no literal text (`#[doc(hidden)]`) is an attribute
+        // edit of its item (batch 6b, part 1). It is not a plain doc comment: it stops the identity
+        // (batch 5x, round 2). The line filter stays for an attribute line in a comment edit.
+        let attribute_lines = |text: &Option<String>| -> Vec<String> {
+            text.as_deref()
+                .unwrap_or("")
+                .lines()
+                .filter(|line| line.starts_with('#'))
+                .map(str::to_string)
+                .collect()
+        };
+        let allowed = |index: usize, edit: &Edit| {
+            (edit.kind == EditKind::Comment && attribute_lines(&edit.text_before) == attribute_lines(&edit.text_after))
+                || wider(edit)
+                || (edit.kind == EditKind::Docs && facts::doc_test_change(edit).is_none())
+                || (facts::is_parameter_rename(edits, index, before, after, renames)
+                    && edit
+                        .anchor()
+                        .is_some_and(|a| equal_body(&renames.items.get(&a.item).cloned().unwrap_or_else(|| a.item.clone()))))
+        };
+        let other_edit = edits
+            .iter()
+            .zip(owners.iter())
+            .enumerate()
+            .find(|(index, (edit, owner))| owner.is_none() && !allowed(*index, edit))
+            .map(|(_, (edit, _))| {
+                format!(
+                    "the step also has the change {}",
+                    edit.anchor()
+                        .map(|a| format!("at `{a}`"))
+                        .or_else(|| edit.file.clone())
+                        .unwrap_or_default()
+                )
+            });
+        if let Some(name) = bad.first().filter(|_| !with_changes) {
+            // "Split the step" is a route only when the step has a second change.
+            if other_claim.is_some() || other_edit.is_some() {
+                return split(format!("the MIR of `{name}` changed"));
+            }
+            let remove = "Remove the identity claim: the items show as removed and added, with the changes as facts.";
+            // The old name in a string or in a macro call: only then the hint can be true.
+            let olds: BTreeSet<String> = renames
+                .items
+                .iter()
+                .filter(|&(old, new)| checks::last_segment(old) != checks::last_segment(new))
+                .map(|(old, _new)| checks::last_segment(old).to_string())
+                .collect();
+            let item = body_index.item_of_name(name).unwrap_or_else(|| name.to_string());
+            let old_item = renames
+                .items
+                .iter()
+                .find(|(_, new)| **new == item)
+                .map_or_else(|| item.clone(), |(old, _)| old.clone());
+            let look = before.items.get(&old_item).is_some_and(|found| names_in_text(&found.text, &olds));
+            let hint = if look {
+                format!(
+                    "Look at `{name}`: it has the old name in a string or in a macro call. If the output of this code changes, the change is real. Then remove the identity claim: the items show as removed and added, with the changes as facts."
+                )
+            } else {
+                remove.to_string()
+            };
+            return Some((
+                ClaimStatus::Refuted {
+                    reason: format!(
+                        "the MIR of `{name}` changes with the rename or the move, and `{name}` has no text edit and is not a derived body"
+                    ),
+                },
+                Some(hint),
+            ));
+        }
+        // Batch 6a, B4 (trial 9): the only other change is a new `pub` module that has only the
+        // items of the move. The advice "split the step" is wrong: a new step gives the same result.
+        // The real cause is the new public module.
+        let others: Vec<&Edit> = edits
+            .iter()
+            .zip(owners.iter())
+            .enumerate()
+            .filter(|(index, (edit, owner))| owner.is_none() && !allowed(*index, edit))
+            .map(|(_, (edit, _))| edit)
+            .collect();
+        let public_module = match others.as_slice() {
+            [edit] if edit.kind == EditKind::ItemAdded && other_claim.is_none() => edit
+                .after
+                .as_ref()
+                .filter(|a| a.path.is_empty())
+                .and_then(|a| after.items.get(&a.item))
+                .filter(|module| {
+                    let mut private = (*module).clone();
+                    private.vis = String::new();
+                    visibility_rank(&module.vis) > 2 && new_module_of_move(&private, renames, before, after)
+                }),
+            _ => None,
+        };
+        if let Some(module) = public_module.filter(|_| !with_changes) {
+            return Some((
+                ClaimStatus::Refuted {
+                    reason: format!(
+                        "the new module `{}` is `pub`, so the move changes the public API. Semilla does not derive a move into a new public module: this is a known limit",
+                        module.path
+                    ),
+                },
+                None,
+            ));
+        }
+        if let Some(what) = other_claim.or(other_edit).filter(|_| !with_changes) {
+            return split(what);
+        }
+        // Rule 3: the derived bodies. `Debug` shows the name, which is expected. Any other trait (serde
+        // and others) can change an output format, so the claim needs a reason.
+        derived.sort();
+        derived.dedup();
+        let others: Vec<&(String, String)> = derived.iter().filter(|(trait_name, _)| trait_name != "Debug").collect();
+        if !others.is_empty() {
+            let anchor = results[first].0.at.as_ref().map_or_default(std::string::ToString::to_string);
+            let list = others.iter().map(|(t, ty)| format!("{t} for {ty}")).collect::<Vec<_>>().join(", ");
+            if let Some(out) = reason_out {
+                *out = Some(format!("the derived output of {list} changes with the rename"));
+            } else if !step.reasons.contains_key(&anchor) {
+                return Some((
+                    ClaimStatus::Refuted {
+                        reason: format!("the derived output of {list} changes with the rename; give a reason with `--reason '{anchor}=<why>'`"),
+                    },
+                    Some("A derived trait other than `Debug` (for example serde) can change a data format. Say why the change is correct.".into()),
+                ));
+            }
+        }
+        // The derivation holds. The text names the derived bodies that show the name.
+        let mut proof = "compare".to_string();
+        if !derived.is_empty() {
+            let list = derived.iter().map(|(t, ty)| format!("{t} for {ty}")).collect::<Vec<_>>().join(", ");
+            let count = derived.len();
+            proof = format!(
+                "{proof}; {count} derived {} the name ({list})",
+                if count == 1 { "body shows" } else { "bodies show" }
+            );
+        }
+        let _ = step;
+        Some((ClaimStatus::Verified { proof }, None))
     }
-    // The derivation holds. The text names the derived bodies that show the name.
-    let mut proof = "compare".to_string();
-    if !derived.is_empty() {
-        let list = derived.iter().map(|(t, ty)| format!("{t} for {ty}")).collect::<Vec<_>>().join(", ");
-        let count = derived.len();
-        proof = format!(
-            "{proof}; {count} derived {} the name ({list})",
-            if count == 1 { "body shows" } else { "bodies show" }
-        );
-    }
-    let _ = step;
-    Some((ClaimStatus::Verified { proof }, None))
 }
 
 /// The items of any kind whose lines contain a body span (an impl, a module, a struct with a
@@ -3785,6 +3851,13 @@ fn item_facts(found: &[BodyFacts], after: &Workspace) -> BTreeMap<String, ItemFa
     facts
 }
 
+/// The count of the changed lines of an edit: the lines with text of the larger side. An edit
+/// with no line of text (a change of the blank lines) counts as one line.
+fn edit_lines(edit: &Edit) -> std::num::NonZeroUsize {
+    let lines = |text: &Option<String>| text.as_deref().map_or(0, |t| t.lines().filter(|l| !l.trim().is_empty()).count());
+    std::num::NonZeroUsize::new(lines(&edit.source_before).max(lines(&edit.source_after))).unwrap_or(std::num::NonZeroUsize::MIN)
+}
+
 /// The changed lines of a step, by the kind of claim that explains them.
 #[must_use]
 pub fn line_counts(step: &Step, edits: &[Edit], owners: &[Option<usize>]) -> semilla_core::LineCounts {
@@ -3797,8 +3870,7 @@ pub fn line_counts(step: &Step, edits: &[Edit], owners: &[Option<usize>]) -> sem
         if edit.kind == semilla_syntax::EditKind::Members && matches!(claim.op.as_str(), "add-item" | "remove-item" | "rewrite-item") {
             continue;
         }
-        let lines = |text: &Option<String>| text.as_deref().map_or(0, |t| t.lines().filter(|l| !l.trim().is_empty()).count());
-        let count = lines(&edit.source_before).max(lines(&edit.source_after)).max(1);
+        let count = edit_lines(edit).get();
         match claim.op.as_str() {
             "add-item" => counts.new += count,
             "remove-item" => counts.removed += count,
@@ -4944,12 +5016,66 @@ pub struct Options {
 /// Checks a full change set. `load` gives the workspace of a git tree.
 pub fn verify_changeset(
     set: &ChangeSet,
-    load: &mut dyn FnMut(&str) -> anyhow::Result<Workspace>,
-    bodies: &dyn BodyOracle,
-    exprs: &dyn ExprOracle,
+    load: &mut impl FnMut(&str) -> anyhow::Result<Workspace>,
+    oracles: &mut impl Oracles,
     options: Options,
 ) -> (Report, Vec<StepOutcome>) {
-    verify_changeset_cached(set, load, bodies, exprs, options, &mut NoStepCache)
+    verify_changeset_shared(set, &mut |tree| load(tree).map(std::sync::Arc::new), oracles, options)
+}
+
+/// The oracles of the check of a change set (R7): the body oracle, the SMT checks, and the
+/// results of the step checks that the process did before (design 37.21).
+pub trait Oracles {
+    type Bodies: BodyOracle;
+    type Exprs: ExprOracle;
+
+    fn bodies(&self) -> &Self::Bodies;
+
+    fn exprs(&self) -> &Self::Exprs;
+
+    /// The result of an equal check of this step, if the process has it.
+    fn stored(&mut self, _step: &Step) -> Option<StepOutcome> {
+        None
+    }
+
+    /// Keeps the result of the check of a step.
+    fn keep(&mut self, _step: &Step, _outcome: &StepOutcome) {}
+}
+
+/// The two oracles with no cache: each step runs its check.
+impl<B: BodyOracle, E: ExprOracle> Oracles for (&B, &E) {
+    type Bodies = B;
+    type Exprs = E;
+
+    fn bodies(&self) -> &B {
+        self.0
+    }
+
+    fn exprs(&self) -> &E {
+        self.1
+    }
+}
+
+/// The two oracles with a cache: a step with a result in the cache does not run its check again.
+impl<B: BodyOracle, E: ExprOracle, C: StepCache> Oracles for (&B, &E, &mut C) {
+    type Bodies = B;
+    type Exprs = E;
+
+    fn bodies(&self) -> &B {
+        self.0
+    }
+
+    fn exprs(&self) -> &E {
+        self.1
+    }
+
+    fn stored(&mut self, step: &Step) -> Option<StepOutcome> {
+        self.2.get(step)
+    }
+
+    fn keep(&mut self, step: &Step, outcome: &StepOutcome) {
+        self.2.put(step, outcome);
+    }
 }
 
 /// The results of the step checks that a process did before (design 37.21). The caller makes
@@ -4972,30 +5098,15 @@ impl StepCache for NoStepCache {
     fn put(&mut self, _: &Step, _: &StepOutcome) {}
 }
 
-/// [`verify_changeset`] with the step results of this process. A step with a result in the
-/// cache does not run its check again. The checks of the full change set run each time.
-pub fn verify_changeset_cached(
-    set: &ChangeSet,
-    load: &mut dyn FnMut(&str) -> anyhow::Result<Workspace>,
-    bodies: &dyn BodyOracle,
-    exprs: &dyn ExprOracle,
-    options: Options,
-    cache: &mut dyn StepCache,
-) -> (Report, Vec<StepOutcome>) {
-    verify_changeset_shared(set, &mut |tree| load(tree).map(std::sync::Arc::new), bodies, exprs, options, cache)
-}
-
-/// [R99.6-1] [`verify_changeset_cached`] with shared workspaces (design 99). The check of a step
+/// [R99.6-1] [`verify_changeset`] with shared workspaces (design 99). The check of a step
 /// gets its own copy of its two workspaces (it puts the name records into the copy, design 70),
 /// and the rest of the work of that step reads the copy, as before. A step with a result in the
 /// cache reads the shared workspaces: their name cell is empty, as in a new copy.
 pub fn verify_changeset_shared(
     set: &ChangeSet,
-    load: &mut dyn FnMut(&str) -> anyhow::Result<std::sync::Arc<Workspace>>,
-    bodies: &dyn BodyOracle,
-    exprs: &dyn ExprOracle,
+    load: &mut impl FnMut(&str) -> anyhow::Result<std::sync::Arc<Workspace>>,
+    oracles: &mut impl Oracles,
     options: Options,
-    cache: &mut dyn StepCache,
 ) -> (Report, Vec<StepOutcome>) {
     let mut report = Report::default();
     let mut outcomes = Vec::new();
@@ -5028,7 +5139,7 @@ pub fn verify_changeset_shared(
         match loaded {
             Ok((shared_before, shared_after)) => {
                 let stored_span = semilla_core::tasks::span("a step result from the memo or the store");
-                let found = cache.get(step);
+                let found = oracles.stored(step);
                 drop(stored_span);
                 let own: (Workspace, Workspace);
                 let (before, after): (&Workspace, &Workspace) = if found.is_some() {
@@ -5055,16 +5166,25 @@ pub fn verify_changeset_shared(
                 let outcome = if let Some(outcome) = found {
                     outcome
                 } else {
-                    let outcome = verify_step_with(&StepInput { step, before, after }, bodies, exprs, options.derive_edits);
+                    let outcome = verify_step_with(
+                        &StepInput { step, before, after },
+                        oracles.bodies(),
+                        oracles.exprs(),
+                        options.derive_edits,
+                    );
                     let _put_span = semilla_core::tasks::span("the write of a step result");
-                    cache.put(step, &outcome);
+                    oracles.keep(step, &outcome);
                     outcome
                 };
                 // Phase 1 has no MIR: the identity proof of a rename or a move waits for phase 2.
                 // Phase 2 proves the identity (then the pair is one item), or it gives the pair
                 // warning. Phase 1 gives no warning for such a pair. A syntax-only check (R62.5-3,
                 // R83.1-3) has its final result now: its pair warning shows.
-                if !step.syntax_only && outcome.report.identity_candidates && outcome.bodies.is_empty() && matches!(bodies.facts(step), Ok(None)) {
+                if !step.syntax_only
+                    && outcome.report.identity_candidates
+                    && outcome.bodies.is_empty()
+                    && matches!(oracles.bodies().facts(step), Ok(None))
+                {
                     pending_pairs.extend(identity::candidates(before, after).0.into_iter().map(|pair| (pair.old, pair.new)));
                 }
                 // The removed and added items of the derived facts are pair candidates too.

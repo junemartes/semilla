@@ -525,7 +525,7 @@ fn table_judgment(report: &StepReport, id: &str) -> (String, String) {
 /// [R105.5-1] [R105.6-1] [R105.6-2] The statement of each call of the method form and of each
 /// claim of the attribute form, with the result of its form check and the judgment that Semilla
 /// derives. A judgment never makes a statement false: only a form that does not hold does.
-pub(crate) fn apply(input: &StepInput, bodies: &dyn crate::BodyOracle, outcome: &mut StepOutcome) {
+pub(crate) fn apply(input: &StepInput, bodies: &impl crate::BodyOracle, outcome: &mut StepOutcome) {
     if input.step.agent.intent.is_empty() {
         return;
     }

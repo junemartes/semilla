@@ -42,6 +42,8 @@ fn step(agent: AgentFacts) -> Step {
 struct Counting(Cell<usize>);
 
 impl BodyOracle for Counting {
+    type Store = crate::NoStore;
+
     fn compare(&self, _: &Step, _: &BTreeMap<String, String>, _: &[String]) -> anyhow::Result<Vec<BodyComparison>> {
         self.0.set(self.0.get() + 1);
         Ok(Vec::new())

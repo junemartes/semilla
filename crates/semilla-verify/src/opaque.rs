@@ -2347,8 +2347,8 @@ impl Opaque<'_> {
                 rival: name.rival.clone(),
             };
             let count = found.entry(key).or_default();
-            if name.count > *count {
-                *count = name.count;
+            if name.count.get() > *count {
+                *count = name.count.get();
                 new = true;
             }
         }
