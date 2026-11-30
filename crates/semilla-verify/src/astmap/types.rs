@@ -9,7 +9,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use semilla_core::{Anchor, IntentFile};
-use semilla_syntax::{Edit, Workspace};
+use semilla_syntax::{Edit, ItemKind, Workspace};
 
 use super::fit::{Tok, file_heads};
 use super::moved::tokens_at;
@@ -31,6 +31,20 @@ struct Pair {
     new: String,
     generics: BTreeSet<String>,
     fields: BTreeMap<String, String>,
+    /// The tokens of the body of the conversion.
+    body: Vec<Tok>,
+}
+
+/// [R106.20-1] The site of one stated pair of types in pass A.
+pub(crate) struct TypeSite {
+    /// The intent file and the function of the statement.
+    pub(crate) name: (String, String),
+    /// The path of the new type in the new tree.
+    pub(crate) new: String,
+    /// The indices of the nodes of the site in `edits` of the step (empty: the syntax relates no
+    /// changed node to the two types), or the cause when the conversion does not fit the
+    /// declaration of the new type.
+    pub(crate) nodes: Result<BTreeSet<usize>, String>,
 }
 
 /// The path of a type with no version (`after::shop::Pos`: `shop::Pos`).
@@ -69,7 +83,7 @@ impl Pair {
     /// conversion from the new value to the old value (a view, R106.3-3) has no site in pass A.
     /// The item tree resolves each type path to its definition; a type with no item (a `cfg`
     /// condition, a name through a macro) waits for pass B (R106.15-1).
-    fn of_files(files: &[IntentFile], resolver: &SyntaxClaims<'_>) -> Vec<Pair> {
+    fn of_files(files: &[IntentFile], resolver: &SyntaxClaims<'_>) -> Vec<Result<Pair, (String, String)>> {
         let texts: Vec<String> = files
             .iter()
             .map(|file| {
@@ -91,18 +105,26 @@ impl Pair {
                     ..pair
                 })
             })
-            .filter_map(|pair| pair.resolved(resolver))
+            .map(|pair| pair.resolved(resolver))
             .collect()
     }
 
-    /// The pair with the path of the definition of each type in its version.
-    fn resolved(self, resolver: &SyntaxClaims<'_>) -> Option<Pair> {
-        let new = resolver.scope_items(&format!("after::{}", self.new))?[1].clone()?;
-        let old = match self.old {
-            Shape::Named(path) => Shape::Named(resolver.scope_items(&format!("before::{path}"))?[0].clone()?),
-            tuple @ Shape::Tuple(_) => tuple,
+    /// The pair with the path of the definition of each type in its version (also behind a
+    /// `cfg` condition, R110.2-1), or the name of the statement when the item tree does not
+    /// resolve a type.
+    fn resolved(self, resolver: &SyntaxClaims<'_>) -> Result<Pair, (String, String)> {
+        let find = |path: String, side: usize| resolver.scope_items_of_each_configuration(&path).and_then(|items| items[side].clone());
+        let Some(new) = find(format!("after::{}", self.new), 1) else {
+            return Err(self.name);
         };
-        Some(Pair { old, new, ..self })
+        let old = match &self.old {
+            Shape::Named(path) => match find(format!("before::{path}"), 0) {
+                Some(found) => Shape::Named(found),
+                None => return Err(self.name),
+            },
+            Shape::Tuple(tuple) => Shape::Tuple(tuple.clone()),
+        };
+        Ok(Pair { old, new, ..self })
     }
 
     /// The pair of the conversion function `name` of a text: `fn NAME<G>(old: OLD) -> NEW { BODY }`.
@@ -142,6 +164,7 @@ impl Pair {
             new,
             generics,
             fields,
+            body: inner.clone(),
         })
     }
 
@@ -170,6 +193,52 @@ impl Pair {
                 .collect(),
             _ => BTreeMap::new(),
         }
+    }
+
+    /// [R110.1-3] The cause when the conversion does not fit the declaration of the new type in
+    /// the new tree: the body is a call (a path and a group) whose path names no struct and no
+    /// variant of the new type (R103.2-1), or a named field of the body is no field of the
+    /// declaration. A body of another shape (a `match`) gives no cause here.
+    fn misfit(&self, tree: &Workspace) -> Option<String> {
+        let function = &self.name.1;
+        let (segments, inner) = match self.body.as_slice() {
+            [Tok::Path(segments), Tok::Group('{', inner)] => (segments, Some(inner)),
+            [Tok::Path(segments), Tok::Group('(', _)] => (segments, None),
+            _ => return None,
+        };
+        let last = segments.last().map_or("", String::as_str);
+        let owner = if last == last_name(&self.new) {
+            self.new.clone()
+        } else {
+            format!("{}::{last}", self.new)
+        };
+        if !tree
+            .items
+            .get(&owner)
+            .is_some_and(|item| matches!(item.kind, ItemKind::Struct | ItemKind::Variant))
+        {
+            return Some(format!(
+                "the result of `fn {function}` is no struct or variant expression of `{}`: Semilla reads the fields of a struct or a variant expression (R103.2-1, {})",
+                self.new,
+                crate::typepair::RULE_SYNTAX
+            ));
+        }
+        let missing: Vec<String> = parts(inner?)
+            .into_iter()
+            .filter_map(|part| match part {
+                [Tok::Word(name), Tok::Word(colon), ..] if colon == ":" => Some(name.clone()),
+                [Tok::Word(name)] if name != ".." => Some(name.clone()),
+                _ => None,
+            })
+            .filter(|name| !tree.items.contains_key(&format!("{owner}.{name}")))
+            .collect();
+        (!missing.is_empty()).then(|| {
+            format!(
+                "the body of `fn {function}` sets the field(s) `{}`, and `{owner}` of the new tree has no such field ({})",
+                missing.join("`, `"),
+                crate::typepair::RULE_SYNTAX
+            )
+        })
     }
 
     /// The path of the old type (`None` for a tuple).
@@ -440,21 +509,35 @@ fn item_of(edit: &Edit) -> Option<&str> {
 /// [R106.20-1] The sites of the stated pairs of types of the intent files by their syntax (pass
 /// A): one site for each statement whose two types the item tree resolves, with its name (the
 /// intent file and the function) and the indices of its nodes in `edits` of the step (empty:
-/// no site of two nodes or more). A node in `taken` (the site of another statement) and a node
+/// the syntax relates no changed node to the two types; an error: the conversion does not fit
+/// the declaration of the new type). A statement with no entry here names a type that the item
+/// tree does not resolve. A node in `taken` (the site of another statement) and a node
 /// of an earlier pair are no part of a site. A changed signature is a part only when each other changed node of its item is a
 /// part too: else the body does more than the map (R103.3-3), and the signature keeps its
 /// entry.
-pub(super) fn sites(
-    files: &[IntentFile],
-    trees: [&Workspace; 2],
-    edits: &[Edit],
-    indices: &[usize],
-    taken: &BTreeSet<usize>,
-) -> Vec<((String, String), BTreeSet<usize>)> {
+pub(super) fn sites(files: &[IntentFile], trees: [&Workspace; 2], edits: &[Edit], indices: &[usize], taken: &BTreeSet<usize>) -> Vec<TypeSite> {
     let mut taken = taken.clone();
     Pair::of_files(files, &SyntaxClaims::new(trees))
-        .iter()
+        .into_iter()
         .map(|pair| {
+            let pair = match pair {
+                Ok(pair) => pair,
+                Err(name) => {
+                    return TypeSite {
+                        name,
+                        new: String::new(),
+                        nodes: Err(crate::typepair::NOT_PLACED.to_string()),
+                    };
+                }
+            };
+            let site = |nodes| TypeSite {
+                name: pair.name.clone(),
+                new: pair.new.clone(),
+                nodes,
+            };
+            if let Some(cause) = pair.misfit(trees[1]) {
+                return site(Err(cause));
+            }
             let open: Vec<usize> = indices.iter().copied().filter(|index| !taken.contains(index)).collect();
             let found = pair.nodes(trees, edits, &open);
             let more: BTreeSet<&str> = open
@@ -462,13 +545,12 @@ pub(super) fn sites(
                 .filter(|index| !found.contains(*index))
                 .filter_map(|index| item_of(&edits[*index]))
                 .collect();
-            let site: BTreeSet<usize> = found
+            let found: BTreeSet<usize> = found
                 .into_iter()
                 .filter(|index| !in_signature(&edits[*index]) || item_of(&edits[*index]).is_none_or(|item| !more.contains(item)))
                 .collect();
-            taken.extend(site.iter().copied());
-            // A site of one node joins nothing: the pair has its two declarations, and no site.
-            (pair.name.clone(), if site.len() >= 2 { site } else { BTreeSet::new() })
+            taken.extend(found.iter().copied());
+            site(Ok(found))
         })
         .collect()
 }

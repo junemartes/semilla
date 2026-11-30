@@ -57,11 +57,11 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   i1 `#[new(depot::Counter)] fn counter()` (claimed): stated, not checked; only it explains 11 changed lines
   what each statement proves:
   #[new(depot::Counter)] fn counter at .semilla/intent/step.rs:3 (i1): the form holds; only it explains 11 changed line(s): src/lib.rs:4, src/lib.rs:5, src/lib.rs:6, src/lib.rs:7, src/lib.rs:8, src/lib.rs:9, and 5 more
-  check: the step adds `depot::Counter`
+  check: the step adds `depot::Counter` (R110.1-4)
   judgment: not decided: new code with no old partner
   causes: control flow: +1 body, +1 call (`num::<impl u32>::wrapping_add`), +1 return, +2 arrows; 0 indirect difference(s) name it as a possible cause
   #[new(depot::Counter::bump)] fn bump at .semilla/intent/step.rs:6 (i2): the form holds; only it explains 0 changed line(s)
-  check: the step adds `depot::Counter::bump`
+  check: the step adds `depot::Counter::bump` (R110.1-4)
   judgment: not decided: new code with no old partner
   no proposal: 0 of 11 changed line(s) after the file
   real edits:

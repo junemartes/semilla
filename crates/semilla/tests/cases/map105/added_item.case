@@ -43,7 +43,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   i1 `#[new(shop::clamp)] fn limit__added_1()` (claimed): stated, not checked; only it explains 4 changed lines
   what each statement proves:
   s.added at .semilla/intent/step.rs:3 (group `limit`, i1): the form holds; only it explains 4 changed line(s): src/lib.rs:4, src/lib.rs:5, src/lib.rs:6, src/lib.rs:7
-  check: the step adds `shop::clamp`
+  check: the step adds `shop::clamp` (R110.1-4)
   judgment: not decided: new code with no old partner
   causes: control flow: +1 body, +1 call (`impls::<impl Ord for u32>::min`), +1 return, +2 arrows; 0 indirect difference(s) name it as a possible cause
   no proposal: 0 of 4 changed line(s) after the file

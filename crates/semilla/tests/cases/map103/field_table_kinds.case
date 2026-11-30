@@ -50,19 +50,19 @@ build check: passes (the build of the compiled check)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
   facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
-  ✓ a1 same: relation `fn wide` (the pair of types, .semilla/intent/step.rs) (holds: `shop::Wide` → `shop::Wide`, 4 field line(s); 0 node(s) follow in 0 body(ies) (R103.3-1))
+  ✓ a1 same: relation `fn wide` (the pair of types, .semilla/intent/step.rs) (holds: the item tree resolves the two types of `fn wide`, and the syntax relates 5 node(s) to them (R106.20-1, R110.1-3))
       places: shop::Wide, shop::Wide.b, shop::Wide.c, shop::Wide.d, shop::Wide.sum
       entries, in the list below: f1
   intent (0 claim(s), 1 hint(s); a claim is a proof only if it is proved):
-  · i1 `#[relation()] fn wide(old: before::shop::Wide)` (.semilla/intent/step.rs:3): hint: the pair of types holds (fact a1 of the agent: holds: `shop::Wide` → `shop::Wide`, 4 field line(s); 0 node(s) follow in 0 body(ies) (R103.3-1)); the form check reads the field table and the code that follows; it proves nothing alone
+  · i1 `#[relation()] fn wide(old: before::shop::Wide)` (.semilla/intent/step.rs:3): hint: the pair of types holds (fact a1 of the agent: holds: the item tree resolves the two types of `fn wide`, and the syntax relates 5 node(s) to them (R106.20-1, R110.1-3)); the form check reads the field table and the code that follows; it proves nothing alone
   semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
     changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
       MIR changes with no claim: `shop::total` (src/lib.rs:7): a type of the signature changes (the type `Wide` changes: `shop::Wide`: − `b: u32`, − `c: u64`, + `sum: u64`, + `d: u8`): `#[same(shop::total)] fn total(w_before: &before::shop::Wide, w_after: &after::shop::Wide) -> bool { !(same(w_befor… (117 characters more; `semilla expand --step 0` shows the full line) …] fn total_change() -> bool { … }` or `#[different(shop::total)] fn total_different() -> bool { … }`
   changed lines: 4; stated: 2 (form: 2, sentence only: 0; 1 statement); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (2 statements); no proposal: 0 (0 hunks); changed nodes: 7 in 3 entries, 3 real edits, 0 not mapped; control-flow changes: 6 in entries (6 implicit), 0 in the section of R92.4-1
   what each statement proves:
   #[relation] fn wide at .semilla/intent/step.rs:3 (a1): the form holds; only it explains 2 changed line(s): src/lib.rs:1, src/lib.rs:-1
-  check: `shop::Wide` → `shop::Wide`, 4 field line(s); 0 node(s) follow in 0 body(ies) (R103.3-1)
-  judgment: equal code under the map for each use that follows (R103.3-1); not decided for each other use
+  check: the item tree resolves the two types of `fn wide`, and the syntax relates 5 node(s) to them (R106.20-1, R110.1-3)
+  judgment: equal code under the map for each use that follows (R103.3-1): `shop::Wide` → `shop::Wide`, 4 field line(s), 0 node(s) follow in 0 body(ies); not decided for each other use
   causes: no control-flow change; 0 indirect difference(s) name it as a possible cause
   no proposal: 0 of 4 changed line(s) after the file
   real edits:

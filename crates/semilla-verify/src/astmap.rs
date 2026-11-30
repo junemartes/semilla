@@ -20,6 +20,8 @@ mod fit;
 pub(crate) use fit::{Placed, RULE_SYNTAX};
 mod moved;
 mod syntax;
+pub(crate) use syntax::SyntaxClaims;
+pub(crate) use types::TypeSite;
 mod types;
 
 /// [R79.2-1] The data of the compiled claims for the AST pass: what rustc resolved in the
@@ -205,13 +207,13 @@ pub(crate) fn apply(input: &StepInput, bodies: &impl BodyOracle, outcome: &mut S
                 links = data.links.clone();
                 claim_anchors(input, outcome, &data, &syntax.links, &mut map)
             }
-            Some(Err(cause)) => {
-                map.gap = Some(format!("the claims give no anchor: {cause}"));
-                Vec::new()
-            }
-            // [R106.15-1] Pass A with no compiled code: the paths of the files from their
-            // syntax, resolved with the item tree of each version.
-            None => {
+            // [R106.15-1] [R110.1-4] Pass A with no compiled code (also a compiler error of the
+            // intent file: an error of one statement changes no other statement): the paths of
+            // the files from their syntax, resolved with the item tree of each version.
+            other => {
+                if let Some(Err(cause)) = other {
+                    map.gap = Some(format!("the claims give no anchor: {cause}"));
+                }
                 let resolver = syntax::SyntaxClaims::new([input.before, input.after]);
                 let data = resolver.claims(&input.step.agent.intent);
                 map.notes.extend(syntax::SyntaxClaims::waits(&input.step.agent.intent, &data));
@@ -271,8 +273,20 @@ pub(crate) fn apply(input: &StepInput, bodies: &impl BodyOracle, outcome: &mut S
         crate::rewrites::plan(input, outcome, &compiled, &placed);
         placed
     });
-    // [R103.4-1] The pairs of types (design 103): the kinds of the nodes of their entries.
-    semilla_core::timing::phase(crate::typepair::PHASE, || crate::typepair::plan(input, outcome, &conversions));
+    // [R106.18-1] The sites of each stated extract, inline, or map of code, and [R106.20-1] of
+    // each stated pair of types, by the syntax (pass A).
+    let moved_sites = moved::sites(input, trees, &outcome.edits, &indices);
+    let taken: BTreeSet<usize> = placed
+        .iter()
+        .flat_map(|placed| &placed.sites)
+        .chain(&moved_sites)
+        .flatten()
+        .copied()
+        .collect();
+    let named = types::sites(&input.step.agent.intent, trees, &outcome.edits, &indices, &taken);
+    // [R103.4-1] [R110.1-3] The pairs of types (design 103): the result and the nodes of each
+    // statement come from its site of pass A; the compiled check gives the judgment.
+    semilla_core::timing::phase(crate::typepair::PHASE, || crate::typepair::plan(input, outcome, &conversions, &named));
     // [R106.1-1] Phase 3 (design 106): the parts that Semilla derives alone come after each
     // statement of phase 1, and take no node of a statement: the moves of code across methods
     // (R104.7-1), the groups of the repeated edits (R97.7-1), and the pairs of types (R103.5-1).
@@ -314,23 +328,17 @@ pub(crate) fn apply(input: &StepInput, bodies: &impl BodyOracle, outcome: &mut S
         let sites: Vec<Vec<BTreeSet<usize>>> = placed.iter().map(|placed| placed.sites.clone()).collect();
         crate::rewrites::split_statements(outcome, trees, &mut AstMapRef(&mut map), &indices, &sites);
     });
-    let phase_one = matches!(bodies.facts(input.step), Ok(None));
     // [R106.18-1] The nodes of each site of a stated extract, inline, or map of code make one
     // entry: the syntax relates them to the body and the callee of the statement (pass A).
-    let sites = moved::sites(input, trees, &outcome.edits, &indices);
-    crate::diffmap::join_each(outcome, &mut map, &indices, &sites);
+    crate::diffmap::join_each(outcome, &mut map, &indices, &moved_sites);
     // [R106.20-1] The nodes of each stated pair of types make one entry: the syntax relates
-    // them to the two types and the map of the fields of the statement (pass A).
-    let taken: BTreeSet<usize> = placed.iter().flat_map(|placed| &placed.sites).chain(&sites).flatten().copied().collect();
-    let named = types::sites(&input.step.agent.intent, trees, &outcome.edits, &indices, &taken);
-    let sites: Vec<BTreeSet<usize>> = named.iter().map(|(_, site)| site.clone()).filter(|site| !site.is_empty()).collect();
+    // them to the two types and the map of the fields of the statement (pass A). A site of one
+    // node joins nothing.
+    let sites: Vec<BTreeSet<usize>> = named
+        .iter()
+        .filter_map(|site| site.nodes.as_ref().ok().filter(|nodes| nodes.len() >= 2).cloned())
+        .collect();
     crate::diffmap::join_rebuilt(outcome, trees, &mut map, &indices, &sites);
-    if phase_one {
-        outcome.transforms.types.iter_mut().filter(|pair| !pair.derived).for_each(|pair| {
-            let key = (pair.file.clone(), pair.function.clone());
-            pair.wait(named.iter().find(|(name, _)| *name == key).map(|(_, site)| site));
-        });
-    }
     let nodes: Vec<&Edit> = outcome.edits.iter().filter(|edit| is_node(edit)).collect();
     let mut not_mapped = BTreeSet::new();
     for (edit, entry) in nodes.iter().zip(&map.entries) {

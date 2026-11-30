@@ -38,6 +38,8 @@ pub const PHASE: &str = "the pairs of types (design 103)";
 pub const RULE_FORM: &str = "R103.1-1";
 pub const RULE_TABLE: &str = "R103.2-1";
 pub const RULE_FOLLOWS: &str = "R103.3-1";
+/// [R110.1-3] The result of a pair of types comes from its site of pass A.
+pub const RULE_SYNTAX: &str = "R110.1-3";
 pub const RULE_MORE: &str = "R103.3-2";
 pub const RULE_SIGNATURE: &str = "R103.3-3";
 pub const RULE_ENTRY: &str = "R103.4-1";
@@ -49,6 +51,9 @@ pub const RULE_DIRECTION: &str = "R106.3-3";
 pub const RULE_SAME_ITEM: &str = "R106.3-4";
 /// The start of the error of a statement with no compiled conversion.
 const NO_CONVERSION: &str = "the intent crate gives no compiled conversion";
+
+/// The start of the error of a statement that the item tree cannot place (R110.2-2).
+pub(crate) const NOT_PLACED: &str = "not placed: ";
 
 /// The most fields of a pair that Semilla derives alone, and the most templates of a tie.
 const MOST_DERIVED_FIELDS: usize = 16;
@@ -2082,37 +2087,57 @@ pub struct Checked {
     /// statement itself holds, so the step does not run again with no statement in the matcher.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub two_owners: bool,
-    /// [R106.21-3] True when pass A places the statement and no compiled code is compared: the
-    /// statement waits for the compiled check.
+    /// [R110.1-2] The cause of no compiled form of a statement that holds by the syntax (the
+    /// intent crate gives no conversion, or the compiled check of the uses fails): the judgment
+    /// of pass B is "not decided".
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub untranslated: Option<String>,
+    /// [R110.1-3] True when the result comes from the site of pass A; false for a conversion of a
+    /// form that pass A does not read (a view, a reference), whose result is still compiled.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub pending: bool,
+    pub by_syntax: bool,
 }
 
 impl Checked {
-    /// [R106.21-3] The result of a statement with no compiled code (phase 1, `--fast`): when the
-    /// item tree resolves the two types of the statement (`site`: the nodes of its site of pass
-    /// A, R106.20-1), the statement waits for the compiled check, and the nodes of the site are
-    /// its nodes. Else the statement is false, and the cause says that the syntax has no pair.
-    /// An error of the head of the statement stays.
-    pub(crate) fn wait(&mut self, site: Option<&BTreeSet<usize>>) {
-        if !self
-            .error
-            .as_ref()
-            .is_some_and(|error| error.starts_with(NO_CONVERSION) && !error.contains("error[S0115]"))
-        {
-            return;
+    /// [R110.1-3] The result of a statement comes from its site of pass A (R106.20-1): the
+    /// statement holds when the item tree resolves its two types and the syntax relates at
+    /// least one changed node to them, and the nodes of the site are its nodes. An error of the
+    /// compiled check gives only the judgment. An error of the head of the statement stays.
+    fn settle(&mut self, site: Option<&crate::astmap::TypeSite>) {
+        let compiled = self.error.take();
+        if self.new.is_empty() {
+            self.new = site.map_or_default(|site| site.new.clone());
         }
-        let Some(site) = site else {
-            self.error = Some(format!(
-                "the item tree of pass A resolves no old type and new type of `fn {}` (R106.20-1), and the step compares no compiled code ({})",
-                self.function,
-                crate::rewrites::RULE_PENDING
-            ));
+        let site = site.map(|site| &site.nodes);
+        self.error = match (compiled.as_ref().and_then(|error| error.split_once("; error[S0115]: ")), site) {
+            (Some((_, head)), _) => Some(format!("error[S0115]: {head}")),
+            // A conversion of a form that pass A does not read (a view, a reference): the
+            // compiled check gives the result (left for a later step).
+            (None, None) => {
+                self.error = compiled;
+                return;
+            }
+            (None, Some(Err(cause))) if cause == NOT_PLACED => Some(format!(
+                "{NOT_PLACED}the item tree resolves no old type and new type of `fn {}` ({RULE_SYNTAX})",
+                self.function
+            )),
+            (None, Some(Err(cause))) => Some(cause.clone()),
+            (None, Some(Ok(site))) if site.is_empty() => Some(format!(
+                "the syntax relates no changed node to the two types of `fn {}`: no declaration of them changes, and no changed code follows the map ({RULE_SYNTAX})",
+                self.function
+            )),
+            (None, Some(Ok(_))) => None,
+        };
+        let Some(Ok(site)) = site.filter(|_| self.error.is_none()) else {
+            self.edits.clear();
+            self.follows.clear();
+            self.more.clear();
             return;
         };
-        self.error = None;
-        self.pending = true;
+        self.untranslated = compiled;
+        self.by_syntax = true;
         self.edits = site.iter().copied().collect();
+        self.follows.retain(|edit| site.contains(edit));
     }
 
     /// The text of the fact of the agent.
@@ -2124,7 +2149,7 @@ impl Checked {
     /// [R106.3-1] The pair holds and each line of its table is "maps": its "equal code under the
     /// map" is a guarantee.
     pub(crate) fn guarantee(&self) -> bool {
-        self.error.is_none() && !self.pending && self.all_maps()
+        self.error.is_none() && self.untranslated.is_none() && self.all_maps()
     }
 
     /// The name of the pair for the reader of another entry.
@@ -2421,11 +2446,17 @@ fn check_pair(input: &StepInput, outcome: &StepOutcome, map: &TypeMap, result: &
 
 /// [R103.1-1] [R103.4-1] The check of each pair of types of a step (the statements, then the
 /// pairs that Semilla derives alone), and the kinds of the nodes of their entries.
-pub(crate) fn plan(input: &StepInput, outcome: &mut StepOutcome, conversions: &BTreeMap<(String, String), String>) {
+pub(crate) fn plan(
+    input: &StepInput,
+    outcome: &mut StepOutcome,
+    conversions: &BTreeMap<(String, String), String>,
+    named: &[crate::astmap::TypeSite],
+) {
     let trees = [input.before, input.after];
     let mut checked: Vec<Checked> = Vec::new();
     let mut taken: BTreeSet<usize> = BTreeSet::new();
     for (file, function) in statements(input) {
+        let site = named.iter().find(|site| site.name.0 == file && site.name.1 == function);
         let mut result = Checked {
             file: file.clone(),
             function: function.clone(),
@@ -2445,6 +2476,9 @@ pub(crate) fn plan(input: &StepInput, outcome: &mut StepOutcome, conversions: &B
                 .find(|finding| finding.code == "S0115" && finding.message.contains(&format!("`fn {function}`")))
                 .map_or_default(|finding| format!("; error[S0115]: {}", finding.message));
             result.error = Some(format!("{NO_CONVERSION} for `fn {function}` ({RULE_FORM}){head}"));
+            result.settle(site);
+            one_owner_of_kinds(outcome, &mut result);
+            taken.extend(result.edits.iter().copied());
             checked.push(result);
             continue;
         };
@@ -2452,7 +2486,6 @@ pub(crate) fn plan(input: &StepInput, outcome: &mut StepOutcome, conversions: &B
             Ok(map) => {
                 result.reversed = map.reversed;
                 check_pair(input, outcome, &map, &mut result, &taken);
-                one_owner_of_kinds(outcome, &mut result);
                 // A pair whose declaration has an edit holds also when another rule explains each
                 // use (a field rename of the rename map, R90.8-1).
                 let of_pair = |item: &str| part_of_type(item, &result.new_path()) || part_of_type(item, &result.old_path());
@@ -2474,6 +2507,8 @@ pub(crate) fn plan(input: &StepInput, outcome: &mut StepOutcome, conversions: &B
             }
             Err(cause) => result.error = Some(cause),
         }
+        result.settle(site);
+        one_owner_of_kinds(outcome, &mut result);
         taken.extend(result.edits.iter().copied());
         checked.push(result);
     }
@@ -2536,16 +2571,24 @@ fn kinds(outcome: &mut StepOutcome, checked: &[Checked], offset: usize) {
         } else {
             format!("statement {}", number + 1)
         };
-        let check = format!(
-            "{} holds: {}; {} field line(s): {counts}; {} node(s) follow in {} body(ies); equal code under the map: {} body(ies) ({guarantee}); {} use(s) that do more ({source})",
-            result.name(),
-            result.shown(),
-            result.lines.len(),
-            result.follows.len(),
-            result.bodies.len(),
-            result.equal.len(),
-            result.more.len()
-        );
+        // [R110.1-2] A pair with no compiled form is never a guarantee.
+        let check = match &result.untranslated {
+            Some(cause) => format!(
+                "{} holds by the syntax ({RULE_SYNTAX}): {}; no compiled form of the fact: {cause} ({source})",
+                result.name(),
+                result.shown()
+            ),
+            None => format!(
+                "{} holds: {}; {} field line(s): {counts}; {} node(s) follow in {} body(ies); equal code under the map: {} body(ies) ({guarantee}); {} use(s) that do more ({source})",
+                result.name(),
+                result.shown(),
+                result.lines.len(),
+                result.follows.len(),
+                result.bodies.len(),
+                result.equal.len(),
+                result.more.len()
+            ),
+        };
         for edit in &result.edits {
             let kind = NodeKind {
                 kind: EntryKind::TypeChange,
@@ -2658,8 +2701,8 @@ fn counts(lines: &[Line]) -> String {
 /// [R103.4-1] Writes the field table, the counts, and the uses that do more on the fact of the
 /// entry of each pair.
 pub(crate) fn attach(outcome: &mut StepOutcome) {
-    // [R106.21-3] A pair that waits for the compiled check has no table and no compare.
-    for pair in outcome.transforms.types.clone().into_iter().filter(|pair| !pair.pending) {
+    // [R110.1-2] A pair with no compiled form has no table and no compare.
+    for pair in outcome.transforms.types.clone().into_iter().filter(|pair| pair.untranslated.is_none()) {
         let Some(first) = pair.edits.first() else { continue };
         let Some(fact) = outcome.fact_of.get(*first).copied().flatten() else {
             continue;

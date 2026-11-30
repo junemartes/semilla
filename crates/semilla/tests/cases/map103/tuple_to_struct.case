@@ -71,11 +71,11 @@ build check: passes (the build of the compiled check)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
   facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
-  ✓ a1 same: relation `fn bits` (the pair of types, .semilla/intent/step.rs) (holds: `(u32, usize)` → `bits::Bits`, 2 field line(s); 6 node(s) follow in 4 body(ies) (R103.3-1))
+  ✓ a1 same: relation `fn bits` (the pair of types, .semilla/intent/step.rs) (holds: the item tree resolves the two types of `fn bits`, and the syntax relates 9 node(s) to them (R106.20-1, R110.1-3))
       places: bits::advance/sig/param[b], bits::advance/S0/pat, bits::advance/S1/rhs, bits::offset/sig/param[b], bits::start/sig/ret, bits::start/tail, bits::Bits, bits::Bits.0, bits::Bits.1
       entries, in the list below: f1
   intent (0 claim(s), 1 hint(s); a claim is a proof only if it is proved):
-  · i1 `#[relation()] fn bits(old: (u32, usize))` (.semilla/intent/step.rs:3): hint: the pair of types holds (fact a1 of the agent: holds: `(u32, usize)` → `bits::Bits`, 2 field line(s); 6 node(s) follow in 4 body(ies) (R103.3-1)); the form check reads the field table and the code that follows; it proves nothing alone
+  · i1 `#[relation()] fn bits(old: (u32, usize))` (.semilla/intent/step.rs:3): hint: the pair of types holds (fact a1 of the agent: holds: the item tree resolves the two types of `fn bits`, and the syntax relates 9 node(s) to them (R106.20-1, R110.1-3)); the form check reads the field table and the code that follows; it proves nothing alone
   semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
     changed bodies: 0 equal MIR, 0 explained by claims, 5 MIR changes with no claim
       MIR changes with no claim: `bits::Bits` (src/lib.rs:1): no template: error[S0112]: the scope path `before::bits::Bits` names no item of the version; candidates: `before::bits::std`
@@ -86,8 +86,8 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   changed lines: 14; stated: 14 (form: 14, sentence only: 0; 1 statement); for Semilla: 0; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); changed nodes: 9 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 3 in entries (0 implicit), 0 in the section of R92.4-1
   what each statement proves:
   #[relation] fn bits at .semilla/intent/step.rs:3 (a1): the form holds; only it explains 14 changed line(s): src/lib.rs:1, src/lib.rs:2, src/lib.rs:3, src/lib.rs:4, src/lib.rs:7, src/lib.rs:11, and 8 more
-  check: `(u32, usize)` → `bits::Bits`, 2 field line(s); 6 node(s) follow in 4 body(ies) (R103.3-1)
-  judgment: equal code under the map for each use that follows (R103.3-1); not decided for each other use
+  check: the item tree resolves the two types of `fn bits`, and the syntax relates 9 node(s) to them (R106.20-1, R110.1-3)
+  judgment: equal code under the map for each use that follows (R103.3-1): `(u32, usize)` → `bits::Bits`, 2 field line(s), 6 node(s) follow in 4 body(ies); not decided for each other use
   causes: control flow: +1 body, +1 return, +1 arrow; 2 indirect difference(s) name it as a possible cause
   no proposal: 0 of 14 changed line(s) after the file
   real edits:

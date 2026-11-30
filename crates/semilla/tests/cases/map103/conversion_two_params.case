@@ -64,15 +64,15 @@ rejected: step 0 "the change" is not stored
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
   ✗ fact a1 of the agent is false: `--same 'relation fn bits in .semilla/intent/step.rs'`
-  ✗ the intent claim i1 `#[relation()] fn bits(old: (u32, usize), more: u8)` (.semilla/intent/step.rs:3): false: the pair of types is false (fact a1 of the agent: false: the intent crate gives no compiled conversion for `fn bits` (R103.1-1); error[S0115]: the pair of types `fn bits` has 2 parameter(s): it has one, the old value (`old: before::TYPE`))
+  ✗ the intent claim i1 `#[relation()] fn bits(old: (u32, usize), more: u8)` (.semilla/intent/step.rs:3): false: the pair of types is false (fact a1 of the agent: false: error[S0115]: the pair of types `fn bits` has 2 parameter(s): it has one, the old value (`old: before::TYPE`))
 
   facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
-  ✗ a1 same: relation `fn bits` (the pair of types, .semilla/intent/step.rs) (false: the intent crate gives no compiled conversion for `fn bits` (R103.1-1); error[S0115]: the pair of types `fn bits` has 2 parameter(s): it has one, the old value (`old: before::TYPE`))
+  ✗ a1 same: relation `fn bits` (the pair of types, .semilla/intent/step.rs) (false: error[S0115]: the pair of types `fn bits` has 2 parameter(s): it has one, the old value (`old: before::TYPE`))
   intent (0 claim(s), 1 hint(s); a claim is a proof only if it is proved):
-  ✗ i1 `#[relation()] fn bits(old: (u32, usize), more: u8)` (.semilla/intent/step.rs:3): false: the pair of types is false (fact a1 of the agent: false: the intent crate gives no compiled conversion for `fn bits` (R103.1-1); error[S0115]: the pair of types `fn bits` has 2 parameter(s): it has one, the old value (`old: before::TYPE`))
+  ✗ i1 `#[relation()] fn bits(old: (u32, usize), more: u8)` (.semilla/intent/step.rs:3): false: the pair of types is false (fact a1 of the agent: false: error[S0115]: the pair of types `fn bits` has 2 parameter(s): it has one, the old value (`old: before::TYPE`))
       the input is an exact input of the two versions: correct the claim or the code
   semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
-    ✗ false: i1 `#[relation()] fn bits(old: (u32, usize), more: u8)`: the pair of types is false (fact a1 of the agent: false: the intent crate gives no compiled conversion for `fn bits` (R103.1-1); error[S0115]: the pair of types `fn bits` has 2 parameter(s): it has one, the old value (`old: before::TYPE`))
+    ✗ false: i1 `#[relation()] fn bits(old: (u32, usize), more: u8)`: the pair of types is false (fact a1 of the agent: false: error[S0115]: the pair of types `fn bits` has 2 parameter(s): it has one, the old value (`old: before::TYPE`))
       note: the claims give no anchor: the intent crate has 0 error(s) of rustc and 1 error(s) of Semilla (`semilla intent check` shows them)
     changed bodies: 0 equal MIR, 0 explained by claims, 5 MIR changes with no claim
       MIR changes with no claim: `bits::Bits` (src/lib.rs:1): no template: error[S0112]: the scope path `before::bits::Bits` names no item of the version; candidates: `before::bits::std`
@@ -90,7 +90,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   >   = note: `semilla intent explain S0115`
   what each statement proves:
   #[relation] fn bits at .semilla/intent/step.rs:3 (a1): false; only it explains 0 changed line(s)
-  cause: the compiler gives an error at this statement: error[S0115]: the pair of types `fn bits` has 2 parameter(s): it has one, the old value (`old: before::TYPE`)
+  cause: error[S0115]: the pair of types `fn bits` has 2 parameter(s): it has one, the old value (`old: before::TYPE`)
   no proposal: 0 of 14 changed line(s) after the file
   real edits:
   item `bits::Bits`:

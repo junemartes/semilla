@@ -1127,21 +1127,35 @@ fn agent_one(run: &Run) -> &semilla_core::report::AgentFact {
 }
 
 #[test]
-fn a_statement_that_pass_a_places_waits_for_the_compiled_check_when_no_compiled_code_is_compared() {
-    // [R106.21-3] No compiled code: the two types of the relation resolve in the item tree. The
-    // statement waits for the compiled check: it keeps its places, it is not false, and its lines
-    // are pending, not a form that holds.
+fn the_result_of_a_pair_of_types_comes_from_the_syntax_and_the_compiled_check_gives_the_judgment() {
+    // [R110.1-3] No compiled code: the two types of the relation resolve in the item tree, and
+    // the syntax relates the changed nodes to them. The statement holds (it does not wait), it
+    // keeps its places, and its lines are a form that holds.
     let relation = "use semilla_intent::prelude::*;\n#[relation]\nfn bits(old: (u32, usize)) -> after::demo::Bits {\n    after::demo::Bits { input: old.0, offset: old.1 }\n}\n";
     let types = NEW_TYPES.replace('X', "x");
     let run = run79(&files(&lib(OLD_TYPES)), &files(&lib(&types)), Some(relation), None, false);
     let fact = agent_one(&run);
-    assert!(fact.pending && fact.holds && fact.result.starts_with("pending: "), "{fact:#?}");
-    assert!(fact.result.contains("waits for the compiled check (R106.21-3)"), "{fact:#?}");
+    assert!(
+        !fact.pending && fact.holds && fact.result.starts_with("holds: the item tree resolves"),
+        "{fact:#?}"
+    );
     let explained = semilla_core::explain::explain(&run.outcome.report);
-    assert!(explained.count(semilla_core::explain::Group::Pending) > 0, "{explained:#?}");
-    assert_eq!(explained.count(semilla_core::explain::Group::Form), 0, "{explained:#?}");
-    let line = semilla_core::explain::coverage_line(&run.outcome.report, &explained);
-    assert!(line.contains(", pending: "), "{line}");
+    assert!(explained.count(semilla_core::explain::Group::Form) > 0, "{explained:#?}");
+    assert_eq!(explained.count(semilla_core::explain::Group::Pending), 0, "{explained:#?}");
+    // [R110.1-2] The fact that holds has no compiled form: the cause is there for the judgment,
+    // and the pair gives no guarantee.
+    let pair = &run.outcome.transforms.types[0];
+    assert!(pair.untranslated.is_some() && !pair.edits.is_empty(), "{pair:#?}");
+    assert!(!pair.guarantee());
+    // Negative: a type that the item tree does not have makes the statement not placed, not
+    // false and not holds.
+    let missing = relation.replace("Bits", "Nothing");
+    let run = run79(&files(&lib(OLD_TYPES)), &files(&lib(&types)), Some(&missing), None, false);
+    let fact = agent_one(&run);
+    assert!(
+        !fact.holds && fact.result.starts_with("not placed: the item tree resolves no old type"),
+        "{fact:#?}"
+    );
 }
 
 #[test]
