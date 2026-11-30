@@ -54,18 +54,18 @@ impl<L: Lookup> Eval<'_, '_, L> {
                 (self.add(IrTy::Seq { e, n: None, k: "v".into() }), ver)
             }
             ("Option", [item]) => {
-                let text = format!("std::option::Option<{}>", ty_text(item));
+                let text = format!("core::option::Option<{}>", ty_text(item));
                 (self.std_enum(ver, text, [("None", &[]), ("Some", std::slice::from_ref(item))]), ver)
             }
             ("Result", [ok, err]) => {
-                let text = format!("std::result::Result<{}, {}>", ty_text(ok), ty_text(err));
+                let text = format!("core::result::Result<{}, {}>", ty_text(ok), ty_text(err));
                 (
                     self.std_enum(ver, text, [("Ok", std::slice::from_ref(ok)), ("Err", std::slice::from_ref(err))]),
                     ver,
                 )
             }
             ("String", []) => {
-                let text = "std::string::String".to_string();
+                let text = "alloc::string::String".to_string();
                 let found = self
                     .named_type(Version::After, &text)
                     .or_else(|| self.named_type(Version::Before, &text))

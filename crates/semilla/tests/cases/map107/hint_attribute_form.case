@@ -71,8 +71,8 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       affected bodies: shop::pick
       graph: +1 branch (`v > 9`), +4 arrows, −2 arrows
       control flow: + branch `v > 9` (src/lib.rs:11): false → return, true → return
-      control flow: + arrow branch `o` (src/lib.rs:7) → branch `v > 9` (src/lib.rs:11) (std::option::Option::None)
-      control flow: + arrow branch `o` (src/lib.rs:7) → branch `v > 9` (src/lib.rs:11) (std::option::Option::Some)
+      control flow: + arrow branch `o` (src/lib.rs:7) → branch `v > 9` (src/lib.rs:11) (core::option::Option::None)
+      control flow: + arrow branch `o` (src/lib.rs:7) → branch `v > 9` (src/lib.rs:11) (core::option::Option::Some)
       control flow: … 2 more (semilla expand --step 0)
       equivalence: MIR changes
   cover: each of the 4 changed line(s) is in a fact

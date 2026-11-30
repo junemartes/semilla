@@ -1760,6 +1760,9 @@ struct Side {
     /// The opaque bodies and the bodies with no proof (`Marks`), after the rename map.
     opaque: BTreeSet<String>,
     stop: BTreeSet<String>,
+    /// [R111.8-5] The names of the other version (after the rename map): a callee with a
+    /// definition of its name there keeps its path in the content hash form.
+    others: BTreeSet<String>,
 }
 
 impl Side {
@@ -1805,7 +1808,29 @@ impl Side {
             config,
             opaque: rename_all(&marks.opaque),
             stop: rename_all(&marks.stop),
+            others: BTreeSet::new(),
         }
+    }
+
+    /// [R111.8-5] Gives each of the two versions the names of the other one.
+    fn link(&mut self, other: &mut Side) {
+        self.others = other.names.keys().cloned().collect();
+        other.others = self.names.keys().cloned().collect();
+    }
+
+    /// [R111.8-5] The callees that the content hash form names by their content: a callee of
+    /// this version only (no definition of its name in the other version, after the rename
+    /// map) whose hash no other such callee of this version has. Each other callee keeps its
+    /// definition path. So a call of a different definition is a changed call target, also when
+    /// the two bodies are equal (`limit()` → `cap()` with the two functions in the new tree),
+    /// and two new definitions with one body are no candidate for one old definition.
+    fn by_content(&self, hashes: BTreeMap<String, String>) -> Vec<(String, String)> {
+        let alone: Vec<(String, String)> = hashes.into_iter().filter(|(name, _)| !self.others.contains(name)).collect();
+        let mut count: BTreeMap<&str, usize> = BTreeMap::new();
+        for (_, hash) in &alone {
+            *count.entry(hash).or_default() += 1;
+        }
+        alone.iter().filter(|(_, hash)| count[hash.as_str()] == 1).cloned().collect()
     }
 
     fn group(&self, level: &str, name: &str) -> Option<&Group> {
@@ -1816,7 +1841,7 @@ impl Side {
         let cell = self.hashes.get(level)?;
         Some(cell.get_or_init(|| {
             let hashes = hash::content_hashes(&hash_input(&self.levels[level], &self.opaque));
-            paths::Replacer::functions(&hashes.into_iter().collect::<Vec<_>>())
+            paths::Replacer::functions(&self.by_content(hashes))
         }))
     }
 
@@ -2106,10 +2131,12 @@ pub fn code_maps(before: &Levels, after: &Levels, renames: &BTreeMap<String, Str
         .iter()
         .all(|levels| levels.values().flatten().all(|record| !record.target.is_empty()));
     let marks = Marks::default();
-    let sides = [
+    let mut sides = [
         Side::new(before, &rename_pairs, use_targets, &marks),
         Side::new(after, &[], use_targets, &marks),
     ];
+    let [old, new] = &mut sides;
+    old.link(new);
     let indexes = [std::cell::OnceCell::new(), std::cell::OnceCell::new()];
     let mut calls_of: [BTreeMap<String, BTreeSet<String>>; 2] = Default::default();
     let mut done: [BTreeSet<String>; 2] = Default::default();

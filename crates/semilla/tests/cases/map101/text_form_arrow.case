@@ -40,7 +40,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       affected bodies: shop::size
       graph: +1 call (`Option::<u32>::unwrap_or`), −1 branch (`o`), +2 arrows, −3 arrows
       control flow: + call `Option::<u32>::unwrap_or` (src/lib.rs:2): return → check `overflow: n + 1`
-      control flow: − branch `o` (src/lib.rs:-2): std::option::Option::None → check `overflow: n + 1`, std::option::Option::Some → check `overflow: n + 1`
+      control flow: − branch `o` (src/lib.rs:-2): core::option::Option::None → check `overflow: n + 1`, core::option::Option::Some → check `overflow: n + 1`
       control flow: + arrow entry (src/lib.rs:1) → call `Option::<u32>::unwrap_or` (src/lib.rs:2)
       control flow: … 1 more (semilla expand --step 0)
       equivalence: MIR changes

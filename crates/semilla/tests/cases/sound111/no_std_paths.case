@@ -1,0 +1,130 @@
+note: the step adds `#![no_std]`, `extern crate alloc;`, and `use alloc::vec::Vec;`: the compiler prints `core::` and `alloc::` where it printed `std::`, but each item is one definition; no call target changes, no call is removed or added, and each body is equal code
+must_not_match: changed call target
+must_not_match: removed call
+must_not_match: added call
+must_not_match: graph removed
+must_not_match: graph added
+must_not_match: changed panic call
+must_not_match: MIR changes with no claim: `
+must_not_match: equivalence: MIR changes
+=== both Cargo.toml
+[package]
+name = "depot"
+version = "0.1.0"
+edition = "2021"
+=== old src/lib.rs
+#[derive(Clone, Copy)]
+pub struct Bits(pub usize);
+
+impl std::ops::BitAnd for Bits {
+    type Output = Bits;
+    fn bitand(self, other: Bits) -> Bits {
+        Bits(self.0 & other.0)
+    }
+}
+
+pub fn f(v: &mut Vec<usize>) -> usize {
+    v.pop();
+    core::cmp::min(1, 2) + std::mem::size_of::<usize>()
+}
+
+pub fn g(mut a: usize, b: usize) -> usize {
+    a &= b;
+    assert!(a > 1, "small");
+    a
+}
+
+pub fn h(n: usize) -> String {
+    format!("{n}")
+}
+=== new src/lib.rs
+#![no_std]
+extern crate alloc;
+
+use alloc::format;
+use alloc::string::String;
+use alloc::vec::Vec;
+
+#[derive(Clone, Copy)]
+pub struct Bits(pub usize);
+
+impl core::ops::BitAnd for Bits {
+    type Output = Bits;
+    fn bitand(self, other: Bits) -> Bits {
+        Bits(self.0 & other.0)
+    }
+}
+
+pub fn f(v: &mut Vec<usize>) -> usize {
+    v.pop();
+    core::cmp::min(1, 2) + core::mem::size_of::<usize>()
+}
+
+pub fn g(mut a: usize, b: usize) -> usize {
+    a &= b;
+    assert!(a > 1, "small");
+    a
+}
+
+pub fn h(n: usize) -> String {
+    format!("{n}")
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  changed bodies: 1 equal MIR, 0 explained by claims, 0 MIR changes with no claim
+    equal MIR: `depot::f` (src/lib.rs:18)
+  changed lines: 11; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 11; guaranteed by Semilla: 7 (4 entries, 4 follow other entries); proposed by Semilla: 4 (3 statements); no proposal: 0 (0 hunks); changed nodes: 7 in 7 entries, 1 real edits, 0 not mapped; control-flow changes: 1 in entries (1 implicit, 1 explained by the check of a transformation), 0 in the section of R92.4-1
+  real edits:
+  item `depot::impl <Bits as core::ops::BitAnd>`:
+  ◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): generics of `depot::impl <Bits as core::ops::BitAnd>`: `impl std::ops::BitAnd for Bits { }` → `impl core::ops::BitAnd for Bits { }` (the public API can change: a different crate can use the item) [declaration · code equal]
+      proposed by Semilla, not confirmed by the agent: a changed declaration; each use whose only change is the counterpart follows it; to confirm it: `s.changed("depot::impl <Bits as core::ops::BitAnd>", "");`
+      ! public API: the compare does not cover the code of a different crate
+  transformations:
+  item `depot::f`:
+  ◆ f6 same code (Semilla; R90.2-1, equal MIR): changed path `std::mem::size_of::<usize>` → `core::mem::size_of::<usize>` at `depot::f/tail/rhs/callee` [semantics · code equal]
+      guaranteed by Semilla: same code
+      graph: no change after the check: the equal MIR at `n0` explains 1 graph change(s)
+      equivalence: equivalent (proved by equal MIR)
+  syntax only:
+  item `depot::extern crate alloc`:
+  ◆ f7 add, syntax only (Semilla; R90.2-6, no MIR element; the matcher): added `depot::extern crate alloc` [added · no code]
+      proposed by Semilla, not confirmed by the agent: syntax only: no MIR element (added); Semilla found no partner; to confirm it: `s.added("depot::extern crate alloc", "");`
+  item `depot::use#0`:
+  ◆ f3 add, syntax only (Semilla; R90.2-6, no MIR element; the matcher): added `use` line: `use alloc::format;` in `depot` [import · code equal]
+      follows the uses of its names: a `use` line that changes only because other entries add or remove the uses of its names (an unused `use` line (the name record))
+  item `depot::use#1`:
+  ◆ f4 add, syntax only (Semilla; R92.3-1, no MIR element and no partner; reached from `depot::h` (the name record)): added `use` line: `use alloc::string::String;` in `depot` [import · code equal]
+      guaranteed by Semilla: syntax only: no MIR element (import)
+  item `depot::use#2`:
+  ◆ f5 add, syntax only (Semilla; R90.2-6, no MIR element; the matcher): added `use` line: `use alloc::vec::Vec;` in `depot` [import · code equal]
+      follows the uses of its names: a `use` line that changes only because other entries add or remove the uses of its names (a part of the changes of its readers: `depot::f`)
+  item `depot`:
+  ◆ f2 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): attributes of `depot`: added `#![no_std]` [attribute · code equal]
+      proposed by Semilla, not confirmed by the agent: a spotlight: a changed attribute that can change the behavior: `no_std`; to confirm it: `s.reason_for("depot", "");`
+      ! spotlight: a changed attribute that can change the behavior: `no_std`; it needs a reason: --reason 'depot=…'
+  cover: each of the 11 changed line(s) is in a fact
+  map check: 0 compiled difference(s): 0 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  control flow: 1 body
+    depot::f (src/lib.rs:18): same structure: explained by f6 (1 graph change); equivalent (proved by equal MIR)
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+remaining diff: 0 hunk(s), 0 of 11 changed line(s) with no proposal; 4 proposed by Semilla (3 statements)
+=== positions
+◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): generics of `depot::impl <Bits as core::ops::BitAnd>`: `impl std::ops::BitAnd for Bits { }` → `impl core::ops::BitAnd for Bits { }` (the public API can change: a different crate can use the item) [declaration · code equal]
+    lines: src/lib.rs:11, src/lib.rs:-4
+◆ f6 same code (Semilla; R90.2-1, equal MIR): changed path `std::mem::size_of::<usize>` → `core::mem::size_of::<usize>` at `depot::f/tail/rhs/callee` [semantics · code equal]
+    lines: src/lib.rs:20, src/lib.rs:-13
+◆ f7 add, syntax only (Semilla; R90.2-6, no MIR element; the matcher): added `depot::extern crate alloc` [added · no code]
+    lines: src/lib.rs:2
+◆ f3 add, syntax only (Semilla; R90.2-6, no MIR element; the matcher): added `use` line: `use alloc::format;` in `depot` [import · code equal]
+    lines: src/lib.rs:3-4
+◆ f4 add, syntax only (Semilla; R92.3-1, no MIR element and no partner; reached from `depot::h` (the name record)): added `use` line: `use alloc::string::String;` in `depot` [import · code equal]
+    lines: src/lib.rs:5
+◆ f5 add, syntax only (Semilla; R90.2-6, no MIR element; the matcher): added `use` line: `use alloc::vec::Vec;` in `depot` [import · code equal]
+    lines: src/lib.rs:6-7
+◆ f2 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): attributes of `depot`: added `#![no_std]` [attribute · code equal]
+    lines: src/lib.rs:1

@@ -50,9 +50,9 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   ◆ f4 add (Semilla; R90.2-3, 2 new MIR elements): added `let` `let _: BTreeSet<u32> = BTreeSet::new();` at `shop::a/S0` [semantics · code different]
       proposed by Semilla, not confirmed by the agent: added code with no partner: a part of `shop::a`; Semilla found no partner; to confirm it: `s.changed(after::shop::a, "");`
       affected bodies: shop::a
-      graph: +1 call (`BTreeSet::<u32>::new`), +1 drop (`std::collections::BTreeSet<u32>`), +3 arrows, −1 arrow
-      control flow: + call `BTreeSet::<u32>::new` (src/lib.rs:5): return → drop `std::collections::BTreeSet<u32>`
-      control flow: + drop `std::collections::BTreeSet<u32>` (src/lib.rs:5): → call `BTreeMap::<u32, u32>::new`
+      graph: +1 call (`BTreeSet::<u32>::new`), +1 drop (`alloc::collections::btree::set::BTreeSet<u32>`), +3 arrows, −1 arrow
+      control flow: + call `BTreeSet::<u32>::new` (src/lib.rs:5): return → drop `alloc::collections::btree::set::BTreeSet<u32>`
+      control flow: + drop `alloc::collections::btree::set::BTreeSet<u32>` (src/lib.rs:5): → call `BTreeMap::<u32, u32>::new`
       control flow: + arrow entry (src/lib.rs:5) → call `BTreeSet::<u32>::new` (src/lib.rs:5)
       control flow: … 1 more (semilla expand --step 0)
       equivalence: no result alone (the body has 2 edits; an edit of the fact adds or removes a node); the body: MIR changes (the same line for f1)

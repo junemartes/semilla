@@ -225,7 +225,7 @@ fn each_printed_template_of_each_shape_passes_the_check_in_one_file() {
     // and a receiver of a generic type gives no parameters. The negative case: no template has a
     // path with generic arguments.
     assert!(
-        cover_line(&text, "<shop::Cart as std::clone::Clone>::clone").contains("`#[same(<shop::Cart as core::clone::Clone>::clone)]"),
+        cover_line(&text, "<shop::Cart as core::clone::Clone>::clone").contains("`#[same(<shop::Cart as core::clone::Clone>::clone)]"),
         "{text}"
     );
     assert!(
@@ -249,7 +249,7 @@ fn each_printed_template_of_each_shape_passes_the_check_in_one_file() {
     // [R87.2-2] A body that no path of the language names: `no template` with the cause. The
     // negative case: each body with a name of the record has a template.
     assert!(
-        cover_line(&text, "dyn std::fmt::Debug").contains("no template: `dyn std::fmt::Debug` is no item of the syntax tree"),
+        cover_line(&text, "dyn core::fmt::Debug").contains("no template: `dyn core::fmt::Debug` is no item of the syntax tree"),
         "{text}"
     );
     // [R87.5-1] Two items with one short name, and two impls with one method name: the second

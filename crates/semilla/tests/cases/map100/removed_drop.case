@@ -36,9 +36,9 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   ◆ f2 delete (Semilla; R90.2-3, 2 removed MIR elements): deleted statement `let names: Vec<String> = Vec::new();` at `depot::count/S0` [semantics · code different]
       proposed by Semilla, not confirmed by the agent: removed code with no partner: a part of `depot::count`; Semilla found no partner; to confirm it: `s.changed(after::depot::count, "");`
       affected bodies: depot::count (with 1 other edit of this body)
-      graph: −1 call (`Vec::<String>::new`), −1 drop (`names: std::vec::Vec<std::string::String>`), +2 arrows, −4 arrows
+      graph: −1 call (`Vec::<String>::new`), −1 drop (`names: alloc::vec::Vec<alloc::string::String>`), +2 arrows, −4 arrows
       control flow: − call `Vec::<String>::new` (src/lib.rs:-2): return → call `Vec::<String>::len`
-      control flow: − drop `names: std::vec::Vec<std::string::String>` (src/lib.rs:-4): → return
+      control flow: − drop `names: alloc::vec::Vec<alloc::string::String>` (src/lib.rs:-4): → return
       control flow: + arrow entry (src/lib.rs:1) → check `overflow: n + 1` (src/lib.rs:2)
       control flow: … 3 more (semilla expand --step 0)
       equivalence: no result alone (the body has 2 edits; an edit of the fact adds or removes a node); the body: MIR changes

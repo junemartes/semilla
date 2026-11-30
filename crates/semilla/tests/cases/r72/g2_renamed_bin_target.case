@@ -48,7 +48,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       proposed by Semilla, not confirmed by the agent: a spotlight: a build setting (profile, patch, features, lints, or a target table); to confirm it: `s.reason_for("Cargo.toml:bin", "");`
       ! spotlight: a build setting (profile, patch, features, lints, or a target table); it needs a reason: --reason 'Cargo.toml:bin=…'
   compiled code that changes with no edit:
-  body `toolbox::main` (src/main.rs:1): graph: +1 body, +7 calls (3 implicit), +1 alignment check (implicit), +1 null pointer check (implicit), +2 panics (1 implicit), +1 construct (`{}`, implicit), +1 branch (`assert_eq!(shop::total(&v), 6)`, implicit), +1 drop (`v: std::vec::Vec<u32>`), +1 return, +16 arrows (10 implicit) (no entry: no changed node, R98.4-1)
+  body `toolbox::main` (src/main.rs:1): graph: +1 body, +7 calls (3 implicit), +1 alignment check (implicit), +1 null pointer check (implicit), +2 panics (1 implicit), +1 construct (`{}`, implicit), +1 branch (`assert_eq!(shop::total(&v), 6)`, implicit), +1 drop (`v: alloc::vec::Vec<u32>`), +1 return, +16 arrows (10 implicit) (no entry: no changed node, R98.4-1)
       control flow: + entry (src/main.rs:1): → call `Box::<[u32; 3]>::new_uninit`
       control flow: + call `Box::<[u32; 3]>::new_uninit` (src/main.rs:2): return → check `alignment: [$($x),+]`
       control flow: + check `alignment: [$($x),+]` (src/main.rs:2): ok → check `null pointer: [$($x),+]`, fail → panic `vec![1, 2, 3]`
