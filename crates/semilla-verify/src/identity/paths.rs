@@ -27,6 +27,42 @@ impl<'a> OwnPaths<'a> {
         self.method_path(path).unwrap_or_else(|| path.to_string())
     }
 
+    /// [R110.6-2] The name of the compiled body of the item `path`. The compiler names a method
+    /// of an inherent `impl` block that is not in the module of its self type by the module of
+    /// the block: `MODULE::<impl TYPE>::NAME`. Each other item has its path as its name.
+    pub(crate) fn compiled(&self, path: &str) -> String {
+        let Some(own) = self.method_path(path) else {
+            return path.to_string();
+        };
+        let module = module_of(path, self.tree).unwrap_or_else(|| owner(path));
+        format!("{module}::<impl {}>::{}", owner(&own), name(path))
+    }
+
+    /// [R110.6-3] The self type of a method of an inherent impl or of a trait impl
+    /// (`m::<Cart as Total>::total` gives `m::Cart`): the type that the module of the block
+    /// resolves. `None` for an item that is no method of a struct or an enum of the tree.
+    pub(crate) fn owner_type(&self, path: &str) -> Option<String> {
+        if self.tree.items.get(path).is_none_or(|item| item.kind != ItemKind::Fn) {
+            return None;
+        }
+        let own = self.of(path);
+        let module = module_of(&own, self.tree)?;
+        let rest = owner(&own).strip_prefix(module)?.strip_prefix("::")?;
+        let type_name = rest
+            .strip_prefix('<')
+            .and_then(|inner| inner.split_once(" as "))
+            .map_or(rest, |(type_name, _)| type_name);
+        if !type_name.chars().all(|c| c.is_alphanumeric() || c == '_') {
+            return None;
+        }
+        let found = target_in(module, type_name, self.tree, USE_DEPTH)?;
+        self.tree
+            .items
+            .get(&found)
+            .is_some_and(|item| matches!(item.kind, ItemKind::Struct | ItemKind::Enum))
+            .then_some(found)
+    }
+
     /// The self type of a method by its definition: the type of its `impl` block that the
     /// module of the block resolves. `None` for an item that is no method of a type.
     fn self_type(&self, path: &str) -> Option<String> {

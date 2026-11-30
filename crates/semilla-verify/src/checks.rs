@@ -867,10 +867,17 @@ pub fn body_renames_read(
     read: [Option<&BTreeSet<String>>; 2],
 ) -> BTreeMap<String, String> {
     // The name of a compiled body has the crate name of its target, not the target form of
-    // the item path (design 56.1).
+    // the item path (design 56.1). [R110.6-2] A method of an inherent `impl` block in a module
+    // that is not the module of its self type has the name of the block in the compiled code.
+    let (old_paths, new_paths) = (crate::identity::OwnPaths::new(before), crate::identity::OwnPaths::new(after));
     let compiled_names = |map: BTreeMap<String, String>| -> BTreeMap<String, String> {
         map.into_iter()
-            .map(|(old, new)| (semilla_syntax::load::compiled_path(&old), semilla_syntax::load::compiled_path(&new)))
+            .map(|(old, new)| {
+                (
+                    semilla_syntax::load::compiled_path(&old_paths.compiled(&old)),
+                    semilla_syntax::load::compiled_path(&new_paths.compiled(&new)),
+                )
+            })
             .collect()
     };
     if !renames.iter().any(|(old, new)| old.contains('#') || new.contains('#')) {

@@ -32,6 +32,9 @@ use crate::diffmap::NodeKind;
 use crate::rewrites::{Mir, locals_in, parse_mir, strip_facade};
 use crate::{BodyStatus, MirTable, StepInput, StepOutcome};
 
+mod labels;
+pub(crate) use labels::apply as label_uses;
+
 /// The name of the phase of design 103 in the timing lines (`SEMILLA_TIMING=1`).
 pub const PHASE: &str = "the pairs of types (design 103)";
 
@@ -40,6 +43,8 @@ pub const RULE_TABLE: &str = "R103.2-1";
 pub const RULE_FOLLOWS: &str = "R103.3-1";
 /// [R110.1-3] The result of a pair of types comes from its site of pass A.
 pub const RULE_SYNTAX: &str = "R110.1-3";
+/// [R110.1-6] The label of pass B for a use that only the compiled conversion relates.
+pub const RULE_LABEL: &str = "R110.1-6";
 pub const RULE_MORE: &str = "R103.3-2";
 pub const RULE_SIGNATURE: &str = "R103.3-3";
 pub const RULE_ENTRY: &str = "R103.4-1";
@@ -2096,6 +2101,10 @@ pub struct Checked {
     /// form that pass A does not read (a view, a reference), whose result is still compiled.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub by_syntax: bool,
+    /// [R110.1-6] The nodes that the compiled conversion relates and that the site of pass A
+    /// does not have: no node of the statement; pass B gives each one a label.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub related: Vec<usize>,
 }
 
 impl Checked {
@@ -2137,6 +2146,7 @@ impl Checked {
         self.untranslated = compiled;
         self.by_syntax = true;
         self.edits = site.iter().copied().collect();
+        self.related = self.follows.iter().copied().filter(|edit| !site.contains(edit)).collect();
         self.follows.retain(|edit| site.contains(edit));
     }
 

@@ -278,7 +278,7 @@ impl Tok {
     /// [R106.17-1] The bindings of the holes when the pattern fits the code, with `binds` given.
     /// An `unsafe` block on one side only does not change the fit (as for the compiled code,
     /// R107.7-1).
-    pub(super) fn fit(pattern: &[Tok], code: &[Tok], binds: Binds) -> Option<Binds> {
+    pub(in crate::astmap) fn fit(pattern: &[Tok], code: &[Tok], binds: Binds) -> Option<Binds> {
         let Some((first, rest)) = pattern.split_first() else {
             return code.is_empty().then_some(binds);
         };

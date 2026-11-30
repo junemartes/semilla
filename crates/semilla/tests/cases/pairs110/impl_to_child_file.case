@@ -1,8 +1,10 @@
-note: an inherent impl block moves from `a.rs` to a new module file `a/b.rs`; the path `shop::a::Shop::total` and its signature stay, so the method is one item of the two trees: no "removed", no change of the public API, and its entry is a move of the item
+note: an inherent impl block moves from `a.rs` to a new module file `a/b.rs`; the path `shop::a::Shop::total` and its signature stay, so the method is one item of the two trees: no "removed", no change of the public API, and its entry is a move of the item; pass B joins the two compiled bodies by the same identity (R110.6-2: the compiled name of a method of a block in a child module has the module of the block), so the pair is compared
 must_match: ◆ f[0-9]+ move \(Semilla; R90.2-5.*moved `shop::a::Shop::total` → `shop::a::b::Shop::total`
 must_not_match: removed `shop::a::Shop::total`
 must_not_match: public API: `shop::a::Shop::total`
-must_match: ! map check mismatch \(part 1, a defect of Semilla\): the compiled code differs at `shop::a::Shop::total`
+must_match: equal code \(R104.1-3\): the compiled code of 1 body\(ies\) is equal under the name map
+must_not_match: map check mismatch
+must_not_match: not compared
 === both Cargo.toml
 [package]
 name = "shop"
@@ -42,52 +44,27 @@ accepted: step 0 "the change" stored in group G1 "the change"
 build check: passes (the build of the compiled check)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
-    MIR changes with no claim: `shop::a::Shop::total` (src/a.rs:6): a removed body: `#[removed(shop::a::Shop::total)] fn total_removed(this: &before::shop::a::Shop) -> bool { let old = before::shop::a::Shop::total(this); true }`
-    MIR changes with no claim: `shop::a::b::<impl shop::a::Shop>::total` (src/a/b.rs:4): the full compare: `#[same(shop::a::Shop::total)] fn total_same() {}`; a difference: `#[change(shop::a::Shop::total)] fn total_change(this_before: &before::shop::a::Shop, this_after: &after::shop::a::Shop) -> bool { … }` or `#[different(shop::a::Shop::total)] fn total_different() -> bool { … }`
-  changed lines: 15; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 15; guaranteed by Semilla: 2 (1 entry); proposed by Semilla: 13 (2 statements); no proposal: 0 (0 hunks); changed nodes: 2 in 4 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 18 in the section of R92.4-1
-  real edits:
-  item `shop::a::b`:
-  ◆ f3 add (Semilla; R90.2-3, a body of the new MIR only): added `shop::a::b` [added · code different]
-      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `shop::a::b`; Semilla found no partner; to confirm it: `s.added(after::shop::a::b, "");`
-      affected bodies: shop::a::b::Shop::total
-  compiled code that changes with no edit:
-  item `shop::a::Shop::total`:
-  ◆ f4 replace (Semilla; R92.4-1, no node and no changed line of its own): indirect change, cause not known: `shop::a::Shop::total` (the body exists only before the step) [indirect · code different]
-      proposed by Semilla, not confirmed by the agent: a spotlight: an indirect change that Semilla cannot explain: give the cause as the reason; to confirm it: `s.reason_for("shop::a::Shop::total", "");`
-      affected bodies: shop::a::Shop::total
-      graph: −1 body, −3 calls, −1 return, −4 arrows
-      control flow: − graph of `shop::a::Shop::total`: 5 points, 4 arrows (semilla expand --step 0)
-      ! spotlight: an indirect change that Semilla cannot explain: give the cause as the reason; it needs a reason: --reason 'shop::a::Shop::total=…'
-  body `shop::a::b::<impl shop::a::Shop>::total` (src/a/b.rs:4): graph: +1 body, +3 calls, +1 return, +4 arrows (no entry: no changed node, R98.4-1)
-      control flow: + entry (src/a/b.rs:4): → call `<Vec<u32> as Deref>::deref`
-      control flow: + call `<Vec<u32> as Deref>::deref` (src/a/b.rs:5): return → call `slice::<impl [u32]>::iter`
-      control flow: + call `slice::<impl [u32]>::iter` (src/a/b.rs:5): return → call `<Iter<'_, u32> as Iterator>::sum::<u32> (trait default)`
+  changed lines: 15; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 15; guaranteed by Semilla: 2 (1 entry); proposed by Semilla: 13 (2 statements); no proposal: 0 (0 hunks); changed nodes: 2 in 3 entries, 0 real edits, 0 not mapped
   transformations:
   item `shop::a::Shop::total`:
-  ◆ f1 move (Semilla; R90.2-5, the pair check holds; not compared (R104.1-3): the compare has 2 body(ies) of the pair on one side only (`shop::a::Shop::total`, `shop::a::b::<impl shop::a::Shop>::total`), so the pair gives no guarantee of the compiled code): moved `shop::a::Shop::total` → `shop::a::b::Shop::total` [move · no compare]
+  ◆ f1 move (Semilla; R90.2-5, the pair check holds; equal code (R104.1-3): the compiled code of 1 body(ies) is equal under the name map): moved `shop::a::Shop::total` → `shop::a::b::Shop::total` [move · code equal]
       proposed by Semilla, not confirmed by the agent: a move whose check holds, with each use; to refuse it: `semilla pair refuse shop::a::Shop::total shop::a::b::Shop::total --reason '…'` (R104.3-4); pair chosen by Semilla: `shop::a::Shop::total` → `shop::a::b::Shop::total` (by similarity); to confirm it: `s.became(before::shop::a::Shop::total, after::shop::a::b::Shop::total, "");`
   syntax only:
   item `shop::a::b::use#0`:
   ◆ f2 add, syntax only (Semilla; R92.3-1, no MIR element and no partner; reached from `shop::a::b::Shop::total`, `shop::a::b::impl Shop` (the name record)): added `use` line: `use super::Shop;` in `shop::a::b` [import · code equal]
       guaranteed by Semilla: syntax only: no MIR element (import)
+  item `shop::a::b`:
+  ◆ f3 add, syntax only (Semilla; R90.2-6, no MIR element; the matcher): added `shop::a::b` [added · no code]
+      proposed by Semilla, not confirmed by the agent: syntax only: no MIR element (added); Semilla found no partner; to confirm it: `s.added(after::shop::a::b, "");`
   cover: each of the 15 changed line(s) is in a fact
-  map check: 2 compiled difference(s): 0 direct, 1 indirect, 0 with no cause in the source; 1 mismatch(es)
-    indirect: `shop::a::b::<impl shop::a::Shop>::total` (src/a/b.rs:4): possible cause f3 (an affected body of the entry)
-  the map check finds 1 mismatch(es) (an alarm: the compiled diff does not match the map; the map is not complete, and the step is not rejected):
-  ! map check mismatch (part 1, a defect of Semilla): the compiled code differs at `shop::a::Shop::total` (src/a.rs:6), and the map has no entry there
-  control flow: 2 bodies
-    shop::a::Shop::total (src/a.rs:6): graph removed: 5 points, 4 arrows; no edit in the body
-    shop::a::b::<impl shop::a::Shop>::total (src/a/b.rs:4): graph added: 5 points, 4 arrows; no edit in the body
+  map check: 0 compiled difference(s): 0 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 15 changed line(s) with no proposal; 13 proposed by Semilla (2 statements); the map is not complete: 1 mismatch(es) of the map check
+remaining diff: 0 hunk(s), 0 of 15 changed line(s) with no proposal; 13 proposed by Semilla (2 statements)
 === positions
-◆ f3 add (Semilla; R90.2-3, a body of the new MIR only): added `shop::a::b` [added · code different]
-    lines: src/a.rs:1-2
-◆ f4 replace (Semilla; R92.4-1, no node and no changed line of its own): indirect change, cause not known: `shop::a::Shop::total` (the body exists only before the step) [indirect · code different]
-    no position
-◆ f1 move (Semilla; R90.2-5, the pair check holds; not compared (R104.1-3): the compare has 2 body(ies) of the pair on one side only (`shop::a::Shop::total`, `shop::a::b::<impl shop::a::Shop>::total`), so the pair gives no guarantee of the compiled code): moved `shop::a::Shop::total` → `shop::a::b::Shop::total` [move · no compare]
+◆ f1 move (Semilla; R90.2-5, the pair check holds; equal code (R104.1-3): the compiled code of 1 body(ies) is equal under the name map): moved `shop::a::Shop::total` → `shop::a::b::Shop::total` [move · code equal]
     lines: src/a.rs:-4-9, src/a/b.rs:3-7
 ◆ f2 add, syntax only (Semilla; R92.3-1, no MIR element and no partner; reached from `shop::a::b::Shop::total`, `shop::a::b::impl Shop` (the name record)): added `use` line: `use super::Shop;` in `shop::a::b` [import · code equal]
     lines: src/a/b.rs:1-2
+◆ f3 add, syntax only (Semilla; R90.2-6, no MIR element; the matcher): added `shop::a::b` [added · no code]
+    lines: src/a.rs:1-2

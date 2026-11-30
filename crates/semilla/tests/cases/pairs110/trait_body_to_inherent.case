@@ -1,0 +1,92 @@
+note: R110.6-3: the body of a trait method moves to a new inherent method of the same self type, and the trait method now calls it; the new body is equal to the old body by the token fit, so pass A proposes the move of code: a proposal, never a guarantee; the new body of the trait method is an entry of its own
+must_match: ◆ f[0-9]+ extract \(Semilla; R110.6-3, moved code: the body of `shop::<Cart as Total>::total` is now the body of `shop::Cart::total` \(R110.6-3, by the syntax: a proposal
+must_not_match: added `shop::Cart::total`.*no partner
+must_match: proposed by Semilla, not confirmed by the agent: a extract whose check holds
+=== both Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+=== both .gitignore
+/.semilla/
+=== old src/lib.rs
+pub trait Total {
+    fn total(&self) -> u32;
+}
+
+pub struct Cart {
+    pub items: Vec<u32>,
+    pub fee: u32,
+}
+
+impl Total for Cart {
+    fn total(&self) -> u32 {
+        let base: u32 = self.items.iter().sum();
+        base + self.fee
+    }
+}
+=== new src/lib.rs
+pub trait Total {
+    fn total(&self) -> u32;
+}
+
+pub struct Cart {
+    pub items: Vec<u32>,
+    pub fee: u32,
+}
+
+impl Cart {
+    pub fn total(&self) -> u32 {
+        let base: u32 = self.items.iter().sum();
+        base + self.fee
+    }
+}
+
+impl Total for Cart {
+    fn total(&self) -> u32 {
+        self.total()
+    }
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
+    MIR changes with no claim: `<shop::Cart as shop::Total>::total` (src/lib.rs:18): the full compare: `#[same(<shop::Cart as shop::Total>::total)] fn total_same() {}`; a difference: `#[change(<shop::Cart as shop::Total>::total)] fn total_change() -> bool { … }` or `#[different(<shop::Cart as shop::Total>::total)] fn total_different() -> bool { … }`
+    MIR changes with no claim: `shop::Cart::total` (src/lib.rs:11): an added body: `#[new(shop::Cart::total)] fn total_new(this: &after::shop::Cart) -> bool { let new = after::shop::Cart::total(this); true }`
+  changed lines: 10; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 10; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 10 (3 statements); no proposal: 0 (0 hunks); changed nodes: 4 in 3 entries, 1 real edits, 0 not mapped; control-flow changes: 27 in entries (8 implicit, 27 explained by the check of a transformation), 0 in the section of R92.4-1
+  real edits:
+  item `shop::impl Cart`:
+  ◆ f4 add (Semilla; R90.2-3, a body of the new MIR only): added `shop::impl Cart` with: `fn total` [added · code different]
+      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `shop::impl Cart`; Semilla found no partner; to confirm it: `s.added("shop::impl Cart", "");`
+      affected bodies: shop::Cart::total
+      graph: no graph change of its own
+  transformations:
+  item `shop::<Cart as Total>::total`:
+  ◆ f1 extract (Semilla; R110.6-3, moved code: the body of `shop::<Cart as Total>::total` is now the body of `shop::Cart::total` (R110.6-3, by the syntax: a proposal; the new body of `shop::<Cart as Total>::total` is an entry of its own); the compiled check: a part of the extract of `shop::Cart::total` (R94.1-1); 2 nodes; one change (R92.6-1); the compiled code of this entry and of f2 is one extract that Semilla derives (R106.13-1)): deleted statement `let base: u32 = self.items.iter().sum();` at `shop::<Cart as Total>::total/S0`; added `shop::Cart::total` (the public API changes: a different crate can now use the item) [semantics · code different]
+      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.changed("shop::Cart::total", ""); s.changed("shop::impl <Cart as Total>", "");`
+      affected bodies: shop::<Cart as Total>::total, shop::Cart::total
+      graph: no change after the check: the check of the extract explains 20 graph change(s)
+      ! public API: the compare does not cover the code of a different crate
+  ◆ f2 extract (Semilla; R94.1-1, the MIR of `shop::Cart::total` put in at the call is the MIR of the old code (5 element place(s) explained); the callee is public: a different crate can call it; the compiled code of this entry and of f1 is one extract that Semilla derives (R106.13-1)): changed method_call: `base + self.fee` → `self.total()` at `shop::<Cart as Total>::total/tail` [semantics · code different]
+      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.changed("shop::impl <Cart as Total>", ""); s.changed("shop::<Cart as Total>::total", "");`
+      affected bodies: shop::<Cart as Total>::total (with 1 other edit of this body)
+      graph: no change after the check: the check of the extract explains 7 graph change(s)
+      equivalence: MIR changes
+  cover: each of the 10 changed line(s) is in a fact
+  map check: 2 compiled difference(s): 2 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  control flow: 2 bodies
+    <shop::Cart as shop::Total>::total (src/lib.rs:18): graph changes: explained by f2, f1 (14 graph changes); MIR changes
+    shop::Cart::total (src/lib.rs:11): graph added: 7 points, 6 arrows; explained by f1 (13 graph changes)
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+remaining diff: 0 hunk(s), 0 of 10 changed line(s) with no proposal; 10 proposed by Semilla (3 statements)
+=== positions
+◆ f4 add (Semilla; R90.2-3, a body of the new MIR only): added `shop::impl Cart` with: `fn total` [added · code different]
+    lines: src/lib.rs:10-11, src/lib.rs:16, src/lib.rs:21, src/lib.rs:-11
+◆ f1 extract (Semilla; R110.6-3, moved code: the body of `shop::<Cart as Total>::total` is now the body of `shop::Cart::total` (R110.6-3, by the syntax: a proposal; the new body of `shop::<Cart as Total>::total` is an entry of its own); the compiled check: a part of the extract of `shop::Cart::total` (R94.1-1); 2 nodes; one change (R92.6-1); the compiled code of this entry and of f2 is one extract that Semilla derives (R106.13-1)): deleted statement `let base: u32 = self.items.iter().sum();` at `shop::<Cart as Total>::total/S0`; added `shop::Cart::total` (the public API changes: a different crate can now use the item) [semantics · code different]
+    lines: src/lib.rs:11, src/lib.rs:-10
+◆ f2 extract (Semilla; R94.1-1, the MIR of `shop::Cart::total` put in at the call is the MIR of the old code (5 element place(s) explained); the callee is public: a different crate can call it; the compiled code of this entry and of f1 is one extract that Semilla derives (R106.13-1)): changed method_call: `base + self.fee` → `self.total()` at `shop::<Cart as Total>::total/tail` [semantics · code different]
+    lines: src/lib.rs:17-20

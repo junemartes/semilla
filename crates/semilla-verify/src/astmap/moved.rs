@@ -3,15 +3,15 @@
 //! them. Pass A needs no compiled code. Pass B compares the moved code of each site; it changes
 //! no site.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
-use semilla_core::Anchor;
+use semilla_core::{Anchor, EntryKind};
 use semilla_syntax::{Edit, EditKind, Workspace};
 
 use super::fit::Tok;
 use super::syntax::SyntaxClaims;
-use crate::StepInput;
 use crate::transforms::MovedSite;
+use crate::{StepInput, StepOutcome};
 
 /// The longest text of a body that the search of moved code reads: a longer body gives no
 /// site (the search tries each run of its tokens).
@@ -68,6 +68,9 @@ struct Moved {
 /// [R110.1-5] The rule of the result of a stated extract, inline, or map of code on the syntax.
 pub(crate) const RULE_MOVED: &str = "R110.1-5";
 
+/// [R110.6-3] The rule of a body that moves to a new method of the same self type.
+pub(crate) const RULE_BODY_MOVE: &str = "R110.6-3";
+
 impl Moved {
     /// [R110.2-2] The statement `--same 'extract BODY CALLEES'` or `--same 'inline BODY
     /// CALLEES'` (also the statements `#[extract]`, `#[inlined]`, and `moved_code` of an intent
@@ -75,7 +78,12 @@ impl Moved {
     /// side makes the statement not placed: the error names the path.
     fn of_option(resolver: &SyntaxClaims<'_>, inline: bool, body: &str, callees: &str) -> Result<Moved, String> {
         let side = usize::from(!inline);
-        let missing = |path: &str, version: &str| format!("not placed: the item tree of the {version} has no item `{path}` ({RULE_MOVED}, R110.2-2)");
+        let missing = |path: &str, version: &str| {
+            format!(
+                "not placed: the item tree of the {version} has no item `{path}` ({RULE_MOVED}, R110.2-2){}",
+                resolver.nearest(path)
+            )
+        };
         let body = resolver.scope_items(body).ok_or_else(|| missing(body, "two versions"))?;
         let callees = callees
             .split(',')
@@ -315,6 +323,116 @@ impl Moved {
         }
         site
     }
+}
+
+/// [R110.6-3] A body that moves to a new method of the same self type, as pass A proposes it:
+/// the old item stays, and the new item has the old body of the old item.
+pub(crate) struct BodyMove {
+    pub(crate) old: String,
+    pub(crate) new: String,
+    /// The node of the new item, and each removed node of the old body whose code is in the
+    /// new body. The other edits of the old item (its new body, the call) are no nodes of it.
+    pub(crate) nodes: BTreeSet<usize>,
+}
+
+impl BodyMove {
+    /// The tokens of the body of a function of a tree, with no outer braces, and each parameter
+    /// of the function as a hole when `holes` is true.
+    fn body_tokens(tree: &Workspace, path: &str, holes: bool) -> Option<Vec<Tok>> {
+        let item = tree.items.get(path)?;
+        let names = if holes { Moved::params(&item.signature) } else { BTreeSet::new() };
+        let node = item.body.as_ref().filter(|node| node.text.len() <= MAX_TEXT)?;
+        match Tok::list(&node.text, &names)?.as_slice() {
+            [Tok::Group('{', inner)] => Some(inner.clone()),
+            other => Some(other.to_vec()),
+        }
+    }
+
+    /// The text of the entry: the move and the rule.
+    pub(crate) fn text(&self) -> String {
+        format!(
+            "moved code: the body of `{}` is now the body of `{}` (R110.6-3, by the syntax: a proposal; the new body of `{}` is an entry of its own)",
+            self.old, self.new, self.old
+        )
+    }
+}
+
+/// [R110.6-3] The bodies that move to a new method of the same self type, by the syntax: a new
+/// function whose body (each parameter a hole) fits the whole old body of exactly one function
+/// of the same self type that the two trees have and that the step edits. A node of a statement
+/// (`taken`) is in no such move.
+pub(super) fn body_moves(trees: [&Workspace; 2], edits: &[Edit], indices: &[usize], taken: &BTreeSet<usize>) -> Vec<BodyMove> {
+    let paths = [crate::identity::OwnPaths::new(trees[0]), crate::identity::OwnPaths::new(trees[1])];
+    let open: Vec<(usize, &Edit)> = indices
+        .iter()
+        .filter(|index| !taken.contains(*index))
+        .map(|index| (*index, &edits[*index]))
+        .collect();
+    let item_of = |edit: &Edit, side: usize| [&edit.before, &edit.after][side].as_ref().map(|anchor| anchor.item.clone());
+    let edited: BTreeSet<String> = open
+        .iter()
+        .filter_map(|(_, edit)| item_of(edit, 0))
+        .filter(|item| trees[1].items.contains_key(item))
+        .collect();
+    open.iter()
+        .filter(|(_, edit)| edit.kind == EditKind::ItemAdded && edit.after.as_ref().is_some_and(|anchor| anchor.path.is_empty()))
+        .filter_map(|(index, edit)| {
+            let new = item_of(edit, 1)?;
+            let self_type = paths[1].owner_type(&new)?;
+            let pattern = BodyMove::body_tokens(trees[1], &new, true).filter(|tokens| !tokens.is_empty())?;
+            let mut fits = edited.iter().filter(|old| {
+                paths[0].owner_type(old).as_ref() == Some(&self_type)
+                    && BodyMove::body_tokens(trees[0], old, false).is_some_and(|code| Tok::fit(&pattern, &code, BTreeMap::new()).is_some())
+            });
+            let (Some(old), None) = (fits.next(), fits.next()) else {
+                return None;
+            };
+            let moved: BTreeSet<usize> = open
+                .iter()
+                .filter(|(_, other)| other.kind == EditKind::Deleted && Moved::found_in(trees, other, 0, Some(&new), 1))
+                .filter(|(_, other)| item_of(other, 0).as_ref() == Some(old))
+                .map(|(at, _)| *at)
+                .chain([*index])
+                .collect();
+            Some(BodyMove {
+                old: old.clone(),
+                new,
+                nodes: moved,
+            })
+        })
+        .collect()
+}
+
+/// [R110.6-3] The kind of each node of the body moves of pass A: an extract that Semilla
+/// proposes. A kind of the compiled check (R94.1-1) at the node is the judgment of pass B; with
+/// no such kind the judgment is "not decided". The result: the nodes of each move, to join.
+pub(super) fn propose_body_moves(
+    outcome: &mut StepOutcome,
+    trees: [&Workspace; 2],
+    indices: &[usize],
+    taken: &BTreeSet<usize>,
+) -> Vec<BTreeSet<usize>> {
+    let moves = body_moves(trees, &outcome.edits, indices, taken);
+    for found in &moves {
+        for node in &found.nodes {
+            let compiled = outcome.transforms.nodes.remove(node);
+            let judgment = compiled.as_ref().map_or_else(
+                || "not decided: no compiled form of the fact: the compiled check finds no extract".to_string(),
+                |kind| kind.check.clone(),
+            );
+            outcome.transforms.nodes.insert(
+                *node,
+                crate::diffmap::NodeKind {
+                    kind: EntryKind::Extract,
+                    syntax_only: false,
+                    rule: RULE_BODY_MOVE,
+                    check: format!("{}; the compiled check: {judgment}", found.text()),
+                    order: compiled.and_then(|kind| kind.order),
+                },
+            );
+        }
+    }
+    moves.into_iter().map(|found| found.nodes).collect()
 }
 
 /// [R106.18-1] [R110.1-5] The result of each stated extract, inline, and map of code by its

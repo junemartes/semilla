@@ -2032,8 +2032,8 @@ fn checked_entries(output: &str, state: &str, problems: &mut Vec<String>) -> BTr
                 || rest.starts_with(&format!("{kind}, syntax only ("))
                 || rest.starts_with(&format!("{kind}, the order can matter ("))
         });
-        // [R92.4-1] [R92.3-1] [R94.1-1] [R95.1-1] [R97.3-1] [R103.4-1] The rules of designs 92, 94, 95, 97, and 103
-        // check an entry too.
+        // [R92.4-1] [R92.3-1] [R94.1-1] [R95.1-1] [R97.3-1] [R103.4-1] [R110.6-3] The rules of designs 92, 94, 95,
+        // 97, 103, and 110 check an entry too.
         let checked = rest.split_once("): ").is_some_and(|(head, _)| {
             head.contains("; R90.")
                 || head.contains("; R92.")
@@ -2042,6 +2042,7 @@ fn checked_entries(output: &str, state: &str, problems: &mut Vec<String>) -> BTr
                 || head.contains("; R97.")
                 || head.contains("; R103.")
                 || head.contains("; R104.")
+                || head.contains("; R110.")
                 || head.split_once("; the same check as ").is_some_and(|(_, id)| {
                     named.insert(id.split([';', ' ']).next().unwrap_or("").to_string());
                     true

@@ -583,7 +583,7 @@ fn one_side(input: &StepInput, item: &str, added: bool) -> Result<String, String
             let indices = [crate::paths::Index::new(input.before), crate::paths::Index::new(input.after)];
             let mut near = crate::agent::candidate_lines(item, &[&indices[0], &indices[1]]);
             if near.is_empty() {
-                near.extend(siblings(trees[usize::from(added)], item).map(|names| format!("candidates: {names}")));
+                near.extend(crate::astmap::siblings(trees[usize::from(added)], item).map(|names| format!("candidates: {names}")));
             }
             let near = if near.is_empty() {
                 String::new()
@@ -612,25 +612,6 @@ fn relation_judgment(pair: &crate::typepair::Checked) -> String {
             pair.bodies.len()
         ),
     }
-}
-
-/// [R110.2-3] The nearest names of a path that the tree does not have, when no item has its last
-/// name: the items of the same parent whose names start with the first two letters of the name,
-/// or that hold the name (at most three).
-fn siblings(tree: &Workspace, item: &str) -> Option<String> {
-    let (parent, name) = item.rsplit_once("::")?;
-    let start: String = name.chars().take(2).collect();
-    let prefix = format!("{parent}::");
-    let found: Vec<String> = tree
-        .items
-        .range(prefix.clone()..)
-        .take_while(|(key, _)| key.starts_with(&prefix))
-        .map(|(key, _)| &key[prefix.len()..])
-        .filter(|rest| !rest.contains("::") && !rest.contains('.') && (rest.starts_with(&start) || rest.contains(name)))
-        .take(3)
-        .map(|rest| format!("`{prefix}{rest}`"))
-        .collect();
-    (!found.is_empty()).then(|| found.join(", "))
 }
 
 pub(crate) fn apply(input: &StepInput, bodies: &impl crate::BodyOracle, outcome: &mut StepOutcome) {

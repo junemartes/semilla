@@ -36,8 +36,6 @@ use crate::{BodyStatus, MirPlace, MirTable, StepInput, StepOutcome};
 pub const PHASE: &str = "the closure statements, the repeated edits, and their templates (design 97)";
 
 pub const RULE_FORM: &str = "R97.1-1";
-/// [R106.21-3] A statement that pass A places waits for the compiled check.
-pub const RULE_PENDING: &str = "R106.21-3";
 /// The start of the error of a statement with no compiled closures.
 const NO_CLOSURES: &str = "the intent crate gives no compiled closures";
 pub const RULE_SITE: &str = "R97.2-2";

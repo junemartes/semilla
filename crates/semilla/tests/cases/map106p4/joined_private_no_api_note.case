@@ -78,7 +78,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       graph: same graph (the edit keeps the control flow)
       equivalence: MIR changes
   item `shop::geo::width`:
-  ◆ f4 replace (Semilla; R90.2-2, 1 changed MIR element): changed expression `s.lo` → `s.start` at `shop::geo::width/tail/rhs` [semantics · code different]
+  ◆ f4 replace (Semilla; R90.2-2, 1 changed MIR element; follows the pair of types of a1 (by the compiled code, R110.1-6): equal code under the map in `shop::geo::width`): changed expression `s.lo` → `s.start` at `shop::geo::width/tail/rhs` [semantics · code different]
       proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed check (`overflow: s.hi - s.lo` → `overflow: s.hi - s.start`, implicit)); to confirm it: `#[change(shop::geo::width, reason = "")] fn width_sentence() {}`
       affected bodies: shop::geo::width
       graph: same structure: 1 changed check (`overflow: s.hi - s.lo` → `overflow: s.hi - s.start`, implicit)
@@ -95,5 +95,5 @@ remaining diff: 0 hunk(s), 0 of 6 changed line(s) with no proposal; 2 proposed b
 === positions
 ◆ f1 type change (a1; R103.4-1, the pair of types `fn span` holds: `shop::geo::Span` (a new shape of one type); 2 field line(s): 2 maps; 1 node(s) follow in 2 body(ies); equal code under the map: 2 body(ies) (a guarantee for each body: the table has only "maps" lines); 0 use(s) that do more (statement 1); 4 nodes; one change (R92.6-1)): changed members `shop::geo::Span`: `lo\nhi` → `start\nhi`; removed field `shop::geo::Span.lo`: `pub(crate) struct Span { pub(crate) lo: u64, pub(crate) hi: u64 }`; changed expression `shop::geo::run/tail/args[0]/operand`: `Span { lo : a , hi : b }` → `Span { start : a , hi : b }`; added field `shop::geo::Span.start`: `pub(crate) struct Span { pub(crate) start: u64, pub(crate) hi: u64 }` [removed · code different]
     lines: src/geo.rs:1, src/geo.rs:8, src/geo.rs:-1, src/geo.rs:-8
-◆ f4 replace (Semilla; R90.2-2, 1 changed MIR element): changed expression `s.lo` → `s.start` at `shop::geo::width/tail/rhs` [semantics · code different]
+◆ f4 replace (Semilla; R90.2-2, 1 changed MIR element; follows the pair of types of a1 (by the compiled code, R110.1-6): equal code under the map in `shop::geo::width`): changed expression `s.lo` → `s.start` at `shop::geo::width/tail/rhs` [semantics · code different]
     lines: src/geo.rs:4, src/geo.rs:-4

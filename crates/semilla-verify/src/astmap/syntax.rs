@@ -80,6 +80,21 @@ impl Named {
 }
 
 impl<'a> SyntaxClaims<'a> {
+    /// [R110.2-6] The nearest names of a path of a statement that the item tree does not
+    /// resolve: the text "; the nearest names: …" with the candidates of each version (the
+    /// rule of R110.2-3), or no text.
+    pub(crate) fn nearest(&self, path: &str) -> String {
+        let plain = crate::rewrites::strip_facade(path.trim());
+        let found: Vec<String> = self.trees.iter().filter_map(|tree| siblings(tree, &plain)).collect();
+        let mut names: Vec<&str> = found.iter().flat_map(|list| list.split(", ")).collect();
+        names.dedup();
+        if names.is_empty() {
+            String::new()
+        } else {
+            format!("; the nearest names: {}", names.join(", "))
+        }
+    }
+
     pub(crate) fn new(trees: [&'a Workspace; 2]) -> SyntaxClaims<'a> {
         SyntaxClaims { trees }
     }
@@ -285,4 +300,23 @@ impl<'a> SyntaxClaims<'a> {
         };
         (calls, all)
     }
+}
+
+/// [R110.2-3] The nearest names of a path that the tree does not have, when no item has its last
+/// name: the items of the same parent whose names start with the first two letters of the name,
+/// or that hold the name (at most three).
+pub(crate) fn siblings(tree: &Workspace, item: &str) -> Option<String> {
+    let (parent, name) = item.rsplit_once("::")?;
+    let start: String = name.chars().take(2).collect();
+    let prefix = format!("{parent}::");
+    let found: Vec<String> = tree
+        .items
+        .range(prefix.clone()..)
+        .take_while(|(key, _)| key.starts_with(&prefix))
+        .map(|(key, _)| &key[prefix.len()..])
+        .filter(|rest| !rest.contains("::") && !rest.contains('.') && (rest.starts_with(&start) || rest.contains(name)))
+        .take(3)
+        .map(|rest| format!("`{prefix}{rest}`"))
+        .collect();
+    (!found.is_empty()).then(|| found.join(", "))
 }
