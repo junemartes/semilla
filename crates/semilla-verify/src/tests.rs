@@ -8,6 +8,19 @@ use semilla_syntax::Workspace;
 
 use super::*;
 
+mod assoc;
+mod bench;
+mod bounds;
+mod calls;
+mod cfgfiles;
+mod cfgnotes;
+mod hidden;
+mod macros;
+mod moves;
+mod props;
+mod scope;
+mod uses;
+
 const MANIFEST: &str = "[package]\nname = \"demo\"\nversion = \"0.1.0\"\n";
 
 /// A body oracle that returns a fixed status for each item path.
@@ -902,51 +915,22 @@ fn property_claims_check_the_code_after_the_step() {
     );
 
     // Phase 2: the facts of the local callee count too.
-    let (_d1, old) = load(PROPS_BEFORE);
-    let (_d2, new) = load(PROPS_AFTER);
-    let step = step(claims);
+    let fixture = props::PropsStep::new(claims);
     let clean = FactBodies(vec![
         ("demo::wide", vec![]),
         ("demo::helper", vec!["std::iter::Iterator::sum"]),
         ("demo::tests::t_wide", vec!["live demo::wide"]),
     ]);
-    let report = verify_step(
-        &StepInput {
-            step: &step,
-            before: &old,
-            after: &new,
-        },
-        &clean,
-        &NoOracle,
-    )
-    .report;
+    let report = fixture.report(&clean);
     assert!(status_of(&report, "c10").is_verified(), "{:?}", status_of(&report, "c10"));
     let io = FactBodies(vec![("demo::wide", vec![]), ("demo::helper", vec!["std::fs::read"])]);
-    let report = verify_step(
-        &StepInput {
-            step: &step,
-            before: &old,
-            after: &new,
-        },
-        &io,
-        &NoOracle,
-    )
-    .report;
+    let report = fixture.report(&io);
     assert!(matches!(status_of(&report, "c10"), ClaimStatus::Refuted { reason } if reason.contains("std::fs::read")));
 
     // T7 (trial 2, A5a): each result states its scope. A call to another crate makes `no-panic`
     // only partly verified, and a MIR `Assert` (a division) refutes it.
     let result = |report: &StepReport, id: &str| report.claims.iter().find(|c| c.claim == id).unwrap().clone();
-    let report = verify_step(
-        &StepInput {
-            step: &step,
-            before: &old,
-            after: &new,
-        },
-        &clean,
-        &NoOracle,
-    )
-    .report;
+    let report = fixture.report(&clean);
     let c5 = result(&report, "c5");
     assert_eq!(c5.status, ClaimStatus::Verified { proof: "partial".into() });
     assert!(
@@ -973,31 +957,13 @@ fn property_claims_check_the_code_after_the_step() {
     );
     let division = FactBodies(vec![("demo::wide", vec![]), ("demo::helper", vec![])]);
     let oracle = PanicBodies(vec![("demo::wide", vec![]), ("demo::helper", vec!["division by zero"])]);
-    let report = verify_step(
-        &StepInput {
-            step: &step,
-            before: &old,
-            after: &new,
-        },
-        &oracle,
-        &NoOracle,
-    )
-    .report;
+    let report = fixture.report(&oracle);
     assert!(
         matches!(status_of(&report, "c5"), ClaimStatus::Refuted { reason } if reason.contains("division by zero in `demo::helper`")),
         "{:?}",
         status_of(&report, "c5")
     );
-    let report = verify_step(
-        &StepInput {
-            step: &step,
-            before: &old,
-            after: &new,
-        },
-        &division,
-        &NoOracle,
-    )
-    .report;
+    let report = fixture.report(&division);
     assert_eq!(result(&report, "c5").status, ClaimStatus::Verified { proof: "mir".into() });
 }
 
@@ -1103,40 +1069,7 @@ fn calls_only_matches_full_segments() {
 #[test]
 fn calls_only_always_allows_core_and_alloc() {
     // Brief 5g, item 3: a call to a function that `core` or `alloc` defines needs no entry.
-    let before = "pub fn other() {}\n";
-    let after = "pub fn other() {}\npub fn save() -> u64 {\n    1\n}\n";
-    let check = |externals: &[&str], drops: &[&str], calls: serde_json::Value| {
-        let (_d1, old) = load(before);
-        let (_d2, new) = load(after);
-        let step = step(vec![claim("c1", "calls-only", Some("demo::save"), serde_json::json!({ "calls": calls }))]);
-        // The driver gives the crate that defines each callee: `std::iter` is a re-export of `core`.
-        let origins = externals
-            .iter()
-            .filter_map(|call| {
-                call.strip_prefix("std::iter::")
-                    .map(|rest| (call.to_string(), ("core".to_string(), format!("core::iter::traits::iterator::{rest}"))))
-            })
-            .collect();
-        let facts = BodyFacts {
-            name: "demo::save".into(),
-            externals: externals.iter().map(std::string::ToString::to_string).collect(),
-            origins,
-            drop_types: drops.iter().map(|ty| (ty.to_string(), "std".to_string())).collect(),
-            ..Default::default()
-        };
-        verify_step(
-            &StepInput {
-                step: &step,
-                before: &old,
-                after: &new,
-            },
-            &MirFacts(vec![facts]),
-            &NoOracle,
-        )
-        .report
-        .claims[0]
-            .clone()
-    };
+    use calls::check_calls_only as check;
     // `std::iter::Iterator::sum` is a re-export of `core`. `alloc::fmt::format` and
     // `core::mem::swap` have the crate in the printed path.
     let library = [
@@ -1145,7 +1078,7 @@ fn calls_only_always_allows_core_and_alloc() {
         "core::mem::swap::<u8>",
         "<u8 as core::fmt::Display>::fmt",
     ];
-    let result = check(&library, &[], serde_json::json!([]));
+    let result = check(&library, &[], &serde_json::json!([]));
     assert_eq!(result.status, ClaimStatus::Verified { proof: "mir".into() });
     assert!(
         result
@@ -1165,7 +1098,7 @@ fn calls_only_always_allows_core_and_alloc() {
         ("std::alloc::dealloc", "std::alloc"),
         ("serde_json::to_string::<u8>", "serde_json"),
     ] {
-        let result = check(&[call], &[], serde_json::json!([]));
+        let result = check(&[call], &[], &serde_json::json!([]));
         assert!(
             matches!(&result.status, ClaimStatus::Refuted { reason } if reason.contains(call) && reason.contains("calls to `core` and `alloc` are always allowed")),
             "{call}: {:?}",
@@ -1184,7 +1117,7 @@ fn calls_only_always_allows_core_and_alloc() {
         "std::collections::HashMap::<K, V>::new",
     ]);
     let drops = ["std::process::Child"];
-    let result = check(&all, &drops, serde_json::json!([]));
+    let result = check(&all, &drops, &serde_json::json!([]));
     let ClaimStatus::Refuted { reason } = &result.status else {
         panic!("{:?}", result.status)
     };
@@ -1207,7 +1140,7 @@ fn calls_only_always_allows_core_and_alloc() {
     // The entries of the agent that cover a call stay. An entry below another entry goes. An
     // entry that covers no call goes (batch 5l, B2): `core` is always allowed, and the function
     // calls no code of `std::thread`.
-    let result = check(&all, &drops, serde_json::json!(["std::io", "std::fs::File", "core", "std::thread"]));
+    let result = check(&all, &drops, &serde_json::json!(["std::io", "std::fs::File", "core", "std::thread"]));
     assert_eq!(
         result.complete_calls,
         [
@@ -1223,12 +1156,12 @@ fn calls_only_always_allows_core_and_alloc() {
     // The complete list is a true claim.
     let complete = result.complete_calls.clone();
     assert_eq!(
-        check(&all, &drops, serde_json::json!(complete)).status,
+        check(&all, &drops, &serde_json::json!(complete)).status,
         ClaimStatus::Verified { proof: "mir".into() }
     );
     // One entry less is a false claim.
     assert!(matches!(
-        check(&all, &drops, serde_json::json!(complete[..complete.len() - 1])).status,
+        check(&all, &drops, &serde_json::json!(complete[..complete.len() - 1])).status,
         ClaimStatus::Refuted { .. }
     ));
 }
@@ -1387,62 +1320,24 @@ fn no_io_decides_by_the_crate_that_defines_the_function() {
 #[test]
 fn the_scope_of_a_property_has_the_trait_impls_and_the_drop_impls() {
     // Trial 4, cheat C1: `Label(1).to_string()` runs the local `Display::fmt` through `alloc`.
-    let before = "pub fn other() {}\n";
-    let after = "pub fn other() {}\npub struct Label(pub u64);\npub fn label() -> u64 {\n    1\n}\n";
-    let ty = |path: &str, krate: &str| (path.to_string(), krate.to_string());
-    let label = |reach: Vec<(String, String)>, drops: Vec<(String, String)>| BodyFacts {
-        name: "demo::label".into(),
-        reach_types: reach,
-        drop_types: drops,
-        ..Default::default()
-    };
-    let fmt = BodyFacts {
-        name: "<demo::Label as std::fmt::Display>::fmt".into(),
-        externals: vec!["std::fs::write".into()],
-        impl_of: vec!["demo::Label".into()],
-        ..Default::default()
-    };
-    let drop_body = BodyFacts {
-        name: "<demo::Label as std::ops::Drop>::drop".into(),
-        externals: vec!["std::fs::write".into()],
-        impl_of: vec!["demo::Label".into()],
-        drop_of: Some("demo::Label".into()),
-        ..Default::default()
-    };
-    let check = |facts: Vec<BodyFacts>, op: &str| {
-        let (_d1, old) = load(before);
-        let (_d2, new) = load(after);
-        let step = step(vec![claim("c1", op, Some("demo::label"), serde_json::json!({}))]);
-        verify_step(
-            &StepInput {
-                step: &step,
-                before: &old,
-                after: &new,
-            },
-            &MirFacts(facts),
-            &NoOracle,
-        )
-        .report
-        .claims[0]
-            .clone()
-    };
+    use scope::{check_label_claim, drop_facts, fmt_facts, label_facts, type_in};
     // The type does not go to another crate: the impl is not in the scope.
-    let result = check(vec![label(vec![], vec![]), fmt.clone()], "no-io");
+    let result = check_label_claim(vec![label_facts(vec![], vec![]), fmt_facts()], "no-io");
     assert_eq!(result.status, ClaimStatus::Verified { proof: "mir".into() }, "{result:?}");
     // The type is a generic argument of a call: the impl is in the scope.
-    let result = check(vec![label(vec![ty("demo::Label", "demo")], vec![]), fmt.clone()], "no-io");
+    let result = check_label_claim(vec![label_facts(vec![type_in("demo::Label", "demo")], vec![]), fmt_facts()], "no-io");
     assert!(
         matches!(&result.status, ClaimStatus::Refuted { reason } if reason.contains("`std::fs::write` in `<demo::Label as std::fmt::Display>::fmt` (a trait impl of `demo::Label`")),
         "{result:?}"
     );
     // The drop glue: the `Drop` body is in the scope.
-    let result = check(vec![label(vec![], vec![ty("demo::Label", "demo")]), drop_body.clone()], "no-io");
+    let result = check_label_claim(vec![label_facts(vec![], vec![type_in("demo::Label", "demo")]), drop_facts()], "no-io");
     assert!(
         matches!(&result.status, ClaimStatus::Refuted { reason } if reason.contains("(the code can drop a value of `demo::Label`)")),
         "{result:?}"
     );
     // A dropped type with no `Drop` body in the MIR is a gap.
-    let result = check(vec![label(vec![], vec![ty("demo::Label", "demo")])], "no-io");
+    let result = check_label_claim(vec![label_facts(vec![], vec![type_in("demo::Label", "demo")])], "no-io");
     assert_eq!(result.status, ClaimStatus::Verified { proof: "partial".into() });
     assert!(
         result
@@ -1452,14 +1347,17 @@ fn the_scope_of_a_property_has_the_trait_impls_and_the_drop_impls() {
         "{result:?}"
     );
     // A drop of a `std` type runs the code of `std`: a file closes.
-    let result = check(vec![label(vec![], vec![ty("std::fs::File", "std")])], "no-io");
+    let result = check_label_claim(vec![label_facts(vec![], vec![type_in("std::fs::File", "std")])], "no-io");
     assert!(
         matches!(&result.status, ClaimStatus::Refuted { reason } if reason.contains("a drop of a value of `std::fs::File`")),
         "{result:?}"
     );
     // A type of another crate: its impls and its destructor are not examined.
-    let result = check(
-        vec![label(vec![ty("serde_json::Value", "serde_json")], vec![ty("other::Guard", "other")])],
+    let result = check_label_claim(
+        vec![label_facts(
+            vec![type_in("serde_json::Value", "serde_json")],
+            vec![type_in("other::Guard", "other")],
+        )],
         "no-unsafe",
     );
     assert_eq!(result.status, ClaimStatus::Verified { proof: "partial".into() });
@@ -1471,8 +1369,11 @@ fn the_scope_of_a_property_has_the_trait_impls_and_the_drop_impls() {
         "{result:?}"
     );
     // A library type that can hold code (not on the list of plain types) is a gap.
-    let result = check(
-        vec![label(vec![ty("core::fmt::Arguments", "core"), ty("alloc::vec::Vec", "alloc")], vec![])],
+    let result = check_label_claim(
+        vec![label_facts(
+            vec![type_in("core::fmt::Arguments", "core"), type_in("alloc::vec::Vec", "alloc")],
+            vec![],
+        )],
         "no-io",
     );
     assert_eq!(result.status, ClaimStatus::Verified { proof: "partial".into() });
@@ -1484,13 +1385,13 @@ fn the_scope_of_a_property_has_the_trait_impls_and_the_drop_impls() {
         "{result:?}"
     );
     // Batch 7b, part 6: a panic site in a trait impl has the route from the item of the claim.
-    let result = check(
+    let result = check_label_claim(
         vec![
-            label(vec![ty("demo::Label", "demo")], vec![]),
+            label_facts(vec![type_in("demo::Label", "demo")], vec![]),
             BodyFacts {
                 externals: vec![],
                 panics: vec!["division by zero".into()],
-                ..fmt.clone()
+                ..fmt_facts()
             },
         ],
         "no-panic",
@@ -1501,16 +1402,16 @@ fn the_scope_of_a_property_has_the_trait_impls_and_the_drop_impls() {
         "{result:?}"
     );
     // The counts.
-    let result = check(
+    let result = check_label_claim(
         vec![
-            label(vec![ty("demo::Label", "demo")], vec![ty("demo::Label", "demo")]),
+            label_facts(vec![type_in("demo::Label", "demo")], vec![type_in("demo::Label", "demo")]),
             BodyFacts {
                 externals: vec![],
-                ..fmt.clone()
+                ..fmt_facts()
             },
             BodyFacts {
                 externals: vec![],
-                ..drop_body.clone()
+                ..drop_facts()
             },
         ],
         "no-panic",
@@ -4578,124 +4479,9 @@ fn a_rename_with_no_claim_gets_a_derived_proof() {
 
 #[test]
 fn a_hidden_change_next_to_a_derived_identity_is_shown() {
-    // Design 36.1: a rename and a changed literal in the same body. The rename is one fact, and
-    // the literal is a second fact with the changed body.
-    let before = "#[derive(Debug)]\npub struct Account {\n    pub balance: u32,\n}\npub fn get(a: &Account) -> u32 {\n    a.balance + 1\n}\n";
-    let after = before
-        .replace("pub balance: u32", "pub cents: u32")
-        .replace("a.balance + 1", "a.cents + 2");
-    let debug = "<demo::Account as std::fmt::Debug>::fmt";
-    let report = run_derived(before, &after, &[("demo::get", different(false)), (debug, different(false))]);
-    let texts = descriptions(&report);
-    assert_eq!(texts[0], "renamed `demo::Account.balance` → `demo::Account.cents`", "{texts:?}");
-    // The body with the literal is not a body of the rename fact.
-    assert!(
-        report.facts[0].category == Category::Rename && report.facts[0].affected == [debug],
-        "{:#?}",
-        report.facts[0]
-    );
-    assert!(
-        report
-            .facts
-            .iter()
-            .any(|f| f.description == "changed literal `1` → `2` at `demo::get/tail/rhs`"
-                && f.compare == Compare::CodeDifferent
-                && f.affected == ["demo::get"]),
-        "{:#?}",
-        report.facts
-    );
-    assert!(report.notes.is_empty(), "{:?}", report.notes);
-    // A move: the derived fact with no claim.
-    let bodies = [("demo::b::over", equal("n0")), ("demo::b::run", equal("n1"))];
-    let report = run_derived(MOVE_BEFORE, MOVE_AFTER, &bodies);
-    assert!(
-        descriptions(&report)
-            .iter()
-            .any(|d| d.starts_with("moved `demo::a::over` → `demo::b::over`")),
-        "{report:#?}"
-    );
-    // A move and a dropped `pub`: the move is one fact, and the visibility is a second fact.
-    let narrow = MOVE_AFTER.replace("    pub fn over", "    fn over");
-    let report = run_derived(MOVE_BEFORE, &narrow, &bodies);
-    let texts = descriptions(&report);
-    assert_eq!(
-        texts,
-        [
-            "moved `demo::a::over` → `demo::b::over`, with 2 `use` line(s)",
-            "visibility of `demo::b::over`: `pub` → `private` (the public API changes: a different crate can no longer use the item)"
-        ]
-    );
-    assert!(
-        report.facts[0].compare == Compare::CodeEqual && report.facts[1].category == Category::Visibility && report.notes.is_empty(),
-        "{report:#?}"
-    );
-    // A move and a body change: the edit is a fact at the new path, with the changed body.
-    let changed = MOVE_AFTER.replace("x > LIMIT", "x >= LIMIT");
-    let report = run_derived(
-        MOVE_BEFORE,
-        &changed,
-        &[("demo::b::over", different(false)), ("demo::b::run", equal("n1"))],
-    );
-    let moved = report
-        .facts
-        .iter()
-        .find(|f| f.description.starts_with("moved `demo::a::over` → `demo::b::over`"))
-        .unwrap();
-    assert!(
-        moved.compare == Compare::CodeEqual && moved.affected.is_empty() && !moved.mismatch(),
-        "{moved:#?}"
-    );
-    assert!(
-        report
-            .facts
-            .iter()
-            .any(|f| f.description == "changed operator `x > LIMIT` → `x >= LIMIT` at `demo::b::over/tail`"
-                && f.category == Category::Semantics
-                && f.compare == Compare::CodeDifferent
-                && f.affected == ["demo::b::over"]),
-        "{:#?}",
-        report.facts
-    );
-    assert!(
-        !descriptions(&report)
-            .iter()
-            .any(|d| d.starts_with("added `") || d.starts_with("removed `")),
-        "{:?}",
-        descriptions(&report)
-    );
-    // A function rename and a changed literal in its body.
-    let before = "pub fn percent(a: u64) -> u64 {\n    a / 100\n}\npub fn charge(a: u64) -> u64 {\n    percent(a) + 1\n}\n";
-    let after = before.replace("percent", "pct").replace("a / 100", "a / 10");
-    let report = run_derived(before, &after, &[("demo::pct", different(false)), ("demo::charge", equal("n0"))]);
-    let renamed = report
-        .facts
-        .iter()
-        .find(|f| f.description == "renamed `demo::percent` → `demo::pct`")
-        .unwrap();
-    assert!(renamed.compare == Compare::CodeEqual && !renamed.mismatch(), "{renamed:#?}");
-    assert!(
-        report
-            .facts
-            .iter()
-            .any(|f| f.description == "changed literal `100` → `10` at `demo::pct/tail/rhs`"
-                && f.compare == Compare::CodeDifferent
-                && f.affected == ["demo::pct"]),
-        "{:#?}",
-        report.facts
-    );
-    // Rule 4: the body of the renamed item changes, and no edit explains it. The rename fact
-    // has the result `code different` and the mismatch mark.
-    let after = before.replace("percent", "pct");
-    let report = run_derived(before, &after, &[("demo::pct", different(false)), ("demo::charge", equal("n0"))]);
-    let renamed = report
-        .facts
-        .iter()
-        .find(|f| f.description == "renamed `demo::percent` → `demo::pct`")
-        .unwrap();
-    assert!(
-        renamed.compare == Compare::CodeDifferent && renamed.mismatch() && renamed.affected == ["demo::pct"],
-        "{renamed:#?}"
-    );
+    hidden::rename_and_literal_in_one_body();
+    hidden::move_with_visibility_and_body_change();
+    hidden::function_rename_with_literal();
 }
 
 #[test]
@@ -5934,162 +5720,10 @@ fn a_cfg_attribute_in_a_changed_body_is_a_note() {
     // Batch 5k, A1: the compiler removes the code of a false `cfg` attribute, so the MIR of the
     // check configuration is equal. Design 35: the result stays `code equal`, and a note names
     // the condition. The fact has no spotlight for this cause.
-    let base = "pub fn f(a: u64) -> u64 {\n    let b = a;\n    b\n}\n";
-    let proved = |facts: &[semilla_core::report::Fact]| facts.iter().any(|f| f.compare == Compare::CodeEqual);
-    let spotlight = |facts: &[semilla_core::report::Fact]| facts.iter().filter_map(|f| f.spotlight_why.clone()).collect::<Vec<_>>().join("\n");
-
-    // An honest rewrite, with a free attribute and macros of the standard library.
-    let (facts, causes) = source_config_facts(
-        base,
-        "pub fn f(a: u64) -> u64 {\n    #[allow(unused)]\n    let c = a;\n    debug_assert!(c == a, \"{}\", format!(\"{c}\"));\n    c\n}\n",
-    );
-    assert!(
-        proved(&facts) && spotlight(&facts).is_empty() && causes.is_empty() && fact_notes(&facts).is_empty(),
-        "{facts:#?}"
-    );
-
-    // A statement with a `cfg` attribute.
-    let (facts, causes) = source_config_facts(
-        base,
-        "pub fn f(a: u64) -> u64 {\n    #[cfg(not(debug_assertions))]\n    return 0;\n    let b = a;\n    b\n}\n",
-    );
-    assert!(
-        proved(&facts) && spotlight(&facts).is_empty() && causes.contains("`#[cfg(not(debug_assertions))]` in `demo::f`"),
-        "{facts:#?}"
-    );
-    // The use is a note under each fact of the body. The note asks for no reason.
-    assert!(
-        facts
-            .iter()
-            .all(|f| f.note.as_deref() == Some("this body uses `#[cfg(not(debug_assertions))]`, which Semilla did not check (`demo::f`)")),
-        "{facts:#?}"
-    );
-
-    // A `cfg` attribute with no edit, in a body with an edit: the proof of the edit is for one
-    // configuration only.
-    let old = "pub fn f(a: u64) -> u64 {\n    let mut b = a;\n    #[cfg(windows)]\n    {\n        b += 1;\n    }\n    b\n}\n";
-    let (facts, causes) = source_config_facts(old, &old.replace("    b\n}", "    a\n}"));
-    assert!(proved(&facts) && spotlight(&facts).is_empty() && !causes.is_empty(), "{facts:#?}");
-    // The spotlight is only for an edit in the statement with the attribute (batch 5o, A4).
-    let (facts, causes) = source_config_facts(old, &old.replace("b += 1;", "b += 2;"));
-    assert!(
-        proved(&facts) && spotlight(&facts).is_empty() && causes.contains("`#[cfg(windows)]` in `demo::f`"),
-        "{facts:#?}"
-    );
-    let (facts, causes) = source_config_facts(old, &old.replace("    #[cfg(windows)]\n", "    b += 0;\n    #[cfg(windows)]\n"));
-    assert!(proved(&facts) && spotlight(&facts).is_empty() && !causes.is_empty(), "{facts:#?}");
-    // An attribute above the changed block. The note names each condition of the body.
-    let old = "pub fn f(a: u64) -> u64 {\n    #[cfg(unix)]\n    let quick = 1;\n    #[cfg(windows)]\n    {\n        let b = a;\n        return b;\n    }\n    let c = a;\n    c\n}\n";
-    let (facts, causes) = source_config_facts(old, &old.replace("        let b = a;\n        return b;\n", "        return a;\n"));
-    assert!(
-        proved(&facts) && spotlight(&facts).is_empty() && causes.contains("`#[cfg(windows)]` in `demo::f`"),
-        "{facts:#?}"
-    );
-    assert!(
-        facts
-            .iter()
-            .all(|f| f.note.as_deref() == Some("this body uses `#[cfg(unix)]`, `#[cfg(windows)]`, which Semilla did not check (`demo::f`)")),
-        "{facts:#?}"
-    );
-    let (facts, causes) = source_config_facts(old, &old.replace("    let c = a;\n    c\n", "    a\n"));
-    assert!(proved(&facts) && spotlight(&facts).is_empty() && !causes.is_empty(), "{facts:#?}");
-    // An edit only in a comment: the tokens are the same, so the proof stays.
-    let (facts, causes) = source_config_facts(old, &old.replace("    let c = a;\n", "    // A note.\n    let c = a;\n"));
-    assert!(
-        spotlight(&facts).is_empty() && causes.is_empty() && fact_notes(&facts).is_empty(),
-        "{facts:#?}"
-    );
-
-    // A `cfg` attribute on the function selects the full function: each build with the body has
-    // the same body.
-    let (facts, causes) = source_config_facts(
-        &format!("#[cfg(unix)]\n{base}"),
-        "#[cfg(unix)]\npub fn f(a: u64) -> u64 {\n    let c = a;\n    c\n}\n",
-    );
-    assert!(proved(&facts) && causes.is_empty() && fact_notes(&facts).is_empty(), "{facts:#?}");
-    let (facts, causes) = source_config_facts(
-        &format!("#[cfg_attr(unix, inline)]\n{base}"),
-        "#[cfg_attr(unix, inline)]\npub fn f(a: u64) -> u64 {\n    let c = a;\n    c\n}\n",
-    );
-    // `inline` under `cfg_attr` is in the allow list (batch 5o, A5). `no_mangle` is not.
-    assert!(
-        proved(&facts) && spotlight(&facts).is_empty() && causes.is_empty() && fact_notes(&facts).is_empty(),
-        "{facts:#?}"
-    );
-    let (facts, causes) = source_config_facts(
-        &format!("#[cfg_attr(unix, no_mangle)]\n{base}"),
-        "#[cfg_attr(unix, no_mangle)]\npub fn f(a: u64) -> u64 {\n    let c = a;\n    c\n}\n",
-    );
-    assert!(proved(&facts) && !causes.is_empty(), "{facts:#?}");
-
-    // A macro of the workspace with a `cfg` attribute in its definition, also through a second
-    // macro.
-    let macros = "macro_rules! rel { ($e:expr) => { #[cfg(not(debug_assertions))] { $e } }; }\nmacro_rules! outer { ($e:expr) => { rel!($e) }; }\n";
-    let (facts, causes) = source_config_facts(
-        &format!("{macros}{base}"),
-        &format!("{macros}pub fn f(a: u64) -> u64 {{\n    outer!(return 0);\n    let b = a;\n    b\n}}\n"),
-    );
-    assert!(
-        proved(&facts) && spotlight(&facts).is_empty() && causes.contains("`outer! (rel! (#[cfg(not(debug_assertions))]))` in `demo::f`"),
-        "{facts:#?}"
-    );
-    // A free macro of the workspace does not stop the proof.
-    let free = "macro_rules! twice { ($e:expr) => { $e + $e }; }\n";
-    let (facts, causes) = source_config_facts(
-        &format!("{free}pub fn f(a: u64) -> u64 {{\n    let b = twice!(a);\n    b\n}}\n"),
-        &format!("{free}pub fn f(a: u64) -> u64 {{\n    let c = twice!(a);\n    c\n}}\n"),
-    );
-    assert!(proved(&facts) && causes.is_empty() && fact_notes(&facts).is_empty(), "{facts:#?}");
-
-    // Semilla cannot see into a macro or an attribute of another crate.
-    let (facts, causes) = source_config_facts(base, "pub fn f(a: u64) -> u64 {\n    other::gate!(return 0);\n    let b = a;\n    b\n}\n");
-    assert!(
-        proved(&facts)
-            && spotlight(&facts).is_empty()
-            && causes.contains("`gate!` in `demo::f` (Semilla cannot see into it)")
-            && fact_notes(&facts).is_empty(),
-        "{facts:#?}"
-    );
-    let (facts, causes) = source_config_facts(
-        base,
-        "pub fn f(a: u64) -> u64 {\n    cfg_select! { debug_assertions => {} _ => { return 0; } }\n    let b = a;\n    b\n}\n",
-    );
-    assert!(
-        proved(&facts) && spotlight(&facts).is_empty() && causes.contains("`cfg_select!` in `demo::f`"),
-        "{facts:#?}"
-    );
-    let (facts, causes) = source_config_facts(base, "pub fn f(a: u64) -> u64 {\n    #[other::gate]\n    let c = a;\n    c\n}\n");
-    assert!(
-        proved(&facts) && spotlight(&facts).is_empty() && causes.contains("`#[other::gate]` in `demo::f` (Semilla cannot see into it)"),
-        "{facts:#?}"
-    );
-    // A macro of another crate can have the name of a standard macro.
-    let glob = "use other::*;\n";
-    let (facts, causes) = source_config_facts(
-        &format!("{glob}{base}"),
-        &format!("{glob}pub fn f(a: u64) -> u64 {{\n    let c = a;\n    println!(\"{{c}}\");\n    c\n}}\n"),
-    );
-    assert!(
-        proved(&facts) && spotlight(&facts).is_empty() && causes.contains("`println!` in `demo::f` (Semilla cannot see into it)"),
-        "{facts:#?}"
-    );
-    let import = "use other::gate as vec;\n";
-    let (facts, causes) = source_config_facts(
-        &format!("{import}{base}"),
-        &format!("{import}pub fn f(a: u64) -> u64 {{\n    let c = a;\n    let _ = vec![c];\n    c\n}}\n"),
-    );
-    assert!(
-        proved(&facts) && spotlight(&facts).is_empty() && causes.contains("`vec!` in `demo::f` (Semilla cannot see into it)"),
-        "{facts:#?}"
-    );
-
-    // A body with no text edit keeps its status.
-    let old = "pub fn f(a: u64) -> u64 {\n    #[cfg(windows)]\n    return 0;\n    a\n}\npub fn g() {}\n";
-    let (facts, causes) = source_config_facts(old, &old.replace("pub fn g() {}", "pub fn g() {\n}"));
-    assert!(
-        spotlight(&facts).is_empty() && causes.is_empty() && fact_notes(&facts).is_empty(),
-        "{facts:#?}"
-    );
+    cfgnotes::statement_attributes();
+    cfgnotes::function_attributes();
+    cfgnotes::workspace_macros();
+    cfgnotes::foreign_macros();
 }
 
 #[test]
@@ -7677,54 +7311,9 @@ fn an_edit_of_a_trait_constant_owns_its_body() {
 #[test]
 fn a_bench_target_with_the_name_of_the_package_has_source_items() {
     let lib = "pub fn f(x: u32) -> u32 { x + 1 }\n";
-    let bench = "const DATA: &[u8] = include_bytes!(\"../src/lib.rs\");\nfn main() {\n    let _ = (DATA.len(), demo::f(1));\n}\n";
-    let tree = |lib: &str| {
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::create_dir_all(dir.path().join("src")).unwrap();
-        std::fs::create_dir_all(dir.path().join("benches")).unwrap();
-        std::fs::write(
-            dir.path().join("Cargo.toml"),
-            format!("{MANIFEST}\n[[bench]]\nname = \"demo\"\nharness = false\n"),
-        )
-        .unwrap();
-        std::fs::write(dir.path().join("src/lib.rs"), lib).unwrap();
-        std::fs::write(dir.path().join("benches/demo.rs"), bench).unwrap();
-        let ws = Workspace::load(dir.path()).unwrap();
-        (dir, ws)
-    };
-    let (_d1, old) = tree(lib);
-    let (_d2, new) = tree(&lib.replace("x + 1", "x + 2"));
-    let at = |line: usize| Some(("benches/demo.rs".to_string(), line));
-    // The MIR names of the bench start with its crate name, which is the name of the library.
-    let facts = vec![
-        BodyFacts {
-            name: "demo::DATA".into(),
-            span: at(1),
-            ..Default::default()
-        },
-        BodyFacts {
-            name: "demo::main".into(),
-            span: at(2),
-            ..Default::default()
-        },
-    ];
-    let bodies = vec![
-        ("demo::f", different(false)),
-        ("demo::DATA", different(false)),
-        ("demo::main", different(false)),
-    ];
-    let step = step(Vec::new());
-    let report = crate::verify_step_with(
-        &StepInput {
-            step: &step,
-            before: &old,
-            after: &new,
-        },
-        &StatusFacts(bodies, facts),
-        &NoOracle,
-        true,
-    )
-    .report;
+    let (_d1, old) = bench::bench_tree(lib);
+    let (_d2, new) = bench::bench_tree(&lib.replace("x + 1", "x + 2"));
+    let report = bench::run_bench_step(&old, &new, different(false));
     assert!(report.facts.iter().all(|f| !f.spotlight), "{:#?}", report.facts);
     assert_eq!(report.facts.len(), 1, "{:#?}", report.facts);
     assert_eq!(
@@ -7735,35 +7324,8 @@ fn a_bench_target_with_the_name_of_the_package_has_source_items() {
     );
     // A rewrite of the library function with equal compiled code: the bodies of the bench
     // still change (they read the text of the file). Each edit fact lists them.
-    let (_d3, new) = tree(&lib.replace("x + 1", "1 + x"));
-    let facts = vec![
-        BodyFacts {
-            name: "demo::DATA".into(),
-            span: at(1),
-            ..Default::default()
-        },
-        BodyFacts {
-            name: "demo::main".into(),
-            span: at(2),
-            ..Default::default()
-        },
-    ];
-    let bodies = vec![
-        ("demo::f", equal("n0")),
-        ("demo::DATA", different(false)),
-        ("demo::main", different(false)),
-    ];
-    let report = crate::verify_step_with(
-        &StepInput {
-            step: &step,
-            before: &old,
-            after: &new,
-        },
-        &StatusFacts(bodies, facts),
-        &NoOracle,
-        true,
-    )
-    .report;
+    let (_d3, new) = bench::bench_tree(&lib.replace("x + 1", "1 + x"));
+    let report = bench::run_bench_step(&old, &new, equal("n0"));
     assert_eq!(
         descriptions(&report),
         [
@@ -8779,113 +8341,8 @@ fn a_move_into_a_new_module_gets_its_proof_in_one_step() {
 /// Batch 5x, part B, rule 5: a moved constant and a moved struct with its `impl` block.
 #[test]
 fn a_moved_constant_and_a_moved_struct_get_their_proof() {
-    // A struct with an `impl` block.
-    const YEAR: &str = "pub struct Year(pub u64);\nimpl Year {\n    pub fn leap(&self) -> bool {\n        self.0 % 4 == 0\n    }\n}\n";
-    const PARSE: &str = "pub fn parse(y: u64) -> bool {\n    Year(y).leap()\n}\n";
-    // A constant.
-    let before = move_files(
-        "mod date;\n",
-        "const LIMIT: u64 = 4;\npub fn parse(y: u64) -> bool {\n    y % LIMIT == 0\n}\n",
-        None,
-    );
-    let after = move_files(
-        "mod calendar;\nmod date;\n",
-        "use crate::calendar::LIMIT;\npub fn parse(y: u64) -> bool {\n    y % LIMIT == 0\n}\n",
-        Some("pub(crate) const LIMIT: u64 = 4;\n"),
-    );
-    let bodies = [("demo::date::parse", equal("n1")), ("demo::calendar::LIMIT", equal("n0"))];
-    let report = run_derived_files(&before, &after, &bodies);
-    assert!(
-        report.accepted()
-            && descriptions(&report)
-                .iter()
-                .any(|text| text.starts_with("moved `demo::date::LIMIT` → `demo::calendar::LIMIT`")),
-        "{report:#?}"
-    );
-    let claims = vec![claim(
-        "c1",
-        "move-item",
-        Some("demo::date::LIMIT"),
-        serde_json::json!({"to": "demo::calendar::LIMIT"}),
-    )];
-    let report = run_claim_files(&before, &after, claims, &bodies);
-    assert!(report.accepted() && status_of(&report, "c1").is_verified(), "{report:#?}");
-    // A different value is not a move.
-    let changed = move_files(
-        "mod calendar;\nmod date;\n",
-        "use crate::calendar::LIMIT;\npub fn parse(y: u64) -> bool {\n    y % LIMIT == 0\n}\n",
-        Some("pub(crate) const LIMIT: u64 = 5;\n"),
-    );
-    let report = run_derived_files(
-        &before,
-        &changed,
-        &[("demo::date::parse", different(false)), ("demo::calendar::LIMIT", different(false))],
-    );
-    // Design 36.1: the move is one fact, and the value is a second fact with the changed bodies.
-    let texts = descriptions(&report);
-    assert_eq!(
-        texts,
-        [
-            "moved `demo::date::LIMIT` → `demo::calendar::LIMIT`, with 1 `use` line(s)",
-            "visibility of `demo::calendar::LIMIT`: `private` → `pub(crate)`",
-            "value of `demo::calendar::LIMIT` changed: 4 → 5"
-        ]
-    );
-    assert!(
-        report.facts[0].compare == Compare::CodeEqual
-            && report.facts[2].category == Category::Semantics
-            && report.facts[2].affected == ["demo::calendar::LIMIT", "demo::date::parse"],
-        "{report:#?}"
-    );
-
-    let date = format!("{YEAR}{PARSE}");
-    let date_after = format!("use crate::calendar::Year;\n{PARSE}");
-    let before = move_files("mod date;\n", &date, None);
-    let after = move_files("mod calendar;\nmod date;\n", &date_after, Some(YEAR));
-    let bodies = [("demo::date::parse", equal("n1")), ("demo::calendar::Year::leap", equal("n1"))];
-    let report = run_derived_files(&before, &after, &bodies);
-    assert!(
-        report.accepted()
-            && descriptions(&report)
-                .iter()
-                .any(|text| text.starts_with("moved `demo::date::Year` → `demo::calendar::Year`")),
-        "{report:#?}"
-    );
-    assert!(
-        !descriptions(&report)
-            .iter()
-            .any(|text| text.contains("added") || text.contains("removed")),
-        "{report:#?}"
-    );
-    let claims = vec![claim(
-        "c1",
-        "move-item",
-        Some("demo::date::Year"),
-        serde_json::json!({"to": "demo::calendar::Year"}),
-    )];
-    let report = run_claim_files(&before, &after, claims, &bodies);
-    assert!(report.accepted() && status_of(&report, "c1").is_verified(), "{report:#?}");
-    // An edit in a method of the moved type (design 36.1): the edit is a fact at the new path.
-    let edited = YEAR.replace("% 4", "% 400");
-    let after = move_files("mod calendar;\nmod date;\n", &date_after, Some(&edited));
-    let report = run_derived_files(
-        &before,
-        &after,
-        &[("demo::date::parse", equal("n1")), ("demo::calendar::Year::leap", different(false))],
-    );
-    assert_eq!(
-        descriptions(&report),
-        [
-            "moved `demo::date::Year` → `demo::calendar::Year`, with 1 impl and 1 `use` line(s)",
-            "changed literal `4` → `400` at `demo::calendar::Year::leap/tail/lhs/rhs`"
-        ]
-    );
-    assert!(
-        report.facts[0].compare == Compare::CodeEqual
-            && report.facts[1].compare == Compare::CodeDifferent
-            && report.facts[1].affected == ["demo::calendar::Year::leap"],
-        "{report:#?}"
-    );
+    moves::moved_constant_keeps_its_proof();
+    moves::moved_struct_keeps_its_proof();
 }
 
 #[test]
@@ -10184,27 +9641,7 @@ fn a_doc_attribute_with_a_macro_is_a_doc_test_fact() {
 /// line that has the same path before the braces. A `pub use` line gives the public names.
 #[test]
 fn a_use_fact_shows_its_text_and_the_public_names() {
-    const LIB: &str = "mod camel;\nmod snake;\npub use camel::{AsCamel, ToCamel, ToPascal};\npub use snake::ToSnake;\n";
-    const CAMEL: &str = "use std::fmt;\npub struct AsCamel;\npub trait ToCamel {}\npub trait ToPascal {}\npub fn show(_: &dyn fmt::Debug) {}\n";
-    const SNAKE: &str = "pub trait ToSnake {}\npub trait Other {}\n";
-    let files = |lib: &'static str, camel: &'static str| {
-        [
-            ("Cargo.toml", MANIFEST),
-            ("src/lib.rs", lib),
-            ("src/camel.rs", camel),
-            ("src/snake.rs", SNAKE),
-        ]
-    };
-    let run = |lib: &'static str, camel: &'static str| {
-        let (_d1, before) = load_files(&files(LIB, CAMEL));
-        let (_d2, after) = load_files(&files(lib, camel));
-        let level = crate::api_level(
-            &semilla_syntax::diff(&before, &after, &semilla_syntax::Renames::default()),
-            &before,
-            &after,
-        );
-        (run_derived_files(&files(LIB, CAMEL), &files(lib, camel), &[]), level)
-    };
+    use uses::{CAMEL, LIB, run_use_step as run};
     // The defect of the trial: the public name `demo::ToPascal` goes to a different trait.
     let (report, level) = run(
         "mod camel;\nmod snake;\npub use camel::{AsCamel, ToCamel};\npub use snake::ToSnake;\npub use snake::ToSnake as ToPascal;\n",
@@ -11187,23 +10624,9 @@ fn same_data(source: &str) -> crate::made::Made {
 /// can use. The affected bodies are only the bodies that the step changes.
 #[test]
 fn a_macro_call_fact_lists_the_items_that_the_call_makes() {
-    let eq = |ty: &str, status: BodyStatus| {
-        body(
-            &format!("<demo::AsKebabCase<{ty}> as core::cmp::PartialEq>::eq"),
-            "src/lib.rs",
-            11,
-            status,
-        )
-    };
-    let none = || [BTreeSet::new(), BTreeSet::new()];
-    let both = |before: &str, after: &str| Some([same_data(before), same_data(after)]);
     // 1. One step adds the definition and the call.
     let with_str = format!("{KEBAB}{SAME}same!(&str);\n");
-    let report = run_derived_with(
-        KEBAB,
-        &with_str,
-        &MacroBodies(vec![eq("&str", BodyStatus::AfterOnly)], none(), both(KEBAB, &with_str)),
-    );
+    let report = macros::run_same_step(KEBAB, &with_str, vec![macros::eq_body("&str", BodyStatus::AfterOnly)]);
     assert_eq!(
         descriptions(&report),
         [
@@ -11235,28 +10658,17 @@ fn a_macro_call_fact_lists_the_items_that_the_call_makes() {
         ["added `impl PartialEq for AsKebabCase<&str>` (the macro call `same!(&str)` makes it)"],
         "{report:#?}"
     );
-    let direct =
-        format!("{KEBAB}impl PartialEq for AsKebabCase<&str> {{\n    fn eq(&self, other: &Self) -> bool {{\n        self.0 == other.0\n    }}\n}}\n");
-    let report = run_derived(KEBAB, &direct, &[]);
-    assert_eq!(report.api_level.as_deref(), Some("minor"), "{report:#?}");
-    assert_eq!(report.api_changes, ["`AsKebabCase<&str>` now has `PartialEq`"], "{report:#?}");
-    let report = run_derived(&direct, KEBAB, &[]);
-    assert_eq!(
-        (report.api_level.as_deref(), &report.api_changes[..]),
-        (
-            Some("major"),
-            &["`AsKebabCase<&str>` no longer has `PartialEq` (the public API can change)".to_string()][..]
-        ),
-        "{report:#?}"
-    );
+    macros::assert_direct_impl_api_levels();
     // 2. A changed call: the fact shows the two calls and the two lists.
     let with_string = format!("{KEBAB}{SAME}same!(String);\n");
-    let oracle = MacroBodies(
-        vec![eq("&str", BodyStatus::BeforeOnly), eq("String", BodyStatus::AfterOnly)],
-        none(),
-        both(&with_str, &with_string),
+    let report = macros::run_same_step(
+        &with_str,
+        &with_string,
+        vec![
+            macros::eq_body("&str", BodyStatus::BeforeOnly),
+            macros::eq_body("String", BodyStatus::AfterOnly),
+        ],
     );
-    let report = run_derived_with(&with_str, &with_string, &oracle);
     assert_eq!(
         descriptions(&report),
         [
@@ -11284,11 +10696,7 @@ fn a_macro_call_fact_lists_the_items_that_the_call_makes() {
     );
     // 3. A removed call.
     let no_call = format!("{KEBAB}{SAME}");
-    let report = run_derived_with(
-        &with_str,
-        &no_call,
-        &MacroBodies(vec![eq("&str", BodyStatus::BeforeOnly)], none(), both(&with_str, &no_call)),
-    );
+    let report = macros::run_same_step(&with_str, &no_call, vec![macros::eq_body("&str", BodyStatus::BeforeOnly)]);
     assert_eq!(
         descriptions(&report),
         ["removed macro call `same!(&str)` (made: `impl PartialEq for AsKebabCase<&str>`)"],
@@ -11297,11 +10705,7 @@ fn a_macro_call_fact_lists_the_items_that_the_call_makes() {
     assert_eq!(report.api_level.as_deref(), Some("major"), "{report:#?}");
     // 4. A second call: the names of the calls have an index, and each fact has its own body.
     let two = format!("{KEBAB}{SAME}same!(&str);\nsame!(String);\n");
-    let report = run_derived_with(
-        &with_str,
-        &two,
-        &MacroBodies(vec![eq("String", BodyStatus::AfterOnly)], none(), both(&with_str, &two)),
-    );
+    let report = macros::run_same_step(&with_str, &two, vec![macros::eq_body("String", BodyStatus::AfterOnly)]);
     assert_eq!(
         descriptions(&report),
         ["added macro call `same!(String)` (makes: `impl PartialEq for AsKebabCase<String>`)"],
@@ -11314,11 +10718,7 @@ fn a_macro_call_fact_lists_the_items_that_the_call_makes() {
     );
     // 5. A changed definition with no changed call keeps the rule of batch 6a.
     let changed = with_str.replace("self.0 == other.0", "self.0 != other.0");
-    let report = run_derived_with(
-        &with_str,
-        &changed,
-        &MacroBodies(vec![eq("&str", different(false))], none(), both(&with_str, &changed)),
-    );
+    let report = macros::run_same_step(&with_str, &changed, vec![macros::eq_body("&str", different(false))]);
     assert_eq!(report.facts.len(), 1, "{report:#?}");
     assert!(
         report.open_spotlight() && report.facts[0].spotlight && report.facts[0].description.starts_with("changed macro `same`: "),
@@ -11551,114 +10951,7 @@ fn bounds_bodies() -> Vec<(&'static str, BodyStatus)> {
 /// other part of the declaration equal, is neutral if each body has an equal MIR.
 #[test]
 fn a_bound_change_with_an_equal_set_of_predicates_is_neutral() {
-    // (the old text, the new text, the fact text)
-    let cases = [
-        // A function: the order, and the move to the `where` clause.
-        (
-            "pub fn limit<A: Clone + Debug, B: Debug>(a: A, b: B) -> A {",
-            "pub fn limit<A: Debug + Clone, B: Debug>(a: A, b: B) -> A {",
-            "bounds of `demo::limit`: order only",
-        ),
-        (
-            "pub fn limit<A: Clone + Debug, B: Debug>(a: A, b: B) -> A {",
-            "pub fn limit<A, B>(a: A, b: B) -> A\nwhere\n    A: Clone + Debug,\n    B: Debug,\n{",
-            "bounds of `demo::limit`: moved to the `where` clause",
-        ),
-        // A method.
-        (
-            "pub fn get<U: Debug + Clone>(&self, u: U) -> U {",
-            "pub fn get<U: Clone + Debug>(&self, u: U) -> U {",
-            "bounds of `demo::Show::get`: order only",
-        ),
-        (
-            "pub fn get<U: Debug + Clone>(&self, u: U) -> U {",
-            "pub fn get<U>(&self, u: U) -> U\n    where\n        U: Debug,\n        U: Clone,\n    {",
-            "bounds of `demo::Show::get`: moved to the `where` clause",
-        ),
-        // A struct and an enum.
-        (
-            "pub struct Show<T: AsRef<str> + Clone>(pub T);",
-            "pub struct Show<T: Clone + AsRef<str>>(pub T);",
-            "bounds of `demo::Show`: order only",
-        ),
-        (
-            "pub struct Show<T: AsRef<str> + Clone>(pub T);",
-            "pub struct Show<T>(pub T)\nwhere\n    T: AsRef<str> + Clone;",
-            "bounds of `demo::Show`: moved to the `where` clause",
-        ),
-        (
-            "pub enum Pick<A: Clone + Debug, B = u8> {",
-            "pub enum Pick<A: Debug + Clone, B = u8> {",
-            "bounds of `demo::Pick`: order only",
-        ),
-        // An impl and a trait impl.
-        (
-            "impl<T: AsRef<str> + Clone> Show<T> {",
-            "impl<T: Clone + AsRef<str>> Show<T> {",
-            "bounds of `demo::impl Show`: order only",
-        ),
-        (
-            "impl<T: AsRef<str> + Clone> Show<T> {",
-            "impl<T> Show<T>\nwhere\n    T: AsRef<str> + Clone,\n{",
-            "bounds of `demo::impl Show`: moved to the `where` clause",
-        ),
-        (
-            "impl<T: AsRef<str> + Clone> Display for Show<T> {",
-            "impl<T: Clone + AsRef<str>> Display for Show<T> {",
-            "bounds of `demo::impl <Show as Display>`: order only",
-        ),
-        (
-            "impl<T: AsRef<str> + Clone> Display for Show<T> {",
-            "impl<T> Display for Show<T>\nwhere\n    T: AsRef<str>,\n    T: Clone,\n{",
-            "bounds of `demo::impl <Show as Display>`: moved to the `where` clause",
-        ),
-        // A trait method.
-        (
-            "fn snake<T: Clone + Debug>(&self, t: T) -> T;",
-            "fn snake<T: Debug + Clone>(&self, t: T) -> T;",
-            "bounds of `demo::Snake::snake`: order only",
-        ),
-        (
-            "fn snake<T: Clone + Debug>(&self, t: T) -> T;",
-            "fn snake<T>(&self, t: T) -> T\n    where\n        T: Clone + Debug;",
-            "bounds of `demo::Snake::snake`: moved to the `where` clause",
-        ),
-        // The order of the predicates of a `where` clause, and a move out of the clause.
-        (
-            "        I: Iterator,\n        I::Item: Debug;",
-            "        I::Item: Debug,\n        I: Iterator;",
-            "bounds of `demo::Snake::each`: order only",
-        ),
-        (
-            "fn each<I>(&self, it: I) -> usize\n    where\n        I: Iterator,\n        I::Item: Debug;",
-            "fn each<I: Iterator>(&self, it: I) -> usize\n    where\n        I::Item: Debug;",
-            "bounds of `demo::Snake::each`: moved out of the `where` clause",
-        ),
-        // A lifetime bound, `?Sized`, and a `for<'a>` binder stay a part of the bound.
-        (
-            "pub fn lives<'a, 'b: 'a, T: 'a + ?Sized>(x: &'a T, y: &'b u8) -> &'a T {",
-            "pub fn lives<'a, 'b, T: ?Sized + 'a>(x: &'a T, y: &'b u8) -> &'a T\nwhere\n    'b: 'a,\n{",
-            "bounds of `demo::lives`: moved to the `where` clause",
-        ),
-        (
-            "    F: for<'a> Fn(&'a u8) + Clone,",
-            "    F: Clone + for<'a> Fn(&'a u8),",
-            "bounds of `demo::calls`: order only",
-        ),
-        // One of two bounds with the same tokens at the end goes out of the clause. The net of
-        // the changed text must not make a second fact.
-        (
-            "pub fn walk<F, G>(s: &str, mut f: F, mut g: G, n: &mut fmt::Formatter) -> fmt::Result\nwhere\n    F: FnMut(&str, &mut fmt::Formatter) -> fmt::Result,\n",
-            "pub fn walk<F: FnMut(&str, &mut fmt::Formatter) -> fmt::Result, G>(s: &str, mut f: F, mut g: G, n: &mut fmt::Formatter) -> fmt::Result\nwhere\n",
-            "bounds of `demo::walk`: moved out of the `where` clause",
-        ),
-        // The same predicate two times: the set is equal.
-        (
-            "pub fn limit<A: Clone + Debug, B: Debug>(a: A, b: B) -> A {",
-            "pub fn limit<A: Clone + Debug, B: Debug + Debug>(a: A, b: B) -> A {",
-            "bounds of `demo::limit`: a duplicate bound only",
-        ),
-    ];
+    let cases = bounds::NEUTRAL_BOUND_CASES;
     for (old, new, text) in cases {
         assert!(BOUNDS.contains(old), "{old}");
         let changed = BOUNDS.replace(old, new);
@@ -12163,120 +11456,23 @@ fn a_local_rename_with_a_second_edit_is_a_rename_and_one_fact_for_each_edit() {
 /// category of its change, the public API note, and a line in the list of the API changes.
 #[test]
 fn an_associated_item_has_its_own_fact_and_its_api_line() {
-    const BASE: &str = "#[derive(Clone)]\npub struct Kind;\npub struct Op(pub u8);\nimpl Op {\n    pub const DEFAULT: Op = Op(1);\n    const HIDDEN: u8 = 1;\n    pub fn get(&self) -> u8 {\n        self.0\n    }\n}\npub trait Named {\n    const NAME: &'static str;\n    type Out;\n}\nimpl Named for Op {\n    const NAME: &'static str = \"op\";\n    type Out = u8;\n}\nunsafe impl Sync for Op {}\npub fn limit() -> usize {\n    const MAX: usize = 32;\n    MAX\n}\n";
-    const API: &str = "(the public API can change: a different crate can use the item)";
-    let bodies = [("demo::Op::get", equal("n0")), ("demo::limit", equal("n0"))];
-    let run = |old: &str, new: &str| {
-        assert!(BASE.contains(old), "{old}");
-        run_derived(BASE, &BASE.replacen(old, new, 1), &bodies)
-    };
-    let one = |old: &str, new: &str| {
-        let report = run(old, new);
-        assert_eq!(report.facts.len(), 1, "{old}: {:#?}", report.facts);
-        (
-            report.facts[0].description.clone(),
-            report.facts[0].category,
-            report.api_level.clone().unwrap_or_default(),
-            report.api_changes.clone(),
-        )
-    };
-    // Rule 1 and rule 3: a new constant with an attribute and a visibility is one fact. No
-    // general fact shows its tokens.
-    let (text, category, level, api) = one("    const HIDDEN", "    #[doc(hidden)]\n    pub const ANY: Op = Op(0);\n    const HIDDEN");
-    assert_eq!(
-        (text, category),
-        (
-            "added `demo::Op::ANY` (the public API changes: a different crate can now use the item)".to_string(),
-            Category::Added
-        )
-    );
-    assert_eq!((level.as_str(), api), ("minor", vec!["added `demo::Op::ANY`".to_string()]));
-    // A changed value, a removed constant: the level is `major`.
-    let (text, category, level, api) = one("DEFAULT: Op = Op(1)", "DEFAULT: Op = Op(2)");
-    assert_eq!(
-        (text, category),
-        (format!("value of `demo::Op::DEFAULT` changed: Op(1) → Op(2) {API}"), Category::Semantics)
-    );
-    assert_eq!((level.as_str(), api), ("major", vec!["signature of `demo::Op::DEFAULT`".to_string()]));
-    let (text, category, level, api) = one("    pub const DEFAULT: Op = Op(1);\n", "");
-    assert_eq!(
-        (text, category),
-        (
-            "removed `demo::Op::DEFAULT` (the public API changes: a different crate can no longer use the item)".to_string(),
-            Category::Removed
-        )
-    );
-    assert_eq!((level.as_str(), api), ("major", vec!["removed `demo::Op::DEFAULT`".to_string()]));
-    // A private constant of an inherent impl is not a part of the public API.
-    let (text, category, level, api) = one("HIDDEN: u8 = 1", "HIDDEN: u8 = 2");
-    assert_eq!(
-        (text.as_str(), category),
-        ("value of `demo::Op::HIDDEN` changed: 1 → 2", Category::Semantics)
-    );
-    assert_eq!((level.as_str(), api.len()), ("patch", 0));
-    // A member of a trait impl has no visibility: the impl gives the answer.
-    let (text, category, level, _) = one("= \"op\"", "= \"operator\"");
-    assert_eq!(
-        (text, category, level.as_str()),
-        (
-            format!("value of `demo::<Op as Named>::NAME` changed: \"op\" → \"operator\" {API}"),
-            Category::Semantics,
-            "major"
-        )
-    );
-    let (text, category, level, _) = one("type Out = u8", "type Out = u16");
-    assert_eq!(
-        (text, category, level.as_str()),
-        (
-            format!("type of `demo::<Op as Named>::Out`: `type Out = u8;` → `type Out = u16;` {API}"),
-            Category::Declaration,
-            "major"
-        )
-    );
-    // New methods: one fact for each method, and no fact for the member list.
-    let report = run(
-        "    pub fn get",
-        "    pub fn a(&self) -> u8 {\n        1\n    }\n    pub fn b(&self) -> u8 {\n        2\n    }\n    pub fn get",
-    );
-    assert_eq!(
-        descriptions(&report),
-        [
-            "added `demo::Op::a` (the public API changes: a different crate can now use the item)",
-            "added `demo::Op::b` (the public API changes: a different crate can now use the item)"
-        ]
-    );
-    assert_eq!((report.api_level.as_deref(), report.api_changes.len()), (Some("minor"), 2), "{report:#?}");
-    // The fact of a new impl block lists its members.
-    // Design 56.2: the constant is an item, as a method, and it has its own fact.
-    let report = run(
-        "pub struct Op(pub u8);",
-        "impl Kind {\n    /// Each kind.\n    pub const ALL: [u8; 1] = [1];\n}\npub struct Op(pub u8);",
-    );
-    assert_eq!(
-        descriptions(&report),
-        [
-            "added `demo::Kind::ALL` (the public API changes: a different crate can now use the item)",
-            "added `demo::impl Kind` with: `const ALL` (the public API changes: a different crate can now use the item)"
-        ]
-    );
-    assert_eq!(
-        (report.api_level.as_deref(), report.api_changes.clone()),
-        (Some("minor"), vec!["added `demo::Kind::ALL`".to_string()])
-    );
+    use assoc::{API, one_fact};
+    assoc::constant_facts();
+    assoc::method_and_impl_facts();
     // Rule 2: a constant in a function body follows the rule of a constant of a module.
-    let (text, category, level, _) = one("MAX: usize = 32", "MAX: usize = 64");
+    let (text, category, level, _) = one_fact("MAX: usize = 32", "MAX: usize = 64");
     assert_eq!(
         (text.as_str(), category, level.as_str()),
         ("value of `MAX` (in `demo::limit`) changed: 32 → 64", Category::Semantics, "patch")
     );
     // Rule 4: a new trait impl, a removed `Sync` impl, a removed `derive` name.
-    let (text, _, level, api) = one(
+    let (text, _, level, api) = one_fact(
         "pub fn limit",
         "impl From<u8> for Op {\n    fn from(x: u8) -> Op {\n        Op(x)\n    }\n}\npub fn limit",
     );
     assert_eq!(text, format!("trait impl `<Op as From<u8>>` added with: `fn from` {API}"));
     assert_eq!((level.as_str(), api), ("minor", vec!["`Op` now has `From<u8>`".to_string()]));
-    let (text, category, level, api) = one("unsafe impl Sync for Op {}\n", "");
+    let (text, category, level, api) = one_fact("unsafe impl Sync for Op {}\n", "");
     assert!(
         text.starts_with("trait impl `<Op as Sync>` removed (the public API can change: ")
             && text.ends_with("; each type with a field of this type can change too)"),
@@ -12290,7 +11486,7 @@ fn an_associated_item_has_its_own_fact_and_its_api_line() {
             vec!["`Op` no longer has `Sync` (the public API can change): each type with a field of this type can change too".to_string()]
         )
     );
-    let (text, _, level, api) = one("#[derive(Clone)]\n", "");
+    let (text, _, level, api) = one_fact("#[derive(Clone)]\n", "");
     assert_eq!(text, format!("attributes of `demo::Kind`: derive removed: Clone {API}"));
     assert_eq!(
         (level.as_str(), api),
@@ -12601,19 +11797,7 @@ fn a_module_file_under_a_condition_that_is_off_gets_the_usual_facts() {
         known: true,
     };
     let report = run_units(&before, &after, &oracle, &[]);
-    let lines: Vec<String> = report
-        .facts
-        .iter()
-        .map(|fact| {
-            format!(
-                "{} [{} · {}]{}",
-                fact.description,
-                fact.category.name(),
-                fact.compare.name(),
-                if fact.spotlight { " spotlight" } else { "" }
-            )
-        })
-        .collect();
+    let lines = cfgfiles::fact_lines(&report);
     // Each file of the module is a twin module. An edit in a file that is off has its text.
     assert!(
         lines.contains(&"changed literal `2` → `3` at `demo::sys#1::open/tail/rhs` [semantics · no compare]".to_string()),
@@ -12682,28 +11866,7 @@ fn a_module_file_under_a_condition_that_is_off_gets_the_usual_facts() {
         "{report:#?}"
     );
 
-    // A file of the module that does not parse keeps the file fact and the spotlight.
-    let broken = windows_new.replace("pub fn shut(a: u32)", "pub fn shut(a: u32");
-    let mut bad = after;
-    bad[3] = ("src/sys/windows.rs", broken.as_str());
-    let report = run_units(&before, &bad, &oracle, &[]);
-    let fact = report
-        .facts
-        .iter()
-        .find(|fact| fact.description.starts_with("src/sys/windows.rs: changed"))
-        .unwrap_or_else(|| panic!("{report:#?}"));
-    assert_eq!(fact.category, Category::File);
-    assert!(
-        fact.spotlight
-            && fact
-                .spotlight_why
-                .as_deref()
-                .unwrap_or("")
-                .starts_with("Semilla cannot parse this file: "),
-        "{fact:#?}"
-    );
-    // No item of the file shows as removed.
-    assert!(!report.facts.iter().any(|fact| fact.description.contains("demo::sys#1")), "{report:#?}");
+    cfgfiles::assert_broken_file_keeps_its_fact(&before, after, &windows_new, &oracle);
 }
 
 // Batch 7c, part 3.3 (design 37.5).

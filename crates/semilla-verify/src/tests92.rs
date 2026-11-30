@@ -336,7 +336,7 @@ fn an_entry_that_no_statement_names_has_a_line_with_the_statement_that_states_it
 /// The outcome of a syntax-only step with the MIR evidence of its nodes, and the facts after
 /// the shape of the entries, then the fields of the one fact (`diffmap::entries`): the kind and
 /// the check with the labels of pass B.
-fn labeled(before: &str, after: &str, evidence: &dyn Fn(usize) -> NodeMir) -> StepOutcome {
+fn labeled(before: &str, after: &str, evidence: &impl Fn(usize) -> NodeMir) -> StepOutcome {
     let (mut outcome, trees, _, _dirs) = run(before, after, AgentFacts::default());
     let indices: Vec<usize> = outcome
         .edits
