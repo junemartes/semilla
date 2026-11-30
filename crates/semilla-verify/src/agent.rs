@@ -806,8 +806,12 @@ impl<'a> Check<'a> {
 
     /// True if the item is in a test or in a bench.
     fn is_test(&self, path: &str) -> bool {
-        self.item(path)
-            .is_some_and(|item| item.test || bench_file(&item.file) || item.attrs.iter().any(|attr| attr.replace(' ', "") == "#[bench]"))
+        let tree = if self.after.items.contains_key(path) { self.after } else { self.before };
+        crate::records::test_code(tree, path) == Ok(true)
+            || [" (test \"", " (bench \""].iter().any(|root| path.contains(root))
+            || self
+                .item(path)
+                .is_some_and(|item| bench_file(&item.file) || item.attrs.iter().any(|attr| attr.replace(' ', "") == "#[bench]"))
     }
 
     /// True if a unit is in a test or in a bench.

@@ -46,7 +46,19 @@ pub(super) fn move_with_visibility_and_body_change() {
     );
     // A move and a dropped `pub`: the move is one fact, and the visibility is a second fact.
     let narrow = MOVE_AFTER.replace("    pub fn over", "    fn over");
-    let report = run_derived(MOVE_BEFORE, &narrow, &bodies);
+    // The compiler: each item is public, but `over` after the step.
+    let report = Compiled {
+        texts: [MOVE_BEFORE, &narrow],
+        records: [
+            all_public(),
+            crate::records::testing::Compiled {
+                all_public: true,
+                private: &["demo::b::over"],
+                ..Default::default()
+            },
+        ],
+    }
+    .run(vec![], &bodies, true);
     let texts = descriptions(&report);
     assert_eq!(
         texts,

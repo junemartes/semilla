@@ -208,8 +208,8 @@ fn a_use_that_the_compiler_resolves_to_built_code_gives_no_cfg_note() {
     let text = ws.rust_files["src/lib.rs"].clone();
     let at = |word: &str, nth: usize| text.match_indices(word).nth(nth).map(|(at, _)| at).map(crate::num::count_i64).unwrap();
     let item = &ws.items["demo::width"];
-    let (_, start, end) = crate::records::item_place(&ws, item).unwrap();
-    let (alias_start, alias_end) = crate::records::item_place(&ws, &ws.items["demo::Block"]).map(|(_, s, e)| (s, e)).unwrap();
+    let (_, start, end) = ws.item_place(item).unwrap();
+    let (alias_start, alias_end) = ws.item_place(&ws.items["demo::Block"]).map(|(_, s, e)| (s, e)).unwrap();
     let record: semilla_core::namerec::Record = serde_json::from_value(serde_json::json!({
         "f": ["src/lib.rs"],
         "d": [
@@ -359,7 +359,7 @@ fn an_override_of_a_default_method_of_a_trait_of_another_crate_is_a_change_of_th
 /// The record of `ws` with a definition for each item of `items` and one `cfg` attribute at the
 /// start of the place of the item `cfg_item`, with the condition `condition`.
 fn give_cfg(ws: &semilla_syntax::Workspace, items: &[&str], cfg_item: &str, condition: &str) {
-    let place = |path: &str| crate::records::item_place(ws, &ws.items[path]).unwrap();
+    let place = |path: &str| ws.item_place(&ws.items[path]).unwrap();
     let defs: Vec<serde_json::Value> = items
         .iter()
         .map(|path| {

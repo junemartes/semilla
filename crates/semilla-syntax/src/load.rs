@@ -91,8 +91,6 @@ pub struct Item {
     pub text: String,
     /// The source text, for views.
     pub source: String,
-    /// True for test code: `#[test]` functions, `#[cfg(test)]` modules, and files in `tests/`.
-    pub test: bool,
     /// The display texts of the parts (design 39.2): the source text as written, on one line.
     #[serde(skip)]
     pub display: ItemDisplay,
@@ -172,6 +170,12 @@ pub struct Workspace {
     /// sets it at the start of the check of a step.
     #[serde(skip)]
     pub front: FrontCell,
+    /// [R114-5] The effective visibility of each item of the virtual crate of an expansion
+    /// compare, by the compiler: the path of the item → true if a different crate can name it.
+    /// Only such a crate has it: the made items of the call give it, and the crate has no name
+    /// record.
+    #[serde(skip)]
+    pub made_public: RecordCell<BTreeMap<String, bool>>,
 }
 
 /// A record of the compiler for a tree, or none: the verifier sets it at the start of the check
@@ -373,12 +377,11 @@ pub(crate) struct FileParts {
 pub(crate) enum FileEvent {
     /// Items of the file.
     Items(Vec<Item>),
-    /// The load of a child file: its path from the root, its module path, the test state, the
+    /// The load of a child file: its path from the root, its module path, the
     /// answer "an attribute names the file", and the macro call of its `mod` line (design 59).
     Child {
         file: String,
         module: String,
-        test: bool,
         by_attr: bool,
         made_by: Option<MacroModule>,
     },
@@ -570,7 +573,7 @@ impl Workspace {
                     store,
                     frames: Vec::new(),
                 };
-                loader.load_file(file, &module, matches!(kind.as_str(), "test" | "bench"))?;
+                loader.load_file(file, &module)?;
             }
         }
         // The other targets (the build scripts) are Rust code that the loader does not parse
@@ -1337,11 +1340,11 @@ impl Source {
     }
 }
 
-/// A file of a module path: the file, by attribute, test, the declaration, and the call.
-type ModuleFile = (PathBuf, bool, bool, Declaration, String);
+/// A file of a module path: the file, by attribute, the declaration, and the call.
+type ModuleFile = (PathBuf, bool, Declaration, String);
 
 /// The parts of one item record that the loader adds: the path, the kind, the visibility, the
-/// attributes, the body, the member list, the file, and the test state.
+/// attributes, the body, the member list, and the file.
 struct ItemParts<'p> {
     path: &'p str,
     kind: ItemKind,
@@ -1350,12 +1353,11 @@ struct ItemParts<'p> {
     body: Option<Node>,
     members: Vec<Text>,
     source: &'p Source,
-    test: bool,
 }
 
 impl<'p> ItemParts<'p> {
     /// The parts of an item with no body and no members.
-    fn new(path: &'p str, kind: ItemKind, vis: &'p Text, attrs: &'p [Attr], source: &'p Source, test: bool) -> ItemParts<'p> {
+    fn new(path: &'p str, kind: ItemKind, vis: &'p Text, attrs: &'p [Attr], source: &'p Source) -> ItemParts<'p> {
         ItemParts {
             path,
             kind,
@@ -1364,7 +1366,6 @@ impl<'p> ItemParts<'p> {
             body: None,
             members: Vec::new(),
             source,
-            test,
         }
     }
 
@@ -1398,20 +1399,20 @@ struct Loader<'a, S: ?Sized> {
 }
 
 impl<S: FileSyntaxStore + ?Sized> Loader<'_, S> {
-    fn load_file(&mut self, file: &Path, module: &str, in_test: bool) -> Result<()> {
+    fn load_file(&mut self, file: &Path, module: &str) -> Result<()> {
         let text = std::fs::read_to_string(file).with_context(|| format!("read {}", file.display()))?;
         // The child modules of a root file are in the folder of the root file, whatever its name.
         let child_dir = file.parent().map_or_default(Path::to_path_buf);
-        self.load_one(file, &text, module, in_test, &child_dir, None)
+        self.load_one(file, &text, module, &child_dir, None)
     }
 
     /// [R91.2-1] The context of the load of a file: each input of its part but its text (the
-    /// path of the file, the module path, the test state, the folder of its child modules, the
+    /// path of the file, the module path, the folder of its child modules, the
     /// edition, and the crate). The folder is a path from the root, so a new tree with the
     /// same file has the same context.
-    fn context(&self, rel: &str, module: &str, test: bool, child_dir: &Path) -> String {
+    fn context(&self, rel: &str, module: &str, child_dir: &Path) -> String {
         format!(
-            "{rel}\n{module}\n{test}\n{}\n{:?}\n{}",
+            "{rel}\n{module}\n{}\n{:?}\n{}",
             relative(self.root, child_dir),
             self.edition,
             self.crate_name
@@ -1422,9 +1423,9 @@ impl<S: FileSyntaxStore + ?Sized> Loader<'_, S> {
     /// the file and each answer of its probes holds now, else with a parse. A parsed file
     /// gives its part to the store. `made_by`: the macro call of the `mod` line (design 59),
     /// for the map of the modules of a file that parses.
-    fn load_one(&mut self, file: &Path, text: &str, module: &str, in_test: bool, child_dir: &Path, made_by: Option<MacroModule>) -> Result<()> {
+    fn load_one(&mut self, file: &Path, text: &str, module: &str, child_dir: &Path, made_by: Option<MacroModule>) -> Result<()> {
         let rel = relative(self.root, file);
-        let context = self.store.map(|_| self.context(&rel, module, in_test, child_dir));
+        let context = self.store.map(|_| self.context(&rel, module, child_dir));
         if let (Some(store), Some(context)) = (self.store, context.as_deref()) {
             let stored = store.get(context, text).and_then(|bytes| crate::stored::decode_file(&bytes));
             if let Some(load) = stored.filter(|load| self.probes_hold(load)) {
@@ -1452,7 +1453,7 @@ impl<S: FileSyntaxStore + ?Sized> Loader<'_, S> {
             events: Vec::new(),
             probes: Vec::new(),
         });
-        let result = self.load_items(&items, module, &source, child_dir, in_test);
+        let result = self.load_items(&items, module, &source, child_dir);
         self.flush();
         let frame = self.frames.pop().expect("the frame of the file");
         result?;
@@ -1479,14 +1480,13 @@ impl<S: FileSyntaxStore + ?Sized> Loader<'_, S> {
 
     /// Loads a child file of a `mod` line of the open file (the link part). The part of the
     /// open file gets the load as an event, not the items of the child.
-    fn child(&mut self, found: &Path, module: &str, in_test: bool, by_attr: bool, made_by: Option<MacroModule>) -> Result<()> {
+    fn child(&mut self, found: &Path, module: &str, by_attr: bool, made_by: Option<MacroModule>) -> Result<()> {
         self.flush();
         let file = relative(self.root, found);
         if let Some(frame) = self.frames.last_mut() {
             frame.events.push(Recorded::Child(FileEvent::Child {
                 file,
                 module: module.to_string(),
-                test: in_test,
                 by_attr,
                 made_by: made_by.clone(),
             }));
@@ -1498,7 +1498,7 @@ impl<S: FileSyntaxStore + ?Sized> Loader<'_, S> {
         } else {
             module_dir(found)
         };
-        let result = self.load_one(found, &text, module, in_test, &child_dir, made_by);
+        let result = self.load_one(found, &text, module, &child_dir, made_by);
         if let Some(frame) = self.frames.last_mut() {
             frame.flushed = self.items.len();
         }
@@ -1546,12 +1546,11 @@ impl<S: FileSyntaxStore + ?Sized> Loader<'_, S> {
                 FileEvent::Child {
                     file,
                     module,
-                    test,
                     by_attr,
                     made_by,
                 } => {
                     let found = self.root.join(&file);
-                    if let Err(error) = self.child(&found, &module, test, by_attr, made_by) {
+                    if let Err(error) = self.child(&found, &module, by_attr, made_by) {
                         result = Err(error);
                         break;
                     }
@@ -1597,15 +1596,7 @@ impl<S: FileSyntaxStore + ?Sized> Loader<'_, S> {
     /// path are twin modules (`NAME#0`, `NAME#1`), as for `cfg_attr(…, path = …)`. A name of a
     /// plain `mod` line of the same list gives no module here: the plain line has the module,
     /// and a different file keeps its `file` fact.
-    fn load_declared(
-        &mut self,
-        items: &[ast::Item],
-        module: &str,
-        source: &Source,
-        dir: &Path,
-        test: bool,
-        declared: Vec<(Declaration, String)>,
-    ) -> Result<()> {
+    fn load_declared(&mut self, items: &[ast::Item], module: &str, source: &Source, dir: &Path, declared: Vec<(Declaration, String)>) -> Result<()> {
         if declared.is_empty() {
             return Ok(());
         }
@@ -1622,7 +1613,7 @@ impl<S: FileSyntaxStore + ?Sized> Loader<'_, S> {
         } else {
             dir.to_path_buf()
         };
-        // The files of each path, in source order: (file, by attribute, test, declaration, call).
+        // The files of each path, in source order: (file, by attribute, declaration, call).
         let mut by_path: BTreeMap<Vec<String>, Vec<ModuleFile>> = BTreeMap::new();
         let mut order: Vec<Vec<String>> = Vec::new();
         for (declaration, call) in declared {
@@ -1639,21 +1630,20 @@ impl<S: FileSyntaxStore + ?Sized> Loader<'_, S> {
                 inner_dir.clone()
             };
             let name = declaration.names.last().cloned().unwrap_or_default();
-            let is_test = test || is_cfg_test(&declaration.attrs);
             let list = by_path.entry(declaration.names.clone()).or_insert_with(|| {
                 order.push(declaration.names.clone());
                 Vec::new()
             });
             for (found, by_attr) in self.mod_files(&declaration.attrs, &base, &inner_dir, &name) {
                 if !list.iter().any(|entry| entry.0 == found) {
-                    list.push((found, by_attr, is_test, declaration.clone(), call.clone()));
+                    list.push((found, by_attr, declaration.clone(), call.clone()));
                 }
             }
         }
         for names in order {
             let files = &by_path[&names];
             let path = format!("{module}::{}", names.join("::"));
-            for (index, (found, by_attr, is_test, declaration, call)) in files.iter().enumerate() {
+            for (index, (found, by_attr, declaration, call)) in files.iter().enumerate() {
                 let path = if files.len() > 1 { format!("{path}#{index}") } else { path.clone() };
                 let made_by = MacroModule {
                     call: call.clone(),
@@ -1661,7 +1651,7 @@ impl<S: FileSyntaxStore + ?Sized> Loader<'_, S> {
                     at: (source.rel.clone(), declaration.line),
                     text: declaration.text.clone(),
                 };
-                self.child(found, &path, *is_test, *by_attr, Some(made_by))?;
+                self.child(found, &path, *by_attr, Some(made_by))?;
             }
         }
         Ok(())
@@ -1699,7 +1689,7 @@ impl<S: FileSyntaxStore + ?Sized> Loader<'_, S> {
 
     /// Adds the fields of a struct or a variant as items (`owner.name`, or `owner.0` for a tuple
     /// field), and returns the member list of the owner: the field names in order.
-    fn add_fields(&mut self, owner: &str, fields: Option<ast::FieldList>, source: &Source, test: bool) -> Vec<String> {
+    fn add_fields(&mut self, owner: &str, fields: Option<ast::FieldList>, source: &Source) -> Vec<String> {
         let mut names = Vec::new();
         let ty = |ty: Option<ast::Type>| ty.map_or_default(|ty| node_texts(ty.syntax()));
         let fields: Vec<(String, SyntaxNode, Text, Text)> = match fields {
@@ -1717,7 +1707,7 @@ impl<S: FileSyntaxStore + ?Sized> Loader<'_, S> {
         for (name, node, vis, ty) in fields {
             self.add_parts(
                 &node,
-                ItemParts::new(&format!("{owner}.{name}"), ItemKind::Field, &vis, &attributes(&node), source, test),
+                ItemParts::new(&format!("{owner}.{name}"), ItemKind::Field, &vis, &attributes(&node), source),
                 ty,
             );
             names.push(name);
@@ -1729,14 +1719,14 @@ impl<S: FileSyntaxStore + ?Sized> Loader<'_, S> {
     /// or of a trait, a function with no body, a static, or a macro call. `path_of` gives the
     /// path for a name; its first argument is true for a macro call. The result is the entry
     /// of the member list of the block: the kind and the name.
-    fn add_member<P: FnMut(bool, &str) -> String>(&mut self, node: &SyntaxNode, path_of: &mut P, source: &Source, test: bool) -> Text {
+    fn add_member<P: FnMut(bool, &str) -> String>(&mut self, node: &SyntaxNode, path_of: &mut P, source: &Source) -> Text {
         let attrs = attributes(node);
         let one = |text: String| (text.clone(), text);
         if let Some(value) = ast::Const::cast(node.clone()) {
             let name = const_name(&value);
             self.add_parts(
                 node,
-                ItemParts::new(&path_of(false, &name), ItemKind::Const, &vis_text(&value), &attrs, source, test),
+                ItemParts::new(&path_of(false, &name), ItemKind::Const, &vis_text(&value), &attrs, source),
                 plain_signature(node),
             );
             one(format!("const {name}"))
@@ -1744,7 +1734,7 @@ impl<S: FileSyntaxStore + ?Sized> Loader<'_, S> {
             let name = name_of(&value);
             self.add_parts(
                 node,
-                ItemParts::new(&path_of(false, &name), ItemKind::Type, &vis_text(&value), &attrs, source, test),
+                ItemParts::new(&path_of(false, &name), ItemKind::Type, &vis_text(&value), &attrs, source),
                 plain_signature(node),
             );
             one(format!("type {name}"))
@@ -1752,17 +1742,16 @@ impl<S: FileSyntaxStore + ?Sized> Loader<'_, S> {
             let name = name_of(&value);
             self.add_parts(
                 node,
-                ItemParts::new(&path_of(false, &name), ItemKind::Static, &vis_text(&value), &attrs, source, test),
+                ItemParts::new(&path_of(false, &name), ItemKind::Static, &vis_text(&value), &attrs, source),
                 plain_signature(node),
             );
             one(format!("static {name}"))
         } else if let Some(value) = ast::Fn::cast(node.clone()) {
             let name = name_of(&value);
             let body = value.body().map(|body| source.builder().block("body", &body));
-            let is_test = test || has_attr(&attrs, "test");
             self.add_parts(
                 node,
-                ItemParts::new(&path_of(false, &name), ItemKind::Fn, &vis_text(&value), &attrs, source, is_test).with_body(body),
+                ItemParts::new(&path_of(false, &name), ItemKind::Fn, &vis_text(&value), &attrs, source).with_body(body),
                 texts(&tree::signature_tokens(&value)),
             );
             self.set_signature(source, &value);
@@ -1773,7 +1762,7 @@ impl<S: FileSyntaxStore + ?Sized> Loader<'_, S> {
             let entry = path.rsplit("::").next().unwrap_or(&name).to_string();
             self.add_parts(
                 node,
-                ItemParts::new(&path, ItemKind::Macro, &Text::default(), &attrs, source, test),
+                ItemParts::new(&path, ItemKind::Macro, &Text::default(), &attrs, source),
                 call_texts(node),
             );
             one(entry)
@@ -1796,7 +1785,6 @@ impl<S: FileSyntaxStore + ?Sized> Loader<'_, S> {
             body,
             members,
             source,
-            test,
         } = parts;
         let range = rs::code_range(value);
         let (line_start, col_start) = source.lines.pos(range.start);
@@ -1841,7 +1829,6 @@ impl<S: FileSyntaxStore + ?Sized> Loader<'_, S> {
             sig: None,
             text: source.builder().text(value),
             source: text_source,
-            test,
             display: ItemDisplay {
                 vis: vis.1.clone(),
                 signature: signature.1,
@@ -2027,14 +2014,6 @@ fn conditional_paths(attr: &Attr) -> Vec<String> {
 /// The value of a `#[path = "…"]` attribute.
 fn path_attr(attrs: &[Attr]) -> Option<String> {
     attrs.iter().filter(|attr| attr.path == "path").find_map(|attr| attr.string_value("path"))
-}
-
-fn has_attr(attrs: &[Attr], name: &str) -> bool {
-    attrs.iter().any(|attr| attr.path.rsplit("::").next() == Some(name))
-}
-
-fn is_cfg_test(attrs: &[Attr]) -> bool {
-    attrs.iter().any(|attr| attr.path == "cfg" && attr.text.contains("test"))
 }
 
 /// The visibility text of a node: `pub`, `pub (crate)`, or empty, and its display text.
@@ -2534,8 +2513,6 @@ mod tests {
         assert_eq!(total.file, "crates/core-a/src/cart.rs");
         assert!(total.docs.iter().any(|doc| doc.contains("Sum")));
         assert!(total.docs.iter().any(|doc| doc == "// add"));
-        assert!(ws.items["app (bin \"app\")::tests::t"].test);
-        assert!(!ws.items["app (bin \"app\")::main"].test);
         assert_eq!(ws.items["core_a::cart::Cart"].members, ["items"]);
         let field = &ws.items["core_a::cart::Cart.items"];
         assert_eq!(
@@ -2614,7 +2591,6 @@ mod tests {
         // package.
         assert_eq!(ws.items["tool (example \"demo\")::main"].file, "examples/demo.rs");
         assert_eq!(ws.items["tool (bench \"tool\")::DATA"].file, "benches/tool.rs");
-        assert!(ws.items["tool (bench \"tool\")::main"].test && !ws.items["tool (example \"demo\")::main"].test);
         assert!(ws.parsed_files.contains("examples/demo.rs") && !ws.code_files.contains_key("examples/demo.rs"));
         // A `path` dependency of the graph of cargo that is not a member.
         assert!(ws.code_files["vendor/dep/lib.txt"].outside);
@@ -2653,7 +2629,6 @@ mod tests {
         let ws = Workspace::load_for_tests(root).unwrap();
         assert_eq!(ws.crates.len(), 1);
         assert_eq!(ws.items["a (bin \"the-tool\")::main"].file, "crates/a/LICENSE.txt");
-        assert!(ws.items["a (test \"it\")::works"].test);
         assert!(ws.items.contains_key("a::lib_fn"));
         assert!(ws.code_files["crates/a/NOTES.md"].is_build_script());
         assert_eq!(ws.code_files["crates/a/NOTES.md"].role(), "the build script of `a`");

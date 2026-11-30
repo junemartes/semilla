@@ -115,20 +115,14 @@ fn the_effective_visibility_of_the_compiler_decides_the_public_api() {
     assert_eq!(crate::api_reach(&ws, "demo::c::Cell.0"), crate::Reach::Yes);
 }
 
-// rule- R70.2-1
 #[test]
-fn a_tree_with_no_record_or_a_removed_name_keeps_the_text_rule() {
+fn a_tree_with_no_record_has_no_answer_and_a_removed_name_does_not_change_the_answer() {
     use crate::records::testing::{TestDef, give};
-    // R70.1-1: no record: the name rule of the text (the safe side).
-    let source = U4_SOURCE
-        .replace("pub use b::Block;", "pub use a::Block;")
-        .replace("pub(crate) struct Block", "pub struct Block");
-    let (_dir, ws) = crate::tests::load(&source);
-    assert!(matches!(crate::api_reach(&ws, "demo::a::Block.x"), crate::Reach::Maybe(cause) if cause.contains("`Block`")));
+    // [R114-3] No record: the answer waits for the build, and no text rule gives one.
     let (_dir, ws) = crate::tests::load(U4_SOURCE);
-    assert!(matches!(crate::api_reach(&ws, "demo::a::Block.x"), crate::Reach::Maybe(_)));
-    // A false `cfg` removes an item with a name of the path: another configuration can export
-    // it, so the text rule stays.
+    assert_eq!(crate::api_reach(&ws, "demo::a::Block.x"), crate::Reach::Waits);
+    // A false `cfg` that removes an item with a name of the path: the checked configuration
+    // decides.
     give(
         &ws,
         &[
@@ -143,7 +137,9 @@ fn a_tree_with_no_record_or_a_removed_name_keeps_the_text_rule() {
         ],
         &["Block"],
     );
-    assert!(matches!(crate::api_reach(&ws, "demo::a::Block.x"), crate::Reach::Maybe(_)));
+    assert_eq!(crate::api_reach(&ws, "demo::a::Block.x"), crate::Reach::No);
+    // An item that the record does not have: the compiler did not see it.
+    assert!(matches!(crate::api_reach(&ws, "demo::b::Block"), crate::Reach::Unseen(cause) if cause.contains("did not see")));
 }
 
 const U9_OLD: &str = "pub struct X;\nimpl std::ops::Add for X {\n    type Output = X;\n    fn add(self, _: X) -> X {\n        X\n    }\n}\n";

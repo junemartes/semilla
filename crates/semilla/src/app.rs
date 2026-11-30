@@ -2759,7 +2759,7 @@ impl App {
         let items: Vec<serde_json::Value> = ws
             .items
             .values()
-            .map(|item| serde_json::json!({"path": item.path, "kind": semilla_syntax::diff::kind_name(item.kind), "file": item.file, "lines": [item.line_start, item.line_end], "test": item.test}))
+            .map(|item| serde_json::json!({"path": item.path, "kind": semilla_syntax::diff::kind_name(item.kind), "file": item.file, "lines": [item.line_start, item.line_end], "test": ws.test_code(&item.path)}))
             .collect();
         let index = serde_json::json!({"tree": tree, "crates": ws.crates, "items": items, "graph": graph, "body_hashes": hashes});
         std::fs::write(self.repo.state_dir().join("index.json"), serde_json::to_string_pretty(&index)?)?;
@@ -3306,7 +3306,7 @@ impl App {
         // The test rule of `tests` groups needs the test items of all trees.
         let test_items: BTreeSet<String> = cache
             .values()
-            .flat_map(|ws| ws.items.values().filter(|i| i.test).map(|i| i.path.clone()))
+            .flat_map(|ws| ws.items.values().filter(|i| ws.test_code(&i.path) == Some(true)).map(|i| i.path.clone()))
             .collect();
         semilla_verify::organize::check_test_groups(set, &test_items, &mut report);
         // The reviewer's decisions on the pair warnings (from the review UI).
@@ -3417,7 +3417,8 @@ impl App {
         let mut items = BTreeSet::new();
         for step in &set.steps {
             for tree in [&step.tree_before, &step.tree_after] {
-                items.extend(self.workspace(tree)?.items.values().filter(|i| i.test).map(|i| i.path.clone()));
+                let ws = self.workspace(tree)?;
+                items.extend(ws.items.values().filter(|i| ws.test_code(&i.path) == Some(true)).map(|i| i.path.clone()));
             }
         }
         Ok(items)
@@ -3429,7 +3430,7 @@ impl App {
         let test_items: BTreeSet<String> = self
             .workspaces
             .values()
-            .flat_map(|ws| ws.items.values().filter(|i| i.test).map(|i| i.path.clone()))
+            .flat_map(|ws| ws.items.values().filter(|i| ws.test_code(&i.path) == Some(true)).map(|i| i.path.clone()))
             .collect();
         Ok(semilla_verify::organize::suggest(&set, group, &result.report.steps, &test_items))
     }

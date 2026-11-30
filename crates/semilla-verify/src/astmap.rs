@@ -405,7 +405,7 @@ fn containers(input: &StepInput, nodes: &[&Edit], entries: &mut [AstEntry]) {
         };
         let anchor = edit.anchor()?;
         let item = trees[side].items.get(&anchor.item)?;
-        Some((side, anchor.item.clone(), crate::records::item_place(trees[side], item)?))
+        Some((side, anchor.item.clone(), trees[side].item_place(item)?))
     };
     let places: NodePlaces = (0..nodes.len()).map(place).collect();
     let kind_of = |at: usize| {
@@ -518,7 +518,7 @@ impl<'a> Join<'a> {
                 if item.kind == ItemKind::Use {
                     continue;
                 }
-                if let Some(def) = crate::records::item_def(tree, index, path) {
+                if let Some(def) = tree.item_def(index, path) {
                     by_def.entry(def.path.clone()).or_insert_with(|| path.clone());
                 }
             }
@@ -1062,7 +1062,7 @@ impl<'a> Tree<'a> {
     fn new(tree: &'a Workspace) -> Tree<'a> {
         let names = tree.names.get();
         // The byte range of each item, from one table of line starts for each file (the same
-        // place as `records::item_place`, with no scan of the file for each item).
+        // place as `Workspace::item_place`, with no scan of the file for each item).
         let starts: BTreeMap<&String, Vec<usize>> = tree
             .rust_files
             .iter()
@@ -1154,7 +1154,7 @@ impl<'a> Tree<'a> {
         let record = self
             .names
             .as_ref()
-            .and_then(|index| crate::records::item_def(self.workspace, index, path))
+            .and_then(|index| self.workspace.item_def(index, path))
             .is_some_and(|def| def.trait_ref.as_deref().is_some_and(|text| text.contains(" as ")) || def.of.is_some());
         record
             || path.contains(" as ")
@@ -1201,7 +1201,7 @@ impl<'a> Tree<'a> {
         let def = self
             .names
             .as_ref()
-            .and_then(|index| crate::records::item_def(self.workspace, index, path).map(|def| (index, def)));
+            .and_then(|index| self.workspace.item_def(index, path).map(|def| (index, def)));
         let Some((index, def)) = def else { return Refs::At(words) };
         let prefix = format!("{}::", def.path);
         let mut spots: Vec<Spot> = Vec::new();
@@ -1225,7 +1225,7 @@ impl<'a> Tree<'a> {
     /// True if a different crate can use the item (a public item of a library).
     fn public(&self, path: &str) -> bool {
         if let Some(index) = &self.names
-            && let Some(def) = crate::records::item_def(self.workspace, index, path)
+            && let Some(def) = self.workspace.item_def(index, path)
         {
             return def.public;
         }
@@ -1561,7 +1561,7 @@ fn use_state(tree: &Tree, other: &Tree, side: usize, path: &str, anchors: &[Clai
             .workspace
             .items
             .keys()
-            .filter(|named_item| crate::records::item_def(tree.workspace, index, named_item).is_some_and(|def| leaves.contains(&def.path)))
+            .filter(|named_item| tree.workspace.item_def(index, named_item).is_some_and(|def| leaves.contains(&def.path)))
             .cloned()
             .collect();
         if !named.is_empty() && named.iter().all(|other| !claims_of(other).is_empty()) {
@@ -1712,11 +1712,11 @@ fn side_text(edit: &Edit, side: usize, trees: [&Workspace; 2]) -> String {
     }
 }
 
-/// True for code of a test, a bench, or an example: a `#[test]` function, a `cfg(test)` module,
-/// an item of a test, bench, or example target (R79.3-2). The intent crate links the libraries
-/// (design 78), so no claim names such an item.
+/// True for code of a test, a bench, or an example: an item that only test builds compile, by
+/// the compiler (R114-1), or an item of a test, bench, or example target (R79.3-2). The intent
+/// crate links the libraries (design 78), so no claim names such an item.
 pub(crate) fn test_code(tree: &Workspace, item: &str) -> bool {
-    tree.items.get(item).is_some_and(|found| found.test) || [" (test \"", " (bench \"", " (example \""].iter().any(|root| item.contains(root))
+    crate::records::test_code(tree, item) == Ok(true) || [" (test \"", " (bench \"", " (example \""].iter().any(|root| item.contains(root))
 }
 
 /// [R79.1-1] The one map entry of one changed node.
@@ -1953,11 +1953,7 @@ fn template(input: &StepInput, outcome: &StepOutcome, edit: &Edit, pending: &mut
     if item.contains('<') && !item.contains(" (") {
         // An item of a trait impl: the name record gives its qualified path.
         let tree = if side == 1 { input.after } else { input.before };
-        let def = tree
-            .names
-            .get()
-            .and_then(|index| crate::records::item_def(tree, &index, &item))
-            .map(|def| def.path);
+        let def = tree.names.get().and_then(|index| tree.item_def(&index, &item)).map(|def| def.path);
         return match def {
             Some(path) => format!(
                 "no template: an item of a trait impl has no plain path; name it by its qualified path in the scope (`#[same({path})]`, or `new`, `removed`), with a body that calls it with the types of an instance"

@@ -1,0 +1,69 @@
+note: design 114: a module under `cfg(feature = "contest")` with the feature on by default: the library unit compiles it, so it is no test code and its item is public; before, the word `contest` made it test code
+option: --intent
+option: .semilla/intent/step.rs
+exit: 0
+=== both Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+
+[features]
+default = ["contest"]
+contest = []
+=== both .gitignore
+/.semilla/
+=== old src/lib.rs
+#[cfg(feature = "contest")]
+pub mod contest {
+    pub fn score(x: u32) -> u32 {
+        x + 1
+    }
+}
+=== new src/lib.rs
+#[cfg(feature = "contest")]
+pub mod contest {
+    pub fn score(x: u32) -> u32 {
+        x + 2
+    }
+}
+=== new .semilla/intent/step.rs
+/// The change.
+fn input(s: &mut Step) {
+    s.intent("The score adds two.");
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  intent (0 claim(s); a claim is a proof only if it is proved):
+  · i1 "The score adds two." (.semilla/intent/step.rs:8): shown
+  semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
+    intent: "The score adds two."
+    changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
+      MIR changes with no claim: `shop::contest::score` (src/lib.rs:3): the full compare: `#[same(shop::contest::score)] fn score_same() {}`; a difference: `#[change(shop::contest::score)] fn score_change(x: u32) -> bool { … }` or `#[different(shop::contest::score)] fn score_different() -> bool { … }`
+  changed lines: 2; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 1 in entries (1 implicit), 0 in the section of R92.4-1
+  what each statement proves:
+  s.intent at .semilla/intent/step.rs:3 (group `input`): shown
+  check: the intent of the step: Semilla does not check it
+  no proposal: 0 of 2 changed line(s) after the file
+  real edits:
+  item `shop::contest::score`:
+  ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `1` → `2` at `shop::contest::score/tail/rhs` [semantics · code different]
+      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed check (`overflow: x + 1` → `overflow: x + 2`, implicit)); to confirm it: `s.changed(after::shop::contest::score, "");`
+      affected bodies: shop::contest::score
+      graph: same structure: 1 changed check (`overflow: x + 1` → `overflow: x + 2`, implicit)
+      control flow: ~ check `overflow: x + 1` → `overflow: x + 2` (src/lib.rs:-4, src/lib.rs:4)
+      equivalence: MIR changes
+  cover: each of the 2 changed line(s) is in a fact
+  map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  control flow: 1 body
+    shop::contest::score (src/lib.rs:3): same structure: 1 changed check; MIR changes
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 2 proposed by Semilla (1 statement)
+=== positions
+◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `1` → `2` at `shop::contest::score/tail/rhs` [semantics · code different]
+    lines: src/lib.rs:4, src/lib.rs:-4

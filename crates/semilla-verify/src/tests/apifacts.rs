@@ -38,6 +38,26 @@ fn api_bodies() -> [(&'static str, BodyStatus); 7] {
     ]
 }
 
+/// The items that a different crate can use with `LIB`, `DATE`, and `CALENDAR` (the record of
+/// the compiler).
+fn lib_api() -> Vec<&'static str> {
+    vec!["demo::calendar", "demo::calendar::days"]
+}
+
+/// `lib_api` after the move of `is_leap` into `calendar`.
+fn moved_api() -> Vec<&'static str> {
+    vec!["demo::calendar", "demo::calendar::days", "demo::calendar::is_leap"]
+}
+
+/// The report of a step with the record of the compiler for each tree: `api[0]` has the items
+/// that a different crate can use before the step, `api[1]` after it.
+fn run_api(trees: [&[(&str, &str)]; 2], api: [&[&str]; 2], claims: Vec<Claim>, bodies: &[(&str, BodyStatus)]) -> StepReport {
+    let (_d1, old) = load_files(trees[0]);
+    let (_d2, new) = load_files(trees[1]);
+    let oracle = FakeBodies(bodies.iter().map(|(name, status)| ((*name).to_string(), status.clone())).collect());
+    verify_compiled([public(api[0]), public(api[1])], [&old, &new], &step(claims), &oracle, true)
+}
+
 /// The API facts of a report. Each one has the class `other`, no spotlight, and no reason.
 fn api(report: &StepReport) -> Vec<String> {
     let facts: Vec<&semilla_core::Fact> = report.facts.iter().filter(|fact| fact.description.contains("public API")).collect();
@@ -68,7 +88,7 @@ pub(super) fn a_move_into_a_public_module() {
     // V3: a `pub fn` moves from a private module into a public module, with no visibility edit.
     let before = move_files(LIB, DATE, Some(CALENDAR));
     let after = move_files(LIB, DATE_MOVED, Some(&moved_calendar));
-    let report = run_derived_files(&before, &after, &bodies);
+    let report = run_api([&before, &after], [&lib_api(), &moved_api()], Vec::new(), &bodies);
     proved(&report, "moved `demo::date::is_leap` → `demo::calendar::is_leap`");
     assert_eq!(api(&report), ["public API: a different crate can now use `demo::calendar::is_leap`"]);
     assert_eq!(report.facts.len(), 2, "{report:#?}");
@@ -81,7 +101,7 @@ pub(super) fn a_move_into_a_public_module() {
     // The kind of the group stays `move`: the new fact is no second change.
     assert_eq!(semilla_core::report::derived_kind(&[&report]), Some(semilla_core::GroupKind::Move));
     // The reverse of V3: the item goes out of the public API.
-    let report = run_derived_files(&after, &before, &bodies);
+    let report = run_api([&after, &before], [&moved_api(), &lib_api()], Vec::new(), &bodies);
     proved(&report, "moved `demo::calendar::is_leap` → `demo::date::is_leap`");
     assert_eq!(
         api(&report),
@@ -94,7 +114,7 @@ pub(super) fn a_move_into_a_public_module() {
         Some("demo::date::is_leap"),
         serde_json::json!({"to": "demo::calendar::is_leap"}),
     )];
-    let report = run_claim_facts(&before, &after, claims, &bodies);
+    let report = run_api([&before, &after], [&lib_api(), &moved_api()], claims, &bodies);
     assert!(report.accepted() && status_of(&report, "c1").is_verified(), "{report:#?}");
     assert_eq!(api(&report), ["public API: a different crate can now use `demo::calendar::is_leap`"]);
 }
@@ -106,7 +126,8 @@ pub(super) fn a_rename_of_a_pub_fn() {
     // A rename of a `pub fn` in a public module: the old public name stops to exist.
     let renamed = CALENDAR.replace("days", "day_count");
     let after = move_files(LIB, DATE, Some(&renamed));
-    let report = run_derived_files(&before, &after, &bodies);
+    let renamed_api = ["demo::calendar", "demo::calendar::day_count"];
+    let report = run_api([&before, &after], [&lib_api(), &renamed_api], Vec::new(), &bodies);
     proved(&report, "renamed `demo::calendar::days` → `demo::calendar::day_count`");
     assert_eq!(api(&report), [RENAME]);
     assert_eq!(semilla_core::report::derived_kind(&[&report]), Some(semilla_core::GroupKind::Rename));
@@ -119,13 +140,14 @@ pub(super) fn a_rename_of_a_pub_fn() {
             serde_json::json!({"to": "day_count"}),
         )]
     };
-    let report = run_claim_facts(&before, &after, claims(), &bodies);
+    let report = run_api([&before, &after], [&lib_api(), &renamed_api], claims(), &bodies);
     assert!(report.accepted() && status_of(&report, "c1").is_verified(), "{report:#?}");
     assert_eq!(api(&report), [RENAME]);
     // The public module is a private module: no different crate can use the name.
-    let report = run_derived_files(
-        &move_files(PRIVATE, DATE, Some(CALENDAR)),
-        &move_files(PRIVATE, DATE, Some(&renamed)),
+    let report = run_api(
+        [&move_files(PRIVATE, DATE, Some(CALENDAR)), &move_files(PRIVATE, DATE, Some(&renamed))],
+        [&[], &[]],
+        Vec::new(),
         &bodies,
     );
     proved(&report, "renamed `demo::calendar::days` → `demo::calendar::day_count`");
@@ -139,7 +161,12 @@ pub(super) fn a_private_function() {
     let before = move_files(LIB, DATE, Some(CALENDAR));
     // A rename of a private function: no new fact.
     let private = CALENDAR.replace("leap", "leap_year");
-    let report = run_derived_files(&before, &move_files(LIB, DATE, Some(&private)), &bodies);
+    let report = run_api(
+        [&before, &move_files(LIB, DATE, Some(&private))],
+        [&lib_api(), &lib_api()],
+        Vec::new(),
+        &bodies,
+    );
     proved(&report, "renamed `demo::calendar::leap` → `demo::calendar::leap_year`");
     assert_eq!((api(&report).len(), report.facts.len()), (0, 1), "{report:#?}");
     let claims = vec![claim(
@@ -148,16 +175,25 @@ pub(super) fn a_private_function() {
         Some("demo::calendar::leap"),
         serde_json::json!({"to": "leap_year"}),
     )];
-    let report = run_claim_facts(&before, &move_files(LIB, DATE, Some(&private)), claims, &bodies);
+    let report = run_api(
+        [&before, &move_files(LIB, DATE, Some(&private))],
+        [&lib_api(), &lib_api()],
+        claims,
+        &bodies,
+    );
     assert!(report.accepted() && status_of(&report, "c1").is_verified(), "{report:#?}");
     assert_eq!((api(&report).len(), report.facts.len()), (0, 0), "{report:#?}");
 
     // A move of a private function between two private modules: no new fact.
     let date = DATE.replace("pub fn is_leap", "fn is_leap");
     let calendar = moved_calendar.replace("pub fn is_leap", "pub(crate) fn is_leap");
-    let report = run_derived_files(
-        &move_files(PRIVATE, &date, Some(CALENDAR)),
-        &move_files(PRIVATE, DATE_MOVED, Some(&calendar)),
+    let report = run_api(
+        [
+            &move_files(PRIVATE, &date, Some(CALENDAR)),
+            &move_files(PRIVATE, DATE_MOVED, Some(&calendar)),
+        ],
+        [&[], &[]],
+        Vec::new(),
         &bodies,
     );
     proved(&report, "moved `demo::date::is_leap` → `demo::calendar::is_leap`");
@@ -172,9 +208,13 @@ pub(super) fn a_visibility_fact_or_a_glob() {
     let date = DATE.replace("pub fn is_leap", "fn is_leap");
     // Rule 6 (V2): the step has a visibility fact with an API text for the same item. One
     // fact is sufficient.
-    let report = run_derived_files(
-        &move_files(LIB, &date, Some(CALENDAR)),
-        &move_files(LIB, DATE_MOVED, Some(&moved_calendar)),
+    let report = run_api(
+        [
+            &move_files(LIB, &date, Some(CALENDAR)),
+            &move_files(LIB, DATE_MOVED, Some(&moved_calendar)),
+        ],
+        [&lib_api(), &moved_api()],
+        Vec::new(),
         &bodies,
     );
     proved(&report, "moved `demo::date::is_leap` → `demo::calendar::is_leap`");
@@ -183,18 +223,21 @@ pub(super) fn a_visibility_fact_or_a_glob() {
         ["visibility of `demo::calendar::is_leap`: `private` → `pub` (the public API changes: a different crate can now use the item)"]
     );
 
-    // A "possibly" side: a glob `pub use` line can bring the old path.
+    // A glob `pub use` line of the root gives each public item of `date` to a different crate.
+    // After the move, `date` has `is_leap` through a private `use` line only: the glob does not
+    // give it (the effective visibility of the compiler).
     let glob = "mod calendar;\nmod date;\npub use date::*;\n";
-    let report = run_derived_files(
-        &move_files(glob, DATE, Some(CALENDAR)),
-        &move_files(glob, DATE_MOVED, Some(&moved_calendar)),
+    let report = run_api(
+        [
+            &move_files(glob, DATE, Some(CALENDAR)),
+            &move_files(glob, DATE_MOVED, Some(&moved_calendar)),
+        ],
+        [&["demo::date::parse", "demo::date::is_leap"], &["demo::date::parse"]],
+        Vec::new(),
         &bodies,
     );
     proved(&report, "moved `demo::date::is_leap` → `demo::calendar::is_leap`");
-    assert_eq!(
-        api(&report),
-        ["public API can change: a glob `pub use` line names `date` (`demo::date::is_leap` is now `demo::calendar::is_leap`)"]
-    );
+    assert_eq!(api(&report), ["public API: a different crate can no longer use `demo::date::is_leap`"]);
 }
 
 /// A move between two public modules.
@@ -203,10 +246,28 @@ pub(super) fn two_public_modules() {
     let bodies = api_bodies();
     // A move between two public modules. A `pub use` line can keep the old path: then the
     // text does not say that the old path stops.
-    let public = "pub mod calendar;\npub mod date;\n";
-    let report = run_derived_files(
-        &move_files(public, DATE, Some(CALENDAR)),
-        &move_files(public, DATE_MOVED, Some(&moved_calendar)),
+    let both = "pub mod calendar;\npub mod date;\n";
+    let old_api = [
+        "demo::calendar",
+        "demo::calendar::days",
+        "demo::date",
+        "demo::date::parse",
+        "demo::date::is_leap",
+    ];
+    let new_api = [
+        "demo::calendar",
+        "demo::calendar::days",
+        "demo::calendar::is_leap",
+        "demo::date",
+        "demo::date::parse",
+    ];
+    let report = run_api(
+        [
+            &move_files(both, DATE, Some(CALENDAR)),
+            &move_files(both, DATE_MOVED, Some(&moved_calendar)),
+        ],
+        [&old_api, &new_api],
+        Vec::new(),
         &bodies,
     );
     proved(&report, "moved `demo::date::is_leap` → `demo::calendar::is_leap`");
@@ -215,9 +276,13 @@ pub(super) fn two_public_modules() {
         ["public API: `demo::date::is_leap` is now `demo::calendar::is_leap` (a different crate can no longer use the old path)"]
     );
     let glob = |date: &str| format!("pub use crate::calendar::*;\n\n{}", date.replace("use crate::calendar::is_leap;\n\n", ""));
-    let report = run_derived_files(
-        &move_files(public, &glob(DATE), Some(CALENDAR)),
-        &move_files(public, &glob(DATE_MOVED), Some(&moved_calendar)),
+    let report = run_api(
+        [
+            &move_files(both, &glob(DATE), Some(CALENDAR)),
+            &move_files(both, &glob(DATE_MOVED), Some(&moved_calendar)),
+        ],
+        [&old_api, &new_api],
+        Vec::new(),
         &bodies,
     );
     proved(&report, "moved `demo::date::is_leap` → `demo::calendar::is_leap`");
@@ -236,9 +301,24 @@ pub(super) fn a_variant_or_a_trait_method() {
         );
         let after = before.replace("Open", "Opened");
         let claims = vec![claim("c1", "rename", Some("demo::Event::Open"), serde_json::json!({"to": "Opened"}))];
-        let report = run_claim_facts(
-            &[("Cargo.toml", MANIFEST), ("src/lib.rs", &before)],
-            &[("Cargo.toml", MANIFEST), ("src/lib.rs", &after)],
+        // The compiler: a variant of a public enum is public.
+        let items: &[&str] = if vis.is_empty() {
+            &["demo::code"]
+        } else {
+            &[
+                "demo::code",
+                "demo::Event",
+                "demo::Event::Open",
+                "demo::Event::Opened",
+                "demo::Event::Close",
+            ]
+        };
+        let report = run_api(
+            [
+                &[("Cargo.toml", MANIFEST), ("src/lib.rs", &before)],
+                &[("Cargo.toml", MANIFEST), ("src/lib.rs", &after)],
+            ],
+            [items, items],
             claims,
             &[("demo::code", equal("n1"))],
         );
@@ -259,9 +339,25 @@ pub(super) fn a_variant_or_a_trait_method() {
             ("demo::<A as Price>::cost", equal("n0")),
             ("demo::total", equal("n0")),
         ];
-        let report = run_claim_facts(
-            &[("Cargo.toml", MANIFEST), ("src/lib.rs", &before)],
-            &[("Cargo.toml", MANIFEST), ("src/lib.rs", &after)],
+        // The compiler: a method of a public trait is public.
+        let items: &[&str] = if vis.is_empty() {
+            &["demo::A", "demo::total"]
+        } else {
+            &[
+                "demo::A",
+                "demo::total",
+                "demo::Price",
+                "demo::Price::price",
+                "demo::Price::cost",
+                "demo::Price::twice",
+            ]
+        };
+        let report = run_api(
+            [
+                &[("Cargo.toml", MANIFEST), ("src/lib.rs", &before)],
+                &[("Cargo.toml", MANIFEST), ("src/lib.rs", &after)],
+            ],
+            [items, items],
             claims,
             &bodies,
         );

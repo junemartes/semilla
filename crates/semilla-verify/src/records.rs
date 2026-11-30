@@ -8,16 +8,8 @@
 //! record and the text disagree, the line shows (the safe side), with the cause.
 
 use semilla_core::Anchor;
-use semilla_core::namerec::{Def, NameIndex, Target};
-use semilla_syntax::{Edit, Item, Workspace};
-
-/// The file and the byte range of an item of the syntax tree.
-pub(crate) fn item_place(workspace: &Workspace, item: &Item) -> Option<(String, usize, usize)> {
-    let text = workspace.rust_files.get(&item.file)?;
-    let start = semilla_core::namerec::offset(text, item.line_start, item.col_start)?;
-    let end = semilla_core::namerec::offset(text, item.line_end, item.col_end)?;
-    Some((item.file.clone(), start, end))
-}
+use semilla_core::namerec::{Def, NameIndex, PlaceUnits, Target};
+use semilla_syntax::{Edit, Item, Workspace, own_name};
 
 /// The file and the byte range of the place of an anchor: its node, or its item.
 pub(crate) fn anchor_place(workspace: &Workspace, anchor: &Anchor) -> Option<(String, usize, usize)> {
@@ -27,23 +19,7 @@ pub(crate) fn anchor_place(workspace: &Workspace, anchor: &Anchor) -> Option<(St
     {
         return Some((item.file.clone(), node.span.0, node.span.1));
     }
-    item_place(workspace, item)
-}
-
-/// The last name of the path of an item, with no twin suffix (`m::T.f#1` → `f`).
-fn own_name(path: &str) -> &str {
-    let last = path.rsplit(['.', ':']).next().unwrap_or(path);
-    last.split('#').next().unwrap_or(last)
-}
-
-/// The definition of the record for an item of the syntax tree (R70.1-1): the definition with
-/// the name of the item whose name is in the place of the item. An impl and each item with no
-/// name of its own: the outermost impl whose place starts in the place of the item.
-pub(crate) fn item_def(workspace: &Workspace, names: &NameIndex, path: &str) -> Option<Def> {
-    let item = workspace.items.get(path)?;
-    let (file, start, end) = item_place(workspace, item)?;
-    let impl_item = item.kind == semilla_syntax::ItemKind::Impl;
-    names.def_of(&file, start, end, own_name(path), impl_item).cloned()
+    workspace.item_place(item)
 }
 
 /// The place of an edit in one tree, for a spotlight: the node of a statement edit (the item
@@ -57,8 +33,8 @@ fn edit_place(workspace: &Workspace, edit: &Edit, anchor: &Anchor, names: &NameI
         EditKind::Comment | EditKind::Docs => None,
         EditKind::Attrs | EditKind::Visibility | EditKind::Signature | EditKind::Members if anchor.path.is_empty() => {
             let item = workspace.items.get(&anchor.item)?;
-            let (file, start, end) = item_place(workspace, item)?;
-            let def = item_def(workspace, names, &anchor.item)?;
+            let (file, start, end) = workspace.item_place(item)?;
+            let def = workspace.item_def(names, &anchor.item)?;
             let head = def.ident.or(def.span.map(|(s, _)| (s, s + 1)))?.1;
             Some((file, start, head.min(end)))
         }
@@ -126,34 +102,123 @@ pub(crate) fn cfg_at(names: &NameIndex, file: &str, start: usize, end: usize) ->
 pub(crate) fn item_unsafe(workspace: &Workspace, path: &str) -> Option<bool> {
     let names = workspace.names.get()?;
     let item = workspace.items.get(path)?;
-    let (file, start, end) = item_place(workspace, item)?;
-    if !names.built(&file, start, end) && item_def(workspace, &names, path).is_none() {
+    let (file, start, end) = workspace.item_place(item)?;
+    if !names.built(&file, start, end) && workspace.item_def(&names, path).is_none() {
         return None;
     }
     Some(names.unsafe_in(&file, start, end))
 }
 
-/// R70.2-1 (b): the effective visibility of an item by the compiler: `Some(true)` if a different
-/// crate can use it, `Some(false)` if no different crate can, `None` if a unit of a library of
-/// the tree does not have it (no record, or code that the configuration does not build).
-pub(crate) fn item_public(workspace: &Workspace, path: &str) -> Option<bool> {
-    let names = workspace.names.get()?;
-    let def = item_def(workspace, &names, path)?;
-    def.in_library.then_some(def.public)
+/// Why the compiler gives no answer for an item (design 114).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Missing {
+    /// The step has no record of the compiler: the fact waits for the build.
+    NoRecord,
+    /// The record has no such code: no checked unit builds it. The text is the cause, with the
+    /// false `cfg` of the place if the record has one.
+    Unseen(String),
 }
 
-/// The names that a false `cfg` removes in the tree, among `names` (the safe side of R70.2-1 (b) and
-/// R70.2-1 (c)): an item with one of these names exists in another configuration.
-pub(crate) fn removed_name<'a>(workspace: &Workspace, names: impl IntoIterator<Item = &'a String>) -> Option<&'a String> {
-    let index = workspace.names.get()?;
-    names.into_iter().find(|name| index.removes(name))
+/// The cause for an item that the record does not have: a false `cfg` in the place of the item,
+/// or the false `cfg` that removes a module around it.
+fn unseen(workspace: &Workspace, names: Option<&NameIndex>, item: &Item) -> Missing {
+    let Some(names) = names else { return Missing::NoRecord };
+    let false_cfg = |item: &Item, own: Option<&str>| {
+        workspace.item_place(item).and_then(|(file, start, end)| {
+            names
+                .cfgs_in(&file, start, end)
+                .find(|cfg| !cfg.value && cfg.kind == "cfg" && own.is_none_or(|own| cfg.removes == own))
+                .map(|cfg| cfg.text.clone())
+        })
+    };
+    let modules = std::iter::successors(item.path.rsplit_once("::").map(|(module, _)| module), |path| {
+        path.rsplit_once("::").map(|(module, _)| module)
+    });
+    let off = false_cfg(item, None).or_else(|| {
+        modules
+            .filter_map(|module| workspace.items.get(module))
+            .find_map(|module| false_cfg(module, Some(own_name(&module.path))))
+    });
+    Missing::Unseen(match off {
+        Some(text) => format!("the compiler did not see the code: `cfg({text})` is false"),
+        None => "the compiler did not see the code: no checked unit builds it".into(),
+    })
+}
+
+/// The definition of an item by the compiler (design 114), or why it has none.
+pub(crate) fn compiled(workspace: &Workspace, path: &str) -> Result<Def, Missing> {
+    let item = workspace.items.get(path).ok_or(Missing::NoRecord)?;
+    let names = workspace.names.get();
+    names
+        .as_deref()
+        .and_then(|names| workspace.item_def(names, path))
+        .ok_or_else(|| unseen(workspace, names.as_deref(), item))
+}
+
+/// [R114-1] True if an item is test code: a unit builds it, and each unit that builds it is a
+/// test build (with the `cfg` atom `test`). The record of the compiler decides; with no
+/// record, why not.
+pub(crate) fn test_code(workspace: &Workspace, path: &str) -> Result<bool, Missing> {
+    compiled(workspace, path).map(|def| !def.outside_test).or_else(|missing| {
+        // A `use` line, a macro call, an `extern` block, and an `extern crate` line have no
+        // definition with their name: the units that compile their place decide.
+        use semilla_syntax::ItemKind;
+        let item = workspace
+            .items
+            .get(path)
+            .filter(|item| matches!(item.kind, ItemKind::Use | ItemKind::Macro | ItemKind::Other));
+        item.map_or(Err(missing.clone()), |item| {
+            place_units(workspace, item).map(|units| !units.outside_test).map_err(|_| missing)
+        })
+    })
+}
+
+/// [R114-2] The kinds of the units that build the place of an item with no definition of its
+/// own (a `use` line, a macro call): the innermost definition around it, or the file tables of
+/// the units. The cause when no unit builds it.
+pub(crate) fn place_units(workspace: &Workspace, item: &Item) -> Result<PlaceUnits, Missing> {
+    let names = workspace.names.get();
+    names
+        .as_deref()
+        .zip(workspace.item_place(item))
+        .and_then(|(names, (file, start, end))| names.place_units(&file, start, end))
+        .ok_or_else(|| unseen(workspace, names.as_deref(), item))
+}
+
+/// True if the compiler built code at the place of an item: a definition that is not a
+/// module contains it.
+pub(crate) fn built(workspace: &Workspace, item: &Item) -> bool {
+    workspace
+        .names
+        .get()
+        .zip(workspace.item_place(item))
+        .is_some_and(|(names, (file, start, end))| names.built(&file, start, end))
+}
+
+/// The effective visibility of an associated constant or type of an impl, by the compiler: the
+/// member with the name whose name is in the place of the impl. Two members with one name (two
+/// twins of the impl) give `true` if one of them is public.
+pub(crate) fn member_public(workspace: &Workspace, impl_path: &str, name: &str) -> Result<bool, Missing> {
+    let item = workspace.items.get(impl_path).ok_or(Missing::NoRecord)?;
+    let names = workspace.names.get();
+    names
+        .as_deref()
+        .zip(workspace.item_place(item))
+        .and_then(|(names, (file, start, end))| {
+            names
+                .defs_in(&file)
+                .filter(|def| def.name == name && def.kind.starts_with("associated") && def.ident.is_some_and(|(s, e)| start <= s && e <= end))
+                .map(|def| def.public)
+                .reduce(|one, other| one || other)
+        })
+        .ok_or_else(|| unseen(workspace, names.as_deref(), item))
 }
 
 /// R70.2-1 (d): the trait reference of an impl of the syntax tree, by the compiler
 /// (`<X as core::ops::arith::Add>`): the identity of the impl.
 pub(crate) fn impl_trait_ref(workspace: &Workspace, path: &str) -> Option<String> {
     let names = workspace.names.get()?;
-    item_def(workspace, &names, path)?.trait_ref
+    workspace.item_def(&names, path)?.trait_ref
 }
 
 /// R70.2-1 (e): the item of the trait that an item of a trait impl gives, by the compiler: the
@@ -161,7 +226,7 @@ pub(crate) fn impl_trait_ref(workspace: &Workspace, path: &str) -> Option<String
 /// item of a trait impl. `Err`: the tree has no record of the item (the text rule decides).
 pub(crate) fn trait_item_of(workspace: &Workspace, path: &str) -> Result<Option<(String, bool)>, ()> {
     let names = workspace.names.get().ok_or(())?;
-    let def = item_def(workspace, &names, path).ok_or(())?;
+    let def = workspace.item_def(&names, path).ok_or(())?;
     Ok(def.of.map(|of| (of, def.of_default)))
 }
 
@@ -174,7 +239,7 @@ pub(crate) fn inert_attributes(trees: [&Workspace; 2], anchors: [Option<&Anchor>
     for (workspace, anchor) in trees.into_iter().zip(anchors) {
         let Some(anchor) = anchor else { continue };
         let Some(names) = workspace.names.get() else { continue };
-        let Some(def) = item_def(workspace, &names, &anchor.item) else {
+        let Some(def) = workspace.item_def(&names, &anchor.item) else {
             continue;
         };
         answered = true;
@@ -204,7 +269,7 @@ pub(crate) fn item_of_def(workspace: &Workspace, def_path: &str) -> Option<Strin
         .items
         .values()
         .filter(|item| &item.file == file && own_name(&item.path) == def.name)
-        .filter(|item| item_place(workspace, item).is_some_and(|(_, s, e)| s <= start && end <= e))
+        .filter(|item| workspace.item_place(item).is_some_and(|(_, s, e)| s <= start && end <= e))
         .min_by_key(|item| item.line_end - item.line_start)
         .map(|item| item.path.clone())
 }
@@ -287,7 +352,7 @@ fn cfg_use_in(workspace: &Workspace, path: &str, entry: &str) -> Option<String> 
     let said = || say("the record of the compiler does not resolve each use of the name");
     let names = workspace.names.get()?;
     let Some(item) = workspace.items.get(path) else { return keep() };
-    let Some((file, start, end)) = item_place(workspace, item) else {
+    let Some((file, start, end)) = workspace.item_place(item) else {
         return said();
     };
     // The uses of the name in the text: its identifiers less the names of the definitions in
@@ -342,8 +407,10 @@ fn unbuilt_part(workspace: &Workspace, names: &NameIndex, path: &str) -> bool {
         };
         has_cfg
             && part
-            && item_def(workspace, names, &item.path).is_none()
-            && item_place(workspace, item).is_none_or(|(file, start, end)| !names.built(&file, start, end))
+            && workspace.item_def(names, &item.path).is_none()
+            && workspace
+                .item_place(item)
+                .is_none_or(|(file, start, end)| !names.built(&file, start, end))
     })
 }
 
@@ -377,7 +444,7 @@ pub(crate) fn meanings(workspace: &Workspace, file: &str, start: usize, end: usi
 #[cfg(test)]
 pub(crate) mod testing {
     use semilla_core::namerec::{NameIndex, Record, RecordCfg, RecordDef};
-    use semilla_syntax::Workspace;
+    use semilla_syntax::{ItemKind, Workspace};
 
     /// The words of a text with their byte ranges.
     pub(crate) fn words(text: &str) -> Vec<(usize, usize, String)> {
@@ -432,31 +499,114 @@ pub(crate) mod testing {
         pub trait_ref: Option<&'a str>,
         pub of: Option<(&'a str, bool)>,
         pub inert: &'a [&'a str],
+        /// The units that compile the item.
+        pub build: Build,
     }
 
-    /// The record of the items `defs` of `ws`; `removed`: the names of the items that a false
-    /// `cfg` removes. The workspace gets the index of the record.
-    pub(crate) fn give(ws: &Workspace, defs: &[TestDef], removed: &[&str]) {
+    /// The units that compile an item of a test record.
+    #[derive(Clone, Copy, Default, PartialEq, Eq)]
+    pub(crate) enum Build {
+        /// The library unit and its test build.
+        #[default]
+        Each,
+        /// Only the test build of the library (a module under `cfg(test)`).
+        TestOnly,
+    }
+
+    /// The answer of the compiler for the items of a test tree (the oracle of a test).
+    #[derive(Clone, Copy, Default)]
+    pub(crate) struct Compiled<'a> {
+        /// The items whose effective visibility is public: a different crate can name them.
+        pub public: &'a [&'a str],
+        /// The effective visibility of each item is public, but for `private` and a macro (a
+        /// `macro_rules` macro with no export).
+        pub all_public: bool,
+        /// The items that no different crate can name, each with the items in it.
+        pub private: &'a [&'a str],
+        /// The items that only the test build compiles, each with the items in it.
+        pub test_only: &'a [&'a str],
+        /// The items that no checked unit compiles (a false `cfg`), each with the items in it.
+        pub unseen: &'a [&'a str],
+        /// The unit is a binary: no unit of a library compiles the items.
+        pub binary: bool,
+    }
+
+    impl Compiled<'_> {
+        /// True if `path` is one of `paths` or an item in one of them.
+        fn within(paths: &[&str], path: &str) -> bool {
+            paths.iter().any(|outer| {
+                path.strip_prefix(outer)
+                    .is_some_and(|rest| rest.is_empty() || rest.starts_with("::") || rest.starts_with('.'))
+            })
+        }
+
+        /// The record of each item of `ws` that has a definition of the compiler: each item but a
+        /// `use` line and a macro call.
+        pub(crate) fn give(self, ws: &Workspace) {
+            let defs: Vec<TestDef> = ws
+                .items
+                .values()
+                .filter(|item| item.kind != ItemKind::Use && (item.kind != ItemKind::Macro || item.macro_definition))
+                .filter(|item| !Self::within(self.unseen, &item.path))
+                .map(|item| TestDef {
+                    item: &item.path,
+                    public: ((self.all_public && item.kind != ItemKind::Macro) || self.public.contains(&item.path.as_str()))
+                        && !Self::within(self.private, &item.path),
+                    // An item of a trait impl gives an item of the trait.
+                    of: (item.path.contains("::<") && item.path.contains(" as ")).then_some((item.path.as_str(), false)),
+                    build: if Self::within(self.test_only, &item.path) {
+                        Build::TestOnly
+                    } else {
+                        Build::Each
+                    },
+                    ..TestDef::default()
+                })
+                .collect();
+            give_unit(ws, &defs, &[], if self.binary { "demo.bin.aaaa" } else { "demo.lib.aaaa" });
+        }
+    }
+
+    /// The kind of the definition of an item, as the compiler names it.
+    fn kind_of(ws: &Workspace, item: &semilla_syntax::Item) -> &'static str {
+        let in_module = item
+            .path
+            .rsplit_once("::")
+            .is_none_or(|(owner, _)| !owner.contains("::") || ws.items.get(owner).is_some_and(|owner| owner.kind == ItemKind::Mod));
+        match item.kind {
+            ItemKind::Impl => "implementation",
+            ItemKind::Fn => "function",
+            ItemKind::Trait => "trait",
+            ItemKind::Enum => "enum",
+            ItemKind::Mod => "module",
+            ItemKind::Field => "field",
+            ItemKind::Variant => "variant",
+            ItemKind::Static => "static",
+            ItemKind::Macro => "macro",
+            ItemKind::Const if !in_module => "associated constant",
+            ItemKind::Type if !in_module => "associated type",
+            ItemKind::Const => "constant",
+            ItemKind::Type => "type alias",
+            ItemKind::Struct | ItemKind::Use | ItemKind::Other => "struct",
+        }
+    }
+
+    /// The record of one unit: the definitions `defs` of `ws`; `removed`: the names of the items
+    /// that a false `cfg` removes.
+    fn record<'a>(ws: &Workspace, defs: impl Iterator<Item = &'a TestDef<'a>>, removed: &[&str]) -> Record {
         let mut record = Record::default();
         for def in defs {
             let item = &ws.items[def.item];
-            let (file, start, end) = super::item_place(ws, item).expect("the place of a test item");
+            let (file, start, end) = ws.item_place(item).expect("the place of a test item");
             let f = crate::num::count_i64(if let Some(at) = record.f.iter().position(|known| *known == file) {
                 at
             } else {
                 record.f.push(file.clone());
                 record.f.len() - 1
             });
-            let kind = match item.kind {
-                semilla_syntax::ItemKind::Impl => "implementation",
-                semilla_syntax::ItemKind::Fn => "function",
-                semilla_syntax::ItemKind::Trait => "trait",
-                _ => "struct",
-            };
             let mut entry = RecordDef {
                 p: def.item.to_string(),
                 n: super::own_name(def.item).to_string(),
-                k: kind.to_string(),
+                k: kind_of(ws, item).to_string(),
                 s: Some([f, crate::num::count_i64(start), crate::num::count_i64(end)]),
                 i: Some([f, crate::num::count_i64(start), crate::num::count_i64(end)]),
                 v: if def.public { "e".into() } else { String::new() },
@@ -477,19 +627,36 @@ pub(crate) mod testing {
             }
             record.d.push(entry);
         }
-        for name in removed {
-            record.c.push(RecordCfg {
-                r: [0, 0, 0],
-                v: false,
-                k: "cfg".into(),
-                t: "unix".into(),
-                s: name.to_string(),
-            });
-        }
+        record.c.extend(removed.iter().map(|name| RecordCfg {
+            r: [0, 0, 0],
+            v: false,
+            k: "cfg".into(),
+            t: "unix".into(),
+            s: (*name).to_string(),
+        }));
         if record.f.is_empty() {
             record.f.push("src/lib.rs".into());
         }
-        ws.names.set(Some(std::sync::Arc::new(NameIndex::new([("demo.lib.aaaa", &record)]))));
+        record
+    }
+
+    /// The record of the items `defs` of `ws`; `removed`: the names of the items that a false
+    /// `cfg` removes. The workspace gets the index of the record of the library unit, and of the
+    /// test unit when a definition is test code.
+    pub(crate) fn give(ws: &Workspace, defs: &[TestDef], removed: &[&str]) {
+        give_unit(ws, defs, removed, "demo.lib.aaaa");
+    }
+
+    /// `give` with the target of the unit that is not a test build.
+    fn give_unit(ws: &Workspace, defs: &[TestDef], removed: &[&str], target: &str) {
+        let library = record(ws, defs.iter().filter(|def| def.build == Build::Each), removed);
+        let index = if defs.iter().any(|def| def.build == Build::TestOnly) {
+            let test = record(ws, defs.iter(), removed);
+            NameIndex::new([(target, &library), ("demo.test.bbbb", &test)])
+        } else {
+            NameIndex::new([(target, &library)])
+        };
+        ws.names.set(Some(std::sync::Arc::new(index)));
     }
 
     /// [R112.2-1] The front end record that a test wants the compiler to give for `ws`: each

@@ -35,7 +35,7 @@ fn record_of(ws: &Workspace, locals: &[&str]) -> semilla_core::namerec::NameInde
     let mut idents: BTreeSet<usize> = BTreeSet::new();
     let mut use_ranges: Vec<(usize, usize)> = Vec::new();
     for (path, item) in &ws.items {
-        let Some((_, start, end)) = crate::records::item_place(ws, item) else {
+        let Some((_, start, end)) = ws.item_place(item) else {
             continue;
         };
         if item.kind == semilla_syntax::ItemKind::Use {
@@ -198,6 +198,20 @@ fn run79_front(
             crate::records::testing::give_front(tree, names);
         }
     }
+    check79([(d1, old), (d2, new)], intent, data)
+}
+
+/// `run79` with the record of the compiler for each tree (`records[0]` before the step).
+fn run79_compiled(before: &[(&str, &str)], after: &[(&str, &str)], intent: Option<&str>, records: [crate::records::testing::Compiled; 2]) -> Run {
+    let (old, new) = (load_files(before), load_files(after));
+    records[0].give(&old.1);
+    records[1].give(&new.1);
+    check79([old, new], intent, None)
+}
+
+/// The check of the step of `run79` on the two loaded trees.
+fn check79(trees: [(tempfile::TempDir, Workspace); 2], intent: Option<&str>, data: Option<Result<CompiledClaims, String>>) -> Run {
+    let [(d1, old), (d2, new)] = trees;
     let mut step = Step {
         index: 0,
         intent: "test".into(),
@@ -610,7 +624,13 @@ const NEW_DOC: &str = "/// The next value.\npub fn f(x: u32) -> u32 {\n    // on
 // rule+ R79.3-2
 #[test]
 fn a_doc_a_comment_and_test_code_are_mapped_by_semilla() {
-    let run = run79(&files(&lib(OLD)), &files(&lib(NEW_DOC)), None, None, false);
+    // The compiler: only the test build compiles the module `tests`.
+    let tested = crate::records::testing::Compiled {
+        all_public: true,
+        test_only: &["demo::tests"],
+        ..Default::default()
+    };
+    let run = run79_compiled(&files(&lib(OLD)), &files(&lib(NEW_DOC)), None, [tested, tested]);
     assert!(
         run.map().entries.iter().all(|entry| entry.state == AstState::Semilla),
         "{:#?}",
@@ -1156,7 +1176,12 @@ fn a_joined_entry_of_a_pair_of_types_keeps_the_public_api_note_of_each_fact() {
             .expect("the fact of the declaration")
             .clone()
     };
-    let joined = fact_of(&run79(&files(&lib(OLD_TYPES)), &files(&lib(&new)), Some(statement), None, false));
+    // The compiler: each item is public.
+    let all = crate::records::testing::Compiled {
+        all_public: true,
+        ..Default::default()
+    };
+    let joined = fact_of(&run79_compiled(&files(&lib(OLD_TYPES)), &files(&lib(&new)), Some(statement), [all, all]));
     assert!(joined.api_change(), "{}", joined.description);
     assert!(
         joined.api_notes().iter().all(|note| joined.description.matches(note).count() == 1),

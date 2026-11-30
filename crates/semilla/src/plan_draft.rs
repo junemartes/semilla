@@ -484,7 +484,8 @@ fn draft_todo(edits: &[semilla_syntax::Edit], after_ws: &Workspace) -> Vec<Strin
         let Some(item) = edit.after.as_ref().and_then(|a| after_ws.items.get(&a.item)) else {
             continue;
         };
-        if item.body.is_some() && !item.test {
+        // [R114-1] The record of the compiler decides test code; with no record the line waits.
+        if item.body.is_some() && after_ws.test_code(&item.path) == Some(false) {
             todo.push(format!(
                 "new function `{}`: add the property claims that are true (no-panic, no-unsafe, no-io, calls-only, tested-by)",
                 item.path

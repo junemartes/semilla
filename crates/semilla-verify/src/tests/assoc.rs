@@ -10,7 +10,18 @@ pub(super) const API: &str = "(the public API can change: a different crate can 
 pub(super) fn run_on_base(old: &str, new: &str) -> StepReport {
     let bodies = [("demo::Op::get", equal("n0")), ("demo::limit", equal("n0"))];
     assert!(BASE.contains(old), "{old}");
-    run_derived(BASE, &BASE.replacen(old, new, 1), &bodies)
+    // The compiler: each item is public, but the private constants.
+    let record = crate::records::testing::Compiled {
+        all_public: true,
+        private: &["demo::Op::HIDDEN", "demo::limit::MAX"],
+        ..Default::default()
+    };
+    let changed = BASE.replacen(old, new, 1);
+    Compiled {
+        texts: [BASE, &changed],
+        records: [record, record],
+    }
+    .run(vec![], &bodies, true)
 }
 
 /// The text, the category, the API level, and the API changes of the one fact of the step
