@@ -251,6 +251,50 @@ pub(crate) fn path(path: &rustc_ast::Path) -> Result<String, String> {
     }
 }
 
+/// The hook of the printer that adds words before and after each node (design 117).
+pub(crate) use rustc_ast_pretty::pprust::{AnnNode, PpAnn, State};
+
+/// A crate of items that the check accepts (design 117). Only `checked_crate` makes one, so
+/// the printer gets only a checked tree.
+pub(crate) struct CheckedCrate(rustc_ast::Crate);
+
+/// The items of `krate` that `keep` selects, in a crate for the printer, and the span and the
+/// cause of each selected item that the check refuses.
+pub(crate) fn checked_crate(krate: &rustc_ast::Crate, keep: impl Fn(&rustc_ast::Item) -> bool) -> (CheckedCrate, Vec<(rustc_span::Span, String)>) {
+    let (kept, refused): (Vec<_>, Vec<_>) = krate
+        .items
+        .iter()
+        .filter(|item| keep(item))
+        .map(|item| (item, refused(|check| check.visit_item(item))))
+        .partition(|(_, form)| form.is_none());
+    let printed = rustc_ast::Crate {
+        id: krate.id,
+        attrs: rustc_ast::AttrVec::new(),
+        items: kept.into_iter().map(|(item, _)| item.clone()).collect(),
+        spans: krate.spans,
+        is_placeholder: false,
+    };
+    let refused = refused.into_iter().filter_map(|(item, form)| Some((item.span, cause(form?)))).collect();
+    (CheckedCrate(printed), refused)
+}
+
+impl CheckedCrate {
+    /// The text of the crate, with the words that `marks` adds before and after each node. The
+    /// text has no comment of the source.
+    pub(crate) fn print(&self, tcx: rustc_middle::ty::TyCtxt<'_>, marks: &impl PpAnn) -> String {
+        rustc_ast_pretty::pprust::print_crate(
+            tcx.sess.source_map(),
+            &self.0,
+            rustc_span::FileName::Custom("expanded".to_string()),
+            String::new(),
+            marks,
+            false,
+            tcx.sess.edition(),
+            &tcx.sess.psess.attr_id_generator,
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use rustc_ast::{BlockCheckMode, DUMMY_NODE_ID, Expr, ExprKind, Stmt, StmtKind, token};

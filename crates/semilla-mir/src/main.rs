@@ -32,6 +32,7 @@ extern crate rustc_hir;
 extern crate rustc_index;
 extern crate rustc_infer;
 extern crate rustc_interface;
+extern crate rustc_lexer;
 extern crate rustc_metadata;
 extern crate rustc_middle;
 extern crate rustc_public;
@@ -62,6 +63,7 @@ mod made;
 mod names;
 mod normalize;
 mod open;
+mod origin;
 mod parts;
 mod pretty;
 mod print;
@@ -726,6 +728,10 @@ impl Callbacks {
         if let (Output::File(unit), Some(made)) = (&self.output, &self.made) {
             let calls = self.expansions.as_deref().unwrap_or_default();
             parts::timed(parts::Part::Unit, || front::Front { tcx, made, calls }.write(unit));
+        }
+        // [R117.1-1] The expanded code of each macro call with the origin of each node.
+        if let (Output::File(unit), Level::N0) = (&self.output, self.level) {
+            parts::timed(parts::Part::Unit, || origin::Origins { tcx }.write(unit));
         }
         Compilation::Continue
     }

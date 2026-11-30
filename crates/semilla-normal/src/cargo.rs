@@ -1003,10 +1003,21 @@ pub fn front_file(unit: &str) -> String {
 }
 
 /// [R112.1-1] The name of the record file of the unit of a front end record
-/// (`k.lib.1a2b.front.json` is the record of `k.lib.1a2b.jsonl`). `None`: the file is no front
-/// end record.
+/// (`k.lib.1a2b.front.json` is the record of `k.lib.1a2b.jsonl`), or of a file of the macro
+/// record (`k.lib.1a2b.macros.json` and `k.lib.1a2b.macros.nodes`, R117.1-1). `None`: the file
+/// is no such record.
 fn front_unit(name: &str) -> Option<String> {
-    name.strip_suffix(".front.json").map(|stem| format!("{stem}.jsonl"))
+    name.strip_suffix(".front.json")
+        .or_else(|| name.strip_suffix(".macros.json"))
+        .or_else(|| name.strip_suffix(".macros.nodes"))
+        .map(|stem| format!("{stem}.jsonl"))
+}
+
+/// [R117.1-1] The name of the macro record of the record file of a unit (`k.lib.1a2b.jsonl`
+/// has `k.lib.1a2b.macros.json`).
+#[must_use]
+pub fn macros_file(unit: &str) -> String {
+    format!("{}.macros.json", unit.strip_suffix(".jsonl").unwrap_or(unit))
 }
 
 /// The name of the record file of each unit in the JSON messages of cargo. The driver gives
