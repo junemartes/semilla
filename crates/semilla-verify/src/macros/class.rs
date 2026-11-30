@@ -92,8 +92,8 @@ impl Changed {
             edits
                 .iter()
                 .filter(|edit| edit.view != semilla_core::View::File)
-                .filter_map(|edit| Lines::edit(trees[side], edit, side))
-                .for_each(|(file, range)| out.entry(file).or_default().push(range));
+                .filter_map(|edit| super::ranges::Part { trees, edit, side }.ranges())
+                .for_each(|(file, ranges)| out.entry(file).or_default().extend(ranges));
             out
         });
         let files = trees[0]

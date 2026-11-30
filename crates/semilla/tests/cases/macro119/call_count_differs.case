@@ -1,0 +1,93 @@
+note: macro data, limit (c): one key with two calls in the old version and three in the new version; the calls pair by the diff of their source nodes, so only the new call is a difference (added)
+option: --intent
+option: .semilla/intent/step.rs
+command: expand --macros --step 0
+=== both Cargo.toml
+[package]
+name = "probe"
+version = "0.1.0"
+edition = "2021"
+=== old src/lib.rs
+macro_rules! pick {
+    ($a:expr) => {
+        $a + 10
+    };
+}
+
+pub fn arms() -> [u32; 2] {
+    [pick!(1), pick!(2)]
+}
+=== new src/lib.rs
+macro_rules! pick {
+    ($a:expr) => {
+        $a + 10
+    };
+}
+
+pub fn arms() -> [u32; 3] {
+    [pick!(1), pick!(5), pick!(2)]
+}
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.rs
+/// The step.
+fn step(s: &mut Step) {
+    s.intent("The list gets a third value.");
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  intent (0 claim(s); a claim is a proof only if it is proved):
+  · i1 "The list gets a third value." (.semilla/intent/step.rs:8): shown
+  semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
+    intent: "The list gets a third value."
+    changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
+      MIR changes with no claim: `probe::arms` (src/lib.rs:7): the signature changes (`fn arms () -> [u32 ; 2]` → `fn arms () -> [u32 ; 3]`): `#[same(probe::arms)] fn arms() -> bool { let old = before::probe::arms(); let new = after::probe::arms(); true }`; a difference: `#[change(probe::arms)] fn arms_change() -> bool { … }` or `#[different(probe::arms)] fn arms_different() -> bool { … }`
+  changed lines: 4; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 4; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 4 (2 statements); no proposal: 0 (0 hunks); changed nodes: 2 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
+  what each statement proves:
+  s.intent at .semilla/intent/step.rs:3 (group `step`): shown
+  check: the intent of the step: Semilla does not check it
+  no proposal: 0 of 4 changed line(s) after the file
+  real edits:
+  item `probe::arms`:
+  ◆ f2 replace (Semilla; R90.2-2, 3 changed MIR elements): changed array: `[pick!(1), pick!(2)]` → `[pick!(1), pick!(5), pick!(2)]` at `probe::arms/tail` [semantics · code different]
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.changed(after::probe::arms, "");`
+      affected bodies: probe::arms (with 1 other edit of this body)
+      graph: same graph (the edit keeps the control flow)
+      equivalence: not checked alone (the variant with only this edit does not compile); the body: MIR changes
+  ◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): return type of `probe::arms` `-> [u32; 2]` → `-> [u32; 3]` (the public API can change: a different crate can use the item) [declaration · code different]
+      proposed by Semilla, not confirmed by the agent: a changed declaration; each use whose only change is the counterpart follows it; to confirm it: `s.changed(after::probe::arms, "");`
+      affected bodies: probe::arms (with 1 other edit of this body)
+      graph: same graph (the edit keeps the control flow)
+      equivalence: equivalent alone (proved by equal MIR); the body: MIR changes
+      ! public API: the compare does not cover the code of a different crate
+  cover: each of the 4 changed line(s) is in a fact
+  map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  control flow: 1 body
+    probe::arms (src/lib.rs:7): same graph (the edit keeps the control flow); MIR changes
+  expansions: 1 added, 2 equal
+    `pick!(5)` at `probe::arms/tail/elems[1]` (src/lib.rs:8): expansion added: `macro_rules! pick` (src/lib.rs:1): 1 line(s) of code; the step adds the call or its input
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no proposal; 4 proposed by Semilla (2 statements)
+=== positions
+◆ f2 replace (Semilla; R90.2-2, 3 changed MIR elements): changed array: `[pick!(1), pick!(2)]` → `[pick!(1), pick!(5), pick!(2)]` at `probe::arms/tail` [semantics · code different]
+    lines: src/lib.rs:8, src/lib.rs:-8
+◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): return type of `probe::arms` `-> [u32; 2]` → `-> [u32; 3]` (the public API can change: a different crate can use the item) [declaration · code different]
+    lines: src/lib.rs:7, src/lib.rs:-7
+=== command semilla expand --macros --step 0
+exit: 0
+Macro calls with a difference of expanded code: 1 (design 118: data only; no result of the step reads it)
+
+`pick` at src/lib.rs:8 (added)
+  differences: 1 from an edit
+  from an edit (1 of 1):
+    old: (no node)
+    new: 5  +  10
+    origins: new src/lib.rs:8: a copy of a changed range
+    chain: pick! (src/lib.rs:1)
+    changed definitions: none
+    changed inputs: src/lib.rs:8

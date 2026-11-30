@@ -14207,3 +14207,104 @@ each other difference is open). No result of a step reads the data yet.
    plain texts of 3, G1 to G3 in the output of a step, and three general properties of the
    case runner: no line of the git diff is in a consequence; no consequence has a changed
    definition on its chain; each consequence names the stated edits that it comes from.
+
+## 119. The expanded code in the result of a step (step 3 of the macros)
+
+Date: 2026-11-30. The words of the user: "We shouldn't keep anything hand made"; "We should
+check the macros the same way as the other code by expanding it"; "a write to a macro itself
+must always be explained … and doesn't become a consequence"; "avoid special casing … make sure
+this rule works in general". The plan has seven points: (1) the limits of design 118.7; (2) the
+fit of a fact on the expanded code; (3) G1, a fact about an edit of a macro; (4) G2 and G3 in
+the output of a step; (5) three properties of the case runner; (6) the cases; (7) the measure.
+This section has point 1. Points 2 to 7 are open (119.9).
+
+### 119.1 The limits of design 118.7 (point 1)
+
+1. [R119-1] **The changed range of an edit is the nodes of the edit, not its item.** An edit
+   of a node has the range of its node. An edit of a part of an item has the item as its anchor;
+   its ranges are the nodes of that part in the item node of the parser library
+   (`macros/ranges.rs`, `Part::ranges`): the visibility node; each attribute node that the
+   item of the other side does not have (the tokens decide); each comment token (a doc line or a
+   comment); the field list or the variant list; a body on one side (the block, or the `;`);
+   for each other change of the head of a declaration, the parts of the item node that are not
+   an attribute, a comment, the visibility, a member list, or the body. An added or a removed
+   item keeps the range of the item. With no parser node of the item range, the range is the
+   item (the safe side). Case: `macro119/range_attribute_only` (an attribute that comes on a
+   function is no input of the call inside the function: the class is `no cause found`, not
+   `follows`).
+2. [R119-2] **The key of a call follows the renames of the step.** The compare runs the diff
+   of pass A with the renames of the step (the outcome of the check of the step: the claims and
+   the pairs of the identity check). The item of the key is the path of the new version (an old
+   path through the rename map), and the node pairs of an item are read by its old path on the
+   two sides. Case: `macro119/call_key_rename` (the call of a renamed function pairs with its
+   old call: one difference of the arm, not a removed and an added call).
+3. [R119-3] **Calls with one key and different counts pair by the diff of their source
+   nodes.** The diff is the list diff of pass A (`semilla_syntax::diff::lcs`) on the source
+   tokens of the calls (the renames of the step on the old side; the lexer of the parser
+   library compares the tokens). Between two pairs of the diff, the calls pair in order when the
+   two sides have the same count; each other call has no partner (a real added or removed
+   call). Case: `macro119/call_count_differs` (two calls and three calls of one key: only the
+   new call is a difference).
+4. [R119-4] **A built-in macro as the whole output of a call has a region.** `line!()`,
+   `column!()`, and `file!()` give a node with the span of the outermost call and the context of
+   the source (design 117.2). After the expansion the tree has no macro call, so no node is a
+   copy of a call: the driver gives a node with the context of the source and the exact byte
+   range of the call site of an expansion the region of that expansion (`origin/marks.rs`,
+   `Calls`). The list of the expansions of the crate comes from the compiler: a new empty
+   expansion has the next index (`LocalExpnId::fresh_empty`), and an expansion with no data
+   has the root hash. Two expansions with one call site keep the first (the outer one). The
+   relation of the node stays `a`, and the reader takes it as no copy (its text differs from
+   the source text of the call). Tests: `semilla-normal/tests/macros.rs` (the region of
+   `here!()` is `67u32`), the case `macro119/line_whole_output` (a call that moves one line has
+   one difference, `no cause found`; before, no difference).
+
+5. [R119-4, the reader] **The first node of a region has the range of its whole text.** The
+   code file gives the text of a region between the two marks of its first node, so the text
+   has no mark of that node. The reader gives the first node the range of the text with no
+   layout (`Virtual::marked`). A region of one node (the literal of `line!()`, `cfg!`, a
+   `concat!`) has a node now, and the text of a difference at the first node is that node.
+6. [R119-2, the changed ranges] **A renamed name is a changed token of the source.** The pairs
+   of the calls come from the diff with the renames of the step; the changed ranges come from
+   the diff with no rename map, so a copy of a renamed name is a copy of a changed range (the
+   rename is an edit that a fact states).
+
+Decided by Claude: R119-4 is a rule of the driver on the data of the compiler (a span and the
+call site of an expansion), with no name of a macro. The empty expansion that the count makes is
+in no span, so no record and no build output reads it.
+
+### 119.2 The results of point 1
+
+**The cases** (`macro119/`, each with an intent file; the expectation before the run, then the
+result):
+
+| Case | Expected | Result |
+|---|---|---|
+| `range_attribute_only` | `here` at line 9: 1 difference, `no cause found` (before: `follows`) | as expected after a fix: an attribute edit has no node on the old side, so its old range is empty, not the item |
+| `call_key_rename` | `pick` paired: 1 difference, `open: a changed definition` (before: a removed and an added call) | as expected |
+| `call_count_differs` | `pick!(5)` added: 1 difference, `from an edit` (before: 2 removed and 3 added calls) | as expected |
+| `line_whole_output` | `here` at line 9: 1 difference `8u32` → `9u32`, `no cause found` (before: no difference) | as expected after the reader rule of R119-4; the step has a map check mismatch at `probe::at` (part 1): no entry of the step reads the expanded code yet (point 4) |
+
+**The changed expected texts** (each read): `macro118/call_added_removed`: the text of a
+difference at the first node of a region is that node (`1  *  2`, before `1 … 2`);
+`macro118/proc_derive_unchanged_crate`: the derive call of a renamed struct pairs with its old
+call (one call with 4 differences `follows`, before an added and a removed call). No other
+expected text changes. The case set has 1086 cases.
+
+**Mutations** (each one on the cases of `macro118/` and `macro119/`): the whole item as the
+range of a part edit fails `range_attribute_only`; no rename in the path of the key fails
+`call_key_rename`; no diff pairs fails `call_count_differs`; no call-site region in the driver
+fails `line_whole_output` (and `semilla-normal/tests/macros.rs`); no range of the first node fails
+`line_whole_output`, `call_count_differs`, and `macro118/call_added_removed`. The diff with no
+rename map for the node pairs survives: in `call_key_rename` the function has no node pair on
+either side, so the key is the same (a known gap of the cases).
+
+### 119.9 What is left
+
+Points 2 to 7 of the plan: the fit of a fact on the expanded nodes (R116-5 goes), G1 for an
+edit of a macro definition and for code inside a call, G2 and G3 in the output of a step (the
+join with the lines of design 63, 65, 112.1-4, 112.1-5), the three properties of the case
+runner, the other cases of `macro119/`, and the measure on three training pull requests.
+
+Limits of point 1: the changed range of a doc line or a comment is each comment token of the
+item; the node pairs of an item with no body are not read (its calls pair by the key with no
+node pair); the list of the expansions needs one empty expansion of the compiler (R119-4).

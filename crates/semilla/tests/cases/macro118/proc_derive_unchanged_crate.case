@@ -127,24 +127,12 @@ remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no proposal; 4 proposed b
     lines: probe/src/main.rs:2, probe/src/main.rs:5, probe/src/main.rs:-2, probe/src/main.rs:-5
 === command semilla expand --macros --step 0
 exit: 0
-Macro calls with a difference of expanded code: 3 (design 118: data only; no result of the step reads it)
+Macro calls with a difference of expanded code: 2 (design 118: data only; no result of the step reads it)
 
-`derive` at probe/src/main.rs:1 (added)
-  differences: 1 follows
-  follows (1 of 1):
-    old: (no node)
-    new: Label … pub fn name () -> &'static  str   {
-                  "Label" 
-             }
-    origins: none
-    chain: #[derive] (crate `core`); #[derive(pm::Named)] (pm/src/lib.rs:4)
-    changed definitions: none
-    changed inputs: probe/src/main.rs:1
-
-`derive` at probe/src/main.rs:1 (removed)
-  differences: 1 follows
-  follows (1 of 1):
-    old: Tagged … pub fn name () -> &'static  str   {
+`derive` at probe/src/main.rs:1
+  differences: 4 follows
+  follows (1 of 4):
+    old: pub fn name () -> &'static  str   {
                   "Tagged" 
              }
     new: (no node)

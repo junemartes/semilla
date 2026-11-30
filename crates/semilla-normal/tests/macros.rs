@@ -11,8 +11,8 @@ use semilla_normal::run_cargo_check;
 
 /// The source of the crate: a call that passes its argument through, a `macro_rules!` macro
 /// with two arms and three calls, a macro whose expansion calls a second macro, a built-in
-/// derive, a macro that makes an item, `println!`, and a derive of a proc macro of the
-/// workspace that makes its tokens from text.
+/// derive, a macro that makes an item, `println!`, a derive of a proc macro of the workspace
+/// that makes its tokens from text, and a macro whose whole output is `line!()`.
 const LIB: &str = r#"pub fn f(x: u32) -> u32 {
     x + 1
 }
@@ -71,6 +71,16 @@ pub fn say() {
 
 #[derive(pm::Named)]
 pub struct Tagged;
+
+macro_rules! here {
+    () => {
+        line!()
+    };
+}
+
+pub fn here_line() -> u32 {
+    here!()
+}
 "#;
 
 /// The proc macro crate: a derive that makes an impl from text.
@@ -360,6 +370,13 @@ fn the_macro_record_has_the_text_the_origin_and_the_chain_of_each_node_and_each_
     // A proc macro that makes its tokens from text: each node has the call site.
     let named = record.regions("pm::Named");
     assert!(record.nodes(named[0]).iter().all(|row| row[3] == "c"), "{named:?}");
+    // A built-in macro as the whole output of a call: the literal has the span of the call in the
+    // source with no expansion, and it is the region of that call (not a copy: other text).
+    let here = record.regions("here");
+    assert_eq!(here.len(), 1, "{here:?}");
+    assert_eq!(record.plain(here[0]), "67u32");
+    let row = record.nodes(here[0])[0];
+    assert_eq!((&row[3], record.source(row, LIB)), (&serde_json::json!("a"), Some("here!()")));
     // The definition entries: the kind and the identity of each one. The path of an entry is the
     // path of the definition (`core::macros::assert_eq`), not the path by which this crate sees it.
     let kinds: HashMap<String, (String, String)> = record

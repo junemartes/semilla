@@ -51,6 +51,18 @@ impl Virtual {
         }
     }
 
+    /// [R119-4] The marked text of a region. The text of the code file has no mark of the first
+    /// node of the region (the text is the part between its two marks), so the first node gets
+    /// the range of the whole text with no layout: a region of one node (a literal of `line!()`)
+    /// has a node too.
+    fn marked(text: &str, first: usize) -> Marked {
+        let mut marked = Marked::new(text);
+        let start = marked.plain.len() - marked.plain.trim_start().len();
+        let end = marked.plain.trim_end().len().max(start);
+        marked.ranges.entry(first).or_insert((start, end));
+        marked
+    }
+
     /// Adds the module of the call pair `pair` with the regions of `call`.
     fn add(&mut self, pair: usize, call: &Call, side: &Side<'_>, codes: &BTreeMap<usize, semilla_core::macros::Code>) {
         let start = self.text.len();
@@ -58,7 +70,7 @@ impl Virtual {
         call.regions.iter().for_each(|index| {
             let region = &side.record.index.r[*index];
             let code = codes.get(&region.m);
-            let marked = code.map_or_default(|code| Marked::new(&code.t));
+            let marked = code.map_or_default(|code| Self::marked(&code.t, region.m));
             let (before, after) = Self::wrap(&region.k);
             self.text.push_str(before);
             let offset = self.text.len();
