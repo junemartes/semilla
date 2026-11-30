@@ -920,13 +920,7 @@ fn comment_problems(output: &str, old: &BTreeMap<String, Vec<u8>>, new: &BTreeMa
             .map(|line| semilla_core::text::inline(line).trim_end().to_string())
             .collect()
     };
-    // The lines of the `docs` facts, for an output that shows the positions (`status --verbose`).
-    let mut docs_lines: BTreeSet<Line> = BTreeSet::new();
-    for fact in facts(output).iter().filter(|fact| fact.head.ends_with("[docs]")) {
-        for list in fact.subs.iter().filter_map(|sub| sub.strip_prefix("lines: ")) {
-            docs_lines.extend(position_lines(list).unwrap_or_default());
-        }
-    }
+    let docs_lines = docs_fact_lines(output);
     for fact in facts(output) {
         for comment in comment_subs(&fact.subs).1 {
             let Some((_, rest)) = comment.head.split_once(NO_EDIT) else { continue };
@@ -995,16 +989,7 @@ fn comment_problems(output: &str, old: &BTreeMap<String, Vec<u8>>, new: &BTreeMa
                 problems.push(format!("the comment tokens of the new tree at the position do not give the text of a comment with no edit: {}\n      the tree: {in_tree:?}\n      the output: {in_output:?}", comment.head));
                 continue;
             }
-            let in_old = old.iter().filter(|(path, _)| path.as_bytes().ends_with(b".rs")).any(|(_, bytes)| {
-                let mut next = 0;
-                for (_, _, part) in tree_comments(&String::from_utf8_lossy(bytes)) {
-                    if parts.get(next).is_some_and(|(_, _, wanted)| *wanted == part) {
-                        next += 1;
-                    }
-                }
-                next == parts.len()
-            });
-            if !in_old {
+            if !comment_in_old_tree(old, &parts) {
                 problems.push(format!(
                     "no file of the old tree has the comment tokens of a comment with no edit: {}",
                     comment.head
@@ -1024,6 +1009,30 @@ fn comment_problems(output: &str, old: &BTreeMap<String, Vec<u8>>, new: &BTreeMa
         ));
     }
     problems
+}
+
+/// The lines of the `docs` facts, for an output that shows the positions (`status --verbose`).
+fn docs_fact_lines(output: &str) -> BTreeSet<Line> {
+    let mut docs_lines: BTreeSet<Line> = BTreeSet::new();
+    for fact in facts(output).iter().filter(|fact| fact.head.ends_with("[docs]")) {
+        for list in fact.subs.iter().filter_map(|sub| sub.strip_prefix("lines: ")) {
+            docs_lines.extend(position_lines(list).unwrap_or_default());
+        }
+    }
+    docs_lines
+}
+
+/// True if one Rust file of the old tree has the comment tokens `parts`, in the same order.
+fn comment_in_old_tree(old: &BTreeMap<String, Vec<u8>>, parts: &[(usize, usize, String)]) -> bool {
+    old.iter().filter(|(path, _)| path.as_bytes().ends_with(b".rs")).any(|(_, bytes)| {
+        let mut next = 0;
+        for (_, _, part) in tree_comments(&String::from_utf8_lossy(bytes)) {
+            if parts.get(next).is_some_and(|(_, _, wanted)| *wanted == part) {
+                next += 1;
+            }
+        }
+        next == parts.len()
+    })
 }
 
 /// The two equal sides of a text "`OLD` → `NEW`", if a fact line has them.
@@ -1941,7 +1950,35 @@ fn map_problems(work: &mut Work, folder: &Path, output: &str, state: &str, refac
         ));
         return Ok(problems);
     };
-    // Checked: each entry has a kind, a source, and a check: `◆ fN KIND (SOURCE; RULE, …): TEXT`.
+    let entries = checked_entries(output, state, &mut problems);
+    // Minimal: a pure refactor has zero real edits.
+    if refactor && short[2] != 0 {
+        problems.push(format!("{state}: a pure refactor has {} real edit(s)", short[2]));
+    }
+    let run = work.semilla(folder, &["expand".to_string(), "--step".to_string(), "0".to_string()])?;
+    let Some(full) = run.stdout.lines().find_map(map_counts) else {
+        problems.push(format!("{state}: the full text has no coverage line `changed nodes: …`"));
+        return Ok(problems);
+    };
+    // The full text of a step with no printed record on this machine is the syntax tree computed
+    // again with no data of the compiler (R76.1-1): its map can differ, and it says so.
+    let again = run.stdout.contains("this machine has no record of the output of step");
+    if full != short && !again {
+        problems.push(format!(
+            "{state}: the counts of the step output {short:?} are not the counts of the full text {full:?}"
+        ));
+    }
+    node_problems(output, &run.stdout, state, &entries, again, full, &mut problems);
+    // Property 18 (R98.5-1): each graph change is in exactly one entry of the map.
+    if !again {
+        problems.extend(control_map_problems(output, &run.stdout, state));
+    }
+    Ok(problems)
+}
+
+/// The entries of the step output. Checked: each entry has a kind, a source, and a check:
+/// `◆ fN KIND (SOURCE; RULE, …): TEXT`.
+fn checked_entries(output: &str, state: &str, problems: &mut Vec<String>) -> BTreeSet<String> {
     let mut entries: BTreeSet<String> = BTreeSet::new();
     // [R106.21-2] The entries that a short reference names: each one is an entry of the output.
     let mut named: BTreeSet<String> = BTreeSet::new();
@@ -1981,27 +2018,16 @@ fn map_problems(work: &mut Work, folder: &Path, output: &str, state: &str, refac
     for id in named.difference(&entries) {
         problems.push(format!("{state}: a short reference names `{id}`, and the output has no such entry"));
     }
-    // Minimal: a pure refactor has zero real edits.
-    if refactor && short[2] != 0 {
-        problems.push(format!("{state}: a pure refactor has {} real edit(s)", short[2]));
-    }
-    let run = work.semilla(folder, &["expand".to_string(), "--step".to_string(), "0".to_string()])?;
-    let Some(full) = run.stdout.lines().find_map(map_counts) else {
-        problems.push(format!("{state}: the full text has no coverage line `changed nodes: …`"));
-        return Ok(problems);
-    };
-    // The full text of a step with no printed record on this machine is the syntax tree computed
-    // again with no data of the compiler (R76.1-1): its map can differ, and it says so.
-    let again = run.stdout.contains("this machine has no record of the output of step");
-    if full != short && !again {
-        problems.push(format!(
-            "{state}: the counts of the step output {short:?} are not the counts of the full text {full:?}"
-        ));
-    }
+    entries
+}
+
+/// The problems of the node lines `nI` of the full text `stdout`: each node is in exactly one
+/// entry of the step output, and the count of the nodes that are not mapped is `full[4]`.
+fn node_problems(output: &str, stdout: &str, state: &str, entries: &BTreeSet<String>, again: bool, full: [usize; 5], problems: &mut Vec<String>) {
     let total = full[0];
     let mut seen: BTreeMap<usize, usize> = BTreeMap::new();
     let mut open = 0;
-    for line in run.stdout.lines() {
+    for line in stdout.lines() {
         let Some(rest) = line.strip_prefix("      n") else { continue };
         let Some((number, tail)) = rest.split_once(' ') else { continue };
         let Ok(number) = number.parse::<usize>() else { continue };
@@ -2052,11 +2078,6 @@ fn map_problems(work: &mut Work, folder: &Path, output: &str, state: &str, refac
             "{state}: each changed node must be in exactly one entry: in two entries {twice:?}, in no entry {missing:?}, not a node {extra:?}"
         ));
     }
-    // Property 18 (R98.5-1): each graph change is in exactly one entry of the map.
-    if !again {
-        problems.extend(control_map_problems(output, &run.stdout, state));
-    }
-    Ok(problems)
 }
 
 /// The problems of the control flow section of `status --verbose` (design 60, R60.4-6): the
@@ -3499,27 +3520,7 @@ fn each_case_gives_its_expected_text_and_keeps_the_properties() {
         .iter()
         .filter(|case| filter.as_ref().is_none_or(|filter| filter.split(',').any(|part| case.id.contains(part))))
         .collect();
-    let next = AtomicUsize::new(0);
-    let results: Mutex<Vec<(usize, Result<Outcome, String>)>> = Mutex::new(Vec::new());
-    let threads = std::thread::available_parallelism().map_or(4, std::num::NonZero::get);
-    std::thread::scope(|scope| {
-        for _ in 0..threads {
-            // The matcher of the patterns calls itself once for each character that a `.*`
-            // takes, so a pattern over a long output needs a large stack (batch 11b: one more
-            // line of the output was past the default size of 2 MB).
-            let worker = std::thread::Builder::new().stack_size(64 << 20).spawn_scoped(scope, || {
-                loop {
-                    let index = next.fetch_add(1, Ordering::SeqCst);
-                    let Some(case) = cases.get(index) else { break };
-                    let result = check(case);
-                    results.lock().unwrap().push((index, result));
-                }
-            });
-            worker.expect("a thread of the case runner starts");
-        }
-    });
-    let mut results = results.into_inner().unwrap();
-    results.sort_by_key(|(index, _)| *index);
+    let (results, threads) = run_cases(&cases);
     let mut problems: Vec<String> = Vec::new();
     let (mut written, mut known_count, mut runs) = (0, 0, 0);
     let mut no_positions: Vec<&str> = Vec::new();
@@ -3546,26 +3547,7 @@ fn each_case_gives_its_expected_text_and_keeps_the_properties() {
         if let Some(problem) = pass_b.result(&case.id, differences, write) {
             failed.push(("pass_b_off", problem));
         }
-        if case.expected.as_deref() != Some(text.as_str()) {
-            if write {
-                std::fs::write(&case.file, format!("{}=== expected\n{text}", case.head)).unwrap();
-                written += 1;
-            } else {
-                match &case.expected {
-                    Some(expected) => failed.push((
-                        "expected",
-                        format!(
-                            "the result is not the expected text (`-` expected, `+` now):\n{}",
-                            difference(expected, &text)
-                        ),
-                    )),
-                    None => failed.push((
-                        "expected",
-                        "the case has no expected text; run the test with `SEMILLA_CASES_WRITE=1` and review the text".to_string(),
-                    )),
-                }
-            }
-        }
+        written += usize::from(compare_expected(case, &text, write, &mut failed));
         for (check, cause) in &case.known {
             if failed.iter().any(|(name, _)| name == check) {
                 known_count += 1;
@@ -3593,6 +3575,72 @@ fn each_case_gives_its_expected_text_and_keeps_the_properties() {
         no_positions.len(),
         no_positions.join(", ")
     );
+    print_property_counts();
+    assert!(
+        problems.is_empty(),
+        "{} problem(s) in the case set:\n{}",
+        problems.len(),
+        problems.join("\n")
+    );
+}
+
+/// The result of the case with an index in the list of the selected cases.
+type CaseResult = (usize, Result<Outcome, String>);
+
+/// Runs the cases on one thread for each CPU. The results have the order of `cases`.
+fn run_cases(cases: &[&Case]) -> (Vec<CaseResult>, usize) {
+    let next = AtomicUsize::new(0);
+    let results: Mutex<Vec<CaseResult>> = Mutex::new(Vec::new());
+    let threads = std::thread::available_parallelism().map_or(4, std::num::NonZero::get);
+    std::thread::scope(|scope| {
+        for _ in 0..threads {
+            // The matcher of the patterns calls itself once for each character that a `.*`
+            // takes, so a pattern over a long output needs a large stack (batch 11b: one more
+            // line of the output was past the default size of 2 MB).
+            let worker = std::thread::Builder::new().stack_size(64 << 20).spawn_scoped(scope, || {
+                loop {
+                    let index = next.fetch_add(1, Ordering::SeqCst);
+                    let Some(case) = cases.get(index) else { break };
+                    let result = check(case);
+                    results.lock().unwrap().push((index, result));
+                }
+            });
+            worker.expect("a thread of the case runner starts");
+        }
+    });
+    let mut results = results.into_inner().unwrap();
+    results.sort_by_key(|(index, _)| *index);
+    (results, threads)
+}
+
+/// Compares the result `text` of a case with its expected text. With `write`, the expected
+/// text becomes `text`, and the result is true. Else a difference is a failed check.
+fn compare_expected(case: &Case, text: &str, write: bool, failed: &mut Vec<(&'static str, String)>) -> bool {
+    if case.expected.as_deref() == Some(text) {
+        return false;
+    }
+    if write {
+        std::fs::write(&case.file, format!("{}=== expected\n{text}", case.head)).unwrap();
+        return true;
+    }
+    match &case.expected {
+        Some(expected) => failed.push((
+            "expected",
+            format!(
+                "the result is not the expected text (`-` expected, `+` now):\n{}",
+                difference(expected, text)
+            ),
+        )),
+        None => failed.push((
+            "expected",
+            "the case has no expected text; run the test with `SEMILLA_CASES_WRITE=1` and review the text".to_string(),
+        )),
+    }
+    false
+}
+
+/// Prints the counts of the checks of properties 15 and 17 that a case can skip.
+fn print_property_counts() {
     println!(
         "property 15 (the index): {} record folder(s), {} pair(s) of folders",
         INDEX_FOLDERS.load(Ordering::SeqCst),
@@ -3623,12 +3671,6 @@ fn each_case_gives_its_expected_text_and_keeps_the_properties() {
         "property 17 (the hints of the method form, R107.4-1): {} hint(s) checked as they are, {} with no intent crate of the trees (the facade does not compile)",
         METHOD_HINTS.load(Ordering::SeqCst),
         METHOD_HINTS_NO_FACADE.load(Ordering::SeqCst)
-    );
-    assert!(
-        problems.is_empty(),
-        "{} problem(s) in the case set:\n{}",
-        problems.len(),
-        problems.join("\n")
     );
 }
 

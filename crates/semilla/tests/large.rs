@@ -126,14 +126,23 @@ fn body(module: usize, slot: u32, first: &str, second: &str, blocks: usize, inde
 /// The text of one module of the base tree.
 fn module_text(module: usize) -> String {
     let name = MODULES[module];
-    let ty = type_name(module);
     let before = MODULES[(module + MODULES.len() - 1) % MODULES.len()];
     let mut numbers = Numbers::of(module, 99);
     let mut out = String::new();
     let _ = write!(out, "//! The {name} part of the depot. The numbers have no meaning.\n\n");
     let _ = write!(out, "use crate::{before}::{before}_step0;\nuse std::fmt;\n\n");
+    record_items(&mut out, module);
+    trait_and_pair_items(&mut out, module, &mut numbers);
+    holder_and_generic_items(&mut out, module, &mut numbers);
+    step_and_macro_items(&mut out, module, &mut numbers);
+    module_tests(&mut out, module);
+    out
+}
 
-    // The record, its impl, and a trait impl of the standard library.
+/// The record of a module, its impl, and a trait impl of the standard library.
+fn record_items(out: &mut String, module: usize) {
+    let name = MODULES[module];
+    let ty = type_name(module);
     let _ = write!(
         out,
         "/// A record of the {name} part.\n#[derive(Debug, Clone, PartialEq)]\npub struct {ty}Record {{\n    pub id: u32,\n    pub weight: u32,\n    pub marks: Vec<u32>,\n}}\n\n"
@@ -156,8 +165,12 @@ fn module_text(module: usize) -> String {
         out,
         "impl fmt::Display for {ty}Record {{\n    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {{\n        write!(f, \"{{}}:{{}}\", self.id, self.weight)\n    }}\n}}\n\n"
     );
+}
 
-    // A trait with a default method, and its impl.
+/// A trait with a default method and its impl, and a generic type with a generic impl.
+fn trait_and_pair_items(out: &mut String, module: usize, numbers: &mut Numbers) {
+    let name = MODULES[module];
+    let ty = type_name(module);
     let _ = write!(
         out,
         "/// The score of a value of the {name} part.\npub trait {ty}Score {{\n    /// Gives the score for a seed.\n    fn score(&self, seed: u32) -> u32;\n\n    /// Gives the grade: a small number from the score.\n    fn grade(&self, seed: u32) -> u32 {{\n        let mut acc = self.score(seed);\n        acc = acc.wrapping_add({});\n        acc % {}\n    }}\n}}\n\n",
@@ -190,8 +203,12 @@ fn module_text(module: usize) -> String {
         "/// Uses a pair of two numbers.\npub fn {name}_pair_use(a: u32, b: u32) -> u32 {{\n    let pair = {ty}Pair {{ left: a, right: b }};\n    pair.count_above({}).wrapping_add(pair.larger())\n}}\n\n",
         numbers.range(2, 90)
     );
+}
 
-    // A type that holds a value.
+/// A type that holds a value, and generic functions.
+fn holder_and_generic_items(out: &mut String, module: usize, numbers: &mut Numbers) {
+    let name = MODULES[module];
+    let ty = type_name(module);
     let _ = write!(
         out,
         "/// A value with a count of its reads.\n#[derive(Debug, Clone)]\npub struct {ty}Holder {{\n    pub value: u32,\n    pub count: u32,\n}}\n\n"
@@ -222,8 +239,13 @@ fn module_text(module: usize) -> String {
         mark(module, FOLD),
         numbers.range(3, 900)
     );
+}
 
-    // Plain functions. Step 1 calls step 0. Step 2 calls a different module.
+/// Plain functions: step 1 calls step 0, step 2 calls a different module. A macro and its
+/// calls.
+fn step_and_macro_items(out: &mut String, module: usize, numbers: &mut Numbers) {
+    let name = MODULES[module];
+    let before = MODULES[(module + MODULES.len() - 1) % MODULES.len()];
     for step in 0..3u32 {
         let mut calls = Vec::new();
         if step == 1 {
@@ -250,9 +272,13 @@ fn module_text(module: usize) -> String {
         "/// Adds two numbers and a fixed number to the start value.\npub fn {name}_sum_of(x: u32, y: u32) -> u32 {{\n    {name}_sum!(x, y, {})\n}}\n\n/// Adds a number two times to the start value.\npub fn {name}_sum_twice(x: u32) -> u32 {{\n    {name}_sum!(x, x)\n}}\n\n",
         numbers.range(2, 90)
     );
+}
 
-    // The tests of the module.
-    out += "#[cfg(test)]\nmod tests {\n    use super::*;\n\n";
+/// The tests of a module.
+fn module_tests(out: &mut String, module: usize) {
+    let name = MODULES[module];
+    let ty = type_name(module);
+    *out += "#[cfg(test)]\nmod tests {\n    use super::*;\n\n";
     let _ = write!(
         out,
         "    #[test]\n    fn the_record_keeps_its_fields() {{\n        let record = {ty}Record::new(3, 4);\n        assert_eq!(record.id, 3);\n        assert_eq!(record.weight, 4);\n        assert_eq!(record.total(9), {});\n    }}\n\n",
@@ -267,7 +293,6 @@ fn module_text(module: usize) -> String {
         "    #[test]\n    fn the_sum_starts_at_the_fixed_value() {{\n        assert_eq!({name}_sum_twice(0), {});\n    }}\n}}\n",
         mark(module, SUM)
     );
-    out
 }
 
 /// The base tree of the fixture: a workspace with the crate `depot`.
