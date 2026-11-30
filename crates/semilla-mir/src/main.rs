@@ -54,6 +54,7 @@ mod consts;
 mod effects;
 mod expand;
 mod front;
+mod frontnames;
 mod graph;
 mod harness;
 mod inline;

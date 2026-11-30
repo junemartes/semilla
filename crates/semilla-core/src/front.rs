@@ -40,6 +40,10 @@ pub struct Record {
     pub names: Vec<RecordName>,
     #[serde(default)]
     pub off: Vec<RecordOff>,
+    /// [R112.2-8] The meaning of each name of the source, in the form of the name record.
+    /// `None`: a record of an earlier driver.
+    #[serde(default)]
+    pub paths: Option<crate::namerec::Record>,
 }
 
 /// One item of a record (see the driver, `front.rs`).
@@ -162,6 +166,8 @@ pub struct FrontIndex {
     off: BTreeMap<(String, String), OffItem>,
     /// The crate root modules.
     crates: BTreeSet<String>,
+    /// [R112.2-8] The names of the source of the units, when each record has them.
+    pub early: Option<Box<crate::frontnames::EarlyNames>>,
 }
 
 /// [R112.2-1] The front end record of one tree in a check of a step.
@@ -183,8 +189,12 @@ const NEAREST: usize = 3;
 impl FrontIndex {
     /// The index of the records of the units of one tree.
     pub fn new<'a>(records: impl IntoIterator<Item = &'a Record>) -> FrontIndex {
+        let records: Vec<&Record> = records.into_iter().collect();
         let mut index = FrontIndex::default();
-        records.into_iter().for_each(|record| index.add(record));
+        for record in &records {
+            index.add(record);
+        }
+        index.early = crate::frontnames::EarlyNames::new(records.iter().map(|record| record.paths.as_ref())).map(Box::new);
         index
     }
 

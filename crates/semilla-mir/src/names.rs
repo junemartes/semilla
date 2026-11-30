@@ -152,7 +152,7 @@ fn path(tcx: TyCtxt<'_>, def_id: DefId) -> String {
 
 /// True for a definition of the record: an item, a member, an associated item. A closure, a
 /// constant block, a generic parameter, and an opaque type are not.
-fn wanted(kind: DefKind) -> bool {
+pub(crate) fn wanted(kind: DefKind) -> bool {
     matches!(
         kind,
         DefKind::Mod

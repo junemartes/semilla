@@ -253,3 +253,69 @@ fn the_front_end_record_has_the_items_the_names_the_removed_items_and_the_calls_
     assert!(has(&failed_items, "probe::broken function src/lib.rs:45"), "{failed_items:#?}");
     assert!(has(&failed_items, "probe::made_fn function src/lib.rs:7"), "{failed_items:#?}");
 }
+
+/// A function whose names have each kind of meaning at the end of the expansion: a local, a
+/// function, a constructor, a module, a method, and an associated constant of a type.
+const NAMES: &str =
+    "\npub fn total(count: u32) -> u32 {\n    let step = made_fn();\n    count + step + inner::Block.size() + inner::Block::SIDE\n}\n";
+
+/// The names of the part `paths` of a record in the file `src/lib.rs` with the text `source`,
+/// as `NAME MEANING`: `local`, `type check`, or the def path of the definition.
+fn meanings(record: &serde_json::Value, source: &str) -> Vec<String> {
+    let paths = &record["paths"];
+    let defs = paths["d"].as_array().expect("a list of definitions");
+    let lib = paths["f"]
+        .as_array()
+        .expect("a list of files")
+        .iter()
+        .position(|file| file == "src/lib.rs")
+        .expect("the file of the crate");
+    paths["p"]
+        .as_array()
+        .expect("a list of names")
+        .iter()
+        .filter_map(|name| {
+            let [file, start, end, target] = [0, 1, 2, 3].map(|at| name[at].as_i64().unwrap_or(-9));
+            let text = source.get(usize::try_from(start).ok()?..usize::try_from(end).ok()?)?;
+            let meaning = match target {
+                -1 => "local".to_string(),
+                -2 => "type check".to_string(),
+                at => defs.get(usize::try_from(at).ok()?)?["p"].as_str()?.to_string(),
+            };
+            (usize::try_from(file).ok()? == lib).then(|| format!("{text} {meaning}"))
+        })
+        .collect()
+}
+
+#[test]
+fn the_front_end_record_has_the_meaning_of_each_name_of_the_source_that_the_resolver_gives() {
+    Probe::ensure_driver();
+    let probe = Probe {
+        scratch: PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("semilla-normal-front-names"),
+    };
+    let source = format!("{SOURCE}{NAMES}");
+    let records = probe.records("names", &source);
+    let library = &records
+        .iter()
+        .find(|(file, _)| file.contains(".lib."))
+        .unwrap_or_else(|| panic!("no record of the library: {records:#?}"))
+        .1;
+    let found = meanings(library, &source);
+    for wanted in [
+        "count local",
+        "step local",
+        "made_fn probe::made_fn",
+        "inner probe::inner",
+        "Block probe::inner::Block",
+        "size type check",
+        "SIDE type check",
+    ] {
+        assert!(found.iter().any(|line| line == wanted), "{wanted}\n{found:#?}");
+    }
+    // A method name and an associated item of a type never get a definition before the type
+    // check.
+    assert!(
+        !found.iter().any(|line| line.starts_with("size probe") || line.starts_with("SIDE probe")),
+        "{found:#?}"
+    );
+}

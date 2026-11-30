@@ -10,6 +10,7 @@ use std::sync::Arc;
 
 use ast::{HasGenericArgs, HasName};
 use semilla_core::front::{FrontIndex, FrontState, Lookup};
+use semilla_core::frontnames::{Early, EarlyNames};
 use semilla_core::namerec::{NameIndex, Target};
 use semilla_syntax::Workspace;
 use semilla_syntax::rs::{self, AstNode, NodeOrToken, SyntaxElement, SyntaxKind, SyntaxNode, T, TextRange, TextSize, ast};
@@ -165,10 +166,17 @@ impl Definition {
 
 /// The records of a version for the fit.
 enum Records<'a> {
-    Index(&'a FrontIndex, &'a NameIndex),
+    Index(&'a FrontIndex, Meanings<'a>),
     /// The two records of the version are not both there: the cause, as the end of a sentence.
     /// The fit then waits; no other source gives a name.
     Waits(String),
+}
+
+/// The source of the meaning of a name of the code: the name record, or before it the names of
+/// the front end record (R112.2-8).
+enum Meanings<'a> {
+    Full(&'a NameIndex),
+    Early(&'a EarlyNames),
 }
 
 /// One version for the fit: its tree, its files parsed at the first use, and its records.
@@ -243,9 +251,13 @@ impl<'a> Code<'a> {
             ))
         };
         match (self.front.as_deref(), self.names.as_deref()) {
-            (Some(FrontState::Index(front)), Some(names)) => Records::Index(front, names),
+            (Some(FrontState::Index(front)), Some(names)) => Records::Index(front, Meanings::Full(names)),
+            (Some(FrontState::Index(front)), None) => front
+                .early
+                .as_ref()
+                .map_or_else(waits, |early| Records::Index(front, Meanings::Early(early))),
             (Some(FrontState::Gap(cause)), _) => Records::Waits(format!("; the compiler did not see the code of {version}: {cause} ({RULE_FRONT})")),
-            (None | Some(FrontState::Index(_) | FrontState::Waits), _) => waits(),
+            (None | Some(FrontState::Waits), _) => waits(),
         }
     }
 
@@ -279,10 +291,24 @@ impl<'a> Code<'a> {
                     return Named::Unknown;
                 };
                 let (start, end) = (usize::from(range.start()), usize::from(range.end()));
-                match names.targets_in(file, start, end).find(|(from, to, _)| (*from, *to) == (start, end)) {
-                    Some((_, _, Target::Local)) => Named::Local,
-                    Some((_, _, Target::Def(at))) => names.defs.get(at).map_or(Named::Unknown, |def| Named::Def(self.definition(def))),
-                    None => Named::Unknown,
+                let (index, meaning) = match names {
+                    Meanings::Full(names) => (
+                        names,
+                        names
+                            .targets_in(file, start, end)
+                            .find(|(from, to, _)| (*from, *to) == (start, end))
+                            .map_or(Early::None, |(_, _, target)| Early::Known(target)),
+                    ),
+                    Meanings::Early(early) => (&early.index, early.meaning(file, start, end)),
+                };
+                match meaning {
+                    Early::Known(Target::Local) => Named::Local,
+                    Early::Known(Target::Def(at)) => index.defs.get(at).map_or(Named::Unknown, |def| Named::Def(self.definition(def))),
+                    Early::TypeCheck => Named::Waits(format!(
+                        "; {WAITS}: the type check gives the meaning of the name, so it needs the name record of the compiler for {} ({RULE_FRONT})",
+                        crate::astmap::version_words(self.side)
+                    )),
+                    Early::None => Named::Unknown,
                 }
             }
             Records::Waits(cause) => Named::Waits(cause),
