@@ -205,6 +205,29 @@ fn the_front_end_record_has_the_items_the_names_the_removed_items_and_the_calls_
     ] {
         assert!(has(&lib_items, item), "{item}\n{all}");
     }
+    // The self type and the trait of each impl, as the resolver gives them.
+    let heads: Vec<String> = library["items"]
+        .as_array()
+        .expect("a list of items")
+        .iter()
+        .filter_map(|item| {
+            Some(format!(
+                "{} {}",
+                item["p"].as_str()?,
+                item["i"]
+                    .as_array()?
+                    .iter()
+                    .filter_map(|part| part.as_str())
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            ))
+        })
+        .collect();
+    assert!(has(&heads, "probe::inner::{impl#0} probe::inner::Block  "), "{heads:#?}");
+    assert!(
+        has(&heads, "probe::inner::{impl#1} probe::inner::Block probe::inner::Shape Shape"),
+        "{heads:#?}"
+    );
     // A name through a glob import, and a name through a re-export with a new name.
     assert!(has(&lib_names, "probe Block t probe::inner::Block g"), "{all}");
     assert!(has(&lib_names, "probe::outer Brick t probe::inner::Block u"), "{all}");

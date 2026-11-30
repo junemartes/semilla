@@ -231,21 +231,19 @@ fn the_check_on_a_stored_step_gives_the_result_of_the_step_for_each_statement() 
 }
 
 #[test]
-fn a_pair_of_code_holds_by_the_syntax_in_a_fast_step() {
-    // [R110.4-1] With `--fast` and no background check, the two forms of the pair of code hold by
-    // the syntax: the step is stored, and the lines of the statement are a form that holds.
+fn a_pair_of_code_waits_for_the_front_end_in_a_fast_step() {
+    // [R112.2-1] With `--fast`, no background check, and no record in the store, the scope of
+    // the pair of code needs the record of the compiler: the statement waits for the front end,
+    // and the cause says so.
     for (file, text) in [("methods.rs", METHODS), ("attributes.rs", ATTRIBUTES)] {
         let dir = common::TestDir::new();
         let repo = repo(dir.path());
         let path = format!(".semilla/intent/{file}");
         write(&repo, &path, text);
         let (code, out) = run_with(&repo, &["step", "clamp", "--fast", "--intent", &path], &[("SEMILLA_NO_WORKER", "1")]);
-        assert_eq!(code, 0, "{out}");
-        assert!(out.contains("accepted (phase 1;"), "{out}");
+        assert_eq!(code, 1, "{out}");
         assert!(
-            out.lines()
-                .any(|line| line.trim_start().starts_with("✓ a1 same: rewrite")
-                    && line.contains("(holds: the closure pair fits 1 site(s) by the syntax")),
+            out.contains("waits for the front end: the name needs the record of the compiler"),
             "{out}"
         );
         assert!(!out.contains(", pending: "), "{out}");
@@ -292,7 +290,8 @@ fn the_map_of_pass_a_comes_first_on_the_error_output_and_the_final_text_does_not
         "{}",
         early.2
     );
-    assert!(early.2.contains("(holds: the closure pair fits 1 site(s) by the syntax"), "{}", early.2);
+    // [R112.2-1] Before the build, the scope of the statement waits for the front end.
+    assert!(early.2.contains("waits for the front end"), "{}", early.2);
     assert!(early.2.contains("pass A: end of the map"), "{}", early.2);
     // Negative: with no option and no terminal, the error output has no map, and the two
     // outputs are one text.

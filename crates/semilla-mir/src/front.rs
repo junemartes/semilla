@@ -11,7 +11,8 @@
 //!   a test module, an impl, and each associated item of an impl or a trait): the def path
 //!   (with the disambiguator of the compiler: `shop::{impl#0}::m`), the kind, the place (for
 //!   an item from an expansion: the place of the outermost macro call), and for an item from an
-//!   expansion the macro, its definition, and if the macro is of this crate;
+//!   expansion the macro, its definition, and if the macro is of this crate; for an impl its
+//!   self type and its trait, as the resolver gives them;
 //! - `names`: what each module of the crate exports: each name with its namespace, the item that
 //!   it refers to, and how (`d` a definition, `u` a `use` line, `g` a glob import, `e` an
 //!   `extern crate` line, `m` a macro export);
@@ -47,6 +48,12 @@ struct Item {
     /// and true if the macro is of this crate.
     #[serde(skip_serializing_if = "Option::is_none")]
     m: Option<(String, String, bool)>,
+    /// For an impl: its self type (the def path of a path type, `&` and the form of the inner
+    /// type for a reference, `_` for a type parameter, `?` for each other type), the def path of
+    /// its trait, and the text of the trait path as the source writes it (empty for an inherent
+    /// impl).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    i: Option<(String, String, String)>,
 }
 
 /// One name that a module exports.
@@ -87,6 +94,35 @@ struct Record<'a> {
     calls: &'a [crate::expand::Expansion],
 }
 
+/// The associated items and the impls of the syntax tree after the expansion, by node id.
+#[derive(Default)]
+struct Walk<'a> {
+    /// The node id and the span of each associated item of an impl or a trait.
+    assoc: Vec<(rustc_ast::NodeId, rustc_span::Span)>,
+    /// The node id and the head of each impl.
+    impls: Vec<(rustc_ast::NodeId, &'a rustc_ast::Impl)>,
+}
+
+impl<'a> Walk<'a> {
+    /// Adds the impls and the traits of `items` and of their modules.
+    fn items(&mut self, items: &'a [Box<rustc_ast::Item>]) {
+        items.iter().for_each(|item| self.item(item));
+    }
+
+    fn item(&mut self, item: &'a rustc_ast::Item) {
+        use rustc_ast::{ItemKind, ModKind};
+        match &item.kind {
+            ItemKind::Impl(value) => {
+                self.impls.push((item.id, value));
+                self.assoc.extend(value.items.iter().map(|inner| (inner.id, inner.span)));
+            }
+            ItemKind::Trait(value) => self.assoc.extend(value.items.iter().map(|inner| (inner.id, inner.span))),
+            ItemKind::Mod(_, _, ModKind::Loaded(inner, ..)) => self.items(inner),
+            _ => {}
+        }
+    }
+}
+
 /// The parts of the crate that the record reads: the items after the expansion (with their def
 /// ids), and the expansion of each macro call.
 pub(crate) struct Front<'a, 'tcx> {
@@ -114,7 +150,9 @@ impl Front<'_, '_> {
             .iter()
             .filter_map(|(def, item)| def.map(|def| self.item(def, (item.file.clone(), item.line, item.col), item.test)))
             .collect();
-        items.extend(self.associated());
+        let (associated, heads) = self.associated();
+        items.iter_mut().for_each(|item| item.i = heads.get(&item.p).cloned());
+        items.extend(associated);
         let modules: Vec<LocalDefId> = std::iter::once(CRATE_DEF_ID)
             .chain(
                 self.made
@@ -162,36 +200,53 @@ impl Front<'_, '_> {
     /// The associated items of the impls and the traits that the list of the made items does
     /// not have (an item that no macro call makes), from the syntax tree after the expansion:
     /// the resolver gives their def ids, so no query of the type check runs.
-    fn associated(&self) -> Vec<Item> {
+    fn associated(&self) -> (Vec<Item>, std::collections::HashMap<String, (String, String, String)>) {
         let made: std::collections::HashSet<LocalDefId> = self.made.iter().filter_map(|(def, _)| *def).collect();
         let (resolver, krate) = self.tcx.resolver_for_lowering();
         let (resolver, krate) = (resolver.borrow(), krate.borrow());
-        let mut found: Vec<(rustc_ast::NodeId, rustc_span::Span)> = Vec::new();
-        Self::walk(&krate.items, &mut found);
-        found
+        let mut found = Walk::default();
+        found.items(&krate.items);
+        let heads = found
+            .impls
+            .iter()
+            .filter_map(|(id, head)| Some((self.path(resolver.owners.get(id)?.def_id.to_def_id()), self.head(&resolver, head))))
+            .collect();
+        let items = found
+            .assoc
             .into_iter()
             .filter_map(|(id, span)| Some((resolver.owners.get(&id)?.def_id, span)))
             .filter(|(def, _)| !made.contains(def))
             .filter_map(|(def, span)| Some(self.item(def, crate::made::place(self.tcx, span)?, false)))
-            .collect()
+            .collect();
+        (items, heads)
     }
 
-    /// The node id and the span of each associated item of the impls and the traits of `items`
-    /// and of their modules.
-    fn walk(items: &[Box<rustc_ast::Item>], found: &mut Vec<(rustc_ast::NodeId, rustc_span::Span)>) {
-        for item in items {
-            Self::walk_item(item, found);
-        }
+    /// The self type and the trait of one impl, as the resolver gives them.
+    fn head(&self, resolver: &rustc_middle::middle::resolve::ResolverAstLowering<'_>, head: &rustc_ast::Impl) -> (String, String, String) {
+        let (trait_path, written) = head.of_trait.as_ref().map_or_default(|header| {
+            let def = resolver
+                .partial_res_map
+                .get(&header.trait_ref.ref_id)
+                .and_then(|res| res.full_res())
+                .and_then(|res| res.opt_def_id());
+            (
+                def.map_or_default(|def| self.path(def)),
+                crate::pretty::path(&header.trait_ref.path).unwrap_or_else(|cause| crate::pretty::not_known(&cause)),
+            )
+        });
+        (self.type_form(resolver, &head.self_ty), trait_path, written)
     }
 
-    /// [`Front::walk`] for one item.
-    fn walk_item(item: &rustc_ast::Item, found: &mut Vec<(rustc_ast::NodeId, rustc_span::Span)>) {
-        use rustc_ast::{ItemKind, ModKind};
-        match &item.kind {
-            ItemKind::Impl(value) => found.extend(value.items.iter().map(|inner| (inner.id, inner.span))),
-            ItemKind::Trait(value) => found.extend(value.items.iter().map(|inner| (inner.id, inner.span))),
-            ItemKind::Mod(_, _, ModKind::Loaded(inner, ..)) => Self::walk(inner, found),
-            _ => {}
+    /// The form of a self type: see [`Item::i`].
+    fn type_form(&self, resolver: &rustc_middle::middle::resolve::ResolverAstLowering<'_>, ty: &rustc_ast::Ty) -> String {
+        match &ty.kind {
+            rustc_ast::TyKind::Ref(_, inner, _) => format!("&{}", self.type_form(resolver, inner)),
+            rustc_ast::TyKind::Path(None, _) => match resolver.partial_res_map.get(&ty.id).and_then(|res| res.full_res()) {
+                Some(Res::Def(DefKind::TyParam, _)) => "_".to_string(),
+                Some(Res::Def(_, def)) => self.path(def),
+                _ => "?".to_string(),
+            },
+            _ => "?".to_string(),
         }
     }
 
@@ -213,6 +268,7 @@ impl Front<'_, '_> {
             s: place,
             t: test,
             m,
+            i: None,
         }
     }
 

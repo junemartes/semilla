@@ -243,6 +243,14 @@ pub(crate) fn ty(ty: &rustc_ast::Ty) -> Result<String, String> {
     }
 }
 
+/// The text of a path, or the cause of a refusal.
+pub(crate) fn path(path: &rustc_ast::Path) -> Result<String, String> {
+    match refused(|check| check.visit_path(path)) {
+        Some(form) => Err(cause(form)),
+        None => Ok(rustc_ast_pretty::pprust::path_to_string(path)),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use rustc_ast::{BlockCheckMode, DUMMY_NODE_ID, Expr, ExprKind, Stmt, StmtKind, token};

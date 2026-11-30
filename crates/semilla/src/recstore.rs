@@ -1369,9 +1369,17 @@ pub(crate) fn read_expansions(folder: &Path) -> Option<Vec<semilla_verify::expan
             cfg: unit.cfg,
             list: unit.expansions?,
             names: unit.names.map(Arc::new),
+            front: front_record(&file),
         });
     }
     Some(out)
+}
+
+/// [R112.2-1] The front end record of the unit of a record file, or `None`.
+fn front_record(file: &Path) -> Option<Arc<semilla_core::front::Record>> {
+    let name = file.file_name()?.to_string_lossy();
+    let text = std::fs::read_to_string(file.with_file_name(semilla_normal::front_file(&name))).ok()?;
+    semilla_core::front::Record::parse(&text).map(Arc::new)
 }
 
 /// The expansions of a folder by the generic parse (the path before batch 14d).
@@ -1381,6 +1389,7 @@ fn generic_expansions(folder: &Path) -> Option<Vec<semilla_verify::expand::Expan
         units
             .into_iter()
             .map(|unit| semilla_verify::expand::ExpansionUnit {
+                front: front_record(&folder.join(format!("{}.jsonl", unit.target))),
                 config: String::new(),
                 target: unit.target,
                 package: unit.package,

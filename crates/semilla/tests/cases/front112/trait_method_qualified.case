@@ -1,0 +1,90 @@
+note: R112.2-1, positive: the scope `<Type as Trait>::m` names the method of a trait impl in another module than the trait; the record of the compiler gives the impl, and the statement holds
+option: --intent
+option: .semilla/intent/step.rs
+must_match: a1\): the form holds
+=== both Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+=== both .gitignore
+/.semilla/
+=== old src/lib.rs
+pub mod shapes {
+    pub trait Area {
+        fn area(&self) -> u32;
+    }
+}
+
+pub mod block {
+    pub struct Block(pub u32);
+
+    impl crate::shapes::Area for Block {
+        fn area(&self) -> u32 {
+            self.0 / 10
+        }
+    }
+}
+=== new src/lib.rs
+pub mod shapes {
+    pub trait Area {
+        fn area(&self) -> u32;
+    }
+}
+
+pub mod block {
+    pub struct Block(pub u32);
+
+    impl crate::shapes::Area for Block {
+        fn area(&self) -> u32 {
+            self.0 / 20
+        }
+    }
+}
+=== new .semilla/intent/step.rs
+/// The area is half.
+fn area_half(s: &mut Step) {
+    s.rewritten_in(<after::shop::block::Block as after::shop::shapes::Area>::area, |x: u32| x / 10, |x: u32| x / 20, "The area is half.");
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
+  ✓ a1 same: rewrite `fn area_half__rewritten_in_1` (the closure form, .semilla/intent/step.rs) (holds: the closure pair fits 1 site(s) by the syntax, each with one binding (R110.1-1): `shop::block::<Block as crate::shapes::Area>::area` (src/lib.rs:-12))
+      places: shop::block::<Block as crate::shapes::Area>::area/tail/rhs
+      entries, in the list below: f1
+  intent (0 claim(s), 1 hint(s); a claim is a proof only if it is proved):
+  · i1 `#[rewrite(<shop::block::Block as shop::shapes::Area>::area)] fn area_half__rewritten_in_1()` (.semilla/intent/step.rs:3): hint: the check of `--same 'rewrite fn area_half__rewritten_in_1 in .semilla/intent/step.rs'` holds (fact a1 of the agent: holds: the closure pair fits 1 site(s) by the syntax, each with one binding (R110.1-1): `shop::block::<Block as crate::shapes::Area>::area` (src/lib.rs:-12)); a hint pairs the old and the new code and explains no body: a claim states the behavior
+  semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
+    changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
+      MIR changes with no claim: `<shop::block::Block as shop::shapes::Area>::area` (src/lib.rs:11): the full compare: `#[same(<shop::block::Block as shop::shapes::Area>::area)] fn area_same() {}`; a difference: `#[change(<shop::block::Block as shop::shapes::Area>::area)] fn area_change() -> bool { … }` or `#[different(<shop::block::Block as shop::shapes::Area>::area)] fn area_different() -> bool { … }`
+  changed lines: 2; stated: 2 (form: 2, sentence only: 0; 1 statement); for Semilla: 0; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
+  what each statement proves:
+  s.rewritten_in at .semilla/intent/step.rs:3 (group `area_half`, a1): the form holds; only it explains 2 changed line(s): src/lib.rs:12, src/lib.rs:-12
+  check: the closure pair fits 1 site(s) by the syntax, each with one binding (R110.1-1): `shop::block::<Block as crate::shapes::Area>::area` (src/lib.rs:-12); at the first site the parameter `x` binds to `self.0`; case table: 2 removed, 2 new
+  judgment: different: f1: case 1 (`assert !Eq(const u32 = 0, const u32 = 10), division_by_zero(x)` is `fails`): removed (before: a panic (`assert !Eq(const u32 = 0, const u32 = 10), division_by_zero(x)`))
+  causes: no control-flow change; 0 indirect difference(s) name it as a possible cause
+  no proposal: 0 of 2 changed line(s) after the file
+  real edits:
+  item `shop::block::<Block as crate::shapes::Area>::area`:
+  ◆ f1 replace (a1; R97.3-1, the form of `fn area_half__rewritten_in_1` holds at 1 site(s): `<shop::block::Block as shop::shapes::Area>::area` (src/lib.rs:12); 4 case(s): 2 removed, 2 new (form); at the first site the parameter `x` binds to `self.0`; a real edit that the statement states (statement 1)): changed literal `10` → `20` at `shop::block::<Block as crate::shapes::Area>::area/tail/rhs` [semantics · code different]
+      stated by a1: the form holds (`--same 'rewrite `fn area_half__rewritten_in_1` (the closure form, .semilla/intent/step.rs)'`)
+      case 1 (`assert !Eq(const u32 = 0, const u32 = 10), division_by_zero(x)` is `fails`): removed (before: a panic (`assert !Eq(const u32 = 0, const u32 = 10), division_by_zero(x)`))
+      case 2 (`assert !Eq(const u32 = 0, const u32 = 10), division_by_zero(x)` is `holds`): removed (before: returns `Div(x, const u32 = 10)`)
+      case 3 (`assert !Eq(const u32 = 0, const u32 = 20), division_by_zero(x)` is `fails`): new (after: a panic (`assert !Eq(const u32 = 0, const u32 = 20), division_by_zero(x)`))
+      case 4 (`assert !Eq(const u32 = 0, const u32 = 20), division_by_zero(x)` is `holds`): new (after: returns `Div(x, const u32 = 20)`)
+      affected bodies: shop::block::<Block as crate::shapes::Area>::area
+      equivalence: MIR changes
+  cover: each of the 2 changed line(s) is in a fact
+  map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  control flow: 1 body
+    <shop::block::Block as shop::shapes::Area>::area (src/lib.rs:11): same graph (the edit keeps the control flow); MIR changes
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 0 proposed by Semilla (0 statements)
+=== positions
+◆ f1 replace (a1; R97.3-1, the form of `fn area_half__rewritten_in_1` holds at 1 site(s): `<shop::block::Block as shop::shapes::Area>::area` (src/lib.rs:12); 4 case(s): 2 removed, 2 new (form); at the first site the parameter `x` binds to `self.0`; a real edit that the statement states (statement 1)): changed literal `10` → `20` at `shop::block::<Block as crate::shapes::Area>::area/tail/rhs` [semantics · code different]
+    lines: src/lib.rs:12, src/lib.rs:-12

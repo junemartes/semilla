@@ -883,6 +883,24 @@ pub trait BodyOracle {
         None
     }
 
+    /// [R112.2-1] The front end records of the two trees of the step (design 112): the records
+    /// of the units of the expansion records. `None`: no data (an oracle of a test, a virtual
+    /// crate).
+    fn front(&self, step: &Step) -> Option<[semilla_core::front::FrontState; 2]> {
+        let units = self.expansions(step)?;
+        let state = |units: &[expand::ExpansionUnit]| {
+            let records: Vec<&semilla_core::front::Record> = units.iter().filter_map(|unit| unit.front.as_deref()).collect();
+            if records.is_empty() {
+                semilla_core::front::FrontState::Gap(
+                    "the build gives no front end record of the compiler (a record of an earlier driver, or an error of the driver)".to_string(),
+                )
+            } else {
+                semilla_core::front::FrontState::Index(semilla_core::front::FrontIndex::new(records))
+            }
+        };
+        Some([state(&units[0]), state(&units[1])])
+    }
+
     fn names(&self, step: &Step) -> NameState {
         let Some(units) = self.expansions(step) else {
             return NameState::None;
@@ -1155,6 +1173,12 @@ pub fn verify_step_with(input: &StepInput, bodies: &impl BodyOracle, exprs: &imp
         // No data and no cause: the workspaces keep their state (a virtual crate has none).
         NameState::None => None,
     };
+    // [R112.2-1] The front end records of the two trees: pass A looks each name of a statement
+    // up in them. No data: the workspaces keep their state.
+    if let Some([old, new]) = bodies.front(input.step) {
+        input.before.front.set(Some(std::sync::Arc::new(old)));
+        input.after.front.set(Some(std::sync::Arc::new(new)));
+    }
     let (mut outcome, again) = verify_step_records(input, bodies, exprs, derive_edits, &guessed, true);
     // [R106.2-3] A false statement covers no place: when a stated pair of types that took the
     // members of its types from the matcher (R106.2-2) is false, the step runs again with no such
