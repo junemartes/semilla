@@ -65,6 +65,12 @@ const METHODS: &str = "/// Clamp first.\nfn clamp_first(s: &mut Step) {\n    s.r
 const ATTRIBUTES: &str = "use semilla_intent::prelude::*;\n\n#[rewrite(after::shop::total)]\nfn clamp_first() {\n    (|x: u32| before::shop::double(x), |x: u32| after::shop::double(after::shop::clamp(x)))\n}\n\n#[change(after::shop::pick, reason = \"Pick with unwrap_or.\")]\nfn pick() {}\n\n#[rename(before::shop::sum, after::shop::summe)]\nfn renamed() {}\n";
 
 fn repo(dir: &Path) -> PathBuf {
+    repo_with(dir, [OLD, NEW])
+}
+
+/// A repository whose commit has the text `texts[0]` of `src/lib.rs`, and whose work tree has
+/// the text `texts[1]`.
+fn repo_with(dir: &Path, texts: [&str; 2]) -> PathBuf {
     let repo = dir.join("repo");
     write(
         &repo,
@@ -72,11 +78,11 @@ fn repo(dir: &Path) -> PathBuf {
         "[package]\nname = \"shop\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n",
     );
     write(&repo, ".gitignore", "/target\n/.semilla/\n");
-    write(&repo, "src/lib.rs", OLD);
+    write(&repo, "src/lib.rs", texts[0]);
     git(&repo, &["init", "-q", "-b", "main"]);
     git(&repo, &["add", "-A"]);
     git(&repo, &["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "base"]);
-    write(&repo, "src/lib.rs", NEW);
+    write(&repo, "src/lib.rs", texts[1]);
     repo
 }
 
@@ -322,4 +328,28 @@ fn the_map_of_pass_a_comes_first_on_the_error_output_and_the_final_text_does_not
     // outputs are one text.
     assert!(!plain.2.contains("pass A:"), "{}", plain.2);
     assert_eq!(early.1, plain.1);
+}
+
+#[test]
+fn the_kind_of_a_changed_const_waits_for_the_name_record_in_a_fast_step() {
+    // [R120.7-3] With `--fast` and no record in the store, the new version has no type by the
+    // compiler: the kind of the changed `const` waits for the front end, and it is no guess.
+    let dir = common::TestDir::new();
+    let old = "pub const LIMIT: u32 = 1;\n\npub fn get() -> u32 {\n    LIMIT\n}\n";
+    let new = "pub const LIMIT: u32 = 2;\n\npub fn get() -> u32 {\n    LIMIT\n}\n";
+    let repo = repo_with(dir.path(), [old, new]);
+    let (code, out) = run_with(&repo, &["step", "limit", "--fast"], &[("SEMILLA_NO_WORKER", "1")]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("waits for the front end (Semilla; R120.7-3"), "{out}");
+    assert!(
+        out.contains("it needs the name record of the compiler for the old version and the new version"),
+        "{out}"
+    );
+    // Negative: the kind of a changed function signature needs no record.
+    let dir = common::TestDir::new();
+    let typed = "pub const LIMIT: u32 = 1;\n\npub fn get() -> u64 {\n    u64::from(LIMIT)\n}\n";
+    let repo = repo_with(dir.path(), [old, typed]);
+    let (code, out) = run_with(&repo, &["step", "limit", "--fast"], &[("SEMILLA_NO_WORKER", "1")]);
+    assert_eq!(code, 0, "{out}");
+    assert!(!out.contains("R120.7-3"), "{out}");
 }

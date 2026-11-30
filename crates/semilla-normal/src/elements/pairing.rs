@@ -30,6 +30,7 @@ pub(super) fn diff_body(
     let (old_record, new_record) = (old.1, new.1);
     let texts = [old.0, new.0];
     let symbols = [old.1.symbols().unwrap_or_default(), new.1.symbols().unwrap_or_default()];
+    let holds = [old.1.holds(), new.1.holds()];
     let sides = [old, new].map(|(text, elements)| (parse(text), elements.ranges()));
     for (parsed, ranges) in &sides {
         if ranges.as_ref().is_none_or(|ranges| ranges.len() != parsed.elements.len()) {
@@ -85,8 +86,8 @@ pub(super) fn diff_body(
         .collect();
     let mut out = ElementDiff {
         changed,
-        old: differing(&data[0], &symbols[0], &sources[0], &jump),
-        new: differing(&data[1], &symbols[1], &sources[1], &jump),
+        old: differing(&data[0], (&symbols[0], holds[0].as_deref()), &sources[0], &jump),
+        new: differing(&data[1], (&symbols[1], holds[1].as_deref()), &sources[1], &jump),
         other: old.other != new.other || old.args != new.args,
         no_symbols,
         evaluated: old_record.c || new_record.c,
@@ -450,15 +451,20 @@ fn left_out(data: &Side, places: &BTreeSet<Place>) -> BTreeSet<usize> {
 }
 
 /// The elements of a side that differ.
-fn differing(data: &Side, symbols: &[Vec<Symbol>], sources: &[Vec<Group>], jump: &impl Fn(&str) -> bool) -> Vec<Element> {
+/// The symbols that each element of a side names, and the types whose values it holds (`None`:
+/// the record has no such list).
+type Named<'a> = (&'a [Vec<Symbol>], Option<&'a [Vec<Symbol>]>);
+
+/// The elements of a side that differ, with their symbols and their held types.
+fn differing(data: &Side, named: Named, sources: &[Vec<Group>], jump: &impl Fn(&str) -> bool) -> Vec<Element> {
     (0..data.parsed.elements.len())
         .filter(|i| !data.same[*i])
-        .map(|i| element(data, symbols, sources, jump, i))
+        .map(|i| element(data, named, sources, jump, i))
         .collect()
 }
 
-/// The element `index` of a side, with its symbols and its sources.
-fn element(data: &Side, symbols: &[Vec<Symbol>], sources: &[Vec<Group>], jump: &impl Fn(&str) -> bool, index: usize) -> Element {
+/// The element `index` of a side, with its symbols, its held types, and its sources.
+fn element(data: &Side, named: Named, sources: &[Vec<Group>], jump: &impl Fn(&str) -> bool, index: usize) -> Element {
     let (parsed, blocks, ranges) = (data.parsed, data.blocks, data.ranges);
     let (targets, exit) = branch(parsed.elements[index].0);
     // An element with no range takes the range of [`near`].
@@ -466,7 +472,8 @@ fn element(data: &Side, symbols: &[Vec<Symbol>], sources: &[Vec<Group>], jump: &
     let text = parsed.elements[index].0;
     let jump = jump(text);
     let glue = jump || text.starts_with("drop(");
-    let symbols = symbols.get(index).cloned().unwrap_or_default();
+    let symbols = named.0.get(index).cloned().unwrap_or_default();
+    let holds = named.1.map(|lists| lists.get(index).cloned().unwrap_or_default());
     let sources = sources.get(index).cloned().unwrap_or_default();
     Element {
         tokens,
@@ -476,6 +483,7 @@ fn element(data: &Side, symbols: &[Vec<Symbol>], sources: &[Vec<Group>], jump: &
         glue,
         jump,
         symbols,
+        holds,
         sources,
     }
 }

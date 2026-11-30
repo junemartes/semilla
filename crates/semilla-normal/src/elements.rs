@@ -84,6 +84,11 @@ pub struct Element {
     /// The symbols that the element names (design 44), with the place of each definition.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub symbols: Vec<Symbol>,
+    /// [R120.8-1] The structs, the enums, and the unions whose values the element holds (a move,
+    /// a copy, a drop, the value of a call): the compiled code of the element depends on their
+    /// layout. `None`: the record has no list of the held types (a driver before that list).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub holds: Option<Vec<Symbol>>,
     /// The sources of the difference of the element (design 45): one group for each changed
     /// local and each changed cleanup block of the same body that the difference needs. Empty
     /// if no exact test passed. The graph goes from an element back to its sources; a later
@@ -113,6 +118,9 @@ pub enum Source {
     /// causes of the element cause the change.
     Element(usize, Option<Place>, Option<Place>),
 }
+
+/// The version of the symbol data of a record with the list of the held types (R120.8-1).
+pub const HELD_VERSION: u8 = 2;
 
 /// The kinds of a local in the record of the driver (design 45, `spans.rs` of the driver).
 pub const LOCAL_USER: i64 = 2;
@@ -341,7 +349,8 @@ impl ElementDiff {
 }
 
 /// Sorts a list of elements and removes the copies. Two elements that differ only in their
-/// sources (design 45: the locals of two configurations) are one element with each group.
+/// sources (design 45: the locals of two configurations) or in their held types are one element
+/// with each group and each held type.
 fn unique(list: &mut Vec<Element>) {
     list.sort();
     let mut out: Vec<Element> = Vec::with_capacity(list.len());
@@ -359,6 +368,13 @@ fn unique(list: &mut Vec<Element>) {
             // An element with sources and the same element with none (a configuration where no
             // exact test passed) stay two elements: the second one keeps no cause.
             Some(previous) if same(previous, &element) && previous.sources.is_empty() == element.sources.is_empty() => {
+                // [R120.8-1] The held types of each copy; no list when a copy has none.
+                previous.holds = previous.holds.take().zip(element.holds).map(|(mut known, found)| {
+                    known.extend(found);
+                    known.sort();
+                    known.dedup();
+                    known
+                });
                 previous.sources.extend(element.sources);
                 previous.sources.sort();
                 previous.sources.dedup();
@@ -386,7 +402,11 @@ pub struct RecordElements {
     /// The symbols of the elements: runs `[first, count, symbol…]`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub y: Vec<Vec<u32>>,
-    /// The version of the symbol data: 1 since batch 8f, 0 for a record with no symbol data.
+    /// [R120.8-1] The types whose values each element holds: runs in the form of `y`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub h: Vec<Vec<u32>>,
+    /// The version of the symbol data: 0 for a record with no symbol data, 1 with the symbols
+    /// of the elements, [`HELD_VERSION`] with the list `h` too.
     #[serde(default)]
     pub v: u8,
     /// The index of the symbol of the function of the body in `s`.
@@ -405,9 +425,21 @@ impl RecordElements {
     /// The symbols of each element (design 44). `None` if the data is not valid.
     #[must_use]
     pub fn symbols(&self) -> Option<Vec<Vec<Symbol>>> {
+        self.runs(&self.y)
+    }
+
+    /// [R120.8-1] The types whose values each element holds. `None` if the record has no such
+    /// list (a version before [`HELD_VERSION`]) or the data is not valid.
+    #[must_use]
+    pub fn holds(&self) -> Option<Vec<Vec<Symbol>>> {
+        (self.v >= HELD_VERSION).then(|| self.runs(&self.h)).flatten()
+    }
+
+    /// The symbol list of each element from runs `[first, count, symbol…]` of the table `s`.
+    fn runs(&self, runs: &[Vec<u32>]) -> Option<Vec<Vec<Symbol>>> {
         let table: Vec<Option<Symbol>> = self.s.iter().map(|symbol| record_symbol(&self.f, symbol)).collect();
         let mut out = vec![Vec::new(); self.n];
-        for run in &self.y {
+        for run in runs {
             let (first, count) = (*run.first()? as usize, *run.get(1)? as usize);
             let list: Vec<Symbol> = run[2..]
                 .iter()

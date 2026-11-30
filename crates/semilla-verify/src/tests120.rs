@@ -44,12 +44,14 @@ impl Check {
             changed,
             places: crate::links::Places::new([&workspace, &workspace]),
             pairs: &self.pairs,
+            sides: [&workspace, &workspace],
         }
         .indirect(&Key {
             name: "depot::use_a",
             item: None,
             one_side: false,
             uses: self.uses.clone(),
+            fields: fields::BodyFields::default(),
         })
     }
 }
@@ -59,6 +61,7 @@ fn changed(edits: [usize; 1], old: Option<&str>, new: Option<&str>) -> Changed {
     Changed {
         edits: edits.into_iter().collect(),
         items: [old, new].map(|item| item.map(str::to_string).into_iter().collect()),
+        fields: fields::FieldChange::default(),
     }
 }
 

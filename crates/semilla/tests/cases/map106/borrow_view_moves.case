@@ -209,7 +209,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       equivalence: `shop::Core::reset`: MIR changes
       equivalence: `shop::Core::total`: MIR changes
   item `shop::Core::clear_all`:
-  ◆ f8 type change (a1; R103.4-1, the pair of types `fn view` holds: `shop::View<'_>` → `shop::Core` (the statement gives the conversion from the new value to the old value, R106.3-3); 2 field line(s): 2 maps; 3 node(s) follow in 3 body(ies); equal code under the map: 3 body(ies) (a guarantee for each body: the table has only "maps" lines); 6 use(s) that do more (statement 1); 2 nodes; the compiled code of this entry and of f7 is one type change of a statement of the agent (R106.15-2)): 2 site(s): changed expression `*self.count` → `self.count` [semantics · code different]
+  ◆ f8 type change (a1; R103.4-1, the pair of types `fn view` holds: `shop::View<'_>` → `shop::Core` (the statement gives the conversion from the new value to the old value, R106.3-3); 2 field line(s): 2 maps; 3 node(s) follow in 3 body(ies); equal code under the map: 3 body(ies) (a guarantee for each body: the table has only "maps" lines); 6 use(s) that do more (statement 1); 2 nodes; part 2 of 3 of one statement of the agent: f7, f8, f10 (R120.10-1); the compiled code of this entry and of f7 is one type change of a statement of the agent (R106.15-2)): 2 site(s): changed expression `*self.count` → `self.count` [semantics · code different]
       stated by a1: the form holds (`--same 'relation `fn view` (the pair of types, .semilla/intent/step.rs)'`)
       in: shop::Core::clear_all, shop::Core::push_item
       affected bodies: shop::Core::clear_all, shop::Core::push_item
@@ -234,7 +234,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       graph: −1 body, −1 return, −1 arrow
       control flow: − graph of `shop::Core::view`: 2 points, 1 arrow (semilla expand --step 0)
   item `shop::impl View`:
-  ◆ f10 type change (a1; the same check as f8; the compiled code of this entry and of f7 is one type change of a statement of the agent (R106.15-2)): removed `shop::impl View` with: `fn push_item`, `fn clear_all`, `fn sum_items`, `fn clear_and_push` [removed · code different]
+  ◆ f10 type change (a1; the same check as f8; part 3 of 3 of one statement of the agent: f7, f8, f10 (R120.10-1); the compiled code of this entry and of f7 is one type change of a statement of the agent (R106.15-2)): removed `shop::impl View` with: `fn push_item`, `fn clear_all`, `fn sum_items`, `fn clear_and_push` [removed · code different]
       stated by a1: the form holds (`--same 'relation `fn view` (the pair of types, .semilla/intent/step.rs)'`)
       affected bodies: shop::Core::clear_all, shop::Core::clear_and_push, shop::Core::push_item
       graph: no graph change of its own
@@ -254,7 +254,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       stated by a4: the form holds (`--same 'move shop::View::sum_items shop::Core::sum_items'`)
   syntax only:
   item `shop::View`:
-  ◆ f7 delete, syntax only (a1; R92.3-1, no MIR element and no partner; reached from `shop::Core::add`, `shop::Core::again`, `shop::Core::reset`, `shop::Core::total` (the name record); 3 nodes; the compiled code of this entry and of f8, f10 is one type change of a statement of the agent (R106.15-2)): removed `shop::View` [removed · no code]
+  ◆ f7 delete, syntax only (a1; R92.3-1, no MIR element and no partner; reached from `shop::Core::add`, `shop::Core::again`, `shop::Core::reset`, `shop::Core::total` (the name record); 3 nodes; part 1 of 3 of one statement of the agent: f7, f8, f10 (R120.10-1); the compiled code of this entry and of f8, f10 is one type change of a statement of the agent (R106.15-2)): removed `shop::View` [removed · no code]
       stated by a1: the form holds (`--same 'relation `fn view` (the pair of types, .semilla/intent/step.rs)'`)
       field 1 (`shop::View.count`): maps `shop::Core.count`, through a borrow (R106.3-2)
       field 2 (`shop::View.items`): maps `shop::Core.items`, through a borrow (R106.3-2)
@@ -288,13 +288,13 @@ remaining diff: 0 hunk(s), 0 of 25 changed line(s) with no proposal; 14 proposed
 === positions
 ◆ f5 replace (Semilla; R90.2-2, 3 changed MIR elements; 4 nodes): 4 site(s): changed expression `self.view()` → `self` [semantics · code different]
     lines: src/lib.rs:8, src/lib.rs:12, src/lib.rs:16, src/lib.rs:20, src/lib.rs:-17, src/lib.rs:-21, src/lib.rs:-25, src/lib.rs:-29, src/lib.rs:-31
-◆ f8 type change (a1; R103.4-1, the pair of types `fn view` holds: `shop::View<'_>` → `shop::Core` (the statement gives the conversion from the new value to the old value, R106.3-3); 2 field line(s): 2 maps; 3 node(s) follow in 3 body(ies); equal code under the map: 3 body(ies) (a guarantee for each body: the table has only "maps" lines); 6 use(s) that do more (statement 1); 2 nodes; the compiled code of this entry and of f7 is one type change of a statement of the agent (R106.15-2)): 2 site(s): changed expression `*self.count` → `self.count` [semantics · code different]
+◆ f8 type change (a1; R103.4-1, the pair of types `fn view` holds: `shop::View<'_>` → `shop::Core` (the statement gives the conversion from the new value to the old value, R106.3-3); 2 field line(s): 2 maps; 3 node(s) follow in 3 body(ies); equal code under the map: 3 body(ies) (a guarantee for each body: the table has only "maps" lines); 6 use(s) that do more (statement 1); 2 nodes; part 2 of 3 of one statement of the agent: f7, f8, f10 (R120.10-1); the compiled code of this entry and of f7 is one type change of a statement of the agent (R106.15-2)): 2 site(s): changed expression `*self.count` → `self.count` [semantics · code different]
     lines: src/lib.rs:25, src/lib.rs:30, src/lib.rs:-36, src/lib.rs:-41
 ◆ f9 replace (Semilla; R90.2-2, 4 changed MIR elements): changed method_call: `self.items.iter().sum::<u32>()` → `self.items.iter().sum::<u32>().wrapping_add(1)` at `shop::Core::sum_items/tail` [semantics · code different]
     lines: src/lib.rs:34, src/lib.rs:-45
 ◆ f6 delete (Semilla; R90.2-3, 0 removed or changed MIR elements): removed `shop::Core::view` [removed · code different]
     lines: src/lib.rs:-12-15
-◆ f10 type change (a1; the same check as f8; the compiled code of this entry and of f7 is one type change of a statement of the agent (R106.15-2)): removed `shop::impl View` with: `fn push_item`, `fn clear_all`, `fn sum_items`, `fn clear_and_push` [removed · code different]
+◆ f10 type change (a1; the same check as f8; part 3 of 3 of one statement of the agent: f7, f8, f10 (R120.10-1); the compiled code of this entry and of f7 is one type change of a statement of the agent (R106.15-2)): removed `shop::impl View` with: `fn push_item`, `fn clear_all`, `fn sum_items`, `fn clear_and_push` [removed · code different]
     lines: src/lib.rs:-33, src/lib.rs:-36, src/lib.rs:-41, src/lib.rs:-45
 ◆ f1 move (a3; R90.2-5, the pair check holds; equal code under the maps (R104.1-3, R106.3-1): the compiled code of 1 body(ies) is equal under the name map and the pair of types `fn view`): moved `shop::View::clear_all` → `shop::Core::clear_all` [move · code equal]
     no position
@@ -304,5 +304,5 @@ remaining diff: 0 hunk(s), 0 of 25 changed line(s) with no proposal; 14 proposed
     no position
 ◆ f4 move (a4; R90.2-5, the pair check holds; a pair with 1 other entries (R104.1-3): f9; the compiled code of 1 of 1 body(ies) differs under the name map): moved `shop::View::sum_items` → `shop::Core::sum_items` [move · 1 of 1 bodies differ]
     no position
-◆ f7 delete, syntax only (a1; R92.3-1, no MIR element and no partner; reached from `shop::Core::add`, `shop::Core::again`, `shop::Core::reset`, `shop::Core::total` (the name record); 3 nodes; the compiled code of this entry and of f8, f10 is one type change of a statement of the agent (R106.15-2)): removed `shop::View` [removed · no code]
+◆ f7 delete, syntax only (a1; R92.3-1, no MIR element and no partner; reached from `shop::Core::add`, `shop::Core::again`, `shop::Core::reset`, `shop::Core::total` (the name record); 3 nodes; part 1 of 3 of one statement of the agent: f7, f8, f10 (R120.10-1); the compiled code of this entry and of f8, f10 is one type change of a statement of the agent (R106.15-2)): removed `shop::View` [removed · no code]
     lines: src/lib.rs:-6-10

@@ -34,7 +34,11 @@ pub(crate) struct Elements {
     /// symbol list. An element with no symbol has no entry.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub y: Vec<Vec<u32>>,
-    /// The version of the symbol data: 1 for a body with symbol data (design 44).
+    /// The types whose values each element holds (R120.8-1): runs in the form of `y`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub h: Vec<Vec<u32>>,
+    /// The version of the symbol data: 1 for a body with symbol data (design 44), 2 for a body
+    /// with the list `h` too (R120.8-1).
     #[serde(skip_serializing_if = "is_zero")]
     pub v: u8,
     /// The index of the symbol of the function of the body in `s` (design 44).
@@ -113,27 +117,38 @@ pub(crate) fn elements(body: &Body, item: Option<rustc_public::DefId>, original:
         out.l = locals;
     }
     if let Some(item) = item
-        && let Some((symbols, per, own, evaluated)) = crate::guarded(|| crate::symbols::elements(body, item, &mut out.f))
+        && let Some(found) = crate::guarded(|| crate::symbols::elements(body, item, &mut out.f))
     {
-        out.s = symbols;
-        out.o = own;
-        out.c = evaluated;
-        out.v = 1;
-        let mut index = 0;
-        while index < per.len() {
-            let mut end = index + 1;
-            while end < per.len() && per[end] == per[index] {
-                end += 1;
-            }
-            if !per[index].is_empty() {
-                let mut run = vec![crate::cast::index_u32(index), crate::cast::index_u32(end - index)];
-                run.extend(&per[index]);
-                out.y.push(run);
-            }
-            index = end;
-        }
+        out.s = found.table;
+        out.o = found.own;
+        out.c = found.evaluated;
+        out.v = HELD_VERSION;
+        out.y = runs(&found.per);
+        out.h = runs(&found.held);
     }
     out
+}
+
+/// The version of the symbol data with the list of the held types (R120.8-1).
+const HELD_VERSION: u8 = 2;
+
+/// The runs `[first, count, symbol…]` of elements with the same symbol list. An element with
+/// no symbol has no entry.
+fn runs(per: &[Vec<u32>]) -> Vec<Vec<u32>> {
+    per.chunk_by(|a, b| a == b)
+        .scan(0, |first, chunk| {
+            let run = (crate::cast::index_u32(*first), chunk);
+            *first += chunk.len();
+            Some(run)
+        })
+        .filter(|(_, chunk)| !chunk[0].is_empty())
+        .map(|(first, chunk)| {
+            [first, crate::cast::index_u32(chunk.len())]
+                .into_iter()
+                .chain(chunk[0].iter().copied())
+                .collect()
+        })
+        .collect()
 }
 
 /// The declaration of each local of a canonical body (design 45): the kind, the source range

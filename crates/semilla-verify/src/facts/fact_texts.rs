@@ -25,6 +25,27 @@ impl Shown {
     pub(super) fn old_new(&self) -> String {
         crate::edits::sides_text(self.before.as_deref().unwrap_or(""), self.after.as_deref().unwrap_or(""))
     }
+
+    /// [R120.9-1] The words of a changed declaration of a `const` or a `static` whose head
+    /// changes only in the attribute nodes of the item (`items`: the old and the new item):
+    /// "attributes of the declaration", or "attributes and value" when the value changes too.
+    /// `None` when the rest of the head (the name or the type) changes.
+    pub(super) fn attribute_words(&self, items: [Option<&semilla_syntax::Item>; 2]) -> Option<&'static str> {
+        let part = |text: &Option<String>, item: Option<&semilla_syntax::Item>| -> Option<(String, String, Vec<String>)> {
+            let (head, value) = super::const_parts(text.as_deref())?;
+            let attrs = item?.display.attrs.clone();
+            let rest = attrs
+                .iter()
+                .fold(head.as_str(), |rest, attr| rest.strip_prefix(attr.as_str()).map_or(rest, str::trim_start));
+            Some((rest.to_string(), value, attrs))
+        };
+        let (old, new) = (part(&self.before, items[0])?, part(&self.after, items[1])?);
+        (old.0 == new.0 && old.2 != new.2).then_some(if old.1 == new.1 {
+            "attributes of the declaration"
+        } else {
+            "attributes and value"
+        })
+    }
 }
 
 /// The key and the text of the fact of a signature edit of one node.

@@ -1899,6 +1899,9 @@ pub enum EntryKind {
     TypeChange,
     /// The alignment has no unique answer for the node (R90.6-1).
     NotMapped,
+    /// [R120.7-3] A changed declaration whose kind needs a fact of the compiler that the step does
+    /// not have yet (the type of a `const` or a `static` before the record of a tree).
+    Waits,
     /// [R94.1-1] [R94.3-1] A region of a body becomes a new function or a new variable: the MIR
     /// of the callee put in at the call is the MIR of the old region (design 94).
     Extract,
@@ -1922,17 +1925,22 @@ impl EntryKind {
             EntryKind::Delete => "delete",
             EntryKind::TypeChange => "type change",
             EntryKind::NotMapped => "not mapped",
+            EntryKind::Waits => crate::front::WAITS,
             EntryKind::Extract => "extract",
             EntryKind::Inline => "inline",
             EntryKind::Reorder => "reorder",
         }
     }
 
-    /// True for a real edit: "replace", "add", "delete", and "type change". The other kinds are
-    /// transformations that the check explains fully.
+    /// True for a real edit: "replace", "add", "delete", "type change", and a changed
+    /// declaration whose kind waits for the front end. The other kinds are transformations that
+    /// the check explains fully.
     #[must_use]
     pub fn is_real(self) -> bool {
-        matches!(self, EntryKind::Replace | EntryKind::Add | EntryKind::Delete | EntryKind::TypeChange)
+        matches!(
+            self,
+            EntryKind::Replace | EntryKind::Add | EntryKind::Delete | EntryKind::TypeChange | EntryKind::Waits
+        )
     }
 }
 
@@ -2081,7 +2089,7 @@ impl StepReport {
         let in_gap = self.gaps.iter().any(|gap| gap.facts.contains(&fact.id));
         let open = (matches!(
             kind,
-            EntryKind::Replace | EntryKind::Add | EntryKind::Delete | EntryKind::TypeChange | EntryKind::NotMapped
+            EntryKind::Replace | EntryKind::Add | EntryKind::Delete | EntryKind::TypeChange | EntryKind::Waits | EntryKind::NotMapped
         ) || fact.order.is_some())
             && !fact.no_edit();
         if !(fact.not_stated || (in_gap && open)) {

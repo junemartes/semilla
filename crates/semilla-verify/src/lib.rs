@@ -149,6 +149,9 @@ pub struct MirElement {
     pub jump: bool,
     /// The symbols that the element names (design 44).
     pub symbols: Vec<Sym>,
+    /// [R120.8-1] The structs, the enums, and the unions whose values the element holds (a move,
+    /// a copy, a drop, the value of a call). `None`: the record has no list of the held types.
+    pub holds: Option<Vec<Sym>>,
     /// The sources of the difference of the element (design 45): one group for each changed
     /// local and each changed cleanup block that the difference needs.
     pub sources: Vec<MirGroup>,

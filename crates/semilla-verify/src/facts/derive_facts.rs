@@ -296,10 +296,13 @@ impl Derive<'_, '_> {
                         Some(tuple) => (tuple, "tuple fields".to_string()),
                         None => (anchor.item.clone(), part.to_string()),
                     };
+                    let attributes = matches!(part, "type" | "type and value")
+                        .then(|| shown.attribute_words([before.items.get(&anchor.item), after.items.get(&anchor.item)]))
+                        .flatten();
                     let text = match (part, const_parts(shown.before.as_deref()), const_parts(shown.after.as_deref())) {
                         ("value", Some((_, old)), Some((_, new))) => long_value_description(&anchor.item, &old, &new)
                             .unwrap_or_else(|| format!("value of `{}` changed: {old} → {new}", anchor.item)),
-                        _ => format!("{part} of `{}`: {}", anchor.item, shown.old_new()),
+                        _ => format!("{} of `{}`: {}", attributes.unwrap_or(part), anchor.item, shown.old_new()),
                     };
                     (key, text)
                 })

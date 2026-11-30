@@ -14,6 +14,9 @@ use semilla_core::report::FlowReport;
 
 use crate::flow::BodyChanges;
 
+#[path = "causes_fields.rs"]
+mod fields;
+
 /// The name of the phase in the timing of a step.
 pub(crate) const PHASE: &str = "the causes of the compiled differences (design 106.22)";
 
@@ -36,6 +39,8 @@ struct Causes<'a> {
     places: crate::links::Places<'a>,
     /// [R120.2-2] The pairs of types of the step.
     pairs: &'a [crate::typepair::Checked],
+    /// The two sides of the step.
+    sides: [&'a semilla_syntax::Workspace; 2],
 }
 
 /// [R120.2-1] The edits of one entry and the items that they change on each side: the item of
@@ -46,6 +51,8 @@ struct Causes<'a> {
 struct Changed {
     edits: BTreeSet<usize>,
     items: [BTreeSet<String>; 2],
+    /// [R120.8-1] The fields that the entry changes.
+    fields: fields::FieldChange,
 }
 
 impl Changed {
@@ -67,11 +74,14 @@ impl Changed {
             .filter(|_| outcome.report.facts[at].part == "identity")
             .map(|at| &at.item);
         let pair = [old.cloned(), old.and_then(|old| outcome.renames.items.get(old).cloned())];
-        let items = [0, 1].map(|side| {
+        let counted = || {
             edits
                 .iter()
                 .filter_map(|edit| outcome.edits.get(*edit))
                 .filter(|edit| crate::links::counts(edit))
+        };
+        let items = [0, 1].map(|side| {
+            counted()
                 .filter_map(|edit| if side == 0 { edit.before.as_ref() } else { edit.after.as_ref() })
                 .filter(|anchor| !crate::links::in_body(sides[side], anchor))
                 .flat_map(|anchor| {
@@ -82,7 +92,8 @@ impl Changed {
                 .chain(pair[side].clone())
                 .collect()
         });
-        Changed { edits, items }
+        let fields = fields::FieldChange::of(counted(), sides, old.is_some());
+        Changed { edits, items, fields }
     }
 
     /// True if the entry changes an item that a body uses on one of the two sides.
@@ -105,6 +116,8 @@ struct Key<'a> {
     one_side: bool,
     /// [R120.2-1] The items that the changed MIR elements of the body name on each side.
     uses: [BTreeSet<String>; 2],
+    /// [R120.8-1] The fields and the held types of the changed MIR elements of the body.
+    fields: fields::BodyFields,
 }
 
 impl Key<'_> {
@@ -188,6 +201,28 @@ impl Causes<'_> {
         }
     }
 
+    /// True if an entry names a body through a changed symbol: a symbol link of the entry
+    /// (design 44), or an item that it changes on the side of the body (R120.2-1). [R120.8-1] For
+    /// an entry that changes only fields, a link through the type or through a function (whose
+    /// signature names the type) counts only when the fields can change the compiled code of the
+    /// body; a link through a constant or a static (rustc evaluates it) always counts.
+    fn names(&self, fact: &Fact, changed: &Changed, key: &Key) -> bool {
+        let links: Vec<&String> = fact
+            .through
+            .iter()
+            .filter(|(_, bodies)| key.listed(bodies.iter()))
+            .map(|(symbol, _)| symbol)
+            .collect();
+        let function = |symbol: &str| {
+            self.sides
+                .iter()
+                .any(|ws| ws.items.get(symbol).is_some_and(|item| item.kind == semilla_syntax::ItemKind::Fn))
+        };
+        let evaluated = links.iter().any(|symbol| !changed.fields.own(symbol) && !function(symbol));
+        let typed = !links.is_empty() || changed.used_by(key);
+        evaluated || (typed && changed.fields.reach(&key.fields))
+    }
+
     /// [R120.2-2] The entries of each pair of types whose bodies have the body (a node of the body
     /// follows the pair, or its code is equal under the map): an entry with a declaration of the
     /// pair, and an entry that lists the body. A node that follows the pair in a different body
@@ -254,7 +289,7 @@ impl Causes<'_> {
             self.facts
                 .iter()
                 .zip(&self.changed)
-                .filter(|(fact, changed)| cause(fact) && (key.listed(fact.through.values().flatten()) || changed.used_by(key)))
+                .filter(|(fact, changed)| cause(fact) && self.names(fact, changed, key))
                 .map(|(fact, _)| fact.id.clone())
                 .collect(),
             "the body names a changed symbol",
@@ -324,6 +359,7 @@ impl Causes<'_> {
                     item: None,
                     one_side: false,
                     uses: Default::default(),
+                    fields: fields::BodyFields::default(),
                 })
                 .filter(|callee| self.edit(callee))
                 .flat_map(|callee| self.own_entries(&callee))
@@ -360,6 +396,7 @@ impl Causes<'_> {
             item: self.index.item_of(body),
             one_side: matches!(body.status, crate::BodyStatus::BeforeOnly | crate::BodyStatus::AfterOnly),
             uses: self.uses(body),
+            fields: fields::BodyFields::of(body.elements.as_ref(), &self.places, self.sides),
         };
         let place = body
             .span
@@ -461,6 +498,7 @@ pub(crate) fn apply(input: &crate::StepInput, outcome: &mut crate::StepOutcome) 
         changed: (0..facts.len()).map(|at| Changed::of(at, outcome, [input.before, input.after])).collect(),
         places: crate::links::Places::new([input.before, input.after]),
         pairs: &outcome.transforms.types,
+        sides: [input.before, input.after],
     };
     let differences: Vec<CompiledDifference> = outcome
         .bodies

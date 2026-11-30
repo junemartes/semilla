@@ -16,6 +16,8 @@
 //!   same for the drops of the cleanup path that an unwind edge enters;
 //! - the function of the body itself, for an element that reads an argument or writes the
 //!   return place: the signature gives their types;
+//! - in a second list, each struct, enum, and union whose value the element holds: a move, a
+//!   copy, a drop, or the value of a call (`holds.rs`, R120.8-1);
 //! - the HIR supplement: each path of the source inside the range of the element (a type alias,
 //!   a constant, a function, a type), and the `use` item that the first segment of a path comes
 //!   through. MIR expands a type alias, and it does not show a `use` line.
@@ -60,6 +62,20 @@ pub(crate) const USE_NAME: u8 = 16;
 const MAX_CLEANUP: usize = 64;
 /// The most types that the drop walk of one type reads.
 const MAX_DROP_TYPES: usize = 256;
+
+#[path = "holds.rs"]
+mod holds;
+
+/// The symbols of the elements of one body: the symbol table, the symbols that each element
+/// names, the types whose values each element holds (R120.8-1), the symbol of the function of
+/// the body, and true for a body that rustc evaluates at compile time.
+pub(crate) struct BodySymbols {
+    pub table: Vec<Symbol>,
+    pub per: Vec<Vec<u32>>,
+    pub held: Vec<Vec<u32>>,
+    pub own: Option<u32>,
+    pub evaluated: bool,
+}
 
 /// One symbol: the def path, the file (an index into the file list of the record), and the
 /// start and the end of the definition.
@@ -132,7 +148,7 @@ fn place(tcx: TyCtxt<'_>, def_id: DefId, files: &mut Vec<String>) -> Option<(i64
 
 /// The symbols of each element of a canonical body, in the order of `spans.rs`: the symbol
 /// table and, for each element with a symbol, its index list.
-pub(crate) fn elements(body: &Body, item: rustc_public::DefId, files: &mut Vec<String>) -> (Vec<Symbol>, Vec<Vec<u32>>, Option<u32>, bool) {
+pub(crate) fn elements(body: &Body, item: rustc_public::DefId, files: &mut Vec<String>) -> BodySymbols {
     rustc_middle::ty::tls::with(|tcx| {
         let item = rustc_public::rustc_internal::internal(tcx, item);
         let total = body.blocks.iter().map(|block| block.statements.len() + 1).sum();
@@ -145,10 +161,15 @@ pub(crate) fn elements(body: &Body, item: rustc_public::DefId, files: &mut Vec<S
             current: None,
             total,
             per: Vec::new(),
+            held: Vec::new(),
         };
         collect.visit_body(body);
         let Elements {
-            mut table, mut per, files, ..
+            mut table,
+            mut per,
+            held,
+            files,
+            ..
         } = collect;
         // The symbol of the function of the body: the signature line names it too.
         let own = if matches!(tcx.def_kind(item), DefKind::Fn | DefKind::AssocFn) {
@@ -190,12 +211,14 @@ pub(crate) fn elements(body: &Body, item: rustc_public::DefId, files: &mut Vec<S
             tcx.def_kind(tcx.typeck_root_def_id(item)),
             DefKind::Const | DefKind::Static { .. } | DefKind::AssocConst | DefKind::AnonConst
         ) || matches!(tcx.def_kind(item), DefKind::AnonConst);
-        (
-            table.symbols,
-            per.into_iter().map(|set| set.into_iter().collect()).collect(),
+        let lists = |per: Vec<BTreeSet<u32>>| -> Vec<Vec<u32>> { per.into_iter().map(|set| set.into_iter().collect()).collect() };
+        BodySymbols {
+            table: table.symbols,
+            per: lists(per),
+            held: lists(held),
             own,
             evaluated,
-        )
+        }
     })
 }
 
@@ -211,6 +234,8 @@ struct Elements<'a, 'tcx> {
     current: Option<usize>,
     total: usize,
     per: Vec<BTreeSet<u32>>,
+    /// [R120.8-1] The types whose values each element holds.
+    held: Vec<BTreeSet<u32>>,
 }
 
 impl Elements<'_, '_> {
@@ -230,6 +255,22 @@ impl Elements<'_, '_> {
             }
             self.per[index].insert(found);
         }
+    }
+
+    /// [R120.8-1] The element holds a value of `ty`: each struct, enum, and union that the value
+    /// holds goes into the list of the element.
+    fn hold(&mut self, ty: rustc_public::ty::Ty) {
+        let Some(index) = self.current else { return };
+        let ty = rustc_public::rustc_internal::internal(self.tcx, ty);
+        let found: Vec<u32> = holds::ByValue { tcx: self.tcx }
+            .types(ty)
+            .into_iter()
+            .filter_map(|def_id| self.table.add(self.tcx, def_id, self.files))
+            .collect();
+        if self.held.len() <= index {
+            self.held.resize(index + 1, BTreeSet::new());
+        }
+        self.held[index].extend(found);
     }
 
     /// The symbols of a type: each ADT, function, closure (and its parent), foreign type, trait
@@ -391,10 +432,16 @@ impl MirVisitor for Elements<'_, '_> {
         self.current = Some(self.current.map_or(0, |index| index + 1));
         self.own();
         match &terminator.kind {
-            TerminatorKind::Call { func, .. } => self.callee(func),
+            TerminatorKind::Call { func, destination, .. } => {
+                self.callee(func);
+                if let Ok(ty) = destination.ty(self.body.locals()) {
+                    self.hold(ty);
+                }
+            }
             TerminatorKind::Drop { place, .. } => {
                 if let Ok(ty) = place.ty(self.body.locals()) {
                     self.drops(ty);
+                    self.hold(ty);
                 }
             }
             _ => {}
@@ -449,6 +496,15 @@ impl MirVisitor for Elements<'_, '_> {
             self.ty(ty);
         }
         self.super_place(place, context, location);
+    }
+
+    fn visit_operand(&mut self, operand: &rustc_public::mir::Operand, location: Location) {
+        if let rustc_public::mir::Operand::Copy(place) | rustc_public::mir::Operand::Move(place) = operand
+            && let Ok(ty) = place.ty(self.body.locals())
+        {
+            self.hold(ty);
+        }
+        self.super_operand(operand, location);
     }
 
     fn visit_local(&mut self, local: &Local, _context: PlaceContext, _location: Location) {

@@ -18,6 +18,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
+use semilla_core::front::WAITS;
 use semilla_core::{Anchor, AstEntry, AstMap, AstState, Compare, EntryKind, Fact, NodeMir, Position};
 use semilla_syntax::{Edit, EditKind, ItemKind, Workspace};
 
@@ -113,6 +114,23 @@ fn same_value_type(edit: &Edit, trees: [&Workspace; 2]) -> bool {
     old == new
 }
 
+/// [R120.7-3] The versions whose trees have no name record, for a signature edit of a `const` or
+/// a `static`: its kind needs the type by the compiler, so it waits for the front end. `None` when
+/// each tree has its record, or for an edit of another item.
+fn value_type_waits(edit: &Edit, trees: [&Workspace; 2]) -> Option<String> {
+    let value = |anchor: &Option<semilla_core::Anchor>, tree: &Workspace| {
+        matches!(item_kind(anchor.as_ref(), tree), Some(ItemKind::Const | ItemKind::Static))
+    };
+    let both = edit.kind == EditKind::Signature && value(&edit.before, trees[0]) && value(&edit.after, trees[1]);
+    let versions: Vec<&str> = ["the old version", "the new version"]
+        .into_iter()
+        .zip(trees)
+        .filter(|(_, tree)| tree.names.get().is_none())
+        .map(|(version, _)| version)
+        .collect();
+    (both && !versions.is_empty()).then(|| versions.join(" and "))
+}
+
 /// The type of a field (`T.x`) or the enum of a variant (`E::V`).
 fn owner_type(path: &str, kind: ItemKind) -> &str {
     let cut = if kind == ItemKind::Field { path.rfind('.') } else { path.rfind("::") };
@@ -178,6 +196,17 @@ pub fn node_kind(edit: &Edit, mir: Option<&NodeMir>, fact: Option<&Fact>, trees:
             EntryKind::Move
         };
         return NodeKind::new(kind, false, RULE_PAIR, "the pair check holds".into());
+    }
+    // [R120.7-3] The kind of a changed `const` or `static` needs its type by the compiler.
+    if let Some(version) = value_type_waits(edit, trees) {
+        return NodeKind::new(
+            EntryKind::Waits,
+            false,
+            RULE_VALUE_WAITS,
+            format!(
+                "the kind of a changed `const` or `static` needs its type by the compiler; {WAITS}: it needs the name record of the compiler for {version}"
+            ),
+        );
     }
     // [R90.2-4] A signature, a field, or a variant.
     if is_type_change(edit, trees) {
@@ -405,16 +434,17 @@ fn set_state(entry: &mut AstEntry, found: &NodeKind, open: &mut Vec<usize>, plac
 fn priority(kind: EntryKind) -> u8 {
     match kind {
         EntryKind::NotMapped => 0,
-        EntryKind::TypeChange => 1,
-        EntryKind::Replace => 2,
-        EntryKind::Add => 3,
-        EntryKind::Delete => 4,
-        EntryKind::Extract => 5,
-        EntryKind::Inline => 6,
-        EntryKind::Reorder => 7,
-        EntryKind::Rename => 8,
-        EntryKind::Move => 9,
-        EntryKind::SameCode => 10,
+        EntryKind::Waits => 1,
+        EntryKind::TypeChange => 2,
+        EntryKind::Replace => 3,
+        EntryKind::Add => 4,
+        EntryKind::Delete => 5,
+        EntryKind::Extract => 6,
+        EntryKind::Inline => 7,
+        EntryKind::Reorder => 8,
+        EntryKind::Rename => 9,
+        EntryKind::Move => 10,
+        EntryKind::SameCode => 11,
     }
 }
 
@@ -614,6 +644,7 @@ fn one_change<'a>(nodes: impl Iterator<Item = &'a mut NodeKind>) {
 const RULE_ONE_CHANGE: &str = "R92.6-1";
 /// [R120.7-1] The rule of a changed value of a `const` or a `static` with the same type.
 const RULE_VALUE: &str = "R120.7-1";
+const RULE_VALUE_WAITS: &str = "R120.7-3";
 /// [R120.7-2] The rule of a changed node in a body of one MIR side only.
 const RULE_ONE_SIDE: &str = "R120.7-2";
 
@@ -1056,7 +1087,12 @@ pub(crate) fn entries(outcome: &mut StepOutcome, trees: [&Workspace; 2]) {
         fact_kinds(outcome, nodes.iter_mut().map(|(number, found, _)| (indices[*number - 1], found)));
     }
     let ids: Vec<String> = outcome.report.facts.iter().map(|fact| fact.id.clone()).collect();
-    let derived: Vec<String> = joined_facts(outcome).iter().map(|joined| joined_label(joined, &ids)).collect();
+    let joined = joined_facts(outcome);
+    let derived: Vec<String> = joined
+        .iter()
+        .enumerate()
+        .map(|(fact, links)| format!("{}{}", statement_parts(&joined, fact, &ids), joined_label(links, &ids)))
+        .collect();
     // The file edits of each fact (a file is not a node of a tree).
     let mut files: Vec<Option<EditKind>> = vec![None; count];
     for (index, edit) in outcome.edits.iter().enumerate().filter(|(_, edit)| !crate::astmap::is_node(edit)) {
@@ -1209,6 +1245,33 @@ fn labels<'a>(kind: EntryKind, nodes: &[(usize, NodeKind, &AstEntry)], shared: i
         let _ = write!(text, "; the nodes of other kinds: {} (R106.12-2)", parts.join(", "));
     }
     text
+}
+
+/// [R120.10-1] The words of an entry that is one part of the entries of one statement of the
+/// agent: the entries that the transformations of the statement join (`joined`, R106.15-2), in
+/// the order of the list. Empty for an entry with no such join.
+fn statement_parts(joined: &[BTreeMap<usize, (EntryKind, bool)>], fact: usize, ids: &[String]) -> String {
+    let mut parts: BTreeSet<usize> = BTreeSet::from([fact]);
+    let mut queue = vec![fact];
+    while let Some(at) = queue.pop() {
+        let next: Vec<usize> = joined[at]
+            .iter()
+            .filter(|(other, (_, stated))| *stated && !parts.contains(*other))
+            .map(|(other, _)| *other)
+            .collect();
+        parts.extend(next.iter().copied());
+        queue.extend(next);
+    }
+    if parts.len() < 2 {
+        return String::new();
+    }
+    let place = parts.iter().position(|part| *part == fact).map_or(0, |at| at + 1);
+    let names: Vec<&str> = parts.iter().map(|part| ids[*part].as_str()).collect();
+    format!(
+        "; part {place} of {} of one statement of the agent: {} (R120.10-1)",
+        parts.len(),
+        names.join(", ")
+    )
 }
 
 /// [R106.13-1] [R106.15-2] The label of pass B on an entry that a transformation joins to other
