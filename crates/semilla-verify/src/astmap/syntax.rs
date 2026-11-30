@@ -172,8 +172,20 @@ impl<'a> SyntaxClaims<'a> {
     fn by_record(&self, side: usize, index: &FrontIndex, path: &str) -> Option<String> {
         match index.resolve(&Self::plain_text(side, path)) {
             Lookup::Item(item) => self.place(side, item),
-            _ => self.call_node(side, path),
+            _ => self.call_node(side, path).or_else(|| self.variant_node(side, index, path)),
         }
+    }
+
+    /// [R119-11] A variant has no item of the record: its node is the member of the node of its
+    /// enum, by its name.
+    fn variant_node(&self, side: usize, index: &FrontIndex, path: &str) -> Option<String> {
+        let (parent, name) = path.trim().rsplit_once("::")?;
+        let node = format!("{}::{name}", self.by_record(side, index, parent)?);
+        self.trees[side]
+            .items
+            .get(&node)
+            .filter(|item| item.kind == ItemKind::Variant)
+            .map(|_| node)
     }
 
     /// [R112.2-1] The node of the item tree at the place of an item of the record: the innermost

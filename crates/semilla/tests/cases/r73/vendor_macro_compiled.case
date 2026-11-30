@@ -62,6 +62,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       affected bodies: shop::price
       graph: no graph change of its own
       expansion: `depot::fee!(v)` at `shop::price/tail` (shop/src/lib.rs:1): expansion changed: changed literal `10` → `12` at `expansion/rhs` [semantics]
+      expanded code: open: a changed definition on its chain (`depot::fee`: the `macro_rules!` definition at vendor/depot/src/lib.rs:2 changes): `10` → `12` in the expanded code of `depot::fee!` at shop/src/lib.rs:1; a proposal, not a guarantee (R119-10)
       ! spotlight: Rust code that Semilla does not parse: this file is code of the lib target `depot` of the package in `vendor/depot` (not a workspace member); it needs a reason: --reason 'vendor/depot/src/lib.rs:=…'
   compiled code that changes with no edit:
   body `shop::price` (shop/src/lib.rs:1): graph: 1 changed check (`overflow: v + 10` → `overflow: v + 12`, implicit) (no entry: no changed node, R98.4-1); the compiled code of the body is in the list of f1
@@ -73,7 +74,6 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     shop::price (shop/src/lib.rs:1): same structure: 1 changed check; no edit in the body; MIR changes; the expansion of `depot::fee!(v)` changes (semilla expand shop/src/lib.rs:1 --step 0)
   expansions: 1 changed
     `depot::fee!(v)` at `shop::price/tail` (shop/src/lib.rs:1): expansion changed: `macro_rules! depot::fee` (vendor/depot/src/lib.rs:2): changed literal `10` → `12` at `expansion/rhs` [semantics]; from `macro_rules! depot::fee` (vendor/depot/src/lib.rs:2)
-  expanded code with no entry: open: a changed definition on its chain (`depot::fee`: the `macro_rules!` definition at vendor/depot/src/lib.rs:2 changes): `10` → `12` in the expanded code of `depot::fee!` at shop/src/lib.rs:1; a proposal, not a guarantee (R119-10)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 2 proposed by Semilla (1 statement)

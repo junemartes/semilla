@@ -43,6 +43,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       affected bodies: shop::float::at, shop::float::first
       graph: no graph change of its own
       expansion: `load!()` at `shop::load!#0` (src/lib.rs:4): expansion changed: changed literal `2u32` → `6u32` at `shop::float::at/tail/lhs` [semantics]; added `shop::float::first` (the public API changes: a different crate can now use the item) [added]
+      expanded code: open: it comes from f1, f2, f3, and no fact explains f1, f2, f3: (no node) → `pub fn first () -> u32   {` in the expanded code of `load!` at src/lib.rs:4 (R119-10)
       note: a source file of the library `shop` (also its test build) (the compiler reads it; the compare of the compiled bodies covers its code; R107.2-1) (the same line for f2, f3)
   item `shop::float::at`:
   ◆ f2 replace (Semilla; R90.3-2, no changed node (the fact of today)): the compiler reads this item from another file: `shop::float::at` (src/float.rs) [file · code different]
@@ -72,8 +73,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   expansions: 2 changed
     `here!()` at `float (no item)` (src/float.rs:6): expansion changed: `macro_rules! here` (src/lib.rs:1): only the context of the call changes: the line of the call; the context of the call changes
     `load!()` at `shop::load!#0` (src/lib.rs:4): expansion changed: `macro_rules! load` (src/lib.rs:2): changed literal `2u32` → `6u32` at `shop::float::at/tail/lhs` [semantics]; added `shop::float::first` (the public API changes: a different crate can now use the item) [added]; the code of the call reads `src/float.rs`, which the step changes
-  expanded code with no entry: open: no cause found (no changed source range is a source or an input of it; chain: load! (src/lib.rs:2)): `2u32` → `6u32` in the expanded code of `load!` at src/lib.rs:4 (R119-10)
-  expanded code with no entry: open: no cause found (no changed source range is a source or an input of it; chain: load! (src/lib.rs:2)): (no node) → `pub fn first () -> u32   {` in the expanded code of `load!` at src/lib.rs:4 (R119-10)
+  expanded code with no entry: open: no source edit: the record has no other data of the expansion (the environment and the settings of the build are not in it) (R119-13; chain: load! (src/lib.rs:2)): `2u32` → `6u32` in the expanded code of `load!` at src/lib.rs:4 (R119-10)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no proposal; 4 proposed by Semilla (1 statement)

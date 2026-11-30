@@ -47,7 +47,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   ! map check mismatch (part 2, a line matched with a wrong kind): the compiled code of `depot::f` (src/lib.rs:6) changes, and the map gives it only the entry f1 "syntax only" (a changed macro call, or a macro that reads the place of its call)
   control flow: 1 body
     depot::f (src/lib.rs:6): same graph; no edit in the body; MIR changes
-  expanded code with no entry: open: no cause found (no changed source range is a source or an input of it; chain: here! (src/lib.rs:1)): `5u32` → `6u32` in the expanded code of `here!` at src/lib.rs:6 (R119-10)
+  expanded code with no entry: open: no source edit: the call moves from src/lib.rs:5 to src/lib.rs:6, and code that the compiler makes at a call can hold the place of the call (R119-13; chain: here! (src/lib.rs:1)): `5u32` → `6u32` in the expanded code of `here!` at src/lib.rs:6 (R119-10)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 remaining diff: 0 hunk(s), 0 of 1 changed line(s) with no proposal; 0 proposed by Semilla (0 statements); the map is not complete: 1 mismatch(es) of the map check

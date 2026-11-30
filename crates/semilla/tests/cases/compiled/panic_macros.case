@@ -38,7 +38,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: + arrow entry (src/lib.rs:1) → branch `x > 9` (src/lib.rs:1)
       control flow: … 1 more (semilla expand --step 0)
       equivalence: MIR changes
-      expanded code: open: a changed definition on its chain (`core::macros::builtin::const_format_args`: the definition exists in one version only; `core::panic::panic_2021`: the definition exists in one version only; `std::macros::panic`: the definition exists in one version only): (no node) → `{` in the expanded code of `panic!` at src/lib.rs:1; a proposal, not a guarantee (R119-10)
+      expanded code: open: it comes from f1, and no fact explains f1: (no node) → `{` in the expanded code of `panic!` at src/lib.rs:1 (R119-10)
   item `shop::b`:
   ◆ f2 add (Semilla; R90.2-3, 4 new MIR elements): added macro statement `assert_eq!(x, y);` at `shop::b/S0` [semantics · code different]
       proposed by Semilla, not confirmed by the agent: a new shape of the control flow: the added statement brings `+1 branch (`assert_eq!(x`, `+1 panic (`assert_eq!(x`; to confirm it: `s.changed(after::shop::b, "");`
@@ -49,7 +49,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: + arrow entry (src/lib.rs:2) → branch `assert_eq!(x, y)` (src/lib.rs:2)
       control flow: … 1 more (semilla expand --step 0)
       equivalence: MIR changes
-      expanded code: open: a changed definition on its chain (`core::macros::assert_eq`: the definition exists in one version only): (no node) → `{` in the expanded code of `assert_eq!` at src/lib.rs:2; a proposal, not a guarantee (R119-10)
+      expanded code: open: it comes from f2, and no fact explains f2: (no node) → `{` in the expanded code of `assert_eq!` at src/lib.rs:2 (R119-10)
   item `shop::c`:
   ◆ f3 add (Semilla; R90.2-3, 4 new MIR elements): added `if` `if x > 9 { unreachable!() }` at `shop::c/S0` [semantics · code different]
       proposed by Semilla, not confirmed by the agent: a new shape of the control flow: the added statement brings `+1 branch (`x > 9`)`, `+1 panic (`unreachable!()``; to confirm it: `s.changed(after::shop::c, "");`
@@ -60,7 +60,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: + arrow entry (src/lib.rs:3) → branch `x > 9` (src/lib.rs:3)
       control flow: … 1 more (semilla expand --step 0)
       equivalence: MIR changes
-      expanded code: open: a changed definition on its chain (`core::macros::unreachable`: the definition exists in one version only; `core::panic::unreachable_2021`: the definition exists in one version only): (no node) → `::core ::panicking ::unreachable_default_msg  ()` in the expanded code of `unreachable!` at src/lib.rs:3; a proposal, not a guarantee (R119-10)
+      expanded code: open: it comes from f3, and no fact explains f3: (no node) → `::core ::panicking ::unreachable_default_msg  ()` in the expanded code of `unreachable!` at src/lib.rs:3 (R119-10)
   item `shop::d`:
   ◆ f4 add (Semilla; R90.2-3, 4 new MIR elements): added `if` `if x > 9 { todo!() }` at `shop::d/S0` [semantics · code different]
       proposed by Semilla, not confirmed by the agent: a new shape of the control flow: the added statement brings `+1 branch (`x > 9`)`, `+1 panic (`todo!()``; to confirm it: `s.changed(after::shop::d, "");`
@@ -71,7 +71,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: + arrow entry (src/lib.rs:4) → branch `x > 9` (src/lib.rs:4)
       control flow: … 1 more (semilla expand --step 0)
       equivalence: MIR changes
-      expanded code: open: a changed definition on its chain (`core::macros::todo`: the definition exists in one version only): (no node) → `::core ::panicking ::todo_default_msg  ()` in the expanded code of `todo!` at src/lib.rs:4; a proposal, not a guarantee (R119-10)
+      expanded code: open: it comes from f4, and no fact explains f4: (no node) → `::core ::panicking ::todo_default_msg  ()` in the expanded code of `todo!` at src/lib.rs:4 (R119-10)
   compiled code that changes with no edit:
   item `shop::b`:
   ◆ f5 replace (Semilla; R92.4-1, no node and no changed line of its own): the compiled code of `shop::b` changes with no edit at its place: `x ^ y` [indirect · code different]

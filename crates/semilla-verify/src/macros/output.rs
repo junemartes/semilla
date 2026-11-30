@@ -13,7 +13,8 @@
 //!   explained;
 //! - an open difference (G3): a changed definition on the chain (never a consequence), or a
 //!   source edit that no fact explains. A difference with no source edit has no entry: it is an
-//!   open line of the step with its data (no cause found).
+//!   open line of the step with its cause from the data of the record (R119-13), or with the
+//!   data that the record does not have.
 //!
 //! A consequence has no line of the git diff: it adds no line to the count of the changed
 //! lines. The count line gets the count of the consequences and of the open differences.
@@ -75,15 +76,82 @@ impl<'a> Edits<'a> {
             .collect()
     }
 
+    /// [R119-12] The entries whose changed lines hold a source or an input of a difference, for
+    /// a difference that no edit of pass A holds: a pair of items (a rename, a move) has an
+    /// entry and its lines, and no edit at a name that only the pair changes.
+    fn held(&self, difference: &Difference) -> BTreeSet<usize> {
+        let lines = |source: &Source| {
+            let text = self.trees[source.side].rust_files.get(&source.file)?;
+            Some((Lines::pos(text, source.range.0).0, Lines::pos(text, source.range.1).0))
+        };
+        let all: Vec<(&Source, (usize, usize))> = difference
+            .sources
+            .iter()
+            .chain(&difference.input_at)
+            .filter_map(|source| Some((source, lines(source)?)))
+            .collect();
+        self.outcome
+            .report
+            .facts
+            .iter()
+            .enumerate()
+            .filter(|(_, fact)| {
+                fact.positions.iter().any(|position| {
+                    all.iter().any(|(source, (start, end))| {
+                        position.file == source.file && position.old == (source.side == 0) && position.start <= *end && *start <= position.end
+                    })
+                })
+            })
+            .map(|(index, _)| index)
+            .collect()
+    }
+
+    /// [R119-13] The cause of a difference that no edit of pass A and no entry holds, from the
+    /// data of the record and the files of the step: a file that is no Rust source and that the
+    /// expansion reads changes; the call moves (code that the compiler makes at a call can hold
+    /// the place of the call); the step changes a file that is no Rust source (a manifest, a lock file: the build reads it).
+    /// Else the text says which data the record does not have.
+    fn cause(&self, call: &CallResult, difference: &Difference) -> String {
+        let changed =
+            |file: &String| self.trees[0].files.get(file).map(|entry| &entry.hash) != self.trees[1].files.get(file).map(|entry| &entry.hash);
+        let rust = |file: &String| self.trees.iter().any(|tree| tree.rust_files.contains_key(file));
+        if let Some(file) = difference.reads.iter().find(|file| !rust(file) && changed(file)) {
+            return format!("the expansion reads `{file}`, and the step changes it");
+        }
+        if let [Some(old), Some(new)] = &call.places
+            && old != new
+        {
+            return format!("the call moves from {old} to {new}, and code that the compiler makes at a call can hold the place of the call");
+        }
+        let settings: BTreeSet<&String> = self
+            .trees
+            .iter()
+            .flat_map(|tree| tree.files.keys())
+            .filter(|file| !rust(file) && changed(file))
+            .collect();
+        if settings.is_empty() {
+            "the record has no other data of the expansion (the environment and the settings of the build are not in it)".to_string()
+        } else {
+            let list: Vec<String> = settings.iter().map(|file| format!("`{file}`")).collect();
+            format!(
+                "the step changes {}, a file that is no Rust source and that the build can read",
+                list.join(", ")
+            )
+        }
+    }
+
     /// True when the entry of an edit is stated by a fact that holds, or Semilla guarantees it.
     fn explained(&self, edit: usize) -> bool {
-        self.entry(edit)
-            .and_then(|fact| self.outcome.report.facts[fact].state.as_ref())
-            .is_some_and(|state| match state.state {
-                State::Form => state.by != semilla_core::explain::REASON_SOURCE,
-                State::Derived | State::Follows => true,
-                State::Remaining | State::Proposed => false,
-            })
+        self.entry(edit).is_some_and(|fact| self.stated(fact))
+    }
+
+    /// True when an entry is stated by a fact that holds, or Semilla guarantees it.
+    fn stated(&self, fact: usize) -> bool {
+        self.outcome.report.facts[fact].state.as_ref().is_some_and(|state| match state.state {
+            State::Form => state.by != semilla_core::explain::REASON_SOURCE,
+            State::Derived | State::Follows => true,
+            State::Remaining | State::Proposed => false,
+        })
     }
 
     fn entry(&self, edit: usize) -> Option<usize> {
@@ -111,16 +179,15 @@ impl<'a> Edits<'a> {
         })
     }
 
-    /// The ids of the entries of edits.
-    fn ids(&self, edits: impl Iterator<Item = usize>) -> String {
-        let ids: BTreeSet<&str> = edits
-            .filter_map(|edit| self.entry(edit))
-            .map(|fact| self.outcome.report.facts[fact].id.as_str())
-            .collect();
+    /// The ids of entries.
+    fn ids(&self, facts: impl Iterator<Item = usize>) -> String {
+        let ids: BTreeSet<&str> = facts.map(|fact| self.outcome.report.facts[fact].id.as_str()).collect();
         ids.into_iter().collect::<Vec<_>>().join(", ")
     }
 
-    /// The body that holds a call on its newest side, and the judgment of pass B for it.
+    /// The body that holds a call on its newest side, and the judgment of pass B for it. An item
+    /// with no compiled body (the struct of a derive) gives the bodies that the expansion makes:
+    /// each compiled body from a macro expansion whose place is the line of the call.
     fn body(&self, call: &CallResult) -> String {
         let holder = (0..2).rev().find_map(|side| {
             let (file, start, end) = call.ranges[side].as_ref()?;
@@ -136,17 +203,77 @@ impl<'a> Edits<'a> {
         let Some(holder) = holder else {
             return String::new();
         };
-        let judgment = match self.outcome.bodies.iter().find(|body| body.name == holder).map(|body| &body.status) {
-            Some(crate::BodyStatus::Equal { .. }) => "the compiled code is equal",
-            Some(crate::BodyStatus::Different { .. }) => "the compiled code differs",
-            Some(crate::BodyStatus::BeforeOnly | crate::BodyStatus::AfterOnly) => "the body is in one version only",
-            None => "no compiled compare of the body",
-        };
-        format!("; pass B for `{holder}`: {judgment}")
+        if let Some(body) = self.outcome.bodies.iter().find(|body| body.name == holder) {
+            return format!("; pass B for `{holder}`: {}", Self::judgment(&body.status));
+        }
+        let place = call.places[1].clone().or_else(|| call.places[0].clone()).unwrap_or_default();
+        let made: Vec<&crate::BodyComparison> = self
+            .outcome
+            .bodies
+            .iter()
+            .filter(|body| body.range.is_none() && body.span.as_ref().is_some_and(|(file, line)| format!("{file}:{line}") == place))
+            .collect();
+        let judgments: BTreeSet<&str> = made.iter().map(|body| Self::judgment(&body.status)).collect();
+        match judgments.into_iter().collect::<Vec<_>>().as_slice() {
+            [] => format!("; pass B for `{holder}`: no compiled compare of the body"),
+            [one] => format!("; pass B for the {} body(ies) of the expansions at {place}: {one}", made.len()),
+            _ => format!(
+                "; pass B for the bodies of the expansions at {place}: {}",
+                made.iter()
+                    .map(|body| format!("`{}`: {}", body.name, Self::judgment(&body.status)))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+        }
+    }
+
+    /// The judgment of pass B for one body.
+    fn judgment(status: &crate::BodyStatus) -> &'static str {
+        match status {
+            crate::BodyStatus::Equal { .. } => "the compiled code is equal",
+            crate::BodyStatus::Different { .. } => "the compiled code differs",
+            crate::BodyStatus::BeforeOnly | crate::BodyStatus::AfterOnly => "the body is in one version only",
+        }
     }
 }
 
-/// The words of a difference: its code, its call, and its place.
+/// The mark of the place of a call in a line, before the join of equal lines.
+const PLACE: &str = "\u{1}";
+
+/// The most places of calls in one joined line.
+const PLACES: usize = 3;
+
+/// [R119-14] The lines of one place of the output: equal lines at many calls (the same text
+/// with another place of the call) join into one line with the count of the calls and the
+/// first places, in the order of the first line of each; equal lines at one call join into one
+/// line with their count.
+fn joined(list: &[(String, String)]) -> Vec<String> {
+    let places: BTreeMap<&str, Vec<&str>> = list.iter().fold(BTreeMap::new(), |mut places, (line, place)| {
+        places.entry(line.as_str()).or_default().push(place.as_str());
+        places
+    });
+    let mut seen = BTreeSet::new();
+    list.iter()
+        .filter(|(line, _)| seen.insert(line))
+        .map(|(line, _)| {
+            let found = &places[line.as_str()];
+            let mut seen = BTreeSet::new();
+            let calls: Vec<&str> = found.iter().copied().filter(|place| seen.insert(*place)).collect();
+            let text = match (calls.len(), found.len()) {
+                (1, 1) => calls[0].to_string(),
+                (1, times) => format!("{} ({times} times)", calls[0]),
+                (count, times) => {
+                    let rest = if count > PLACES { ", …" } else { "" };
+                    let more = if times > count { format!(" ({times} times)") } else { String::new() };
+                    format!("{count} calls: {}{rest}{more}", calls[..count.min(PLACES)].join(", "))
+                }
+            };
+            line.replace(PLACE, &text)
+        })
+        .collect()
+}
+
+/// The words of a difference: its code, its call, and the mark of its place.
 fn words(call: &CallResult, difference: &Difference) -> String {
     let text = |side: usize| {
         let first = difference.texts[side].lines().next().unwrap_or_default();
@@ -156,15 +283,14 @@ fn words(call: &CallResult, difference: &Difference) -> String {
             format!("`{first}`")
         }
     };
-    let place = call.places[1].clone().or_else(|| call.places[0].clone()).unwrap_or_default();
-    format!("{} → {} in the expanded code of `{}!` at {place}", text(0), text(1), call.name)
+    format!("{} → {} in the expanded code of `{}!` at {PLACE}", text(0), text(1), call.name)
 }
 
 /// [R119-10] The lines of G2 and G3 of a step, under the entries and in the step.
 pub(crate) fn apply(input: &crate::StepInput, outcome: &mut crate::StepOutcome) {
     let Some(found) = outcome.macros.clone() else { return };
     let edits = Edits::new([input.before, input.after], outcome);
-    let mut lines: BTreeMap<At, Vec<String>> = BTreeMap::new();
+    let mut lines: BTreeMap<At, Vec<(String, String)>> = BTreeMap::new();
     let mut counts = semilla_core::report::ExpandedCounts::default();
     // One call of the source that two units build is one call: its range and its code key it.
     let mut seen = BTreeSet::new();
@@ -181,8 +307,16 @@ pub(crate) fn apply(input: &crate::StepInput, outcome: &mut crate::StepOutcome) 
         if covered {
             continue;
         }
-        let unexplained: Vec<usize> = sources.iter().copied().filter(|edit| !edits.explained(*edit)).collect();
-        let at = unexplained.first().or(sources.first()).and_then(|edit| edits.entry(*edit));
+        // The entries of the source edits; with no source edit, the entries whose lines hold a
+        // source (R119-12). An edit with no entry is never explained.
+        let entries: BTreeSet<usize> = if sources.is_empty() {
+            edits.held(difference)
+        } else {
+            sources.iter().filter_map(|edit| edits.entry(*edit)).collect()
+        };
+        let unexplained: Vec<usize> = entries.iter().copied().filter(|fact| !edits.stated(*fact)).collect();
+        let lost = sources.iter().any(|edit| edits.entry(*edit).is_none());
+        let at = unexplained.first().or(entries.first()).copied();
         let what = words(call, difference);
         let line = if !difference.definitions.is_empty() {
             counts.open += 1;
@@ -190,31 +324,37 @@ pub(crate) fn apply(input: &crate::StepInput, outcome: &mut crate::StepOutcome) 
                 "open: a changed definition on its chain ({}): {what}; a proposal, not a guarantee ({RULE})",
                 difference.definitions.join("; ")
             )
-        } else if sources.is_empty() {
+        } else if entries.is_empty() && !lost {
             counts.open += 1;
             format!(
-                "open: no cause found (no changed source range is a source or an input of it; chain: {}): {what} ({RULE})",
+                "open: no source edit: {} (R119-13; chain: {}): {what} ({RULE})",
+                edits.cause(call, difference),
                 difference.chain.join(" < ")
             )
-        } else if unexplained.is_empty() {
+        } else if unexplained.is_empty() && !lost {
             counts.consequences += 1;
             format!(
                 "consequence: follows from {} (the definition of each macro on its chain is equal): {what}{} ({RULE})",
-                edits.ids(sources.iter().copied()),
+                edits.ids(entries.iter().copied()),
                 edits.body(call)
             )
+        } else if entries.is_empty() {
+            counts.open += 1;
+            format!("open: it comes from an edit of pass A with no entry: {what} ({RULE})")
         } else {
             counts.open += 1;
             format!(
                 "open: it comes from {}, and no fact explains {}: {what} ({RULE})",
-                edits.ids(sources.iter().copied()),
+                edits.ids(entries.iter().copied()),
                 edits.ids(unexplained.iter().copied())
             )
         };
-        lines.entry(at).or_default().push(line);
+        let place = call.places[1].clone().or_else(|| call.places[0].clone()).unwrap_or_default();
+        lines.entry(at).or_default().push((line, place));
     }
     outcome.report.expanded_counts = counts;
-    for (at, mut list) in lines {
+    for (at, list) in lines {
+        let mut list = joined(&list);
         let more = list.len().saturating_sub(LINES);
         list.truncate(LINES);
         if more > 0 {

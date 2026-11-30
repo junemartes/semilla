@@ -39,7 +39,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: ~ call `must_use::<String>` → `String::new` (src/lib.rs:-2, src/lib.rs:2)
       control flow: … 2 more (semilla expand --step 0)
       equivalence: MIR changes alone; the body: MIR changes
-      expanded code: open: a changed definition on its chain (`alloc::macros::format`: the definition exists in one version only; `core::macros::builtin::format_args`: the definition exists in one version only): `::alloc ::__export ::must_use  (  {` → (no node) in the expanded code of `format!` at src/lib.rs:2; a proposal, not a guarantee (R119-10)
+      expanded code: open: it comes from f1, and no fact explains f1: `::alloc ::__export ::must_use  (  {` → (no node) in the expanded code of `format!` at src/lib.rs:2 (R119-10)
   ◆ f2 delete (Semilla; R90.2-3, 1 removed MIR element): deleted statement `Vec::new()` at `shop::make/tail` [semantics · code different]
       proposed by Semilla, not confirmed by the agent: removed code with no partner: a part of `shop::make`; Semilla found no partner; to confirm it: `s.changed(after::shop::make, "");`
       affected bodies: shop::make (with 2 other edits of this body)
@@ -55,7 +55,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: + check `overflow: n + 2` (src/lib.rs:4): ok → check `alignment: [$($x),+]`, fail → panic `overflow`
       control flow: … 6 more (semilla expand --step 0)
       equivalence: no result alone (the body has 2 edits; the edit adds or removes a node); the body: MIR changes
-      expanded code: open: a changed definition on its chain (`alloc::macros::vec`: the definition exists in one version only): (no node) → `::alloc ::boxed ::box_assume_init_into_vec_unsafe  (  ::alloc ::intrinsics ::write_box_via_move  (  ::alloc ::boxed ::Box ::new_uninit  () ,` in the expanded code of `vec!` at src/lib.rs:4; a proposal, not a guarantee (R119-10)
+      expanded code: open: it comes from f3, and no fact explains f3: (no node) → `::alloc ::boxed ::box_assume_init_into_vec_unsafe  (  ::alloc ::intrinsics ::write_box_via_move  (  ::alloc ::boxed ::Box ::new_uninit  () ,` in the expanded code of `vec!` at src/lib.rs:4 (R119-10)
   cover: each of the 4 changed line(s) is in a fact
   map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   control flow: 1 body

@@ -81,6 +81,9 @@ pub struct Difference {
     /// [R119-5] The source range of each node that comes from the source: a copy of a source
     /// range (the relation `a`), or a node of a macro definition (the relation `d`).
     pub(crate) sources: Vec<Source>,
+    /// [R119-13] The files that a node of the difference reads (a span of the relation `x`: a
+    /// file that the expansion reads, such as the file of `include_str!`).
+    pub(crate) reads: BTreeSet<String>,
     /// [R119-5] The edit of the diff of the expanded code, for the fit of a fact. `None`: a call
     /// with no partner.
     pub(crate) at: Option<At>,
@@ -158,9 +161,12 @@ impl Changed {
 
     /// The cause of a change of a definition between the two versions, or `None` if it is
     /// equal.
-    fn definition_change(&self, old: Option<&Definition>, new: Option<&Definition>, place: Option<String>) -> Option<String> {
-        let (Some(old), Some(new)) = (old, new) else {
-            return Some("the definition exists in one version only".to_string());
+    fn definition_change(&self, sides: &[Side<'_>; 2], old: Option<&Definition>, new: Option<&Definition>, place: Option<String>) -> Option<String> {
+        let (old, new) = match (old, new) {
+            (Some(old), Some(new)) => (old, new),
+            (Some(known), None) => return self.one_record(sides, known, 0),
+            (None, Some(known)) => return self.one_record(sides, known, 1),
+            (None, None) => return None,
         };
         let is_member = self.crates.iter().any(|crates| crates.contains_key(&new.c));
         if new.k == "proc" && is_member {
@@ -173,6 +179,46 @@ impl Changed {
             ("builtin", _) => "the built-in macro changes with the tool chain".to_string(),
             _ => format!("the crate `{}` of the macro changes (its version or the lock file)", new.c),
         })
+    }
+
+    /// [R119-12] The cause of a change of a definition that the record of one version has (the
+    /// other version calls it nowhere), or `None` if it is equal. A version that has no call
+    /// still has the definition: a proc macro of a member crate is equal when its crate is
+    /// equal; a `macro_rules!` macro of the crate of the unit (its identity is its text) is
+    /// equal when pass A changes no range of its definition; a macro of another crate is equal
+    /// when its crate has one hash in the two versions (the crates that each unit loads).
+    fn one_record(&self, sides: &[Side<'_>; 2], known: &Definition, side: usize) -> Option<String> {
+        let version = if side == 0 { "new" } else { "old" };
+        if known.k == "proc" && self.crates.iter().any(|crates| crates.contains_key(&known.c)) {
+            return self
+                .member_change(&known.c, &mut BTreeSet::new())
+                .map(|cause| format!("proc macro crate `{}`: {cause}", known.c));
+        }
+        if known.i.starts_with("text ") {
+            let (file, start, end) = known.s.and_then(|place| Some((sides[side].record.file(place)?, place.1, place.2)))?;
+            return self
+                .overlaps(side, file, (start, end))
+                .then(|| format!("the `macro_rules!` definition in `{file}` changes (the {version} version calls it nowhere)"));
+        }
+        let hashes = |at: usize| -> BTreeSet<&str> {
+            sides[at]
+                .record
+                .index
+                .c
+                .iter()
+                .filter(|(name, _)| *name == known.c)
+                .map(|(_, hash)| hash.as_str())
+                .collect()
+        };
+        let (old, new) = (hashes(0), hashes(1));
+        if old.is_empty() || new.is_empty() {
+            let missing = if old.is_empty() { "old" } else { "new" };
+            return Some(format!(
+                "the record of the {missing} version has no hash of the crate `{}` (the {version} version calls the macro nowhere)",
+                known.c
+            ));
+        }
+        (old != new).then(|| format!("the crate `{}` of the macro changes (its hash)", known.c))
     }
 }
 
@@ -189,7 +235,7 @@ impl Changed {
             .filter_map(|path| {
                 let find = |side: usize| sides[side].record.index.d.iter().find(|found| found.p == path);
                 let place = (0..2).rev().find_map(|side| Difference::definition_place(&sides[side], find(side)?));
-                let cause = self.definition_change(find(0), find(1), place.clone())?;
+                let cause = self.definition_change(sides, find(0), find(1), place.clone())?;
                 Some(format!("`{path}` ({}): {cause}", place.unwrap_or_else(|| "outside the tree".to_string())))
             })
             .collect()
@@ -281,6 +327,17 @@ impl Context<'_, '_> {
             .collect()
     }
 
+    /// [R119-13] The file of each node of a side whose span has the relation `x` (a span outside
+    /// the source and the definition: a file that the expansion reads).
+    fn reads(&self, side: usize) -> Vec<String> {
+        let record = &self.sides[side].record;
+        self.rows(side)
+            .into_iter()
+            .filter(|(row, _)| row.relation() == "x")
+            .filter_map(|(row, _)| record.file(row.place()?).map(str::to_string))
+            .collect()
+    }
+
     /// The expansions of the chains of the nodes of a side, from the outside to the inside.
     fn chain(&self, side: usize) -> Vec<usize> {
         let record = &self.sides[side].record;
@@ -329,6 +386,7 @@ impl Difference {
             input_at,
             class,
             sources: [0, 1].into_iter().flat_map(|side| context.sources(side)).collect(),
+            reads: [0, 1].into_iter().flat_map(|side| context.reads(side)).collect(),
             at: None,
             call: 0,
         }
@@ -391,7 +449,7 @@ impl Difference {
             .filter_map(|path| {
                 let find = |side: usize| context.sides[side].record.index.d.iter().find(|found| found.p == path);
                 let place = find(1).and_then(|found| Self::place(context, 1, found));
-                let cause = context.changed.definition_change(find(0), find(1), place)?;
+                let cause = context.changed.definition_change(context.sides, find(0), find(1), place)?;
                 Some(format!("`{path}`: {cause}"))
             })
             .collect()

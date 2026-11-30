@@ -39,14 +39,14 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       affected bodies: shop::<Inner as std::fmt::Display>::fmt
       graph: +1 body, +1 construct (`{}`, implicit), +1 call (`Formatter::<'_>::write_fmt`, implicit), +1 return, +3 arrows (2 implicit) (the same line for f2)
       control flow: + graph of `<shop::Inner as core::fmt::Display>::fmt`: 4 points, 3 arrows (semilla expand --step 0)
-      expanded code: open: a changed definition on its chain (`core::macros::builtin::format_args`: the definition exists in one version only; `core::macros::write`: the definition exists in one version only): (no node) → `f  .write_fmt ( format_args!("{0}",` in the expanded code of `write!` at src/lib.rs:5; a proposal, not a guarantee (R119-10)
+      expanded code: open: it comes from f1, and no fact explains f1: (no node) → `f  .write_fmt ( format_args!("{0}",` in the expanded code of `write!` at src/lib.rs:5 (R119-10)
   item `shop::impl <Outer as std::fmt::Display>`:
   ◆ f2 add (Semilla; R90.2-3, a body of the new MIR only; 2 nodes): trait impl `<Outer as std::fmt::Display>` added with: `fn fmt` (the public API can change: a different crate can use the item) [added · code different]
       proposed by Semilla, not confirmed by the agent: added code with no partner: the item `shop::impl <Outer as std::fmt::Display>`; Semilla found no partner; to confirm it: `s.added("shop::impl <Outer as std::fmt::Display>", "");`
       affected bodies: shop::<Outer as std::fmt::Display>::fmt
       graph: the same line as f1
       control flow: + graph of `<shop::Outer as core::fmt::Display>::fmt`: 4 points, 3 arrows (semilla expand --step 0)
-      expanded code: open: a changed definition on its chain (`core::macros::builtin::format_args`: the definition exists in one version only; `core::macros::write`: the definition exists in one version only): (no node) → `f  .write_fmt ( format_args!("{0}",` in the expanded code of `write!` at src/lib.rs:8; a proposal, not a guarantee (R119-10)
+      expanded code: open: it comes from f2, and no fact explains f2: (no node) → `f  .write_fmt ( format_args!("{0}",` in the expanded code of `write!` at src/lib.rs:8 (R119-10)
       ! public API: the compare does not cover the code of a different crate
   cover: each of the 6 changed line(s) is in a fact
   map check: 2 compiled difference(s): 2 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)

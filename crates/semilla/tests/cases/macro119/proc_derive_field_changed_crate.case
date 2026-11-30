@@ -1,0 +1,211 @@
+note: negative: a struct under a derive of a proc macro crate of the workspace gets a stated field, and the proc macro crate also changes: a changed definition on the chain makes each generated difference open, never a consequence (G2, G3, R119-10)
+must_match: \(group `step`, a1\): the form holds
+must_match: expanded code: open: a changed definition on its chain
+must_match: expanded code: 0 consequence\(s\)
+option: --intent
+option: .semilla/intent/step.rs
+=== both Cargo.toml
+[workspace]
+members = ["probe", "pm"]
+resolver = "2"
+=== both pm/Cargo.toml
+[package]
+name = "pm"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+proc-macro = true
+=== both probe/Cargo.toml
+[package]
+name = "probe"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+pm = { path = "../pm" }
+=== old pm/src/lib.rs
+use proc_macro::{TokenStream, TokenTree};
+
+#[proc_macro_derive(Count)]
+pub fn count(item: TokenStream) -> TokenStream {
+    let words: Vec<String> = item
+        .into_iter()
+        .filter_map(|tree| match tree {
+            TokenTree::Ident(word) => Some(word.to_string()),
+            TokenTree::Group(group) => Some(group.stream().to_string()),
+            _ => None,
+        })
+        .collect();
+    let name = words.iter().skip_while(|word| *word != "struct").nth(1).unwrap();
+    let fields = words.last().unwrap().matches(':').count();
+    format!("impl {name} {{ pub fn count() -> usize {{ {fields} }} }}").parse().unwrap()
+}
+=== new pm/src/lib.rs
+use proc_macro::{TokenStream, TokenTree};
+
+#[proc_macro_derive(Count)]
+pub fn count(item: TokenStream) -> TokenStream {
+    let words: Vec<String> = item
+        .into_iter()
+        .filter_map(|tree| match tree {
+            TokenTree::Ident(word) => Some(word.to_string()),
+            TokenTree::Group(group) => Some(group.stream().to_string()),
+            _ => None,
+        })
+        .collect();
+    let name = words.iter().skip_while(|word| *word != "struct").nth(1).unwrap();
+    let fields = words.last().unwrap().matches(':').count();
+    format!("impl {name} {{ pub fn count() -> usize {{ {fields} + 0 }} }}").parse().unwrap()
+}
+=== old probe/src/main.rs
+#[derive(pm::Count)]
+struct Point {
+    x: i32,
+}
+
+fn main() {
+    let p = Point { x: 1 };
+    println!("{} {}", Point::count(), p.x);
+}
+=== new probe/src/main.rs
+#[derive(pm::Count)]
+struct Point {
+    x: i32,
+    y: i32,
+}
+
+fn main() {
+    let p = Point { x: 1, y: 2 };
+    println!("{} {}", Point::count(), p.x + p.y);
+}
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.rs
+/// The step.
+fn step(s: &mut Step) {
+    s.added(|p: &after::probe::Point| p.y, "The point gets the field `y`.");
+    s.changed(after::probe::main, "The sum reads the new field.");
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  ! build code changed in step 0: pm/src/lib.rs. It runs in the sandbox during each check, and it can change each result from step 0 on. Each result `code equal` and each verified claim that depends on it has the mark (with the build code of step 0).
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  ! build code changed in this step; read this change first
+  ◆ f4 replace (Semilla; R90.3-2, no changed node (the fact of today)): pm/src/lib.rs: changed [build code · no code]
+      proposed by Semilla, not confirmed by the agent: a spotlight: build code: this file is a file of a host package (a proc macro crate, or a crate that a proc macro crate or a build script uses). The compiler runs this code during each build, and it can change the code and the result of the build; to confirm it: `s.reason_for("pm/src/lib.rs:", "");`
+      ! spotlight: build code: this file is a file of a host package (a proc macro crate, or a crate that a proc macro crate or a build script uses). The compiler runs this code during each build, and it can change the code and the result of the build; it needs a reason: --reason 'pm/src/lib.rs:=…'
+      diff:
+        @@ line 15 @@
+        -     format!("impl {name} {{ pub fn count() -> usize {{ {fields} }} }}").parse().unwrap()
+        +     format!("impl {name} {{ pub fn count() -> usize {{ {fields} + 0 }} }}").parse().unwrap()
+  ◆ f2 replace (Semilla; R90.2-2, 4 changed MIR elements): changed literal `"impl {name} {{ pub fn count() -> usize {{ {fields} }} }}"` → `"impl {name} {{ pub fn count() -> usize {{ {fields} + 0 }} }}"` at `pm::count/tail/recv/recv/args[0]` [semantics · code different]
+      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed `construct` point (`{name}`, implicit)); to confirm it: `s.changed("pm::count", "");`
+      affected bodies: pm::count
+      graph: same structure: 1 changed `construct` point (`{name}`, implicit)
+      control flow: ~ construct `{name}` (pm/src/lib.rs:-15, pm/src/lib.rs:15): callees −`Arguments::<'_>::new::<44, 2>` +`Arguments::<'_>::new::<48, 2>`
+      equivalence: `pm::count`: MIR changes
+      equivalence: `pm::count::{closure#0} |tree| match tree { TokenTree::Ident(wo…`: equivalent (proved by equal MIR)
+      equivalence: `pm::count::{closure#1} |word| *word != "struct"`: equivalent (proved by equal MIR)
+      expansion: `format!("impl {name} {{ pub fn count() -> usize {{ {fields} + 0 }} }}")` at `pm::count/tail/recv/recv` (pm/src/lib.rs:15): expansion changed: changed literal `"impl {0} {{ pub fn count() -> usize {{ {1} }} }}"` → `"impl {0} {{ pub fn count() -> usize {{ {1} + 0 }} }}"` at `expansion/args[0]/body/tail/args[0]/args[0]` [semantics]
+      expansion: derived `pm::Count` of `probe (bin "probe")::Point`: expansion changed: deleted statement `1` at `probe::Point::count/tail` [semantics]; added statement `2 + 0` at `probe::Point::count/tail` [semantics] (also the change of f1)
+      expanded code: open: it comes from f2, and no fact explains f2: `format_args!("impl {0} {{ pub fn count() -> usize {{ {1} }} }}",` → `format_args!("impl {0} {{ pub fn count() -> usize {{ {1} + 0 }} }}",` in the expanded code of `format!` at pm/src/lib.rs:15 (R119-10)
+  facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
+  ✓ a1 change: `probe::Point.y` "The point gets the field `y`." (holds: no reject)
+      places: probe (bin "probe")::Point.y
+      note: Semilla shows `probe (bin "probe")::Point.y` as added: the fact covers no existing code
+  ✓ a2 change: `probe (bin "probe")::main` "The sum reads the new field." (holds: the behavior of existing code can change in each item; covers 1 fact(s) in 1 item(s) with 2 changed line(s))
+      places: probe (bin "probe")::main/S1/args[2]
+      entries, in the list below: f3
+  intent (2 claim(s); a claim is a proof only if it is proved):
+  · i1 `#[change(probe::Point.y)] fn step__added_1()` (.semilla/intent/step.rs:3) (reason = "The point gets the field `y`."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of its scope that nothing else explains (design 102)
+  · i2 `#[change(probe (bin "probe")::main)] fn step__changed_2()` (.semilla/intent/step.rs:4) (reason = "The sum reads the new field."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of its scope that nothing else explains (design 102)
+  semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
+      note: the claims give no anchor: the intent crate has 2 error(s) of rustc and 0 error(s) of Semilla (`semilla intent check` shows them)
+    changed bodies: 2 equal MIR, 0 explained by claims, 3 MIR changes with no claim
+      MIR changes with no claim: `pm::count` (pm/src/lib.rs:4): no template: error[S0112]: the scope path `before::pm::count` names no item of the version
+      MIR changes with no claim: `probe::Point::count` (probe/src/main.rs:1): no template: `probe::Point::count` is no item of the syntax tree, and the name record has 3 definitions with its plain name
+      MIR changes with no claim: `probe::main` (probe/src/main.rs:7): no template: the item is in a binary target, and the intent crate links the libraries only (design 78)
+      equal MIR: `pm::count::{closure#0} |tree| match tree { TokenTree::Ident(wo…` (pm/src/lib.rs:7)
+      equal MIR: `pm::count::{closure#1} |word| *word != "struct"` (pm/src/lib.rs:13)
+  changed lines: 7; stated: 5 (form: 0, sentence only: 5; 2 statements); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 4 open difference(s) (R119-10); changed nodes: 5 in 4 entries, 4 real edits, 0 not mapped; control-flow changes: 7 in entries (7 implicit), 6 in the section of R92.4-1
+  a1 sentence on `probe::Point.y`: stated, not checked; only it explains 1 changed line
+  a2 sentence on `probe (bin "probe")::main`: stated, not checked; only it explains 4 changed lines
+  the errors of the intent files (the compiler; each statement at an error is false):
+  > error[E0433]: cannot find `probe` in `after`
+  >  --> .semilla/intent/step.rs:3:25
+  >   |
+  > 3 |     s.added(|p: &after::probe::Point| p.y, "The point gets the field `y`.");
+  >   |                         ^^^^^ could not find `probe` in `after`
+  > error[E0433]: cannot find `probe` in `after`
+  >  --> .semilla/intent/step.rs:4:22
+  >   |
+  > 4 |     s.changed(after::probe::main, "The sum reads the new field.");
+  >   |                      ^^^^^ could not find `probe` in `after`
+  what each statement proves:
+  s.added at .semilla/intent/step.rs:3 (group `step`, a1): the form holds; only it explains 1 changed line(s): probe/src/main.rs:4
+  check: the step adds `probe (bin "probe")::Point.y` (R105.3-8, R119-11)
+  judgment: not decided: no compiled form of the fact: the compiler gives an error at this statement: error[E0433]: cannot find `probe` in `after`
+  causes: hidden effects: +1 overflow check (implicit), +3 arrows (implicit), −1 arrow (implicit); 1 indirect difference(s) name it as a possible cause
+  s.changed at .semilla/intent/step.rs:4 (group `step`, a2): stated; only it explains 4 changed line(s): probe/src/main.rs:8, probe/src/main.rs:9, probe/src/main.rs:-7, probe/src/main.rs:-8
+  check: a sentence (the behavior of existing code can change in each item)
+  judgment: not decided: no compiled form of the fact: the compiler gives an error at this statement: error[E0433]: cannot find `probe` in `after`
+  causes: hidden effects: +1 panic (implicit); 0 indirect difference(s) name it as a possible cause
+  no proposal: 0 of 7 changed line(s) after the file
+  real edits:
+  item `probe (bin "probe")::Point.y`:
+  ◆ f1 type change (a1; R90.2-4, a changed declaration; the uses with a MIR change are its bodies; 3 nodes): field `probe (bin "probe")::Point.y` added: `i32` [added · code different]
+      proposed by Semilla, not confirmed by the agent: a new shape of the data: a field, a variant, or the members of a type change; Semilla does not derive the relation of the old and the new values; to confirm it: `s.changed("probe (bin \"probe\")::Point.y", ""); s.changed("probe (bin \"probe\")::main", "");`
+      1 site(s): add the field `y : 2` (in probe (bin "probe")::main)
+      affected bodies: probe (bin "probe")::main, probe::Point::count
+      through: `probe (bin "probe")::Point` (2 bodies)
+      graph: +1 overflow check (implicit), +3 arrows (implicit), −1 arrow (implicit)
+      control flow: + check `overflow: p.x + p.y` (probe/src/main.rs:9): ok → construct `{}`, fail → panic `overflow`
+      control flow: + arrow call `Point::count` (probe/src/main.rs:9) → check `overflow: p.x + p.y` (probe/src/main.rs:9) (return)
+      control flow: − arrow call `Point::count` (probe/src/main.rs:-8) → construct `{}` (probe/src/main.rs:-8) (return)
+      equivalence: not checked alone (the variant with only this edit does not compile); the body: MIR changes
+      expanded code: open: a changed definition on its chain (`pm::Count`: proc macro crate `pm`: the step changes `pm/src/lib.rs`): `1` → (no node) in the expanded code of `derive!` at probe/src/main.rs:1; a proposal, not a guarantee (R119-10)
+      expanded code: open: a changed definition on its chain (`pm::Count`: proc macro crate `pm`: the step changes `pm/src/lib.rs`): (no node) → `2  +  0` in the expanded code of `derive!` at probe/src/main.rs:1; a proposal, not a guarantee (R119-10)
+  item `probe (bin "probe")::main`:
+  ◆ f3 replace (a2; R90.2-2, 4 changed MIR elements): changed expression `p.x` → `p.x + p.y` at `probe (bin "probe")::main/S1/args[2]` [semantics · code different]
+      stated by a2, not checked (a sentence on a scope); confirms the proposal of Semilla: a new shape of the control flow: 1 point(s) come in (graph: +1 panic (implicit))
+      affected bodies: probe (bin "probe")::main
+      graph: +1 panic (implicit)
+      control flow: + panic `overflow` (probe/src/main.rs:9)
+      equivalence: not checked alone (the variant with only this edit does not compile); the body: MIR changes
+      expansion: `println!("{} {}", Point::count(), p.x + p.y)` at `probe (bin "probe")::main/S1` (probe/src/main.rs:9): expansion changed: changed expression `p.x` → `p.x + p.y` at `expansion/S0/body/S0/args[0]/args[2]` [semantics]
+      expanded code: open: it comes from f3, and no fact explains f3: `p  .x` → `p  .x   +` in the expanded code of `println!` at probe/src/main.rs:9 (R119-10)
+  compiled code that changes with no edit:
+  body `probe::Point::count` (probe/src/main.rs:1): graph: +1 overflow check (implicit), +1 panic (implicit), +3 arrows (implicit), −1 arrow (implicit) (no entry: no changed node, R98.4-1); the compiled code of the body is in the list of f1
+      control flow: + check `overflow: pm::Count` (probe/src/main.rs:1): ok → return, fail → panic `overflow`
+      control flow: + panic `overflow` (probe/src/main.rs:1)
+      control flow: + arrow entry (probe/src/main.rs:1) → check `overflow: pm::Count` (probe/src/main.rs:1)
+  cover: each of the 7 changed line(s) is in a fact
+  map check: 3 compiled difference(s): 2 direct, 1 indirect, 0 with no cause in the source; 0 mismatch(es)
+    indirect: `probe::Point::count` (probe/src/main.rs:1): possible cause f1 (the body names a changed symbol)
+  control flow: 5 bodies
+    pm::count (pm/src/lib.rs:4): same structure: 1 changed `construct` point; MIR changes
+    pm::count::{closure#0} |tree| match tree { TokenTree::Ident(wo… (pm/src/lib.rs:7): same graph (the edit keeps the control flow); equivalent (proved by equal MIR)
+    pm::count::{closure#1} |word| *word != "struct" (pm/src/lib.rs:13): same graph (the edit keeps the control flow); equivalent (proved by equal MIR)
+    probe::Point::count (probe/src/main.rs:1): graph changes: +1 check, +1 panic, +3 arrows, −1 arrow; no edit in the body; MIR changes
+    probe::main (probe/src/main.rs:7): graph changes: +1 check, +1 panic, +3 arrows, −1 arrow; MIR changes
+  expansions: 3 changed
+    `format!("impl {name} {{ pub fn count() -> usize {{ {fields} + 0 }} }}")` at `pm::count/tail/recv/recv` (pm/src/lib.rs:15): expansion changed: `macro format` (crate alloc): changed literal `"impl {0} {{ pub fn count() -> usize {{ {1} }} }}"` → `"impl {0} {{ pub fn count() -> usize {{ {1} + 0 }} }}"` at `expansion/args[0]/body/tail/args[0]/args[0]` [semantics]; the input of the call changes
+    derive `pm::Count` at `probe (bin "probe")::Point` (probe/src/main.rs:1): expansion changed: `derive pm::Count` (pm/src/lib.rs:4): deleted statement `1` at `probe::Point::count/tail` [semantics]; added statement `2 + 0` at `probe::Point::count/tail` [semantics]; from `proc macro pm::Count` (pm/src/lib.rs:4); the input of the call changes
+    `println!("{} {}", Point::count(), p.x + p.y)` at `probe (bin "probe")::main/S1` (probe/src/main.rs:9): expansion changed: `macro println` (crate std): changed expression `p.x` → `p.x + p.y` at `expansion/S0/body/S0/args[0]/args[2]` [semantics]; the input of the call changes
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+  note: the scope `after::probe (bin "probe")::main` of a statement waits for the compiled check (R106.15-1): the item tree of pass A gives no single item of the source for it (a name through a macro, a `cfg` condition, a trait method, or a path of its body that the tree does not resolve)
+
+remaining diff: 0 hunk(s), 0 of 7 changed line(s) with no proposal; 2 proposed by Semilla (1 statement)
+=== positions
+◆ f4 replace (Semilla; R90.3-2, no changed node (the fact of today)): pm/src/lib.rs: changed [build code · no code]
+    no position
+◆ f2 replace (Semilla; R90.2-2, 4 changed MIR elements): changed literal `"impl {name} {{ pub fn count() -> usize {{ {fields} }} }}"` → `"impl {name} {{ pub fn count() -> usize {{ {fields} + 0 }} }}"` at `pm::count/tail/recv/recv/args[0]` [semantics · code different]
+    lines: pm/src/lib.rs:15, pm/src/lib.rs:-15
+◆ f1 type change (a1; R90.2-4, a changed declaration; the uses with a MIR change are its bodies; 3 nodes): field `probe (bin "probe")::Point.y` added: `i32` [added · code different]
+    lines: probe/src/main.rs:4, probe/src/main.rs:8, probe/src/main.rs:-7
+◆ f3 replace (a2; R90.2-2, 4 changed MIR elements): changed expression `p.x` → `p.x + p.y` at `probe (bin "probe")::main/S1/args[2]` [semantics · code different]
+    lines: probe/src/main.rs:9, probe/src/main.rs:-8

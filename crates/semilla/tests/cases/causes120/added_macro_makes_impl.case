@@ -50,8 +50,8 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       graph: +2 bodys, +2 returns, +2 arrows
       control flow: + graph of `<depot::A as depot::Get>::get`: 2 points, 1 arrow (semilla expand --step 0)
       control flow: + graph of `<depot::B as depot::Get>::get`: 2 points, 1 arrow (semilla expand --step 0)
-      expanded code: open: a changed definition on its chain (`make`: the definition exists in one version only): (no node) → `impl Get  for A  { ` in the expanded code of `make!` at src/lib.rs:18; a proposal, not a guarantee (R119-10)
-      expanded code: open: a changed definition on its chain (`make`: the definition exists in one version only): (no node) → `impl Get  for B  { ` in the expanded code of `make!` at src/lib.rs:19; a proposal, not a guarantee (R119-10)
+      expanded code: open: a changed definition on its chain (`make`: the `macro_rules!` definition in `src/lib.rs` changes (the old version calls it nowhere)): (no node) → `impl Get  for A  { ` in the expanded code of `make!` at src/lib.rs:18; a proposal, not a guarantee (R119-10)
+      expanded code: open: a changed definition on its chain (`make`: the `macro_rules!` definition in `src/lib.rs` changes (the old version calls it nowhere)): (no node) → `impl Get  for B  { ` in the expanded code of `make!` at src/lib.rs:19; a proposal, not a guarantee (R119-10)
   syntax only:
   item `depot::make!#0`:
   ◆ f2 add, syntax only (Semilla; R92.3-1, no MIR element and no partner; no item of the other tree names it (the name record)): added macro call `make!(A, 1)` (makes: `impl Get for A`) [added · code different]

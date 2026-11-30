@@ -506,6 +506,15 @@ impl Statement<'_, '_> {
         let what = self.reader.item(self.method, &self.args[0], true);
         let why = self.reader.literal(&self.args[1], "`why`");
         let (what, why) = what.zip(why)?;
+        // [R119-11] A field (`|p: &after::shop::Point| p.y`) is the member `shop::Point.y` of the
+        // item tree: the thing of a string, with the check of R105.3-8.
+        let what = match what {
+            ItemArg::Field(ty, field) => {
+                let plain = ty.strip_prefix("before::").or_else(|| ty.strip_prefix("after::")).unwrap_or(&ty);
+                ItemArg::Text(format!("{plain}.{field}"))
+            }
+            other => other,
+        };
         let function_name = self.function_name;
         self.entry.why = why;
         self.entry.items.push(what.scope());

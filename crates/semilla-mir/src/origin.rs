@@ -25,7 +25,9 @@
 //! mark of the region that has it, `h` digest of its tokens with no mark); `n` the definitions
 //! that the names of the expanded code name (`p` def path, `n` name, `s` place); `u` each item that
 //! the printer cannot print, with the cause; `l` the count of the names of an expansion outside
-//! each region; `us` the time of the record in microseconds.
+//! each region; `c` the name and the hash of each crate that the unit loads (a macro of another
+//! crate is equal in two versions when its crate has one hash in the two); `us` the time of the
+//! record in microseconds.
 //!
 //! The code: one JSON line for each region inside no other region: `m` its mark, `t` the marked
 //! text, and `n` one row for each mark from `m` (the kind, the expansion of the region, the
@@ -127,6 +129,7 @@ struct Record {
     n: Vec<Named>,
     u: Vec<(Option<Place>, String)>,
     l: usize,
+    c: Vec<(String, String)>,
     us: u128,
 }
 
@@ -423,6 +426,12 @@ impl Origins<'_> {
             n,
             u,
             l: walk.loose,
+            c: self
+                .tcx
+                .crates(())
+                .iter()
+                .map(|krate| (self.tcx.crate_name(*krate).to_string(), self.tcx.crate_hash(*krate).to_string()))
+                .collect(),
             us: started.elapsed().as_micros(),
         };
         (crate::to_json(&record), code)

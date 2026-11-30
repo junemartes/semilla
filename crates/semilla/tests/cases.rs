@@ -1456,19 +1456,39 @@ fn expanded_problems(output: &str) -> Vec<String> {
     let counted = output
         .split_once("; expanded code: ")
         .and_then(|(_, rest)| rest.split(' ').next()?.parse::<usize>().ok());
-    if !more && counted.unwrap_or(0) != consequences.len() {
+    // [R119-14] A joined line stands for the count of its calls (`at N calls: …`) or of its
+    // equal lines at one call (`(N times)`).
+    let places = |line: &str| -> (usize, Vec<String>) {
+        let text = line
+            .split_once("in the expanded code of `")
+            .and_then(|(_, rest)| rest.split_once("` at "))
+            .map_or("", |(_, rest)| rest.split("; ").next().unwrap_or_default().trim_end_matches(" (R119-10)"));
+        let (text, times) = match text.split_once(" (") {
+            Some((text, times)) => (text, times.split(' ').next().and_then(|n| n.parse().ok())),
+            None => (text, None),
+        };
+        let (calls, list) = match text.split_once(" calls: ") {
+            Some((count, list)) => (count.parse().unwrap_or(1), list),
+            None => (1, text),
+        };
+        (
+            times.unwrap_or(calls),
+            list.split(", ").filter(|place| *place != "…").map(str::to_string).collect(),
+        )
+    };
+    let total: usize = consequences.iter().map(|line| places(line).0).sum();
+    if !more && counted.unwrap_or(0) != total {
         problems.push(format!(
-            "the count line gives {counted:?} consequence(s), and the step has {} consequence line(s)",
-            consequences.len()
+            "the count line gives {counted:?} consequence(s), and the consequence lines give {total}"
         ));
     }
     let changed: Vec<&str> = lines.iter().filter(|line| line.starts_with("lines: ")).copied().collect();
     for line in &consequences {
-        let place = line
-            .rsplit_once(" at ")
-            .and_then(|(_, rest)| rest.split([';', ' ']).next())
-            .unwrap_or_default();
-        if changed.iter().any(|list| list.split([' ', ',']).any(|word| word == place)) {
+        let (_, list) = places(line);
+        if let Some(place) = list
+            .iter()
+            .find(|place| changed.iter().any(|lines| lines.split([' ', ',']).any(|word| word == place.as_str())))
+        {
             problems.push(format!("a consequence is at a changed line of the git diff ({place}): {line}"));
         }
         let name = line
@@ -3189,6 +3209,9 @@ fn check(case: &Case) -> Result<Outcome, String> {
             "stated by ",
             "remaining: ",
             "follows ",
+            // [R119-10] The class of a difference of expanded code (a consequence or an open
+            // line) depends on the state of its source entries.
+            "expanded code: ",
         ]
         .iter()
         .any(|head| sub.starts_with(head))

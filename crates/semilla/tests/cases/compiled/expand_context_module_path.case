@@ -51,7 +51,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     shop::south::label (src/lib.rs:6): same graph; no edit in the body; MIR changes; the expansion of `tag!(1)` changes (semilla expand src/lib.rs:7 --step 0)
   expansions: 1 changed
     `tag!(1)` at `shop::south::label/tail` (src/lib.rs:7): expansion changed: `macro_rules! tag` (src/lib.rs:1): only the context of the call changes: the module path of the call (`module_path!()`); changed code `north` → `south`; the context of the call changes
-  expanded code with no entry: open: no cause found (no changed source range is a source or an input of it; chain: tag! (src/lib.rs:1) < module_path! (crate `core`)): `"shop::north"` → `"shop::south"` in the expanded code of `tag!` at src/lib.rs:7 (R119-10)
+  expanded code with no entry: open: no source edit: the record has no other data of the expansion (the environment and the settings of the build are not in it) (R119-13; chain: tag! (src/lib.rs:1) < module_path! (crate `core`)): `"shop::north"` → `"shop::south"` in the expanded code of `tag!` at src/lib.rs:7 (R119-10)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 2 proposed by Semilla (1 statement)

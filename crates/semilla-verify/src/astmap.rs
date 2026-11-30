@@ -265,10 +265,12 @@ pub(crate) fn apply(input: &StepInput, bodies: &impl BodyOracle, outcome: &mut S
     semilla_core::timing::phase(crate::codemap::PHASE, || crate::codemap::plan(input, bodies, outcome));
     // [R119-5] The compare of the expanded code of the step, when the step has the records.
     let macros = bodies.macro_units(input.step).map(|units| {
-        crate::macros::compare(&crate::macros::Versions {
-            units: [&units[0], &units[1]],
-            trees,
-            renames: &outcome.renames,
+        semilla_core::timing::phase(crate::macros::PHASE, || {
+            crate::macros::compare(&crate::macros::Versions {
+                units: [&units[0], &units[1]],
+                trees,
+                renames: &outcome.renames,
+            })
         })
     });
     // [R110.1-1] The sites and the result of each pair of code come from the syntax (pass A);

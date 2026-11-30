@@ -69,7 +69,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: + branch `x == 7` (src/lib.rs:5): false → call `num::<impl u32>::wrapping_mul`, true → panic `panic!("seven")`
       control flow: + panic `panic!("seven")` (src/lib.rs:6)
       equivalence: no result alone (the body has 2 edits; the edit adds or removes a node); the body: MIR changes
-      expanded code: open: a changed definition on its chain (`core::macros::builtin::const_format_args`: the definition exists in one version only; `core::panic::panic_2021`: the definition exists in one version only; `std::macros::panic`: the definition exists in one version only): (no node) → `{` in the expanded code of `panic!` at src/lib.rs:6; a proposal, not a guarantee (R119-10)
+      expanded code: open: it comes from f2, and no fact explains f2: (no node) → `{` in the expanded code of `panic!` at src/lib.rs:6 (R119-10)
   ◆ f3 replace (a1, i1; R90.2-2, 1 changed MIR element): changed literal `2` → `3` at `shop::total/tail/args[0]` [semantics · code different]
       stated by a1, not checked (a sentence on a scope); confirms the proposal of Semilla: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own)
       affected bodies: shop::total (with 2 other edits of this body)

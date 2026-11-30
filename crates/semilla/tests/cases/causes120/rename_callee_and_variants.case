@@ -63,11 +63,11 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::Kind::C`:
   ◆ f2 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies; 2 nodes): variant `depot::Kind::C` added: `C` (the public API can change: a different crate can use the item) [added · no code]
-      proposed by Semilla, not confirmed by the agent: a new shape of the data: a field, a variant, or the members of a type change; Semilla does not derive the relation of the old and the new values; to confirm it: `s.changed("depot::Kind::C", "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the data: a field, a variant, or the members of a type change; Semilla does not derive the relation of the old and the new values; to confirm it: `s.added(after::depot::Kind::C, "");`
       ! public API: the compare does not cover the code of a different crate
   item `depot::Kind::D`:
   ◆ f3 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): variant `depot::Kind::D` added: `D` (the public API can change: a different crate can use the item) [added · no code]
-      proposed by Semilla, not confirmed by the agent: a new shape of the data: a field, a variant, or the members of a type change; Semilla does not derive the relation of the old and the new values; to confirm it: `s.changed("depot::Kind::D", "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the data: a field, a variant, or the members of a type change; Semilla does not derive the relation of the old and the new values; to confirm it: `s.added(after::depot::Kind::D, "");`
       ! public API: the compare does not cover the code of a different crate
   compiled code that changes with no edit:
   item `depot::assist`:

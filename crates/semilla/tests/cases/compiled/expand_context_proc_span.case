@@ -97,7 +97,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   expansions: 2 changed
     `depot::here!(1)` at `shop::one/tail` (shop/src/lib.rs:4): expansion changed: `proc macro depot::here` (depot/src/lib.rs:4): only the context of the call changes: the line of the call (`depot::here!(1)`); the context of the call changes
     `depot::here!(3)` at `shop::two/tail` (shop/src/lib.rs:8): expansion changed: `proc macro depot::here` (depot/src/lib.rs:4): changed literal `2` → `3` at `expansion/elems[0]` [semantics]; changed literal `6u32` → `8u32` at `expansion/elems[1]` [semantics]; the input of the call changes
-  expanded code with no entry: open: no cause found (no changed source range is a source or an input of it; chain: depot::here! (depot/src/lib.rs:4)): `2u32` → `4u32` in the expanded code of `depot::here!` at shop/src/lib.rs:4 (R119-10)
+  expanded code with no entry: open: no source edit: the call moves from shop/src/lib.rs:2 to shop/src/lib.rs:4, and code that the compiler makes at a call can hold the place of the call (R119-13; chain: depot::here! (depot/src/lib.rs:4)): `2u32` → `4u32` in the expanded code of `depot::here!` at shop/src/lib.rs:4 (R119-10)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no proposal; 3 proposed by Semilla (2 statements)
