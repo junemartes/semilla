@@ -91,6 +91,19 @@ macro_rules! call_f {
 pub fn via() -> u32 {
     call_f!(3)
 }
+
+pub struct Holder;
+
+impl Holder {
+    pub fn total(&self) -> u32 {
+        macro_rules! local_sum {
+            ($a:expr) => {
+                $a + 2
+            };
+        }
+        local_sum!(5)
+    }
+}
 "#;
 
 /// The proc macro crate: a derive that makes an impl from text.
@@ -417,6 +430,10 @@ fn the_macro_record_has_the_text_the_origin_and_the_chain_of_each_node_and_each_
     assert_eq!(kind("core::macros::assert_eq").as_deref(), Some("rules tokens"), "{kinds:?}");
     assert_eq!(kind("core::clone::Clone").as_deref(), Some("builtin crate"), "{kinds:?}");
     assert_eq!(kind("pm::Named").as_deref(), Some("proc crate"), "{kinds:?}");
+    // A macro of a method of an impl: the path has the impl of the def path data, and the driver
+    // asks no query of the type check for it (the tree is not lowered at the end of the expansion).
+    assert_eq!(kind("{impl#0}::total::local_sum").as_deref(), Some("rules text"), "{kinds:?}");
+    assert_eq!(record.regions("local_sum").len(), 1);
     // One changed arm: a different identity for that definition, the same for each other one.
     // The tree is in the same folder: the hash of a proc macro crate depends on its path too.
     let changed = probe.record("base", &LIB.replace("$a * $b\n", "$a * $b + 0\n"));

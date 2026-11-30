@@ -241,6 +241,18 @@ impl<'tcx> Tables<'tcx> {
         Some(index)
     }
 
+    /// The def path of a macro definition. The printer of the compiler asks for the self type
+    /// of an impl on the path, and the self type needs the lowered tree, which does not exist at
+    /// the end of the expansion. So a path of this crate with an impl has the form of the def
+    /// path data (`{impl#0}::run::pick`), which needs no query of the type check.
+    fn definition_path(&self, def: DefId) -> String {
+        let path = self.tcx.def_path(def);
+        if def.is_local() && path.data.iter().any(|part| part.data == rustc_hir::definitions::DefPathData::Impl) {
+            return path.to_string_no_crate_verbose().trim_start_matches("::").to_string();
+        }
+        self.tcx.def_path_str(def)
+    }
+
     /// The index of a macro definition.
     fn definition(&mut self, def: DefId, data: &ExpnData) -> usize {
         if let Some(index) = self.definition_index.get(&def) {
@@ -265,7 +277,7 @@ impl<'tcx> Tables<'tcx> {
         let (range, i) = self.source(def, k, data.def_site);
         let entry = Definition {
             k,
-            p: self.tcx.def_path_str(def),
+            p: self.definition_path(def),
             c: self.tcx.crate_name(def.krate).to_string(),
             s: self.place(range),
             i,
