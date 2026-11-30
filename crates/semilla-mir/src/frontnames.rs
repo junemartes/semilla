@@ -10,6 +10,8 @@
 //! `<T>::m`). A reader waits for the name record for a name with `-2`. A `use` line has no name
 //! here: the resolver keeps its answer for each namespace in the data of its item.
 
+use std::collections::HashMap;
+
 use rustc_ast::NodeId;
 use rustc_ast::visit::{self, Visitor};
 use rustc_hir::def::{DefKind, Res};
@@ -27,6 +29,9 @@ pub(crate) struct Paths<'a, 'tcx> {
     resolver: &'a ResolverAstLowering<'tcx>,
     names: crate::names::Names,
     index: std::collections::HashMap<DefId, usize>,
+    /// [R119-9] For the names of the expanded code: the target of each name by its span, also
+    /// for a name that a macro makes. `None`: the names of the source only.
+    spans: Option<HashMap<Span, i64>>,
 }
 
 impl Paths<'_, '_> {
@@ -47,11 +52,33 @@ impl<'a, 'tcx> Paths<'a, 'tcx> {
             resolver,
             names: crate::names::Names::default(),
             index: std::collections::HashMap::new(),
+            spans: None,
         };
         visit::walk_crate(&mut walk, krate);
         walk.names.p.sort_unstable();
         walk.names.p.dedup();
         walk.names
+    }
+
+    /// [R119-9] The names of the expanded code of the items `items`: the target of each name by
+    /// its span (a copy of the source or a name that a macro makes), and the definitions in `d`.
+    /// The resolver gives each target, as for the names of the source.
+    pub(crate) fn expanded(
+        tcx: TyCtxt<'tcx>,
+        resolver: &'a ResolverAstLowering<'tcx>,
+        items: &[&rustc_ast::Item],
+    ) -> (crate::names::Names, HashMap<Span, i64>) {
+        let mut walk = Paths {
+            tcx,
+            resolver,
+            names: crate::names::Names::default(),
+            index: std::collections::HashMap::new(),
+            spans: Some(HashMap::new()),
+        };
+        for item in items {
+            walk.visit_item(item);
+        }
+        (walk.names, walk.spans.unwrap_or_default())
     }
 
     /// The index of a definition in `d`: its def path (with the disambiguators of the compiler,
@@ -80,8 +107,13 @@ impl<'a, 'tcx> Paths<'a, 'tcx> {
     }
 
     /// Adds one name of the source with its target. A name that a macro makes has no place of
-    /// its own in the source of the call.
+    /// its own in the source of the call: only the names of the expanded code keep it, by its
+    /// span.
     fn name(&mut self, span: Span, target: i64) {
+        if let Some(spans) = self.spans.as_mut() {
+            spans.insert(span, target);
+            return;
+        }
         if span.from_expansion() {
             return;
         }

@@ -41,7 +41,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       MIR changes with no claim: `<probe::Point as core::default::Default>::default` (src/lib.rs:1): the full compare: `#[same(<probe::Point as core::default::Default>::default)] fn default_same() {}`; a difference: `#[change(<probe::Point as core::default::Default>::default)] fn default_change() -> bool { … }` or `#[different(<probe::Point as core::default::Default>::default)] fn default_different() -> bool { … }`
       MIR changes with no claim: `<probe::Point as core::fmt::Debug>::fmt` (src/lib.rs:1): the full compare: `#[same(<probe::Point as core::fmt::Debug>::fmt)] fn fmt_same() {}`; a difference: `#[change(<probe::Point as core::fmt::Debug>::fmt)] fn fmt_change() -> bool { … }` or `#[different(<probe::Point as core::fmt::Debug>::fmt)] fn fmt_different() -> bool { … }`
       MIR changes with no claim: `dyn core::fmt::Debug` (no place): no result of the equivalence check; no template: `dyn core::fmt::Debug` is no item of the syntax tree and no definition of the name record (a body that the compiler makes)
-  changed lines: 1; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 1; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 1 (1 statement); no proposal: 0 (0 hunks); changed nodes: 2 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 8 in entries (0 implicit), 6 in the section of R92.4-1
+  changed lines: 1; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 1; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 1 (1 statement); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 4 open difference(s) (R119-10); changed nodes: 2 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 8 in entries (0 implicit), 6 in the section of R92.4-1
   what each statement proves:
   s.intent at .semilla/intent/step.rs:3 (group `step`): shown
   check: the intent of the step: Semilla does not check it
@@ -61,6 +61,10 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       expansion: derived `Debug` of `probe::Point`: expansion changed: changed call: `::core::fmt::Formatter::debug_struct_field1_finish(f, "Point", "x", &&self.x)` → `::core::fmt::Formatter::debug_struct_field2_finish(f, "Point", "x", &self.x, "y", &&self.y)` at `probe::<Point as ::core::fmt::Debug>::fmt/tail` [semantics]
       expansion: derived `PartialEq` of `probe::Point`: expansion changed: changed expression `self.x == other.x` → `self.x == other.x && self.y == other.y` at `probe::<Point as ::core::cmp::PartialEq>::eq/tail` [semantics]
       expansion: … 1 more (semilla expand --step 0)
+      expanded code: open: it comes from f1, and no fact explains f1: `Point  {` → `Point  {` in the expanded code of `derive!` at src/lib.rs:1 (R119-10)
+      expanded code: open: it comes from f1, and no fact explains f1: `self  .x   ==` → `self  .x  ` in the expanded code of `derive!` at src/lib.rs:1 (R119-10)
+      expanded code: open: it comes from f1, and no fact explains f1: `Point  {` → `Point  {` in the expanded code of `derive!` at src/lib.rs:1 (R119-10)
+      expanded code: … 1 more (semilla expand --macros --step 0)
       ! public API: the compare does not cover the code of a different crate
   compiled code that changes with no edit:
   body `<probe::Point as core::cmp::PartialEq>::eq` (src/lib.rs:1): graph: +1 branch (`PartialEq: pub x: i32`), +3 arrows, −1 arrow (no entry: no changed node, R98.4-1); the compiled code of the body is in the list of f1

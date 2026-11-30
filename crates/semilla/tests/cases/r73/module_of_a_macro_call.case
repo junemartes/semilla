@@ -35,7 +35,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
     MIR changes with no claim: `shop::float::at` (src/float.rs:5): the full compare: `#[same(shop::float::at)] fn at_same() {}`; a difference: `#[change(shop::float::at)] fn at_change() -> bool { … }` or `#[different(shop::float::at)] fn at_different() -> bool { … }`
     MIR changes with no claim: `shop::float::first` (src/float.rs:1): no template: error[S0112]: the scope path `before::shop::float::first` names no item of the version
-  changed lines: 4; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 4; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 4 (1 statement); no proposal: 0 (0 hunks); changed nodes: 0 in 3 entries, 3 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 4 in the section of R92.4-1
+  changed lines: 4; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 4; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 4 (1 statement); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 2 open difference(s) (R119-10); changed nodes: 0 in 3 entries, 3 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 4 in the section of R92.4-1
   real edits:
   file `src/float.rs`:
   ◆ f1 replace (Semilla; R90.3-2, a file edit (no tree)): src/float.rs: changed [file · code different]
@@ -72,6 +72,8 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   expansions: 2 changed
     `here!()` at `float (no item)` (src/float.rs:6): expansion changed: `macro_rules! here` (src/lib.rs:1): only the context of the call changes: the line of the call; the context of the call changes
     `load!()` at `shop::load!#0` (src/lib.rs:4): expansion changed: `macro_rules! load` (src/lib.rs:2): changed literal `2u32` → `6u32` at `shop::float::at/tail/lhs` [semantics]; added `shop::float::first` (the public API changes: a different crate can now use the item) [added]; the code of the call reads `src/float.rs`, which the step changes
+  expanded code with no entry: open: no cause found (no changed source range is a source or an input of it; chain: load! (src/lib.rs:2)): `2u32` → `6u32` in the expanded code of `load!` at src/lib.rs:4 (R119-10)
+  expanded code with no entry: open: no cause found (no changed source range is a source or an input of it; chain: load! (src/lib.rs:2)): (no node) → `pub fn first () -> u32   {` in the expanded code of `load!` at src/lib.rs:4 (R119-10)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no proposal; 4 proposed by Semilla (1 statement)

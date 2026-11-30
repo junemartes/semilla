@@ -485,6 +485,7 @@ impl Derive<'_, '_> {
         let declaration_note = self.declaration_note(key, anchor, first, edit_indexes);
         let warning_attribute = self.warning_attribute(key, part, declaration_note.is_some());
         Fact {
+            expanded: Vec::new(),
             kind: None,
             state: None,
             template: None,

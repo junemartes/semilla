@@ -60,7 +60,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     intent: "A test of `f` with the helper."
     changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
       MIR changes with no claim: `shop::tests::t` (src/lib.rs:14): no template: test, bench, or example code (the intent crate links the libraries only, design 78)
-  changed lines: 5; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 5; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 5 (1 statement); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 13 in entries (5 implicit), 0 in the section of R92.4-1
+  changed lines: 5; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 5; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 5 (1 statement); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 2 open difference(s) (R119-10); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 13 in entries (5 implicit), 0 in the section of R92.4-1
   what each statement proves:
   s.intent at .semilla/intent/step.rs:3 (group `test`): shown
   check: the intent of the step: Semilla does not check it
@@ -73,6 +73,8 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       graph: +1 body, +3 calls (1 implicit), +1 branch (`assert_eq!(f(helper()), Some(33))`, implicit), +1 panic (`assert_eq!(f(helper()), Some(33))`), +1 return, +6 arrows (3 implicit)
       control flow: + graph of `shop::tests::t`: 7 points, 6 arrows (semilla expand --step 0)
       expansion: `#[test]` at `shop::tests::t` (src/lib.rs:13): expansion added: makes `shop::tests::test`, `shop::tests::t`
+      expanded code: open: a changed definition on its chain (`core::macros::builtin::test`: the definition exists in one version only): `[]` → `[ & t   ]` in the expanded code of `test harness!` at ; a proposal, not a guarantee (R119-10)
+      expanded code: open: a changed definition on its chain (`core::macros::assert_eq`: the definition exists in one version only; `core::macros::builtin::test`: the definition exists in one version only): (no node) → `extern crate test ;` in the expanded code of `test!` at src/lib.rs:13; a proposal, not a guarantee (R119-10)
       note: the item that `#[test]` makes next to its item follows it (1 item, 2 bodies; R112.1-4)
   cover: each of the 5 changed line(s) is in a fact
   map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)

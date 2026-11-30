@@ -21,7 +21,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
   changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
     MIR changes with no claim: `shop::f` (src/lib.rs:3): the full compare: `#[same(shop::f)] fn f_same() {}`; a difference: `#[change(shop::f)] fn f_change(mut a_before: Vec<u32>, mut a_after: Vec<u32>, mut b_before: Vec<u32>, mut b_after: Vec<u32>) -> bool { … }` or `#[different(shop::f)] fn f_different() -> bool { … }`
-  changed lines: 2; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 0 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
+  changed lines: 2; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 4 open difference(s) (R119-10); changed nodes: 1 in 1 entries, 0 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
   syntax only:
   item `shop::log2!`:
   ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): changed macro `log2`: [1] → [2] [declaration · code different]
@@ -30,6 +30,8 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       proposed by Semilla, not confirmed by the agent: syntax only (declaration), and Semilla did not compare its compiled code (`code different`); to confirm it: `s.changed("shop::log2!", "");`
       affected bodies: shop::f
       expansion: `log2!(a, b)` at `shop::f/S0` (src/lib.rs:3): expansion changed: moved statement `a.push(1)` from `expansion/S0` to `expansion/S1` [semantics]
+      expanded code: open: a changed definition on its chain (`log2`: the `macro_rules!` definition at src/lib.rs:1 changes): `1` → `2` in the expanded code of `log2!` at src/lib.rs:3; a proposal, not a guarantee (R119-10)
+      expanded code: open: a changed definition on its chain (`log2`: the `macro_rules!` definition at src/lib.rs:1 changes): `2` → `1` in the expanded code of `log2!` at src/lib.rs:3; a proposal, not a guarantee (R119-10)
   cover: each of the 2 changed line(s) is in a fact
   map check: 1 compiled difference(s): 0 direct, 1 indirect, 0 with no cause in the source; 0 mismatch(es)
     indirect: `shop::f` (src/lib.rs:3): possible cause f1 (the expansion of a macro call)
@@ -37,6 +39,8 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     shop::f (src/lib.rs:3): same graph; no edit in the body; MIR changes; the expansion of `log2!(a, b)` changes (semilla expand src/lib.rs:3 --step 0)
   expansions: 1 changed
     `log2!(a, b)` at `shop::f/S0` (src/lib.rs:3): expansion changed: `macro_rules! log2` (src/lib.rs:1): moved statement `a.push(1)` from `expansion/S0` to `expansion/S1` [semantics]; from `macro_rules! log2` (src/lib.rs:1)
+  expanded code with no entry: open: a changed definition on its chain (`log2`: the `macro_rules!` definition at src/lib.rs:1 changes): `a … a` → `b … b` in the expanded code of `log2!` at src/lib.rs:3; a proposal, not a guarantee (R119-10)
+  expanded code with no entry: open: a changed definition on its chain (`log2`: the `macro_rules!` definition at src/lib.rs:1 changes): `b … b` → `a … a` in the expanded code of `log2!` at src/lib.rs:3; a proposal, not a guarantee (R119-10)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 2 proposed by Semilla (1 statement)

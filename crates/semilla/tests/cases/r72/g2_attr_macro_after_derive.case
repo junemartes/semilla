@@ -49,7 +49,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
   changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
     MIR changes with no claim: `<shop::Item as core::fmt::Debug>::fmt` (shop/src/lib.rs:1): no template: the check of the intent files stops before the templates: the compile of the facade `before` failed (error[E0463]: can't find crate for `depot` which `shop` depends on)
-  changed lines: 2; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 0 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
+  changed lines: 2; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 2 open difference(s) (R119-10); changed nodes: 1 in 1 entries, 0 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
   syntax only:
   item `shop::Item`:
   ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): attributes of `shop::Item`: `#[depot::tag] #[derive(Debug, Clone)]` → `#[derive(Debug, Clone)] #[depot::tag]` [attribute · code different]
@@ -66,6 +66,8 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   expansions: 2 changed, 2 equal
     derive `Debug` at `shop::Item` (shop/src/lib.rs:1): expansion changed: `derive Debug` (crate core): attributes of `shop::impl <Item as ::core::fmt::Debug>`: removed `#[allow(dead_code)]` [attribute]; the input of the call changes
     derive `Clone` at `shop::Item` (shop/src/lib.rs:1): expansion changed: `derive Clone` (crate core): attributes of `shop::impl <Item as ::core::clone::Clone>`: removed `#[allow(dead_code)]` [attribute]; the input of the call changes
+  expanded code with no entry: open: no cause found (no changed source range is a source or an input of it; chain: #[depot::tag] (depot/src/lib.rs:4) < #[derive] (crate `core`) < #[derive(Debug)] (crate `core`) < #[derive(Clone)] (crate `core`)): `pub struct Item  {` → (no node) in the expanded code of `depot::tag!` at shop/src/lib.rs:1 (R119-10)
+  expanded code with no entry: open: no cause found (no changed source range is a source or an input of it; chain: #[derive] (crate `core`) < #[depot::tag] (depot/src/lib.rs:4) < #[derive(Debug)] (crate `core`) < #[derive(Clone)] (crate `core`)): (no node) → `pub struct Item  {` in the expanded code of `derive!` at shop/src/lib.rs:1 (R119-10)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 2 proposed by Semilla (1 statement)

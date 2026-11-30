@@ -44,7 +44,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
     MIR changes with no claim: `shop::one` (src/lib.rs:7): the full compare: `#[same(shop::one)] fn one_same() {}`; a difference: `#[change(shop::one)] fn one_change() -> bool { … }` or `#[different(shop::one)] fn one_different() -> bool { … }`
     MIR changes with no claim: `shop::two` (src/lib.rs:11): the full compare: `#[same(shop::two)] fn two_same() {}`; a difference: `#[change(shop::two)] fn two_change() -> bool { … }` or `#[different(shop::two)] fn two_different() -> bool { … }`
-  changed lines: 4; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 4; guaranteed by Semilla: 1 (1 entry); proposed by Semilla: 3 (2 statements); no proposal: 0 (0 hunks); changed nodes: 1 in 4 entries, 2 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
+  changed lines: 4; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 4; guaranteed by Semilla: 1 (1 entry); proposed by Semilla: 3 (2 statements); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 3 open difference(s) (R119-10); changed nodes: 1 in 4 entries, 2 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
   real edits:
   file `src/lib.rs`:
   ◆ f4 replace (Semilla; R90.3-2, no changed node (the fact of today)): comment in `src/lib.rs`: added `// The place of each call is in its value.` [docs · no code]
@@ -56,6 +56,8 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       graph: same graph (the edit keeps the control flow)
       equivalence: MIR changes
       expansion: `here!(3)` at `shop::two/tail` (src/lib.rs:12): expansion changed: changed literal `2` → `3` at `expansion/elems[0]` [semantics]; changed literal `10u32` → `12u32` at `expansion/elems[1]` [semantics]
+      expanded code: open: it comes from f1, and no fact explains f1: `2` → `3` in the expanded code of `here!` at src/lib.rs:12 (R119-10)
+      expanded code: open: it comes from f1, and no fact explains f1: `10u32` → `12u32` in the expanded code of `here!` at src/lib.rs:12 (R119-10)
   compiled code that changes with no edit:
   item `shop::one`:
   ◆ f2 replace (Semilla; R92.4-1, no node and no changed line of its own): the compiled code of `shop::one` changes with no edit at its place: `here!(1)` [indirect · code different]
@@ -78,6 +80,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   expansions: 2 changed
     `here!(1)` at `shop::one/tail` (src/lib.rs:8): expansion changed: `macro_rules! here` (src/lib.rs:1): only the context of the call changes: the line of the call; the context of the call changes
     `here!(3)` at `shop::two/tail` (src/lib.rs:12): expansion changed: `macro_rules! here` (src/lib.rs:1): changed literal `2` → `3` at `expansion/elems[0]` [semantics]; changed literal `10u32` → `12u32` at `expansion/elems[1]` [semantics]; the input of the call changes
+  expanded code with no entry: open: no cause found (no changed source range is a source or an input of it; chain: here! (src/lib.rs:1)): `6u32` → `8u32` in the expanded code of `here!` at src/lib.rs:8 (R119-10)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no proposal; 3 proposed by Semilla (2 statements)

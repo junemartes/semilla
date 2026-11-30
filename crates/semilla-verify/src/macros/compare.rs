@@ -119,10 +119,64 @@ impl Virtual {
 #[derive(Debug)]
 pub(crate) struct Crates {
     pub(crate) trees: [Workspace; 2],
-    pub(crate) names: [Copies; 2],
+    pub(crate) names: [Names; 2],
+}
+
+/// [R119-5] [R119-9] The names of a virtual file of one side: the source place of each name
+/// that is a copy of a source name, and the target that the resolver gives for each name of
+/// the expanded code (also a name that the macro makes), by its byte range in the virtual file.
+#[derive(Debug, Default)]
+pub(crate) struct Names {
+    pub(crate) copies: Copies,
+    pub(crate) made: BTreeMap<(usize, usize), Made>,
+}
+
+/// [R119-9] The target of a name of the expanded code that the resolver gives: a definition (its
+/// def path, and its file, the line of its start, and its name in the tree), or a local.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Made {
+    Local,
+    Def(String, Option<(String, usize, String)>),
 }
 
 impl Virtual {
+    /// [R119-5] [R119-9] The names of the file: the copies of source names, and the target of
+    /// each name that the record of the driver gives.
+    fn names(&self, side: &Side<'_>) -> Names {
+        Names {
+            copies: self.copies(side),
+            made: self.made(side),
+        }
+    }
+
+    /// [R119-9] The target that the resolver gives for each name of the file: an index of the
+    /// definitions of the record (`n`), or a local. A name of the type check has no target here.
+    fn made(&self, side: &Side<'_>) -> BTreeMap<(usize, usize), Made> {
+        let record = &side.record;
+        let place = |found: &semilla_core::macros::Named| {
+            let (file_index, start, end) = found.s?;
+            let file = record.file((file_index, start, end))?;
+            let text = side.tree.rust_files.get(file)?;
+            Some((file.to_string(), Lines::pos(text, start).0, found.n.clone()))
+        };
+        self.placed
+            .iter()
+            .flat_map(|placed| {
+                placed.marked.ranges.iter().filter_map(move |(mark, (start, end))| {
+                    let row = placed.rows.get(mark.checked_sub(placed.first)?)?;
+                    let made = match row.target()? {
+                        -1 => Made::Local,
+                        target => {
+                            let found = record.index.n.get(usize::try_from(target).ok()?)?;
+                            Made::Def(found.p.clone(), place(found))
+                        }
+                    };
+                    Some(((placed.offset + start, placed.offset + end), made))
+                })
+            })
+            .collect()
+    }
+
     /// [R119-5] The source place of each node of the file that is a copy of a source range.
     fn copies(&self, side: &Side<'_>) -> Copies {
         self.placed
@@ -252,7 +306,7 @@ impl<'s, 'a> Compare<'s, 'a> {
                 Some((pair, (nodes, edit.clone())))
             })
             .for_each(|(pair, found)| out.entry(pair).or_default().push(found));
-        let names = [0, 1].map(|side| files[side].copies(&self.sides[side]));
+        let names = [0, 1].map(|side| files[side].names(&self.sides[side]));
         (Some(std::sync::Arc::new(Crates { trees: [old, new], names })), out)
     }
 

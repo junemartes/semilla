@@ -119,7 +119,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     MIR changes with no claim: `depot::cap` (src/lib.rs:25): an added body: `#[new(depot::cap)] fn cap_new(x: u64, y: &str) -> bool { let new = after::depot::cap(x, y); true }`
     MIR changes with no claim: `depot::limit` (src/lib.rs:25): a removed body: `#[removed(depot::limit)] fn limit_removed() -> bool { let old = before::depot::limit(); true }`
     MIR changes with no claim: `depot::uses_limit` (src/lib.rs:26): the full compare: `#[same(depot::uses_limit)] fn uses_limit_same() {}`; a difference: `#[change(depot::uses_limit)] fn uses_limit_change() -> bool { … }` or `#[different(depot::uses_limit)] fn uses_limit_different() -> bool { … }`
-  changed lines: 4; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 4; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 4 (3 statements); no proposal: 0 (0 hunks); changed nodes: 4 in 3 entries, 3 real edits, 0 not mapped; control-flow changes: 22 in entries (10 implicit), 0 in the section of R92.4-1
+  changed lines: 4; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 4; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 4 (3 statements); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 1 open difference(s) (R119-10); changed nodes: 4 in 3 entries, 3 real edits, 0 not mapped; control-flow changes: 22 in entries (10 implicit), 0 in the section of R92.4-1
   real edits:
   item `depot::cap`:
   ◆ f3 add (Semilla; R90.2-3, a body of the new MIR only): added `depot::cap` (the public API changes: a different crate can now use the item) [added · code different]
@@ -127,6 +127,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       affected bodies: depot::cap
       graph: +1 body, +1 construct (`{x}`, implicit), +2 calls (implicit), +1 return, +4 arrows (3 implicit)
       control flow: + graph of `depot::cap`: 5 points, 4 arrows (semilla expand --step 0)
+      expanded code: open: a changed definition on its chain (`alloc::macros::format`: the definition exists in one version only): (no node) → `::alloc ::__export ::must_use  (  {` in the expanded code of `format!` at src/lib.rs:25; a proposal, not a guarantee (R119-10)
       ! public API: the compare does not cover the code of a different crate
   item `depot::limit`:
   ◆ f1 delete (Semilla; R90.2-3, a body of the old MIR only): removed `depot::limit` (the public API changes: a different crate can no longer use the item) [removed · code different]

@@ -44,7 +44,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     MIR changes with no claim: `shop::a` (src/lib.rs:5): the full compare: `#[same(shop::a)] fn a_same() {}`; a difference: `#[change(shop::a)] fn a_change() -> bool { … }` or `#[different(shop::a)] fn a_different() -> bool { … }`
     MIR changes with no claim: `shop::d` (src/lib.rs:9): the full compare: `#[same(shop::d)] fn d_same() {}`; a difference: `#[change(shop::d)] fn d_change() -> bool { … }` or `#[different(shop::d)] fn d_different() -> bool { … }`
     MIR changes with no claim: `shop::e` (src/lib.rs:11): the full compare: `#[same(shop::e)] fn e_same() {}`; a difference: `#[change(shop::e)] fn e_change(x: u32) -> bool { … }` or `#[different(shop::e)] fn e_different() -> bool { … }`
-  changed lines: 11; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 11; guaranteed by Semilla: 6 (3 entries, 2 follow other entries); proposed by Semilla: 5 (3 statements); no proposal: 0 (0 hunks); changed nodes: 7 in 6 entries, 3 real edits, 0 not mapped; control-flow changes: 7 in entries (1 implicit), 0 in the section of R92.4-1
+  changed lines: 11; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 11; guaranteed by Semilla: 6 (3 entries, 2 follow other entries); proposed by Semilla: 5 (3 statements); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 1 open difference(s) (R119-10); changed nodes: 7 in 6 entries, 3 real edits, 0 not mapped; control-flow changes: 7 in entries (1 implicit), 0 in the section of R92.4-1
   real edits:
   item `shop::a`:
   ◆ f4 add (Semilla; R90.2-3, 2 new MIR elements): added `let` `let _: BTreeSet<u32> = BTreeSet::new();` at `shop::a/S0` [semantics · code different]
@@ -73,6 +73,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: ~ construct `{}` (src/lib.rs:-10, src/lib.rs:11): callees −`Arguments::<'_>::new::<4, 1>` +`Arguments::<'_>::new::<7, 2>`
       equivalence: MIR changes
       expansion: `println!("{} {}", x, x)` at `shop::e/S0` (src/lib.rs:11): expansion changed: replace macro input `format_args!("{0}\n", x)` → `format_args!("{0} {1}\n", x, x)` at `expansion/S0/body/S0/args[0]` [macro]
+      expanded code: open: it comes from f6, and no fact explains f6: `format_args!("{0}\n",` → `format_args!("{0} {1}\n",` in the expanded code of `println!` at src/lib.rs:11 (R119-10)
       docs of `shop::e`, no edit in this step (src/lib.rs:10): `/// E: prints one value.`
   syntax only:
   item `shop::a`:

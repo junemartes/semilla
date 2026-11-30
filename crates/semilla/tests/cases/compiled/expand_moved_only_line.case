@@ -28,7 +28,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
   changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
     MIR changes with no claim: `depot::f` (src/lib.rs:6): the full compare: `#[same(depot::f)] fn f_same() {}`; a difference: `#[change(depot::f)] fn f_change() -> bool { … }` or `#[different(depot::f)] fn f_different() -> bool { … }`
-  changed lines: 1; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 1; guaranteed by Semilla: 1 (1 entry); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); changed nodes: 1 in 2 entries, 0 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
+  changed lines: 1; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 1; guaranteed by Semilla: 1 (1 entry); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 1 open difference(s) (R119-10); changed nodes: 1 in 2 entries, 0 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
   compiled code that changes with no edit:
   item `depot::f`:
   ◆ f2 replace (Semilla; R92.4-1, no node and no changed line of its own): the compiled code of `depot::f` changes with no edit at its place: `here!()` [indirect · code different]
@@ -47,6 +47,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   ! map check mismatch (part 2, a line matched with a wrong kind): the compiled code of `depot::f` (src/lib.rs:6) changes, and the map gives it only the entry f1 "syntax only" (a changed macro call, or a macro that reads the place of its call)
   control flow: 1 body
     depot::f (src/lib.rs:6): same graph; no edit in the body; MIR changes
+  expanded code with no entry: open: no cause found (no changed source range is a source or an input of it; chain: here! (src/lib.rs:1)): `5u32` → `6u32` in the expanded code of `here!` at src/lib.rs:6 (R119-10)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 remaining diff: 0 hunk(s), 0 of 1 changed line(s) with no proposal; 0 proposed by Semilla (0 statements); the map is not complete: 1 mismatch(es) of the map check

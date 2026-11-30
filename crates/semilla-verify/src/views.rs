@@ -1170,6 +1170,11 @@ fn fact_lines(fact: &semilla_core::report::Fact, shared: &Shared, names: bool) -
             }
         }
     }
+    // [R119-10] The differences of expanded code that the edits of the entry give: pass A data,
+    // also with no compiled check.
+    for line in &fact.expanded {
+        put(&format!("      expanded code: {line}"), true);
+    }
     // A public API change (design 36.3): the line asks for no reason. The line is about the
     // compare, so a fact with no compare result (design 50) does not have it: the fact text
     // tells the API change.

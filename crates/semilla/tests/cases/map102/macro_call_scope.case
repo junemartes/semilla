@@ -66,7 +66,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     MIR changes with no claim: `<depot::tests::made::made_type::Flags as depot::Named>::size` (src/lib.rs:13): no template: error[S0112]: the scope path `before::depot::tests::made::made_type::Flags::size` names no item of the version; candidates: `before::depot::base`, `before::depot::make`, `before::depot::std`
     MIR changes with no claim: `depot::tests::made::made_type` (src/tests/made.rs:4): no template: test, bench, or example code (the intent crate links the libraries only, design 78)
     MIR changes with no claim: `depot::tests::made::made_type::Flags` (src/lib.rs:10): no template: `depot::tests::made::made_type::Flags` is no item of the syntax tree and no definition of the name record (a body that the compiler makes)
-  changed lines: 9; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 9; guaranteed by Semilla: 2 (1 entry); proposed by Semilla: 7 (1 statement); no proposal: 0 (0 hunks); changed nodes: 3 in 2 entries, 1 real edits, 0 not mapped; control-flow changes: 21 in entries (0 implicit), 17 in the section of R92.4-1
+  changed lines: 9; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 9; guaranteed by Semilla: 2 (1 entry); proposed by Semilla: 7 (1 statement); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 3 open difference(s) (R119-10); changed nodes: 3 in 2 entries, 1 real edits, 0 not mapped; control-flow changes: 21 in entries (0 implicit), 17 in the section of R92.4-1
   real edits:
   item `depot::tests::made`:
   ◆ f2 add (Semilla; R90.2-3, a body of the new MIR only; 2 nodes): added `depot::tests::made` (makes: `assert_fields_are_eq`, `clone`, `eq`, `size`) [added · code different]
@@ -75,6 +75,8 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       graph: +1 body, +4 calls, +3 branches, +1 panic (`assert!(Flags(3).clone() == Flags(3) && Flags(3).size() == 3 && Flags::NAME == "Flags")`), +1 return, +11 arrows
       control flow: + graph of `depot::tests::made::made_type`: 10 points, 11 arrows (semilla expand --step 0)
       expansion: `#[test]` at `depot::tests::made::made_type` (src/tests/made.rs:3): expansion added: makes `depot::tests::made::test`, `depot::tests::made::made_type`
+      expanded code: open: it comes from f1, f2, and no fact explains f2: `[ & base_is_one   ]` → `[ & base_is_one   ,` in the expanded code of `test harness!` at  (R119-10)
+      expanded code: open: a changed definition on its chain (`core::clone::Clone`: the definition exists in one version only; `core::cmp::Eq`: the definition exists in one version only; `core::cmp::PartialEq`: the definition exists in one version only; `core::macros::builtin::assert`: the definitio… (264 characters more; `semilla expand f2 --step 0` shows the full line) …est ;` in the expanded code of `test!` at src/tests/made.rs:3; a proposal, not a guarantee (R119-10)
       note: the item that `#[test]` makes next to its item follows it (1 item, 2 bodies; R112.1-4)
   compiled code that changes with no edit:
   body `<depot::tests::made::made_type::Flags as core::clone::Clone>::clone` (src/lib.rs:9): graph: +1 body, +1 call (`impls::<impl Clone for u32>::clone`), +1 return, +2 arrows (no entry: no changed node, R98.4-1); the compiled code of the body is in the list of f2
@@ -115,6 +117,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     `#[test]` at `depot::tests::made::made_type` (src/tests/made.rs:3): expansion added: `attribute macro test` (crate core): makes `depot::tests::made::test`, `depot::tests::made::made_type`; the step adds the call or its input
     `crate::make! { Flags }` at `depot::tests::made::made_type/S0` (src/tests/made.rs:5): expansion added: `macro_rules! crate::make` (src/lib.rs:7): 6 line(s) of code; the step adds the call or its input
     `assert!(Flags(3).clone() == Flags(3) && Flags(3).size() == 3 && Flags::NAME == "Flags")` at `depot::tests::made::made_type/S1` (src/tests/made.rs:6): expansion added: `macro assert` (crate core): 4 line(s) of code; the step adds the call or its input
+  expanded code with no entry: open: no cause found (no changed source range is a source or an input of it; chain: #[test] (crate `core`)): `pub static base_is_one : test ::TestDescAndFn  =` → `pub static base_is_one : test ::TestDescAndFn  =` in the expanded code of `test!` at src/tests.rs:3 (R119-10)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 remaining diff: 0 hunk(s), 0 of 9 changed line(s) with no proposal; 7 proposed by Semilla (1 statement)

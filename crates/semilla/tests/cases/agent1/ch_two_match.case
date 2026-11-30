@@ -63,7 +63,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
     MIR changes with no claim: `depot::conf::depth` (src/lib.rs:18): the full compare: `#[same(depot::conf::depth)] fn depth_same() {}`; a difference: `#[change(depot::conf::depth)] fn depth_change() -> bool { … }` or `#[different(depot::conf::depth)] fn depth_different() -> bool { … }`
     MIR changes with no claim: `depot::other::depth` (src/lib.rs:10): an added body: `#[new(depot::other::depth)] fn depth_new() -> bool { let new = after::depot::other::depth(); true }`
-  changed lines: 3; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 3; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 3 (2 statements); no proposal: 0 (0 hunks); changed nodes: 3 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 3 in entries (0 implicit), 0 in the section of R92.4-1
+  changed lines: 3; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 3; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 3 (2 statements); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 1 open difference(s) (R119-10); changed nodes: 3 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 3 in entries (0 implicit), 0 in the section of R92.4-1
   real edits:
   item `depot::conf::depth`:
   ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `4` → `5` at `depot::conf::depth/tail` [semantics · code different]
@@ -85,6 +85,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     depot::other::depth (src/lib.rs:10): graph added: 2 points, 1 arrow
   expansions: 1 changed, 1 equal
     `#[test]` at `depot::tests::t_limit` (src/lib.rs:20): expansion changed: `attribute macro test` (crate core): only the context of the call changes: a value that the macro makes at the call (`#[test]`); the context of the call changes
+  expanded code with no entry: open: no cause found (no changed source range is a source or an input of it; chain: #[test] (crate `core`)): `pub static t_limit : test ::TestDescAndFn  =` → `pub static t_limit : test ::TestDescAndFn  =` in the expanded code of `test!` at src/lib.rs:20 (R119-10)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 correct each false fact and run the step again. Or run the step with no false fact: Semilla then shows the edits of its items as facts, and the gap list names the items that can change the behavior.
 run again (without the false fact): semilla step 'the change'

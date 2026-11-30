@@ -81,6 +81,16 @@ macro_rules! here {
 pub fn here_line() -> u32 {
     here!()
 }
+
+macro_rules! call_f {
+    ($a:expr) => {
+        crate::f($a)
+    };
+}
+
+pub fn via() -> u32 {
+    call_f!(3)
+}
 "#;
 
 /// The proc macro crate: a derive that makes an impl from text.
@@ -377,6 +387,17 @@ fn the_macro_record_has_the_text_the_origin_and_the_chain_of_each_node_and_each_
     assert_eq!(record.plain(here[0]), "67u32");
     let row = record.nodes(here[0])[0];
     assert_eq!((&row[3], record.source(row, LIB)), (&serde_json::json!("a"), Some("here!()")));
+    // [R119-9] A path that the macro itself writes has the definition that the resolver gives:
+    // the row of its last name names the entry `probe::f` of `n`.
+    let via = record.regions("call_f");
+    let named: Vec<&str> = record
+        .nodes(via[0])
+        .into_iter()
+        .filter(|row| row[0] == "n" && row[3] == "d")
+        .filter_map(|row| row[5].as_u64())
+        .filter_map(|target| record.list("n")[usize::try_from(target).unwrap()]["p"].as_str())
+        .collect();
+    assert!(named.contains(&"probe::f"), "{named:?}");
     // The definition entries: the kind and the identity of each one. The path of an entry is the
     // path of the definition (`core::macros::assert_eq`), not the path by which this crate sees it.
     let kinds: HashMap<String, (String, String)> = record

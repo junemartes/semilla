@@ -27,7 +27,7 @@ accepted: step 0 "the change" stored in group G1 "the change"
 build check: passes (the build of the compiled check)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed lines: 4; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 4; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 4 (1 statement); no proposal: 0 (0 hunks); changed nodes: 0 in 4 entries, 0 real edits, 0 not mapped
+  changed lines: 4; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 4; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 4 (1 statement); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 1 open difference(s) (R119-10); changed nodes: 0 in 4 entries, 0 real edits, 0 not mapped
   compiled code that changes with no edit:
   item `depot (bin "depot")::util::assist`:
   ◆ f3 rename (Semilla; R92.4-1, a line of the public API of a pair; the pair check holds (R90.2-5)): public API: `depot (bin "depot")::util::helper` is now `depot (bin "depot")::util::assist` (a different crate can no longer use the old path) [rename · no code]
@@ -49,6 +49,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   map check: 0 compiled difference(s): 0 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   expansions: 1 changed
     `println!("{}", util::assist(1))` at `depot (bin "depot")::main/S0` (src/main.rs:2): expansion changed: `macro println` (crate std): changed path `util::helper` → `util::assist` at `expansion/S0/body/S0/args[0]/args[1]/callee` [semantics]; the input of the call changes
+  expanded code with no entry: open: no cause found (no changed source range is a source or an input of it; chain: println! (crate `std`)): `util ::helper` → `util ::assist` in the expanded code of `println!` at src/main.rs:2 (R119-10)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no proposal; 4 proposed by Semilla (1 statement)

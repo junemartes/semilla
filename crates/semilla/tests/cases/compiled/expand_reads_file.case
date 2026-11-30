@@ -37,7 +37,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
     MIR changes with no claim: `shop::size` (src/lib.rs:8): the full compare: `#[same(shop::size)] fn size_same() {}`; a difference: `#[change(shop::size)] fn size_change() -> bool { … }` or `#[different(shop::size)] fn size_different() -> bool { … }`
     MIR changes with no claim: `shop::size::DATA` (src/lib.rs:3): no template: `shop::size::DATA` is no item of the syntax tree (a body that the compiler makes)
-  changed lines: 3; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 3; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 3 (2 statements); no proposal: 0 (0 hunks); changed nodes: 0 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
+  changed lines: 3; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 3; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 3 (2 statements); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 1 open difference(s) (R119-10); changed nodes: 0 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
   real edits:
   file `data/a.txt`:
   ◆ f1 replace (Semilla; R90.3-2, a file edit (no tree)): data/a.txt: changed [file · code different]
@@ -57,6 +57,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     shop::size::DATA (src/lib.rs:3): same graph; no edit in the body; MIR changes
   expansions: 1 changed
     `table!("a")` at `shop::size/tail` (src/lib.rs:9): expansion changed: `macro_rules! table` (src/lib.rs:1): only the context of the call changes: the file `data/a.txt` (`include_bytes!(concat!("../data/", $name, ".txt"))`); changed code `n` → `ntwo\n`; the code of the call reads `data/a.txt`, which the step changes
+  expanded code with no entry: open: no cause found (no changed source range is a source or an input of it; chain: table! (src/lib.rs:1) < include_bytes! (crate `core`)): `const DATA : &[u8 ] =  b"one\n" ;` → `const DATA : &[u8 ] =` in the expanded code of `table!` at src/lib.rs:9 (R119-10)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 remaining diff: 0 hunk(s), 0 of 3 changed line(s) with no proposal; 3 proposed by Semilla (2 statements)

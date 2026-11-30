@@ -363,6 +363,7 @@ fn mapped(elements: Vec<crate::flow::Element>, level: Option<String>) -> (StepOu
 /// An outcome with no data.
 fn verify_empty() -> StepOutcome {
     StepOutcome {
+        macros: None,
         report: StepReport::default(),
         edits: Vec::new(),
         owners: Vec::new(),

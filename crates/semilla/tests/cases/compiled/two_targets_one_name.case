@@ -77,7 +77,7 @@ build check: passes (the build of the compiled check)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
     MIR changes with no claim: `probe::hash` (benches/probe.rs:1): no template: test, bench, or example code (the intent crate links the libraries only, design 78)
-  changed lines: 3; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 3; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 3 (1 statement); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 5 in entries (0 implicit), 0 in the section of R92.4-1
+  changed lines: 3; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 3; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 3 (1 statement); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 1 open difference(s) (R119-10); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 5 in entries (0 implicit), 0 in the section of R92.4-1
   real edits:
   item `shop (bench "probe")::hash`:
   ◆ f1 add (Semilla; R90.2-3, 4 new MIR elements): added early exit `if x == 0 { return 1; }` at `shop (bench "probe")::hash/S0` [semantics · code different]
@@ -94,6 +94,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     probe::hash (benches/probe.rs:1): graph changes: +1 branch, +3 arrows, −1 arrow; MIR changes
   expansions: 1 changed, 3 equal
     `#[test]` at `shop (bench "probe")::bench_hash` (benches/probe.rs:8): expansion changed: `attribute macro test` (crate core): only the context of the call changes: a value that the macro makes at the call (`#[test]`); the context of the call changes
+  expanded code with no entry: open: no cause found (no changed source range is a source or an input of it; chain: #[test] (crate `core`)): `pub static bench_hash : test ::TestDescAndFn  =` → `pub static bench_hash : test ::TestDescAndFn  =` in the expanded code of `test!` at benches/probe.rs:8 (R119-10)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 remaining diff: 0 hunk(s), 0 of 3 changed line(s) with no proposal; 3 proposed by Semilla (1 statement)

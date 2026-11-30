@@ -22,13 +22,15 @@
 //! The index (`v` 1): `f` the files; `x` the expansions (`k` kind, `n` name, `d` definition, `c`
 //! call site, `p` parent); `d` the definitions (`k`, `p` def path, `c` crate, `s` place, `i`
 //! identity); `r` the regions (`x` expansion, `k` kind of the first node, `m` its mark, `o` the
-//! mark of the region that has it, `h` digest of its tokens with no mark); `u` each item that
+//! mark of the region that has it, `h` digest of its tokens with no mark); `n` the definitions
+//! that the names of the expanded code name (`p` def path, `n` name, `s` place); `u` each item that
 //! the printer cannot print, with the cause; `l` the count of the names of an expansion outside
 //! each region; `us` the time of the record in microseconds.
 //!
 //! The code: one JSON line for each region inside no other region: `m` its mark, `t` the marked
 //! text, and `n` one row for each mark from `m` (the kind, the expansion of the region, the
-//! expansion of the syntax context, the relation, the place).
+//! expansion of the syntax context, the relation, the place, and for a name the target that the
+//! resolver gives: an index in `n`, `-1` a local, `-2` a name of the type check).
 //!
 //! A failed write never fails the build. The record gives data only. It never decides a result.
 
@@ -50,8 +52,21 @@ const VERSION: u32 = 1;
 type Place = (usize, u32, u32);
 
 /// One row of the table of nodes: the kind, the expansion of the region, the expansion of the
-/// syntax context, the relation of the span, and the place.
-type Row = (&'static str, usize, Option<usize>, &'static str, Option<Place>);
+/// syntax context, the relation of the span, the place, and for a name the target that the
+/// resolver gives (the index of its definition in `n`, `-1` for a local, `-2` for a name whose
+/// meaning only the type check gives).
+type Row = (&'static str, usize, Option<usize>, &'static str, Option<Place>, Option<i64>);
+
+/// [R119-9] One definition that a name of the expanded code names: its def path (with the
+/// crate name first, as the front end record), its name, and its place.
+#[derive(serde::Serialize)]
+struct Named {
+    p: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    n: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    s: Option<Place>,
+}
 
 /// One macro expansion.
 #[derive(serde::Serialize)]
@@ -109,6 +124,7 @@ struct Record {
     x: Vec<Expansion>,
     d: Vec<Definition>,
     r: Vec<Region>,
+    n: Vec<Named>,
     u: Vec<(Option<Place>, String)>,
     l: usize,
     us: u128,
@@ -170,16 +186,36 @@ impl<'tcx> Tables<'tcx> {
         let path = local
             .filter(|path| !path.is_empty() && !std::path::Path::new(path).is_absolute())
             .unwrap_or_else(|| file.name.prefer_remapped_unconditionally().to_string());
+        Some((
+            self.file(path),
+            file.original_relative_byte_pos(span.lo()).0,
+            file.original_relative_byte_pos(span.hi()).0,
+        ))
+    }
+
+    /// The index of a file in `f`.
+    fn file(&mut self, path: String) -> usize {
         let next = self.files.len();
         let index = *self.file_index.entry(path.clone()).or_insert(next);
         if index == next {
             self.files.push(path);
         }
-        Some((
-            index,
-            file.original_relative_byte_pos(span.lo()).0,
-            file.original_relative_byte_pos(span.hi()).0,
-        ))
+        index
+    }
+
+    /// [R119-9] The definitions of the names of the expanded code, with the places in `f`.
+    fn named(&mut self, names: crate::names::Names) -> Vec<Named> {
+        names
+            .d
+            .into_iter()
+            .map(|def| {
+                let s = def.s.and_then(|[file, start, end]| {
+                    let path = names.f.get(usize::try_from(file).ok()?)?.clone();
+                    Some((self.file(path), u32::try_from(start).ok()?, u32::try_from(end).ok()?))
+                });
+                Named { p: def.p, n: def.n, s }
+            })
+            .collect()
     }
 
     /// The index of an expansion, after the index of each expansion of its chain. `None`: the
@@ -267,7 +303,7 @@ impl<'tcx> Tables<'tcx> {
     }
 
     /// The row of a node.
-    fn row(&mut self, node: &marks::Node) -> Row {
+    fn row(&mut self, node: &marks::Node, targets: &HashMap<rustc_span::Span, i64>) -> Row {
         let region = self.expansion(node.region).unwrap_or_default();
         let expn = node.span.ctxt().outer_expn();
         let context = self.expansion(expn);
@@ -285,7 +321,8 @@ impl<'tcx> Tables<'tcx> {
                 }
             }
         };
-        (node.kind.code(), region, context, relation, self.place(node.span))
+        let target = (node.kind == marks::Kind::Ident).then(|| targets.get(&node.span).copied()).flatten();
+        (node.kind.code(), region, context, relation, self.place(node.span), target)
     }
 }
 
@@ -339,7 +376,7 @@ impl Origins<'_> {
     fn texts(&self) -> (String, String) {
         let started = std::time::Instant::now();
         let (resolver, krate) = self.tcx.resolver_for_lowering();
-        let (_resolver, krate) = (resolver.borrow(), krate.borrow());
+        let (resolver, krate) = (resolver.borrow(), krate.borrow());
         let calls = marks::Calls::new();
         let has = |item: &rustc_ast::Item| marks::Expanded(&calls).has(item);
         let items: Vec<&rustc_ast::Item> = krate.items.iter().map(AsRef::as_ref).filter(|item| has(item)).collect();
@@ -348,8 +385,10 @@ impl Origins<'_> {
         let printed = checked.print(self.tcx, &marks);
         let walk = marks.walk.into_inner();
         let marked = cut::Marked::new(printed, walk.nodes.len());
+        let (names, targets) = crate::frontnames::Paths::expanded(self.tcx, &resolver, &items);
         let mut tables = Tables::new(self.tcx);
-        let rows: Vec<Row> = walk.nodes.iter().map(|node| tables.row(node)).collect();
+        let rows: Vec<Row> = walk.nodes.iter().map(|node| tables.row(node, &targets)).collect();
+        let n = tables.named(names);
         let (r, texts): (Vec<Region>, Vec<Option<(usize, String)>>) = walk
             .nodes
             .iter()
@@ -381,6 +420,7 @@ impl Origins<'_> {
             x: tables.expansions,
             d: tables.definitions,
             r,
+            n,
             u,
             l: walk.loose,
             us: started.elapsed().as_micros(),
