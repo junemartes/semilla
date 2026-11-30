@@ -510,7 +510,7 @@ pub(crate) fn hard_problem(step: &semilla_core::report::StepReport) -> bool {
     !step.errors.is_empty()
         || !step.uncovered.is_empty()
         || step.claims.iter().any(|claim| !(claim.status.is_verified() || claim.status.is_pending() || matches!(claim.status, ClaimStatus::NotChecked { .. })))
-        || step.agent_facts.iter().any(|fact| fact.rejects())
+        || step.agent_facts.iter().any(semilla_core::AgentFact::rejects)
         // Design 67: a false claim or an error of an intent file.
         || step.intent_claims.iter().any(semilla_core::IntentClaim::blocks)
         // Design 55.3: a tag with a position with no edit.

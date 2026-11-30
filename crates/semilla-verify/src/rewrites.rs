@@ -2032,7 +2032,7 @@ pub(crate) fn plan(input: &StepInput, outcome: &mut StepOutcome, compiled: &Comp
                 let equal_pairs: BTreeSet<(usize, usize)> = table.pairs.iter().filter(|(_, _, same)| *same).map(|(a, b, _)| (*a, *b)).collect();
                 let same = old.elements.len() == new.elements.len()
                     && old.elements.iter().all(|a| new.elements.iter().any(|b| equal_pairs.contains(&(*a, *b))));
-                let places = [places_of(table, 0, &old.elements), places_of(table, 1, &new.elements)];
+                let site_places = [places_of(table, 0, &old.elements), places_of(table, 1, &new.elements)];
                 let binding: Vec<(String, String)> = patterns[0]
                     .params
                     .keys()
@@ -2056,7 +2056,7 @@ pub(crate) fn plan(input: &StepInput, outcome: &mut StepOutcome, compiled: &Comp
                     line,
                     same,
                     binding,
-                    places,
+                    places: site_places,
                     types,
                 };
                 if same && !site_has_edit(outcome, trees, &site) {
@@ -2108,8 +2108,8 @@ pub(crate) fn plan(input: &StepInput, outcome: &mut StepOutcome, compiled: &Comp
                     continue;
                 }
                 let empty = [BTreeSet::new(), BTreeSet::new()];
-                let places = outcome.report.node_mir.get(edit).map_or(&empty, |mir| &mir.places);
-                let owned = !places[0].is_empty() || !places[1].is_empty();
+                let node_places = outcome.report.node_mir.get(edit).map_or(&empty, |mir| &mir.places);
+                let owned = !node_places[0].is_empty() || !node_places[1].is_empty();
                 // A node of a site is an edit of code ("replace", or "same code" for a site with
                 // equal code): a type change, an addition, and a removal keep their own entries.
                 let fact = outcome
@@ -2122,7 +2122,7 @@ pub(crate) fn plan(input: &StepInput, outcome: &mut StepOutcome, compiled: &Comp
                 let inside = owned
                     && matches!(kind.kind, EntryKind::Replace | EntryKind::Add | EntryKind::Delete)
                     && !kind.syntax_only
-                    && (0..2).all(|side| places[side].is_subset(&site.places[side]));
+                    && (0..2).all(|side| node_places[side].is_subset(&site.places[side]));
                 let same_node = site.same && !owned && kind.kind == EntryKind::SameCode && node_holds(outcome, trees, *edit, site);
                 if inside || same_node {
                     edits.push((*edit, site.same && !owned));

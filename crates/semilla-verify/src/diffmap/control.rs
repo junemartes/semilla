@@ -11,12 +11,12 @@ use semilla_syntax::{Edit, EditKind};
 use super::{NodeKind, RULE_ADD};
 
 /// [R111.1-1] The rule of a node with equal MIR and a new control dependence.
-pub const RULE_CONTROL: &str = "R111.1-1";
+pub(crate) const RULE_CONTROL: &str = "R111.1-1";
 /// [R111.2-1] The rule of an added or a removed node that owns no element of its own.
-pub const RULE_NO_OWN_CODE: &str = "R111.2-1";
+pub(crate) const RULE_NO_OWN_CODE: &str = "R111.2-1";
 
 /// [R111.1-1] The words of the check before the change of the control dependence.
-pub const CONTROL_WORDS: &str = "its control dependence changes: ";
+pub(crate) const CONTROL_WORDS: &str = "its control dependence changes: ";
 
 /// [R111.2-1] The node kind of the syntax diff for an item inside a body.
 const INNER_ITEM: &str = "item_stmt";

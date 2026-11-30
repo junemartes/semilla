@@ -24,13 +24,17 @@
 //! The record gives names and places only. It never decides a result.
 
 use rustc_hir::def::{DefKind, Namespace, Res};
-use rustc_middle::middle::resolve::Reexport;
+use rustc_middle::middle::resolve::{PartialRes, Reexport};
 use rustc_middle::ty::TyCtxt;
 use rustc_span::def_id::{CRATE_DEF_ID, DefId, LOCAL_CRATE, LocalDefId};
 use rustc_span::hygiene::ExpnKind;
 
 /// The version of the format of the record.
 const VERSION: u32 = 1;
+
+/// The head of an impl: the form of its self type, the def path of its trait, and the text of
+/// the trait path. The record keeps it as a JSON array of three strings.
+type Head = (String, String, String);
 
 /// One item of the expanded crate.
 #[derive(serde::Serialize)]
@@ -53,7 +57,7 @@ struct Item {
     /// its trait, and the text of the trait path as the source writes it (empty for an inherent
     /// impl).
     #[serde(skip_serializing_if = "Option::is_none")]
-    i: Option<(String, String, String)>,
+    i: Option<Head>,
 }
 
 /// One name that a module exports.
@@ -106,7 +110,9 @@ struct Walk<'a> {
 impl<'a> Walk<'a> {
     /// Adds the impls and the traits of `items` and of their modules.
     fn items(&mut self, items: &'a [Box<rustc_ast::Item>]) {
-        items.iter().for_each(|item| self.item(item));
+        for item in items {
+            self.item(item);
+        }
     }
 
     fn item(&mut self, item: &'a rustc_ast::Item) {
@@ -151,7 +157,9 @@ impl Front<'_, '_> {
             .filter_map(|(def, item)| def.map(|def| self.item(def, (item.file.clone(), item.line, item.col), item.test)))
             .collect();
         let (associated, heads) = self.associated();
-        items.iter_mut().for_each(|item| item.i = heads.get(&item.p).cloned());
+        for item in &mut items {
+            item.i = heads.get(&item.p).cloned();
+        }
         items.extend(associated);
         let modules: Vec<LocalDefId> = std::iter::once(CRATE_DEF_ID)
             .chain(
@@ -200,7 +208,7 @@ impl Front<'_, '_> {
     /// The associated items of the impls and the traits that the list of the made items does
     /// not have (an item that no macro call makes), from the syntax tree after the expansion:
     /// the resolver gives their def ids, so no query of the type check runs.
-    fn associated(&self) -> (Vec<Item>, std::collections::HashMap<String, (String, String, String)>) {
+    fn associated(&self) -> (Vec<Item>, std::collections::HashMap<String, Head>) {
         let made: std::collections::HashSet<LocalDefId> = self.made.iter().filter_map(|(def, _)| *def).collect();
         let (resolver, krate) = self.tcx.resolver_for_lowering();
         let (resolver, krate) = (resolver.borrow(), krate.borrow());
@@ -222,12 +230,12 @@ impl Front<'_, '_> {
     }
 
     /// The self type and the trait of one impl, as the resolver gives them.
-    fn head(&self, resolver: &rustc_middle::middle::resolve::ResolverAstLowering<'_>, head: &rustc_ast::Impl) -> (String, String, String) {
+    fn head(&self, resolver: &rustc_middle::middle::resolve::ResolverAstLowering<'_>, head: &rustc_ast::Impl) -> Head {
         let (trait_path, written) = head.of_trait.as_ref().map_or_default(|header| {
             let def = resolver
                 .partial_res_map
                 .get(&header.trait_ref.ref_id)
-                .and_then(|res| res.full_res())
+                .and_then(PartialRes::full_res)
                 .and_then(|res| res.opt_def_id());
             (
                 def.map_or_default(|def| self.path(def)),
@@ -241,7 +249,7 @@ impl Front<'_, '_> {
     fn type_form(&self, resolver: &rustc_middle::middle::resolve::ResolverAstLowering<'_>, ty: &rustc_ast::Ty) -> String {
         match &ty.kind {
             rustc_ast::TyKind::Ref(_, inner, _) => format!("&{}", self.type_form(resolver, inner)),
-            rustc_ast::TyKind::Path(None, _) => match resolver.partial_res_map.get(&ty.id).and_then(|res| res.full_res()) {
+            rustc_ast::TyKind::Path(None, _) => match resolver.partial_res_map.get(&ty.id).and_then(PartialRes::full_res) {
                 Some(Res::Def(DefKind::TyParam, _)) => "_".to_string(),
                 Some(Res::Def(_, def)) => self.path(def),
                 _ => "?".to_string(),

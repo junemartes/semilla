@@ -147,8 +147,7 @@ impl NormalOracle {
             Ok(Some(list)) => self.configurations_of(&step.tree_before, &step.tree_after, &list).0,
             Ok(None) => self
                 .configurations_with(&step.tree_before, &step.tree_after, &[])
-                .map(|(list, _)| list)
-                .unwrap_or_default(),
+                .map_or_default(|(list, _)| list),
             Err(_) => Vec::new(),
         }
         .into_iter()

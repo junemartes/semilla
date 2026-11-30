@@ -250,7 +250,7 @@ impl FactAdd<'_> {
                 "correct each false claim and each error of the intent file (or the code), then run the command again. `semilla intent check FILE` checks the references and the types.",
             )));
         }
-        if report.agent_facts.iter().any(|fact| fact.rejects()) {
+        if report.agent_facts.iter().any(semilla_core::AgentFact::rejects) {
             app.save_session(&self.previous)?;
             let marks: Vec<String> = report
                 .agent_facts
