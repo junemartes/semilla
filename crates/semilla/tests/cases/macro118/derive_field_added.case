@@ -1,0 +1,124 @@
+note: macro data: a struct under built-in derives gets a field
+option: --intent
+option: .semilla/intent/step.rs
+command: expand --macros --step 0
+=== both Cargo.toml
+[package]
+name = "probe"
+version = "0.1.0"
+edition = "2021"
+=== old src/lib.rs
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct Point {
+    pub x: i32,
+}
+=== new src/lib.rs
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct Point {
+    pub x: i32,
+    pub y: i32,
+}
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.rs
+/// The step.
+fn step(s: &mut Step) {
+    s.intent("The point gets the field `y`.");
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  intent (0 claim(s); a claim is a proof only if it is proved):
+  · i1 "The point gets the field `y`." (.semilla/intent/step.rs:8): shown
+  semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
+    intent: "The point gets the field `y`."
+    changed bodies: 0 equal MIR, 0 explained by claims, 5 MIR changes with no claim
+      MIR changes with no claim: `<probe::Point as core::clone::Clone>::clone` (src/lib.rs:1): the full compare: `#[same(<probe::Point as core::clone::Clone>::clone)] fn clone_same() {}`; a difference: `#[change(<probe::Point as core::clone::Clone>::clone)] fn clone_change() -> bool { … }` or `#[different(<probe::Point as core::clone::Clone>::clone)] fn clone_different() -> bool { … }`
+      MIR changes with no claim: `<probe::Point as core::cmp::PartialEq>::eq` (src/lib.rs:1): the full compare: `#[same(<probe::Point as core::cmp::PartialEq>::eq)] fn eq_same() {}`; a difference: `#[change(<probe::Point as core::cmp::PartialEq>::eq)] fn eq_change() -> bool { … }` or `#[different(<probe::Point as core::cmp::PartialEq>::eq)] fn eq_different() -> bool { … }`
+      MIR changes with no claim: `<probe::Point as core::default::Default>::default` (src/lib.rs:1): the full compare: `#[same(<probe::Point as core::default::Default>::default)] fn default_same() {}`; a difference: `#[change(<probe::Point as core::default::Default>::default)] fn default_change() -> bool { … }` or `#[different(<probe::Point as core::default::Default>::default)] fn default_different() -> bool { … }`
+      MIR changes with no claim: `<probe::Point as core::fmt::Debug>::fmt` (src/lib.rs:1): the full compare: `#[same(<probe::Point as core::fmt::Debug>::fmt)] fn fmt_same() {}`; a difference: `#[change(<probe::Point as core::fmt::Debug>::fmt)] fn fmt_change() -> bool { … }` or `#[different(<probe::Point as core::fmt::Debug>::fmt)] fn fmt_different() -> bool { … }`
+      MIR changes with no claim: `dyn core::fmt::Debug` (no place): no result of the equivalence check; no template: `dyn core::fmt::Debug` is no item of the syntax tree and no definition of the name record (a body that the compiler makes)
+  changed lines: 1; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 1; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 1 (1 statement); no proposal: 0 (0 hunks); changed nodes: 2 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 8 in entries (0 implicit), 6 in the section of R92.4-1
+  what each statement proves:
+  s.intent at .semilla/intent/step.rs:3 (group `step`): shown
+  check: the intent of the step: Semilla does not check it
+  no proposal: 0 of 1 changed line(s) after the file
+  real edits:
+  item `probe::Point.y`:
+  ◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies; 2 nodes): field `probe::Point.y` added: `i32` (the public API can change: a different crate can use the item) [added · code different]
+      proposed by Semilla, not confirmed by the agent: a new shape of the data: a field, a variant, or the members of a type change; Semilla does not derive the relation of the old and the new values; to confirm it: `s.changed("probe::Point.y", "");`
+      affected bodies: <probe::Point as core::clone::Clone>::clone, <probe::Point as core::cmp::PartialEq>::eq, <probe::Point as core::default::Default>::default, <probe::Point as core::fmt::Debug>::fmt
+      through: `probe::Point` (4 bodies), `probe::Point.y` (2 bodies)
+      graph: +2 calls, +4 arrows, −2 arrows
+      control flow: + call `impls::<impl Clone for i32>::clone` (src/lib.rs:1): return → return
+      control flow: + arrow call `impls::<impl Clone for i32>::clone` (src/lib.rs:1) → call `impls::<impl Clone for i32>::clone` (src/lib.rs:1) (return)
+      control flow: − arrow call `impls::<impl Clone for i32>::clone` (src/lib.rs:-1) → return (src/lib.rs:-1) (return)
+      control flow: … 3 more (semilla expand --step 0)
+      expansion: derived `Clone` of `probe::Point`: expansion changed: changed struct: `Point { x: ::core::clone::Clone::clone(&self.x) }` → `Point { x: ::core::clone::Clone::clone(&self.x), y: ::core::clone::Clone::clone(&self.y), }` at `probe::<Point as ::core::clone::Clone>::clone/tail` [semantics]
+      expansion: derived `Debug` of `probe::Point`: expansion changed: changed call: `::core::fmt::Formatter::debug_struct_field1_finish(f, "Point", "x", &&self.x)` → `::core::fmt::Formatter::debug_struct_field2_finish(f, "Point", "x", &self.x, "y", &&self.y)` at `probe::<Point as ::core::fmt::Debug>::fmt/tail` [semantics]
+      expansion: derived `PartialEq` of `probe::Point`: expansion changed: changed expression `self.x == other.x` → `self.x == other.x && self.y == other.y` at `probe::<Point as ::core::cmp::PartialEq>::eq/tail` [semantics]
+      expansion: … 1 more (semilla expand --step 0)
+      ! public API: the compare does not cover the code of a different crate
+  compiled code that changes with no edit:
+  body `<probe::Point as core::cmp::PartialEq>::eq` (src/lib.rs:1): graph: +1 branch (`PartialEq: pub x: i32`), +3 arrows, −1 arrow (no entry: no changed node, R98.4-1); the compiled code of the body is in the list of f1
+      control flow: + branch `PartialEq: pub x: i32` (src/lib.rs:1): false → return, true → return
+      control flow: + arrow entry (src/lib.rs:1) → branch `PartialEq: pub x: i32` (src/lib.rs:1)
+      control flow: − arrow entry (src/lib.rs:-1) → return (src/lib.rs:-1)
+  body `<probe::Point as core::fmt::Debug>::fmt` (src/lib.rs:1): graph: 1 changed call target (`Formatter::<'_>::debug_struct_field1_finish` → `Formatter::<'_>::debug_struct_field2_finish`) (no entry: no changed node, R98.4-1); the compiled code of the body is in the list of f1
+      control flow: ~ call `Formatter::<'_>::debug_struct_field1_finish` → `Formatter::<'_>::debug_struct_field2_finish` (src/lib.rs:-1, src/lib.rs:1)
+  cover: each of the 1 changed line(s) is in a fact
+  map check: 4 compiled difference(s): 0 direct, 4 indirect, 0 with no cause in the source; 0 mismatch(es)
+    indirect: `<probe::Point as core::clone::Clone>::clone` (src/lib.rs:1): possible cause f1 (the body names a changed symbol; the code of a changed macro definition; the expansion of a macro call; an affected body of the entry)
+    indirect: `<probe::Point as core::cmp::PartialEq>::eq` (src/lib.rs:1): possible cause f1 (the body names a changed symbol; the expansion of a macro call; an affected body of the entry)
+    indirect: `<probe::Point as core::default::Default>::default` (src/lib.rs:1): possible cause f1 (the body names a changed symbol; the code of a changed macro definition; the expansion of a macro call; an affected body of the entry)
+    … 1 more indirect (semilla expand --step 0)
+  control flow: 5 bodies
+    <probe::Point as core::clone::Clone>::clone (src/lib.rs:1): graph changes: +1 call, +2 arrows, −1 arrow; no edit in the body; MIR changes; the expansion of derive `Clone` changes (semilla expand src/lib.rs:1 --step 0)
+    <probe::Point as core::cmp::PartialEq>::eq (src/lib.rs:1): graph changes: +1 branch, +3 arrows, −1 arrow; no edit in the body; MIR changes; the expansion of derive `PartialEq` changes (semilla expand src/lib.rs:1 --step 0)
+    <probe::Point as core::default::Default>::default (src/lib.rs:1): graph changes: +1 call, +2 arrows, −1 arrow; no edit in the body; MIR changes; the expansion of derive `Default` changes (semilla expand src/lib.rs:1 --step 0)
+    <probe::Point as core::fmt::Debug>::fmt (src/lib.rs:1): same structure: 1 changed call target; no edit in the body; MIR changes; the expansion of derive `Debug` changes (semilla expand src/lib.rs:1 --step 0)
+    dyn core::fmt::Debug (no place): the candidates of a call through `dyn core::fmt::Debug`: +`i32`
+  expansions: 4 changed
+    derive `Clone` at `probe::Point` (src/lib.rs:1): expansion changed: `derive Clone` (crate core): changed struct: `Point { x: ::core::clone::Clone::clone(&self.x) }` → `Point { x: ::core::clone::Clone::clone(&self.x), y: ::core::clone::Clone::clone(&self.y), }` at `probe::<Point as ::core::clone::Clone>::clone/tail` [semantics]; the input of the call changes
+    derive `Debug` at `probe::Point` (src/lib.rs:1): expansion changed: `derive Debug` (crate core): changed call: `::core::fmt::Formatter::debug_struct_field1_finish(f, "Point", "x", &&self.x)` → `::core::fmt::Formatter::debug_struct_field2_finish(f, "Point", "x", &self.x, "y", &&self.y)` at `probe::<Point as ::core::fmt::Debug>::fmt/tail` [semantics]; the input of the call changes
+    derive `PartialEq` at `probe::Point` (src/lib.rs:1): expansion changed: `derive PartialEq` (crate core): changed expression `self.x == other.x` → `self.x == other.x && self.y == other.y` at `probe::<Point as ::core::cmp::PartialEq>::eq/tail` [semantics]; the input of the call changes
+    derive `Default` at `probe::Point` (src/lib.rs:1): expansion changed: `derive Default` (crate core): changed struct: `Point { x: ::core::default::Default::default() }` → `Point { x: ::core::default::Default::default(), y: ::core::default::Default::default(), }` at `probe::<Point as ::core::default::Default>::default/tail` [semantics]; the input of the call changes
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+remaining diff: 0 hunk(s), 0 of 1 changed line(s) with no proposal; 1 proposed by Semilla (1 statement)
+=== positions
+◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies; 2 nodes): field `probe::Point.y` added: `i32` (the public API can change: a different crate can use the item) [added · code different]
+    lines: src/lib.rs:4
+=== command semilla expand --macros --step 0
+exit: 0
+Macro calls with a difference of expanded code: 1 (design 118: data only; no result of the step reads it)
+
+`derive` at src/lib.rs:1
+  differences: 3 from an edit, 1 follows
+  from an edit (1 of 3):
+    old: Point  {
+                     x :   ::core ::clone ::Clone ::clone  ( &  self  .x   ) ,
+                 }
+    new: Point  {
+                     x :   ::core ::clone ::Clone ::clone  ( &  self  .x   ) ,
+                     y :   ::core ::clone ::Clone ::clone  ( &  self  .y   ) ,
+                 }
+    origins: new src/lib.rs:1: not a copy (other text at the place); new src/lib.rs:3: a copy of a changed range; new src/lib.rs:3: not a copy (other text at the place); new src/lib.rs:4: a copy of a changed range; new src/lib.rs:4: not a copy (other text at the place); old src/lib.rs:1: not a copy (other text at the place); old src/lib.rs:3: a copy of a changed range; old src/lib.rs:3: not a copy (other text at the place)
+    chain: #[derive] (crate `core`); #[derive(Clone)] (crate `core`)
+    changed definitions: none
+    changed inputs: src/lib.rs:1
+  follows (1 of 1):
+    old: Point  {
+                     x :   ::core ::default ::Default ::default  () ,
+                 }
+    new: Point  {
+                     x :   ::core ::default ::Default ::default  () ,
+                     y :   ::core ::default ::Default ::default  () ,
+                 }
+    origins: new src/lib.rs:1: not a copy (other text at the place); new src/lib.rs:3: not a copy (other text at the place); new src/lib.rs:4: not a copy (other text at the place); old src/lib.rs:1: not a copy (other text at the place); old src/lib.rs:3: not a copy (other text at the place)
+    chain: #[derive] (crate `core`); #[derive(Default)] (crate `core`)
+    changed definitions: none
+    changed inputs: src/lib.rs:1

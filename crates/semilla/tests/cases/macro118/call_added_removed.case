@@ -1,0 +1,128 @@
+note: macro data: an added call and a removed call have no partner; each is one difference
+option: --intent
+option: .semilla/intent/step.rs
+command: expand --macros --step 0
+=== both Cargo.toml
+[package]
+name = "probe"
+version = "0.1.0"
+edition = "2021"
+=== old src/lib.rs
+macro_rules! twice {
+    ($a:expr) => {
+        $a * 2
+    };
+}
+
+pub fn one() -> u32 {
+    twice!(1)
+}
+
+pub fn two() -> u32 {
+    7
+}
+=== new src/lib.rs
+macro_rules! twice {
+    ($a:expr) => {
+        $a * 2
+    };
+}
+
+pub fn one() -> u32 {
+    1
+}
+
+pub fn two() -> u32 {
+    twice!(7)
+}
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.rs
+/// The step.
+fn step(s: &mut Step) {
+    s.intent("Move the doubling from `one` to `two`.");
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  intent (0 claim(s); a claim is a proof only if it is proved):
+  · i1 "Move the doubling from `one` to `two`." (.semilla/intent/step.rs:8): shown
+  semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
+    intent: "Move the doubling from `one` to `two`."
+    changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
+      MIR changes with no claim: `probe::one` (src/lib.rs:7): the full compare: `#[same(probe::one)] fn one_same() {}`; a difference: `#[change(probe::one)] fn one_change() -> bool { … }` or `#[different(probe::one)] fn one_different() -> bool { … }`
+      MIR changes with no claim: `probe::two` (src/lib.rs:11): the full compare: `#[same(probe::two)] fn two_same() {}`; a difference: `#[change(probe::two)] fn two_change() -> bool { … }` or `#[different(probe::two)] fn two_different() -> bool { … }`
+  changed lines: 4; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 4; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 4 (4 statements); no proposal: 0 (0 hunks); changed nodes: 4 in 4 entries, 4 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
+  what each statement proves:
+  s.intent at .semilla/intent/step.rs:3 (group `step`): shown
+  check: the intent of the step: Semilla does not check it
+  no proposal: 0 of 4 changed line(s) after the file
+  real edits:
+  item `probe::one`:
+  ◆ f1 replace (Semilla; R90.2-2, 2 changed MIR elements): deleted statement `twice!(1)` at `probe::one/tail` [semantics · code different]
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.changed(after::probe::one, "");`
+      affected bodies: probe::one (with 1 other edit of this body)
+      graph: same graph (the edit keeps the control flow)
+      equivalence: MIR changes
+  ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): added statement `1` at `probe::one/tail` [semantics · code different]
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.changed(after::probe::one, "");`
+      affected bodies: probe::one (with 1 other edit of this body)
+      graph: same graph (the edit keeps the control flow)
+      equivalence: MIR changes
+  item `probe::two`:
+  ◆ f3 replace (Semilla; R90.2-2, 1 changed MIR element): deleted statement `7` at `probe::two/tail` [semantics · code different]
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.changed(after::probe::two, "");`
+      affected bodies: probe::two (with 1 other edit of this body)
+      graph: same graph (the edit keeps the control flow)
+      equivalence: MIR changes
+  ◆ f4 replace (Semilla; R90.2-2, 2 changed MIR elements): added macro statement `twice!(7)` at `probe::two/tail` [semantics · code different]
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.changed(after::probe::two, "");`
+      affected bodies: probe::two (with 1 other edit of this body)
+      graph: same graph (the edit keeps the control flow)
+      equivalence: MIR changes
+  cover: each of the 4 changed line(s) is in a fact
+  map check: 2 compiled difference(s): 2 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  control flow: 2 bodies
+    probe::one (src/lib.rs:7): same graph (the edit keeps the control flow); MIR changes
+    probe::two (src/lib.rs:11): same graph (the edit keeps the control flow); MIR changes
+  expansions: 1 added, 1 removed
+    `twice!(7)` at `probe::two/tail` (src/lib.rs:12): expansion added: `macro_rules! twice` (src/lib.rs:1): 1 line(s) of code; the step adds the call or its input
+    `twice!(1)` at `probe::one/tail` (src/lib.rs:-8): expansion removed: `macro_rules! twice` (src/lib.rs:1): 1 line(s) of code; the step removes the call or its input
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no proposal; 4 proposed by Semilla (4 statements)
+=== positions
+◆ f1 replace (Semilla; R90.2-2, 2 changed MIR elements): deleted statement `twice!(1)` at `probe::one/tail` [semantics · code different]
+    lines: src/lib.rs:-8
+◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): added statement `1` at `probe::one/tail` [semantics · code different]
+    lines: src/lib.rs:8
+◆ f3 replace (Semilla; R90.2-2, 1 changed MIR element): deleted statement `7` at `probe::two/tail` [semantics · code different]
+    lines: src/lib.rs:-12
+◆ f4 replace (Semilla; R90.2-2, 2 changed MIR elements): added macro statement `twice!(7)` at `probe::two/tail` [semantics · code different]
+    lines: src/lib.rs:12
+=== command semilla expand --macros --step 0
+exit: 0
+Macro calls with a difference of expanded code: 2 (design 118: data only; no result of the step reads it)
+
+`twice` at src/lib.rs:8 (removed)
+  differences: 1 from an edit
+  from an edit (1 of 1):
+    old: 1 … 2
+    new: (no node)
+    origins: old src/lib.rs:8: a copy of a changed range
+    chain: twice! (src/lib.rs:1)
+    changed definitions: none
+    changed inputs: src/lib.rs:8
+
+`twice` at src/lib.rs:12 (added)
+  differences: 1 from an edit
+  from an edit (1 of 1):
+    old: (no node)
+    new: 7 … 2
+    origins: new src/lib.rs:12: a copy of a changed range
+    chain: twice! (src/lib.rs:1)
+    changed definitions: none
+    changed inputs: src/lib.rs:12

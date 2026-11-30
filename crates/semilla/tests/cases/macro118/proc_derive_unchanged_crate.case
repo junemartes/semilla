@@ -1,0 +1,164 @@
+note: macro data: a derive of a proc macro of the workspace; the struct gets a new name and the proc macro crate does not change (the name string follows)
+must_match: the compiled code differs at `probe::Label::name`
+option: --intent
+option: .semilla/intent/step.rs
+command: expand --macros --step 0
+=== both Cargo.toml
+[workspace]
+members = ["probe", "pm"]
+resolver = "2"
+=== both pm/Cargo.toml
+[package]
+name = "pm"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+proc-macro = true
+=== both probe/Cargo.toml
+[package]
+name = "probe"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+pm = { path = "../pm" }
+=== old pm/src/lib.rs
+use proc_macro::{TokenStream, TokenTree};
+
+#[proc_macro_derive(Named)]
+pub fn named(item: TokenStream) -> TokenStream {
+    let name = item
+        .into_iter()
+        .filter_map(|tree| match tree {
+            TokenTree::Ident(word) => Some(word.to_string()),
+            _ => None,
+        })
+        .skip_while(|word| word != "struct")
+        .nth(1)
+        .unwrap();
+    format!("impl {name} {{ pub fn name() -> &'static str {{ \"{name}\" }} }}").parse().unwrap()
+}
+=== new pm/src/lib.rs
+use proc_macro::{TokenStream, TokenTree};
+
+#[proc_macro_derive(Named)]
+pub fn named(item: TokenStream) -> TokenStream {
+    let name = item
+        .into_iter()
+        .filter_map(|tree| match tree {
+            TokenTree::Ident(word) => Some(word.to_string()),
+            _ => None,
+        })
+        .skip_while(|word| word != "struct")
+        .nth(1)
+        .unwrap();
+    format!("impl {name} {{ pub fn name() -> &'static str {{ \"{name}\" }} }}").parse().unwrap()
+}
+=== old probe/src/main.rs
+#[derive(pm::Named)]
+struct Tagged;
+
+fn main() {
+    println!("{}", Tagged::name());
+}
+=== new probe/src/main.rs
+#[derive(pm::Named)]
+struct Label;
+
+fn main() {
+    println!("{}", Label::name());
+}
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.rs
+/// The step.
+fn step(s: &mut Step) {
+    s.intent("Rename the struct to `Label`.");
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  intent (0 claim(s); a claim is a proof only if it is proved):
+  · i1 "Rename the struct to `Label`." (.semilla/intent/step.rs:8): shown
+  semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
+    intent: "Rename the struct to `Label`."
+    changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
+      MIR changes with no claim: `probe::Label::name` (probe/src/main.rs:1): no template: `probe::Label::name` is no item of the syntax tree (a body that the compiler makes)
+  changed lines: 4; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 4; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 4 (1 statement); no proposal: 0 (0 hunks); changed nodes: 0 in 2 entries, 0 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
+  what each statement proves:
+  s.intent at .semilla/intent/step.rs:3 (group `step`): shown
+  check: the intent of the step: Semilla does not check it
+  no proposal: 0 of 4 changed line(s) after the file
+  compiled code that changes with no edit:
+  item `probe::Label::name`:
+  ◆ f2 replace (Semilla; R92.4-1, no node and no changed line of its own): the compiled code of `probe::Label::name` changes with no edit at its place: `(pm::Named)` [indirect · code different]
+      proposed by Semilla, not confirmed by the agent: a spotlight: an indirect change that Semilla cannot explain: give the cause as the reason; to confirm it: `s.reason_for("probe::Label::name", "");`
+      affected bodies: probe::Label::name
+      graph: same graph (the edit keeps the control flow)
+      note: lines 1
+      ! spotlight: an indirect change that Semilla cannot explain: give the cause as the reason; it needs a reason: --reason 'probe::Label::name=…'
+  transformations:
+  item `probe (bin "probe")::Tagged`:
+  ◆ f1 rename (Semilla; R90.2-5, the pair check holds; equal code (R104.1-3): no other difference, and the pair has no compiled body): renamed `probe (bin "probe")::Tagged` → `probe (bin "probe")::Label` [rename · code equal]
+      proposed by Semilla, not confirmed by the agent: a rename whose check holds, with each use; to refuse it: `semilla pair refuse probe (bin "probe")::Tagged probe (bin "probe")::Label --reason '…'` (R104.3-4); pair chosen by Semilla: `probe (bin "probe")::Tagged` → `probe (bin "probe")::Label` (by similarity); to confirm it: `s.became("probe (bin \"probe\")::Tagged", "probe (bin \"probe\")::Label", "");`
+      expansion: derived `pm::Named` of `probe (bin "probe")::Label`: expansion changed: moved `probe::Tagged::name` → `probe::Label::name` [move]; changed literal `"Tagged"` → `"Label"` at `probe::Label::name/tail` [semantics]; removed `probe::impl Tagged` with: `fn name` [removed]; added `probe::impl Label` with: `fn name` [added]
+      expansion: `println!("{}", Label::name())` at `probe (bin "probe")::main/S0` (probe/src/main.rs:5): expansion changed: changed path `Tagged::name` → `Label::name` at `expansion/S0/body/S0/args[0]/args[1]/callee` [semantics]
+      note: 1 site(s) by name (the syntax tree does not give the type of the receiver or the target of the path)
+  cover: each of the 4 changed line(s) is in a fact
+  map check: 1 compiled difference(s): 0 direct, 0 indirect, 0 with no cause in the source; 1 mismatch(es)
+  the map check finds 1 mismatch(es) (an alarm: the compiled diff does not match the map; the map is not complete, and the step is not rejected):
+  ! map check mismatch (part 1, a defect of Semilla): the compiled code differs at `probe::Label::name` (probe/src/main.rs:1), and the map has no entry there
+  control flow: 1 body
+    probe::Label::name (probe/src/main.rs:1): same graph; no edit in the body; MIR changes
+  expansions: 2 changed, 1 equal
+    derive `pm::Named` at `probe (bin "probe")::Label` (probe/src/main.rs:1): expansion changed: `derive pm::Named` (pm/src/lib.rs:4): moved `probe::Tagged::name` → `probe::Label::name` [move]; changed literal `"Tagged"` → `"Label"` at `probe::Label::name/tail` [semantics]; removed `probe::impl Tagged` with: `fn name` [removed]; added `probe::impl Label` with: `fn name` [added]; the input of the call changes
+    `println!("{}", Label::name())` at `probe (bin "probe")::main/S0` (probe/src/main.rs:5): expansion changed: `macro println` (crate std): changed path `Tagged::name` → `Label::name` at `expansion/S0/body/S0/args[0]/args[1]/callee` [semantics]; the input of the call changes
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no proposal; 4 proposed by Semilla (1 statement); the map is not complete: 1 mismatch(es) of the map check
+=== positions
+◆ f2 replace (Semilla; R92.4-1, no node and no changed line of its own): the compiled code of `probe::Label::name` changes with no edit at its place: `(pm::Named)` [indirect · code different]
+    no position
+◆ f1 rename (Semilla; R90.2-5, the pair check holds; equal code (R104.1-3): no other difference, and the pair has no compiled body): renamed `probe (bin "probe")::Tagged` → `probe (bin "probe")::Label` [rename · code equal]
+    lines: probe/src/main.rs:2, probe/src/main.rs:5, probe/src/main.rs:-2, probe/src/main.rs:-5
+=== command semilla expand --macros --step 0
+exit: 0
+Macro calls with a difference of expanded code: 3 (design 118: data only; no result of the step reads it)
+
+`derive` at probe/src/main.rs:1 (added)
+  differences: 1 follows
+  follows (1 of 1):
+    old: (no node)
+    new: Label … pub fn name () -> &'static  str   {
+                  "Label" 
+             }
+    origins: none
+    chain: #[derive] (crate `core`); #[derive(pm::Named)] (pm/src/lib.rs:4)
+    changed definitions: none
+    changed inputs: probe/src/main.rs:1
+
+`derive` at probe/src/main.rs:1 (removed)
+  differences: 1 follows
+  follows (1 of 1):
+    old: Tagged … pub fn name () -> &'static  str   {
+                  "Tagged" 
+             }
+    new: (no node)
+    origins: none
+    chain: #[derive] (crate `core`); #[derive(pm::Named)] (pm/src/lib.rs:4)
+    changed definitions: none
+    changed inputs: probe/src/main.rs:1
+
+`println` at probe/src/main.rs:5
+  differences: 1 from an edit
+  from an edit (1 of 1):
+    old: Tagged ::name
+    new: Label ::name
+    origins: new probe/src/main.rs:5: a copy of a changed range; old probe/src/main.rs:5: a copy of a changed range
+    chain: println! (crate `std`)
+    changed definitions: none
+    changed inputs: probe/src/main.rs:5

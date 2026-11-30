@@ -1410,10 +1410,31 @@ pub struct AgentFact {
 }
 
 impl AgentFact {
-    /// The mark of the fact in an output: `✓` (holds) or `✗` (false).
+    /// The mark of the fact in an output: `✓` (holds), `…` (its name waits for the front end,
+    /// R112.2-5), or `✗` (false).
     #[must_use]
     pub fn mark(&self) -> &'static str {
-        if self.holds { "✓" } else { "✗" }
+        if self.holds {
+            "✓"
+        } else if self.waits() {
+            "…"
+        } else {
+            "✗"
+        }
+    }
+
+    /// [R112.2-5] True for a fact whose name waits for the record of the compiler: it has no
+    /// result yet, so it is not false.
+    #[must_use]
+    pub fn waits(&self) -> bool {
+        !self.holds && crate::front::waits(&self.result)
+    }
+
+    /// [R112.2-5] True for a fact that rejects a step: a fact with a result that does not hold.
+    /// A fact that waits for the front end has no result yet.
+    #[must_use]
+    pub fn rejects(&self) -> bool {
+        !self.holds && !self.waits()
     }
 
     /// The first line of the fact in an output, without the mark.
@@ -2878,7 +2899,7 @@ impl StepReport {
             // [R106.4-3] A spotlight with no reason is a proposal of Semilla: it never rejects a
             // step alone (design 106).
             && self.claims.iter().all(|claim| claim.status.is_verified())
-            && self.agent_facts.iter().all(|fact| fact.holds)
+            && self.agent_facts.iter().all(|fact| !fact.rejects())
             && self.tags.iter().all(|tag| tag.error.is_none())
             // Design 67: a false claim or an error of an intent file.
             && self.intent_claims.iter().all(|claim| !claim.blocks())
@@ -4490,6 +4511,35 @@ mod tests {
         };
         assert_eq!((note.mark_of(2), note.mark_of(3), note.mark_of(4)), (Some(1), None, Some(4)));
         assert_eq!(note.count_text(3), " (3 with changed build code)");
+    }
+
+    #[test]
+    fn a_fact_whose_name_waits_for_the_front_end_does_not_reject_a_step() {
+        // [R112.2-5] A fact with no result yet: not false, and the step is accepted.
+        let waiting = AgentFact {
+            result: "not placed: no single item; waits for the front end: the name needs the record of the compiler for the old version (R112.2-1)"
+                .into(),
+            ..AgentFact::default()
+        };
+        assert!(waiting.waits() && !waiting.rejects(), "{waiting:?}");
+        assert_eq!(waiting.mark(), "…");
+        let step = StepReport {
+            agent_facts: vec![waiting],
+            ..StepReport::default()
+        };
+        assert!(step.accepted());
+        // Negative: a fact that is not placed for another cause is false, and it rejects.
+        let not_placed = AgentFact {
+            result: "not placed: the item tree of the two versions has no single item (R110.2-2)".into(),
+            ..AgentFact::default()
+        };
+        assert!(!not_placed.waits() && not_placed.rejects());
+        assert_eq!(not_placed.mark(), "✗");
+        let step = StepReport {
+            agent_facts: vec![not_placed],
+            ..StepReport::default()
+        };
+        assert!(!step.accepted());
     }
 
     #[test]

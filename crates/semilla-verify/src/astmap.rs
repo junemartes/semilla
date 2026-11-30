@@ -21,7 +21,7 @@ pub(crate) use fit::{Placed, RULE_SYNTAX};
 mod moved;
 pub(crate) use moved::RULE_MOVED;
 mod syntax;
-pub(crate) use syntax::{SyntaxClaims, WAITS, siblings};
+pub(crate) use syntax::{SyntaxClaims, UNSEEN, WAITS};
 pub(crate) use types::TypeSite;
 mod types;
 

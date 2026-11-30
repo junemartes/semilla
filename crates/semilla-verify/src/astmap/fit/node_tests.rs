@@ -11,13 +11,22 @@ use super::{OTHER_DEFINITION, Pattern, WAITING};
 /// No fit.
 const NONE: Vec<Binds> = Vec::new();
 
-/// A crate `g3` with one file.
-fn tree(code: &str) -> (tempfile::TempDir, Workspace) {
+/// A crate `g3` with one file, with no record of the compiler.
+fn bare(code: &str) -> (tempfile::TempDir, Workspace) {
     let dir = tempfile::tempdir().expect("a folder");
     std::fs::create_dir_all(dir.path().join("src")).expect("the source folder");
     std::fs::write(dir.path().join("Cargo.toml"), "[package]\nname = \"g3\"\nversion = \"0.1.0\"\n").expect("the manifest");
     std::fs::write(dir.path().join("src/lib.rs"), code).expect("the file");
     let tree = Workspace::load_for_tests(dir.path()).expect("the tree");
+    (dir, tree)
+}
+
+/// A crate `g3` with one file and the records that the compiler gives for it: the front end
+/// record of its items, and a name record where each parameter, `let`, and arm binding of the
+/// tests is a local.
+fn tree(code: &str) -> (tempfile::TempDir, Workspace) {
+    let (dir, tree) = bare(code);
+    crate::records::testing::give_locals(&tree, &["a", "b", "k", "m", "n", "s", "t", "tmp", "value", "w", "y"]);
     (dir, tree)
 }
 
@@ -151,25 +160,25 @@ fn norm_records(tree: &Workspace) {
 fn a_path_fits_by_the_definition_that_the_compiler_resolved() {
     // [R116-3] The call `norm(x)` names `g3::b::norm` (a `use` line): it fits a path of the
     // closure that names `b::norm`, with another text, and not one that names `a::norm`, with
-    // the same last name. The same answer with the records and with the oracle of the item tree.
-    let (_dir, code) = tree(NORM);
-    let check = |code: &Workspace| {
-        assert_eq!(fits(code, "g3::f", "|x: u32| before::g3::b::norm(x)", false).len(), 1);
-        assert_eq!(fits(code, "g3::f", "|x: u32| before::g3::a::norm(x)", false), NONE);
-    };
-    check(&code);
+    // the same last name.
+    let (_dir, code) = bare(NORM);
     norm_records(&code);
-    check(&code);
+    assert_eq!(fits(&code, "g3::f", "|x: u32| before::g3::b::norm(x)", false).len(), 1);
+    assert_eq!(fits(&code, "g3::f", "|x: u32| before::g3::a::norm(x)", false), NONE);
     // The diagnosis names the two definitions.
     let notes = values(&fits(&code, "g3::f", "|x: u32| before::g3::a::norm(x)", true), OTHER_DEFINITION);
     assert_eq!(notes, ["the code names `g3::b::norm`, the fact names `g3::a::norm`"]);
     // [R112.2-1] Before the record, the path waits for the front end: no fit, and the diagnosis
-    // gives the cause.
+    // gives the cause. [R116-3] With no record at all, the fit waits too: no other source gives
+    // the name.
+    let (_none, none) = bare(NORM);
     code.front.set(Some(Arc::new(FrontState::Waits)));
-    assert_eq!(fits(&code, "g3::f", "|x: u32| before::g3::b::norm(x)", false), NONE);
-    let notes = values(&fits(&code, "g3::f", "|x: u32| before::g3::b::norm(x)", true), WAITING);
-    assert!(
-        notes.iter().all(|note| note.contains("waits for the front end")) && !notes.is_empty(),
-        "{notes:?}"
-    );
+    for code in [&code, &none] {
+        assert_eq!(fits(code, "g3::f", "|x: u32| before::g3::b::norm(x)", false), NONE);
+        let notes = values(&fits(code, "g3::f", "|x: u32| before::g3::b::norm(x)", true), WAITING);
+        assert!(
+            notes.iter().all(|note| note.contains("waits for the front end")) && !notes.is_empty(),
+            "{notes:?}"
+        );
+    }
 }

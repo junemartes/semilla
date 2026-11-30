@@ -764,7 +764,12 @@ impl NormalOracle {
     /// the list, with the selection that has the same feature state. An entry has the names
     /// of the two `dev` configurations. The `release` configurations have the same relation.
     #[allow(clippy::type_complexity)]
-    fn configurations_with(&self, before: &str, after: &str, extra: &[Features]) -> Result<(Vec<(Configuration, bool)>, Vec<(String, String)>)> {
+    pub(super) fn configurations_with(
+        &self,
+        before: &str,
+        after: &str,
+        extra: &[Features],
+    ) -> Result<(Vec<(Configuration, bool)>, Vec<(String, String)>)> {
         let mut selections = vec![(Features::Default, false), (Features::NoDefault, false), (Features::All, false)];
         selections.extend(
             self.feature_sets(&[before, after])?
@@ -807,7 +812,7 @@ impl NormalOracle {
     /// one, in the two trees, is not in the list (as for the full list). The second result has
     /// each such configuration with the earlier one. Semilla adds no configuration (R85.5-1).
     #[allow(clippy::type_complexity)]
-    fn configurations_of(&self, before: &str, after: &str, list: &[Configuration]) -> (Vec<(Configuration, bool)>, Vec<(String, String)>) {
+    pub(super) fn configurations_of(&self, before: &str, after: &str, list: &[Configuration]) -> (Vec<(Configuration, bool)>, Vec<(String, String)>) {
         let mut seen: Vec<(Vec<_>, Configuration)> = Vec::new();
         let mut kept = Vec::new();
         let mut same = Vec::new();
@@ -1004,8 +1009,13 @@ impl NormalOracle {
             // whose driver wrote no front end record has none: pass A then has no names of the
             // compiler for the tree.
             let front = semilla_normal::front_file(file);
-            if records.join(&front).is_file() {
-                store.put_file(&cache, &front, &records.join(&front))?;
+            // [R118-1] The two files of the macro record go with it too, by content.
+            let index = semilla_normal::macros_file(file);
+            let code = index.replace(".macros.json", ".macros.nodes");
+            for name in [front, index, code] {
+                if records.join(&name).is_file() {
+                    store.put_file(&cache, &name, &records.join(&name))?;
+                }
             }
         }
         // [R93.4-1] The pointer list of the folder: the key of each body record of its files.

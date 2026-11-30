@@ -1,0 +1,220 @@
+//! [R118-3] The differences of a pair of calls: the tree diff of pass A on the plain texts of
+//! the two expansions.
+//!
+//! The text of each region is the marked text of the driver with no mark ([`Marked`]). Each
+//! call pair with a different digest is a module `cN` of a virtual crate on each side, with each
+//! region in the form that the parser of a source file takes. The diff of pass A
+//! ([`semilla_syntax::diff_maps`]) compares the two crates. Each edit is a difference: the node
+//! of the edit on each side, and the marks whose node is inside it. A node of the diff with no
+//! mark (a statement, a type, a path) takes the marks inside it; a node with no mark inside
+//! takes the innermost mark that holds it.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use semilla_syntax::Workspace;
+use semilla_syntax::marked::Marked;
+
+use super::class::{Changed, Difference, NodeSet};
+use super::{Call, CallPairs, CallResult, Lines, Side};
+
+/// One region in a virtual file: the call pair, the region, its plain text, and its offset.
+pub(super) struct Placed {
+    pub(super) pair: usize,
+    pub(super) region: usize,
+    pub(super) marked: Marked,
+    pub(super) offset: usize,
+    /// The mark of the first node of the region, and the row of each node from it.
+    pub(super) first: usize,
+    pub(super) rows: Vec<semilla_core::macros::Row>,
+}
+
+/// The virtual file of one side: its text and its regions.
+#[derive(Default)]
+pub(super) struct Virtual {
+    pub(super) text: String,
+    pub(super) placed: Vec<Placed>,
+    /// The byte range of the module of each call pair.
+    modules: BTreeMap<usize, (usize, usize)>,
+}
+
+impl Virtual {
+    /// The form of a region of the kind `kind` that a source file takes: the text before and
+    /// after the plain text.
+    fn wrap(kind: &str) -> (&'static str, &'static str) {
+        match kind {
+            "i" => ("", "\n"),
+            "s" => ("impl Region {\n", "\n}\n"),
+            "p" => ("fn region() {\nmatch () {\n", " => (),\n}\n}\n"),
+            _ => ("fn region() {\n", "\n}\n"),
+        }
+    }
+
+    /// Adds the module of the call pair `pair` with the regions of `call`.
+    fn add(&mut self, pair: usize, call: &Call, side: &Side<'_>, codes: &BTreeMap<usize, semilla_core::macros::Code>) {
+        let start = self.text.len();
+        let _ = writeln!(self.text, "mod c{pair} {{");
+        call.regions.iter().for_each(|index| {
+            let region = &side.record.index.r[*index];
+            let code = codes.get(&region.m);
+            let marked = code.map_or_default(|code| Marked::new(&code.t));
+            let (before, after) = Self::wrap(&region.k);
+            self.text.push_str(before);
+            let offset = self.text.len();
+            self.text.push_str(&marked.plain);
+            self.text.push_str(after);
+            self.placed.push(Placed {
+                pair,
+                region: *index,
+                marked,
+                offset,
+                first: region.m,
+                rows: code.map_or_default(|code| code.n.clone()),
+            });
+        });
+        self.text.push_str("}\n");
+        self.modules.insert(pair, (start, self.text.len()));
+    }
+
+    /// The marks of each region in a byte range of the file.
+    fn nodes(&self, range: (usize, usize)) -> NodeSet {
+        self.placed
+            .iter()
+            .filter(|placed| placed.offset <= range.1 && range.0 <= placed.offset + placed.marked.plain.len())
+            .map(|placed| {
+                let start = range.0.saturating_sub(placed.offset);
+                let end = range.1.saturating_sub(placed.offset).min(placed.marked.plain.len());
+                (placed.region, placed.marked.marks_in(start, end))
+            })
+            .filter(|(_, marks)| !marks.is_empty())
+            .collect()
+    }
+
+    /// The call pair of a byte range.
+    fn pair_at(&self, at: usize) -> Option<usize> {
+        self.modules
+            .iter()
+            .find(|(_, (start, end))| *start <= at && at < *end)
+            .map(|(pair, _)| *pair)
+    }
+}
+
+/// The compare of the calls of two units.
+pub(super) struct Compare<'s, 'a> {
+    sides: &'s [Side<'a>; 2],
+    changed: &'s Changed,
+}
+
+impl<'s, 'a> Compare<'s, 'a> {
+    pub(super) fn new(sides: &'s [Side<'a>; 2], changed: &'s Changed) -> Compare<'s, 'a> {
+        Compare { sides, changed }
+    }
+
+    /// The codes of the regions of the calls of a side.
+    fn codes<'c>(&self, side: usize, calls: impl Iterator<Item = &'c Call>) -> BTreeMap<usize, semilla_core::macros::Code> {
+        let record = &self.sides[side].record;
+        let marks: BTreeSet<usize> = calls.flat_map(|call| call.regions.iter().map(|index| record.index.r[*index].m)).collect();
+        record.codes(&marks)
+    }
+
+    /// The result of each call pair with a difference.
+    pub(super) fn run(&self, pairs: &CallPairs) -> Vec<CallResult> {
+        let changed: Vec<usize> = (0..pairs.len()).filter(|index| self.differs(pairs[*index])).collect();
+        let call = |side: usize, pair: usize| pairs[pair][side].map(|index| &self.sides[side].calls[index]);
+        let files: [Virtual; 2] = [0, 1].map(|side| {
+            let codes = self.codes(side, changed.iter().filter_map(|pair| call(side, *pair)));
+            let mut file = Virtual::default();
+            changed
+                .iter()
+                .filter_map(|pair| Some((*pair, call(side, *pair)?)))
+                .for_each(|(pair, found)| file.add(pair, found, &self.sides[side], &codes));
+            file
+        });
+        let both: Vec<usize> = changed.iter().copied().filter(|pair| pairs[*pair].iter().all(Option::is_some)).collect();
+        let mut by_pair: BTreeMap<usize, Vec<[NodeSet; 2]>> = if both.is_empty() { BTreeMap::new() } else { Self::diff(&files) };
+        changed
+            .iter()
+            .map(|pair| {
+                let nodes = match pairs[*pair] {
+                    [Some(_), Some(_)] => by_pair.remove(pair).unwrap_or_default(),
+                    _ => vec![[0, 1].map(|side| Self::whole(&files[side], *pair))],
+                };
+                self.result(pairs[*pair], &files, nodes)
+            })
+            .collect()
+    }
+
+    /// True if the two calls of a pair differ: a call with no partner, or other digests.
+    fn differs(&self, pair: [Option<usize>; 2]) -> bool {
+        match pair {
+            [Some(old), Some(new)] => self.sides[0].digests(&self.sides[0].calls[old]) != self.sides[1].digests(&self.sides[1].calls[new]),
+            _ => true,
+        }
+    }
+
+    /// Each node of the regions of a call pair on one side.
+    fn whole(file: &Virtual, pair: usize) -> NodeSet {
+        file.placed
+            .iter()
+            .filter(|placed| placed.pair == pair)
+            .map(|placed| (placed.region, placed.marked.ranges.keys().copied().collect()))
+            .collect()
+    }
+
+    /// The differences of each call pair: the edits of the diff of pass A on the two virtual
+    /// files, each with its nodes on each side.
+    fn diff(files: &[Virtual; 2]) -> BTreeMap<usize, Vec<[NodeSet; 2]>> {
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let root = std::env::temp_dir().join(format!("semilla-macros-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
+        let _scratch = crate::expand::Scratch(root.clone());
+        let load = |side: &str, text: &str| -> Option<Workspace> {
+            let dir = root.join(side);
+            std::fs::create_dir_all(dir.join("src")).ok()?;
+            std::fs::write(dir.join("src/lib.rs"), text).ok()?;
+            let metadata = semilla_syntax::metadata::CargoMetadata::one_library(&dir, "expanded", "2021", &dir.join("src/lib.rs"));
+            Workspace::load_with_metadata(&dir, &metadata).ok()
+        };
+        let (Some(old), Some(new)) = (load("old", &files[0].text), load("new", &files[1].text)) else {
+            return BTreeMap::new();
+        };
+        let trees = [&old, &new];
+        let edits = semilla_syntax::diff(&old, &new, &semilla_syntax::Renames::default());
+        let mut out: BTreeMap<usize, Vec<[NodeSet; 2]>> = BTreeMap::new();
+        edits
+            .iter()
+            .filter(|edit| edit.view != semilla_core::View::File)
+            .filter_map(|edit| {
+                let ranges = [0, 1].map(|side| Lines::edit(trees[side], edit, side).map(|(_, range)| range));
+                let pair = ranges
+                    .iter()
+                    .enumerate()
+                    .find_map(|(side, range)| files[side].pair_at(range.as_ref()?.0))?;
+                Some((pair, [0, 1].map(|side| ranges[side].map_or_default(|range| files[side].nodes(range)))))
+            })
+            .for_each(|(pair, nodes)| out.entry(pair).or_default().push(nodes));
+        out
+    }
+
+    /// The result of one call pair: its name, its places, and its differences with their data.
+    fn result(&self, pair: [Option<usize>; 2], files: &[Virtual; 2], nodes: Vec<[NodeSet; 2]>) -> CallResult {
+        let calls = [0, 1].map(|side| pair[side].map(|index| &self.sides[side].calls[index]));
+        let name = (0..2)
+            .find_map(|side| Some(self.sides[side].record.expansion(calls[side]?.top)?.n.clone()))
+            .unwrap_or_default();
+        let places = [0, 1].map(|side| calls[side].and_then(|call| self.sides[side].place_text(call)));
+        let differences = nodes
+            .into_iter()
+            .filter(|sets| sets.iter().any(|set| !set.is_empty()))
+            .map(|sets| {
+                Difference::new(&super::class::Context {
+                    sides: self.sides,
+                    files,
+                    changed: self.changed,
+                    nodes: sets,
+                })
+            })
+            .collect();
+        CallResult { name, places, differences }
+    }
+}

@@ -9,6 +9,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
+use semilla_core::front::WAITS;
 use semilla_core::{BodyCover, CoverState, IntentClaim, IntentFile, IntentResult};
 use semilla_intent::{ClaimKind, Item};
 
@@ -774,6 +775,12 @@ pub(crate) fn apply(input: &StepInput, bodies: &impl BodyOracle, outcome: &mut S
                                         fact.id, fact.result
                                     ),
                                 ),
+                                // [R112.2-5] A fact whose name waits for the front end has no
+                                // result yet: the check in the background gives it.
+                                Some(fact) if fact.waits() => (
+                                    IntentResult::Pending,
+                                    format!("the check of `--same '{text}'` {WAITS} (fact {} of the agent: {})", fact.id, fact.result),
+                                ),
                                 Some(fact) => (
                                     IntentResult::False,
                                     format!("the check of `--same '{text}'` fails (fact {} of the agent: {})", fact.id, fact.result),
@@ -800,6 +807,10 @@ pub(crate) fn apply(input: &StepInput, bodies: &impl BodyOracle, outcome: &mut S
                                         "the pair of types holds (fact {} of the agent: {}); the form check reads the field table and the code that follows; it proves nothing alone",
                                         fact.id, fact.result
                                     ),
+                                ),
+                                Some(fact) if fact.waits() => (
+                                    IntentResult::Pending,
+                                    format!("the pair of types {WAITS} (fact {} of the agent: {})", fact.id, fact.result),
                                 ),
                                 Some(fact) => (
                                     IntentResult::False,

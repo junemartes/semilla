@@ -114,9 +114,40 @@ pub struct ExpansionUnit {
     pub names: Option<std::sync::Arc<semilla_core::namerec::Record>>,
     /// [R112.2-1] The front end record of the unit (design 112), or `None`.
     pub front: Option<std::sync::Arc<semilla_core::front::Record>>,
+    /// [R118-1] The index file of the macro record of the unit (design 117), or `None`.
+    pub macros: Option<PathBuf>,
 }
 
 impl ExpansionUnit {
+    /// [R112.2-1] The front end state of the units of one version: the index of their front end
+    /// records, or the cause when no unit has one.
+    #[must_use]
+    pub fn front_state(units: &[ExpansionUnit]) -> semilla_core::front::FrontState {
+        use semilla_core::front::{FrontIndex, FrontState, NO_RECORD};
+        let records: Vec<&semilla_core::front::Record> = units.iter().filter_map(|unit| unit.front.as_deref()).collect();
+        if records.is_empty() {
+            FrontState::Gap(NO_RECORD.to_string())
+        } else {
+            FrontState::Index(FrontIndex::new(records))
+        }
+    }
+
+    /// [R70.1-1] True when a unit of one version has a name record.
+    #[must_use]
+    pub fn have_names(units: &[ExpansionUnit]) -> bool {
+        units.iter().any(|unit| unit.names.is_some())
+    }
+
+    /// [R70.1-1] The index of the name records of the units of one version.
+    #[must_use]
+    pub fn name_index(units: &[ExpansionUnit]) -> std::sync::Arc<semilla_core::namerec::NameIndex> {
+        std::sync::Arc::new(semilla_core::namerec::NameIndex::new(
+            units
+                .iter()
+                .filter_map(|unit| unit.names.as_deref().map(|record| (unit.target.as_str(), record))),
+        ))
+    }
+
     /// The crate name of the unit.
     #[must_use]
     pub fn crate_name(&self) -> &str {
@@ -268,7 +299,7 @@ fn anchor(index: &semilla_syntax::ItemIndex, expansion: &Expansion) -> Option<se
 }
 
 /// A folder that the pass removes at its end.
-struct Scratch(PathBuf);
+pub(crate) struct Scratch(pub(crate) PathBuf);
 
 impl Drop for Scratch {
     fn drop(&mut self) {
@@ -1707,6 +1738,7 @@ mod tests {
             list,
             names: None,
             front: None,
+            macros: None,
         }
     }
 
@@ -1973,6 +2005,7 @@ mod tests {
             list: vec![call(2, "m", m_call, text), call(5, "n", "depot::n!(2)", "2")],
             names: None,
             front: None,
+            macros: None,
         }]
     }
 

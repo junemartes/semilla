@@ -14599,6 +14599,9 @@ const AGENT_BASE: &str = "pub struct Cart {\n    pub total: u32,\n    pub count:
 fn run_agent(before: &str, after: &str, same: &[&str], change: &[&str]) -> StepReport {
     let (_d1, old) = load(before);
     let (_d2, new) = load(after);
+    // [R112.2-1] The record of the compiler that the test wants: the items of each tree.
+    crate::records::testing::give_front(&old, &[]);
+    crate::records::testing::give_front(&new, &[]);
     let step = agent_step(same, change);
     verify_step_with(
         &StepInput {

@@ -38,6 +38,7 @@ pub mod intent;
 pub mod itempairs;
 mod joint;
 pub mod links;
+pub mod macros;
 pub mod made;
 mod mapcheck;
 pub mod methods;
@@ -888,35 +889,17 @@ pub trait BodyOracle {
     /// crate).
     fn front(&self, step: &Step) -> Option<[semilla_core::front::FrontState; 2]> {
         let units = self.expansions(step)?;
-        let state = |units: &[expand::ExpansionUnit]| {
-            let records: Vec<&semilla_core::front::Record> = units.iter().filter_map(|unit| unit.front.as_deref()).collect();
-            if records.is_empty() {
-                semilla_core::front::FrontState::Gap(
-                    "the build gives no front end record of the compiler (a record of an earlier driver, or an error of the driver)".to_string(),
-                )
-            } else {
-                semilla_core::front::FrontState::Index(semilla_core::front::FrontIndex::new(records))
-            }
-        };
-        Some([state(&units[0]), state(&units[1])])
+        Some([0, 1].map(|side| expand::ExpansionUnit::front_state(&units[side])))
     }
 
     fn names(&self, step: &Step) -> NameState {
         let Some(units) = self.expansions(step) else {
             return NameState::None;
         };
-        let [old, new] = &*units;
-        if !old.iter().chain(new).any(|unit| unit.names.is_some()) {
+        if !units.iter().any(|side| expand::ExpansionUnit::have_names(side)) {
             return NameState::Gap("the records of the compiler have no name record (a record of an earlier driver)".to_string());
         }
-        let index = |units: &[expand::ExpansionUnit]| {
-            std::sync::Arc::new(semilla_core::namerec::NameIndex::new(
-                units
-                    .iter()
-                    .filter_map(|unit| unit.names.as_deref().map(|record| (unit.target.as_str(), record))),
-            ))
-        };
-        NameState::Records([index(old), index(new)])
+        NameState::Records([0, 1].map(|side| expand::ExpansionUnit::name_index(&units[side])))
     }
 }
 
@@ -926,6 +909,9 @@ pub enum NameState {
     Records([std::sync::Arc<semilla_core::namerec::NameIndex>; 2]),
     /// The step has no record: the cause. The facts take the names from the text (R70.1-1).
     Gap(String),
+    /// [R112.2-6] The index of the records of each tree that the store has, with no build (a
+    /// fast run). A tree with no record has no index: each name of it waits for the record.
+    Stored([Option<std::sync::Arc<semilla_core::namerec::NameIndex>>; 2]),
     /// No data and no cause (an oracle of a test, a virtual crate).
     None,
 }
@@ -1163,6 +1149,11 @@ pub fn verify_step_with(input: &StepInput, bodies: &impl BodyOracle, exprs: &imp
         NameState::Records([old, new]) => {
             input.before.names.set(Some(old));
             input.after.names.set(Some(new));
+            None
+        }
+        NameState::Stored([old, new]) => {
+            input.before.names.set(old);
+            input.after.names.set(new);
             None
         }
         NameState::Gap(cause) => {
