@@ -37,6 +37,9 @@ fn step(agent: AgentFacts) -> Step {
 fn run(before: &str, after: &str, agent: AgentFacts) -> StepReport {
     let (_d1, old) = load(before);
     let (_d2, new) = load(after);
+    // [R112.2-1] The record of the compiler that the test wants: the items of each tree.
+    crate::records::testing::give_front(&old, &[]);
+    crate::records::testing::give_front(&new, &[]);
     let step = step(agent);
     verify_step_with(
         &StepInput {

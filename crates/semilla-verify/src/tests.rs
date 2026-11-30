@@ -15430,6 +15430,9 @@ const SHOP: [(&str, &str); 4] = [
 fn run_agent_files(before: &[(&str, &str)], after: &[(&str, &str)], same: &[&str], change: &[&str]) -> StepReport {
     let (_d1, old) = load_files(before);
     let (_d2, new) = load_files(after);
+    // [R112.2-1] The record of the compiler that the test wants: the items of each tree.
+    crate::records::testing::give_front(&old, &[]);
+    crate::records::testing::give_front(&new, &[]);
     let step = agent_step(same, change);
     verify_step_with(
         &StepInput {

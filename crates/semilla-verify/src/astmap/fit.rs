@@ -205,7 +205,10 @@ impl Pair {
                 Some(own.into_iter().chain(runs).collect::<Vec<_>>())
             })
             .flatten()
-            .filter(|(_, binds)| self.types_agree(versions.trees[side], side, &anchor.item, binds))
+            .filter_map(|(key, mut binds)| {
+                self.types_agree(versions, side, &anchor.item, &mut binds, lenient)
+                    .then_some((key, binds))
+            })
             .collect()
     }
 
@@ -224,7 +227,20 @@ impl Pair {
     /// [R110.3-7] True unless a hole whose type names an item of its version binds a parameter
     /// of the item whose type names another item of the tree: the syntax gives the type of a
     /// parameter, so a hole of one type never fits a value of another type there.
-    fn types_agree(&self, tree: &Workspace, side: usize, item: &str, binds: &Binds) -> bool {
+    /// [R112.2-1] A hole of such a type names an item, so before the record of the compiler
+    /// of the version the fit waits: the diagnosis gives the note, and no site fits.
+    fn types_agree(&self, versions: &Versions<'_>, side: usize, item: &str, binds: &mut Binds, lenient: bool) -> bool {
+        let tree = versions.trees[side];
+        if self.types[side].keys().any(|hole| binds.contains_key(hole))
+            && let Some(cause) = versions.code(side).waits()
+        {
+            if lenient {
+                binds
+                    .entry(node::WAITING.to_string())
+                    .or_insert(format!("the fit needs the definition of the type of a hole{cause}"));
+            }
+            return lenient;
+        }
         let Some(signature) = tree.items.get(item).map(|found| found.signature.as_str()) else {
             return true;
         };

@@ -13121,13 +13121,9 @@ fn a_step_that_the_syntax_phase_rejects_has_the_result_of_the_build_check() {
     let dir = setup();
     let repo = &dir.path().join("repo");
     write(repo, "crates/shop-app/src/main.rs", MAIN_V1);
-    let args = [
-        "step",
-        "raise the limit",
-        "--same",
-        "rename shop_core::cart::gold shop_core::cart::silver",
-    ];
-    // The tree builds, and the fact of the agent is false.
+    let args = ["step", "raise the limit", "--same", "rewrite 7 => 8"];
+    // The tree builds, and the fact of the agent is false. [R112.2-10] The form of the edit reads
+    // no name, so the syntax phase gives its result before the record of the compiler.
     let (code, step) = semilla_checked(repo, &args, &[]);
     assert_eq!(code, Some(1), "{step}");
     assert!(

@@ -1088,6 +1088,50 @@ fn a_pair_of_code_whose_new_version_has_no_record_yet_waits_for_the_front_end() 
     assert!(agent_one(&run).holds, "{:#?}", agent_one(&run));
 }
 
+/// [R112.2-1] A run of `run79_front` with no record of the compiler (each name waits), or with
+/// the records of the two versions.
+fn run79_records(before: &str, after: &str, intent: &str, records: bool) -> Run {
+    let (locals, front): (Option<&[&str]>, [Option<UseNames<'_>>; 2]) = if records {
+        (Some(&["c", "d", "n"]), [Some(&[]), Some(&[])])
+    } else {
+        (None, [None, None])
+    };
+    run79_front(&files(&lib(before)), &files(&lib(after)), Some(intent), None, locals, front)
+}
+
+#[test]
+fn a_fact_waits_for_the_record_of_the_compiler_when_a_part_of_its_check_reads_a_name() {
+    // [R112.2-1] The item of a written path of a `change` fact, a method name and a field name
+    // of a pair of code (the type check gives their meaning), the type of a hole that names an
+    // item, and the two items of a rename: before the record of the compiler, each fact waits; no rule of the item tree and
+    // no text compare answers.
+    let change = "use semilla_intent::prelude::*;\n#[change(demo::total, reason = \"the count\")]\nfn statement() -> bool {\n    true\n}\n";
+    let methods = "use semilla_intent::prelude::*;\n#[rewrite]\nfn count() {\n    (|c: u32| c.items.len() + 1, |c: u32| c.count + 1)\n}\n";
+    let old_pick = "#[derive(PartialEq)]\npub struct Cart;\n\npub fn pick(c: &Cart, d: &Cart) -> bool {\n    c == d\n}\n";
+    let new_pick = old_pick.replace("c == d", "c != d");
+    let typed = "use semilla_intent::prelude::*;\n#[rewrite]\nfn pick() {\n    (\n        |c: &before::demo::Cart, d: &before::demo::Cart| c == d,\n        |c: &after::demo::Cart, d: &after::demo::Cart| c != d,\n    )\n}\n";
+    let old_limit = "pub fn limit() -> u32 {\n    10\n}\npub fn run() -> u32 {\n    limit()\n}\n";
+    let new_limit = old_limit.replace("limit", "cap");
+    let rename = "use semilla_intent::prelude::*;\n#[rename(before::demo::limit, after::demo::cap)]\nfn statement() {}\n";
+    for (before, after, intent) in [
+        (OLD_FIT, NEW_FIT, change),
+        (OLD_FIT, NEW_FIT, methods),
+        (old_pick, new_pick.as_str(), typed),
+        (old_limit, new_limit.as_str(), rename),
+    ] {
+        let run = run79_records(before, after, intent, false);
+        let fact = agent_one(&run);
+        assert!(fact.waits() && !fact.rejects(), "{intent}: {fact:#?}");
+        // Negative: with the records of the two versions, the fact holds.
+        let run = run79_records(before, after, intent, true);
+        assert!(agent_one(&run).holds, "{intent}: {:#?}", agent_one(&run));
+    }
+    // [R112.2-1] A pair of code of holes and operators reads no name: it holds with no record.
+    let operators = "use semilla_intent::prelude::*;\n#[rewrite]\nfn pick() {\n    (|c: u32, d: u32| c == d, |c: u32, d: u32| c != d)\n}\n";
+    let run = run79_records(old_pick, &new_pick, operators, false);
+    assert!(agent_one(&run).holds, "{:#?}", agent_one(&run));
+}
+
 /// The old tree of the tests of R106.18-1: the code of `part` is in `total`.
 const OLD_MOVED: &str = "pub fn total(a: u32, b: u32) -> u32 {\n    a * 3 + b\n}\n";
 
