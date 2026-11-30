@@ -224,13 +224,13 @@ The compiler knows: the name record `p` resolves `H::run` at `src/lib.rs:13` to
 The batches go by the source of the compiler, in the order of the effect and the risk.
 
 1. **The name record that exists (design 70).** Rows C1, A1, A3, A2, T3, N4, N3, I1. The record
-   has the answers now; the change makes the code ask the record first, and it keeps the text
-   rule only where the record has no answer (code under a false `cfg`, a tree with no record).
-   For phase 1, C1 uses `cfgcond::eval` with the atom `test`, not a text search. Effect: high
+   has the answers now; the change makes the code ask the record, and the text rule goes.
+   Where the record has no answer (code under a false `cfg`, a tree with no record), the
+   output says that the compiler did not see the code. Effect: high
    (E1, E5, each public API note). Risk: small to medium (N3 is the largest).
 2. **The `cfg` record and the unit record that exist.** Rows C3, C4, F3, F4, and the checks of
    X1 and F2 against the unit files. The record `c` gives the value of each evaluated condition;
-   `eval` stays for a condition that the compiler did not evaluate. Effect: medium. Risk:
+   `eval` goes: a condition that the compiler did not evaluate has no value. Effect: medium. Risk:
    medium.
 3. **The expansion record that exists (design 63, 65).** Rows N5, X2, X3, X4. The def path of
    each macro call replaces the name lists for the compiled code. Effect: medium. Risk: small.
@@ -245,27 +245,33 @@ The batches go by the source of the compiler, in the order of the effect and the
 
 Rows N1, N2, and N6 go with the change of design 110 and 112.
 
-## Rows that stay hand-made
+## No row stays hand-made
 
-- **F2, X1 (the module tree, the modules of a macro call):** pass A needs the item tree of
-  each version with no build (design 110: the fast run, and the phase 1 output before the
-  build ends). The build check after it can compare the files with the unit record.
-- **C5, C6, I2 (the code of a configuration that the step does not build):** the compiler of a
-  configuration removes the code of a false `cfg` before the name resolution. No compile has
-  the other alternative. Only a build of more configurations gives more compiler data. The name
-  parts of C6 (N3, N4) still go to the record for the compiled code.
-- **C9 (the prediction of a configuration that is not built):** the prediction is never a
-  result, and no build gives a record for it. The features come from `cargo metadata`.
-- **X5 (the doc tests):** rustdoc compiles a doc test, not the check build. The reader is a
-  superset, so it cannot hide a test.
-- **L3, L5 (the keywords, the implicit traits, the standard crates):** a fact of the language,
-  with a row in `docs/name-lists.md`.
-- **L1, L2 (the lexers):** pass A reads text with no compiler. The replacement is the lexer of
-  the parser library, not the compiler.
-- **Code that does not compile:** a tree that does not build has no record. The phase 1 output
-  of such a step (before the build check rejects it) keeps the text rules. A rule of each
-  replacement: the text rule gives the first answer, and the record of the compiler gives the
-  result.
+The words of the user (2026-11-30): "We shouldn't keep anything hand made. We can use rust docs
+for the docs." So no row of this register ends as "stays". Each row ends as "replaced" (the code
+asks the compiler, cargo, or rustdoc) or as "removed" (no answer where they have none). The
+first reading proposed to keep the rows below; each one has its source here.
+
+- **F2, X1 (the module tree, the modules of a macro call):** the unit record gives the files of
+  each unit, and the front end record gives the place of each item. Before the record of a
+  version exists, a fact about that version waits for the build.
+- **C5, C6, I2 (the code of a configuration that the step does not build):** no hand-made
+  analysis. The output says that the compiler did not see the code, with the `cfg` text. A
+  build of the configuration that compiles the change gives the data of the compiler.
+- **C9 (the prediction of a configuration that is not built):** the features come from
+  `cargo metadata`. A part of the prediction with no source in cargo or in the compiler goes.
+- **X5 (the doc tests) and each reader of a doc text:** rustdoc.
+- **L1, L2 (the lexers):** removed. The tokens come from the parser library (the parser of
+  rust-analyzer; its lexer is the lexer crate of the compiler). The parser library is the one
+  part that is not the compiler: it gives the tokens, the comments, and the layout of a file,
+  which the tree of the compiler does not keep. It gives no fact about the meaning of the code.
+- **L3, L4, L5 (the keywords, the built-in attributes, the implicit traits, the standard
+  crates):** a record that the driver writes from the tables of the compiler.
+- **Code that does not compile:** a tree that does not pass the front end has no record. The
+  build check rejects the step, and no text rule gives an answer in place of the compiler.
+- **A first answer before the build:** there is none. A fact waits for the record. The diff of
+  the two trees and the fit of tokens at a known place need no rule of the language, so they
+  do not wait.
 
 ## The guard
 
