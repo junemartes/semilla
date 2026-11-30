@@ -12,6 +12,7 @@ pub mod budget;
 pub mod causes;
 pub mod claim;
 pub mod explain;
+pub mod front;
 pub mod matcher;
 pub mod namerec;
 pub mod names;

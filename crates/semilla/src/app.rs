@@ -334,6 +334,19 @@ impl semilla_verify::BodyOracle for Guard<'_> {
         self.on(step).and_then(|inner| inner.expansions(step))
     }
 
+    /// [R112.2-1] A step that this command does not build (the fast run, the map of pass A
+    /// before the build) has no front end record yet: each name that needs it waits for the
+    /// front end. A syntax-only check and a step whose build code the command does not run never
+    /// get the record: pass A uses the resolver of the item tree.
+    fn front(&self, step: &Step) -> Option<[semilla_core::front::FrontState; 2]> {
+        use semilla_core::front::FrontState;
+        match self.on(step) {
+            Some(inner) => inner.front(step),
+            None if step.syntax_only || self.skip.contains(&step.index) => None,
+            None => Some([FrontState::Waits, FrontState::Waits]),
+        }
+    }
+
     fn check_templates(&self, step: &Step, asks: &[semilla_verify::template::Ask]) -> Option<Vec<semilla_verify::template::Verdict>> {
         self.on(step).and_then(|inner| inner.check_templates(step, asks))
     }

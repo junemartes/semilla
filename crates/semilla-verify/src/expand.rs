@@ -112,6 +112,8 @@ pub struct ExpansionUnit {
     pub list: Vec<Expansion>,
     /// The name record of the unit (design 70, R70.1-1), or `None`.
     pub names: Option<std::sync::Arc<semilla_core::namerec::Record>>,
+    /// [R112.2-1] The front end record of the unit (design 112), or `None`.
+    pub front: Option<std::sync::Arc<semilla_core::front::Record>>,
 }
 
 impl ExpansionUnit {
@@ -1626,6 +1628,7 @@ mod tests {
             cfg: Vec::new(),
             list,
             names: None,
+            front: None,
         }
     }
 
@@ -1891,6 +1894,7 @@ mod tests {
             cfg: Vec::new(),
             list: vec![call(2, "m", m_call, text), call(5, "n", "depot::n!(2)", "2")],
             names: None,
+            front: None,
         }]
     }
 

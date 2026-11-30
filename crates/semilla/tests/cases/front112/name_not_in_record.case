@@ -1,0 +1,102 @@
+note: R112.2-1, negative: the scope names a re-export that the record of the compiler does not have; the statement is not placed, and the cause gives the nearest names of the record
+option: --intent
+option: .semilla/intent/step.rs
+exit: 1
+must_match: a1\): not placed
+must_match: the nearest names: `shop::outer::Brick`
+=== both Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+=== both .gitignore
+/.semilla/
+=== old src/lib.rs
+pub mod inner {
+    pub struct Block(pub u32);
+
+    impl Block {
+        pub fn size(&self) -> u32 {
+            self.0 / 10
+        }
+    }
+}
+
+pub mod outer {
+    pub use crate::inner::Block as Brick;
+}
+=== new src/lib.rs
+pub mod inner {
+    pub struct Block(pub u32);
+
+    impl Block {
+        pub fn size(&self) -> u32 {
+            self.0 / 20
+        }
+    }
+}
+
+pub mod outer {
+    pub use crate::inner::Block as Brick;
+}
+=== new .semilla/intent/step.rs
+/// The size is half.
+fn size_half(s: &mut Step) {
+    s.rewritten_in(after::shop::outer::Brik::size, |x: u32| x / 10, |x: u32| x / 20, "The size is half.");
+}
+=== expected
+exit: 1
+rejected: step 0 "the change" is not stored
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  ✗ fact a1 of the agent is false: `--same 'rewrite fn size_half__rewritten_in_1 in .semilla/intent/step.rs'`
+  ✗ the intent claim i1 `#[rewrite(shop::outer::Brik::size)] fn size_half__rewritten_in_1()` (.semilla/intent/step.rs:3): false: the check of `--same 'rewrite fn size_half__rewritten_in_1 in .semilla/intent/step.rs'` fails (fact a1 of the agent: not placed: the item tree of the two versions has no single item for the scope `after::shop::outer::Brik::size` (R110.2-2); the nearest names: `shop::outer::Brick`)
+
+  facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
+  ✗ a1 same: rewrite `fn size_half__rewritten_in_1` (the closure form, .semilla/intent/step.rs) (not placed: the item tree of the two versions has no single item for the scope `after::shop::outer::Brik::size` (R110.2-2); the nearest names: `shop::outer::Brick`)
+  intent (0 claim(s), 1 hint(s); a claim is a proof only if it is proved):
+  ✗ i1 `#[rewrite(shop::outer::Brik::size)] fn size_half__rewritten_in_1()` (.semilla/intent/step.rs:3): false: the check of `--same 'rewrite fn size_half__rewritten_in_1 in .semilla/intent/step.rs'` fails (fact a1 of the agent: not placed: the item tree of the two versions has no single item for the scope `after::shop::outer::Brik::size` (R110.2-2); the nearest names: `shop::outer::Brick`)
+      the input is an exact input of the two versions: correct the claim or the code
+  semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
+    ✗ false: i1 `#[rewrite(shop::outer::Brik::size)] fn size_half__rewritten_in_1()`: the check of `--same 'rewrite fn size_half__rewritten_in_1 in .semilla/intent/step.rs'` fails (fact a1 of the agent: not placed: the item tree of the two versions has no single item for the scope `after::shop::outer::Brik::size` (R110.2-2); the nearest names: `shop::outer::Brick`)
+      note: the claims give no anchor: the intent crate has 1 error(s) of rustc and 1 error(s) of Semilla (`semilla intent check` shows them)
+    changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
+      MIR changes with no claim: `shop::inner::Block::size` (src/lib.rs:5): the full compare: `#[same(shop::inner::Block::size)] fn size_same() {}`; a difference: `#[change(shop::inner::Block::size)] fn size_change(this_before: &before::shop::inner::Block, this_after: &after::shop::inner::Block) -> bool { … }` or `#[different(shop::inner::Block::size)] fn size_different() -> bool { … }`
+  changed lines: 2; stated: 0 (form: 0, sentence only: 0; 1 statement, 1 explain no line); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
+  the errors of the intent files (the compiler; each statement at an error is false):
+  > error[E0433]: cannot find `Brik` in `outer`
+  >  --> .semilla/intent/step.rs:3:40
+  >   |
+  > 3 |     s.rewritten_in(after::shop::outer::Brik::size, |x: u32| x / 10, |x: u32| x / 20, "The size is half.");
+  >   |                                        ^^^^ could not find `Brik` in `outer`
+  >   |
+  > help: a struct with a similar name exists
+  >   |
+  > 3 |     s.rewritten_in(after::shop::outer::Brick::size, |x: u32| x / 10, |x: u32| x / 20, "The size is half.");
+  >   |                                           +
+  > error[S0112]: the scope path `after::shop::outer::Brik::size` names no item of the version (in `s.rewritten_in`)
+  >  --> .semilla/intent/step.rs:3:5
+  >   |
+  > 3 |     s.rewritten_in(after::shop::outer::Brik::size, |x: u32| x / 10, |x: u32| x / 20, "The size is half.");
+  >   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  >   = note: `semilla intent explain S0112`
+  what each statement proves:
+  s.rewritten_in at .semilla/intent/step.rs:3 (group `size_half`, a1): not placed; only it explains 0 changed line(s)
+  cause: the item tree of the two versions has no single item for the scope `after::shop::outer::Brik::size` (R110.2-2); the nearest names: `shop::outer::Brick`
+  no proposal: 0 of 2 changed line(s) after the file
+  real edits:
+  item `shop::inner::Block::size`:
+  ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `10` → `20` at `shop::inner::Block::size/tail/rhs` [semantics · code different]
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.changed("shop::inner::Block::size", "");`
+      affected bodies: shop::inner::Block::size
+      graph: same graph (the edit keeps the control flow)
+      equivalence: MIR changes
+  cover: each of the 2 changed line(s) is in a fact
+  map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  control flow: 1 body
+    shop::inner::Block::size (src/lib.rs:5): same graph (the edit keeps the control flow); MIR changes
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+  note: the scope `after::shop::outer::Brik::size` of a statement waits for the compiled check (R106.15-1): the item tree of pass A gives no single item of the source for it (a name through a macro, a `cfg` condition, a trait method, or a path of its body that the tree does not resolve)
+correct the intent file `.semilla/intent/step.rs` (each error and each false statement is above; `semilla intent check .semilla/intent/step.rs` checks the references and the types), then run: semilla step 'the change' --intent '.semilla/intent/step.rs'
+=== positions
+none: the runner has no accepted step for this case

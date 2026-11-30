@@ -988,6 +988,13 @@ impl NormalOracle {
             store.put_file(&cache, file, &records.join(file))?;
             // [R96.2-1] The index of a unit task is the index of the copy.
             crate::recstore::index_for_copy(&records.join(file), &cache.join(file));
+            // [R112.2-1] The front end record of the unit goes with its record file. A unit
+            // whose driver wrote no front end record has none: pass A then has no names of the
+            // compiler for the tree.
+            let front = semilla_normal::front_file(file);
+            if records.join(&front).is_file() {
+                store.put_file(&cache, &front, &records.join(&front))?;
+            }
         }
         // [R93.4-1] The pointer list of the folder: the key of each body record of its files.
         if level == "n0" {

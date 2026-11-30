@@ -63,7 +63,14 @@ pub(crate) fn syntax_links(files: &[semilla_core::IntentFile], trees: [&Workspac
             ..file.clone()
         })
         .collect();
-    crate::astmap::SyntaxClaims::new(trees).claims(&full).links
+    // [R112.2-1] A path that names an item of a macro call keeps its text: the node of the call
+    // is no path of the language.
+    let mut links = crate::astmap::SyntaxClaims::new(trees).claims(&full).links;
+    links.retain(|_, item| {
+        item.as_ref()
+            .is_none_or(|item| !item.rsplit("::").next().is_some_and(|last| last.contains('!')))
+    });
+    links
 }
 
 /// The text with each whole occurrence of the path `from` replaced (a path is whole when no
@@ -567,10 +574,15 @@ const RULE_ONE_SIDE: &str = "R110.1-4";
 fn one_side(input: &StepInput, item: &str, added: bool) -> Result<String, String> {
     let resolver = crate::astmap::SyntaxClaims::new([input.before, input.after]);
     let trees = [input.before, input.after];
+    // [R112.2-1] Before the front end record, the name waits: no tree path places it.
+    let waits = resolver.nearest(item);
+    if waits.contains(crate::astmap::WAITS) {
+        return Err(format!("not placed: `{item}` has no item yet{waits}"));
+    }
     let [old, new] = [0, 1].map(|side| {
         resolver
             .found(side, item)
-            .or_else(|| trees[side].items.contains_key(item).then(|| item.to_string()))
+            .or_else(|| (trees[side].front.get().is_none() && trees[side].items.contains_key(item)).then(|| item.to_string()))
     });
     let (own, other, side, other_side) = if added { (new, old, "new", "old") } else { (old, new, "old", "new") };
     match (own, other) {
@@ -864,7 +876,7 @@ pub(crate) fn apply(input: &StepInput, bodies: &impl crate::BodyOracle, outcome:
                                 claim.result = IntentResult::False;
                                 claim.detail = format!("{cause} (R105.3-8)");
                             }
-                            entry.result = "false".into();
+                            entry.result = if cause.starts_with("not placed") { "not placed" } else { "false" }.into();
                             entry.cause = cause;
                         }
                     }

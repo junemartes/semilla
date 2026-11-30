@@ -1535,21 +1535,28 @@ fn pass_b_problems(work: &mut Work, first: &Path, options: &[String]) -> Result<
     }
     let mut views = Vec::new();
     let mut stated = false;
+    let mut waits = false;
     for folder in [first, alone.as_path()] {
         NO_WORKER.with(|flag| flag.set(true));
         let full_text = work.semilla(folder, &["expand".to_string(), "--step".to_string(), "0".to_string()])?;
         let remaining = work.semilla(folder, &["remaining".to_string(), "--step".to_string(), "0".to_string()]);
         NO_WORKER.with(|flag| flag.set(false));
         stated |= full_text.stdout.contains(FALSE_STATEMENT_CAUSE);
+        waits |= folder == alone.as_path() && full_text.stdout.contains(WAITS_CAUSE);
         views.push(pass_a_view(&full_text.stdout, &remaining?.stdout));
     }
     // [R106.23-2] A statement that the compiled check finds false gives its places back to
-    // Semilla: the map of the full run differs, and the output names this cause.
-    if stated {
+    // Semilla: the map of the full run differs, and the output names this cause. [R112.2-1] A
+    // statement of the run with no build waits for the front end: the run has no names of the
+    // compiler, so it gives no result to compare.
+    if stated || waits {
         return Ok(Vec::new());
     }
     Ok(pass_b_differences(&views[0], &views[1]))
 }
+
+/// [R112.2-1] The words of a statement whose name waits for the record of the compiler.
+const WAITS_CAUSE: &str = "waits for the front end";
 
 /// [R106.23-2] The words of the map check for a false statement whose places go back to Semilla.
 const FALSE_STATEMENT_CAUSE: &str = "is false; Semilla describes its places (R106.23-2)";

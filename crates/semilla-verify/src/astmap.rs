@@ -21,7 +21,7 @@ pub(crate) use fit::{Placed, RULE_SYNTAX};
 mod moved;
 pub(crate) use moved::RULE_MOVED;
 mod syntax;
-pub(crate) use syntax::{SyntaxClaims, siblings};
+pub(crate) use syntax::{SyntaxClaims, WAITS, siblings};
 pub(crate) use types::TypeSite;
 mod types;
 
@@ -200,7 +200,9 @@ pub(crate) fn apply(input: &StepInput, bodies: &impl BodyOracle, outcome: &mut S
             Some(Ok(data)) => {
                 // [R106.15-1] Pass B: each path that the item tree of pass A resolves must name
                 // the definition of rustc.
-                let syntax = syntax::SyntaxClaims::new([input.before, input.after]).claims(&input.step.agent.intent);
+                let resolver = syntax::SyntaxClaims::new([input.before, input.after]);
+                map.notes.extend(resolver.off_notes(&input.step.agent.intent));
+                let syntax = resolver.claims(&input.step.agent.intent);
                 closures = data.rewrites.clone();
                 callees = data.callees.clone();
                 variant_fields = data.variant_fields.clone();
@@ -218,6 +220,7 @@ pub(crate) fn apply(input: &StepInput, bodies: &impl BodyOracle, outcome: &mut S
                 let resolver = syntax::SyntaxClaims::new([input.before, input.after]);
                 let data = resolver.claims(&input.step.agent.intent);
                 map.notes.extend(syntax::SyntaxClaims::waits(&input.step.agent.intent, &data));
+                map.notes.extend(resolver.off_notes(&input.step.agent.intent));
                 claim_anchors(input, outcome, &data, &BTreeMap::new(), &mut map)
             }
         }
@@ -737,6 +740,11 @@ fn claim_anchors(
                                     }
                                     found[side] = Some(path);
                                 }
+                                // [R112.2-1] The front end record places an item that a macro call
+                                // makes at the node of the call.
+                                Joined::NoNode if let Some(Some(item)) = syntax.get(&link) => {
+                                    found[side] = Some(item.strip_prefix(facade(side)).unwrap_or(item).to_string());
+                                }
                                 Joined::NoNode => {
                                     error(
                                         k,
@@ -914,6 +922,11 @@ fn claim_anchors(
                                         );
                                         stop = true;
                                     }
+                                }
+                                // [R112.2-1] The front end record places an item that a macro call
+                                // makes at the node of the call.
+                                Joined::NoNode if let Some(Some(item)) = syntax.get(&link) => {
+                                    found[side] = Some(item.strip_prefix(facade(side)).unwrap_or(item).to_string());
                                 }
                                 Joined::NoNode => {
                                     error(

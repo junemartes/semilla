@@ -89,6 +89,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   ! spotlight: inactive code: shop::extra/S0 (no checked configuration compiles `shop::extra`)
   note: to check the changed code that no checked configuration compiles, add `--features extra` to the command (or `--configuration full`)
   note: the scope `after::shop::extra` of a statement waits for the compiled check (R106.15-1): the item tree of pass A gives no single item of the source for it (a name through a macro, a `cfg` condition, a trait method, or a path of its body that the tree does not resolve)
+  note: the scope `after::shop::extra` of a statement names an item that a false `cfg` removes in each checked configuration of the new version: `cfg(feature = "extra")` (R112.2-2); the statement is a fact of the source, and the compiled code has no form of it
 
 remaining diff: 0 hunk(s), 0 of 3 changed line(s) with no proposal; 0 proposed by Semilla (0 statements)
 === positions

@@ -1,0 +1,151 @@
+note: R112.2-1, positive: the scope names a helper of a test module; the record of the test unit names it, and the statement holds
+option: --intent
+option: .semilla/intent/step.rs
+must_match: a1\): the form holds
+=== both Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+=== both .gitignore
+/.semilla/
+=== old src/lib.rs
+pub fn fee(x: u32) -> u32 {
+    x / 10
+}
+
+#[cfg(test)]
+mod tests {
+    fn limit(x: u32) -> u32 {
+        x / 10
+    }
+
+    #[test]
+    fn checks_the_limit() {
+        assert_eq!(limit(100), 10);
+    }
+}
+=== new src/lib.rs
+pub fn fee(x: u32) -> u32 {
+    x / 10
+}
+
+#[cfg(test)]
+mod tests {
+    fn limit(x: u32) -> u32 {
+        x / 20
+    }
+
+    #[test]
+    fn checks_the_limit() {
+        assert_eq!(limit(100), 5);
+    }
+}
+=== new .semilla/intent/step.rs
+/// The limit is half.
+fn limit_half(s: &mut Step) {
+    s.rewritten_in(after::shop::tests::limit, |x: u32| x / 10, |x: u32| x / 20, "The limit is half.");
+    s.rewritten_in(after::shop::tests::checks_the_limit, || 10, || 5, "The test checks the new limit.");
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
+  ✓ a1 same: rewrite `fn limit_half__rewritten_in_1` (the closure form, .semilla/intent/step.rs) (holds: the closure pair fits 1 site(s) by the syntax, each with one binding (R110.1-1): `shop::tests::limit` (src/lib.rs:-8))
+      places: shop::tests::limit/tail/rhs
+      entries, in the list below: f2
+  ✓ a2 same: rewrite `fn limit_half__rewritten_in_2` (the closure form, .semilla/intent/step.rs) (holds: the closure pair fits 1 site(s) by the syntax, each with one binding (R110.1-1): `shop::tests::checks_the_limit` (src/lib.rs:-13))
+      places: shop::tests::checks_the_limit/S0/args[1]
+      entries, in the list below: f1
+  intent (0 claim(s), 2 hint(s); a claim is a proof only if it is proved):
+  · i1 `#[rewrite(shop::tests::limit)] fn limit_half__rewritten_in_1()` (.semilla/intent/step.rs:3): hint: the check of `--same 'rewrite fn limit_half__rewritten_in_1 in .semilla/intent/step.rs'` holds (fact a1 of the agent: holds: the closure pair fits 1 site(s) by the syntax, each with one binding (R110.1-1): `shop::tests::limit` (src/lib.rs:-8)); a hint pairs the old and the new code and explains no body: a claim states the behavior
+  · i2 `#[rewrite(shop::tests::checks_the_limit)] fn limit_half__rewritten_in_2()` (.semilla/intent/step.rs:4): hint: the check of `--same 'rewrite fn limit_half__rewritten_in_2 in .semilla/intent/step.rs'` holds (fact a2 of the agent: holds: the closure pair fits 1 site(s) by the syntax, each with one binding (R110.1-1): `shop::tests::checks_the_limit` (src/lib.rs:-13)); a hint pairs the old and the new code and explains no body: a claim states the behavior
+  semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
+      note: the claims give no anchor: the intent crate has 2 error(s) of rustc and 2 error(s) of Semilla (`semilla intent check` shows them)
+    changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
+      MIR changes with no claim: `shop::tests::checks_the_limit` (src/lib.rs:12): no template: test, bench, or example code (the intent crate links the libraries only, design 78)
+      MIR changes with no claim: `shop::tests::limit` (src/lib.rs:7): no template: test, bench, or example code (the intent crate links the libraries only, design 78)
+  changed lines: 4; stated: 4 (form: 4, sentence only: 0; 2 statements); for Semilla: 0; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); changed nodes: 2 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 2 in entries (2 implicit), 0 in the section of R92.4-1
+  the errors of the intent files (the compiler; each statement at an error is false):
+  > error[E0433]: cannot find `tests` in `shop`
+  >  --> .semilla/intent/step.rs:3:33
+  >   |
+  > 3 |     s.rewritten_in(after::shop::tests::limit, |x: u32| x / 10, |x: u32| x / 20, "The limit is half.");
+  >   |                                 ^^^^^ could not find `tests` in `shop`
+  >   |
+  > note: found an item that was configured out
+  >  --> src/lib.rs:6:5
+  >   |
+  > 5 | #[cfg(test)]
+  >   |       ---- the item is gated here
+  > 6 | mod tests {
+  >   |     ^^^^^
+  > error[E0433]: cannot find `tests` in `shop`
+  >  --> .semilla/intent/step.rs:4:33
+  >   |
+  > 4 |     s.rewritten_in(after::shop::tests::checks_the_limit, || 10, || 5, "The test checks the new limit.");
+  >   |                                 ^^^^^ could not find `tests` in `shop`
+  >   |
+  > note: found an item that was configured out
+  >  --> src/lib.rs:6:5
+  >   |
+  > 5 | #[cfg(test)]
+  >   |       ---- the item is gated here
+  > 6 | mod tests {
+  >   |     ^^^^^
+  > error[S0112]: the scope path `after::shop::tests::limit` names no item of the version (in `s.rewritten_in`)
+  >  --> .semilla/intent/step.rs:3:5
+  >   |
+  > 3 |     s.rewritten_in(after::shop::tests::limit, |x: u32| x / 10, |x: u32| x / 20, "The limit is half.");
+  >   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  >   = note: `semilla intent explain S0112`
+  > error[S0112]: the scope path `after::shop::tests::checks_the_limit` names no item of the version (in `s.rewritten_in`)
+  >  --> .semilla/intent/step.rs:4:5
+  >   |
+  > 4 |     s.rewritten_in(after::shop::tests::checks_the_limit, || 10, || 5, "The test checks the new limit.");
+  >   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  >   = note: `semilla intent explain S0112`
+  what each statement proves:
+  s.rewritten_in at .semilla/intent/step.rs:3 (group `limit_half`, a1): the form holds; only it explains 2 changed line(s): src/lib.rs:8, src/lib.rs:-8
+  check: the closure pair fits 1 site(s) by the syntax, each with one binding (R110.1-1): `shop::tests::limit` (src/lib.rs:-8)
+  judgment: not decided: no compiled form of the fact: the compiler gives an error at this statement: error[E0433]: cannot find `tests` in `shop`
+  causes: no control-flow change; 0 indirect difference(s) name it as a possible cause
+  s.rewritten_in at .semilla/intent/step.rs:4 (group `limit_half`, a2): the form holds; only it explains 2 changed line(s): src/lib.rs:13, src/lib.rs:-13
+  check: the closure pair fits 1 site(s) by the syntax, each with one binding (R110.1-1): `shop::tests::checks_the_limit` (src/lib.rs:-13)
+  judgment: not decided: no compiled form of the fact: the compiler gives an error at this statement: error[E0433]: cannot find `tests` in `shop`
+  causes: hidden effects: 1 changed condition (`assert_eq!(limit(100), 10)` → `assert_eq!(limit(100), 5)`, implicit), 1 changed panic call (`assert_eq!(limit(100), 10)` → `assert_eq!(limit(100), 5)`, implicit); 0 indirect difference(s) name it as a possible cause
+  no proposal: 0 of 4 changed line(s) after the file
+  real edits:
+  item `shop::tests::checks_the_limit`:
+  ◆ f1 replace (a2; R90.2-2, 2 changed MIR elements): changed literal `10` → `5` at `shop::tests::checks_the_limit/S0/args[1]` [semantics · code different]
+      stated by a2: the form holds (`--same 'rewrite `fn limit_half__rewritten_in_2` (the closure form, .semilla/intent/step.rs)'`)
+      affected bodies: shop::tests::checks_the_limit
+      graph: same structure: 1 changed condition (`assert_eq!(limit(100), 10)` → `assert_eq!(limit(100), 5)`, implicit), 1 changed panic call (`assert_eq!(limit(100), 10)` → `assert_eq!(limit(100), 5)`, implicit)
+      control flow: ~ branch `assert_eq!(limit(100), 10)` → `assert_eq!(limit(100), 5)` (src/lib.rs:-13, src/lib.rs:13)
+      control flow: ~ panic `assert_eq!(limit(100), 10)` → `assert_eq!(limit(100), 5)` (src/lib.rs:-13, src/lib.rs:13)
+      equivalence: MIR changes
+      expansion: `assert_eq!(limit(100), 5)` at `shop::tests::checks_the_limit/S0` (src/lib.rs:13): expansion changed: changed literal `10` → `5` at `expansion/S0/body/S0/scrutinee/elems[1]/operand` [semantics]
+  item `shop::tests::limit`:
+  ◆ f2 replace (a1; R90.2-2, 1 changed MIR element): changed literal `10` → `20` at `shop::tests::limit/tail/rhs` [semantics · code different]
+      stated by a1: the form holds (`--same 'rewrite `fn limit_half__rewritten_in_1` (the closure form, .semilla/intent/step.rs)'`)
+      affected bodies: shop::tests::limit
+      graph: same graph (the edit keeps the control flow)
+      equivalence: MIR changes
+  cover: each of the 4 changed line(s) is in a fact
+  map check: 2 compiled difference(s): 2 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  control flow: 2 bodies
+    shop::tests::checks_the_limit (src/lib.rs:12): same structure: 1 changed condition, 1 changed panic call; MIR changes
+    shop::tests::limit (src/lib.rs:7): same graph (the edit keeps the control flow); MIR changes
+  expansions: 1 changed, 1 equal
+    `assert_eq!(limit(100), 5)` at `shop::tests::checks_the_limit/S0` (src/lib.rs:13): expansion changed: `macro assert_eq` (crate core): changed literal `10` → `5` at `expansion/S0/body/S0/scrutinee/elems[1]/operand` [semantics]; the input of the call changes
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no proposal; 0 proposed by Semilla (0 statements)
+=== positions
+◆ f1 replace (a2; R90.2-2, 2 changed MIR elements): changed literal `10` → `5` at `shop::tests::checks_the_limit/S0/args[1]` [semantics · code different]
+    lines: src/lib.rs:13, src/lib.rs:-13
+◆ f2 replace (a1; R90.2-2, 1 changed MIR element): changed literal `10` → `20` at `shop::tests::limit/tail/rhs` [semantics · code different]
+    lines: src/lib.rs:8, src/lib.rs:-8

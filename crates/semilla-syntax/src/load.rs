@@ -167,34 +167,51 @@ pub struct Workspace {
     /// verifier sets it at the start of the check of a step.
     #[serde(skip)]
     pub names: NameCell,
+    /// [R112.2-1] The front end record of the compiler for this tree (design 112). The verifier
+    /// sets it at the start of the check of a step.
+    #[serde(skip)]
+    pub front: FrontCell,
 }
 
-/// The name record of a tree (design 70): the index of the records of the compiler, or none.
-#[derive(Default)]
-pub struct NameCell(std::sync::RwLock<Option<std::sync::Arc<semilla_core::namerec::NameIndex>>>);
+/// A record of the compiler for a tree, or none: the verifier sets it at the start of the check
+/// of a step, and each rule of the step reads it.
+pub struct RecordCell<T>(std::sync::RwLock<Option<std::sync::Arc<T>>>);
 
-impl NameCell {
-    /// The index, or `None`: the step has no record of the compiler for this tree.
-    pub fn get(&self) -> Option<std::sync::Arc<semilla_core::namerec::NameIndex>> {
+/// The name record of a tree (design 70): the index of the records of the compiler, or none.
+pub type NameCell = RecordCell<semilla_core::namerec::NameIndex>;
+
+/// [R112.2-1] The front end record of a tree (design 112), or none: no data (a test, a virtual
+/// crate).
+pub type FrontCell = RecordCell<semilla_core::front::FrontState>;
+
+impl<T> Default for RecordCell<T> {
+    fn default() -> Self {
+        RecordCell(std::sync::RwLock::new(None))
+    }
+}
+
+impl<T> RecordCell<T> {
+    /// The record, or `None`: the step has no record of the compiler for this tree.
+    pub fn get(&self) -> Option<std::sync::Arc<T>> {
         self.0.read().map_or(None, |cell| cell.clone())
     }
 
-    pub fn set(&self, index: Option<std::sync::Arc<semilla_core::namerec::NameIndex>>) {
+    pub fn set(&self, index: Option<std::sync::Arc<T>>) {
         if let Ok(mut cell) = self.0.write() {
             *cell = index;
         }
     }
 }
 
-impl Clone for NameCell {
+impl<T> Clone for RecordCell<T> {
     fn clone(&self) -> Self {
-        NameCell(std::sync::RwLock::new(self.get()))
+        RecordCell(std::sync::RwLock::new(self.get()))
     }
 }
 
-impl std::fmt::Debug for NameCell {
+impl<T> std::fmt::Debug for RecordCell<T> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "NameCell({})", if self.get().is_some() { "a record" } else { "no record" })
+        write!(f, "RecordCell({})", if self.get().is_some() { "a record" } else { "no record" })
     }
 }
 
