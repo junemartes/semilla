@@ -262,7 +262,7 @@ impl Pair {
                     .collect();
                 !own.is_empty() && self.new.split("::").collect::<Vec<&str>>().ends_with(&own)
             }
-            _ => false,
+            Tok::Group(..) => false,
         }
     }
 

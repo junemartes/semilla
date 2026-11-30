@@ -250,7 +250,13 @@ fn relation_statement(check: &Check, plan: &crate::transforms::Plan, name: &str,
     }
     // [R110.1-3] The result comes from the site of pass A; the compiled check gives the judgment.
     result.holds = true;
-    result.result = if !pair.by_syntax {
+    result.result = if pair.by_syntax {
+        format!(
+            "holds: the item tree resolves the two types of `fn {name}`, and the syntax relates {} node(s) to them (R106.20-1, {})",
+            pair.edits.len(),
+            crate::typepair::RULE_SYNTAX
+        )
+    } else {
         format!(
             "holds: `{}` → `{}`, {} field line(s); {} node(s) follow in {} body(ies) ({})",
             pair.old,
@@ -259,12 +265,6 @@ fn relation_statement(check: &Check, plan: &crate::transforms::Plan, name: &str,
             pair.follows.len(),
             pair.bodies.len(),
             crate::typepair::RULE_FOLLOWS
-        )
-    } else {
-        format!(
-            "holds: the item tree resolves the two types of `fn {name}`, and the syntax relates {} node(s) to them (R106.20-1, {})",
-            pair.edits.len(),
-            crate::typepair::RULE_SYNTAX
         )
     };
     (0..check.units.len())
