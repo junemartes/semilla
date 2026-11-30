@@ -360,7 +360,8 @@ fn the_macro_record_has_the_text_the_origin_and_the_chain_of_each_node_and_each_
     // A proc macro that makes its tokens from text: each node has the call site.
     let named = record.regions("pm::Named");
     assert!(record.nodes(named[0]).iter().all(|row| row[3] == "c"), "{named:?}");
-    // The definition entries: the kind and the identity of each one.
+    // The definition entries: the kind and the identity of each one. The path of an entry is the
+    // path of the definition (`core::macros::assert_eq`), not the path by which this crate sees it.
     let kinds: HashMap<String, (String, String)> = record
         .list("d")
         .iter()
@@ -375,8 +376,8 @@ fn the_macro_record_has_the_text_the_origin_and_the_chain_of_each_node_and_each_
     let kind = |path: &str| kinds.get(path).map(|(kind, identity)| format!("{kind} {identity}"));
     assert_eq!(kind("pick").as_deref(), Some("rules text"), "{kinds:?}");
     assert_eq!(kind("outer").as_deref(), Some("rules text"), "{kinds:?}");
-    assert_eq!(kind("std::assert_eq").as_deref(), Some("rules tokens"), "{kinds:?}");
-    assert_eq!(kind("std::clone::Clone").as_deref(), Some("builtin crate"), "{kinds:?}");
+    assert_eq!(kind("core::macros::assert_eq").as_deref(), Some("rules tokens"), "{kinds:?}");
+    assert_eq!(kind("core::clone::Clone").as_deref(), Some("builtin crate"), "{kinds:?}");
     assert_eq!(kind("pm::Named").as_deref(), Some("proc crate"), "{kinds:?}");
     // One changed arm: a different identity for that definition, the same for each other one.
     // The tree is in the same folder: the hash of a proc macro crate depends on its path too.
