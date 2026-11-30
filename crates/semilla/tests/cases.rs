@@ -2585,9 +2585,9 @@ fn stored_item_problems(case: &Case) -> Vec<String> {
             }
         }
         let before = store.from_store.get();
-        let stored = semilla_syntax::Workspace::load_manifests_with(dir.path(), Some(&store));
+        let stored = semilla_syntax::Workspace::load_for_tests_with(dir.path(), Some(&store));
         ITEM_FILES.fetch_add(store.from_store.get() - before, Ordering::SeqCst);
-        let full = semilla_syntax::Workspace::load(dir.path());
+        let full = semilla_syntax::Workspace::load_for_tests(dir.path());
         match (stored, full) {
             (Ok(stored), Ok(full)) => {
                 if semilla_syntax::stored::encode(&stored) != semilla_syntax::stored::encode(&full) {

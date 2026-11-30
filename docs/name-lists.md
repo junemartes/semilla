@@ -46,7 +46,7 @@ The decisions of batch 10n for each list of the audit are in design 65.3 and 65.
 | `crates/semilla-syntax/src/flow.rs` | `fn block "return"` | language | the jump expressions of the Rust language |
 | `crates/semilla-syntax/src/flow.rs` | `fn returns_error "closure"` | language | the expressions that start a new body (a closure, an `async` block) |
 | `crates/semilla-syntax/src/load.rs` | `fn load_packages "lib"` | tool | the target kinds of cargo |
-| `crates/semilla-syntax/src/load.rs` | `fn load_with_store "bin"` | tool | the target kinds of cargo that are not a library (`bin`, `test`, `example`, `bench`, `custom-build`) |
+| `crates/semilla-syntax/src/metadata.rs` | `fn path_kind "bin"` | tool | the target kinds of cargo that are not a library (`bin`, `test`, `example`, `bench`, `custom-build`) |
 | `crates/semilla-syntax/src/load.rs` | `fn module_dir "lib"` | language | the module files that own their folder (`lib.rs`, `main.rs`, `mod.rs`) |
 | `crates/semilla-syntax/src/mapper.rs` | `const KEYWORDS` | language | the keywords of the Rust language |
 | `crates/semilla-syntax/src/mapper.rs` | `fn pattern_names "("` | language | the tokens after a name that make it a path or a call, not a binding |

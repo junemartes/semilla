@@ -12,7 +12,14 @@ ra_ap_syntax = "=0.0.360"
 semilla-core = { path = "../semilla-core" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-toml = "0.8"
+
+[features]
+# The loader with a run of `cargo metadata` outside the sandbox, for the tests and the tools.
+cargo-load = []
 
 [dev-dependencies]
 tempfile = "3"
+
+[[example]]
+name = "load_time"
+required-features = ["cargo-load"]

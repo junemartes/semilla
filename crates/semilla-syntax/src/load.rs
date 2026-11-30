@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result};
 use serde::Serialize;
 
+use crate::metadata::{self, CargoMetadata};
 use crate::rs::{self, AstNode, Edition, Lines, SyntaxKind, SyntaxNode, SyntaxToken, T, TextRange, ast, compare_opt};
 use crate::tree::{self, Node};
 use crate::tt::{Delimiter, Flat, TokenStream, TokenTree, compare_text, display_text, flat_display, flat_text, flat_tokens};
@@ -445,51 +446,16 @@ impl Workspace {
         (*count == self.items.len()).then_some(index)
     }
 
-    /// Loads the workspace at `root`. The packages and the targets come from the manifests, with
-    /// the rules of cargo for the default targets. The app uses [`Workspace::load_with_metadata`].
-    ///
-    /// # Errors
-    /// Returns an error when a manifest or a source file cannot be read.
-    pub fn load(root: &Path) -> Result<Workspace> {
-        Workspace::load_manifests_with(root, None::<&NoStore>)
-    }
-
-    /// [`Workspace::load`] with the store of the syntax data of each file (R91.2-1).
-    ///
-    /// # Errors
-    /// Returns the errors of [`Workspace::load`].
-    pub fn load_manifests_with<S: FileSyntaxStore + ?Sized>(root: &Path, store: Option<&S>) -> Result<Workspace> {
-        let mut packages = Vec::new();
-        let found = find_packages(root)?;
-        let names: Vec<String> = found.iter().map(|(_, name, _)| name.clone()).collect();
-        let workspace_edition = read_manifest(&root.join("Cargo.toml"))
-            .ok()
-            .and_then(|manifest| manifest.get("workspace")?.get("package")?.get("edition")?.as_str().map(str::to_string));
-        for (dir, name, manifest) in found {
-            let deps = manifest
-                .get("dependencies")
-                .and_then(|deps| deps.as_table())
-                .map_or_default(|deps| deps.keys().map(|key| key.replace('-', "_")).filter(|key| names.contains(key)).collect());
-            let targets = manifest_targets(&dir, &manifest);
-            let edition = manifest_edition(&manifest, workspace_edition.as_deref());
-            packages.push(Package {
-                dir,
-                name,
-                deps,
-                targets,
-                edition,
-            });
-        }
-        Workspace::load_packages(root, &packages, store)
-    }
-
     /// Loads the workspace at `root` with the packages and the targets that cargo reports
-    /// (`cargo metadata --no-deps --format-version 1`). So Semilla and cargo agree on each root
-    /// file (invariant I4): `lib.path`, `[[bin]] path`, `package.build`, and each default target.
+    /// (`cargo metadata --format-version 1`, design 115). So Semilla and cargo agree on each
+    /// package, each target with its kind and root file, and each edition (invariant I4). A
+    /// package of the metadata that is not a member, with a manifest below `root` (a `path`
+    /// dependency), gives code files. The caller runs `cargo metadata`: a tree for which cargo
+    /// fails has no workspace, and the error of cargo names the cause.
     ///
     /// # Errors
-    /// Returns an error when the metadata, a manifest, or a source file cannot be read.
-    pub fn load_with_metadata(root: &Path, metadata: &serde_json::Value) -> Result<Workspace> {
+    /// Returns an error when a source file cannot be read.
+    pub fn load_with_metadata(root: &Path, metadata: &CargoMetadata) -> Result<Workspace> {
         Workspace::load_with_store(root, metadata, None::<&NoStore>)
     }
 
@@ -498,73 +464,64 @@ impl Workspace {
     ///
     /// # Errors
     /// Returns the errors of [`Workspace::load_with_metadata`].
-    pub fn load_with_store<S: FileSyntaxStore + ?Sized>(root: &Path, metadata: &serde_json::Value, store: Option<&S>) -> Result<Workspace> {
+    pub fn load_with_store<S: FileSyntaxStore + ?Sized>(root: &Path, metadata: &CargoMetadata, store: Option<&S>) -> Result<Workspace> {
         let real_root = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
-        // A path of the metadata, as a path below `root`. `None` for a path outside the tree.
+        let meta_root = Path::new(&metadata.workspace_root);
+        // A path of the metadata, as a path below `root`. `None` for a path outside the tree. A
+        // run on a copy of the tree gives paths below the root of the copy.
         let inside = |path: &str| -> Option<PathBuf> {
             let path = Path::new(path);
-            let rel = path.strip_prefix(&real_root).or_else(|_| path.strip_prefix(root)).ok()?;
+            let rel = path
+                .strip_prefix(&real_root)
+                .or_else(|_| path.strip_prefix(root))
+                .or_else(|_| path.strip_prefix(meta_root))
+                .ok()?;
             Some(root.join(rel))
         };
-        let list = metadata
-            .get("packages")
-            .and_then(|p| p.as_array())
-            .context("the cargo metadata has no package list")?;
-        let crate_name = |package: &serde_json::Value| package.get("name").and_then(|n| n.as_str()).unwrap_or("").replace('-', "_");
-        let names: Vec<String> = list.iter().map(crate_name).collect();
+        let names: Vec<String> = metadata.members().map(metadata::Package::crate_name).collect();
         let mut packages = Vec::new();
-        for package in list {
-            let Some(dir) = package
-                .get("manifest_path")
-                .and_then(|p| p.as_str())
-                .and_then(inside)
-                .and_then(|path| path.parent().map(Path::to_path_buf))
-            else {
+        let mut outside = Vec::new();
+        for package in &metadata.packages {
+            let Some(dir) = inside(&package.manifest_path).and_then(|path| path.parent().map(Path::to_path_buf)) else {
                 continue;
             };
+            let targets = package
+                .targets
+                .iter()
+                .filter_map(|target| Some((target.path_kind().to_string(), target.name.clone(), inside(&target.src_path)?)))
+                .collect();
+            let edition = rs::edition(Some(&package.edition));
+            if !metadata.workspace_members.contains(&package.id) {
+                outside.push(Package {
+                    dir,
+                    name: package.name.clone(),
+                    deps: Vec::new(),
+                    targets,
+                    edition,
+                });
+                continue;
+            }
             let deps: Vec<String> = package
-                .get("dependencies")
-                .and_then(|d| d.as_array())
-                .into_iter()
-                .flatten()
-                .filter(|dep| dep.get("kind").is_none_or(serde_json::Value::is_null))
-                .filter_map(|dep| dep.get("name").and_then(|n| n.as_str()).map(|n| n.replace('-', "_")))
+                .dependencies
+                .iter()
+                .filter(|dep| dep.kind.is_none())
+                .map(|dep| dep.name.replace('-', "_"))
                 .filter(|name| names.contains(name))
                 .collect();
-            let mut targets = Vec::new();
-            for target in package.get("targets").and_then(|t| t.as_array()).into_iter().flatten() {
-                let kinds: Vec<&str> = target
-                    .get("kind")
-                    .and_then(|k| k.as_array())
-                    .into_iter()
-                    .flatten()
-                    .filter_map(|k| k.as_str())
-                    .collect();
-                // Each other kind is "lib": `lib`, `rlib`, `dylib`, `cdylib`, `staticlib`, and `proc-macro`.
-                let kind = kinds
-                    .first()
-                    .copied()
-                    .filter(|kind| matches!(*kind, "bin" | "test" | "example" | "bench" | "custom-build"))
-                    .unwrap_or("lib");
-                let name = target.get("name").and_then(|n| n.as_str()).unwrap_or("").to_string();
-                if let Some(file) = target.get("src_path").and_then(|p| p.as_str()).and_then(inside) {
-                    targets.push((kind.to_string(), name, file));
-                }
-            }
-            let edition = rs::edition(package.get("edition").and_then(|e| e.as_str()));
             packages.push(Package {
                 dir,
-                name: crate_name(package),
+                name: package.crate_name(),
                 deps,
                 targets,
                 edition,
             });
         }
         packages.sort_by(|a, b| a.dir.cmp(&b.dir));
-        Workspace::load_packages(root, &packages, store)
+        outside.sort_by(|a, b| a.dir.cmp(&b.dir));
+        Workspace::load_packages(root, &packages, &outside, store)
     }
 
-    fn load_packages<S: FileSyntaxStore + ?Sized>(root: &Path, packages: &[Package], store: Option<&S>) -> Result<Workspace> {
+    fn load_packages<S: FileSyntaxStore + ?Sized>(root: &Path, packages: &[Package], outside: &[Package], store: Option<&S>) -> Result<Workspace> {
         let mut workspace = Workspace::default();
         let mut items = Vec::new();
         for package in packages {
@@ -631,27 +588,17 @@ impl Workspace {
                 }
             }
         }
-        // A package of the tree that is not a member (a `path` dependency, a `[patch]` source):
-        // cargo can build its targets, so each target file is Rust code.
-        let members: BTreeSet<PathBuf> = packages.iter().map(|package| package.dir.clone()).collect();
-        let mut manifests = Vec::new();
-        find_manifests(root, root, &mut manifests);
-        for dir in manifests.into_iter().filter(|dir| !members.contains(dir)) {
-            let Ok(manifest) = read_manifest(&dir.join("Cargo.toml")) else {
-                continue;
-            };
-            if !manifest.contains_key("package") {
-                continue;
-            }
-            let edition = manifest_edition(&manifest, None);
-            for (kind, name, file) in manifest_targets(&dir, &manifest) {
+        // A package of the metadata that is not a member (a `path` dependency, a `[patch]`
+        // source): cargo can build its targets, so each target file is Rust code.
+        for package in outside {
+            for (kind, name, file) in &package.targets {
                 let code = CodeFile {
-                    package: relative(root, &dir),
-                    kind,
-                    target: name,
+                    package: relative(root, &package.dir),
+                    kind: kind.clone(),
+                    target: name.clone(),
                     outside: true,
                 };
-                walk_code(root, &file, &code, edition, &mut workspace);
+                walk_code(root, file, &code, package.edition, &mut workspace);
             }
         }
         workspace.items = unique_paths(items);
@@ -679,156 +626,50 @@ impl Workspace {
     }
 }
 
-/// Returns (folder, crate name, manifest) for each package of the workspace.
-fn find_packages(root: &Path) -> Result<Vec<(PathBuf, String, toml::Table)>> {
-    let manifest = read_manifest(&root.join("Cargo.toml"))?;
-    let mut dirs = Vec::new();
-    if let Some(members) = manifest.get("workspace").and_then(|ws| ws.get("members")).and_then(|m| m.as_array()) {
-        for member in members.iter().filter_map(|member| member.as_str()) {
-            if let Some(prefix) = member.strip_suffix("/*") {
-                let base = root.join(prefix);
-                if let Ok(entries) = std::fs::read_dir(&base) {
-                    let mut found: Vec<PathBuf> = entries
-                        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
-                        .filter(|path| path.join("Cargo.toml").exists())
-                        .collect();
-                    found.sort();
-                    dirs.extend(found);
-                }
-            } else {
-                dirs.push(root.join(member));
+#[cfg(any(test, feature = "cargo-load"))]
+impl Workspace {
+    /// Loads the workspace at `root` with a run of `cargo metadata --offline --format-version 1`
+    /// in the folder, outside the sandbox, as the app does: the run with the dependency graph,
+    /// else the run with `--no-deps`. Only the tests and the tools use it: the app runs cargo in
+    /// the sandbox. A lock file that cargo writes is removed again.
+    ///
+    /// # Errors
+    /// Returns the error of cargo when it cannot read the manifests, and the errors of
+    /// [`Workspace::load_with_metadata`].
+    pub fn load_for_tests(root: &Path) -> Result<Workspace> {
+        Workspace::load_for_tests_with(root, None::<&NoStore>)
+    }
+
+    /// [`Workspace::load_for_tests`] with the store of the syntax data of each file (R91.2-1).
+    ///
+    /// # Errors
+    /// Returns the errors of [`Workspace::load_for_tests`].
+    pub fn load_for_tests_with<S: FileSyntaxStore + ?Sized>(root: &Path, store: Option<&S>) -> Result<Workspace> {
+        let lock = root.join("Cargo.lock");
+        let had_lock = lock.exists();
+        let run = |graph: bool| {
+            let mut command = std::process::Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()));
+            command.args(["metadata", "--offline", "--format-version", "1"]).current_dir(root);
+            if !graph {
+                command.arg("--no-deps");
             }
-        }
-    }
-    if manifest.contains_key("package") {
-        dirs.insert(0, root.to_path_buf());
-    }
-    let mut packages = Vec::new();
-    for dir in dirs {
-        let manifest = read_manifest(&dir.join("Cargo.toml"))?;
-        let Some(name) = manifest.get("package").and_then(|p| p.get("name")).and_then(|n| n.as_str()) else {
-            continue;
+            command.output()
         };
-        packages.push((dir, name.replace('-', "_"), manifest));
-    }
-    Ok(packages)
-}
-
-/// The edition of a package manifest: `package.edition`, or the edition of the workspace for
-/// `edition.workspace = true`.
-fn manifest_edition(manifest: &toml::Table, workspace: Option<&str>) -> Edition {
-    let value = manifest.get("package").and_then(|package| package.get("edition"));
-    match value {
-        Some(toml::Value::String(text)) => rs::edition(Some(text)),
-        Some(toml::Value::Table(table)) if table.get("workspace").and_then(toml::Value::as_bool) == Some(true) => rs::edition(workspace),
-        _ => rs::edition(None),
-    }
-}
-
-fn read_manifest(path: &Path) -> Result<toml::Table> {
-    let text = std::fs::read_to_string(path).with_context(|| format!("read {}", path.display()))?;
-    toml::from_str(&text).with_context(|| format!("parse {}", path.display()))
-}
-
-/// The targets of a package from its manifest, with the rules of cargo for the default targets:
-/// (kind, name, root file). Only a file that exists is a target.
-///
-/// - The library: `lib.path`, else `src/lib.rs`.
-/// - The binaries: `src/main.rs`, `src/bin/*.rs`, `src/bin/*/main.rs` (unless `autobins = false`),
-///   and each `[[bin]]`.
-/// - The tests, the examples, and the benches: the files of `tests/`, `examples/`, `benches/`
-///   (unless `autotests`, `autoexamples`, or `autobenches` is false), and each table of the kind.
-/// - The build script: `package.build`, else `build.rs`.
-fn manifest_targets(dir: &Path, manifest: &toml::Table) -> Vec<(String, String, PathBuf)> {
-    let package = manifest.get("package");
-    let package_name = package.and_then(|p| p.get("name")).and_then(|n| n.as_str()).unwrap_or("").to_string();
-    let mut targets: Vec<(String, String, PathBuf)> = Vec::new();
-    let lib = manifest.get("lib");
-    let lib_path = lib
-        .and_then(|l| l.get("path"))
-        .and_then(|p| p.as_str())
-        .map_or_else(|| dir.join("src/lib.rs"), |p| dir.join(p));
-    let lib_name = lib
-        .and_then(|l| l.get("name"))
-        .and_then(|n| n.as_str())
-        .unwrap_or(&package_name)
-        .to_string();
-    targets.push(("lib".into(), lib_name, lib_path));
-    for (kind, table, folder, auto) in [
-        ("bin", "bin", "src/bin", "autobins"),
-        ("test", "test", "tests", "autotests"),
-        ("example", "example", "examples", "autoexamples"),
-        ("bench", "bench", "benches", "autobenches"),
-    ] {
-        let auto = package.and_then(|p| p.get(auto)).and_then(toml::Value::as_bool).unwrap_or(true);
-        let mut found: Vec<(String, PathBuf)> = Vec::new();
-        if auto {
-            if kind == "bin" {
-                found.push((package_name.clone(), dir.join("src/main.rs")));
-            }
-            if let Ok(entries) = std::fs::read_dir(dir.join(folder)) {
-                let mut paths: Vec<PathBuf> = entries.filter_map(|e| e.ok().map(|e| e.path())).collect();
-                paths.sort();
-                for path in paths {
-                    let stem = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
-                    if path.is_dir() {
-                        found.push((stem, path.join("main.rs")));
-                    } else if path.extension().is_some_and(|x| x == "rs") {
-                        found.push((stem, path));
-                    }
-                }
-            }
+        let mut output = run(true).context("cannot run cargo")?;
+        if !had_lock {
+            let _ = std::fs::remove_file(&lock);
         }
-        for target in manifest.get(table).and_then(|t| t.as_array()).into_iter().flatten() {
-            let name = target.get("name").and_then(|n| n.as_str()).unwrap_or("").to_string();
-            let path = if let Some(path) = target.get("path").and_then(|p| p.as_str()) {
-                dir.join(path)
-            } else {
-                let candidates = [
-                    dir.join(folder).join(format!("{name}.rs")),
-                    dir.join(folder).join(&name).join("main.rs"),
-                    dir.join("src/main.rs"),
-                ];
-                candidates
-                    .iter()
-                    .take(if kind == "bin" && name == package_name { 3 } else { 2 })
-                    .find(|path| path.exists())
-                    .cloned()
-                    .unwrap_or_else(|| candidates[0].clone())
-            };
-            found.retain(|(other, file)| *other != name && *file != path);
-            found.push((name, path));
+        if !output.status.success() {
+            output = run(false).context("cannot run cargo")?;
         }
-        targets.extend(found.into_iter().map(|(name, path)| (kind.to_string(), name, path)));
-    }
-    match package.and_then(|p| p.get("build")) {
-        Some(toml::Value::String(path)) => targets.push(("custom-build".into(), "build-script-build".into(), dir.join(path))),
-        Some(toml::Value::Boolean(false)) => {}
-        _ => targets.push(("custom-build".into(), "build-script-build".into(), dir.join("build.rs"))),
-    }
-    targets.retain(|(_, _, path)| path.is_file());
-    targets
-}
-
-/// Collects each folder below `dir` that has a `Cargo.toml`, except `.git`, `.semilla`, and the
-/// cargo build folders.
-fn find_manifests(root: &Path, dir: &Path, found: &mut Vec<PathBuf>) {
-    let Ok(entries) = std::fs::read_dir(dir) else { return };
-    let mut paths: Vec<PathBuf> = entries.filter_map(|e| e.ok().map(|e| e.path())).collect();
-    paths.sort();
-    for path in paths {
-        let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
-        let link = std::fs::symlink_metadata(&path).is_ok_and(|meta| meta.file_type().is_symlink());
-        if link || name.starts_with(".semilla") || name == ".git" {
-            continue;
-        }
-        if path.is_dir() {
-            if !((dir == root && name == "target") || path.join("CACHEDIR.TAG").exists()) {
-                find_manifests(root, &path, found);
-            }
-        } else if name == "Cargo.toml" {
-            found.push(dir.to_path_buf());
-        }
+        anyhow::ensure!(
+            output.status.success(),
+            "cargo cannot read the manifests in {}:\n{}",
+            root.display(),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let metadata = CargoMetadata::from_json(&output.stdout).context("the output of `cargo metadata` is not JSON")?;
+        Workspace::load_with_store(root, &metadata, store)
     }
 }
 
@@ -2460,7 +2301,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
         module_tree(root);
-        let full = Workspace::load(root).unwrap();
+        let full = Workspace::load_for_tests(root).unwrap();
         assert!(
             full.parse_errors.contains_key("src/bad.rs")
                 && full.macro_modules.contains_key("depot::d")
@@ -2469,11 +2310,11 @@ mod tests {
             full.items.keys().collect::<Vec<_>>()
         );
         let store = MemoryFiles::default();
-        let first = Workspace::load_manifests_with(root, Some(&store)).unwrap();
+        let first = Workspace::load_for_tests_with(root, Some(&store)).unwrap();
         assert_eq!(form(&first), form(&full));
         let (stored, parsed) = store.take();
         assert_eq!((stored, parsed), (0, 11), "each file is parsed one time");
-        let second = Workspace::load_manifests_with(root, Some(&store)).unwrap();
+        let second = Workspace::load_for_tests_with(root, Some(&store)).unwrap();
         assert_eq!(form(&second), form(&full), "the workspace from the store is the workspace of the parse");
         assert_eq!(store.take(), (11, 0));
         // A new tree (a copy in another folder) with one edit: only the edited file is parsed.
@@ -2484,9 +2325,9 @@ mod tests {
             "src/a.rs",
             "#![doc = \"a\"]\npub fn one() -> u32 {\n    2\n}\npub mod a_child;\n",
         );
-        let next = Workspace::load_manifests_with(other.path(), Some(&store)).unwrap();
+        let next = Workspace::load_for_tests_with(other.path(), Some(&store)).unwrap();
         assert_eq!(store.take(), (10, 1));
-        assert_eq!(form(&next), form(&Workspace::load(other.path()).unwrap()));
+        assert_eq!(form(&next), form(&Workspace::load_for_tests(other.path()).unwrap()));
     }
 
     /// [R91.2-1] The negative cases: a stored part is not used when a file that a `mod` line
@@ -2499,16 +2340,16 @@ mod tests {
         let root = dir.path();
         module_tree(root);
         let store = MemoryFiles::default();
-        Workspace::load_manifests_with(root, Some(&store)).unwrap();
+        Workspace::load_for_tests_with(root, Some(&store)).unwrap();
         store.take();
         // `mod a;` finds `src/a/mod.rs` now: the text of `src/lib.rs` is the same, but the answer
         // of its probe of `src/a.rs` is not.
         std::fs::remove_file(root.join("src/a.rs")).unwrap();
         write(root, "src/a/mod.rs", "pub fn one() -> u32 { 1 }\npub mod a_child;\n");
-        let moved = Workspace::load_manifests_with(root, Some(&store)).unwrap();
+        let moved = Workspace::load_for_tests_with(root, Some(&store)).unwrap();
         let (_, parsed) = store.take();
         assert!(parsed >= 2, "the root file and the new file are parsed: {parsed}");
-        assert_eq!(form(&moved), form(&Workspace::load(root).unwrap()));
+        assert_eq!(form(&moved), form(&Workspace::load_for_tests(root).unwrap()));
         assert_eq!(moved.module_files.get("depot::a").map(String::as_str), Some("src/a/mod.rs"));
         // The same text of a file in another crate: another context, so another part.
         let other = tempfile::tempdir().unwrap();
@@ -2518,17 +2359,17 @@ mod tests {
             "Cargo.toml",
             "[package]\nname = \"store\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
         );
-        let renamed = Workspace::load_manifests_with(other.path(), Some(&store)).unwrap();
+        let renamed = Workspace::load_for_tests_with(other.path(), Some(&store)).unwrap();
         assert_eq!(store.take().0, 0, "no part of the crate `depot` serves the crate `store`");
         assert!(renamed.items.contains_key("store::a::one"));
-        assert_eq!(form(&renamed), form(&Workspace::load(other.path()).unwrap()));
+        assert_eq!(form(&renamed), form(&Workspace::load_for_tests(other.path()).unwrap()));
         // The same texts with another edition: another context.
         write(
             other.path(),
             "Cargo.toml",
             "[package]\nname = \"store\"\nversion = \"0.1.0\"\nedition = \"2018\"\n",
         );
-        Workspace::load_manifests_with(other.path(), Some(&store)).unwrap();
+        Workspace::load_for_tests_with(other.path(), Some(&store)).unwrap();
         assert_eq!(store.take().0, 0, "no part of the edition 2021 serves the edition 2018");
     }
 
@@ -2544,7 +2385,7 @@ mod tests {
             "src/lib.rs",
             "macro_rules! same { () => {}; }\nsame!();\nsame!();\nthing!();\nmod m {\n    #[cfg(unix)]\n    macro_rules! t { () => {}; }\n    #[cfg(not(unix))]\n    macro_rules! t { () => {}; }\n    t!();\n}\n",
         );
-        let ws = Workspace::load(root).unwrap();
+        let ws = Workspace::load_for_tests(root).unwrap();
         let macros: Vec<&str> = ws
             .items
             .values()
@@ -2585,7 +2426,7 @@ mod tests {
         );
         write(root, "src/other/b.rs", "pub fn bee() {}\n");
         write(root, "src/a/c/d.rs", "pub fn dee() {}\n");
-        let ws = Workspace::load(root).unwrap();
+        let ws = Workspace::load_for_tests(root).unwrap();
         assert!(ws.items.contains_key("demo::fees::new"), "{:?}", ws.items.keys().collect::<Vec<_>>());
         assert!(!ws.items.contains_key("demo::fees::old"));
         assert_eq!(ws.items["demo::fees::new"].file, "src/fees_v2.rs");
@@ -2616,7 +2457,7 @@ mod tests {
         write(root, "src/one.rs", "pub fn one() {}\n");
         write(root, "src/single.rs", "pub fn usual() {}\n");
         write(root, "src/bad.rs", "pub fn bad( {}\n");
-        let ws = Workspace::load(root).unwrap();
+        let ws = Workspace::load_for_tests(root).unwrap();
         let keys = || ws.items.keys().collect::<Vec<_>>();
         assert_eq!(ws.items["demo::sys#0::open"].file, "src/sys/unix.rs", "{:?}", keys());
         assert_eq!(ws.items["demo::sys#1::open"].file, "src/sys/windows.rs", "{:?}", keys());
@@ -2641,7 +2482,7 @@ mod tests {
         let text = "pub trait T {\n    fn f(u8);\n    fn g(&self, &mut u8) -> bool;\n}\n";
         write(root, "Cargo.toml", "[package]\nname = \"demo\"\nversion = \"0.1.0\"\n");
         write(root, "src/lib.rs", text);
-        let ws = Workspace::load(root).unwrap();
+        let ws = Workspace::load_for_tests(root).unwrap();
         assert!(ws.parse_errors.is_empty(), "{:?}", ws.parse_errors);
         assert_eq!(ws.items["demo::T::g"].signature, "fn g (& self , & mut u8) -> bool");
         write(
@@ -2649,7 +2490,7 @@ mod tests {
             "Cargo.toml",
             "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2018\"\n",
         );
-        let ws = Workspace::load(root).unwrap();
+        let ws = Workspace::load_for_tests(root).unwrap();
         assert!(ws.parse_errors["src/lib.rs"].contains("(line 2, column "), "{:?}", ws.parse_errors);
         // The edition of the workspace (`edition.workspace = true`).
         write(
@@ -2657,7 +2498,7 @@ mod tests {
             "Cargo.toml",
             "[workspace.package]\nedition = \"2018\"\n[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition.workspace = true\n",
         );
-        let ws = Workspace::load(root).unwrap();
+        let ws = Workspace::load_for_tests(root).unwrap();
         assert!(ws.parse_errors.contains_key("src/lib.rs"), "{:?}", ws.parse_errors);
     }
 
@@ -2684,7 +2525,7 @@ mod tests {
             "fn main() { println!(\"{}\", core_a::top()); }\n#[cfg(test)]\nmod tests { #[test] fn t() {} }\n",
         );
 
-        let ws = Workspace::load(root).unwrap();
+        let ws = Workspace::load_for_tests(root).unwrap();
         let names: Vec<_> = ws.crates.iter().map(|c| c.name.as_str()).collect();
         assert_eq!(names, ["app", "core_a"]);
         assert_eq!(ws.crates[0].deps, ["core_a"]);
@@ -2713,7 +2554,7 @@ mod tests {
         let source = "extern crate core as base;\nextern \"C\" { fn one(); }\nextern \"C\" { fn two(); }\npub union Bits { a: u8, b: i8 }\n";
         let names = |source: &str| {
             write(root, "src/lib.rs", source);
-            let ws = Workspace::load(root).unwrap();
+            let ws = Workspace::load_for_tests(root).unwrap();
             let mut found: Vec<(String, usize)> = ws
                 .items
                 .values()
@@ -2729,7 +2570,7 @@ mod tests {
         let after = names(&format!("// A new line.\n\n{source}"));
         assert_eq!(after.iter().map(|(path, _)| path.as_str()).collect::<Vec<_>>(), paths);
         assert!(before.iter().zip(&after).all(|(old, new)| old.1 + 2 == new.1), "{before:?} {after:?}");
-        assert!(Workspace::load(root).unwrap().items.keys().all(|path| !path.contains('@')));
+        assert!(Workspace::load_for_tests(root).unwrap().items.keys().all(|path| !path.contains('@')));
     }
 
     #[test]
@@ -2740,7 +2581,7 @@ mod tests {
         write(
             root,
             "Cargo.toml",
-            "[package]\nname = \"tool\"\nversion = \"0.1.0\"\nbuild = \"NOTES.md\"\n[lib]\npath = \"code/main.txt\"\n[[bin]]\nname = \"license\"\npath = \"LICENSE.txt\"\n",
+            "[package]\nname = \"tool\"\nversion = \"0.1.0\"\nbuild = \"NOTES.md\"\n[lib]\npath = \"code/main.txt\"\n[[bin]]\nname = \"license\"\npath = \"LICENSE.txt\"\n[dependencies]\ndep = { path = \"vendor/dep\" }\n",
         );
         write(root, "code/main.txt", "mod part;\npub fn top() -> u32 { part::one() }\n");
         write(root, "code/part.rs", "pub fn one() -> u32 { 1 }\n");
@@ -2758,7 +2599,7 @@ mod tests {
         );
         write(root, "vendor/dep/lib.txt", "pub fn dep() {}\n");
 
-        let ws = Workspace::load(root).unwrap();
+        let ws = Workspace::load_for_tests(root).unwrap();
         // The library and the binary are parsed, with their module files.
         assert_eq!(ws.items["tool::top"].file, "code/main.txt");
         assert_eq!(ws.items["tool::part::one"].file, "code/part.rs");
@@ -2775,6 +2616,7 @@ mod tests {
         assert_eq!(ws.items["tool (bench \"tool\")::DATA"].file, "benches/tool.rs");
         assert!(ws.items["tool (bench \"tool\")::main"].test && !ws.items["tool (example \"demo\")::main"].test);
         assert!(ws.parsed_files.contains("examples/demo.rs") && !ws.code_files.contains_key("examples/demo.rs"));
+        // A `path` dependency of the graph of cargo that is not a member.
         assert!(ws.code_files["vendor/dep/lib.txt"].outside);
         // Each of these files is a Rust file. The plain doc file is not.
         for file in ["LICENSE.txt", "code/main.txt", "NOTES.md", "table.inc", "vendor/dep/lib.txt"] {
@@ -2799,25 +2641,16 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
         write(root, "Cargo.toml", "[workspace]\nmembers = [\"crates/*\"]\n");
-        write(root, "crates/a/Cargo.toml", "[package]\nname = \"a\"\nversion = \"0.1.0\"\n");
+        write(
+            root,
+            "crates/a/Cargo.toml",
+            "[package]\nname = \"a\"\nversion = \"0.1.0\"\nbuild = \"NOTES.md\"\n\n[[bin]]\nname = \"the-tool\"\npath = \"LICENSE.txt\"\n",
+        );
         write(root, "crates/a/src/lib.rs", "pub fn lib_fn() {}\n");
         write(root, "crates/a/LICENSE.txt", "fn main() {}\n");
         write(root, "crates/a/NOTES.md", "fn main() {}\n");
         write(root, "crates/a/tests/it.rs", "#[test]\nfn works() {}\n");
-        let path = |rel: &str| root.join(rel).to_string_lossy().into_owned();
-        let target = |kind: &str, name: &str, rel: &str| serde_json::json!({ "kind": [kind], "name": name, "src_path": path(rel) });
-        let metadata = serde_json::json!({ "packages": [{
-            "name": "a",
-            "manifest_path": path("crates/a/Cargo.toml"),
-            "dependencies": [],
-            "targets": [
-                target("lib", "a", "crates/a/src/lib.rs"),
-                target("bin", "the-tool", "crates/a/LICENSE.txt"),
-                target("test", "it", "crates/a/tests/it.rs"),
-                target("custom-build", "build-script-build", "crates/a/NOTES.md"),
-            ],
-        }] });
-        let ws = Workspace::load_with_metadata(root, &metadata).unwrap();
+        let ws = Workspace::load_for_tests(root).unwrap();
         assert_eq!(ws.crates.len(), 1);
         assert_eq!(ws.items["a (bin \"the-tool\")::main"].file, "crates/a/LICENSE.txt");
         assert!(ws.items["a (test \"it\")::works"].test);
@@ -2836,11 +2669,11 @@ mod tests {
             "src/lib.rs",
             "/// doc\npub fn f() {\n    let a = \"// not\"; // yes\n    /* block\n       two */\n}\n",
         );
-        let ws = Workspace::load(root).unwrap();
+        let ws = Workspace::load_for_tests(root).unwrap();
         assert_eq!(ws.items["demo::f"].docs, ["/// doc", "// yes", "/* block two */"]);
         // A plain comment above an item is not in the item: the item starts at its doc comment.
         write(root, "src/lib.rs", "// a note\n/// doc\npub fn f() {}\n");
-        let ws = Workspace::load(root).unwrap();
+        let ws = Workspace::load_for_tests(root).unwrap();
         assert_eq!((ws.items["demo::f"].line_start, ws.items["demo::f"].col_start), (2, 0));
         assert_eq!(ws.items["demo::f"].text, "# [doc = \" doc\"] pub fn f () { }");
     }

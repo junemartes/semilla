@@ -851,7 +851,7 @@ mod tests {
         )
         .unwrap();
         std::fs::write(dir.path().join(LIB), source).unwrap();
-        let ws = Workspace::load(dir.path()).unwrap();
+        let ws = Workspace::load_for_tests(dir.path()).unwrap();
         (dir, ws)
     }
 
@@ -967,7 +967,11 @@ mod tests {
         );
         // An entry for a feature of a dependency excludes no valuation.
         assert_eq!(
-            check("fa = [\"dep/fb\"]\nfb = []\n", &[&[], &["fa", "fb"], &["fb"]], &["fa", "fb"]),
+            check(
+                "fa = [\"dep/fb\"]\nfb = []\n\n[dependencies]\ndep = \"1\"\n",
+                &[&[], &["fa", "fb"], &["fb"]],
+                &["fa", "fb"]
+            ),
             gap(&[("fa", true), ("fb", false)])
         );
         // The module of the body has `#[cfg(feature = "fc")]`: no build with `fc` off has the body.

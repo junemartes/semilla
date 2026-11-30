@@ -12,7 +12,7 @@ fn main() {
         files += 1;
     }
     let started = std::time::Instant::now();
-    let workspace = semilla_syntax::Workspace::load(std::path::Path::new(&dir)).unwrap();
+    let workspace = semilla_syntax::Workspace::load_for_tests(std::path::Path::new(&dir)).unwrap();
     println!("parse only: {:.2} s for {files} files", parse.as_secs_f64());
     println!("full load:  {:.2} s for {} items", started.elapsed().as_secs_f64(), workspace.items.len());
 }

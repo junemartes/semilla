@@ -9588,9 +9588,11 @@ fn a_reviewer_output_names_a_configuration_of_only_some_steps() {
         checked.contains("`dev, all features` (only in step 1)") && checked.contains("`release, all features` (only in step 1)"),
         "{out}"
     );
-    // One line says why step 0 does not have the configuration.
+    // One line says why step 0 does not have the configuration. `shop-app` depends on
+    // `shop-core` with its default features, so cargo turns on `std` also with no default
+    // features (design 115).
     assert!(
-        out.contains("not in the list, because the features are the same (also for `release`): `dev, all features` = `dev` in step 0\n"),
+        out.contains("not in the list, because the features are the same (also for `release`): `dev, no default features` = `dev`, `dev, all features` = `dev` in step 0\n"),
         "{out}"
     );
     // C4.5: the hint for a commit names the commit.

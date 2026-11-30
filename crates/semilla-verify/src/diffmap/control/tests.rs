@@ -11,7 +11,7 @@ fn edits(before: &str, after: &str) -> Vec<Edit> {
         std::fs::write(dir.path().join("Cargo.toml"), "[package]\nname = \"demo\"\nversion = \"0.1.0\"\n").unwrap();
         std::fs::create_dir_all(dir.path().join("src")).unwrap();
         std::fs::write(dir.path().join("src/lib.rs"), text).unwrap();
-        Workspace::load(dir.path()).unwrap()
+        Workspace::load_for_tests(dir.path()).unwrap()
     };
     semilla_syntax::diff::diff(&load(before), &load(after), &semilla_syntax::Renames::default())
 }

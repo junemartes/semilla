@@ -13855,3 +13855,62 @@ Date: 2026-11-30. The words of the user: "let's use the compiler front end and r
 4. The register has 66 rows in 12 classes: 42 from the first reading and 24 from the second reading; 13 rows are in work with design 110 and 112 and the changes of the test code, the public API, and the manifests. The classes 11 (docs: rustdoc gives the doc tests and the intra-doc links) and 12 (syntax rules on tokens) are new; class 12 holds the rules of the fit of a pair of code on a token list (where a hole ends, which name a pattern binds), which the first reading did not count. By the source: 33 rows ask a record of the driver that exists, 12 need a new record of the type check or of the tables of the compiler, 8 need cargo (`cargo metadata`, the JSON messages, the configuration values, dep-info), 1 needs rustdoc, 4 need the nodes of the parser library with the name record, and 8 are removed (no answer where the compiler has none). The estimate of the hand-made code is about 16,900 lines. Ten examples with a real step show the lines that change (the register, section "The examples"): among them a rewrite statement that "holds" across a precedence of the operators, a statement on a type that is false for an impl through an alias, and a fit of a path to a different function with the same last name. The plan has eleven batches by the source, with the new records of each one and what the output of a step waits for.
 5. Known limits: the second reading read the earlier list of parts by a scan for the known shapes and the heads of each file; the register lists the files that it read only at the matches. A row of a new shape can still be there. The note on the structural search of the parser library project is not a decision: its path resolution is a second front end, and it is not in the parser crate that Semilla uses.
 6. The row T4 is removed: the SMT encoding of two source expressions (the type inference from the syntax, the lowering to solver terms, and its build configurations) had no product user, only the tests of `semilla-smt`. The MIR check of `semilla-smt` gives each such answer from the records of the driver. 2,125 lines of the source and 434 lines of the tests went, with the dependency of `semilla-smt` on `semilla-syntax`.
+
+## 115. Cargo gives the packages, the targets, and the features
+
+Design 113 says that Semilla takes each fact that cargo knows from cargo. This section replaces
+the rows F1, C7, and C8 of the register `docs/hand-made.md`, and the feature part of C9.
+
+1. [R115.0-1] **The record.** The record is the output of `cargo metadata --offline
+   --format-version 1`, typed in `semilla-syntax/src/metadata.rs` (`CargoMetadata`): each
+   package with its targets (kinds, root file, edition, `required-features`), its feature table
+   (with the implicit feature of each optional dependency), and its dependencies (name, rename,
+   version requirement, kind, features, platform); and with the dependency graph, the features
+   of each package for one feature selection (`resolve.nodes[].features`). A later fact about a
+   manifest reads this record. The run is in the sandbox, as each other cargo run.
+2. [R115.0-2] **The store.** The app keeps each run in the store by the content of what cargo
+   reads: the path of each entry of the tree, and the content of each `Cargo.toml`, the lock
+   file, each file of a `.cargo` folder, and each `rust-toolchain` file; with the arguments of
+   the run and the settings of the snapshots (register row F10). A step that changes only the
+   content of source files runs no cargo command for the metadata. A run that names missing
+   features is kept too.
+3. [R115.1-0] **F1: the packages and the targets.** `Workspace::load_with_store` reads only the
+   record. The app gives it the run with the dependency graph for the default features, so each
+   `path` package of the tree that is not a member is in it (its target files are code files
+   outside the workspace). A manifest that is not in the graph of cargo gives no package: no
+   build of the tree compiles its files. When cargo cannot make the graph (a lock file that does
+   not agree with the manifests, a dependency that is not in the cargo cache), the run with
+   `--no-deps` gives the members, and the build of the step stops with the cause of cargo. A
+   tree whose manifests cargo cannot read gives the error of cargo. `Workspace::load` and the
+   manifest reader are gone. The tests use `Workspace::load_for_tests` (the feature
+   `cargo-load`), which runs cargo outside the sandbox. A crate that Semilla writes itself (the
+   virtual crate of an expansion compare) names its library in its manifest and gives the same
+   facts as a record (`CargoMetadata::one_library`).
+4. [R115.1-1] **C7: the feature state.** The state of a selection is the feature list of each
+   node of the graph of `cargo metadata` with the feature arguments of the selection, by the
+   package ID with no workspace root. Two selections with one state in the two trees are one
+   build. Cargo follows each `dep:` entry, each `pkg?/feature` entry, and the feature
+   unification of the workspace (a member that depends on a member with its default features).
+   A selection with no graph (cargo fails) has no state, and it stays in the list.
+5. [R115.2-1] **C7: the missing features.** A selection with a feature that no package has
+   makes `cargo metadata` fail. The names come from the error of cargo ("none of the selected
+   packages contains these features", and "depends on `m` with feature `f` but `m` does not have
+   that feature"): `semilla-normal` `MissingFeatures`. The lines of design 37.7 and R85.2-2 use
+   them.
+6. [R115.3-1] **C8: the features that are off.** The features of each member come from
+   `packages[].features` of the tree after the step (`StepConfigs::features`). So the implicit
+   feature of an optional dependency is in the note of the features that no checked
+   configuration enables. No manifest text is read.
+7. [R115.4-1] **C9: the features of a prediction.** The feature atoms of a predicted
+   configuration, and the targets whose `required-features` only that configuration turns on,
+   come from the graph of cargo for its selection. With no graph for the selection, the
+   prediction is not known: the output loses its options for that configuration.
+8. **Time.** A graph run takes about 0.05 s on a tree of two members and about 0.09 s on a
+   workspace of 1,550 files (a `--no-deps` run: 0.015 s). A cold step of the full list has one
+   run for each tree and each feature selection. A step that changes only the content of source
+   files, and a warm step, read each run from the store (0.00 s).
+9. **Open.** Row F5 (the crate name of a target) is not done: its source is the crate name that
+   cargo gives to the compiler. Known limits: the graph of `cargo metadata` unifies the features
+   over each platform and over the host and the target, so two selections that differ only for a
+   build dependency or for a platform dependency are one state; the key of the store does not see
+   a manifest outside the tree.

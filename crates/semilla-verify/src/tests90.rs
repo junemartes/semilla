@@ -13,7 +13,7 @@ fn load(text: &str) -> (tempfile::TempDir, Workspace) {
     std::fs::write(dir.path().join("Cargo.toml"), MANIFEST).unwrap();
     std::fs::create_dir_all(dir.path().join("src")).unwrap();
     std::fs::write(dir.path().join("src/lib.rs"), text).unwrap();
-    let ws = Workspace::load(dir.path()).unwrap();
+    let ws = Workspace::load_for_tests(dir.path()).unwrap();
     (dir, ws)
 }
 

@@ -504,7 +504,17 @@ impl Configuration {
         if self.release {
             args.push("--release".to_string());
         }
-        match &self.features {
+        args.extend(self.features.cargo_args());
+        args
+    }
+}
+
+impl Features {
+    /// The cargo arguments that select the features.
+    #[must_use]
+    pub fn cargo_args(&self) -> Vec<String> {
+        let mut args = Vec::new();
+        match self {
             Features::Default => {}
             Features::NoDefault => args.push("--no-default-features".to_string()),
             Features::All => args.push("--all-features".to_string()),
@@ -520,93 +530,6 @@ impl Configuration {
         }
         args
     }
-}
-
-/// The features of a selection that no workspace package has, by the manifests (`cargo
-/// metadata --no-deps`). Cargo stops with "does not contain this feature" for such a selection
-/// (design 37.7). A feature is the name of an entry of the feature table, or the name of an
-/// optional dependency. `package/feature` names a feature of one package.
-#[must_use]
-pub fn missing_features(metadata: &serde_json::Value, features: &Features) -> Vec<String> {
-    let (Features::Listed(list) | Features::NoDefaultListed(list)) = features else {
-        return Vec::new();
-    };
-    let has = |package: &serde_json::Value, feature: &str| -> bool {
-        let optional = |dependency: &serde_json::Value| {
-            dependency["optional"].as_bool() == Some(true) && dependency["rename"].as_str().or(dependency["name"].as_str()) == Some(feature)
-        };
-        package["features"].as_object().is_some_and(|table| table.contains_key(feature))
-            || package["dependencies"].as_array().into_iter().flatten().any(optional)
-    };
-    let packages: Vec<&serde_json::Value> = metadata["packages"].as_array().into_iter().flatten().collect();
-    let found = |feature: &String| match feature.split_once('/') {
-        // `dependency/feature` is a feature of a dependency: the manifests of the workspace
-        // do not have its table, so it is not in the result.
-        Some((package, feature)) => packages
-            .iter()
-            .filter(|found| found["name"].as_str() == Some(package))
-            .all(|found| has(found, feature)),
-        None => packages.iter().any(|package| has(package, feature)),
-    };
-    list.iter().filter(|feature| !found(feature)).cloned().collect()
-}
-
-/// The feature state of each workspace package for a feature selection, by the manifests
-/// (`cargo metadata --no-deps`): the features of the selection, and each feature that they
-/// name in the feature table of the package.
-///
-/// Two selections with the same state give the same build: cargo computes each feature of the
-/// build from this state and the manifests. So Semilla checks only one of them (batch 5s, A2).
-#[must_use]
-pub fn feature_state(metadata: &serde_json::Value, features: &Features) -> std::collections::BTreeMap<String, std::collections::BTreeSet<String>> {
-    let mut state = std::collections::BTreeMap::new();
-    for package in metadata["packages"].as_array().into_iter().flatten() {
-        let name = package["name"].as_str().unwrap_or("").to_string();
-        let table: std::collections::BTreeMap<&str, Vec<&str>> = package["features"]
-            .as_object()
-            .into_iter()
-            .flatten()
-            .map(|(key, value)| (key.as_str(), value.as_array().into_iter().flatten().filter_map(|v| v.as_str()).collect()))
-            .collect();
-        let mut on: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
-        let mut todo: Vec<String> = Vec::new();
-        let default = table.contains_key("default").then(|| "default".to_string());
-        match features {
-            Features::Default => todo.extend(default),
-            Features::NoDefault => {}
-            Features::All => {
-                todo.extend(table.keys().map(std::string::ToString::to_string));
-                // An optional dependency is a feature, also when the table does not list it.
-                for dependency in package["dependencies"].as_array().into_iter().flatten() {
-                    if dependency["optional"].as_bool() == Some(true) {
-                        let name = dependency["rename"].as_str().or(dependency["name"].as_str()).unwrap_or("");
-                        todo.push(format!("dep:{name}"));
-                    }
-                }
-            }
-            Features::Listed(list) | Features::NoDefaultListed(list) => {
-                if matches!(features, Features::Listed(_)) {
-                    todo.extend(default);
-                }
-                for feature in list {
-                    // `package/feature` selects a feature of one package.
-                    match feature.split_once('/') {
-                        Some((package, feature)) if package == name => todo.push(feature.to_string()),
-                        Some(_) => todo.push(feature.clone()),
-                        None if table.contains_key(feature.as_str()) => todo.push(feature.clone()),
-                        None => {}
-                    }
-                }
-            }
-        }
-        while let Some(feature) = todo.pop() {
-            if on.insert(feature.clone()) {
-                todo.extend(table.get(feature.as_str()).into_iter().flatten().map(std::string::ToString::to_string));
-            }
-        }
-        state.insert(name, on);
-    }
-    state
 }
 
 /// Runs `cargo check --workspace --all-targets` on `workspace` with the driver as
@@ -1183,11 +1106,13 @@ pub(crate) fn one_file_each(names: Vec<String>) -> (Vec<String>, Vec<String>) {
 /// # Errors
 /// Returns an error when the sandbox cannot start, when cargo fails, or when its output is not JSON.
 pub fn cargo_metadata(workspace: &Path) -> Result<serde_json::Value> {
-    metadata_command(workspace, Graph::NoDeps, &crate::sandbox::Sandbox::default())
+    metadata_command(workspace, Graph::NoDeps, &[], &crate::sandbox::Sandbox::default())
 }
 
-/// The packages of a workspace with the dependency graph: the output of
-/// `cargo metadata --offline --format-version 1`.
+/// The packages of a workspace with the dependency graph for the feature selection
+/// `features`: the output of `cargo metadata --offline --format-version 1` with the feature
+/// arguments of the selection. The node of each package in `resolve.nodes` has the features
+/// that cargo turns on for the selection (design 115).
 ///
 /// This command starts the compiler (`rustc -vV`), so it starts the program that
 /// `build.rustc` or `build.rustc-wrapper` of a configuration file of the tree names. The caller
@@ -1202,10 +1127,13 @@ pub fn cargo_metadata(workspace: &Path) -> Result<serde_json::Value> {
 /// A lock file that does not agree with the manifests gives the error [`StaleLock`].
 ///
 /// # Errors
-/// Returns [`StaleLock`] for a lock file that does not agree with the manifests, and the errors of [`cargo_metadata`].
-pub fn cargo_metadata_full(workspace: &Path, scratch: &Path) -> Result<serde_json::Value> {
+/// Returns [`StaleLock`] for a lock file that does not agree with the manifests,
+/// [`MissingFeatures`] for a selection with a feature that no package has, and the errors of
+/// [`cargo_metadata`].
+pub fn cargo_metadata_full(workspace: &Path, scratch: &Path, features: &Features) -> Result<serde_json::Value> {
+    let args = features.cargo_args();
     if workspace.join("Cargo.lock").is_file() {
-        return metadata_command(workspace, Graph::Locked, &crate::sandbox::Sandbox::default());
+        return metadata_command(workspace, Graph::Locked, &args, &crate::sandbox::Sandbox::default());
     }
     let _ = std::fs::remove_dir_all(scratch);
     link_tree(workspace, scratch).with_context(|| format!("cannot copy {} to {}", workspace.display(), scratch.display()))?;
@@ -1214,6 +1142,7 @@ pub fn cargo_metadata_full(workspace: &Path, scratch: &Path) -> Result<serde_jso
     let result = metadata_command(
         scratch,
         Graph::Full,
+        &args,
         &crate::sandbox::Sandbox {
             folders: Vec::new(),
             files: vec![lock],
@@ -1259,6 +1188,64 @@ impl std::fmt::Display for StaleLock {
 
 impl std::error::Error for StaleLock {}
 
+/// A feature selection with features that cargo does not find in the packages of the tree. The
+/// names are the names of the selection that the error of cargo gives: `feature`, or
+/// `package/feature`.
+#[derive(Debug)]
+pub struct MissingFeatures {
+    /// The names, in the order of cargo.
+    pub names: Vec<String>,
+    /// The first error lines of cargo.
+    pub text: String,
+}
+
+impl MissingFeatures {
+    /// The missing features in the error text of `cargo metadata`, or `None` for a different
+    /// error. Cargo gives three forms: "none of the selected packages contains these features:
+    /// a, b" and "the package 'p' does not contain this feature: a" for a feature of the
+    /// selection, and "depends on `m` with feature `f` but `m` does not have that feature" for a
+    /// feature of a member that a member depends on.
+    #[must_use]
+    pub fn of(stderr: &str) -> Option<MissingFeatures> {
+        let mut names = Vec::new();
+        for line in stderr.lines() {
+            // "none of the selected packages contains …" for a selection of more packages, and
+            // "the package 'p' does not contain …" for a selection of one package.
+            let rest = line.strip_prefix("error: none of the selected packages contains ").or_else(|| {
+                line.strip_prefix("error: the package '")
+                    .and_then(|rest| rest.split_once("' does not contain "))
+                    .map(|(_, rest)| rest)
+            });
+            let selected = ["this feature: ", "these features: "]
+                .iter()
+                .find_map(|mark| rest.and_then(|rest| rest.strip_prefix(mark)));
+            if let Some(list) = selected {
+                names.extend(list.split(", ").map(str::to_string));
+            } else if let Some((head, _)) = line
+                .split_once("` but `")
+                .filter(|(_, rest)| rest.ends_with("` does not have that feature."))
+            {
+                let (package, feature) = head.split_once("` with feature `").map_or(("", ""), |(start, feature)| {
+                    (start.rsplit_once(" on `").map_or("", |(_, package)| package), feature)
+                });
+                names.push(format!("{package}/{feature}"));
+            }
+        }
+        (!names.is_empty()).then(|| MissingFeatures {
+            names,
+            text: first_errors(stderr),
+        })
+    }
+}
+
+impl std::fmt::Display for MissingFeatures {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "cargo does not find the features {}: {}", self.names.join(", "), self.text)
+    }
+}
+
+impl std::error::Error for MissingFeatures {}
+
 /// The part of the dependency data that `cargo metadata` gives.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Graph {
@@ -1270,12 +1257,18 @@ enum Graph {
     Locked,
 }
 
-fn metadata_command(workspace: &Path, graph: Graph, sandbox: &crate::sandbox::Sandbox) -> Result<serde_json::Value> {
-    metadata_command_with(&toolchain_root()?, workspace, graph, sandbox)
+fn metadata_command(workspace: &Path, graph: Graph, args: &[String], sandbox: &crate::sandbox::Sandbox) -> Result<serde_json::Value> {
+    metadata_command_with(&toolchain_root()?, workspace, graph, args, sandbox)
 }
 
 /// As [`metadata_command`], with the cargo of the toolchain folder `root`.
-fn metadata_command_with(root: &Path, workspace: &Path, graph: Graph, sandbox: &crate::sandbox::Sandbox) -> Result<serde_json::Value> {
+fn metadata_command_with(
+    root: &Path,
+    workspace: &Path,
+    graph: Graph,
+    args: &[String],
+    sandbox: &crate::sandbox::Sandbox,
+) -> Result<serde_json::Value> {
     CARGO_RUNS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let workspace_real = std::fs::canonicalize(workspace).unwrap_or_else(|_| workspace.to_path_buf());
     let sandbox = crate::sandbox::Sandbox {
@@ -1292,7 +1285,7 @@ fn metadata_command_with(root: &Path, workspace: &Path, graph: Graph, sandbox: &
         Graph::Full => {}
         Graph::Locked => drop(command.arg("--locked")),
     }
-    command.args(["--offline", "--format-version", "1"]).current_dir(workspace);
+    command.args(["--offline", "--format-version", "1"]).args(args).current_dir(workspace);
     // A new environment (batch 5v, part A): no variable of the Semilla command goes to cargo.
     build_environment(&mut command, root, None);
     let output = crate::sandbox::run_and_stop(&mut command).context("cannot run cargo")?;
@@ -1308,6 +1301,9 @@ fn metadata_command_with(root: &Path, workspace: &Path, graph: Graph, sandbox: &
             return Err(anyhow::Error::new(StaleLock {
                 folder: workspace.to_path_buf(),
             }));
+        }
+        if let Some(missing) = MissingFeatures::of(&stderr) {
+            return Err(anyhow::Error::new(missing));
         }
         bail!("cargo cannot read the manifests in {}:\n{}", workspace.display(), first_errors(&stderr));
     }
@@ -1726,7 +1722,7 @@ pub fn build_check(workspace: &Path, target_dir: &Path, toolchain: &CheckToolcha
     }
     // The facts for the state of each unit (design 53.4): the units that cargo built, and the
     // target list of the tree. `cargo metadata --no-deps` starts no compiler and runs no code.
-    let (names, targets) = metadata_command_with(&root, workspace, Graph::NoDeps, &crate::sandbox::Sandbox::default())
+    let (names, targets) = metadata_command_with(&root, workspace, Graph::NoDeps, &[], &crate::sandbox::Sandbox::default())
         .map_or_default(|metadata| target_units(&metadata));
     let built = built_units(&stdout, &names);
     Ok(BuildRun {
@@ -2217,5 +2213,26 @@ mod build_check_tests {
                 "{error}"
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod metadata_tests {
+    use super::MissingFeatures;
+
+    /// [R115.2-1] The features that cargo does not find come from the error of cargo.
+    #[test]
+    fn the_missing_features_come_from_the_error_of_cargo() {
+        let names = |text: &str| MissingFeatures::of(text).map(|missing| missing.names);
+        let one = "error: none of the selected packages contains this feature: m/nope\nselected packages: m, top\n";
+        assert_eq!(names(one), Some(vec!["m/nope".to_string()]));
+        let two = "error: none of the selected packages contains these features: fast2, nope\nhelp: there is a similarly named feature: fast\n";
+        assert_eq!(names(two), Some(vec!["fast2".to_string(), "nope".to_string()]));
+        let member =
+            "error: failed to select a version for `m`.\npackage `top` depends on `m` with feature `nope` but `m` does not have that feature.\n";
+        assert_eq!(names(member), Some(vec!["m/nope".to_string()]));
+        let single = "error: the package 'depot' does not contain this feature: nosuch\n";
+        assert_eq!(names(single), Some(vec!["nosuch".to_string()]));
+        assert_eq!(names("error: failed to parse manifest at `/x/Cargo.toml`\n"), None);
     }
 }

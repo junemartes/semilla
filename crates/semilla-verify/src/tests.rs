@@ -79,7 +79,7 @@ fn load_with(manifest: &str, src: &str) -> (tempfile::TempDir, Workspace) {
     std::fs::create_dir_all(dir.path().join("src")).unwrap();
     std::fs::write(dir.path().join("Cargo.toml"), manifest).unwrap();
     std::fs::write(dir.path().join("src/lib.rs"), src).unwrap();
-    let ws = Workspace::load(dir.path()).unwrap();
+    let ws = Workspace::load_for_tests(dir.path()).unwrap();
     // Design 52.1: each source text of the tests has the parts of each node.
     for item in ws.items.values() {
         assert_eq!(item.body.as_ref().and_then(|body| body.parts_fault(&mut 0)), None, "{}", item.path);
@@ -2934,7 +2934,7 @@ fn load_files(files: &[(&str, &str)]) -> (tempfile::TempDir, Workspace) {
         std::fs::create_dir_all(full.parent().unwrap()).unwrap();
         std::fs::write(full, text).unwrap();
     }
-    let ws = Workspace::load(dir.path()).unwrap();
+    let ws = Workspace::load_for_tests(dir.path()).unwrap();
     (dir, ws)
 }
 
@@ -3565,7 +3565,8 @@ fn manifest_keys_use_an_allow_list() {
     assert!(report.facts.iter().all(|f| f.spotlight), "{:#?}", report.facts);
     // An unknown key, a path dependency, and `package.publish` are in the spotlight.
     assert!(spotlight(&MANIFEST_V0.replace("[package]\n", "[package]\npublish = false\n")));
-    assert!(spotlight(&format!("{MANIFEST_V0}[badges]\nx = 1\n")));
+    // Cargo reads the manifest: a badge is a table.
+    assert!(spotlight(&format!("{MANIFEST_V0}[badges]\nx = {{ y = \"z\" }}\n")));
     let path_dep = "[package]\nname = \"demo\"\nversion = \"0.1.0\"\n\n[dependencies]\nserde = { path = \"../serde\", version = \"1.0.1\" }\n";
     let report = run_files(
         &[("Cargo.toml", path_dep), lib],
@@ -15666,7 +15667,10 @@ fn a_path_names_each_item_that_it_cannot_tell_apart() {
 }
 
 const TARGET_FILES: [(&str, &str); 8] = [
-    ("Cargo.toml", "[package]\nname = \"shop\"\nversion = \"0.1.0\"\nedition = \"2021\"\n"),
+    (
+        "Cargo.toml",
+        "[package]\nname = \"shop\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[dev-dependencies]\nprobe = { path = \"tools/probe\" }\n",
+    ),
     ("src/lib.rs", "pub fn total(a: u64, b: u64) -> u64 {\n    a + b\n}\n"),
     (
         "benches/load.rs",

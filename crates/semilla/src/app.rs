@@ -1091,7 +1091,7 @@ pub(crate) struct CheckResult {
 }
 
 /// The format key of a stored output of `cargo metadata` (R88.5-1): the JSON text.
-const METADATA_FORMAT: &str = "semilla-metadata-1";
+const METADATA_FORMAT: &str = "semilla-metadata-2";
 
 /// [R91.2-1] The phase of the load of the files of a tree in the timing lines (the parse of the
 /// new files and the parts of the other files from the store).
@@ -1103,51 +1103,114 @@ fn syntax_key(tree: &str, metadata: &[u8], binary: &str) -> String {
     format!("syntax {tree} {} {binary}", crate::store::digest_text(metadata))
 }
 
-/// The key of the stored output of `cargo metadata --no-deps` for a tree: the tree and the
-/// settings of the folder of the snapshots (the cargo configuration outside the tree, the
-/// toolchain, the cargo home).
-fn metadata_key(repo: &crate::git::Repo, tree: &str) -> String {
-    format!(
-        "metadata {tree} {}",
+/// The key of a stored output of `cargo metadata` for a tree (design 115): the digest of what
+/// cargo reads (the path of each entry, and the content of each manifest, of the lock file, of
+/// each cargo configuration file, and of each tool chain file), the arguments of the run, and
+/// the settings of the folder of the snapshots (the cargo configuration outside the tree, the
+/// tool chain, the cargo home). A step that changes only the content of a source file has the
+/// key of its base.
+fn metadata_key(repo: &crate::git::Repo, tree: &str, run: &str) -> Result<String> {
+    let mut text = String::new();
+    for (path, entry) in repo.tree_entries(tree)? {
+        let name = path.rsplit('/').next().unwrap_or(&path);
+        let read = matches!(name, "Cargo.toml" | "Cargo.lock") || name.starts_with("rust-toolchain") || path.split('/').any(|part| part == ".cargo");
+        text.push_str(&path);
+        if read {
+            text.push(' ');
+            text.push_str(&entry.hash);
+        }
+        text.push('\n');
+    }
+    Ok(format!(
+        "metadata {} {run} {}",
+        crate::store::digest_text(text.as_bytes()),
         semilla_normal::cargo::settings_key(&repo.cache_dir().join("snapshots"), None)
-    )
+    ))
 }
 
-/// [R88.5-1] The stored output of `cargo metadata --no-deps` for a tree (the JSON text), or
-/// `None`.
-fn stored_metadata(repo: &crate::git::Repo, tree: &str) -> Option<Vec<u8>> {
-    use crate::recstore::ContentStore as _;
-    crate::recstore::store().content(
-        &repo.cache_dir(),
-        crate::recstore::Kind::Metadata,
-        &metadata_key(repo, tree),
-        METADATA_FORMAT,
-    )
+/// One stored run of `cargo metadata`: the output, or the features that cargo does not find.
+#[derive(serde::Serialize, serde::Deserialize)]
+enum StoredRun {
+    Output(semilla_syntax::metadata::CargoMetadata),
+    Missing(Vec<String>),
 }
 
-/// Runs `cargo metadata --no-deps` in the folder of a tree, and stores the output.
-fn run_metadata(repo: &crate::git::Repo, tree: &str, dir: &std::path::Path) -> Result<(serde_json::Value, Vec<u8>)> {
+/// The result of `cargo metadata` with the dependency graph for one feature selection.
+#[derive(Clone, Debug)]
+pub(crate) enum Selected {
+    /// The output of cargo.
+    Graph(std::sync::Arc<semilla_syntax::metadata::CargoMetadata>),
+    /// The features of the selection that cargo does not find in the tree.
+    Missing(Vec<String>),
+    /// A different error of cargo (for example a lock file that does not agree with the
+    /// manifests, or a dependency that is not in the cargo cache). The build gives the error.
+    Failed,
+}
+
+/// [R88.5-1] A run of `cargo metadata` for a tree from the store, else from cargo in the
+/// snapshot of the tree; a result goes to the store. `graph`: the dependency graph for the
+/// selection `features`; else `--no-deps`.
+fn metadata_run(repo: &crate::git::Repo, tree: &str, graph: Option<&semilla_normal::cargo::Features>) -> Result<StoredRun> {
     use crate::recstore::ContentStore as _;
-    let metadata = semilla_normal::cargo::cargo_metadata(dir)?;
-    let bytes = serde_json::to_vec(&metadata)?;
-    let _ = crate::recstore::store().put_content(
-        &repo.cache_dir(),
-        crate::recstore::Kind::Metadata,
-        &metadata_key(repo, tree),
-        METADATA_FORMAT,
-        bytes.clone(),
+    let run = graph.map_or_else(
+        || "--no-deps".to_string(),
+        |features| format!("graph {}", features.cargo_args().join(" ")),
     );
-    Ok((metadata, bytes))
-}
-
-/// [R88.5-1] The output of `cargo metadata --no-deps` for a tree: from the store, else from a
-/// run of cargo in the snapshot of the tree.
-pub(crate) fn tree_metadata(repo: &crate::git::Repo, tree: &str) -> Result<serde_json::Value> {
-    if let Some(value) = stored_metadata(repo, tree).and_then(|bytes| serde_json::from_slice(&bytes).ok()) {
-        return Ok(value);
+    let key = metadata_key(repo, tree, &run)?;
+    let cache = repo.cache_dir();
+    let store = crate::recstore::store();
+    if let Some(found) = store
+        .content(&cache, crate::recstore::Kind::Metadata, &key, METADATA_FORMAT)
+        .and_then(|bytes| serde_json::from_slice::<StoredRun>(&bytes).ok())
+    {
+        return Ok(found);
     }
     let dir = repo.materialize(tree)?;
-    Ok(run_metadata(repo, tree, &dir)?.0)
+    let started = std::time::Instant::now();
+    let output = match graph {
+        Some(features) => semilla_normal::cargo::cargo_metadata_full(&dir, &repo.store.private_path("metadata"), features),
+        None => semilla_normal::cargo::cargo_metadata(&dir),
+    };
+    crate::timing("cargo metadata", started);
+    let found = match output {
+        Ok(value) => StoredRun::Output(serde_json::from_value(value).context("the output of `cargo metadata` has a different form")?),
+        // A different error of cargo is not stored.
+        Err(error) => StoredRun::Missing(error.downcast::<semilla_normal::cargo::MissingFeatures>()?.names),
+    };
+    let _ = store.put_content(
+        &cache,
+        crate::recstore::Kind::Metadata,
+        &key,
+        METADATA_FORMAT,
+        serde_json::to_vec(&found)?,
+    );
+    Ok(found)
+}
+
+/// [R88.5-1] The `cargo metadata` output of a tree with the dependency graph for a feature
+/// selection (design 115).
+pub(crate) fn selection_metadata(repo: &crate::git::Repo, tree: &str, features: &semilla_normal::cargo::Features) -> Selected {
+    match metadata_run(repo, tree, Some(features)) {
+        Ok(StoredRun::Output(metadata)) => Selected::Graph(std::sync::Arc::new(metadata)),
+        Ok(StoredRun::Missing(names)) => Selected::Missing(names),
+        Err(_) => Selected::Failed,
+    }
+}
+
+/// [R88.5-1] The `cargo metadata` output of a tree for its packages and targets (design 115):
+/// the run with the dependency graph for the default features, which also has each `path`
+/// package of the tree that is not a member. When cargo cannot make the graph (a lock file that
+/// does not agree with the manifests, a dependency that is not in the cargo cache), the run with
+/// `--no-deps` gives the members: the build of the step then stops with the cause. A tree whose
+/// manifests cargo cannot read gives the error of cargo.
+pub(crate) fn tree_metadata(repo: &crate::git::Repo, tree: &str) -> Result<semilla_syntax::metadata::CargoMetadata> {
+    if let Ok(StoredRun::Output(metadata)) = metadata_run(repo, tree, Some(&semilla_normal::cargo::Features::Default)) {
+        return Ok(metadata);
+    }
+    match metadata_run(repo, tree, None)? {
+        StoredRun::Output(metadata) => Ok(metadata),
+        StoredRun::Missing(names) => anyhow::bail!("cargo does not find the features {}", names.join(", ")),
+    }
 }
 
 impl App {
@@ -1280,12 +1343,20 @@ impl App {
         let started = std::time::Instant::now();
         let cache = self.repo.cache_dir();
         let store = crate::recstore::store();
-        let stored_metadata = stored_metadata(&self.repo, tree);
+        // Cargo gives the packages and the targets of the tree, so Semilla and cargo agree on
+        // each root file (I4). The name of a file does not decide if it is Rust code.
+        let metadata = tree_metadata(&self.repo, tree).with_context(|| format!("read the cargo targets of tree {tree}"))?;
+        let metadata_bytes = serde_json::to_vec(&metadata)?;
+        crate::timing("cargo metadata", started);
         let syntax_key = |metadata: &[u8]| syntax_key(tree, metadata, &crate::store::binary_identity());
-        if let Some(bytes) = &stored_metadata
-            && let Some(ws) = store
-                .content(&cache, crate::recstore::Kind::Syntax, &syntax_key(bytes), semilla_syntax::stored::FORMAT)
-                .and_then(|bytes| semilla_syntax::stored::decode(&bytes))
+        if let Some(ws) = store
+            .content(
+                &cache,
+                crate::recstore::Kind::Syntax,
+                &syntax_key(&metadata_bytes),
+                semilla_syntax::stored::FORMAT,
+            )
+            .and_then(|bytes| semilla_syntax::stored::decode(&bytes))
         {
             semilla_core::timing::count(crate::recstore::WORK_PHASE, "files from the store", ws.parsed_files.len() as u64);
             crate::timing("load the syntax workspace (from the store)", started);
@@ -1295,18 +1366,6 @@ impl App {
         }
         let dir = self.repo.materialize(tree)?;
         crate::timing("materialize a tree", started);
-        let started = std::time::Instant::now();
-        // Cargo gives the packages and the targets of the tree, so Semilla and cargo agree on
-        // each root file (I4). The name of a file does not decide if it is Rust code.
-        let (metadata, metadata_bytes) = match stored_metadata.as_ref().and_then(|bytes| {
-            serde_json::from_slice::<serde_json::Value>(bytes)
-                .ok()
-                .map(|value| (value, bytes.clone()))
-        }) {
-            Some(found) => found,
-            None => run_metadata(&self.repo, tree, &dir).with_context(|| format!("read the cargo targets of tree {tree}"))?,
-        };
-        crate::timing("cargo metadata", started);
         // [R91.2-1] The syntax data of each file with a stored part comes from the store: only
         // the files with a new content or a new context are parsed.
         let files = crate::recstore::FileSyntaxDb::of(&cache);
@@ -1548,7 +1607,11 @@ impl App {
             let host = if let Some(host) = std::fs::read_to_string(&graph).ok().and_then(|text| serde_json::from_str(&text).ok()) {
                 host
             } else {
-                let metadata = semilla_normal::cargo::cargo_metadata_full(&dir, &self.repo.store.private_path("metadata"))?;
+                let metadata = semilla_normal::cargo::cargo_metadata_full(
+                    &dir,
+                    &self.repo.store.private_path("metadata"),
+                    &semilla_normal::cargo::Features::Default,
+                )?;
                 let host = crate::buildcode::HostInfo::from_metadata(&metadata, std::fs::read_to_string(dir.join("Cargo.lock")).ok().as_deref())?;
                 let temporary = self.repo.store.private_path("host");
                 if std::fs::create_dir_all(&folder).is_ok() && std::fs::write(&temporary, serde_json::to_string(&host)?).is_ok() {
@@ -1609,11 +1672,13 @@ impl App {
             {
                 return Ok(host);
             }
-            let metadata = semilla_normal::cargo::cargo_metadata_full(dir, &store.private_path("metadata")).inspect_err(|error| {
-                if error.is::<semilla_normal::cargo::StaleLock>() {
-                    stale.borrow_mut().get_or_insert(dir == base_dir);
-                }
-            })?;
+            let metadata =
+                semilla_normal::cargo::cargo_metadata_full(dir, &store.private_path("metadata"), &semilla_normal::cargo::Features::Default)
+                    .inspect_err(|error| {
+                        if error.is::<semilla_normal::cargo::StaleLock>() {
+                            stale.borrow_mut().get_or_insert(dir == base_dir);
+                        }
+                    })?;
             let lock = std::fs::read_to_string(dir.join("Cargo.lock")).ok();
             let host = crate::buildcode::HostInfo::from_metadata(&metadata, lock.as_deref())?;
             if let Some(file) = &cached {
@@ -2341,7 +2406,12 @@ impl App {
                 .context("no step yet")?;
             self.workspace(&tree)?
         } else {
-            Workspace::load(&self.repo.root)?
+            // The working folder: cargo gives its packages and targets, as for a tree.
+            let metadata = semilla_normal::cargo::cargo_metadata(&self.repo.root)?;
+            Workspace::load_with_metadata(
+                &self.repo.root,
+                &serde_json::from_value(metadata).context("the output of `cargo metadata` has a different form")?,
+            )?
         };
         let file = file.trim_start_matches("./");
         let mut anchor = semilla_syntax::anchor_at(&ws, file, line, column).with_context(|| format!("no item at {file}:{line}"))?;
