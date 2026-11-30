@@ -263,12 +263,20 @@ pub(crate) fn apply(input: &StepInput, bodies: &impl BodyOracle, outcome: &mut S
     outcome.transforms = crate::transforms::plan(input, outcome);
     // [R104.4-1] [R104.7-1] The maps of code across functions (design 104).
     semilla_core::timing::phase(crate::codemap::PHASE, || crate::codemap::plan(input, bodies, outcome));
+    // [R119-5] The compare of the expanded code of the step, when the step has the records.
+    let macros = bodies.expansions(input.step).map(|units| {
+        crate::macros::compare(&crate::macros::Versions {
+            units: [&units[0], &units[1]],
+            trees,
+            renames: &outcome.renames,
+        })
+    });
     // [R110.1-1] The sites and the result of each pair of code come from the syntax (pass A);
     // [R97.2-2] the compiled check of design 97 translates each statement that holds to its
     // compiled form, then [R97.7-1] the groups of the repeated edits: the kinds of their nodes,
     // before the projection.
     let placed = semilla_core::timing::phase(crate::rewrites::PHASE, || {
-        let placed = fit::sites(&input.step.agent.intent, trees, &outcome.edits, &indices);
+        let placed = fit::sites(&input.step.agent.intent, trees, &outcome.edits, &indices, macros.as_ref());
         let compiled = crate::rewrites::Compiled {
             closures: &closures,
             callees: &crate::cases::Callees::with_variants(&callees, &variant_fields),

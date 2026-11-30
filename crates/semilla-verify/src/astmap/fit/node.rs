@@ -18,6 +18,7 @@ use semilla_syntax::tt::compare_text;
 
 use super::Binds;
 use crate::astmap::syntax::{RULE_FRONT, WAITS};
+use crate::macros::Copies;
 
 /// [R116-3] The key of a binding that only a diagnosis fit makes: a path of the closure that
 /// names another definition than the path of the code.
@@ -34,6 +35,7 @@ fn local_key(name: &str) -> String {
 /// A closure, or the body of a function, as a pattern: the nodes of its body (one expression,
 /// or the statements of a block body in order), its holes (the parameters), and its locals (the
 /// names that the body binds).
+#[derive(Clone)]
 pub(in crate::astmap) struct Pattern {
     parts: Vec<SyntaxNode>,
     holes: BTreeSet<String>,
@@ -186,6 +188,11 @@ pub(in crate::astmap) struct Code<'a> {
     files: BTreeMap<&'a str, OnceCell<Option<SyntaxNode>>>,
     front: Option<Arc<FrontState>>,
     names: Option<Arc<NameIndex>>,
+    /// The source tree of the version: the tree itself, or for a virtual crate of expanded code
+    /// the tree of the version whose records the crate reads.
+    source: &'a Workspace,
+    /// [R119-5] For a virtual crate of expanded code: the source place of each copy of a name.
+    copies: Option<&'a Copies>,
 }
 
 impl<'a> Code<'a> {
@@ -196,6 +203,21 @@ impl<'a> Code<'a> {
             files: tree.rust_files.keys().map(|file| (file.as_str(), OnceCell::new())).collect(),
             front: tree.front.get(),
             names: tree.names.get(),
+            source: tree,
+            copies: None,
+        }
+    }
+
+    /// [R119-5] The code of a virtual crate of expanded code of a version: the records of the
+    /// compiler are the records of the source tree, and a name of the expanded code has the
+    /// meaning of the source name that it copies. A name that the macro makes has no record.
+    pub(in crate::astmap) fn expanded(tree: &'a Workspace, side: usize, source: &'a Workspace, copies: &'a Copies) -> Code<'a> {
+        Code {
+            front: source.front.get(),
+            names: source.names.get(),
+            source,
+            copies: Some(copies),
+            ..Code::new(tree, side)
         }
     }
 
@@ -287,10 +309,14 @@ impl<'a> Code<'a> {
     fn resolved(&self, item: &str, range: TextRange) -> Named {
         match self.records() {
             Records::Index(_, names) => {
-                let Some(file) = self.tree.items.get(item).map(|found| found.file.as_str()) else {
+                let own = (usize::from(range.start()), usize::from(range.end()));
+                let place = match self.copies {
+                    Some(copies) => copies.get(&own).map(|(file, start, end)| (file.as_str(), *start, *end)),
+                    None => self.tree.items.get(item).map(|found| (found.file.as_str(), own.0, own.1)),
+                };
+                let Some((file, start, end)) = place else {
                     return Named::Unknown;
                 };
-                let (start, end) = (usize::from(range.start()), usize::from(range.end()));
                 let (index, meaning) = match names {
                     Meanings::Full(names) => (
                         names,
@@ -316,7 +342,7 @@ impl<'a> Code<'a> {
     }
 
     fn definition(&self, def: &semilla_core::namerec::Def) -> Definition {
-        let line = |file: &str, start: usize| Some(self.tree.rust_files.get(file)?.get(..start)?.matches('\n').count() + 1);
+        let line = |file: &str, start: usize| Some(self.source.rust_files.get(file)?.get(..start)?.matches('\n').count() + 1);
         let place = def
             .file
             .as_ref()

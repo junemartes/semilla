@@ -14033,7 +14033,7 @@ Date: 2026-11-30. The words of the user: "We shouldn't keep anything hand made",
 2. [R116-2] **The fit compares the abstract syntax.** The parts of a node are its child nodes and its tokens with no trivia and no separator: the parser gives each element of a list and each statement as a node of its own, so a `,` or a `;` holds no fact that the nodes do not have (a last comma, the `;` of an expression statement against the expression). Names, literals, operators, and keywords are tokens of the node and must be equal. So `unsafe { … }` does not fit a plain block, and `let mut` does not fit `let`: an added `unsafe` is an edit that the writer states. The node inside the parentheses of a site node is a node of the site (the typed node `ParenExpr`); no other rule reads parentheses. A `let` that the closure does not state stays outside the fit, as before. Tests: the unit test `the_fit_compares_the_abstract_syntax_and_a_keyword_carries_meaning`, the cases `fit116/last_comma` (positive), `fit116/unsafe_plain_block` (negative).
 3. [R116-3] **A path fits by its definition.** A path of a closure with the facade of a version (`before::k::a::norm`) and a path of the code fit when the two name one definition: the front end record of the version (design 112, `FrontIndex::resolve`) gives the definition of the path of the closure, and the name record (design 70, part `p`) gives the definition of the last name of the path of the code. The two records print the def path of an associated item in two forms (`k::{impl#0}::m` and `k::T::m`), so a definition with the same file, the same line of its start, and the same name is the same definition too. Equal last names are not sufficient, and a different text is no obstacle (`norm(x)` after `use b::norm` fits `before::k::b::norm(x)`). The front end record has no item for a variant or a field: then the written path from the crate root must be the def path that the name record prints for the code (`shop::Ev::Open`). A local of the closure fits a name of the code that the name record gives as a local, with one name at each use and no two locals on one name (the case `renamed_local`). Before the record of a version (the fast run, the early map), the statement with no site is "not placed" and its cause ends with "waits for the front end" (R112.2-1). With no record at all (a check with no data of a build), the fit waits too: no resolver of the item tree answers in place of the compiler (R112.2-7), and each unit test gives the two records that it wants the compiler to give. Tests: the unit tests `a_path_fits_by_the_definition_that_the_compiler_resolved` (the records, the state "waits", and no record) and `a_local_of_a_closure_binds_one_name_of_the_code`, the cases `fit116/wrong_path` (negative: E8 is false, "the code names `g3::b::norm`, the fact names `g3::a::norm`"), `wrong_path_control`, `callee_two_paths`, `renamed_local`.
 4. [R116-4] **What fits by its text, with a register row.** A method name and a field name have no path: the fit compares their text (row S7: the name record has the method of each call from the type check, and the method of a closure needs a record of the intent crate). A path with no facade (the standard library, a dependency, the prelude) fits a path of the code with an equal text, or a path of the code whose definition has that def path in the name record (`core::hint::unreachable_unchecked` fits `hint::unreachable_unchecked`). The name of a constant or a unit variant in a pattern fits by its text (row S8: the source is a name record of the intent crate). No output says more than the fit knows. Tests: the case `fit116/method_name`.
-5. [R116-5] **A site inside a macro call.** The inside of a macro call is a token tree, not nodes. The fit reads no token tree by a rule of its own: a token tree of a closure fits only an equal token tree, and a changed node inside a macro call has no fit. A statement with no site and a changed node of its scope inside a macro call is "not placed", with the cause "the changed code at PLACE is inside a macro call `NAME!`: Semilla checks it on the expanded code (not built yet)". A later change checks a fact on the expanded code of the compiler. Tests: the case `fit116/macro_site`.
+5. [R116-5] **A site inside a macro call.** The inside of a macro call is a token tree, not nodes. The fit reads no token tree by a rule of its own: a token tree of a closure fits only an equal token tree, and a changed node inside a macro call has no fit. A statement with no site and a changed node of its scope inside a macro call is "not placed", with the cause "the changed code at PLACE is inside a macro call `NAME!`: Semilla checks it on the expanded code (not built yet)". Design 119 (R119-5) replaces this rule: the fit runs on the expanded code of the compiler. Tests: the case `fit116/macro_site` (now positive).
 6. [R116-6] **The cause of a statement with no site names what differs.** A diagnosis fit lets a path of another definition and a name that waits for the record fit, with a note: "the closure fits PLACE only with another definition: the code names `X`, the fact names `Y`", or the note of R112.2-1. A closure that fits one side at a place gives the hole that binds two different nodes on the two sides: "the hole `x` binds `b` in the old code and `a + b` in the new code". Tests: the cases `fit116/precedence`, `fit116/wrong_path`.
 7. **The hand-made token rules go.** `Tok::fit`, `separates`, `fits_in`, `names`, `unsafe_block`, `fit_local`, `with_locals`, `bound`, `arm_patterns`, `pattern_names`, `localize`, `local_key`, `hole_name`, `PATTERN_WORDS`, and the variants `Hole` and `Local` are removed. The fit of moved code (R106.18-1: a callee body fits a node or a run inside the body on the other side) and the body moves of R110.6-3 use the node fit (`Matcher::fits_in`, `Matcher::fits_block`); the parameters of a callee come from its `ParamList` node. `Tok::list` stays for the pair of types and for the calls of the moved code (row S6). The mapper of the diff keeps its own pattern rule (row S4, open: the diff runs before the build and has no name record).
 
@@ -14262,7 +14262,7 @@ must always be explained … and doesn't become a consequence"; "avoid special c
 this rule works in general". The plan has seven points: (1) the limits of design 118.7; (2) the
 fit of a fact on the expanded code; (3) G1, a fact about an edit of a macro; (4) G2 and G3 in
 the output of a step; (5) three properties of the case runner; (6) the cases; (7) the measure.
-This section has point 1. Points 2 to 7 are open (119.9).
+This section has points 1 to 3. Points 4 to 7 are open (119.9).
 
 ### 119.1 The limits of design 118.7 (point 1)
 
@@ -14344,16 +14344,116 @@ fails `line_whole_output` (and `semilla-normal/tests/macros.rs`); no range of th
 rename map for the node pairs survives: in `call_key_rename` the function has no node pair on
 either side, so the key is the same (a known gap of the cases).
 
+### 119.3 The fit of a fact on the expanded code (point 2)
+
+1. [R119-5] **A pair of code fits the expanded code with the matcher of design 116.** The compare
+   of design 118 keeps, for each pair of calls with a difference, the two virtual crates of the
+   expanded code (`macros::Crates`) and the edit of the diff of pass A for each difference. A
+   changed node of the source that is in the token tree of a macro call, a changed macro call,
+   or a changed token of a macro definition is a node of a macro. For such a node that no source
+   site has, the fit runs `Pair::node_fit` on the edit of each difference of expanded code with a
+   node from the changed tokens (`Outcome::of_edit`): a copy of a changed source range (the
+   relation `a`, with equal tokens), or a node whose place is a changed token of a definition
+   (the relation `d`). The scope of the fact is checked on the source node; the fit on the
+   expanded code has no scope. No second matcher exists.
+2. [R119-5] **A name of expanded code has the meaning of its source copy.** The name record
+   (design 70, part `p`) has each resolved name of the source by its place; the driver records no
+   name with a span of an expansion. `Code::expanded` gives the virtual crate the records of the
+   source tree, and a name of expanded code that is a copy of a source name (a mark with the
+   relation `a`, equal tokens) is looked up at its source place. A name that the macro makes has
+   no record: a path of the fact with the facade then does not fit it (no text compare). A method
+   name and a path with no facade fit by their text, as in design 116 (rows S7, S8).
+3. [R119-5] **The place that a user reads is the source place.** A site of the expanded code is
+   the changed source node: the place of the call, or the first line of the macro definition,
+   with "in the expanded code of N call(s): PLACES". One call of the source that two units build
+   (the library and its test build) is one call (the key is its byte range in each version).
+4. The cause "inside a macro call … (not built yet)" of R116-5 goes. A statement with no site
+   and a changed node of a macro in its scope gets the cause of the expanded code (119.4).
+5. [R119-7] **The changed range of a macro definition is its changed tokens.** Pass A gives a
+   changed `macro_rules!` definition as one edit of the item. The ranges of the edit are the
+   tokens of the parser library that the list diff of pass A (`diff::lcs`) pairs with no token of
+   the definition on the other side. So a difference of a call of an unchanged arm has no node
+   from the edit.
+
+### 119.4 G1: a fact about an edit of a macro (point 3)
+
+1. [R119-6] **A fact about a node of a macro holds when it fits the difference at each call.**
+   For each changed node of a macro, the calls with a difference that has a node from the changed
+   tokens are grouped by call. A call fits when the pair fits each of its differences. Each call
+   fits: the node is a site, and the result names the count of the calls and their places. Some
+   calls fit: the statement is false, and the cause names the first call that does not fit, with
+   its source line and its old and new code. No call fits: the node is not a node of the fact.
+2. [R119-6] **No expansion: "not checked".** A statement with no site whose scope has only
+   changed nodes of a macro, one of them with no difference from its tokens, has the result "not checked: the
+   compiler expands no call of the changed tokens at PLACE". `AgentFact::not_checked`: the fact
+   is not false (`rejects` is false, the step is accepted), it states no line, and the lines stay
+   lines that the reviewer reads. Its claim is `claimed`. Its mark is `…`.
+3. [R119-5] **No record: the fit waits.** With no expansion record (a step with no build), the
+   cause of such a statement ends with "waits for the front end" (R112.2-1): not false. A
+   statement with another changed node in its scope that it does not fit is false (the safe
+   side: no missing data hides a false fact).
+4. A statement with no site and a node of a macro where the pair fits no call is false: "the
+   closure pair fits no difference of the expanded code of the changed code at PLACE: the call
+   `NAME!` at FILE:LINE: `OLD` → `NEW`".
+
+Decided by Claude: a fact that is not checked does not reject the step (the writer cannot
+correct a fact about an arm that no call uses); a pair of code checks the expanded code only for
+a changed node with no source site; the place of a macro definition is its first line.
+
+**The cases** (`macro119/`, each with an intent file; the expectation before the run, then the
+result): `arm_three_calls_stated` (holds at 2 calls: as expected after one fix: the first run
+counted each call two times, once for the library and once for its test build);
+`arm_three_calls_wrong` (false, the cause names `pick!` at src/lib.rs:11: as expected);
+`assert_eq_argument_stated` (holds at 1 call, src/lib.rs:6: as expected); `inner_macro_stated`
+(holds at the one call of `outer!`: as expected); `unused_arm_stated` (not checked, the step is
+accepted: as expected); `argument_and_definition` (expected: the two facts hold; result: the edit
+of the argument is a changed call (`pick!(1)` → `pick!(5)`), not a node in the token tree, so
+the first run found no macro node; after the fix the fact of the argument holds, and the fact of
+the definition with one hole is false at the call whose argument changes: the hole binds `1` on
+the old side and `5` on the new side. With two hole names, the fact of the definition also fits
+the difference of the argument, and the two facts have one site (R106.2-4). This is a limit:
+a call whose argument and arm change in one step needs one fact for the two edits);
+`arm_three_calls_no_fact` (as `macro118/rules_arm_three_calls`; point 4 changes it).
+`fit116/macro_site` is positive now (the pair holds at the one call of `assert!`).
+
+**The changed expected texts** (each read): `fit116/macro_site`, `front112/test_module_item`
+(a fact about a literal in `assert_eq!`), and `map97/site_in_macro` (a fact about an edit of a
+`macro_rules!` arm): each statement was not placed or false, and it holds now at the one call of
+its expanded code; each step is accepted now, and its lines are stated. The note of
+`map97/site_in_macro` stays: the compiled check has no site in a macro expansion (R97.2-7), so
+the judgment is "not decided". No other expected text changes. No guarantee comes in. The case
+set has 1093 cases.
+
+**Property 20** (pass B off): 9 cases join the known list with the kind `result`: the cases of
+119.4 with a fact on the expanded code. The run with no pass B (`--fast`) has no expansion
+record, so the fit waits (R119-5, 119.4 point 3), and the result differs from the full run.
+
+**Mutations** (each one on the cases of `macro119/`, `fit116/macro_site`,
+`map97/site_in_macro`): a fit that always holds on the expanded code fails
+`arm_three_calls_wrong` and `argument_and_definition`; a call key for each difference (no join
+of the units) fails 6 cases; a fact that is not checked and rejects fails `unused_arm_stated`.
+The whole item as the range of a macro definition (no R119-7) survives: no case has a node of a
+definition outside the changed tokens in a difference of another edit (a known gap of the cases).
+
 ### 119.9 What is left
 
-Points 2 to 7 of the plan: the fit of a fact on the expanded nodes (R116-5 goes), G1 for an
-edit of a macro definition and for code inside a call, G2 and G3 in the output of a step (the
-join with the lines of design 63, 65, 112.1-4, 112.1-5), the three properties of the case
-runner, the other cases of `macro119/`, and the measure on three training pull requests.
+Points 4 to 7 of the plan: G2 and G3 in the output of a step (a consequence under the entry of
+its source edit, an open entry that names the changed definition, the counts, the join with the
+lines of design 63, 65, 112.1-4, 112.1-5, and the entry of `macro119/line_whole_output`); the
+three properties of the case runner; the cases of `macro119/` for point 4 (a struct under
+built-in derives with its fact, a call that only moves, a derive of a workspace crate with an
+unchanged and a changed crate, a macro of another crate whose body changes); and the measure on
+three training pull requests.
 
 Limits of point 1: the changed range of a doc line or a comment is each comment token of the
 item; the node pairs of an item with no body are not read (its calls pair by the key with no
 node pair); the list of the expansions needs one empty expansion of the compiler (R119-4).
+
+Limits of points 2 and 3: a name that a macro makes has no record of the compiler, so a path of
+a fact with the facade does not fit it (the driver does not record the definition of such a
+path yet); the run with no build has no expansion record (the fit waits); a call whose argument
+and arm change in one step needs one fact for the two edits (`macro119/argument_and_definition`);
+a pair of code checks the expanded code only for a changed node with no source site.
 
 ## 120. Batch 17c, parts 4 and 5: the possible causes of an indirect difference
 

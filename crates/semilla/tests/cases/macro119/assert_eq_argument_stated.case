@@ -1,0 +1,81 @@
+note: positive: an edit of an argument of `assert_eq!` stated by a pair of code; the pair holds through the expansion (R119-5)
+must_match: in the expanded code of 1 call\(s\): src/lib.rs:6
+option: --intent
+option: .semilla/intent/step.rs
+=== both Cargo.toml
+[package]
+name = "probe"
+version = "0.1.0"
+edition = "2021"
+=== old src/lib.rs
+pub fn f(x: u32) -> u32 {
+    x + 1
+}
+
+pub fn check(x: u32) {
+    assert_eq!(f(x) * 2, 4);
+}
+=== new src/lib.rs
+pub fn f(x: u32) -> u32 {
+    x + 1
+}
+
+pub fn check(x: u32) {
+    assert_eq!(f(x) * 3, 4);
+}
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.rs
+/// The step.
+fn step(s: &mut Step) {
+    s.rewritten(|v: u32| v * 2, |v: u32| v * 3, "The check multiplies by 3.");
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
+  ✓ a1 same: rewrite `fn step__rewritten_1` (the closure form, .semilla/intent/step.rs) (holds: the closure pair fits 1 site(s) by the syntax, each with one binding (R110.1-1): `probe::check` (src/lib.rs:-6) in the expanded code of 1 call(s): src/lib.rs:6 (R119-6))
+      places: probe::check/S0/args[0]/rhs
+      entries, in the list below: f1
+  intent (0 claim(s), 1 hint(s); a claim is a proof only if it is proved):
+  · i1 `#[rewrite()] fn step__rewritten_1()` (.semilla/intent/step.rs:3): hint: the check of `--same 'rewrite fn step__rewritten_1 in .semilla/intent/step.rs'` holds (fact a1 of the agent: holds: the closure pair fits 1 site(s) by the syntax, each with one binding (R110.1-1): `probe::check` (src/lib.rs:-6) in the expanded code of 1 call(s): src/lib.rs:6 (R119-6)); a hint pairs the old and the new code and explains no body: a claim states the behavior
+  semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
+    changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
+      MIR changes with no claim: `probe::check` (src/lib.rs:5): the full compare: `#[same(probe::check)] fn check_same() {}`; a difference: `#[change(probe::check)] fn check_change(x: u32) -> bool { … }` or `#[different(probe::check)] fn check_different() -> bool { … }`
+  changed lines: 2; stated: 2 (form: 2, sentence only: 0; 1 statement); for Semilla: 0; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 3 in entries (3 implicit), 0 in the section of R92.4-1
+  what each statement proves:
+  s.rewritten at .semilla/intent/step.rs:3 (group `step`, a1): the form holds; only it explains 2 changed line(s): src/lib.rs:6, src/lib.rs:-6
+  check: the closure pair fits 1 site(s) by the syntax, each with one binding (R110.1-1): `probe::check` (src/lib.rs:-6) in the expanded code of 1 call(s): src/lib.rs:6 (R119-6); at the first site the parameter `v` binds to `f(x)`; case table: 2 removed, 2 new
+  judgment: different: f1: case 1 (`assert !(CheckedMul(v, const u32 = 2).1: bool), overflow Mul(v, const u32 = 2)` is `fails`): removed (before: a panic (`assert !(CheckedMul(v, const u32 = 2).1: bool), overflow Mul(v, const u32 = 2)`))
+  causes: hidden effects: 1 changed check (`overflow: f(x) * 2` → `overflow: f(x) * 3`, implicit), 1 changed condition (`assert_eq!(f(x) * 2, 4)` → `assert_eq!(f(x) * 3, 4)`, implicit), 1 changed panic call (`assert_eq!(f(x) * 2, 4)` → `assert_eq!(f(x) * 3, 4)`, implicit); 0 indirect difference(s) name it as a possible cause
+  no proposal: 0 of 2 changed line(s) after the file
+  real edits:
+  item `probe::check`:
+  ◆ f1 replace (a1; R97.3-1, the form of `fn step__rewritten_1` holds at 1 site(s): `probe::check` (src/lib.rs:6); 4 case(s): 2 removed, 2 new (form); at the first site the parameter `v` binds to `f(x)`; a real edit that the statement states (statement 1)): changed literal `2` → `3` at `probe::check/S0/args[0]/rhs` [semantics · code different]
+      stated by a1: the form holds (`--same 'rewrite `fn step__rewritten_1` (the closure form, .semilla/intent/step.rs)'`)
+      case 1 (`assert !(CheckedMul(v, const u32 = 2).1: bool), overflow Mul(v, const u32 = 2)` is `fails`): removed (before: a panic (`assert !(CheckedMul(v, const u32 = 2).1: bool), overflow Mul(v, const u32 = 2)`))
+      case 2 (`assert !(CheckedMul(v, const u32 = 2).1: bool), overflow Mul(v, const u32 = 2)` is `holds`): removed (before: returns `(CheckedMul(v, const u32 = 2).0: u32)`)
+      case 3 (`assert !(CheckedMul(v, const u32 = 3).1: bool), overflow Mul(v, const u32 = 3)` is `fails`): new (after: a panic (`assert !(CheckedMul(v, const u32 = 3).1: bool), overflow Mul(v, const u32 = 3)`))
+      case 4 (`assert !(CheckedMul(v, const u32 = 3).1: bool), overflow Mul(v, const u32 = 3)` is `holds`): new (after: returns `(CheckedMul(v, const u32 = 3).0: u32)`)
+      affected bodies: probe::check
+      graph: same structure: 1 changed check (`overflow: f(x) * 2` → `overflow: f(x) * 3`, implicit), 1 changed condition (`assert_eq!(f(x) * 2, 4)` → `assert_eq!(f(x) * 3, 4)`, implicit), 1 changed panic call (`assert_eq!(f(x) * 2, 4)` → `assert_eq!(f(x) * 3, 4)`, implicit); see the case table
+      control flow: ~ check `overflow: f(x) * 2` → `overflow: f(x) * 3` (src/lib.rs:-6, src/lib.rs:6)
+      control flow: ~ branch `assert_eq!(f(x) * 2, 4)` → `assert_eq!(f(x) * 3, 4)` (src/lib.rs:-6, src/lib.rs:6)
+      control flow: ~ panic `assert_eq!(f(x) * 2, 4)` → `assert_eq!(f(x) * 3, 4)` (src/lib.rs:-6, src/lib.rs:6)
+      equivalence: MIR changes
+      expansion: `assert_eq!(f(x) * 3, 4)` at `probe::check/S0` (src/lib.rs:6): expansion changed: changed literal `2` → `3` at `expansion/S0/body/S0/scrutinee/elems[0]/operand/rhs` [semantics]
+  cover: each of the 2 changed line(s) is in a fact
+  map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  control flow: 1 body
+    probe::check (src/lib.rs:5): same structure: 1 changed condition, 1 changed check, 1 changed panic call; MIR changes
+  expansions: 1 changed
+    `assert_eq!(f(x) * 3, 4)` at `probe::check/S0` (src/lib.rs:6): expansion changed: `macro assert_eq` (crate core): changed literal `2` → `3` at `expansion/S0/body/S0/scrutinee/elems[0]/operand/rhs` [semantics]; the input of the call changes
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 0 proposed by Semilla (0 statements)
+=== positions
+◆ f1 replace (a1; R97.3-1, the form of `fn step__rewritten_1` holds at 1 site(s): `probe::check` (src/lib.rs:6); 4 case(s): 2 removed, 2 new (form); at the first site the parameter `v` binds to `f(x)`; a real edit that the statement states (statement 1)): changed literal `2` → `3` at `probe::check/S0/args[0]/rhs` [semantics · code different]
+    lines: src/lib.rs:6, src/lib.rs:-6

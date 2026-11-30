@@ -781,6 +781,14 @@ pub(crate) fn apply(input: &StepInput, bodies: &impl BodyOracle, outcome: &mut S
                                     IntentResult::Pending,
                                     format!("the check of `--same '{text}'` {WAITS} (fact {} of the agent: {})", fact.id, fact.result),
                                 ),
+                                // [R119-6] A fact that Semilla cannot check is no false claim.
+                                Some(fact) if fact.not_checked() => (
+                                    IntentResult::Claimed,
+                                    format!(
+                                        "the check of `--same '{text}'` is not checked (fact {} of the agent: {})",
+                                        fact.id, fact.result
+                                    ),
+                                ),
                                 Some(fact) => (
                                     IntentResult::False,
                                     format!("the check of `--same '{text}'` fails (fact {} of the agent: {})", fact.id, fact.result),

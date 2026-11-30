@@ -76,6 +76,29 @@ pub struct Difference {
     /// Each changed source range of the input of an expansion of the chain.
     pub inputs: Vec<String>,
     pub class: Class,
+    /// [R119-5] The source range of each node that comes from the source: a copy of a source
+    /// range (the relation `a`), or a node of a macro definition (the relation `d`).
+    pub(crate) sources: Vec<Source>,
+    /// [R119-5] The edit of the diff of the expanded code, for the fit of a fact. `None`: a call
+    /// with no partner.
+    pub(crate) at: Option<At>,
+    /// The index of the call of the difference in the outcome of the step.
+    pub(crate) call: usize,
+}
+
+/// [R119-5] The source range of a node of expanded code: the side, the file, and the range.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Source {
+    pub(crate) side: usize,
+    pub(crate) file: String,
+    pub(crate) range: (usize, usize),
+}
+
+/// [R119-5] A difference of expanded code as an edit of the diff of the two virtual crates.
+#[derive(Clone, Debug)]
+pub(crate) struct At {
+    pub(crate) crates: std::sync::Arc<super::compare::Crates>,
+    pub(crate) edit: Edit,
 }
 
 /// The source ranges that pass A gives as changed, and the changed files, of a step.
@@ -233,6 +256,29 @@ impl Context<'_, '_> {
             .collect()
     }
 
+    /// [R119-5] The source range of each node of a side that comes from the source: a copy of a
+    /// source range, or a node of a macro definition.
+    fn sources(&self, side: usize) -> Vec<Source> {
+        let found = &self.sides[side];
+        self.rows(side)
+            .into_iter()
+            .filter_map(|(row, text)| {
+                let (file_index, start, end) = row.place()?;
+                let file = found.record.file((file_index, start, end))?;
+                let source = found.tree.rust_files.get(file)?;
+                let kept = match row.relation() {
+                    "a" => semilla_syntax::marked::same_tokens(&text, source.get(start..end)?),
+                    relation => relation == "d",
+                };
+                kept.then(|| Source {
+                    side,
+                    file: file.to_string(),
+                    range: (start, end),
+                })
+            })
+            .collect()
+    }
+
     /// The expansions of the chains of the nodes of a side, from the outside to the inside.
     fn chain(&self, side: usize) -> Vec<usize> {
         let record = &self.sides[side].record;
@@ -270,6 +316,9 @@ impl Difference {
             definitions,
             inputs,
             class,
+            sources: [0, 1].into_iter().flat_map(|side| context.sources(side)).collect(),
+            at: None,
+            call: 0,
         }
     }
 

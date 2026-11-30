@@ -13,10 +13,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use semilla_syntax::Workspace;
 use semilla_syntax::marked::Marked;
+use semilla_syntax::{Edit, Workspace};
 
-use super::class::{Changed, Difference, NodeSet};
+use super::class::{At, Changed, Difference, NodeSet};
 use super::{Call, CallPairs, CallResult, Lines, Side};
 
 /// One region in a virtual file: the call pair, the region, its plain text, and its offset.
@@ -112,6 +112,44 @@ impl Virtual {
     }
 }
 
+/// [R119-5] The two virtual crates of the expanded code of the call pairs of two units, and the
+/// source place of each name of a side that is a copy of a source name: the byte range of the
+/// name in the virtual file → the file and the byte range in the source. The name record of the
+/// compiler has the meaning of a name at its source place.
+#[derive(Debug)]
+pub(crate) struct Crates {
+    pub(crate) trees: [Workspace; 2],
+    pub(crate) names: [Copies; 2],
+}
+
+impl Virtual {
+    /// [R119-5] The source place of each node of the file that is a copy of a source range.
+    fn copies(&self, side: &Side<'_>) -> Copies {
+        self.placed
+            .iter()
+            .flat_map(|placed| {
+                placed.marked.ranges.iter().filter_map(|(mark, (start, end))| {
+                    let row = placed.rows.get(mark.checked_sub(placed.first)?)?;
+                    let place = row.place().filter(|_| row.relation() == "a")?;
+                    let file = side.record.file(place)?;
+                    let source = side.tree.rust_files.get(file)?.get(place.1..place.2)?;
+                    let text = placed.marked.plain.get(*start..*end)?;
+                    semilla_syntax::marked::same_tokens(text, source)
+                        .then(|| ((placed.offset + start, placed.offset + end), (file.to_string(), place.1, place.2)))
+                })
+            })
+            .collect()
+    }
+}
+
+/// The source place of each copy of a source name in a virtual file: the byte range in the
+/// virtual file → the file and the byte range in the source.
+pub(crate) type Copies = BTreeMap<(usize, usize), (String, usize, usize)>;
+
+/// The differences of the call pairs of two units: the virtual crates, and the nodes and the
+/// edit of each difference by call pair.
+type Diffs = (Option<std::sync::Arc<Crates>>, BTreeMap<usize, Vec<([NodeSet; 2], Edit)>>);
+
 /// The compare of the calls of two units.
 pub(super) struct Compare<'s, 'a> {
     sides: &'s [Side<'a>; 2],
@@ -144,13 +182,21 @@ impl<'s, 'a> Compare<'s, 'a> {
             file
         });
         let both: Vec<usize> = changed.iter().copied().filter(|pair| pairs[*pair].iter().all(Option::is_some)).collect();
-        let mut by_pair: BTreeMap<usize, Vec<[NodeSet; 2]>> = if both.is_empty() { BTreeMap::new() } else { Self::diff(&files) };
+        let (crates, mut by_pair) = if both.is_empty() { (None, BTreeMap::new()) } else { self.diff(&files) };
         changed
             .iter()
             .map(|pair| {
                 let nodes = match pairs[*pair] {
-                    [Some(_), Some(_)] => by_pair.remove(pair).unwrap_or_default(),
-                    _ => vec![[0, 1].map(|side| Self::whole(&files[side], *pair))],
+                    [Some(_), Some(_)] => by_pair
+                        .remove(pair)
+                        .unwrap_or_default()
+                        .into_iter()
+                        .map(|(nodes, edit)| {
+                            let at = crates.clone().map(|crates| At { crates, edit });
+                            (nodes, at)
+                        })
+                        .collect(),
+                    _ => vec![([0, 1].map(|side| Self::whole(&files[side], *pair)), None)],
                 };
                 self.result(pairs[*pair], &files, nodes)
             })
@@ -176,7 +222,7 @@ impl<'s, 'a> Compare<'s, 'a> {
 
     /// The differences of each call pair: the edits of the diff of pass A on the two virtual
     /// files, each with its nodes on each side.
-    fn diff(files: &[Virtual; 2]) -> BTreeMap<usize, Vec<[NodeSet; 2]>> {
+    fn diff(&self, files: &[Virtual; 2]) -> Diffs {
         static NEXT: AtomicUsize = AtomicUsize::new(0);
         let root = std::env::temp_dir().join(format!("semilla-macros-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
         let _scratch = crate::expand::Scratch(root.clone());
@@ -188,11 +234,11 @@ impl<'s, 'a> Compare<'s, 'a> {
             Workspace::load_with_metadata(&dir, &metadata).ok()
         };
         let (Some(old), Some(new)) = (load("old", &files[0].text), load("new", &files[1].text)) else {
-            return BTreeMap::new();
+            return (None, BTreeMap::new());
         };
         let trees = [&old, &new];
         let edits = semilla_syntax::diff(&old, &new, &semilla_syntax::Renames::default());
-        let mut out: BTreeMap<usize, Vec<[NodeSet; 2]>> = BTreeMap::new();
+        let mut out: BTreeMap<usize, Vec<([NodeSet; 2], Edit)>> = BTreeMap::new();
         edits
             .iter()
             .filter(|edit| edit.view != semilla_core::View::File)
@@ -202,14 +248,16 @@ impl<'s, 'a> Compare<'s, 'a> {
                     .iter()
                     .enumerate()
                     .find_map(|(side, range)| files[side].pair_at(range.as_ref()?.0))?;
-                Some((pair, [0, 1].map(|side| ranges[side].map_or_default(|range| files[side].nodes(range)))))
+                let nodes = [0, 1].map(|side| ranges[side].map_or_default(|range| files[side].nodes(range)));
+                Some((pair, (nodes, edit.clone())))
             })
-            .for_each(|(pair, nodes)| out.entry(pair).or_default().push(nodes));
-        out
+            .for_each(|(pair, found)| out.entry(pair).or_default().push(found));
+        let names = [0, 1].map(|side| files[side].copies(&self.sides[side]));
+        (Some(std::sync::Arc::new(Crates { trees: [old, new], names })), out)
     }
 
     /// The result of one call pair: its name, its places, and its differences with their data.
-    fn result(&self, pair: [Option<usize>; 2], files: &[Virtual; 2], nodes: Vec<[NodeSet; 2]>) -> CallResult {
+    fn result(&self, pair: [Option<usize>; 2], files: &[Virtual; 2], nodes: Vec<([NodeSet; 2], Option<At>)>) -> CallResult {
         let calls = [0, 1].map(|side| pair[side].map(|index| &self.sides[side].calls[index]));
         let name = (0..2)
             .find_map(|side| Some(self.sides[side].record.expansion(calls[side]?.top)?.n.clone()))
@@ -217,9 +265,10 @@ impl<'s, 'a> Compare<'s, 'a> {
         let places = [0, 1].map(|side| calls[side].and_then(|call| self.sides[side].place_text(call)));
         let differences = nodes
             .into_iter()
-            .filter(|sets| sets.iter().any(|set| !set.is_empty()))
-            .map(|sets| {
-                Difference::new(&super::class::Context {
+            .filter(|(sets, _)| sets.iter().any(|set| !set.is_empty()))
+            .map(|(sets, at)| Difference {
+                at,
+                ..Difference::new(&super::class::Context {
                     sides: self.sides,
                     files,
                     changed: self.changed,
@@ -227,6 +276,12 @@ impl<'s, 'a> Compare<'s, 'a> {
                 })
             })
             .collect();
-        CallResult { name, places, differences }
+        let ranges = [0, 1].map(|side| calls[side].and_then(|call| call.place.clone()));
+        CallResult {
+            name,
+            places,
+            differences,
+            ranges,
+        }
     }
 }

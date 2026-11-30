@@ -48,29 +48,27 @@ fn limit_half(s: &mut Step) {
     s.rewritten_in(after::shop::tests::checks_the_limit, || 10, || 5, "The test checks the new limit.");
 }
 === expected
-exit: 1
-rejected: step 0 "the change" is not stored
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  ✗ fact a2 of the agent is false: `--same 'rewrite fn limit_half__rewritten_in_2 in .semilla/intent/step.rs'`
-  ✗ the intent claim i2 `#[rewrite(shop::tests::checks_the_limit)] fn limit_half__rewritten_in_2()` (.semilla/intent/step.rs:4): false: the check of `--same 'rewrite fn limit_half__rewritten_in_2 in .semilla/intent/step.rs'` fails (fact a2 of the agent: not placed: no site by the syntax (R110.1-1): the changed code at `shop::tests::checks_the_limit` (src/lib.rs:-13) is inside a macro call `assert_eq!`: Semilla checks it on the expanded code (not built yet) (R116-5))
-
   facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
   ✓ a1 same: rewrite `fn limit_half__rewritten_in_1` (the closure form, .semilla/intent/step.rs) (holds: the closure pair fits 1 site(s) by the syntax, each with one binding (R110.1-1): `shop::tests::limit` (src/lib.rs:-8))
       places: shop::tests::limit/tail/rhs
       entries, in the list below: f2
-  ✗ a2 same: rewrite `fn limit_half__rewritten_in_2` (the closure form, .semilla/intent/step.rs) (not placed: no site by the syntax (R110.1-1): the changed code at `shop::tests::checks_the_limit` (src/lib.rs:-13) is inside a macro call `assert_eq!`: Semilla checks it on the expanded code (not built yet) (R116-5))
+  ✓ a2 same: rewrite `fn limit_half__rewritten_in_2` (the closure form, .semilla/intent/step.rs) (holds: the closure pair fits 1 site(s) by the syntax, each with one binding (R110.1-1): `shop::tests::checks_the_limit` (src/lib.rs:-13) in the expanded code of 1 call(s): src/lib.rs:11 (R119-6))
+      places: shop::tests::checks_the_limit/S0/args[1]
+      entries, in the list below: f1
   intent (0 claim(s), 2 hint(s); a claim is a proof only if it is proved):
   · i1 `#[rewrite(shop::tests::limit)] fn limit_half__rewritten_in_1()` (.semilla/intent/step.rs:3): hint: the check of `--same 'rewrite fn limit_half__rewritten_in_1 in .semilla/intent/step.rs'` holds (fact a1 of the agent: holds: the closure pair fits 1 site(s) by the syntax, each with one binding (R110.1-1): `shop::tests::limit` (src/lib.rs:-8)); a hint pairs the old and the new code and explains no body: a claim states the behavior
-  ✗ i2 `#[rewrite(shop::tests::checks_the_limit)] fn limit_half__rewritten_in_2()` (.semilla/intent/step.rs:4): false: the check of `--same 'rewrite fn limit_half__rewritten_in_2 in .semilla/intent/step.rs'` fails (fact a2 of the agent: not placed: no site by the syntax (R110.1-1): the changed code at `shop::tests::checks_the_limit` (src/lib.rs:-13) is inside a macro call `assert_eq!`: Semilla checks it on the expanded code (not built yet) (R116-5))
-      the input is an exact input of the two versions: correct the claim or the code
+  · i2 `#[rewrite(shop::tests::checks_the_limit)] fn limit_half__rewritten_in_2()` (.semilla/intent/step.rs:4): hint: the check of `--same 'rewrite fn limit_half__rewritten_in_2 in .semilla/intent/step.rs'` holds (fact a2 of the agent: holds: the closure pair fits 1 site(s) by the syntax, each with one binding (R110.1-1): `shop::tests::checks_the_limit` (src/lib.rs:-13) in the expanded code of 1 call(s): src/lib.rs:11 (R119-6)); a hint pairs the old and the new code and explains no body: a claim states the behavior
   semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
-    ✗ false: i2 `#[rewrite(shop::tests::checks_the_limit)] fn limit_half__rewritten_in_2()`: the check of `--same 'rewrite fn limit_half__rewritten_in_2 in .semilla/intent/step.rs'` fails (fact a2 of the agent: not placed: no site by the syntax (R110.1-1): the changed code at `shop::tests::checks_the_limit` (src/lib.rs:-13) is inside a macro call `assert_eq!`: Semilla checks it on the expanded code (not built yet) (R116-5))
       note: the claims give no anchor: the intent crate has 2 error(s) of rustc and 2 error(s) of Semilla (`semilla intent check` shows them)
     changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
       MIR changes with no claim: `shop::tests::checks_the_limit` (src/lib.rs:12): no template: test, bench, or example code (the intent crate links the libraries only, design 78)
       MIR changes with no claim: `shop::tests::limit` (src/lib.rs:7): no template: test, bench, or example code (the intent crate links the libraries only, design 78)
-  changed lines: 4; stated: 2 (form: 2, sentence only: 0; 2 statements, 1 explain no line); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); changed nodes: 2 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 2 in entries (2 implicit), 0 in the section of R92.4-1
+  changed lines: 4; stated: 4 (form: 4, sentence only: 0; 2 statements); for Semilla: 0; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); changed nodes: 2 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 2 in entries (2 implicit), 0 in the section of R92.4-1
   the errors of the intent files (the compiler; each statement at an error is false):
   > error[E0433]: cannot find `tests` in `shop`
   >  --> .semilla/intent/step.rs:3:33
@@ -115,13 +113,15 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   check: the closure pair fits 1 site(s) by the syntax, each with one binding (R110.1-1): `shop::tests::limit` (src/lib.rs:-8)
   judgment: not decided: no compiled form of the fact: the compiler gives an error at this statement: error[E0433]: cannot find `tests` in `shop`
   causes: no control-flow change; 0 indirect difference(s) name it as a possible cause
-  s.rewritten_in at .semilla/intent/step.rs:4 (group `limit_half`, a2): not placed; only it explains 0 changed line(s)
-  cause: no site by the syntax (R110.1-1): the changed code at `shop::tests::checks_the_limit` (src/lib.rs:-13) is inside a macro call `assert_eq!`: Semilla checks it on the expanded code (not built yet) (R116-5)
+  s.rewritten_in at .semilla/intent/step.rs:4 (group `limit_half`, a2): the form holds; only it explains 2 changed line(s): src/lib.rs:13, src/lib.rs:-13
+  check: the closure pair fits 1 site(s) by the syntax, each with one binding (R110.1-1): `shop::tests::checks_the_limit` (src/lib.rs:-13) in the expanded code of 1 call(s): src/lib.rs:11 (R119-6)
+  judgment: not decided: no compiled form of the fact: the compiler gives an error at this statement: error[E0433]: cannot find `tests` in `shop`
+  causes: hidden effects: 1 changed condition (`assert_eq!(limit(100), 10)` → `assert_eq!(limit(100), 5)`, implicit), 1 changed panic call (`assert_eq!(limit(100), 10)` → `assert_eq!(limit(100), 5)`, implicit); 0 indirect difference(s) name it as a possible cause
   no proposal: 0 of 4 changed line(s) after the file
   real edits:
   item `shop::tests::checks_the_limit`:
-  ◆ f1 replace (Semilla; R90.2-2, 2 changed MIR elements): changed literal `10` → `5` at `shop::tests::checks_the_limit/S0/args[1]` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed condition (`assert_eq!(limit(100), 10)` → `assert_eq!(limit(100), 5)`, implicit), 1 changed panic call (`assert_eq!(limit(100), 10)` → `assert_eq!(limit(100), 5)`, implicit)); to confirm it: `s.changed("shop::tests::checks_the_limit", "");`
+  ◆ f1 replace (a2; R90.2-2, 2 changed MIR elements): changed literal `10` → `5` at `shop::tests::checks_the_limit/S0/args[1]` [semantics · code different]
+      stated by a2: the form holds (`--same 'rewrite `fn limit_half__rewritten_in_2` (the closure form, .semilla/intent/step.rs)'`)
       affected bodies: shop::tests::checks_the_limit
       graph: same structure: 1 changed condition (`assert_eq!(limit(100), 10)` → `assert_eq!(limit(100), 5)`, implicit), 1 changed panic call (`assert_eq!(limit(100), 10)` → `assert_eq!(limit(100), 5)`, implicit)
       control flow: ~ branch `assert_eq!(limit(100), 10)` → `assert_eq!(limit(100), 5)` (src/lib.rs:-13, src/lib.rs:13)
@@ -142,6 +142,10 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   expansions: 1 changed, 1 equal
     `assert_eq!(limit(100), 5)` at `shop::tests::checks_the_limit/S0` (src/lib.rs:13): expansion changed: `macro assert_eq` (crate core): changed literal `10` → `5` at `expansion/S0/body/S0/scrutinee/elems[1]/operand` [semantics]; the input of the call changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
-correct the intent file `.semilla/intent/step.rs` (each error and each false statement is above; `semilla intent check .semilla/intent/step.rs` checks the references and the types), then run: semilla step 'the change' --intent '.semilla/intent/step.rs'
+
+remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no proposal; 0 proposed by Semilla (0 statements)
 === positions
-none: the runner has no accepted step for this case
+◆ f1 replace (a2; R90.2-2, 2 changed MIR elements): changed literal `10` → `5` at `shop::tests::checks_the_limit/S0/args[1]` [semantics · code different]
+    lines: src/lib.rs:13, src/lib.rs:-13
+◆ f2 replace (a1; R90.2-2, 1 changed MIR element): changed literal `10` → `20` at `shop::tests::limit/tail/rhs` [semantics · code different]
+    lines: src/lib.rs:8, src/lib.rs:-8
