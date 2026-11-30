@@ -74,25 +74,25 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   no proposal: 0 of 4 changed line(s) after the file
   real edits:
   item `shop::Cart::total`:
-  ◆ f1 replace (Semilla; R90.2-2, 2 changed MIR elements): 2 site(s): changed expression `self.items.len()` → `self.count` [semantics · code different]
+  ◆ f1 replace (Semilla; R90.2-2, 2 changed MIR elements): changed expression `self.items.len()` → `self.count` at `shop::Cart::twice/tail/lhs` [semantics · code different]
       proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 1 point(s) go away (graph: −1 call (`Vec::<u32>::len`), 1 changed check (`overflow: self.items.len() * 2` → `overflow: self.count * 2`, implicit), +1 arrow, −2 arrows); to confirm it: `#[change(shop::Cart::total, reason = "")] fn total_sentence() {}`
-      in: shop::Cart::total, shop::Cart::twice
-      affected bodies: shop::Cart::total, shop::Cart::twice
+      affected bodies: shop::Cart::twice
       graph: −1 call (`Vec::<u32>::len`), 1 changed check (`overflow: self.items.len() * 2` → `overflow: self.count * 2`, implicit), +1 arrow, −2 arrows
       control flow: − call `Vec::<u32>::len` (src/lib.rs:-12): return → check `overflow: self.items.len() * 2`
       control flow: ~ check `overflow: self.items.len() * 2` → `overflow: self.count * 2` (src/lib.rs:-12, src/lib.rs:12)
       control flow: + arrow entry (src/lib.rs:11) → check `overflow: self.count * 2` (src/lib.rs:12)
       control flow: … 1 more (semilla expand --step 0)
-      equivalence: `shop::Cart::total`: MIR changes
       equivalence: `shop::Cart::twice`: MIR changes
   ◆ f2 replace (a1; R97.3-1, the form of `fn count` holds at 1 site(s): `shop::Cart::total` (src/lib.rs:8); 1 case(s): 1 changed (form); at the first site the parameter `c` binds to `self`; a real edit that the statement states (statement 1)): changed expression `shop::Cart::total/tail/lhs`: `self . items . len ()` → `self . count` [semantics · code different]
       stated by a1: the form holds (`--same 'rewrite `fn count` (the closure form, .semilla/intent/step.rs)'`)
       case 1 (each input): changed (the result: `(((*c).Cart.items: Vec<u32>).Vec.len: usize)` → `((*c).Cart.count: usize)`; the effects: assume(Le((((*c).Cart.items: Vec<u32>).Vec.len: usize), const usize = unevaluated MAX_SLICE_LEN::<T> @MAX_SLICE_LEN)) → none)
+      affected bodies: shop::Cart::total
       graph: −1 call (`Vec::<u32>::len`), 1 changed check (`overflow: self.items.len() + self.items.len()` → `overflow: self.count + self.items.len()`, implicit), +1 arrow, −2 arrows; see the case table
       control flow: − call `Vec::<u32>::len` (src/lib.rs:-8): return → call `Vec::<u32>::len`
       control flow: ~ check `overflow: self.items.len() + self.items.len()` → `overflow: self.count + self.items.len()` (src/lib.rs:-8, src/lib.rs:8)
       control flow: + arrow entry (src/lib.rs:7) → call `Vec::<u32>::len` (src/lib.rs:8)
       control flow: … 1 more (semilla expand --step 0)
+      equivalence: `shop::Cart::total`: MIR changes
   cover: each of the 4 changed line(s) is in a fact
   map check: 2 compiled difference(s): 2 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   control flow: 2 bodies
@@ -103,7 +103,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
 
 remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no proposal; 2 proposed by Semilla (1 statement)
 === positions
-◆ f1 replace (Semilla; R90.2-2, 2 changed MIR elements): 2 site(s): changed expression `self.items.len()` → `self.count` [semantics · code different]
-    lines: src/lib.rs:8, src/lib.rs:12, src/lib.rs:-8, src/lib.rs:-12
+◆ f1 replace (Semilla; R90.2-2, 2 changed MIR elements): changed expression `self.items.len()` → `self.count` at `shop::Cart::twice/tail/lhs` [semantics · code different]
+    lines: src/lib.rs:12, src/lib.rs:-12
 ◆ f2 replace (a1; R97.3-1, the form of `fn count` holds at 1 site(s): `shop::Cart::total` (src/lib.rs:8); 1 case(s): 1 changed (form); at the first site the parameter `c` binds to `self`; a real edit that the statement states (statement 1)): changed expression `shop::Cart::total/tail/lhs`: `self . items . len ()` → `self . count` [semantics · code different]
     lines: src/lib.rs:8, src/lib.rs:-8

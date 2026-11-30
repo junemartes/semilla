@@ -12236,7 +12236,7 @@ fn a_fact_with_changed_branches_does_not_fold_with_a_fact_whose_branches_stay() 
     };
     let mut facts = vec![fact("demo::f", false), fact("demo::g", true), fact("demo::h", false)];
     let mut fact_of = vec![Some(0), Some(1), Some(2)];
-    edits::fold(&mut facts, &mut fact_of);
+    edits::fold(&mut facts, &mut fact_of, |_| None);
     let texts: Vec<(&str, Option<&str>)> = facts.iter().map(|fact| (fact.description.as_str(), fact.branches.as_deref())).collect();
     assert_eq!(
         texts,

@@ -3008,7 +3008,8 @@ pub(crate) fn verify_core<'a, B: BodyOracle, E: ExprOracle>(
 
     if derive_edits {
         edits::fold_macro_renames(&mut report.facts, &mut fact_of, input.before, input.after);
-        edits::fold(&mut report.facts, &mut fact_of);
+        let scopes = agent::Scopes::of(input, &renames);
+        edits::fold(&mut report.facts, &mut fact_of, |fact| scopes.statement(fact));
     }
     followers.notes(&mut report.facts, &body_index);
     // Part B item 4 of batch 5j: a failed check build gives the same long error to `compare` and

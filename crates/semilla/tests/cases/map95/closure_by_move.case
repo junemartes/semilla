@@ -29,8 +29,8 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   changed lines: 3; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 3; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 3 (2 statements); no proposal: 0 (0 hunks); changed nodes: 3 in 3 entries, 3 real edits, 0 not mapped; control-flow changes: 13 in entries (1 implicit), 0 in the section of R92.4-1
   real edits:
   item `depot::total`:
-  ◆ f1 add (Semilla; R90.2-3, a body of the new MIR only): changed pattern `n` → `part` at `depot::total/S0/pat` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: added code with no partner: a part of `depot::total`; Semilla found no partner; to confirm it: `s.changed(after::depot::total, "");`
+  ◆ f1 replace (Semilla; R120.7-2, a changed node of a body that the compare has on one side only): changed pattern `n` → `part` at `depot::total/S0/pat` [semantics · code different]
+      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed `drop` point (`s: alloc::string::String` → `part: {closure}`, implicit)); to confirm it: `s.changed(after::depot::total, "");`
       affected bodies: depot::total (with 2 other edits of this body)
       graph: same structure: 1 changed `drop` point (`s: alloc::string::String` → `part: {closure}`, implicit)
       control flow: ~ drop `s: alloc::string::String` → `part: {closure}` (src/lib.rs:-4, src/lib.rs:5)
@@ -59,7 +59,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
 
 remaining diff: 0 hunk(s), 0 of 3 changed line(s) with no proposal; 3 proposed by Semilla (2 statements)
 === positions
-◆ f1 add (Semilla; R90.2-3, a body of the new MIR only): changed pattern `n` → `part` at `depot::total/S0/pat` [semantics · code different]
+◆ f1 replace (Semilla; R120.7-2, a changed node of a body that the compare has on one side only): changed pattern `n` → `part` at `depot::total/S0/pat` [semantics · code different]
     lines: src/lib.rs:2, src/lib.rs:-2
 ◆ f2 replace (Semilla; R90.2-2, 4 changed MIR elements): changed expression `a.wrapping_add(s.len())` → `move |x: usize| x.wrapping_add(s.len())` at `depot::total/S0/init` [semantics · code different]
     lines: src/lib.rs:2, src/lib.rs:-2

@@ -30,7 +30,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   changed lines: 2; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 3 in the section of R92.4-1
   real edits:
   item `depot::limit`:
-  ◆ f1 add (Semilla; R90.2-3, a body of the new MIR only): attributes of `depot::limit`: changed `#[cfg(unix)]` → `#[cfg(windows)]` [attribute · code different]
+  ◆ f1 replace (Semilla; R120.7-2, a changed node of a body that the compare has on one side only): attributes of `depot::limit`: changed `#[cfg(unix)]` → `#[cfg(windows)]` [attribute · code different]
       proposed by Semilla, not confirmed by the agent: a spotlight: a changed `cfg` attribute (`cfg`); to confirm it: `s.reason_for("depot::limit", "");`
       ! the compiled code changes: depot::limit
       graph: no graph change of its own
@@ -49,5 +49,5 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
 
 remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 2 proposed by Semilla (1 statement)
 === positions
-◆ f1 add (Semilla; R90.2-3, a body of the new MIR only): attributes of `depot::limit`: changed `#[cfg(unix)]` → `#[cfg(windows)]` [attribute · code different]
+◆ f1 replace (Semilla; R120.7-2, a changed node of a body that the compare has on one side only): attributes of `depot::limit`: changed `#[cfg(unix)]` → `#[cfg(windows)]` [attribute · code different]
     lines: src/lib.rs:4, src/lib.rs:-4

@@ -250,7 +250,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   ◆ f3 move (a2; R90.2-5, the pair check holds; equal code under the maps (R104.1-3, R106.3-1): the compiled code of 1 body(ies) is equal under the name map and the pair of types `fn view`): moved `shop::View::push_item` → `shop::Core::push_item` [move · code equal]
       stated by a2: the form holds (`--same 'move shop::View::push_item shop::Core::push_item'`)
   item `shop::View::sum_items`:
-  ◆ f4 move (a4; R90.2-5, the pair check holds; a pair with 1 other entries (R104.1-3): f9; the compiled code of 1 of 1 body(ies) differs under the name map): moved `shop::View::sum_items` → `shop::Core::sum_items` [move · code equal]
+  ◆ f4 move (a4; R90.2-5, the pair check holds; a pair with 1 other entries (R104.1-3): f9; the compiled code of 1 of 1 body(ies) differs under the name map): moved `shop::View::sum_items` → `shop::Core::sum_items` [move · 1 of 1 bodies differ]
       stated by a4: the form holds (`--same 'move shop::View::sum_items shop::Core::sum_items'`)
   syntax only:
   item `shop::View`:
@@ -302,7 +302,7 @@ remaining diff: 0 hunk(s), 0 of 25 changed line(s) with no proposal; 14 proposed
     no position
 ◆ f3 move (a2; R90.2-5, the pair check holds; equal code under the maps (R104.1-3, R106.3-1): the compiled code of 1 body(ies) is equal under the name map and the pair of types `fn view`): moved `shop::View::push_item` → `shop::Core::push_item` [move · code equal]
     no position
-◆ f4 move (a4; R90.2-5, the pair check holds; a pair with 1 other entries (R104.1-3): f9; the compiled code of 1 of 1 body(ies) differs under the name map): moved `shop::View::sum_items` → `shop::Core::sum_items` [move · code equal]
+◆ f4 move (a4; R90.2-5, the pair check holds; a pair with 1 other entries (R104.1-3): f9; the compiled code of 1 of 1 body(ies) differs under the name map): moved `shop::View::sum_items` → `shop::Core::sum_items` [move · 1 of 1 bodies differ]
     no position
 ◆ f7 delete, syntax only (a1; R92.3-1, no MIR element and no partner; reached from `shop::Core::add`, `shop::Core::again`, `shop::Core::reset`, `shop::Core::total` (the name record); 3 nodes; the compiled code of this entry and of f8, f10 is one type change of a statement of the agent (R106.15-2)): removed `shop::View` [removed · no code]
     lines: src/lib.rs:-6-10

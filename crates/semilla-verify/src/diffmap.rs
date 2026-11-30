@@ -24,6 +24,7 @@ use semilla_syntax::{Edit, EditKind, ItemKind, Workspace};
 use crate::StepOutcome;
 
 mod control;
+mod trim;
 pub(crate) use control::{CONTROL_WORDS, RULE_CONTROL};
 
 pub const RULE_SAME: &str = "R90.2-1";
@@ -98,6 +99,20 @@ fn item_kind(anchor: Option<&semilla_core::Anchor>, tree: &Workspace) -> Option<
     anchor.and_then(|anchor| tree.items.get(&anchor.item)).map(|item| item.kind)
 }
 
+/// [R120.7-1] True for an edit of a `const` or a `static` whose type by the compiler (`type_of`,
+/// the name record) is the same in the two trees. With no record of a tree: false.
+fn same_value_type(edit: &Edit, trees: [&Workspace; 2]) -> bool {
+    let [Some(old), Some(new)] = [(&edit.before, trees[0]), (&edit.after, trees[1])].map(|(anchor, tree)| {
+        let anchor = anchor.as_ref()?;
+        matches!(item_kind(Some(anchor), tree), Some(ItemKind::Const | ItemKind::Static))
+            .then(|| tree.value_type(&anchor.item))
+            .flatten()
+    }) else {
+        return false;
+    };
+    old == new
+}
+
 /// The type of a field (`T.x`) or the enum of a variant (`E::V`).
 fn owner_type(path: &str, kind: ItemKind) -> &str {
     let cut = if kind == ItemKind::Field { path.rfind('.') } else { path.rfind("::") };
@@ -120,6 +135,9 @@ fn is_type_change(edit: &Edit, trees: [&Workspace; 2]) -> bool {
         return true;
     }
     match edit.kind {
+        // [R120.7-1] A `const` or a `static` whose type by the compiler is the same on the two
+        // sides: the edit changes its value, not its type.
+        EditKind::Signature if same_value_type(edit, trees) => false,
         EditKind::Signature => !kinds.iter().flatten().any(|kind| *kind == ItemKind::Macro),
         // [R92.6-1] The member list of a variant is a part of the definition of its enum.
         EditKind::Members => kinds
@@ -197,11 +215,29 @@ pub fn node_kind(edit: &Edit, mir: Option<&NodeMir>, fact: Option<&Fact>, trees:
         let count = paired[0].max(paired[1]) + alone[0] + alone[1];
         return NodeKind::new(EntryKind::Replace, false, RULE_REPLACE, elements(count, "changed"));
     }
+    // [R120.7-1] A new value of a `const` or a `static` with the same type: the compiled code
+    // of its uses has the value, so the edit is no syntax only, also with no element of its own.
+    if edit.kind == EditKind::Signature && same_value_type(edit, trees) {
+        return NodeKind::new(
+            EntryKind::Replace,
+            false,
+            RULE_VALUE,
+            "a changed declaration with the same type by the compiler; the uses with a MIR change are its bodies".into(),
+        );
+    }
     let mir = mir.cloned().unwrap_or_default();
     if mir.one_side {
         return match edit.kind {
             EditKind::ItemRemoved | EditKind::Deleted => NodeKind::new(EntryKind::Delete, false, RULE_ADD, "a body of the old MIR only".into()),
-            _ => NodeKind::new(EntryKind::Add, false, RULE_ADD, "a body of the new MIR only".into()),
+            EditKind::ItemAdded | EditKind::Inserted => NodeKind::new(EntryKind::Add, false, RULE_ADD, "a body of the new MIR only".into()),
+            // [R120.7-2] A changed node in a body that the compare has on one side only: the
+            // edit changes the node, so the kind is a change; the compare gives no element.
+            _ => NodeKind::new(
+                EntryKind::Replace,
+                false,
+                RULE_ONE_SIDE,
+                "a changed node of a body that the compare has on one side only".into(),
+            ),
         };
     }
     // A doc text, a comment, a visibility, and an attribute have no MIR element of their own.
@@ -576,6 +612,10 @@ fn one_change<'a>(nodes: impl Iterator<Item = &'a mut NodeKind>) {
 }
 
 const RULE_ONE_CHANGE: &str = "R92.6-1";
+/// [R120.7-1] The rule of a changed value of a `const` or a `static` with the same type.
+const RULE_VALUE: &str = "R120.7-1";
+/// [R120.7-2] The rule of a changed node in a body of one MIR side only.
+const RULE_ONE_SIDE: &str = "R120.7-2";
 
 /// [R104.8-1] The rule of a call that does one more thing than the counterpart of a changed
 /// signature.
@@ -895,6 +935,7 @@ fn move_lines(flow: &mut semilla_core::report::FlowReport, from: &str, into: &st
 /// other nodes gives a new fact with the nodes of the set (design 97). The old fact keeps its
 /// text and its other nodes, as a split by kind does (R92.7-1).
 pub(crate) fn split_off(outcome: &mut StepOutcome, trees: [&Workspace; 2], map: &mut AstMap, indices: &[usize], moved: &BTreeSet<usize>) {
+    let left = trim::Left::before(outcome, moved);
     let count = outcome.report.facts.len();
     let place_of: BTreeMap<usize, usize> = indices.iter().enumerate().map(|(place, index)| (*index, place)).collect();
     let mut next_id = outcome
@@ -937,6 +978,8 @@ pub(crate) fn split_off(outcome: &mut StepOutcome, trees: [&Workspace; 2], map: 
             outcome.fact_of[index] = Some(at);
         }
     }
+    // [R120.5-1] A fact that keeps nodes keeps only the parts of its own nodes.
+    left.trim(outcome);
     for (entry, index) in map.entries.iter_mut().zip(indices) {
         if let Some(fact) = outcome
             .fact_of
