@@ -51,7 +51,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       equivalence: MIR changes alone; the body: MIR changes
       comment above line 5, no edit in this step (src/lib.rs:4): `// One unit more for the box.`
   ◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies; 3 nodes): type `u32` → `u64` in 3 places: parameter `x` of `shop::price`, parameter `n` of `shop::price`, return type of `shop::price` (the public API can change: a different crate can use the item) [declaration · code different]
-      proposed by Semilla, not confirmed by the agent: a changed declaration; each use whose only change is the counterpart follows it; to confirm it: `s.changed(after::shop::price, "");`
+      proposed by Semilla, not confirmed by the agent: a changed declaration; the entry has no line of a use; to confirm it: `s.changed(after::shop::price, "");`
       affected bodies: shop::price (with 4 other edits of this body)
       through: `shop::price` (1 body)
       graph: same structure: 1 changed check (`overflow: n + 1` → `overflow: n + 2`, implicit)

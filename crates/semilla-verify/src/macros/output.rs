@@ -59,6 +59,23 @@ impl<'a> Edits<'a> {
 
     /// The edits whose changed ranges hold a source or an input of a difference.
     fn sources(&self, difference: &Difference) -> BTreeSet<usize> {
+        self.touched(difference.sources.iter().chain(&difference.input_at))
+    }
+
+    /// [R119-17] The entries of the edits whose changed ranges hold a node of the difference
+    /// (not an input of its chain).
+    /// With no such edit (a name that only a pair of items changes), the entries whose lines
+    /// hold a node of the difference (R119-12).
+    fn copied(&self, difference: &Difference) -> BTreeSet<usize> {
+        let touched = self.touched(difference.sources.iter());
+        if touched.is_empty() {
+            return self.holding(difference.sources.iter());
+        }
+        touched.into_iter().filter_map(|edit| self.entry(edit)).collect()
+    }
+
+    /// The edits whose changed ranges hold one of the source ranges.
+    fn touched<'s>(&self, all: impl Iterator<Item = &'s Source>) -> BTreeSet<usize> {
         let touches = |edit: &Ranges, source: &Source| {
             edit[source.side].as_ref().is_some_and(|(file, list)| {
                 *file == source.file
@@ -67,7 +84,7 @@ impl<'a> Edits<'a> {
                         .any(|(from, to)| *from < source.range.1.max(source.range.0 + 1) && source.range.0 < *to)
             })
         };
-        let all: Vec<&Source> = difference.sources.iter().chain(&difference.input_at).collect();
+        let all: Vec<&Source> = all.collect();
         self.ranges
             .iter()
             .enumerate()
@@ -80,16 +97,16 @@ impl<'a> Edits<'a> {
     /// a difference that no edit of pass A holds: a pair of items (a rename, a move) has an
     /// entry and its lines, and no edit at a name that only the pair changes.
     fn held(&self, difference: &Difference) -> BTreeSet<usize> {
+        self.holding(difference.sources.iter().chain(&difference.input_at))
+    }
+
+    /// The entries whose changed lines hold one of the source ranges.
+    fn holding<'s>(&self, sources: impl Iterator<Item = &'s Source>) -> BTreeSet<usize> {
         let lines = |source: &Source| {
             let text = self.trees[source.side].rust_files.get(&source.file)?;
             Some((Lines::pos(text, source.range.0).0, Lines::pos(text, source.range.1).0))
         };
-        let all: Vec<(&Source, (usize, usize))> = difference
-            .sources
-            .iter()
-            .chain(&difference.input_at)
-            .filter_map(|source| Some((source, lines(source)?)))
-            .collect();
+        let all: Vec<(&Source, (usize, usize))> = sources.filter_map(|source| Some((source, lines(source)?))).collect();
         self.outcome
             .report
             .facts
@@ -314,8 +331,16 @@ pub(crate) fn apply(input: &crate::StepInput, outcome: &mut crate::StepOutcome) 
         } else {
             sources.iter().filter_map(|edit| edits.entry(*edit)).collect()
         };
-        let unexplained: Vec<usize> = entries.iter().copied().filter(|fact| !edits.stated(*fact)).collect();
         let lost = sources.iter().any(|edit| edits.entry(*edit).is_none());
+        // [R119-17] Each node copies a changed source token of one entry, with no changed
+        // definition on the chain: the difference is the edit of that entry, seen through the
+        // macro. The entry already shows it, also when the input of an outer expansion (the
+        // item of `#[test]`) holds the edits of other entries.
+        if difference.copies && difference.definitions.is_empty() && !lost && edits.copied(difference).len() == 1 {
+            counts.repeats += 1;
+            continue;
+        }
+        let unexplained: Vec<usize> = entries.iter().copied().filter(|fact| !edits.stated(*fact)).collect();
         let at = unexplained.first().or(entries.first()).copied();
         let what = words(call, difference);
         let line = if !difference.definitions.is_empty() {

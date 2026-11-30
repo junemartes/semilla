@@ -68,7 +68,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       MIR changes with no claim: `demo::main` (examples/demo.rs:1): no template: test, bench, or example code (the intent crate links the libraries only, design 78)
       MIR changes with no claim: `load::main` (benches/load.rs:1): no template: test, bench, or example code (the intent crate links the libraries only, design 78)
       MIR changes with no claim: `shop::tests::probe` (src/lib.rs:6): the full compare: `#[same(shop::tests::probe)] fn probe_same() {}`; a difference: `#[change(shop::tests::probe)] fn probe_change(x: u32) -> bool { … }` or `#[different(shop::tests::probe)] fn probe_different() -> bool { … }`
-  changed lines: 6; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 6; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 6 (3 statements); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 1 open difference(s) (R119-10); changed nodes: 3 in 3 entries, 3 real edits, 0 not mapped; control-flow changes: 1 in entries (1 implicit), 0 in the section of R92.4-1
+  changed lines: 6; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 6; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 6 (3 statements); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 0 open difference(s), 1 copied edit(s) (R119-10); changed nodes: 3 in 3 entries, 3 real edits, 0 not mapped; control-flow changes: 1 in entries (1 implicit), 0 in the section of R92.4-1
   what each statement proves:
   s.intent at .semilla/intent/step.rs:3 (group `input`): shown
   check: the intent of the step: Semilla does not check it
@@ -85,7 +85,6 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       affected bodies: shop (example "demo")::main
       equivalence: MIR changes
       expansion: `println!("{}", shop::fee(200))` at `shop (example "demo")::main/S0` (examples/demo.rs:2): expansion changed: changed literal `100` → `200` at `expansion/S0/body/S0/args[0]/args[1]/args[0]` [semantics]
-      expanded code: open: it comes from f2, and no fact explains f2: `100` → `200` in the expanded code of `println!` at examples/demo.rs:2 (R119-10)
   item `shop::tests::probe`:
   ◆ f3 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `1` → `2` at `shop::tests::probe/tail/rhs` [semantics · code different]
       proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed check (`overflow: x + 1` → `overflow: x + 2`, implicit)); to confirm it: `s.changed(after::shop::tests::probe, "");`

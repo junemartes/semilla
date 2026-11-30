@@ -594,11 +594,18 @@ fn one_side_judgment(added: bool) -> String {
 /// [R119-11] The node of a field that a string names by the path of its item and its name
 /// (`shop::Point.y`): the record of the compiler names the item, and the field is a member of
 /// its node in the item tree. `None`: no such field.
+/// [R119-16] A parameter is the node that the parser names `param[NAME]` in the signature of its
+/// function (`shop::scale/sig/param[k]`, the form of a place in the output): the record of the
+/// compiler names the function, and the parameter is a node of its signature.
 fn member_node(input: &StepInput, side: usize, text: &str) -> Option<String> {
-    let (parent, field) = text.trim().rsplit_once('.')?;
-    let resolver = crate::astmap::SyntaxClaims::new([input.before, input.after]);
-    let node = format!("{}.{field}", resolver.found(side, parent)?);
     let tree = if side == 0 { input.before } else { input.after };
+    let resolver = crate::astmap::SyntaxClaims::new([input.before, input.after]);
+    if let Some((function, part)) = text.trim().split_once("/sig/param[") {
+        let anchor: semilla_core::Anchor = format!("{}/sig/param[{part}", resolver.found(side, function)?).parse().ok()?;
+        return semilla_syntax::resolve_node(tree, &anchor).map(|_| anchor.to_string());
+    }
+    let (parent, field) = text.trim().rsplit_once('.')?;
+    let node = format!("{}.{field}", resolver.found(side, parent)?);
     tree.items
         .get(&node)
         .filter(|item| item.kind == semilla_syntax::ItemKind::Field)

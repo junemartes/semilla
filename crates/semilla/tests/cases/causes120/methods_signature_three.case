@@ -67,7 +67,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::Tool::a`:
   ◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): parameter of `depot::Tool::a` `&self` → `self` (the public API can change: a different crate can use the item) [declaration · code different]
-      proposed by Semilla, not confirmed by the agent: a changed declaration; each use whose only change is the counterpart follows it; to confirm it: `s.changed("depot::Tool::a", "");`
+      proposed by Semilla, not confirmed by the agent: a changed declaration; the entry has no line of a use; to confirm it: `s.changed("depot::Tool::a", "");`
       affected bodies: depot::Tool::a, depot::use_a
       through: `depot::Tool::a` (2 bodies)
       graph: same graph (the edit keeps the control flow)
@@ -75,7 +75,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       ! public API: the compare does not cover the code of a different crate
   item `depot::Tool::b`:
   ◆ f2 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): parameter of `depot::Tool::b` `&self` → `self` (the public API can change: a different crate can use the item) [declaration · code different]
-      proposed by Semilla, not confirmed by the agent: a changed declaration; each use whose only change is the counterpart follows it; to confirm it: `s.changed("depot::Tool::b", "");`
+      proposed by Semilla, not confirmed by the agent: a changed declaration; the entry has no line of a use; to confirm it: `s.changed("depot::Tool::b", "");`
       affected bodies: depot::Tool::b
       through: `depot::Tool::b` (1 body)
       graph: same graph (the edit keeps the control flow)
@@ -83,7 +83,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       ! public API: the compare does not cover the code of a different crate
   item `depot::Tool::c`:
   ◆ f3 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): parameter of `depot::Tool::c` `&self` → `self` (the public API can change: a different crate can use the item) [declaration · code different]
-      proposed by Semilla, not confirmed by the agent: a changed declaration; each use whose only change is the counterpart follows it; to confirm it: `s.changed("depot::Tool::c", "");`
+      proposed by Semilla, not confirmed by the agent: a changed declaration; the entry has no line of a use; to confirm it: `s.changed("depot::Tool::c", "");`
       affected bodies: depot::Tool::c
       through: `depot::Tool::c` (1 body)
       graph: same graph (the edit keeps the control flow)

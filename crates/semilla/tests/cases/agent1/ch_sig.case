@@ -66,7 +66,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::wrap2`:
   ◆ f1 type change (a1; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): parameter of `depot::wrap2` added: `_y: u32` (the public API can change: a different crate can use the item) [declaration · code different]
-      stated by a1, not checked (a sentence on a scope); confirms the proposal of Semilla: a changed declaration; each use whose only change is the counterpart follows it
+      stated by a1, not checked (a sentence on a scope); confirms the proposal of Semilla: a changed declaration; the entry has no line of a use
       affected bodies: depot::wrap2
       graph: same graph (the edit keeps the control flow)
       equivalence: MIR changes

@@ -25,8 +25,10 @@ use semilla_syntax::{Edit, EditKind, ItemKind, Workspace};
 use crate::StepOutcome;
 
 mod control;
+mod member;
 mod trim;
 pub(crate) use control::{CONTROL_WORDS, RULE_CONTROL};
+pub(crate) use member::Members;
 
 pub const RULE_SAME: &str = "R90.2-1";
 pub const RULE_REPLACE: &str = "R90.2-2";

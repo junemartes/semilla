@@ -348,6 +348,8 @@ pub(crate) fn apply(input: &StepInput, bodies: &impl BodyOracle, outcome: &mut S
     }
     // [R92.6-1] [R92.7-1] The facts of one change make one fact, and each fact has one kind.
     crate::diffmap::shape(outcome, trees, &mut map, &indices);
+    // [R119-15] The uses of an added or a removed member leave its entry: one entry for each item.
+    crate::diffmap::Members::new(trees, &indices).split(outcome, &mut map);
     // [R97.4-1] [R106.17-1] The nodes of each site of a statement `#[rewrite]` make one entry:
     // the closures fit the site by their syntax (pass A).
     semilla_core::timing::phase(crate::rewrites::PHASE, || {

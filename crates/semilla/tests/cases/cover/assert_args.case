@@ -52,7 +52,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
   changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
     MIR changes with no claim: `depot::check` (src/lib.rs:10): no template: test, bench, or example code (the intent crate links the libraries only, design 78)
-  changed lines: 10; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 10; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 10 (1 statement); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 2 open difference(s) (R119-10); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 9 in entries (4 implicit), 0 in the section of R92.4-1
+  changed lines: 10; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 10; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 10 (1 statement); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 1 open difference(s), 1 copied edit(s) (R119-10); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 9 in entries (4 implicit), 0 in the section of R92.4-1
   real edits:
   item `depot::check`:
   ◆ f1 replace (Semilla; R90.2-2, 5 changed MIR elements): replace macro input `assert_eq!( v.iter().sum::<u32>(), 6 );` → `assert_eq!( v.iter().copied().sum::<u32>(), 6, "the sum" );` at `depot::check/S1` [macro · code different]
@@ -65,7 +65,6 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: … 5 more (semilla expand --step 0)
       equivalence: MIR changes
       expansion: `assert_eq!( v.iter().copied().sum::<u32>(), 6, "the sum" )` at `depot::check/S1` (src/lib.rs:12): expansion changed: changed expression `v.iter()` → `v.iter().copied()` at `expansion/S0/body/S0/scrutinee/elems[0]/operand/recv` [semantics]; changed expression `::core::option::Option::None` → `::core::option::Option::Some(format_args!("the sum"))` at `expansion/S0/body/S0/arm[0].body/S0/then/S1/args[3]` [semantics]
-      expanded code: open: it comes from f1, and no fact explains f1: `v  .iter ()` → `v  .iter () .copied ()` in the expanded code of `test!` at src/lib.rs:9 (R119-10)
       expanded code: open: it comes from f1, and no fact explains f1: `::core ::option ::Option ::None` → `::core ::option ::Option ::Some  ( format_args!("the sum") )` in the expanded code of `test!` at src/lib.rs:9 (R119-10)
   cover: each of the 10 changed line(s) is in a fact
   map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
