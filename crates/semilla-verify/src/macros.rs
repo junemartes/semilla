@@ -26,7 +26,9 @@ use semilla_core::macros::{MacroRecord, Region};
 use semilla_syntax::Workspace;
 use semilla_syntax::tree::Pos;
 
+pub(crate) use class::Source;
 pub use class::{Class, Difference, Origin};
+pub(crate) use compare::{Copies, Crates};
 
 use crate::expand::ExpansionUnit;
 
@@ -72,6 +74,9 @@ pub struct CallResult {
     /// The place of the call in each version (`FILE:LINE`).
     pub places: [Option<String>; 2],
     pub differences: Vec<Difference>,
+    /// The file and the byte range of the call in each version: one call of the source has
+    /// one range in each unit that builds it.
+    pub(crate) ranges: [Option<(String, usize, usize)>; 2],
 }
 
 /// The source places of a tree: the byte offset and the line and column of a place.
@@ -329,13 +334,38 @@ pub fn compare(versions: &Versions<'_>) -> Outcome {
             Some([Side::new(read(old)?, versions.trees[0]), Side::new(read(new)?, versions.trees[1])])
         })
         .collect();
-    let calls = pairs
+    let mut calls: Vec<CallResult> = pairs
         .iter()
         .flat_map(|sides| compare::Compare::new(sides, &changed).run(&step.pair_calls(sides)))
         .collect();
+    calls.iter_mut().enumerate().for_each(|(index, call)| {
+        call.differences.iter_mut().for_each(|difference| difference.call = index);
+    });
     let definitions: std::collections::BTreeSet<String> = pairs.iter().flat_map(|sides| changed.definitions(sides)).collect();
     Outcome {
         calls,
         definitions: definitions.into_iter().collect(),
+    }
+}
+
+impl Outcome {
+    /// [R119-5] Each difference of expanded code with a node that comes from a changed source
+    /// range of the edit `edit` of pass A (a copy of a changed token of a call, or a node of a
+    /// changed token of a macro definition), with its call.
+    pub(crate) fn of_edit(&self, trees: [&Workspace; 2], edit: &semilla_syntax::Edit) -> Vec<(&CallResult, &Difference)> {
+        let ranges = [0, 1].map(|side| ranges::Part { trees, edit, side }.ranges());
+        let touches = |source: &Source| {
+            ranges[source.side].as_ref().is_some_and(|(file, list)| {
+                *file == source.file
+                    && list
+                        .iter()
+                        .any(|(from, to)| *from < source.range.1.max(source.range.0 + 1) && source.range.0 < *to)
+            })
+        };
+        self.calls
+            .iter()
+            .flat_map(|call| call.differences.iter().map(move |difference| (call, difference)))
+            .filter(|(_, difference)| difference.sources.iter().any(touches))
+            .collect()
     }
 }

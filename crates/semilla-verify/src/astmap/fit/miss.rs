@@ -1,18 +1,16 @@
 //! [R110.3-4] The cause of a pair of code with no site (design 110, 116): the nearest place
 //! where a closure fits, the hole that binds two nodes, a path of another definition, a name
-//! that waits for the record of the compiler, or a changed node inside a macro call.
+//! that waits for the record of the compiler, or the expanded code of a changed node of a macro.
 
 use semilla_syntax::Edit;
 
 use super::node::{OTHER_DEFINITION, WAITING};
-use super::{Binds, Found, Pair, RULE_SYNTAX, Versions, place};
+use super::{Binds, Pair, RULE_SYNTAX, Versions, place};
 
 /// [R116-1] The rule of a hole that binds one node of the parser.
 const RULE_NODE: &str = "R116-1";
 /// [R116-3] The rule of a path that fits by its definition.
 const RULE_PATH: &str = "R116-3";
-/// [R116-5] The rule of a node inside a macro call.
-const RULE_MACRO: &str = "R116-5";
 
 impl Pair {
     /// The first fit of the closure of a side at a changed node, with the place of the node, its
@@ -28,8 +26,8 @@ impl Pair {
     /// [R110.3-4] The cause of a pair with no site: the first changed node where the closure of
     /// one side fits and the code of the other side does not fit the other closure. [R116-1] A
     /// hole that binds two nodes names them. [R116-3] [R112.2-1] A diagnosis fit names a path
-    /// of another definition, or a name that waits for the record of the compiler. [R116-5] A
-    /// changed node inside a macro call has no fit.
+    /// of another definition, or a name that waits for the record of the compiler. [R119-5] A
+    /// changed node of a macro has the cause of its expanded code.
     pub(super) fn miss(&self, versions: &Versions<'_>, edits: &[(usize, &Edit)]) -> String {
         let diagnosis = [0, 1].map(|side| self.first_fit(versions, side, edits, true));
         let note = |key: &str| diagnosis.iter().flatten().find_map(|(at, _, binds)| Some((at, binds.get(key)?)));
@@ -99,26 +97,10 @@ impl Pair {
             .unwrap_or_default()
     }
 
-    /// [R116-5] The cause of a pair that fits no changed node: a changed node inside a macro
-    /// call is not placed (the fit reads no token tree), else the statement is false.
+    /// [R119-5] The cause of a pair that fits no changed node: the cause of a changed node of a
+    /// macro (its expanded code), else the statement is false.
     fn no_fit(&self, versions: &Versions<'_>, edits: &[(usize, &Edit)]) -> String {
-        let in_macro = edits.iter().find_map(|(_, edit)| {
-            (0..2).find_map(|side| {
-                let anchor = [&edit.before, &edit.after][side]
-                    .as_ref()
-                    .filter(|anchor| self.in_scope(side, &anchor.item))?;
-                let node = semilla_syntax::resolve_node(versions.trees[side], anchor)?;
-                match versions.code(side).at(&anchor.item, node) {
-                    Found::Macro(name) => Some((name, place(versions.trees[side], side, anchor))),
-                    Found::Nodes(_) => None,
-                }
-            })
-        });
-        match in_macro {
-            Some((name, at)) => format!(
-                "not placed: no site by the syntax ({RULE_SYNTAX}): the changed code at {at} is inside a macro call `{name}!`: Semilla checks it on the expanded code (not built yet) ({RULE_MACRO})"
-            ),
-            None => format!("false: no site by the syntax ({RULE_SYNTAX}): the old closure fits no changed node of the scope"),
-        }
+        self.expanded_miss(versions, edits)
+            .unwrap_or_else(|| format!("false: no site by the syntax ({RULE_SYNTAX}): the old closure fits no changed node of the scope"))
     }
 }

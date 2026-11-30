@@ -1,8 +1,8 @@
-note: negative: the changed code is inside the token tree of a macro call; the fit reads no token tree, so the statement is not placed with the cause of the macro call
+note: positive: the changed code is inside the token tree of a macro call; the fit runs on the expanded code of the call, and the pair holds at its one expansion (R119-5)
 option: --intent
 option: .semilla/intent/step.rs
-exit: 1
-must_match: not placed: no site by the syntax \(R110.1-1\): the changed code at .* is inside a macro call `assert!`
+exit: 0
+must_match: in the expanded code of 1 call\(s\): src/lib.rs:2
 === both Cargo.toml
 [package]
 name = "shop"
@@ -24,33 +24,37 @@ fn step(s: &mut Step) {
     s.rewritten(|x: u32| x * 2, |x: u32| x << 1, "Use a shift.");
 }
 === expected
-exit: 1
-rejected: step 0 "the change" is not stored
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  ✗ fact a1 of the agent is false: `--same 'rewrite fn step__rewritten_1 in .semilla/intent/step.rs'`
-  ✗ the intent claim i1 `#[rewrite()] fn step__rewritten_1()` (.semilla/intent/step.rs:3): false: the check of `--same 'rewrite fn step__rewritten_1 in .semilla/intent/step.rs'` fails (fact a1 of the agent: not placed: no site by the syntax (R110.1-1): the changed code at `shop::f` (src/lib.rs:-2) is inside a macro call `assert!`: Semilla checks it on the expanded code (not built yet) (R116-5))
-
   facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
-  ✗ a1 same: rewrite `fn step__rewritten_1` (the closure form, .semilla/intent/step.rs) (not placed: no site by the syntax (R110.1-1): the changed code at `shop::f` (src/lib.rs:-2) is inside a macro call `assert!`: Semilla checks it on the expanded code (not built yet) (R116-5))
+  ✓ a1 same: rewrite `fn step__rewritten_1` (the closure form, .semilla/intent/step.rs) (holds: the closure pair fits 1 site(s) by the syntax, each with one binding (R110.1-1): `shop::f` (src/lib.rs:-2) in the expanded code of 1 call(s): src/lib.rs:2 (R119-6))
+      places: shop::f/S0/args[0]/lhs
+      entries, in the list below: f1
   intent (0 claim(s), 1 hint(s); a claim is a proof only if it is proved):
-  ✗ i1 `#[rewrite()] fn step__rewritten_1()` (.semilla/intent/step.rs:3): false: the check of `--same 'rewrite fn step__rewritten_1 in .semilla/intent/step.rs'` fails (fact a1 of the agent: not placed: no site by the syntax (R110.1-1): the changed code at `shop::f` (src/lib.rs:-2) is inside a macro call `assert!`: Semilla checks it on the expanded code (not built yet) (R116-5))
-      the input is an exact input of the two versions: correct the claim or the code
+  · i1 `#[rewrite()] fn step__rewritten_1()` (.semilla/intent/step.rs:3): hint: the check of `--same 'rewrite fn step__rewritten_1 in .semilla/intent/step.rs'` holds (fact a1 of the agent: holds: the closure pair fits 1 site(s) by the syntax, each with one binding (R110.1-1): `shop::f` (src/lib.rs:-2) in the expanded code of 1 call(s): src/lib.rs:2 (R119-6)); a hint pairs the old and the new code and explains no body: a claim states the behavior
   semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
-    ✗ false: i1 `#[rewrite()] fn step__rewritten_1()`: the check of `--same 'rewrite fn step__rewritten_1 in .semilla/intent/step.rs'` fails (fact a1 of the agent: not placed: no site by the syntax (R110.1-1): the changed code at `shop::f` (src/lib.rs:-2) is inside a macro call `assert!`: Semilla checks it on the expanded code (not built yet) (R116-5))
     changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
       MIR changes with no claim: `shop::f` (src/lib.rs:1): the full compare: `#[same(shop::f)] fn f_same() {}`; a difference: `#[change(shop::f)] fn f_change(x: u32) -> bool { … }` or `#[different(shop::f)] fn f_different() -> bool { … }`
-  changed lines: 2; stated: 0 (form: 0, sentence only: 0; 1 statement, 1 explain no line); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 11 in entries (6 implicit), 0 in the section of R92.4-1
+  changed lines: 2; stated: 2 (form: 2, sentence only: 0; 1 statement); for Semilla: 0; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 11 in entries (6 implicit), 0 in the section of R92.4-1
   what each statement proves:
-  s.rewritten at .semilla/intent/step.rs:3 (group `step`, a1): not placed; only it explains 0 changed line(s)
-  cause: no site by the syntax (R110.1-1): the changed code at `shop::f` (src/lib.rs:-2) is inside a macro call `assert!`: Semilla checks it on the expanded code (not built yet) (R116-5)
+  s.rewritten at .semilla/intent/step.rs:3 (group `step`, a1): the form holds; only it explains 2 changed line(s): src/lib.rs:2, src/lib.rs:-2
+  check: the closure pair fits 1 site(s) by the syntax, each with one binding (R110.1-1): `shop::f` (src/lib.rs:-2) in the expanded code of 1 call(s): src/lib.rs:2 (R119-6); case table: 2 removed, 2 new
+  judgment: not decided: no compiled form of the fact: no site: no changed body of the scope has the old closure body with a binding whose new code is the new closure body (R97.5-1)
+  causes: hidden effects: −1 overflow check (implicit), −1 panic (implicit), +1 arrow (implicit), −3 arrows (implicit); control flow: +1 panic (`assert!(x << 1 > 0)`), −1 panic (`assert!(x * 2 > 0)`), 1 changed condition (`x * 2 > 0` → `x << 1 > 0`), +1 arrow, −1 arrow; 0 indirect difference(s) name it as a possible cause
   no proposal: 0 of 2 changed line(s) after the file
   real edits:
   item `shop::f`:
-  ◆ f1 replace (Semilla; R90.2-2, 4 changed MIR elements): changed expression `x * 2` → `x << 1` at `shop::f/S0/args[0]/lhs` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 3 point(s) go away and 1 point(s) come in (graph: +1 panic (`assert!(x << 1 > 0)`), −1 overflow check (implicit), −2 panics (1 implicit), 1 changed condition (`x * 2 > 0` → `x << 1 > 0`), +2 arrows (1 implicit), −4 arrows (3 implicit)); to confirm it: `s.changed(after::shop::f, "");`
+  ◆ f1 replace (a1; R90.2-2, 4 changed MIR elements): changed expression `x * 2` → `x << 1` at `shop::f/S0/args[0]/lhs` [semantics · code different]
+      stated by a1: the form holds (`--same 'rewrite `fn step__rewritten_1` (the closure form, .semilla/intent/step.rs)'`)
+      case 1 (`assert !(CheckedMul(x, const u32 = 2).1: bool), overflow Mul(x, const u32 = 2)` is `fails`): removed (before: a panic (`assert !(CheckedMul(x, const u32 = 2).1: bool), overflow Mul(x, const u32 = 2)`))
+      case 2 (`assert !(CheckedMul(x, const u32 = 2).1: bool), overflow Mul(x, const u32 = 2)` is `holds`): removed (before: returns `(CheckedMul(x, const u32 = 2).0: u32)`)
+      case 3 (`assert Lt(const i32 = 1 as u32 (IntToInt), const u32 = 32), overflow Shl(x, const i32 = 1)` is `fails`): new (after: a panic (`assert Lt(const i32 = 1 as u32 (IntToInt), const u32 = 32), overflow Shl(x, const i32 = 1)`))
+      case 4 (`assert Lt(const i32 = 1 as u32 (IntToInt), const u32 = 32), overflow Shl(x, const i32 = 1)` is `holds`): new (after: returns `Shl(x, const i32 = 1)`)
       affected bodies: shop::f
-      graph: +1 panic (`assert!(x << 1 > 0)`), −1 overflow check (implicit), −2 panics (1 implicit), 1 changed condition (`x * 2 > 0` → `x << 1 > 0`), +2 arrows (1 implicit), −4 arrows (3 implicit)
+      graph: +1 panic (`assert!(x << 1 > 0)`), −1 overflow check (implicit), −2 panics (1 implicit), 1 changed condition (`x * 2 > 0` → `x << 1 > 0`), +2 arrows (1 implicit), −4 arrows (3 implicit); see the case table
       control flow: + panic `assert!(x << 1 > 0)` (src/lib.rs:2)
       control flow: − check `overflow: x * 2` (src/lib.rs:-2): ok → branch `x * 2 > 0`, fail → panic `overflow`
       control flow: − panic `overflow` (src/lib.rs:-2)
@@ -64,6 +68,8 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   expansions: 1 changed
     `assert!(x << 1 > 0)` at `shop::f/S0` (src/lib.rs:2): expansion changed: `macro assert` (crate core): change condition `x * 2` → `x << 1` at `expansion/S0/cond/operand/lhs` [semantics]; changed literal `"assertion failed: x * 2 > 0"` → `"assertion failed: x << 1 > 0"` at `expansion/S0/then/tail/args[0]` [semantics]; the input of the call changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
-correct the intent file `.semilla/intent/step.rs` (each error and each false statement is above; `semilla intent check .semilla/intent/step.rs` checks the references and the types), then run: semilla step 'the change' --intent '.semilla/intent/step.rs'
+
+remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 0 proposed by Semilla (0 statements)
 === positions
-none: the runner has no accepted step for this case
+◆ f1 replace (a1; R90.2-2, 4 changed MIR elements): changed expression `x * 2` → `x << 1` at `shop::f/S0/args[0]/lhs` [semantics · code different]
+    lines: src/lib.rs:2, src/lib.rs:-2

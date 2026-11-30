@@ -25,14 +25,16 @@ type Binds = BTreeMap<String, String>;
 /// The place of a site on one side: the item and the path of the node in the item.
 type Key = (String, String);
 
+mod expanded;
 mod miss;
 mod node;
 mod tok;
-pub(super) use node::{Code, Found, Matcher, Pattern};
+pub(super) use node::{Code, Matcher, Pattern};
 pub(super) use tok::Tok;
 
 /// One pair of code of a statement `#[rewrite]`: the pattern of each closure with its holes,
 /// and the items of its scope in each version (`None`: no scope, each changed body).
+#[derive(Clone)]
 struct Pair {
     /// The intent file and the function of the statement.
     name: (String, String),
@@ -55,6 +57,8 @@ pub(super) struct Versions<'a> {
     trees: [&'a Workspace; 2],
     codes: [Code<'a>; 2],
     resolver: SyntaxClaims<'a>,
+    /// [R119-5] The compare of the expanded code of the step, when the step has the records.
+    expanded: Option<&'a crate::macros::Outcome>,
 }
 
 impl<'a> Versions<'a> {
@@ -63,6 +67,7 @@ impl<'a> Versions<'a> {
             trees,
             codes: [Code::new(trees[0], 0), Code::new(trees[1], 1)],
             resolver: SyntaxClaims::new(trees),
+            expanded: None,
         }
     }
 
@@ -368,7 +373,8 @@ impl Pair {
                 Some(place(versions.trees[side], side, [&edit.before, &edit.after][side].as_ref()?))
             })
             .collect();
-        let miss = sites.is_empty().then(|| self.miss(versions, edits));
+        let (sites, places, wrong) = self.expanded_sites(versions, edits, sites, places);
+        let miss = wrong.or_else(|| sites.is_empty().then(|| self.miss(versions, edits)));
         Placed {
             name: self.name.clone(),
             sites,
@@ -465,8 +471,17 @@ pub(crate) struct Placed {
 /// [R106.17-1] [R110.1-1] The sites of the pairs of code of the intent files by their syntax
 /// (pass A), and the result of each statement: each site is a set of the indices of its nodes in
 /// `edits` of the step. A node is in the site of the first statement that fits it.
-pub(super) fn sites(files: &[IntentFile], trees: [&Workspace; 2], edits: &[Edit], indices: &[usize]) -> Vec<Placed> {
-    let versions = Versions::new(trees);
+pub(super) fn sites(
+    files: &[IntentFile],
+    trees: [&Workspace; 2],
+    edits: &[Edit],
+    indices: &[usize],
+    expanded: Option<&crate::macros::Outcome>,
+) -> Vec<Placed> {
+    let versions = Versions {
+        expanded,
+        ..Versions::new(trees)
+    };
     // Each node of a site, with the order, the scope, and the function of its statement.
     let mut taken: BTreeMap<usize, Owner> = BTreeMap::new();
     let mut clashes: Vec<(usize, String)> = Vec::new();

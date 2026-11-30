@@ -1,0 +1,102 @@
+note: negative (a limit): an argument and the definition of one call change in one step, each stated by a pair of code; the fact of the argument holds; the fact of the definition has one hole, and at the call whose argument changes the hole binds two values, so it fits 1 of the 2 calls and is false (R119-6)
+exit: 1
+must_match: fits the expanded code of 1 of the 2 call\(s\)
+option: --intent
+option: .semilla/intent/step.rs
+=== both Cargo.toml
+[package]
+name = "probe"
+version = "0.1.0"
+edition = "2021"
+=== old src/lib.rs
+macro_rules! pick {
+    ($a:expr) => {
+        $a + 10
+    };
+    ($a:expr, $b:expr) => {
+        $a * $b
+    };
+}
+
+pub fn arms() -> u32 {
+    pick!(1) + pick!(2) + pick!(3, 4)
+}
+=== new src/lib.rs
+macro_rules! pick {
+    ($a:expr) => {
+        $a + 20
+    };
+    ($a:expr, $b:expr) => {
+        $a * $b
+    };
+}
+
+pub fn arms() -> u32 {
+    pick!(5) + pick!(2) + pick!(3, 4)
+}
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.rs
+/// The step.
+fn step(s: &mut Step) {
+    s.rewritten(|| 1, || 5, "The first call passes 5.");
+    s.rewritten(|a: u32| a + 10, |a: u32| a + 20, "The first arm adds 20.");
+}
+=== expected
+exit: 1
+rejected: step 0 "the change" is not stored
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  ✗ fact a2 of the agent is false: `--same 'rewrite fn step__rewritten_2 in .semilla/intent/step.rs'`
+  ✗ the intent claim i2 `#[rewrite()] fn step__rewritten_2()` (.semilla/intent/step.rs:4): false: the check of `--same 'rewrite fn step__rewritten_2 in .semilla/intent/step.rs'` fails (fact a2 of the agent: false: the closure pair fits the expanded code of 1 of the 2 call(s) of the changed code at `probe::pick!` (src/lib.rs:-1); it does not fit the call `pick!` at src/lib.rs:11: `10` → `20` (R119-6))
+
+  facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
+  ✓ a1 same: rewrite `fn step__rewritten_1` (the closure form, .semilla/intent/step.rs) (holds: the closure pair fits 1 site(s) by the syntax, each with one binding (R110.1-1): `probe::arms` (src/lib.rs:-11) in the expanded code of 1 call(s): src/lib.rs:11 (R119-6))
+      places: probe::arms/tail/lhs/lhs
+      entries, in the list below: f1
+  ✗ a2 same: rewrite `fn step__rewritten_2` (the closure form, .semilla/intent/step.rs) (false: the closure pair fits the expanded code of 1 of the 2 call(s) of the changed code at `probe::pick!` (src/lib.rs:-1); it does not fit the call `pick!` at src/lib.rs:11: `10` → `20` (R119-6))
+  intent (0 claim(s), 2 hint(s); a claim is a proof only if it is proved):
+  · i1 `#[rewrite()] fn step__rewritten_1()` (.semilla/intent/step.rs:3): hint: the check of `--same 'rewrite fn step__rewritten_1 in .semilla/intent/step.rs'` holds (fact a1 of the agent: holds: the closure pair fits 1 site(s) by the syntax, each with one binding (R110.1-1): `probe::arms` (src/lib.rs:-11) in the expanded code of 1 call(s): src/lib.rs:11 (R119-6)); a hint pairs the old and the new code and explains no body: a claim states the behavior
+  ✗ i2 `#[rewrite()] fn step__rewritten_2()` (.semilla/intent/step.rs:4): false: the check of `--same 'rewrite fn step__rewritten_2 in .semilla/intent/step.rs'` fails (fact a2 of the agent: false: the closure pair fits the expanded code of 1 of the 2 call(s) of the changed code at `probe::pick!` (src/lib.rs:-1); it does not fit the call `pick!` at src/lib.rs:11: `10` → `20` (R119-6))
+      the input is an exact input of the two versions: correct the claim or the code
+  semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
+    ✗ false: i2 `#[rewrite()] fn step__rewritten_2()`: the check of `--same 'rewrite fn step__rewritten_2 in .semilla/intent/step.rs'` fails (fact a2 of the agent: false: the closure pair fits the expanded code of 1 of the 2 call(s) of the changed code at `probe::pick!` (src/lib.rs:-1); it does not fit the call `pick!` at src/lib.rs:11: `10` → `20` (R119-6))
+    changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
+      MIR changes with no claim: `probe::arms` (src/lib.rs:10): the full compare: `#[same(probe::arms)] fn arms_same() {}`; a difference: `#[change(probe::arms)] fn arms_change() -> bool { … }` or `#[different(probe::arms)] fn arms_different() -> bool { … }`
+  changed lines: 4; stated: 2 (form: 2, sentence only: 0; 2 statements, 1 explain no line); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); changed nodes: 2 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
+  what each statement proves:
+  s.rewritten at .semilla/intent/step.rs:3 (group `step`, a1): the form holds; only it explains 2 changed line(s): src/lib.rs:11, src/lib.rs:-11
+  check: the closure pair fits 1 site(s) by the syntax, each with one binding (R110.1-1): `probe::arms` (src/lib.rs:-11) in the expanded code of 1 call(s): src/lib.rs:11 (R119-6); case table: 1 changed
+  judgment: not decided: no compiled form of the fact: no site: no changed body of the scope has the old closure body with a binding whose new code is the new closure body (R97.5-1)
+  causes: no control-flow change; 0 indirect difference(s) name it as a possible cause
+  s.rewritten at .semilla/intent/step.rs:4 (group `step`, a2): false; only it explains 0 changed line(s)
+  cause: the closure pair fits the expanded code of 1 of the 2 call(s) of the changed code at `probe::pick!` (src/lib.rs:-1); it does not fit the call `pick!` at src/lib.rs:11: `10` → `20` (R119-6)
+  no proposal: 0 of 4 changed line(s) after the file
+  real edits:
+  item `probe::arms`:
+  ◆ f1 replace (a1; R90.2-2, 1 changed MIR element; the compiled code of this entry and of f2 shares a changed MIR element (R106.12-1)): replace macro input `pick!(1)` → `pick!(5)` at `probe::arms/tail/lhs/lhs` [macro · code different]
+      stated by a1: the form holds (`--same 'rewrite `fn step__rewritten_1` (the closure form, .semilla/intent/step.rs)'`)
+      case 1 (each input): changed (the result: `const i32 = 1` → `const i32 = 5`)
+      affected bodies: probe::arms
+      graph: same graph (the edit keeps the control flow)
+      equivalence: MIR changes
+  item `probe::pick!`:
+  ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element; the compiled code of this entry and of f1 shares a changed MIR element (R106.12-1)): changed macro `pick`: [1] → [2] [declaration · code different]
+        [1] macro_rules! pick { ($a:expr) => { $a + 10 }; ($a:expr, $b:expr) => { $a * $b }; }
+        [2] macro_rules! pick { ($a:expr) => { $a + 20 }; ($a:expr, $b:expr) => { $a * $b }; }
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.changed("probe::pick!", "");`
+      affected bodies: probe::arms
+      graph: same graph (the edit keeps the control flow)
+      expansion: `pick!(5)` at `probe::arms/tail/lhs/lhs` (src/lib.rs:11): expansion changed: changed literal `1` → `5` at `expansion/lhs` [semantics]; changed literal `10` → `20` at `expansion/rhs` [semantics] (also the change of f1)
+      expansion: `pick!(2)` at `probe::arms/tail/lhs/rhs` (src/lib.rs:11): expansion changed: changed literal `10` → `20` at `expansion/rhs` [semantics] (also the change of f1)
+  cover: each of the 4 changed line(s) is in a fact
+  map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  control flow: 1 body
+    probe::arms (src/lib.rs:10): same graph (the edit keeps the control flow); MIR changes
+  expansions: 2 changed, 1 equal
+    `pick!(5)` at `probe::arms/tail/lhs/lhs` (src/lib.rs:11): expansion changed: `macro_rules! pick` (src/lib.rs:1): changed literal `1` → `5` at `expansion/lhs` [semantics]; changed literal `10` → `20` at `expansion/rhs` [semantics]; from `macro_rules! pick` (src/lib.rs:1); the input of the call changes; the two calls are a pair by similarity (0.80)
+    `pick!(2)` at `probe::arms/tail/lhs/rhs` (src/lib.rs:11): expansion changed: `macro_rules! pick` (src/lib.rs:1): changed literal `10` → `20` at `expansion/rhs` [semantics]; from `macro_rules! pick` (src/lib.rs:1); the input of the call changes
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+correct the intent file `.semilla/intent/step.rs` (each error and each false statement is above; `semilla intent check .semilla/intent/step.rs` checks the references and the types), then run: semilla step 'the change' --intent '.semilla/intent/step.rs'
+=== positions
+none: the runner has no accepted step for this case

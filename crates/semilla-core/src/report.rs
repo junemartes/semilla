@@ -1409,14 +1409,17 @@ pub struct AgentFact {
     pub scope_files: Vec<String>,
 }
 
+/// [R119-6] The start of the result of a fact that Semilla cannot check.
+pub const NOT_CHECKED: &str = "not checked: ";
+
 impl AgentFact {
     /// The mark of the fact in an output: `✓` (holds), `…` (its name waits for the front end,
-    /// R112.2-5), or `✗` (false).
+    /// R112.2-5, or it is not checked, R119-6), or `✗` (false).
     #[must_use]
     pub fn mark(&self) -> &'static str {
         if self.holds {
             "✓"
-        } else if self.waits() {
+        } else if self.waits() || self.not_checked() {
             "…"
         } else {
             "✗"
@@ -1430,11 +1433,19 @@ impl AgentFact {
         !self.holds && crate::front::waits(&self.result)
     }
 
+    /// [R119-6] True for a fact that Semilla cannot check: the compiler expands no call of the
+    /// changed tokens of a macro. It states no line, and it is not false.
+    #[must_use]
+    pub fn not_checked(&self) -> bool {
+        !self.holds && self.result.starts_with(NOT_CHECKED)
+    }
+
     /// [R112.2-5] True for a fact that rejects a step: a fact with a result that does not hold.
-    /// A fact that waits for the front end has no result yet.
+    /// A fact that waits for the front end has no result yet. [R119-6] A fact that is not
+    /// checked has no result.
     #[must_use]
     pub fn rejects(&self) -> bool {
-        !self.holds && !self.waits()
+        !self.holds && !self.waits() && !self.not_checked()
     }
 
     /// The first line of the fact in an output, without the mark.
@@ -4511,6 +4522,29 @@ mod tests {
         };
         assert_eq!((note.mark_of(2), note.mark_of(3), note.mark_of(4)), (Some(1), None, Some(4)));
         assert_eq!(note.count_text(3), " (3 with changed build code)");
+    }
+
+    #[test]
+    fn a_fact_that_the_compiler_gives_no_expansion_for_is_not_checked_and_does_not_reject_a_step() {
+        // [R119-6] No expansion of the changed tokens: no result, not false, and no line stated.
+        let unchecked = AgentFact {
+            result: format!("{NOT_CHECKED}the compiler expands no call of the changed tokens at `p::m!` (src/lib.rs:1) (R119-6)"),
+            ..AgentFact::default()
+        };
+        assert!(unchecked.not_checked() && !unchecked.rejects() && !unchecked.waits(), "{unchecked:?}");
+        assert_eq!(unchecked.mark(), "…");
+        // Negative: a false fact rejects the step, and a fact that holds is not "not checked".
+        let wrong = AgentFact {
+            result: "false: no site by the syntax (R110.1-1)".into(),
+            ..AgentFact::default()
+        };
+        assert!(!wrong.not_checked() && wrong.rejects());
+        let holds = AgentFact {
+            holds: true,
+            result: format!("{NOT_CHECKED}x"),
+            ..AgentFact::default()
+        };
+        assert!(!holds.not_checked() && !holds.rejects());
     }
 
     #[test]

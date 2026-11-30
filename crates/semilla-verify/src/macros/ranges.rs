@@ -3,7 +3,8 @@
 //! An edit of a node has the range of its node. An edit of a part of an item (its visibility,
 //! its attributes, its docs and comments, its member list, the head of a declaration, a body on
 //! one side) has the item as its anchor: its ranges are the nodes of that part in the item node
-//! of the parser library. An added or a removed item has the range of the item.
+//! of the parser library. An added or a removed item has the range of the item. [R119-7] The
+//! changed range of a macro definition is its changed tokens.
 
 use semilla_core::Anchor;
 use semilla_syntax::rs::{self, AstNode, Edition, SyntaxElement, SyntaxKind, SyntaxNode, TextRange, TextSize};
@@ -66,6 +67,7 @@ impl Part<'_> {
                 .map(|child| span(&child))
                 .collect()
         };
+        let definition = [0, 1].iter().all(|side| self.item(*side).is_some_and(|item| item.macro_definition));
         let parts = match self.edit.kind {
             EditKind::Visibility => kinds(&[SyntaxKind::VISIBILITY]),
             EditKind::Attrs => self.attributes(&node),
@@ -74,6 +76,7 @@ impl Part<'_> {
                 .filter(|element| element.kind() == SyntaxKind::COMMENT)
                 .map(|element| span(&element))
                 .collect(),
+            _ if definition => self.definition_tokens(&node)?,
             EditKind::Members => kinds(&[SyntaxKind::RECORD_FIELD_LIST, SyntaxKind::TUPLE_FIELD_LIST, SyntaxKind::VARIANT_LIST]),
             EditKind::Signature if self.edit.node_before == Some("body") || self.edit.node_after == Some("body") => {
                 kinds(&[SyntaxKind::BLOCK_EXPR, SyntaxKind::SEMICOLON])
@@ -84,6 +87,43 @@ impl Part<'_> {
                 .collect(),
         };
         Some(parts)
+    }
+
+    /// [R119-7] The changed tokens of a macro definition: each token of the parser library that
+    /// the list diff of pass A pairs with no token of the definition on the other side. An
+    /// edit of the layout or of a comment only has no changed token.
+    fn definition_tokens(&self, node: &SyntaxNode) -> Option<Vec<(usize, usize)>> {
+        let other = Part {
+            trees: self.trees,
+            edit: self.edit,
+            side: 1 - self.side,
+        };
+        let (file, range) = Lines::edit(self.trees[other.side], self.edit, other.side)?;
+        let other_node = other.node(&file, range)?;
+        let tokens = |node: &SyntaxNode| -> Vec<(String, (usize, usize))> {
+            node.descendants_with_tokens()
+                .filter_map(SyntaxElement::into_token)
+                .filter(|token| !token.kind().is_trivia())
+                .map(|token| {
+                    let range = token.text_range();
+                    (token.text().to_string(), (usize::from(range.start()), usize::from(range.end())))
+                })
+                .collect()
+        };
+        let mut lists = [tokens(node), tokens(&other_node)];
+        if self.side == 1 {
+            lists.swap(0, 1);
+        }
+        let common = semilla_syntax::diff::lcs(&lists[0], &lists[1], |one, other| one.0 == other.0);
+        let kept: std::collections::BTreeSet<usize> = common.iter().map(|pair| if self.side == 0 { pair.0 } else { pair.1 }).collect();
+        Some(
+            lists[self.side]
+                .iter()
+                .enumerate()
+                .filter(|(index, _)| !kept.contains(index))
+                .map(|(_, (_, range))| *range)
+                .collect(),
+        )
     }
 
     /// True for a part of an item that is not in the head of its declaration: an attribute, a
