@@ -71,7 +71,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   what each statement proves:
   s.rewritten at .semilla/intent/step.rs:3 (group `owned`, a1): the form holds; only it explains 2 changed line(s): src/lib.rs:5, src/lib.rs:-5
   check: the closure pair fits 1 site(s) by the syntax, each with one binding (R110.1-1): `shop::a` (src/lib.rs:-5)
-  judgment: not decided: no compiled form of the fact: the intent crate gives no compiled closures for `fn owned__rewritten_1` (R97.1-1)
+  judgment: not decided: no compiled form of the fact: the compiler gives an error at this statement: error: lifetime may not live long enough
   causes: hidden effects: 1 changed call target (`<Item as Clone>::clone` → `<Item as ToOwned>::to_owned`); 0 indirect difference(s) name it as a possible cause
   no proposal: 0 of 2 changed line(s) after the file
   real edits:

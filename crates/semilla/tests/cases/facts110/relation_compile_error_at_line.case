@@ -1,0 +1,119 @@
+note: refusal class 4 for a pair of types: rustc gives an error at the line of the statement (the old type of the hole has a field type that the new type does not take); the statement holds by the syntax, and only its judgment is "not decided: no compiled form of the fact" (R110.2-5)
+option: --intent
+option: .semilla/intent/step.rs
+must_match: \(group `bits`, a1\): the form holds
+must_match: judgment: not decided: no compiled form of the fact: the compiler gives an error at this statement: error\[E0308\]
+=== both Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+=== both .gitignore
+/.semilla/
+=== old src/lib.rs
+pub fn start(input: u32) -> (u32, usize) {
+    (input, 0)
+}
+
+pub fn offset(b: &(u32, usize)) -> usize {
+    b.1
+}
+=== new src/lib.rs
+pub struct Bits(pub u32, pub usize);
+
+pub fn start(input: u32) -> Bits {
+    Bits(input, 0)
+}
+
+pub fn offset(b: &Bits) -> usize {
+    b.1
+}
+=== new .semilla/intent/step.rs
+/// The stream and its offset get a name.
+fn bits(s: &mut Step) {
+    s.reshaped(|old: (u32, u32)| after::shop::Bits(old.0, old.1), "The tuple becomes a struct.");
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
+  ✓ a1 same: relation `fn bits__reshaped_1` (the pair of types, .semilla/intent/step.rs) (holds: the item tree resolves the two types of `fn bits__reshaped_1`, and the syntax relates 4 node(s) to them (R106.20-1, R110.1-3))
+      places: shop::start/tail, shop::Bits, shop::Bits.0, shop::Bits.1
+      entries, in the list below: f3
+  intent (0 claim(s), 1 hint(s); a claim is a proof only if it is proved):
+  · i1 `#[relation()] fn bits__reshaped_1(old: (u32, u32))` (.semilla/intent/step.rs:3): hint: the pair of types holds (fact a1 of the agent: holds: the item tree resolves the two types of `fn bits__reshaped_1`, and the syntax relates 4 node(s) to them (R106.20-1, R110.1-3)); the form check reads the field table and the code that follows; it proves nothing alone
+  semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
+      note: the claims give no anchor: the intent crate has 1 error(s) of rustc and 0 error(s) of Semilla (`semilla intent check` shows them)
+    changed bodies: 0 equal MIR, 0 explained by claims, 3 MIR changes with no claim
+      MIR changes with no claim: `shop::Bits` (src/lib.rs:1): no template: error[S0112]: the scope path `before::shop::Bits` names no item of the version; candidates: `before::shop::std`
+      MIR changes with no claim: `shop::offset` (src/lib.rs:7): the signature changes (`fn offset (b : & (u32 , usize)) -> usize` → `fn offset (b : & Bits) -> usize`): a difference: `#[change(shop::offset)] fn offset_change() -> bool { … }` or `#[different(shop::offset)] fn offset_different() -> bool { … }`
+      MIR changes with no claim: `shop::start` (src/lib.rs:3): the signature changes (`fn start (input : u32) -> (u32 , usize)` → `fn start (input : u32) -> Bits`): `#[same(shop::start)] fn start(input: u32) -> bool { let old = before::shop::start(input); let new = after::shop::start(input); true }`; a difference: `#[change(shop::start)] fn start_change() -> bool { … }` or `#[different(shop::start)] fn start_different() -> bool { … }`
+  changed lines: 8; stated: 3 (form: 3, sentence only: 0; 1 statement); for Semilla: 5; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 5 (2 statements); no proposal: 0 (0 hunks); changed nodes: 6 in 3 entries, 3 real edits, 0 not mapped; control-flow changes: 3 in entries (0 implicit), 0 in the section of R92.4-1
+  the errors of the intent files (the compiler; each statement at an error is false):
+  > error[E0308]: mismatched types
+  >  --> .semilla/intent/step.rs:3:59
+  >   |
+  > 3 |     s.reshaped(|old: (u32, u32)| after::shop::Bits(old.0, old.1), "The tuple becomes a struct.");
+  >   |                                  -----------------        ^^^^^ expected `usize`, found `u32`
+  >   |                                  |
+  >   |                                  arguments to this struct are incorrect
+  >   |
+  > note: tuple struct defined here
+  >  --> src/lib.rs:1:12
+  >   |
+  > 1 | pub struct Bits(pub u32, pub usize);
+  >   |            ^^^^
+  > help: you can convert a `u32` to a `usize` and panic if the converted value doesn't fit
+  >   |
+  > 3 |     s.reshaped(|old: (u32, u32)| after::shop::Bits(old.0, old.1.try_into().unwrap()), "The tuple becomes a struct.");
+  >   |                                                                ++++++++++++++++++++
+  what each statement proves:
+  s.reshaped at .semilla/intent/step.rs:3 (group `bits`, a1): the form holds; only it explains 3 changed line(s): src/lib.rs:1, src/lib.rs:4, src/lib.rs:-2
+  check: the item tree resolves the two types of `fn bits__reshaped_1`, and the syntax relates 4 node(s) to them (R106.20-1, R110.1-3)
+  judgment: not decided: no compiled form of the fact: the compiler gives an error at this statement: error[E0308]: mismatched types
+  causes: control flow: +1 body, +1 return, +1 arrow; 1 indirect difference(s) name it as a possible cause
+  no proposal: 0 of 8 changed line(s) after the file
+  real edits:
+  item `shop::offset`:
+  ◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): parameter of `shop::offset` `b: &(u32, usize)` → `b: &Bits` (the public API can change: a different crate can use the item) [declaration · code different]
+      proposed by Semilla, not confirmed by the agent: a changed declaration; each use whose only change is the counterpart follows it; to confirm it: `s.changed(after::shop::offset, "");`
+      affected bodies: shop::offset
+      through: `shop::offset` (1 body)
+      graph: same graph (the edit keeps the control flow)
+      equivalence: MIR changes
+      ! public API: the compare does not cover the code of a different crate
+  item `shop::start`:
+  ◆ f3 type change (a1; R103.4-1, the pair of types `fn bits__reshaped_1` holds by the syntax (R110.1-3): `` → `shop::Bits`; no compiled form of the fact: the intent crate gives no compiled conversion for `fn bits__reshaped_1` (R103.1-1) (statement 1); 4 nodes; one change (R92.6-1)): changed statement `shop::start/tail`: `(input , 0)` → `Bits (input , 0)`; added struct `shop::Bits`: `pub struct Bits(pub u32, pub usize);`; added field `shop::Bits.0`: `pub struct Bits(pub u32, pub usize);`; added field `shop::Bits.1`: `pub struct Bits(pub u32, pub usize);` (the public API changes: a different crate can now use the item) [semantics · code different]
+      stated by a1: the form holds (`--same 'relation `fn bits__reshaped_1` (the pair of types, .semilla/intent/step.rs)'`)
+      affected bodies: shop::start, shop::Bits, shop::offset
+      through: `shop::Bits` (1 body), `shop::Bits.1` (1 body), `shop::offset` (1 body)
+      graph: +1 body, +1 return, +1 arrow
+      control flow: + graph of `shop::Bits`: 2 points, 1 arrow (semilla expand --step 0)
+      equivalence: not checked alone (the variant with only this edit does not compile); the body: MIR changes
+      ! public API: the compare does not cover the code of a different crate
+  ◆ f2 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): return type of `shop::start` `-> (u32, usize)` → `-> Bits` (the public API can change: a different crate can use the item) [declaration · code different]
+      proposed by Semilla, not confirmed by the agent: a changed declaration; each use whose only change is the counterpart follows it; to confirm it: `s.changed(after::shop::start, "");`
+      affected bodies: shop::start (with 1 other edit of this body)
+      graph: same graph (the edit keeps the control flow)
+      equivalence: equivalent alone (proved by equal MIR); the body: MIR changes
+      ! public API: the compare does not cover the code of a different crate
+  cover: each of the 8 changed line(s) is in a fact
+  map check: 3 compiled difference(s): 2 direct, 1 indirect, 0 with no cause in the source; 0 mismatch(es)
+    indirect: `shop::offset` (src/lib.rs:7): possible cause f1, f3 (the body names a changed symbol; an affected body of the entry)
+  control flow: 3 bodies
+    shop::Bits (src/lib.rs:1): graph added: 2 points, 1 arrow
+    shop::offset (src/lib.rs:7): same graph; no edit in the body; MIR changes
+    shop::start (src/lib.rs:3): same graph (the edit keeps the control flow); MIR changes
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+remaining diff: 0 hunk(s), 0 of 8 changed line(s) with no proposal; 5 proposed by Semilla (2 statements)
+=== positions
+◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): parameter of `shop::offset` `b: &(u32, usize)` → `b: &Bits` (the public API can change: a different crate can use the item) [declaration · code different]
+    lines: src/lib.rs:7, src/lib.rs:-5
+◆ f3 type change (a1; R103.4-1, the pair of types `fn bits__reshaped_1` holds by the syntax (R110.1-3): `` → `shop::Bits`; no compiled form of the fact: the intent crate gives no compiled conversion for `fn bits__reshaped_1` (R103.1-1) (statement 1); 4 nodes; one change (R92.6-1)): changed statement `shop::start/tail`: `(input , 0)` → `Bits (input , 0)`; added struct `shop::Bits`: `pub struct Bits(pub u32, pub usize);`; added field `shop::Bits.0`: `pub struct Bits(pub u32, pub usize);`; added field `shop::Bits.1`: `pub struct Bits(pub u32, pub usize);` (the public API changes: a different crate can now use the item) [semantics · code different]
+    lines: src/lib.rs:1, src/lib.rs:4, src/lib.rs:-2
+◆ f2 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): return type of `shop::start` `-> (u32, usize)` → `-> Bits` (the public API can change: a different crate can use the item) [declaration · code different]
+    lines: src/lib.rs:2-3, src/lib.rs:-1

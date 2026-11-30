@@ -52,6 +52,20 @@ pub fn definition_paths(path: &str, text: &str, links: &BTreeMap<String, Option<
     out
 }
 
+/// [R110.2-4] The definition of each path of the statements of the method form by the item tree
+/// of its version (a `use` line, a glob import, a qualified trait path): the links of pass A.
+pub(crate) fn syntax_links(files: &[semilla_core::IntentFile], trees: [&Workspace; 2]) -> BTreeMap<String, Option<String>> {
+    let full: Vec<semilla_core::IntentFile> = files
+        .iter()
+        .filter(|file| semilla_intent::methods::is_method_form(&file.text))
+        .map(|file| semilla_core::IntentFile {
+            text: semilla_intent::methods::full_text(&file.path, &file.text),
+            ..file.clone()
+        })
+        .collect();
+    crate::astmap::SyntaxClaims::new(trees).claims(&full).links
+}
+
 /// The text with each whole occurrence of the path `from` replaced (a path is whole when no
 /// name character or `::` goes on after it).
 fn replace_path(text: &str, from: &str, to: &str) -> String {
@@ -428,6 +442,19 @@ fn map_judgment(report: &StepReport, result: &str) -> String {
     }
 }
 
+/// [R110.1-5] The judgment of a stated extract, inline, or map of code that holds by the syntax:
+/// the map check of its compiled form (R104.6-1, R105.4-4), or "not decided: no compiled form
+/// of the fact" when the compiled check does not hold or does not run (the fast run).
+fn moved_judgment(report: &StepReport, plan: &crate::transforms::Plan, option: &str) -> String {
+    let mut words = option.split_whitespace();
+    let inline = words.next() == Some("inline");
+    let (body, callee) = (words.next().unwrap_or_default(), words.next().unwrap_or_default());
+    match plan.translation(inline, body, callee) {
+        Ok(text) => map_judgment(report, &text),
+        Err(cause) => format!("not decided: no compiled form of the fact: {cause}"),
+    }
+}
+
 /// [R105.6-1] The statements of one intent file: the calls of the method form, or each claim of
 /// the attribute form as a call (the head line names it as the file writes it).
 fn statements_of(file: &semilla_core::IntentFile) -> Vec<(Call, String)> {
@@ -525,9 +552,10 @@ fn table_judgment(report: &StepReport, id: &str) -> (String, String) {
 /// [R105.5-1] [R105.6-1] [R105.6-2] The statement of each call of the method form and of each
 /// claim of the attribute form, with the result of its form check and the judgment that Semilla
 /// derives. A judgment never makes a statement false: only a form that does not hold does.
-/// [R110.1-2] The kinds of statement whose result comes from the syntax trees only: a compiler
-/// error of the intent file gives only their judgment.
-const SYNTAX_KINDS: [&str; 4] = ["rewrite", "relation", "new", "removed"];
+/// [R110.1-2] [R110.2-5] The kinds of statement whose result comes from the syntax trees only (a
+/// `change` with a sentence, not with a property): a compiler error of the intent file gives
+/// only their judgment.
+const SYNTAX_KINDS: [&str; 9] = ["rewrite", "relation", "new", "removed", "extract", "inlined", "rename", "moved", "change"];
 
 /// [R110.1-4] The result of an added or a removed item comes from the item trees.
 const RULE_ONE_SIDE: &str = "R110.1-4";
@@ -630,6 +658,7 @@ pub(crate) fn apply(input: &StepInput, bodies: &impl crate::BodyOracle, outcome:
         .filter(|pair| !pair.derived && pair.error.is_none())
         .map(|pair| (pair.text(), relation_judgment(pair)))
         .collect();
+    let moved = &outcome.transforms;
     let report = &mut outcome.report;
     report.intent_messages = messages.iter().map(|(_, _, text)| text.clone()).collect();
     let mut found: Vec<MethodStatement> = Vec::new();
@@ -694,17 +723,20 @@ pub(crate) fn apply(input: &StepInput, bodies: &impl crate::BodyOracle, outcome:
                 .map(|at| report.agent_facts[at].id.clone())
                 .or_else(|| claim.map(|at| report.intent_claims[at].id.clone()))
                 .unwrap_or_default();
-            // [R105.7-3] A compiler error: at the call, the statement is false; else a statement
-            // that needs the compiled file is not checked. [R110.1-2] A pair of code is checked
-            // on the syntax: the error gives only its judgment.
-            if broken && !SYNTAX_KINDS.contains(&call.kind.as_str()) {
-                let end = call.end_line.max(call.line);
-                if let Some((_, _, text)) = messages
-                    .iter()
-                    .find(|(path, line, _)| *path == file.path && (call.line..=end).contains(line))
-                {
+            // [R105.7-3] A compiler error: a statement that needs the compiled file (a compare, a
+            // property claim) is false at the call and not checked elsewhere. [R110.1-2]
+            // [R110.2-5] A statement that is checked on the syntax keeps its result: an error at
+            // its call gives only its judgment.
+            let error_here = messages
+                .iter()
+                .find(|(path, line, _)| *path == file.path && (call.line..=call.end_line.max(call.line)).contains(line))
+                .map(|(_, _, text)| text.lines().next().unwrap_or("").to_string());
+            let on_syntax = SYNTAX_KINDS.contains(&call.kind.as_str())
+                && !(call.kind == "change" && claim.is_some_and(|at| !matches!(report.intent_claims[at].result, IntentResult::Stated)));
+            if broken && !on_syntax {
+                if let Some(text) = &error_here {
                     entry.result = "false".into();
-                    entry.cause = format!("the compiler gives an error at this statement: {}", text.lines().next().unwrap_or(""));
+                    entry.cause = format!("the compiler gives an error at this statement: {text}");
                     // A claim of the attribute form keeps its result of today (an error of the claim).
                     if method_form {
                         reject(report, &place, &entry.cause);
@@ -712,20 +744,13 @@ pub(crate) fn apply(input: &StepInput, bodies: &impl crate::BodyOracle, outcome:
                     found.push(entry);
                     continue;
                 }
-                let compiled = matches!(
-                    call.kind.as_str(),
-                    "same" | "different" | "new" | "removed" | "invariant" | "contract" | "lemma"
-                ) || (call.kind == "change"
-                    && claim.is_some_and(|at| !matches!(report.intent_claims[at].result, IntentResult::Stated)));
-                if compiled {
-                    entry.result = "not checked".into();
-                    entry.cause = format!(
-                        "the file has a compiler error (above), and this statement needs the compiled file: `semilla intent check {}` gives each error",
-                        file.path
-                    );
-                    found.push(entry);
-                    continue;
-                }
+                entry.result = "not checked".into();
+                entry.cause = format!(
+                    "the file has a compiler error (above), and this statement needs the compiled file: `semilla intent check {}` gives each error",
+                    file.path
+                );
+                found.push(entry);
+                continue;
             }
             match (agent, claim) {
                 (Some(at), _) => {
@@ -822,7 +847,8 @@ pub(crate) fn apply(input: &StepInput, bodies: &impl crate::BodyOracle, outcome:
                             }
                             "extract" | "inlined" => {
                                 entry.check = result.trim_start_matches("holds: ").to_string();
-                                entry.judgment = map_judgment(report, &result);
+                                let option = report.agent_facts[at].options.first().cloned().unwrap_or_default();
+                                entry.judgment = moved_judgment(report, moved, &option);
                             }
                             "relation" => {
                                 entry.check = result.trim_start_matches("holds: ").to_string();
@@ -897,6 +923,9 @@ pub(crate) fn apply(input: &StepInput, bodies: &impl crate::BodyOracle, outcome:
                     entry.result = "false".into();
                     entry.cause = "Semilla gives no result for this statement (a defect of Semilla: it has no fact and no claim)".into();
                 }
+            }
+            if let Some(text) = error_here.filter(|_| matches!(entry.result.as_str(), "the form holds" | "stated")) {
+                entry.judgment = format!("not decided: no compiled form of the fact: the compiler gives an error at this statement: {text}");
             }
             found.push(entry);
         }

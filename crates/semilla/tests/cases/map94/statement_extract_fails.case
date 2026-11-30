@@ -1,10 +1,10 @@
-note: the statement `#[extract]` names a callee whose MIR is not the old code: the statement is false, with the elements that differ
+note: the statement `#[extract]` names a callee whose code is not the old code: the statement is false by the syntax, and the cause names the first changed node of the body
 rule-: R94.6-1
 exit: 1
 option: --intent
 option: .semilla/intent/step.rs
-must_match: ✗ a1 same: extract `depot::total` into `depot::part` \(false: the check of the extract does not hold \(R94\.6-1\)
-must_match: the elements that differ: old `a \* 3`
+must_match: ✗ a1 same: extract `depot::total` into `depot::part` \(false: the syntax shows no moved code \(R110\.1-5\)
+must_match: the first changed node of the body: `[^`]*a \* 3
 must_not_match: ◆ f\d+ extract
 === both Cargo.toml
 [package]
@@ -38,22 +38,22 @@ rejected: step 0 "the change" is not stored
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
   ✗ fact a1 of the agent is false: `--same 'extract depot::total depot::part'`
-  ✗ the intent claim i1 `#[extract(depot::total, depot::part)] fn total_into_part()` (.semilla/intent/step.rs:3): false: the check of `--same 'extract depot::total depot::part'` fails (fact a1 of the agent: false: the check of the extract does not hold (R94.6-1): the MIR of `depot::part` put in at the call explains 0 element(s); 0 of 1 element place(s) of the callee are equal, and the check needs at least one explained element, half of the callee, and a partner of each element of the callee that differs; the elements that differ: old `a * 3`, old `a * 3`, old `a * 3 + b`, new `s + 1`, new `a ^ b`; the map check (R104.4-1): the map check finds no moved code: no element of the old `depot::total` into the new `depot::part` is equal under the maps (R104.4-1))
+  ✗ the intent claim i1 `#[extract(depot::total, depot::part)] fn total_into_part()` (.semilla/intent/step.rs:3): false: the check of `--same 'extract depot::total depot::part'` fails (fact a1 of the agent: false: the syntax shows no moved code (R110.1-5): the body of `depot::part` (each parameter a hole) fits no run of the code of the old `depot::total`; the first changed node of the body: `a * 3 + b` at `depot::total/S0/init`)
 
   facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
-  ✗ a1 same: extract `depot::total` into `depot::part` (false: the check of the extract does not hold (R94.6-1): the MIR of `depot::part` put in at the call explains 0 element(s); 0 of 1 element place(s) of the callee are equal, and the check needs at least one explained element, half of the callee, and a partner of each element of the callee that differs; the elements that differ: old `a * 3`, old `a * 3`, old `a * 3 + b`, new `s + 1`, new `a ^ b`; the map check (R104.4-1): the map check finds no moved code: no element of the old `depot::total` into the new `depot::part` is equal under the maps (R104.4-1))
+  ✗ a1 same: extract `depot::total` into `depot::part` (false: the syntax shows no moved code (R110.1-5): the body of `depot::part` (each parameter a hole) fits no run of the code of the old `depot::total`; the first changed node of the body: `a * 3 + b` at `depot::total/S0/init`)
   intent (1 claim(s); a claim is a proof only if it is proved):
-  ✗ i1 `#[extract(depot::total, depot::part)] fn total_into_part()` (.semilla/intent/step.rs:3): false: the check of `--same 'extract depot::total depot::part'` fails (fact a1 of the agent: false: the check of the extract does not hold (R94.6-1): the MIR of `depot::part` put in at the call explains 0 element(s); 0 of 1 element place(s) of the callee are equal, and the check needs at least one explained element, half of the callee, and a partner of each element of the callee that differs; the elements that differ: old `a * 3`, old `a * 3`, old `a * 3 + b`, new `s + 1`, new `a ^ b`; the map check (R104.4-1): the map check finds no moved code: no element of the old `depot::total` into the new `depot::part` is equal under the maps (R104.4-1))
+  ✗ i1 `#[extract(depot::total, depot::part)] fn total_into_part()` (.semilla/intent/step.rs:3): false: the check of `--same 'extract depot::total depot::part'` fails (fact a1 of the agent: false: the syntax shows no moved code (R110.1-5): the body of `depot::part` (each parameter a hole) fits no run of the code of the old `depot::total`; the first changed node of the body: `a * 3 + b` at `depot::total/S0/init`)
       the input is an exact input of the two versions: correct the claim or the code
   semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
-    ✗ false: i1 `#[extract(depot::total, depot::part)] fn total_into_part()`: the check of `--same 'extract depot::total depot::part'` fails (fact a1 of the agent: false: the check of the extract does not hold (R94.6-1): the MIR of `depot::part` put in at the call explains 0 element(s); 0 of 1 element place(s) of the callee are equal, and the check needs at least one explained element, half of the callee, and a partner of each element of the callee that differs; the elements that differ: old `a * 3`, old `a * 3`, old `a * 3 + b`, new `s + 1`, new `a ^ b`; the map check (R104.4-1): the map check finds no moved code: no element of the old `depot::total` into the new `depot::part` is equal under the maps (R104.4-1))
+    ✗ false: i1 `#[extract(depot::total, depot::part)] fn total_into_part()`: the check of `--same 'extract depot::total depot::part'` fails (fact a1 of the agent: false: the syntax shows no moved code (R110.1-5): the body of `depot::part` (each parameter a hole) fits no run of the code of the old `depot::total`; the first changed node of the body: `a * 3 + b` at `depot::total/S0/init`)
     changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
       MIR changes with no claim: `depot::part` (src/lib.rs:6): an added body: `#[new(depot::part)] fn part_new(a: u32, b: u32) -> bool { let new = after::depot::part(a, b); true }`
       MIR changes with no claim: `depot::total` (src/lib.rs:1): the full compare: `#[same(depot::total)] fn total_same() {}`; a difference: `#[change(depot::total)] fn total_change(a: u32, b: u32) -> bool { … }` or `#[different(depot::total)] fn total_different() -> bool { … }`
   changed lines: 6; stated: 0 (form: 0, sentence only: 0; 1 statement, 1 explain no line); for Semilla: 6; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 6 (2 statements); no proposal: 0 (0 hunks); changed nodes: 2 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 18 in entries (12 implicit), 0 in the section of R92.4-1
   what each statement proves:
   #[extract(depot::total, depot::part)] fn total_into_part at .semilla/intent/step.rs:3 (a1): false; only it explains 0 changed line(s)
-  cause: the check of the extract does not hold (R94.6-1): the MIR of `depot::part` put in at the call explains 0 element(s); 0 of 1 element place(s) of the callee are equal, and the check needs at least one explained element, half of the callee, and a partner of each element of the callee that differs; the elements that differ: old `a * 3`, old `a * 3`, old `a * 3 + b`, new `s + 1`, new `a ^ b`; the map check (R104.4-1): the map check finds no moved code: no element of the old `depot::total` into the new `depot::part` is equal under the maps (R104.4-1)
+  cause: the syntax shows no moved code (R110.1-5): the body of `depot::part` (each parameter a hole) fits no run of the code of the old `depot::total`; the first changed node of the body: `a * 3 + b` at `depot::total/S0/init`
   no proposal: 0 of 6 changed line(s) after the file
   real edits:
   item `depot::part`:

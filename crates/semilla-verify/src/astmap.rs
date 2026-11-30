@@ -19,6 +19,7 @@ use crate::{BodyOracle, StepInput, StepOutcome};
 mod fit;
 pub(crate) use fit::{Placed, RULE_SYNTAX};
 mod moved;
+pub(crate) use moved::RULE_MOVED;
 mod syntax;
 pub(crate) use syntax::SyntaxClaims;
 pub(crate) use types::TypeSite;
@@ -275,7 +276,15 @@ pub(crate) fn apply(input: &StepInput, bodies: &impl BodyOracle, outcome: &mut S
     });
     // [R106.18-1] The sites of each stated extract, inline, or map of code, and [R106.20-1] of
     // each stated pair of types, by the syntax (pass A).
-    let moved_sites = moved::sites(input, trees, &outcome.edits, &indices);
+    // [R110.1-5] The result of each such statement comes from its site.
+    outcome.transforms.moved = moved::sites(input, trees, &outcome.edits, &indices);
+    let moved_sites: Vec<BTreeSet<usize>> = outcome
+        .transforms
+        .moved
+        .iter()
+        .filter(|site| site.nodes.len() >= 2)
+        .map(|site| site.nodes.clone())
+        .collect();
     let taken: BTreeSet<usize> = placed
         .iter()
         .flat_map(|placed| &placed.sites)

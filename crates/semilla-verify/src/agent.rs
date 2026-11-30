@@ -151,76 +151,45 @@ fn parse_same(text: &str) -> Result<Same, String> {
     }
 }
 
-/// [R94.6-1] The check of a statement `#[extract]` or `#[inlined]` (and of its short form): the
-/// check of the pair that it names holds (R94.1-1, R94.2-1), and the entry of the pair is below
-/// the statement. A statement whose check fails is false with the elements that differ.
+/// [R94.6-1] [R110.1-5] The check of a statement `#[extract]` or `#[inlined]` (and of its short
+/// form): the statement holds when the syntax shows the moved code of the callees at the body
+/// (pass A), and the nodes of its site are below it. A statement with no site is false, and a
+/// statement whose paths the item tree does not resolve is not placed. The compiled check of
+/// the pair (R94.1-1, R94.2-1, R104.6-1) gives only the judgment.
 fn transformation(check: &Check, plan: &crate::transforms::Plan, inline: bool, body: &str, callee: &str, result: &mut AgentFact) -> Vec<usize> {
     let word = if inline { "inline" } else { "extract" };
-    result.text = format!("{word} `{body}` {} `{callee}`", if inline { "from" } else { "into" });
-    let key = (inline, body.to_string(), callee.to_string());
-    if let Some(cause) = plan.failed.get(&key) {
-        result.result = format!(
-            "false: the check of the {word} does not hold ({}): {cause}",
-            crate::transforms::RULE_STATEMENT
-        );
-        return Vec::new();
-    }
-    let Some(applied) = plan
-        .applied
+    result.text = format!(
+        "{word} `{}` {} `{}`",
+        body.replace(',', "`, `"),
+        if inline { "from" } else { "into" },
+        callee.replace(',', "`, `")
+    );
+    let found = plan
+        .moved
         .iter()
-        .find(|applied| (applied.inline, &applied.body, &applied.callee) == (inline, &key.1, &key.2))
-    else {
+        .find(|site| (site.inline, site.body.as_str(), site.callee.as_str()) == (inline, body, callee));
+    let Some(site) = found else {
         result.result = format!(
             "false: Semilla has no {word} `{body}` → `{callee}` in the map ({})",
             crate::transforms::RULE_STATEMENT
         );
         return Vec::new();
     };
-    result.holds = true;
-    // [R104.6-1] A statement of a map of code across functions (design 104).
-    if let Some(map) = plan
-        .maps
-        .iter()
-        .find(|map| (map.inline, &map.body, &map.callee) == (inline, &key.1, &key.2) && map.source.is_empty())
-    {
-        let _ = map;
-        result.text = format!(
-            "{word} `{}` {} `{}`",
-            body.replace(',', "`, `"),
-            if inline { "from" } else { "into" },
-            callee.replace(',', "`, `")
-        );
-        let left = if applied.left == 0 {
-            String::new()
-        } else {
-            format!(
-                "; {} element place(s) differ: real edits inside the map ({})",
-                applied.left,
-                crate::codemap::RULE_INSIDE
-            )
-        };
-        result.result = format!(
-            "holds: the map check finds {} element place(s) of moved code (equal under the maps){left} ({})",
-            applied.explained,
-            crate::codemap::RULE_MAP
-        );
-        return (0..check.units.len())
-            .filter(|unit| check.units[*unit].edit.is_some_and(|edit| applied.edits.contains(&edit)))
-            .collect();
+    if let Some(cause) = &site.miss {
+        result.result.clone_from(cause);
+        return Vec::new();
     }
-    let left = if applied.left == 0 {
-        String::new()
-    } else {
-        format!("; {} element place(s) differ: a real edit of its own", applied.left)
-    };
+    result.holds = true;
     result.result = format!(
-        "holds: the MIR of `{callee}` put in at the call explains {} element place(s) of the {} body{left} ({})",
-        applied.explained,
-        if inline { "new" } else { "old" },
-        crate::transforms::RULE_STATEMENT
+        "holds: the syntax shows the moved code of `{}` {} `{}` in {} node(s) ({})",
+        callee.replace(',', "`, `"),
+        if inline { "in" } else { "from" },
+        body,
+        site.nodes.len(),
+        crate::astmap::RULE_MOVED
     );
     (0..check.units.len())
-        .filter(|unit| check.units[*unit].edit.is_some_and(|edit| applied.edits.contains(&edit)))
+        .filter(|unit| check.units[*unit].edit.is_some_and(|edit| site.nodes.contains(&edit)))
         .collect()
 }
 

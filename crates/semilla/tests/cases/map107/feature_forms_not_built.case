@@ -1,8 +1,7 @@
 note: design 107 (R107.1-2): with no option the checked configuration does not have the feature: each path to the code behind it is an error of rustc with a note that names the option
 option: --intent
 option: .semilla/intent/step.rs
-exit: 1
-must_match: s\.changed at \.semilla/intent/step\.rs:3 \(group `extra`, a1\): false
+must_match: s\.changed at \.semilla/intent/step\.rs:3 \(group `extra`, a1\): stated
 must_match: note: no checked configuration of the step compiles this item \(the feature `extra`\); `--features extra` on `semilla step` checks it
 === both Cargo.toml
 [package]
@@ -80,13 +79,12 @@ fn extra(s: &mut Step) {
     s.reshaped(|old: (u32, usize)| after::shop::extra::Bits(old.0, old.1), "The tuple becomes a struct.");
 }
 === expected
-exit: 1
-rejected: step 0 "the change" is not stored
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
   ! features that no checked configuration enables: `shop/extra` (`--features extra` checks it); no result covers the code or the dependencies that they enable
-  ✗ the intent claim i1 `#[change(shop::extra::run)] fn extra__changed_1()` (.semilla/intent/step.rs:3) (reason = "The run counts one more."): false: the compiler gives an error at this statement: error[E0433]: cannot find `extra` in `shop`
-
   facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
   ✓ a1 change: `shop::extra::run` "The run counts one more." (holds: the behavior of existing code can change in each item; covers 1 fact(s) in 1 item(s) with 2 changed line(s))
       places: shop::extra::run/tail
@@ -98,12 +96,10 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       places: shop::extra::offset/sig/param[b], shop::extra::start/sig/ret, shop::extra::start/tail, shop::extra::Bits, shop::extra::Bits.0, shop::extra::Bits.1
       entries, in the list below: f1
   intent (1 claim(s), 2 hint(s); a claim is a proof only if it is proved):
-  ✗ i1 `#[change(shop::extra::run)] fn extra__changed_1()` (.semilla/intent/step.rs:3) (reason = "The run counts one more."): false: the compiler gives an error at this statement: error[E0433]: cannot find `extra` in `shop`
-      the input is an exact input of the two versions: correct the claim or the code
+  · i1 `#[change(shop::extra::run)] fn extra__changed_1()` (.semilla/intent/step.rs:3) (reason = "The run counts one more."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of its scope that nothing else explains (design 102)
   · i2 `#[rewrite(shop::extra::web)] fn extra__rewritten_in_2()` (.semilla/intent/step.rs:4): hint: the check of `--same 'rewrite fn extra__rewritten_in_2 in .semilla/intent/step.rs'` holds (fact a2 of the agent: holds: the closure pair fits 1 site(s) by the syntax, each with one binding (R110.1-1): `shop::extra::web` (src/lib.rs:-20)); a hint pairs the old and the new code and explains no body: a claim states the behavior
   · i3 `#[relation()] fn extra__reshaped_3(old: (u32, usize))` (.semilla/intent/step.rs:5): hint: the pair of types holds (fact a3 of the agent: holds: the item tree resolves the two types of `fn extra__reshaped_3`, and the syntax relates 6 node(s) to them (R106.20-1, R110.1-3)); the form check reads the field table and the code that follows; it proves nothing alone
   semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
-    ✗ false: i1 `#[change(shop::extra::run)] fn extra__changed_1()`: the compiler gives an error at this statement: error[E0433]: cannot find `extra` in `shop`
       note: the claims give no anchor: the intent crate has 4 error(s) of rustc and 2 error(s) of Semilla (`semilla intent check` shows them)
     changed bodies: no changed body
   changed lines: 12; stated: 12 (form: 10, sentence only: 2; 3 statements); for Semilla: 0; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); changed nodes: 8 in 3 entries, 1 real edits, 0 not mapped
@@ -178,16 +174,17 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   >   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
   >   = note: `semilla intent explain S0112`
   what each statement proves:
-  s.changed at .semilla/intent/step.rs:3 (group `extra`, a1): false; only it explains 2 changed line(s): src/lib.rs:27, src/lib.rs:-25
-  cause: the compiler gives an error at this statement: error[E0433]: cannot find `extra` in `shop`
+  s.changed at .semilla/intent/step.rs:3 (group `extra`, a1): stated; only it explains 2 changed line(s): src/lib.rs:27, src/lib.rs:-25
+  check: a sentence (the behavior of existing code can change in each item)
+  judgment: not decided: no compiled form of the fact: the compiler gives an error at this statement: error[E0433]: cannot find `extra` in `shop`
   causes: no control-flow change; 0 indirect difference(s) name it as a possible cause
   s.rewritten_in at .semilla/intent/step.rs:4 (group `extra`, a2): the form holds; only it explains 2 changed line(s): src/lib.rs:22, src/lib.rs:-20
   check: the closure pair fits 1 site(s) by the syntax, each with one binding (R110.1-1): `shop::extra::web` (src/lib.rs:-20)
-  judgment: not decided: no compiled form of the fact: the intent crate gives no compiled closures for `fn extra__rewritten_in_2` (R97.1-1)
+  judgment: not decided: no compiled form of the fact: the compiler gives an error at this statement: error[E0433]: cannot find `extra` in `shop`
   causes: no control-flow change; 0 indirect difference(s) name it as a possible cause
   s.reshaped at .semilla/intent/step.rs:5 (group `extra`, a3): the form holds; only it explains 8 changed line(s): src/lib.rs:11, src/lib.rs:12, src/lib.rs:13, src/lib.rs:14, src/lib.rs:17, src/lib.rs:-11, and 2 more
   check: the item tree resolves the two types of `fn extra__reshaped_3`, and the syntax relates 6 node(s) to them (R106.20-1, R110.1-3)
-  judgment: not decided: no compiled form of the fact: the intent crate gives no compiled conversion for `fn extra__reshaped_3` (R103.1-1)
+  judgment: not decided: no compiled form of the fact: the compiler gives an error at this statement: error[E0433]: cannot find `extra` in `shop`
   causes: no control-flow change; 0 indirect difference(s) name it as a possible cause
   no proposal: 0 of 12 changed line(s) after the file
   real edits:
@@ -219,6 +216,12 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   note: to check the changed code that no checked configuration compiles, add `--features extra` to the command (or `--configuration full`)
   note: the scope `after::shop::extra::run` of a statement waits for the compiled check (R106.15-1): the item tree of pass A gives no single item of the source for it (a name through a macro, a `cfg` condition, a trait method, or a path of its body that the tree does not resolve)
   note: the scope `after::shop::extra::web` of a statement waits for the compiled check (R106.15-1): the item tree of pass A gives no single item of the source for it (a name through a macro, a `cfg` condition, a trait method, or a path of its body that the tree does not resolve)
-correct the intent file `.semilla/intent/step.rs` (each error and each false statement is above; `semilla intent check .semilla/intent/step.rs` checks the references and the types), then run: semilla step 'the change' --intent '.semilla/intent/step.rs' --reason 'shop::extra::offset=<why>' --reason 'shop::extra::run=<why>' --reason 'shop::extra::web=<why>'
+
+remaining diff: 0 hunk(s), 0 of 12 changed line(s) with no proposal; 0 proposed by Semilla (0 statements)
 === positions
-none: the runner has no accepted step for this case
+◆ f1 type change (a3; R103.4-1, the pair of types `fn extra__reshaped_3` holds by the syntax (R110.1-3): `` → `shop::extra::Bits`; no compiled form of the fact: the intent crate gives no compiled conversion for `fn extra__reshaped_3` (R103.1-1) (statement 1); 6 nodes; one change (R92.6-1)): changed signature `shop::extra::offset/sig/param[b]`: `b : & (u32 , usize)` → `b : & Bits`; changed signature `shop::extra::start/sig/ret`: `-> (u32 , usize)` → `-> Bits`; changed statement `shop::extra::start/tail`: `(input , 0)` → `Bits (input , 0)`; added struct `shop::extra::Bits`: `    pub struct Bits(pub u32, pub usize);`; added field `shop::extra::Bits.0`: `    pub struct Bits(pub u32, pub usize);`; added field `shop::extra::Bits.1`: `    pub struct Bits(pub u32, pub usize);` (the public API can change: a different crate can use the item) (the public API changes: a different crate can now use the item) [declaration · no compare]
+    lines: src/lib.rs:11-14, src/lib.rs:17, src/lib.rs:-11-12, src/lib.rs:-15
+◆ f3 replace, syntax only (a1; R90.2-6, no MIR element; the matcher): changed expression `offset(&b)` → `offset(&b) + 1` at `shop::extra::run/tail` [semantics · no compare]
+    lines: src/lib.rs:27, src/lib.rs:-25
+◆ f5 replace, syntax only (a2; R90.2-6, no MIR element; the matcher): changed path `crate::fee` → `low_fee` at `shop::extra::web/tail/callee` [semantics · no compare]
+    lines: src/lib.rs:22, src/lib.rs:-20

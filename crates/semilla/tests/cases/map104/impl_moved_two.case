@@ -56,7 +56,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     MIR changes with no claim: `depot::a::<impl depot::Coin>::twice` (src/lib.rs:7): a removed body: `#[removed(depot::Coin::twice)] fn twice_removed(this: &before::depot::Coin) -> bool { let old = before::depot::Coin::twice(this); true }`
     MIR changes with no claim: `depot::b::<impl depot::Coin>::twice` (src/lib.rs:9): the full compare: `#[same(depot::Coin::twice)] fn twice_same() {}`; a difference: `#[change(depot::Coin::twice)] fn twice_change(this_before: &before::depot::Coin, this_after: &after::depot::Coin) -> bool { … }` or `#[different(depot::Coin::twice)] fn twice_different() -> bool { … }`
     MIR changes with no claim: `depot::c::<impl depot::Coin>::thrice` (src/lib.rs:19): an added body: `#[new(depot::Coin::thrice)] fn thrice_new(this: &after::depot::Coin) -> bool { let new = after::depot::Coin::thrice(this); true }`
-  changed lines: 14; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 14; guaranteed by Semilla: 1 (1 entry); proposed by Semilla: 8 (4 statements); no proposal: 5 (2 hunks); changed nodes: 7 in 9 entries, 4 real edits, 0 not mapped; control-flow changes: 5 in entries (0 implicit), 10 in the section of R92.4-1
+  changed lines: 14; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 14; guaranteed by Semilla: 1 (1 entry); proposed by Semilla: 8 (4 statements); no proposal: 5 (2 hunks); changed nodes: 7 in 8 entries, 4 real edits, 0 not mapped; control-flow changes: 5 in entries (0 implicit), 10 in the section of R92.4-1
   real edits:
   item `depot::a::impl Coin`:
   ◆ f5 delete (Semilla; R90.2-3, a body of the old MIR only): removed `depot::a::impl Coin` with: `fn twice` [removed · code different]
@@ -78,9 +78,6 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       proposed by Semilla, not confirmed by the agent: added code with no partner: the item `depot::c::impl Coin`; Semilla found no partner; to confirm it: `s.added("depot::c::impl Coin", "");`
       affected bodies: depot::c::Coin::thrice
   compiled code that changes with no edit:
-  item `depot::b::Coin::twice`:
-  ◆ f9 move (Semilla; R92.4-1, a line of the public API of a pair; the pair check holds (R90.2-5)): public API: `depot::a::Coin::twice` is now `depot::b::Coin::twice` (a different crate can no longer use the old path) [move · no code]
-      proposed by Semilla, not confirmed by the agent: compiled code that changes with no edit at its place: no changed line of its own (R92.4-1)
   body `depot::a::<impl depot::Coin>::twice` (src/lib.rs:7): graph: −1 body, −1 call (`num::<impl u32>::wrapping_mul`), −1 return, −2 arrows (no entry: no changed node, R98.4-1)
       control flow: − entry (src/lib.rs:-7): → call `num::<impl u32>::wrapping_mul`
       control flow: − call `num::<impl u32>::wrapping_mul` (src/lib.rs:-8): return → return
@@ -151,8 +148,6 @@ remaining diff: 2 hunk(s), 5 of 14 changed line(s) with no proposal; 8 proposed 
     lines: src/lib.rs:19-21
 ◆ f8 add (Semilla; R90.2-3, a body of the new MIR only): added `depot::c::impl Coin` with: `fn thrice` [added · code different]
     lines: src/lib.rs:18-23
-◆ f9 move (Semilla; R92.4-1, a line of the public API of a pair; the pair check holds (R90.2-5)): public API: `depot::a::Coin::twice` is now `depot::b::Coin::twice` (a different crate can no longer use the old path) [move · no code]
-    no position
 ◆ f1 move (Semilla; R90.2-5, the pair check holds; not compared (R104.1-3): the compare has 2 body(ies) of the pair on one side only (`depot::a::<impl depot::Coin>::twice`, `depot::b::<impl depot::Coin>::twice`), so the pair gives no guarantee of the compiled code): moved `depot::a::Coin::twice` → `depot::b::Coin::twice` [move · no compare]
     no position
 ◆ f2 delete, syntax only (Semilla; R92.3-1, no MIR element and no partner; reached from `depot::a::Coin::twice` (the name record)): removed `use` line: `use crate::Coin;` in `depot::a` [import · code equal]
