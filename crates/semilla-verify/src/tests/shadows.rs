@@ -18,14 +18,16 @@ const BENCH: [(&str, &str); 1] = [(
 )];
 
 /// The imports that shadow the standard `write!` macro in the library.
-const SHADOWS: [&str; 6] = [
-    "use other::write;\n",
-    "use other::{gate, put as write};\n",
-    "pub(crate) use other::write;\n",
-    "mod inner {\n    use other::write;\n}\n",
-    "use other::*;\n",
-    MACRO_USE,
-];
+fn shadows() -> [&'static str; 6] {
+    [
+        "use other::write;\n",
+        "use other::{gate, put as write};\n",
+        "pub(crate) use other::write;\n",
+        "mod inner {\n    use other::write;\n}\n",
+        "use other::*;\n",
+        MACRO_USE,
+    ]
+}
 
 /// A function with a `write!` call before the rename of a local.
 const EDIT_OLD: &str =
@@ -103,7 +105,7 @@ pub(super) fn an_import_of_a_different_target() {
 /// A real shadow in the library stops the proof of an edit, with the cause.
 pub(super) fn a_real_shadow_stops_the_proof_of_an_edit() {
     let bench = BENCH;
-    let shadows = SHADOWS;
+    let shadows = shadows();
     // A real shadow in the library continues to stop the proof of an edit, with the cause. An
     // import of a different target does not.
     for head in shadows {
@@ -123,7 +125,7 @@ pub(super) fn a_real_shadow_stops_the_proof_of_an_edit() {
 /// A rename with a real shadow, and a call that Semilla cannot see into, has the rename fact.
 pub(super) fn a_rename_with_a_real_shadow() {
     let lib = LIB;
-    let shadows = SHADOWS;
+    let shadows = shadows();
     // A rename with a real shadow. Design 35: the compare with the rename map is the result
     // for the checked configurations. A macro call that Semilla cannot see into, with the name
     // in its tokens, does not stop the derivation.
