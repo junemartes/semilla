@@ -2063,6 +2063,7 @@ fn mir_diff(diff: semilla_normal::elements::ElementDiff) -> semilla_verify::MirD
         glue: element.glue,
         jump: element.jump,
         symbols: element.symbols.into_iter().map(symbol).collect(),
+        holds: element.holds.map(|holds| holds.into_iter().map(symbol).collect()),
         sources: element
             .sources
             .into_iter()

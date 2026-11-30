@@ -80,7 +80,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   no proposal: 0 of 4 changed line(s) after the file
   real edits:
   item `shop::first`:
-  ◆ f1 replace (a1, a2, i2; R97.3-1, the form of `fn everywhere` holds at 2 site(s): `shop::first` (src/lib.rs:7), `shop::second` (src/lib.rs:11); 1 case(s): 1 changed (form); at the first site the parameter `c` binds to `c`; a real edit that the statement states (statement 1); the compiled code of this entry and of f2 is one replace of a statement of the agent (R106.15-2)): changed expression `c.items.len()` → `c.count` at `shop::first/tail/lhs` [semantics · code different]
+  ◆ f1 replace (a1, a2, i2; R97.3-1, the form of `fn everywhere` holds at 2 site(s): `shop::first` (src/lib.rs:7), `shop::second` (src/lib.rs:11); 1 case(s): 1 changed (form); at the first site the parameter `c` binds to `c`; a real edit that the statement states (statement 1); part 1 of 2 of one statement of the agent: f1, f2 (R120.10-1); the compiled code of this entry and of f2 is one replace of a statement of the agent (R106.15-2)): changed expression `c.items.len()` → `c.count` at `shop::first/tail/lhs` [semantics · code different]
       stated by a1: the form holds (`--same 'rewrite `fn everywhere` (the closure form, .semilla/intent/step.rs)'`)
       case 1 (each input): changed (the result: `(((*c).Cart.items: Vec<u32>).Vec.len: usize)` → `((*c).Cart.count: usize)`; the effects: assume(Le((((*c).Cart.items: Vec<u32>).Vec.len: usize), const usize = unevaluated MAX_SLICE_LEN::<T> @MAX_SLICE_LEN)) → none)
       affected bodies: shop::first
@@ -91,7 +91,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: … 1 more (semilla expand --step 0)
       equivalence: MIR changes
   item `shop::second`:
-  ◆ f2 replace (a1; R97.3-1, the form of `fn everywhere` holds at 2 site(s): `shop::first` (src/lib.rs:7), `shop::second` (src/lib.rs:11); 1 case(s): 1 changed (form); at the first site the parameter `c` binds to `c`; a real edit that the statement states (statement 1); the compiled code of this entry and of f1 is one replace of a statement of the agent (R106.15-2)): changed expression `c.items.len()` → `c.count` at `shop::second/tail/lhs` [semantics · code different]
+  ◆ f2 replace (a1; R97.3-1, the form of `fn everywhere` holds at 2 site(s): `shop::first` (src/lib.rs:7), `shop::second` (src/lib.rs:11); 1 case(s): 1 changed (form); at the first site the parameter `c` binds to `c`; a real edit that the statement states (statement 1); part 2 of 2 of one statement of the agent: f1, f2 (R120.10-1); the compiled code of this entry and of f1 is one replace of a statement of the agent (R106.15-2)): changed expression `c.items.len()` → `c.count` at `shop::second/tail/lhs` [semantics · code different]
       stated by a1: the form holds (`--same 'rewrite `fn everywhere` (the closure form, .semilla/intent/step.rs)'`)
       affected bodies: shop::second
       graph: −1 call (`Vec::<u32>::len`), 1 changed check (`overflow: c.items.len() * 2` → `overflow: c.count * 2`, implicit), +1 arrow, −2 arrows
@@ -109,7 +109,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
 
 remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no proposal; 0 proposed by Semilla (0 statements)
 === positions
-◆ f1 replace (a1, a2, i2; R97.3-1, the form of `fn everywhere` holds at 2 site(s): `shop::first` (src/lib.rs:7), `shop::second` (src/lib.rs:11); 1 case(s): 1 changed (form); at the first site the parameter `c` binds to `c`; a real edit that the statement states (statement 1); the compiled code of this entry and of f2 is one replace of a statement of the agent (R106.15-2)): changed expression `c.items.len()` → `c.count` at `shop::first/tail/lhs` [semantics · code different]
+◆ f1 replace (a1, a2, i2; R97.3-1, the form of `fn everywhere` holds at 2 site(s): `shop::first` (src/lib.rs:7), `shop::second` (src/lib.rs:11); 1 case(s): 1 changed (form); at the first site the parameter `c` binds to `c`; a real edit that the statement states (statement 1); part 1 of 2 of one statement of the agent: f1, f2 (R120.10-1); the compiled code of this entry and of f2 is one replace of a statement of the agent (R106.15-2)): changed expression `c.items.len()` → `c.count` at `shop::first/tail/lhs` [semantics · code different]
     lines: src/lib.rs:7, src/lib.rs:-7
-◆ f2 replace (a1; R97.3-1, the form of `fn everywhere` holds at 2 site(s): `shop::first` (src/lib.rs:7), `shop::second` (src/lib.rs:11); 1 case(s): 1 changed (form); at the first site the parameter `c` binds to `c`; a real edit that the statement states (statement 1); the compiled code of this entry and of f1 is one replace of a statement of the agent (R106.15-2)): changed expression `c.items.len()` → `c.count` at `shop::second/tail/lhs` [semantics · code different]
+◆ f2 replace (a1; R97.3-1, the form of `fn everywhere` holds at 2 site(s): `shop::first` (src/lib.rs:7), `shop::second` (src/lib.rs:11); 1 case(s): 1 changed (form); at the first site the parameter `c` binds to `c`; a real edit that the statement states (statement 1); part 2 of 2 of one statement of the agent: f1, f2 (R120.10-1); the compiled code of this entry and of f1 is one replace of a statement of the agent (R106.15-2)): changed expression `c.items.len()` → `c.count` at `shop::second/tail/lhs` [semantics · code different]
     lines: src/lib.rs:11, src/lib.rs:-11
