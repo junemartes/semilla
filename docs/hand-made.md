@@ -148,7 +148,9 @@ fact, because it sees one version only.
 | I1 | `semilla-syntax/src/load.rs` (`impl_owner`, `without_arguments`, `without_lifetimes`) | The key of an impl block: the text of its self type and its trait path (`<T as Trait>`). | Pass A (the item tree), the pairs of items; yes. | Name record `d.t` (the trait reference of the compiler); `identity.rs` `trait_path_pairs` already pairs by it when both trees have a record. | `impl fmt::Display for X` and `impl Display for X` have two keys; with no record, they are a removed and an added impl. | 40 | Small (after N2). |
 | I2 | `semilla-syntax/src/load.rs` (the twin suffix `#N`), `semilla-verify/src/identity.rs` (`twin_keys`, `cfg_key`, `twin_identities`, `twin_pairs`) | The identity of two items of one path under different `cfg` attributes, by the text of their `cfg` attributes. | Pass A (the pairs of twins); yes. | Partly: the name record of each configuration has the variant that it compiles (`d`, `c`). No compile has the two variants together. | A new text of an equal condition (`cfg(unix)` → `cfg(all(unix))`) is a new key. | about 400 | Removed in its core: the name record of each checked configuration gives the variant that it compiles (see "No row stays hand-made"). |
 | I3 | `semilla-verify/src/checks.rs` (`find_item_by`, `find_indexed`) | The item of the tree of a MIR body: the smallest function at the line of the span, in a file whose path ends with the file of the span; else a constant or a static with the same last name at that line. | The claim checks, the owners; no. | Name record `d` and the front record: each def with its def path and its place, so the body name gives the item with no search. | Two files that end with the same path (the comment names `tests/lib.rs`); a closure or a nested function at the line. | 70 | Small. |
-| I4 | `semilla-mir/src/effects.rs` (`SeqCallee`: `vec_method`, `vec_eq`, `vec_index`, `slice_method`, `trait_vec`) | The model of a callee of the standard library by the text of its printed path (`vec::partial_eq::<impl …>::eq`, `core::ops::Index<I>>::index`). | The driver (the sequence model of a call, R80.1-6); no. | The def id of the callee in the driver: `get_diagnostic_name`, `lang_items`, the trait of an impl item (`trait_of_item`, `impl_trait_ref`). | A new printed form of a tool chain removes the model (the safe side). No error found for the pinned tool chain. | 100 | Small. |
+| I4 | `semilla-mir/src/effects.rs` (`SeqCallee`: `vec_method`, `vec_eq`, `vec_index`, `slice_method`, `trait_vec`) | The model of a callee of the standard library by the text of its printed path (`vec::partial_eq::<impl …>::eq`, `core::ops::Index<I>>::index`). | The driver (the sequence model of a call, R80.1-6); no. | The def id of the callee in the driver: `get_diagnostic_name`, `lang_items`, the trait of an impl item (`trait_of_item`, `impl_trait_ref`). | A new printed form of a tool chain removes the model (the safe side). No error found for the pinned tool chain. The texts are definition paths now (design 111.8), so they do not depend on the crate that reads the callee. | 100 | Small. |
+| I5 | `semilla-mir` (each printed path of the records: callees, trait paths of impl bodies, types, instances) | The name of an item of a different crate by its visible path from the crate that reads it (`std::cmp::min` with `std`, `core::cmp::min` with `#![no_std]`; `facade::f` for `pub use base::f`). | Each compare, pair, and key of the names of two trees; no. | The definition of the compiler: the print mode "no visible paths" (`with_no_visible_paths!`), the crate and the def path of the definition. | One item had two names across a step that changes the crate graph: false changed call targets and bodies with no pair. | 15 | **Replaced** (design 111.8, R111.8-1). |
+| I6 | `semilla-normal/src/lib.rs` (`Side::replacer`, the content hash of N1) | The identity of a callee by the content hash of its body: two definitions with one body were one callee. | The body compare (N1), so the mark `equal` of a node and the guarantee "same code"; no. | The definition of the compiler (the def path of the callee) and the rename map of the step. | A call of a different definition with an equal body was "same code" (7 cases of the case set, design 111.8). | 20 | **Replaced** in its core (R111.8-5): a callee with a definition of its name in the other version keeps its def path; only a removed and an added definition with one body and no other candidate keep the content hash. |
 
 ## Class 9: the language itself
 
@@ -220,17 +222,17 @@ and `codemap.rs` say that they read the element compare of the MIR (design 90) a
 | 5 types and signatures | 3 | 5 | 8 | 0 |
 | 6 the public API | 3 | 0 | 3 | 3 |
 | 7 calls and control flow | 4 | 1 | 5 | 0 |
-| 8 identity | 2 | 2 | 4 | 0 |
+| 8 identity | 2 | 4 | 6 | 0 |
 | 9 the language | 5 | 0 | 5 | 0 |
 | 10 spans | 0 | 0 | 0 | 0 |
 | 11 docs | 0 (X5 is in class 2) | 0 | 0 | 0 |
 | 12 syntax rules on tokens | 0 | 5 (and 3 open rows of design 116) | 8 | 0 |
-| **All** | **42** | **24** | **66** | **13** |
+| **All** | **42** | **25** | **67** | **13** |
 
-Done: 1 row of 66. T4 is removed (2,125 lines of the source, 434 lines of the tests).
+Done: 3 rows of 67. T4 is removed (2,125 lines of the source, 434 lines of the tests). I5 and I6 are replaced (design 111.8).
 
 By crate, all rows: `semilla-verify` 37 (25 + 12), `semilla-syntax` 12 (11 + 1), `semilla-smt` 3,
-`semilla-mir` 3, `semilla-core` 3, `semilla` 3 (2 + 1), `semilla-normal` 2 (1 + 1), `semilla-ui`
+`semilla-mir` 3, `semilla-core` 3, `semilla` 3 (2 + 1), `semilla-normal` 3 (1 + 2), `semilla-ui`
 2, `semilla-intent` 1. The row T8 has places in five crates; the count puts it in
 `semilla-verify`. `semilla-intent-macros` and `semilla-intent-prelude` have no row: the macros
 add doc links that the resolver of rustc resolves, and the prelude is the documented surface of

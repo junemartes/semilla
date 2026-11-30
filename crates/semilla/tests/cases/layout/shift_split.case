@@ -61,7 +61,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   ◆ f1 add (Semilla; R90.2-3, a body of the new MIR only): added `depot::wide` (the public API changes: a different crate can now use the item) [added · code different]
       proposed by Semilla, not confirmed by the agent: added code with no partner: the item `depot::wide`; Semilla found no partner; to confirm it: `s.added(after::depot::wide, "");`
       affected bodies: depot::wide
-      graph: +1 body, +1 call (`Vec::<Vec<u8>>::len`), +1 drop (`v: std::vec::Vec<std::vec::Vec<u8>>`), +1 return, +3 arrows
+      graph: +1 body, +1 call (`Vec::<Vec<u8>>::len`), +1 drop (`v: alloc::vec::Vec<alloc::vec::Vec<u8>>`), +1 return, +3 arrows
       control flow: + graph of `depot::wide`: 4 points, 3 arrows (semilla expand --step 0)
       ! public API: the compare does not cover the code of a different crate
   cover: each of the 1 changed line(s) is in a fact

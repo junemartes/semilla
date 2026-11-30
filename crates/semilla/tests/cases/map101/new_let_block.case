@@ -74,7 +74,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       affected bodies: shop::next
       graph: +1 call (`Option::<(u32, u32)>::unwrap_unchecked`), −1 branch (`o`), −1 panic, +2 arrows, −3 arrows
       control flow: + call `Option::<(u32, u32)>::unwrap_unchecked` (src/lib.rs:4): return → check `overflow: a + b`
-      control flow: − branch `o` (src/lib.rs:-2): std::option::Option::None → panic `unreachable_unchecked`, std::option::Option::Some → check `overflow: a + b`
+      control flow: − branch `o` (src/lib.rs:-2): core::option::Option::None → panic `unreachable_unchecked`, core::option::Option::Some → check `overflow: a + b`
       control flow: − panic `unreachable_unchecked` (src/lib.rs:-4)
       control flow: … 2 more (semilla expand --step 0)
       equivalence: MIR changes

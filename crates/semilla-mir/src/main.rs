@@ -695,14 +695,14 @@ impl rustc_driver::Callbacks for Callbacks {
 
     fn after_expansion(&mut self, _compiler: &interface::Compiler, tcx: TyCtxt<'_>) -> Compilation {
         let started = std::time::Instant::now();
-        let result = self.after_expansion_work(tcx);
+        let result = open::by_definition(|| self.after_expansion_work(tcx));
         self.driver += started.elapsed();
         result
     }
 
     fn after_analysis(&mut self, _compiler: &interface::Compiler, tcx: TyCtxt<'_>) -> Compilation {
         let started = std::time::Instant::now();
-        let result = self.after_analysis_work(tcx);
+        let result = open::by_definition(|| self.after_analysis_work(tcx));
         self.analysis = Some((started, std::time::Instant::now()));
         result
     }

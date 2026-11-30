@@ -8,6 +8,7 @@ const LIBRARY: &str = r#"{"front":{"v":1,"items":[
  {"p":"k::inner::Block","k":"struct","s":["src/lib.rs",2,4]},
  {"p":"k::inner::Shape","k":"trait","s":["src/lib.rs",3,4]},
  {"p":"k::inner::Shape::area","k":"associated function","s":["src/lib.rs",3,20]},
+ {"p":"k::inner::Display","k":"trait","s":["src/lib.rs",3,60]},
  {"p":"k::inner::{impl#0}","k":"implementation","s":["src/lib.rs",4,4],"i":["k::inner::Block","",""]},
  {"p":"k::inner::{impl#0}::size","k":"associated function","s":["src/lib.rs",4,20]},
  {"p":"k::inner::{impl#1}","k":"implementation","s":["src/lib.rs",5,4],"i":["k::inner::Block","k::inner::Shape","Shape"]},
@@ -24,6 +25,7 @@ const LIBRARY: &str = r#"{"front":{"v":1,"items":[
  {"m":"k","n":"Display","s":"t","p":"core::fmt::Display","w":"u"},
  {"m":"k::inner","n":"Block","s":"t","p":"k::inner::Block","w":"d"},
  {"m":"k::inner","n":"Shape","s":"t","p":"k::inner::Shape","w":"d"},
+ {"m":"k::inner","n":"Display","s":"t","p":"k::inner::Display","w":"d"},
  {"m":"k::outer","n":"Brick","s":"t","p":"k::inner::Block","w":"u"}],
  "f":["src/lib.rs"],"off":[{"m":"k","n":"gone","r":[0,1,2],"c":"feature = \"nope\""},{"m":"k","n":"tests","r":[0,3,4],"c":"test"}]}}"#;
 
@@ -89,4 +91,7 @@ fn a_path_that_the_tables_do_not_have_gives_the_condition_or_the_nearest_names()
     assert_eq!(index.resolve("other::Block"), Lookup::Missing(Vec::new()));
     // A qualified path with a trait that the type does not implement.
     assert!(matches!(index.resolve("<k::Block as std::fmt::Display>::fmt"), Lookup::Missing(_)));
+    // [R111.8-6] A trait that resolves is the same trait only by its definition path: the local
+    // trait `Display` is not the trait of the impl of `&T`, also with the same last name.
+    assert!(matches!(index.resolve("<&T as k::inner::Display>::fmt"), Lookup::Missing(_)));
 }

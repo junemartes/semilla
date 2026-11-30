@@ -77,7 +77,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       affected bodies: shop::get
       graph: +1 call (`Option::<u32>::unwrap_or`), −1 branch (`lookup(k)`), +2 arrows, −3 arrows; see the case table
       control flow: + call `Option::<u32>::unwrap_or` (src/lib.rs:7): return → return
-      control flow: − branch `lookup(k)` (src/lib.rs:-6): std::option::Option::None → return, std::option::Option::Some → return
+      control flow: − branch `lookup(k)` (src/lib.rs:-6): core::option::Option::None → return, core::option::Option::Some → return
       control flow: + arrow call `lookup` (src/lib.rs:6) → call `Option::<u32>::unwrap_or` (src/lib.rs:7) (return)
       control flow: … 1 more (semilla expand --step 0)
       equivalence: MIR changes

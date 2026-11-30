@@ -51,6 +51,10 @@ pub struct CompiledDifference {
     /// The dependence that names the causes, or the build input that changes.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub by: String,
+    /// [R111.9-2] For a direct difference: the entries of the body with the class "indirect"
+    /// (compiled code that changes with no edit at its place, R92.4-1).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub indirect_parts: Vec<String>,
 }
 
 impl CompiledDifference {
@@ -157,9 +161,10 @@ impl CompiledCauses {
     #[must_use]
     pub fn lines(&self, limit: bool, full: &str) -> Vec<String> {
         let mut out = vec![format!(
-            "map check: {} compiled difference(s): {} direct, {} indirect, {} with no cause in the source; {} mismatch(es)",
+            "map check: {} compiled difference(s): {} direct{}, {} indirect, {} with no cause in the source; {} mismatch(es)",
             self.differences.len(),
             self.count(CauseClass::Direct),
+            self.indirect_parts_text(),
             self.count(CauseClass::Indirect),
             self.count(CauseClass::Build),
             self.mismatches.len()
@@ -175,6 +180,26 @@ impl CompiledCauses {
                 .flat_map(|class| self.class_lines(class, limit, full)),
         );
         out
+    }
+
+    /// [R111.9-2] The text after the count of the direct differences: the count of the direct
+    /// differences with an entry of the class "indirect" and those entries (`(1 with an
+    /// indirect part: f3)`), or nothing.
+    fn indirect_parts_text(&self) -> String {
+        let with: Vec<&CompiledDifference> = self
+            .differences
+            .iter()
+            .filter(|difference| !difference.indirect_parts.is_empty())
+            .collect();
+        if with.is_empty() {
+            return String::new();
+        }
+        let mut ids: Vec<&str> = with
+            .iter()
+            .flat_map(|difference| difference.indirect_parts.iter().map(String::as_str))
+            .collect();
+        ids.dedup();
+        format!(" ({} with an indirect part: {})", with.len(), ids.join(", "))
     }
 
     /// [R106.23-1] The lines of the mismatches, the first lines of the review of the rest: each
@@ -221,7 +246,28 @@ mod tests {
             class,
             causes: causes.iter().map(|cause| (*cause).to_string()).collect(),
             by: by.into(),
+            indirect_parts: Vec::new(),
         }
+    }
+
+    #[test]
+    fn a_direct_difference_with_an_indirect_entry_says_so_in_the_count_line() {
+        let mut part = difference("shop::price", CauseClass::Direct, &["f1"], "");
+        part.indirect_parts = vec!["f3".into()];
+        let compiled = CompiledCauses {
+            differences: vec![part, difference("shop::pick", CauseClass::Direct, &["f2"], "")],
+            ..CompiledCauses::default()
+        };
+        assert_eq!(
+            compiled.lines(true, "semilla expand --step 0")[0],
+            "map check: 2 compiled difference(s): 2 direct (1 with an indirect part: f3), 0 indirect, 0 with no cause in the source; 0 mismatch(es)"
+        );
+        // Negative: with no indirect entry, the count line has no part text.
+        let plain = CompiledCauses {
+            differences: vec![difference("shop::pick", CauseClass::Direct, &["f2"], "")],
+            ..CompiledCauses::default()
+        };
+        assert!(plain.lines(true, "x")[0].starts_with("map check: 1 compiled difference(s): 1 direct, 0 indirect"));
     }
 
     #[test]
