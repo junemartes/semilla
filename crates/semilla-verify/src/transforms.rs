@@ -571,7 +571,7 @@ fn apply(
             "the MIR of `{}` put in at the call is the MIR of the {} code ({} element place(s) explained){via}{api}",
             found.callee,
             if found.inline { "new" } else { "old" },
-            found.explained.max(1)
+            found.explained
         )
     } else {
         format!(
