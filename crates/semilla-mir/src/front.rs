@@ -19,7 +19,8 @@
 //! - `off`: each item that a false `cfg` removes: its module, its name, the place and the text
 //!   of the condition;
 //! - `calls`: the expansion of each macro call, in the format of the expansion records of the
-//!   unit record (design 63).
+//!   unit record (design 63);
+//! - `paths`: the meaning of each name of the source, in the format of the name record (R112.2-8).
 //!
 //! The record gives names and places only. It never decides a result.
 
@@ -96,6 +97,8 @@ struct Record<'a> {
     names: Vec<Name>,
     off: Vec<Off>,
     calls: &'a [crate::expand::Expansion],
+    /// [R112.2-8] The names of the source: see `frontnames.rs`.
+    paths: crate::names::Names,
 }
 
 /// The associated items and the impls of the syntax tree after the expansion, by node id.
@@ -191,6 +194,7 @@ impl Front<'_, '_> {
             names,
             off,
             calls: self.calls,
+            paths: crate::frontnames::Paths::of(self.tcx),
         };
         serde_json::json!({ "front": record }).to_string()
     }

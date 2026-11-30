@@ -125,10 +125,8 @@ fn a_local_of_a_closure_binds_one_name_of_the_code() {
 /// `use` line.
 const NORM: &str = "pub mod a {\n    pub fn norm(x: u32) -> u32 {\n        x / 2\n    }\n}\n\npub mod b {\n    pub fn norm(x: u32) -> u32 {\n        x / 3\n    }\n}\n\nuse b::norm;\n\npub fn f(x: u32) -> u32 {\n    norm(x)\n}\n";
 
-/// The records of the compiler for `NORM`: the two functions in the front end record, and the
-/// call of `f` with its definition in the name record.
-fn norm_records(tree: &Workspace) {
-    let front = r#"{"front":{"v":1,"items":[
+/// The front end record of `NORM`: the two functions, and the names of the modules.
+const NORM_FRONT: &str = r#"{"front":{"v":1,"items":[
  {"p":"g3::a","k":"module","s":["src/lib.rs",1,0]},
  {"p":"g3::a::norm","k":"function","s":["src/lib.rs",2,4]},
  {"p":"g3::b","k":"module","s":["src/lib.rs",7,0]},
@@ -141,8 +139,10 @@ fn norm_records(tree: &Workspace) {
  {"m":"g3","n":"norm","s":"v","p":"g3::b::norm","w":"u"},
  {"m":"g3::a","n":"norm","s":"v","p":"g3::a::norm","w":"d"},
  {"m":"g3::b","n":"norm","s":"v","p":"g3::b::norm","w":"d"}],"off":[]}}"#;
-    let records: Vec<semilla_core::front::Record> = semilla_core::front::Record::parse(front).into_iter().collect();
-    tree.front.set(Some(Arc::new(FrontState::Index(FrontIndex::new(&records)))));
+
+/// The meaning of the name of the call of `f` in `NORM`, in the form of the name record: the
+/// definition `g3::b::norm`, or with `target` -2 a name whose meaning the type check gives.
+fn norm_names(target: i64) -> semilla_core::namerec::Record {
     let definition = NORM
         .find("pub fn norm(x: u32) -> u32 {\n        x / 3")
         .expect("the definition of `b::norm`");
@@ -150,10 +150,52 @@ fn norm_records(tree: &Workspace) {
     let names = serde_json::json!({
         "f": ["src/lib.rs"],
         "d": [{"p": "g3::b::norm", "n": "norm", "k": "function", "s": [0, definition, definition + 40]}],
-        "p": [[0, call, call + 4, 0]],
+        "p": [[0, call, call + 4, target]],
     });
-    let record: semilla_core::namerec::Record = serde_json::from_value(names).expect("the name record");
-    tree.names.set(Some(Arc::new(NameIndex::new([("g3.lib.0", &record)]))));
+    serde_json::from_value(names).expect("the name record")
+}
+
+/// The front end record of `NORM`, with the names of the source (R112.2-8) when `paths` has them.
+fn norm_front(tree: &Workspace, paths: Option<&semilla_core::namerec::Record>) {
+    let records: Vec<semilla_core::front::Record> = semilla_core::front::Record::parse(NORM_FRONT)
+        .into_iter()
+        .map(|record| semilla_core::front::Record {
+            paths: paths.cloned(),
+            ..record
+        })
+        .collect();
+    tree.front.set(Some(Arc::new(FrontState::Index(FrontIndex::new(&records)))));
+}
+
+/// The records of the compiler for `NORM`: the two functions in the front end record, and the
+/// call of `f` with its definition in the name record.
+fn norm_records(tree: &Workspace) {
+    norm_front(tree, None);
+    tree.names.set(Some(Arc::new(NameIndex::new([("g3.lib.0", &norm_names(0))]))));
+}
+
+#[test]
+fn a_path_fits_by_the_names_of_the_front_end_record_and_a_name_of_the_type_check_waits_for_the_name_record() {
+    // [R112.2-8] With the front end record alone, the names of its part `paths` give the meaning
+    // of the call: the fit holds, and another definition with the same last name does not fit.
+    let (_dir, code) = bare(NORM);
+    norm_front(&code, Some(&norm_names(0)));
+    assert_eq!(fits(&code, "g3::f", "|x: u32| before::g3::b::norm(x)", false).len(), 1);
+    assert_eq!(fits(&code, "g3::f", "|x: u32| before::g3::a::norm(x)", false), NONE);
+    // A name whose meaning the type check gives waits for the name record: no fit, and the
+    // diagnosis gives the cause.
+    let (_later, later) = bare(NORM);
+    norm_front(&later, Some(&norm_names(-2)));
+    assert_eq!(fits(&later, "g3::f", "|x: u32| before::g3::b::norm(x)", false), NONE);
+    let notes = values(&fits(&later, "g3::f", "|x: u32| before::g3::b::norm(x)", true), WAITING);
+    assert!(
+        !notes.is_empty() && notes.iter().all(|note| note.contains("waits for the front end: the type check gives")),
+        "{notes:?}"
+    );
+    // A front end record of an earlier driver (no part `paths`) and no name record: the fit waits.
+    let (_old, old) = bare(NORM);
+    norm_front(&old, None);
+    assert_eq!(fits(&old, "g3::f", "|x: u32| before::g3::b::norm(x)", false), NONE);
 }
 
 #[test]
