@@ -1,0 +1,66 @@
+note: R120.1-2, negative (control): the step changes only how the module `outer` sees a path (a `use` line names the item by a new path): no compiled difference, so no entry is a possible cause
+=== both Cargo.toml
+[package]
+name = "depot"
+version = "0.1.0"
+edition = "2021"
+=== both .gitignore
+/.semilla/
+=== old src/lib.rs
+pub mod inner {
+    pub fn base() -> u32 {
+        1
+    }
+}
+
+pub mod outer {
+    use crate::inner::base;
+
+    pub fn twice() -> u32 {
+        base() * 2
+    }
+}
+=== new src/lib.rs
+pub mod inner {
+    pub fn base() -> u32 {
+        1
+    }
+}
+
+pub use inner::base;
+
+pub mod outer {
+    use crate::base;
+
+    pub fn twice() -> u32 {
+        base() * 2
+    }
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  changed lines: 4; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 4; guaranteed by Semilla: 4 (3 entries, 2 follow other entries); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); changed nodes: 3 in 3 entries, 0 real edits, 0 not mapped
+  syntax only:
+  item `depot::outer::use#0`:
+  ◆ f1 delete, syntax only (Semilla; R90.2-6, no MIR element; the matcher): removed `use` line: `use crate::inner::base;` in `depot::outer` [import · code equal]
+      follows the uses of its names: a `use` line that changes only because other entries add or remove the uses of its names (a new form of the `use` lines: each name of the line stays imported in its module)
+  ◆ f3 add, syntax only (Semilla; R90.2-6, no MIR element; the matcher): added `use` line: `use crate::base;` in `depot::outer` [import · code equal]
+      follows the uses of its names: a `use` line that changes only because other entries add or remove the uses of its names (a new form of the `use` lines: each name of the line stays imported in its module)
+  item `depot::use#0`:
+  ◆ f2 add, syntax only (Semilla; R92.3-1, no MIR element and no partner; its names reach other modules: `depot::inner::base` (the name record)): added `use` line: `pub use inner::base;` in `depot`: added the public name `depot::base` (`depot::inner::base`) [import · code equal]
+      guaranteed by Semilla: syntax only: no MIR element (import)
+  cover: each of the 4 changed line(s) is in a fact
+  map check: 0 compiled difference(s): 0 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no proposal; 0 proposed by Semilla (0 statements)
+=== positions
+◆ f1 delete, syntax only (Semilla; R90.2-6, no MIR element; the matcher): removed `use` line: `use crate::inner::base;` in `depot::outer` [import · code equal]
+    lines: src/lib.rs:-8
+◆ f3 add, syntax only (Semilla; R90.2-6, no MIR element; the matcher): added `use` line: `use crate::base;` in `depot::outer` [import · code equal]
+    lines: src/lib.rs:10
+◆ f2 add, syntax only (Semilla; R92.3-1, no MIR element and no partner; its names reach other modules: `depot::inner::base` (the name record)): added `use` line: `pub use inner::base;` in `depot`: added the public name `depot::base` (`depot::inner::base`) [import · code equal]
+    lines: src/lib.rs:7-8

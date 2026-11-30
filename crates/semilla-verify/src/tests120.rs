@@ -1,0 +1,164 @@
+//! The unit tests of the causes of the compiled differences (design 106.22 and 120).
+
+use super::*;
+
+/// An entry that lists `depot::use_a` among its affected bodies, with a compare and the
+/// symbols that link it to the body.
+fn entry(id: &str, compare: semilla_core::Compare, through: &[&str]) -> Fact {
+    Fact {
+        id: id.into(),
+        compare,
+        affected: vec!["depot::use_a".into()],
+        through: through
+            .iter()
+            .map(|symbol| ((*symbol).to_string(), vec!["depot::use_a".to_string()]))
+            .collect(),
+        ..Fact::default()
+    }
+}
+
+/// The data of one check of the causes of `depot::use_a`: the entries, the edits and the
+/// items of each entry, the pairs of types, and the items that the body uses.
+#[derive(Default)]
+struct Check {
+    facts: Vec<Fact>,
+    changed: Vec<Changed>,
+    pairs: Vec<crate::typepair::Checked>,
+    uses: [BTreeSet<String>; 2],
+}
+
+impl Check {
+    /// The possible causes of the body and the words of their dependences.
+    fn run(&self) -> (Vec<String>, Vec<&'static str>) {
+        let workspace = semilla_syntax::Workspace::default();
+        let flow = FlowReport::default();
+        let mut changed = self.changed.clone();
+        changed.resize(self.facts.len(), Changed::default());
+        Causes {
+            facts: &self.facts,
+            flow: &flow,
+            bodies: &[],
+            by_macro: Vec::new(),
+            by_element: Vec::new(),
+            index: crate::checks::BodyIndex::new(&[], &workspace, &workspace),
+            changed,
+            places: crate::links::Places::new([&workspace, &workspace]),
+            pairs: &self.pairs,
+        }
+        .indirect(&Key {
+            name: "depot::use_a",
+            item: None,
+            one_side: false,
+            uses: self.uses.clone(),
+        })
+    }
+}
+
+/// The edits of an entry, and the items that it changes on the old side and on the new side.
+fn changed(edits: [usize; 1], old: Option<&str>, new: Option<&str>) -> Changed {
+    Changed {
+        edits: edits.into_iter().collect(),
+        items: [old, new].map(|item| item.map(str::to_string).into_iter().collect()),
+    }
+}
+
+#[test]
+fn an_indirect_difference_names_the_entries_of_the_items_that_it_uses_and_never_an_entry_with_no_code() {
+    use semilla_core::Compare;
+    // The body calls `a`: only the entry of `a` is a cause, not the entries of `b` and `c`
+    // that list the body too, and not the comment.
+    let mut check = Check {
+        facts: vec![
+            entry("f1", Compare::CodeDifferent, &["depot::Tool::a"]),
+            entry("f2", Compare::CodeDifferent, &[]),
+            entry("f3", Compare::CodeDifferent, &[]),
+            entry("f4", Compare::NoCode, &[]),
+        ],
+        ..Check::default()
+    };
+    assert_eq!(check.run(), (vec!["f1".to_string()], vec!["the body names a changed symbol"]));
+    // Negative: with no dependence of the compiler, the entries that list the body are the
+    // possible causes, each one time, and still not the entry with no compiled code.
+    check.facts.remove(0);
+    assert_eq!(
+        check.run(),
+        (vec!["f2".to_string(), "f3".to_string()], vec!["an affected body of the entry"])
+    );
+    // An entry with no compiled code is no cause, also when it is the only one.
+    check.facts.drain(..2);
+    assert_eq!(check.run(), (Vec::new(), Vec::new()));
+}
+
+#[test]
+fn a_symbol_of_a_changed_element_names_the_entry_that_changes_its_item_on_the_same_side() {
+    use semilla_core::Compare;
+    // The old body calls `Old::a`; the entry of the move `Old::a` → `New::a` has the old item
+    // on the old side. The entry of `Other` changes an item that the body does not use.
+    let mut check = Check {
+        facts: vec![
+            entry("f1", Compare::CodeEqual, &[]),
+            entry("f2", Compare::CodeDifferent, &[]),
+            entry("f3", Compare::NoCode, &[]),
+        ],
+        changed: vec![
+            changed([1], Some("depot::Old::a"), Some("depot::New::a")),
+            changed([2], None, Some("depot::Other")),
+            changed([3], Some("depot::Old::a"), None),
+        ],
+        uses: [["depot::Old::a".to_string()].into(), BTreeSet::new()],
+        ..Check::default()
+    };
+    assert_eq!(check.run(), (vec!["f1".to_string()], vec!["the body names a changed symbol"]));
+    // The new body calls the new definition of the pair: the same entry.
+    check.uses.reverse();
+    check.uses[1] = ["depot::New::a".to_string()].into();
+    assert_eq!(check.run(), (vec!["f1".to_string()], vec!["the body names a changed symbol"]));
+    // Negative: an item of the other side is a different item (the new body names a new
+    // `depot::Old::a`): no link, so the entries that list the body are the possible causes.
+    check.uses[1] = ["depot::Old::a".to_string()].into();
+    assert_eq!(
+        check.run(),
+        (vec!["f1".to_string(), "f2".to_string()], vec!["an affected body of the entry"])
+    );
+}
+
+#[test]
+fn a_body_of_a_pair_of_types_names_its_declarations_and_its_own_nodes() {
+    use semilla_core::Compare;
+    // Edit 1 declares the pair; edits 2 and 3 are nodes that follow it. The node of edit 3 is
+    // in a different body.
+    let mut check = Check {
+        facts: vec![
+            entry("f1", Compare::CodeDifferent, &[]),
+            entry("f2", Compare::CodeDifferent, &[]),
+            entry("f3", Compare::CodeDifferent, &[]),
+        ],
+        changed: vec![changed([1], None, None), changed([2], None, None), changed([3], None, None)],
+        pairs: vec![crate::typepair::Checked {
+            edits: vec![1, 2, 3],
+            follows: vec![2, 3],
+            bodies: vec!["depot::use_a".into(), "depot::use_b".into()],
+            ..crate::typepair::Checked::default()
+        }],
+        ..Check::default()
+    };
+    check.facts[0].affected.clear();
+    check.facts[2].affected = vec!["depot::use_b".into()];
+    assert_eq!(
+        check.run(),
+        (vec!["f1".to_string(), "f2".to_string()], vec!["the body uses a type of a pair of types"])
+    );
+    // Negative: a body that the pair does not have gets no entry of the pair.
+    check.pairs[0].bodies = vec!["depot::use_b".into()];
+    assert_eq!(check.run(), (vec!["f2".to_string()], vec!["an affected body of the entry"]));
+}
+
+#[test]
+fn the_item_that_defines_a_body_is_each_prefix_of_its_path_or_of_its_self_type() {
+    assert_eq!(parents("<shop::f::Local as shop::Value>::get"), ["shop", "shop::f"]);
+    assert_eq!(parents("shop::f::{closure#0}"), ["shop", "shop::f"]);
+    // Negative: a body of the crate root has no parent item.
+    assert_eq!(parents("main"), Vec::<String>::new());
+    assert!(within("shop::f::{closure#0}", "shop::f"));
+    assert!(!within("shop::fx", "shop::f"));
+}

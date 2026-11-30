@@ -71,6 +71,15 @@ type LinkMemo = RefCell<HashMap<(usize, String, bool, usize), Vec<usize>>>;
 /// The places of the items of each side: the start, the end, and the path.
 type ItemPlaces = [BTreeMap<String, Vec<(Pos, Pos, String)>>; 2];
 
+/// The items of the two sides of a step by their places in the source: the item of a symbol is
+/// the smallest item of its side whose range contains the place of the definition.
+pub(crate) struct Places<'a> {
+    sides: [&'a Workspace; 2],
+    /// The items of each side by file: the start, the end, and the path.
+    items: ItemPlaces,
+    lines: RefCell<[BTreeMap<String, Option<rs::Lines>>; 2]>,
+}
+
 /// The changed definitions of a step, and the edits that change each symbol.
 pub struct Links<'a> {
     sides: [&'a Workspace; 2],
@@ -82,14 +91,12 @@ pub struct Links<'a> {
     changed: BTreeMap<String, Change>,
     /// The functions with an `impl Trait` type in the signature, by key.
     impl_trait: BTreeSet<String>,
-    /// The items of each side by file: the start, the end, and the path.
-    items: ItemPlaces,
-    lines: RefCell<[BTreeMap<String, Option<rs::Lines>>; 2]>,
+    places: Places<'a>,
     memo: LinkMemo,
 }
 
 /// True for an edit that can change a definition (rule 1).
-fn counts(edit: &Edit) -> bool {
+pub(crate) fn counts(edit: &Edit) -> bool {
     match edit.kind {
         EditKind::Docs | EditKind::Comment | EditKind::Visibility | EditKind::FileAdded | EditKind::FileRemoved | EditKind::FileChanged => false,
         EditKind::Attrs => !crate::facts::harmless_attribute_edit(edit),
@@ -119,14 +126,14 @@ fn use_module(path: &str) -> Option<&str> {
 
 /// True for an edit in the body of a function (rule 2): its anchor has a path that is not in
 /// the signature.
-fn in_body(ws: &Workspace, anchor: &semilla_core::Anchor) -> bool {
+pub(crate) fn in_body(ws: &Workspace, anchor: &semilla_core::Anchor) -> bool {
     let function = ws.items.get(&anchor.item).is_some_and(|item| item.kind == ItemKind::Fn);
     function && anchor.path.first().is_some_and(|first| first.to_string() != "sig")
 }
 
 /// The parents of a member: the type of a field (`m::P.x` → `m::P`), the variant and the enum of a
 /// variant field (`m::E::A.x`), the enum of a variant (`m::E::A`).
-fn parents(ws: &Workspace, path: &str) -> Vec<String> {
+pub(crate) fn parents(ws: &Workspace, path: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut current = path.to_string();
     while let Some(item) = ws.items.get(&current) {
@@ -144,6 +151,74 @@ fn parents(ws: &Workspace, path: &str) -> Vec<String> {
     out
 }
 
+impl<'a> Places<'a> {
+    /// The items of the two sides by file, the smallest item first.
+    pub(crate) fn new(sides: [&'a Workspace; 2]) -> Places<'a> {
+        let items: ItemPlaces = sides.map(|ws| {
+            let mut by_file: BTreeMap<String, Vec<(Pos, Pos, String)>> = BTreeMap::new();
+            for item in ws.items.values() {
+                by_file.entry(item.file.clone()).or_default().push((
+                    (item.line_start, item.col_start),
+                    (item.line_end, item.col_end),
+                    item.path.clone(),
+                ));
+            }
+            // The smallest item first: the fewest lines, then the fewest columns.
+            for list in by_file.values_mut() {
+                list.sort_by_key(|(start, end, path)| (end.0 - start.0, end.1.abs_diff(start.1), path.clone()));
+            }
+            by_file
+        });
+        Places {
+            sides,
+            items,
+            lines: RefCell::new([BTreeMap::new(), BTreeMap::new()]),
+        }
+    }
+
+    /// The positions of a byte range of a file on one side.
+    fn positions(&self, side: usize, place: &crate::MirPlace) -> Option<(Pos, Pos)> {
+        let mut lines = self.lines.borrow_mut();
+        let found = lines[side]
+            .entry(place.0.clone())
+            .or_insert_with(|| self.sides[side].rust_files.get(&place.0).map(|text| rs::Lines::new(text)));
+        let found = found.as_ref()?;
+        (place.2 <= found.text().len() && place.1 <= place.2).then(|| (found.pos(place.1), found.pos(place.2)))
+    }
+
+    /// The path of the smallest item of a side that contains the place of a symbol.
+    pub(crate) fn item_of(&self, side: usize, symbol: &Sym) -> Option<String> {
+        let place = symbol.place.as_ref()?;
+        let (start, end) = self.positions(side, place)?;
+        let list = self.items[side].get(&place.0)?;
+        list.iter()
+            .find(|(from, to, _)| *from <= start && end <= *to)
+            .or_else(|| list.iter().find(|(from, to, _)| *from <= start && start < *to))
+            .map(|(_, _, path)| path.clone())
+    }
+
+    /// The `impl` blocks and the traits of a side that contain the place of a symbol: the
+    /// container of a method gives its self type and its generics.
+    pub(crate) fn containers(&self, side: usize, symbol: &Sym) -> Vec<String> {
+        let Some((place, (start, end))) = symbol.place.as_ref().and_then(|place| Some((place, self.positions(side, place)?))) else {
+            return Vec::new();
+        };
+        let container = |path: &String| {
+            self.sides[side]
+                .items
+                .get(path)
+                .is_some_and(|item| matches!(item.kind, ItemKind::Impl | ItemKind::Trait))
+        };
+        self.items[side]
+            .get(&place.0)
+            .into_iter()
+            .flatten()
+            .filter(|(from, to, path)| *from <= start && end <= *to && container(path))
+            .map(|(_, _, path)| path.clone())
+            .collect()
+    }
+}
+
 impl<'a> Links<'a> {
     /// The changed definitions of a step. `refactoring`: the edits of the rename and move facts
     /// (rule 1).
@@ -156,20 +231,6 @@ impl<'a> Links<'a> {
         defs: [&'a DefMap; 2],
     ) -> Links<'a> {
         let sides = [before, after];
-        let mut items: ItemPlaces = [BTreeMap::new(), BTreeMap::new()];
-        for (side, ws) in sides.iter().enumerate() {
-            for item in ws.items.values() {
-                items[side].entry(item.file.clone()).or_default().push((
-                    (item.line_start, item.col_start),
-                    (item.line_end, item.col_end),
-                    item.path.clone(),
-                ));
-            }
-            for list in items[side].values_mut() {
-                // The smallest item first: the fewest lines, then the fewest columns.
-                list.sort_by_key(|(start, end, path)| (end.0 - start.0, end.1.abs_diff(start.1), path.clone()));
-            }
-        }
         let mut links = Links {
             sides,
             edits,
@@ -177,8 +238,7 @@ impl<'a> Links<'a> {
             renames,
             changed: BTreeMap::new(),
             impl_trait: BTreeSet::new(),
-            items,
-            lines: RefCell::new([BTreeMap::new(), BTreeMap::new()]),
+            places: Places::new(sides),
             memo: RefCell::new(HashMap::new()),
         };
         for ws in sides {
@@ -246,27 +306,6 @@ impl<'a> Links<'a> {
         path.to_string()
     }
 
-    /// The positions of a byte range of a file on one side.
-    fn positions(&self, side: usize, place: &crate::MirPlace) -> Option<(Pos, Pos)> {
-        let mut lines = self.lines.borrow_mut();
-        let found = lines[side]
-            .entry(place.0.clone())
-            .or_insert_with(|| self.sides[side].rust_files.get(&place.0).map(|text| rs::Lines::new(text)));
-        let found = found.as_ref()?;
-        (place.2 <= found.text().len() && place.1 <= place.2).then(|| (found.pos(place.1), found.pos(place.2)))
-    }
-
-    /// The path of the smallest item of a side that contains the place of a symbol.
-    fn item_of(&self, side: usize, symbol: &Sym) -> Option<String> {
-        let place = symbol.place.as_ref()?;
-        let (start, end) = self.positions(side, place)?;
-        let list = self.items[side].get(&place.0)?;
-        list.iter()
-            .find(|(from, to, _)| *from <= start && end <= *to)
-            .or_else(|| list.iter().find(|(from, to, _)| *from <= start && start < *to))
-            .map(|(_, _, path)| path.clone())
-    }
-
     /// The edits that change a symbol on one side (with the chain of rule 4). `evaluated`: a
     /// constant evaluates the symbol, so the body of a `const fn` counts.
     pub fn edits_of(&self, side: usize, symbol: &Sym) -> Vec<usize> {
@@ -283,7 +322,7 @@ impl<'a> Links<'a> {
         let mut found: BTreeSet<usize> = BTreeSet::new();
         // Rule 5: a `use` item with the same target on the two sides is no cause.
         let same_use = use_module(&symbol.path).is_some() && self.same_use_target(side, symbol);
-        if let Some(item) = self.item_of(side, symbol).filter(|_| !same_use) {
+        if let Some(item) = self.places.item_of(side, symbol).filter(|_| !same_use) {
             let ws = self.sides[side];
             let container = ws
                 .items
@@ -291,13 +330,14 @@ impl<'a> Links<'a> {
                 .is_some_and(|it| matches!(it.kind, ItemKind::Impl | ItemKind::Trait | ItemKind::Mod));
             let inside = container
                 && symbol.place.as_ref().zip(ws.items.get(&item)).is_some_and(|(place, it)| {
-                    self.positions(side, place)
+                    self.places
+                        .positions(side, place)
                         .is_some_and(|(start, end)| (start, end) != ((it.line_start, it.col_start), (it.line_end, it.col_end)))
                 });
             if inside {
                 // An associated item with no item of its own: the edits of the container at its
                 // place.
-                if let Some((start, end)) = symbol.place.as_ref().and_then(|place| self.positions(side, place)) {
+                if let Some((start, end)) = symbol.place.as_ref().and_then(|place| self.places.positions(side, place)) {
                     for (index, edit) in self.edits.iter().enumerate() {
                         let anchor = if side == 0 { &edit.before } else { &edit.after };
                         let Some(anchor) = anchor.as_ref().filter(|anchor| anchor.item == item) else {
@@ -359,7 +399,8 @@ impl<'a> Links<'a> {
                 .flat_map(|def| &def.named)
                 .filter(|(_, flag)| flag & USE_TARGET != 0)
                 .map(|(target, _)| {
-                    self.item_of(side, target)
+                    self.places
+                        .item_of(side, target)
                         .map_or_else(|| self.key(side, &target.path), |item| self.key(side, &item))
                 })
                 .collect()
@@ -414,6 +455,7 @@ impl<'a> Links<'a> {
                     .is_some_and(|it| matches!(it.kind, ItemKind::Impl | ItemKind::Trait | ItemKind::Mod))
             };
             let shown = self
+                .places
                 .item_of(side, symbol)
                 .filter(|item| !container(item))
                 .map_or_else(|| symbol.path.clone(), |item| self.key(side, &item));

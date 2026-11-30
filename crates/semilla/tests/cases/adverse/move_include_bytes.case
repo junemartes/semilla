@@ -72,7 +72,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       note: Semilla does not check that a comment agrees with the code. A comment with no edit can be out of date.
   cover: each of the 31 changed line(s) is in a fact
   map check: 1 compiled difference(s): 0 direct, 1 indirect, 0 with no cause in the source; 0 mismatch(es)
-    indirect: `depot::list::RAW` (src/list/mod.rs:9): possible cause f2, f1 (the expansion of a macro call; an affected body of the entry)
+    indirect: `depot::list::RAW` (src/list/mod.rs:9): possible cause f2, f1 (the expansion of a macro call)
   control flow: 1 body
     depot::list::RAW (src/list/mod.rs:9): same graph; no edit in the body; MIR changes; the expansion of `include_bytes!("raw.bin")` changes (semilla expand src/list/mod.rs:9 --step 0)
   expansions: 1 changed
