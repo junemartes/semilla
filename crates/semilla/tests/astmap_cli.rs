@@ -176,8 +176,9 @@ fn a_body_that_semilla_proves_equivalent_stays_equivalent_and_the_map_gives_its_
     let (_dir, repo) = setup();
     write(&repo, ".semilla/intent/pr.rs", INTENT);
     let text = run(&repo, &["step", "the change", "--intent", ".semilla/intent/pr.rs"], 0);
-    // `caller` keeps its behavior (an equal MIR text, design 84): the map gives its two new
-    // statements the kind "same code" (design 90), and the proof result stays.
+    // `caller` keeps its behavior (an equal MIR text, design 84), and the proof result stays.
+    // Its two new statements `let _ = x;` have no MIR element of their own: the map gives each
+    // one the kind "add" (R111.2-1), never "same code".
     let line = text
         .lines()
         .find(|line| line.contains("`shop::caller` (src/lib.rs:"))
@@ -187,8 +188,7 @@ fn a_body_that_semilla_proves_equivalent_stays_equivalent_and_the_map_gives_its_
     let full = run(&repo, &["expand", "--step", "0"], 0);
     for at in ["shop::caller/S0", "shop::caller/S1"] {
         assert!(
-            full.lines()
-                .any(|line| line.contains(&format!("`{at}`")) && line.contains(": same code in f")),
+            full.lines().any(|line| line.contains(&format!("`{at}`")) && line.contains(": add in f")),
             "{at}\n{full}"
         );
     }
