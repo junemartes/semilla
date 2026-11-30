@@ -78,9 +78,10 @@ pub(crate) fn item_names(tree: &Workspace, path: &str) -> Result<ItemNames, Stri
     let Some(names) = tree.names.get() else {
         return syntax_names(tree, path, item);
     };
-    let def = crate::records::item_def(tree, &names, path)
+    let def = tree
+        .item_def(&names, path)
         .ok_or_else(|| "the name record has no definition at the place of the item (code that a macro makes)".to_string())?;
-    let (file, start, end) = crate::records::item_place(tree, item).ok_or_else(|| "the item has no place in its file".to_string())?;
+    let (file, start, end) = tree.item_place(item).ok_or_else(|| "the item has no place in its file".to_string())?;
     def_names(tree, &names, &def, file, start, end)
 }
 
@@ -153,7 +154,7 @@ fn syntax_names(tree: &Workspace, path: &str, item: &semilla_syntax::Item) -> Re
             "`{path}` has no plain path for a claim, and the step has no name record of the tree"
         ));
     }
-    let (file, start, end) = crate::records::item_place(tree, item).ok_or_else(|| "the item has no place in its file".to_string())?;
+    let (file, start, end) = tree.item_place(item).ok_or_else(|| "the item has no place in its file".to_string())?;
     let text = tree.rust_files.get(&file).and_then(|text| text.get(start..end)).unwrap_or("").to_string();
     let owner = path.rsplit_once("::").map_or(path, |(owner, _)| owner);
     Ok(ItemNames {

@@ -16,7 +16,7 @@ use crate::rs::Edition;
 use crate::tree::Node;
 
 /// The format key of a stored workspace. A change of this encoding needs a new key.
-pub const FORMAT: &str = "semilla-workspace-1";
+pub const FORMAT: &str = "semilla-workspace-2";
 
 /// A value with a stored form.
 trait Stored: Sized {
@@ -297,7 +297,6 @@ impl Stored for Item {
         self.sig.put(out);
         self.text.put(out);
         self.source.put(out);
-        self.test.put(out);
         self.display.put(out);
         self.macro_definition.put(out);
     }
@@ -320,7 +319,6 @@ impl Stored for Item {
             sig: Stored::take(reader)?,
             text: Stored::take(reader)?,
             source: Stored::take(reader)?,
-            test: Stored::take(reader)?,
             display: Stored::take(reader)?,
             macro_definition: Stored::take(reader)?,
         })
@@ -412,7 +410,7 @@ impl Stored for MacroModule {
 /// a read makes the index at its first use, and the verifier sets the name record.
 /// [R91.2-1] The format key of the stored part of one file (design 91). A change of this
 /// encoding (or of the encoding of an item) needs a new key.
-pub const FILE_FORMAT: &str = "semilla-file-syntax-1";
+pub const FILE_FORMAT: &str = "semilla-file-syntax-2";
 
 impl Stored for FileEvent {
     fn put(&self, out: &mut Vec<u8>) {
@@ -424,14 +422,12 @@ impl Stored for FileEvent {
             FileEvent::Child {
                 file,
                 module,
-                test,
                 by_attr,
                 made_by,
             } => {
                 out.push(1);
                 file.put(out);
                 module.put(out);
-                test.put(out);
                 by_attr.put(out);
                 made_by.put(out);
             }
@@ -443,7 +439,6 @@ impl Stored for FileEvent {
             1 => Some(FileEvent::Child {
                 file: Stored::take(reader)?,
                 module: Stored::take(reader)?,
-                test: Stored::take(reader)?,
                 by_attr: Stored::take(reader)?,
                 made_by: Stored::take(reader)?,
             }),

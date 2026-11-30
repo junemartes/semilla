@@ -15,8 +15,9 @@ use super::{
 use crate::inputs::{self, State};
 use crate::{StepInput, StepOutcome};
 
-/// The facts of the compare of each pair of expansions, or the cause.
-type ExpansionFacts = BTreeMap<(String, String), Result<Vec<(String, Category)>, String>>;
+/// The facts of the compare of each pair of expansions, or the cause. The key is the module and the text of each side: the module gives the answers of the made
+/// items (R114-5).
+type ExpansionFacts = BTreeMap<[(String, String); 2], Result<Vec<(String, Category)>, String>>;
 
 /// The places that stay for each pair of a call and a definition.
 pub(super) type StayPlaces = BTreeMap<(String, String), BTreeSet<(String, usize, usize)>>;
@@ -244,7 +245,7 @@ impl<'p> Pass<'p> {
                 } else {
                     let found = self
                         .cache
-                        .entry((old.text.clone(), new.text.clone()))
+                        .entry([(old.module.clone(), old.text.clone()), (new.module.clone(), new.text.clone())])
                         .or_insert_with(|| compare(old, new, &site.crate_name));
                     let facts: Vec<String> = match found {
                         Ok(list) if list.is_empty() => vec!["no fact: the two texts differ only in the layout".to_string()],

@@ -9,6 +9,7 @@ compiled/reach_closure  # owner
 compiled/reach_generic  # result
 facts110/relation_compile_error_at_line  # entries, result
 facts110/relation_use_no_label  # entries, result
+handmade114/unseen_cfg_item  # entries
 map101/arm_with_more_edit  # owner, entries, remaining
 map101/if_err_to_call  # owner, entries, remaining
 map102/intent_error_last_line  # result
@@ -50,10 +51,9 @@ map107/count_line  # owner
 map94/extract_tie  # remaining
 map95/generic_two_impls  # owner, entries, remaining
 map95/trait_object_call  # owner, entries, remaining
-names70/pub_use_through_use_name  # entries
 pairs110/impl_to_child_file  # count, owner, entries
 pairs110/trait_body_to_inherent  # entries
-r68/u4_pub_use_same_type  # entries
+r68/u4_pub_use_other_type  # entries
 r68/u9_std_core_impl  # count, owner, entries
 suggest75/confirmed  # owner, result
 suggest75/mut_write  # owner, result

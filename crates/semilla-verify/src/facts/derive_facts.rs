@@ -544,8 +544,9 @@ impl Derive<'_, '_> {
                     .iter()
                     .any(|name| name == "must_use" || name == "deprecated")
             })
-            && (crate::declaration_reach(before, &anchor.item) != crate::Reach::No
-                || crate::declaration_reach(after, &anchor.item) != crate::Reach::No)
+            && [before, after]
+                .into_iter()
+                .any(|tree| matches!(crate::declaration_reach(tree, &anchor.item), crate::Reach::Yes | crate::Reach::Unseen(_)))
     }
 
     /// The public API note of a declaration change.

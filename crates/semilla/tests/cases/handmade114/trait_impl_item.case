@@ -1,0 +1,61 @@
+note: design 114: the compiler gives an effective visibility to the items of a trait impl; the impl line covers them, so the level of the public API has no own line for the method of the impl
+option: --intent
+option: .semilla/intent/step.rs
+exit: 0
+=== both Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+=== both .gitignore
+/.semilla/
+=== old src/lib.rs
+pub struct Op(pub u8);
+=== new src/lib.rs
+pub struct Op(pub u8);
+
+impl From<u8> for Op {
+    fn from(x: u8) -> Op {
+        Op(x)
+    }
+}
+=== new .semilla/intent/step.rs
+/// The change.
+fn input(s: &mut Step) {
+    s.intent("An operation comes from a byte.");
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  intent (0 claim(s); a claim is a proof only if it is proved):
+  · i1 "An operation comes from a byte." (.semilla/intent/step.rs:8): shown
+  semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
+    intent: "An operation comes from a byte."
+    changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
+      MIR changes with no claim: `<shop::Op as std::convert::From<u8>>::from` (src/lib.rs:4): an added body: `#[new(<shop::Op as core::convert::From<u8>>::from)] fn from_new() -> bool { … }`
+  changed lines: 6; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 6; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 6 (1 statement); no proposal: 0 (0 hunks); changed nodes: 2 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 3 in entries (0 implicit), 0 in the section of R92.4-1
+  what each statement proves:
+  s.intent at .semilla/intent/step.rs:3 (group `input`): shown
+  check: the intent of the step: Semilla does not check it
+  no proposal: 0 of 6 changed line(s) after the file
+  real edits:
+  item `shop::impl <Op as From>`:
+  ◆ f1 add (Semilla; R90.2-3, a body of the new MIR only; 2 nodes): trait impl `<Op as From<u8>>` added with: `fn from` (the public API can change: a different crate can use the item) [added · code different]
+      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `shop::impl <Op as From>`; Semilla found no partner; to confirm it: `s.added("shop::impl <Op as From>", "");`
+      affected bodies: shop::<Op as From>::from
+      graph: +1 body, +1 return, +1 arrow
+      control flow: + graph of `<shop::Op as std::convert::From<u8>>::from`: 2 points, 1 arrow (semilla expand --step 0)
+      ! public API: the compare does not cover the code of a different crate
+  cover: each of the 6 changed line(s) is in a fact
+  map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  control flow: 1 body
+    <shop::Op as std::convert::From<u8>>::from (src/lib.rs:4): graph added: 2 points, 1 arrow
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+remaining diff: 0 hunk(s), 0 of 6 changed line(s) with no proposal; 6 proposed by Semilla (1 statement)
+=== positions
+◆ f1 add (Semilla; R90.2-3, a body of the new MIR only; 2 nodes): trait impl `<Op as From<u8>>` added with: `fn from` (the public API can change: a different crate can use the item) [added · code different]
+    lines: src/lib.rs:2-7

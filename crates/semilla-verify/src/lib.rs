@@ -2905,7 +2905,7 @@ pub(crate) fn verify_core<'a, B: BodyOracle, E: ExprOracle>(
                 .after
                 .items
                 .values()
-                .find(|item| item.test && item.path.rsplit("::").next() == Some(test))
+                .find(|item| item.path.rsplit("::").next() == Some(test) && records::test_code(input.after, &item.path) == Ok(true))
         });
         if let Some(item) = found.filter(|item| checks::item_panic_sites(item).is_empty()) {
             report.spotlight.push(format!(
@@ -2952,7 +2952,9 @@ pub(crate) fn verify_core<'a, B: BodyOracle, E: ExprOracle>(
             level = "major";
         }
     }
-    report.api_level = Some(level.to_string());
+    // [R114-3] The level comes from the effective visibility of the compiler: with no record of
+    // a tree, it waits for the build.
+    report.api_level = (input.before.names.get().is_some() && input.after.names.get().is_some()).then(|| level.to_string());
     report.api_changes = api_changes;
 
     // The compare result of each fact (design 35).
@@ -4031,7 +4033,11 @@ pub fn is_test_harness_main(name: &str) -> bool {
 /// indexing. The implicit checks (arithmetic overflow) do not count.
 pub fn panic_sites(workspace: &Workspace) -> i64 {
     let mut count = 0;
-    for item in workspace.items.values().filter(|item| !item.test) {
+    for item in workspace
+        .items
+        .values()
+        .filter(|item| records::test_code(workspace, &item.path) == Ok(false))
+    {
         let Some(body) = &item.body else { continue };
         let mut path = Vec::new();
         body.walk(&mut path, &mut |_, node| {
@@ -4050,79 +4056,36 @@ pub fn panic_sites(workspace: &Workspace) -> i64 {
     count
 }
 
-/// True if an item and all its parent modules are `pub` (the item is in the public API).
+/// True if a different crate can name an item, by the compiler (`api_reach`).
 fn is_public(workspace: &Workspace, path: &str) -> bool {
-    let Some(item) = workspace.items.get(path) else { return false };
-    // A field is public if it is `pub` and its owner is public.
-    // A field of a variant has no visibility of its own: it is public with its variant (D7).
-    if let Some((owner, _)) = path.rsplit_once('.').filter(|_| item.kind == semilla_syntax::ItemKind::Field) {
-        let of_variant = workspace.items.get(owner).is_some_and(|o| o.kind == semilla_syntax::ItemKind::Variant);
-        return (item.vis == "pub" || (of_variant && item.vis.is_empty())) && is_public(workspace, owner);
-    }
-    // A variant and a trait method have no visibility of their own: they are public with their owner.
-    let owned = matches!(item.kind, semilla_syntax::ItemKind::Variant)
-        || path
-            .rsplit_once("::")
-            .and_then(|(owner, _)| workspace.items.get(owner))
-            .is_some_and(|owner| owner.kind == semilla_syntax::ItemKind::Trait);
-    if owned && item.vis.is_empty() {
-        return path.rsplit_once("::").is_some_and(|(owner, _)| is_public(workspace, owner));
-    }
-    if item.vis != "pub" || item.test {
-        return false;
-    }
-    // A `pub use` can re-export an item (or the owner type of a method) from a private module.
-    let reexported = |name: &str| {
-        workspace.items.values().any(|use_item| {
-            use_item.kind == semilla_syntax::ItemKind::Use
-                && use_item.vis == "pub"
-                && use_item
-                    .signature
-                    .split(|c: char| !(c.is_alphanumeric() || c == '_'))
-                    .any(|word| word == name)
-        })
-    };
-    let segments: Vec<&str> = path.split("::").collect();
-    if segments.len() >= 2 && (reexported(segments[segments.len() - 1]) || reexported(segments[segments.len() - 2])) {
-        return true;
-    }
-    // Methods: the owner type is public. Items: each parent module is public.
-    let mut current = path;
-    while let Some((parent, _)) = current.rsplit_once("::") {
-        if let Some(owner) = workspace.items.get(parent)
-            && owner.vis != "pub"
-            && owner.kind != semilla_syntax::ItemKind::Impl
-        {
-            return false;
-        }
-        current = parent;
-    }
-    true
+    api_reach(workspace, path) == Reach::Yes
 }
 
-/// The answer to "can a different crate name this item?" (batch 5x, round 2).
+/// The answer to "can a different crate name this item?".
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Reach {
     /// No path from a different crate goes to the item.
     No,
-    /// The item and each owner on its path are `pub`.
+    /// A different crate can use the item.
     Yes,
-    /// Semilla cannot decide. The text is the cause.
-    Maybe(String),
+    /// The step has no record of the compiler: the answer waits for the build, and no note
+    /// says a thing about the item.
+    Waits,
+    /// The record has no such code: no checked unit builds the item. The text is the cause.
+    Unseen(String),
 }
 
-/// True if the file of an item can be a part of a library: a different crate can use a library
-/// only. A binary, a test, an example, and a bench have no API. A file with no known target
-/// counts as a library file.
-pub(crate) fn in_library(workspace: &Workspace, item: &semilla_syntax::Item) -> bool {
-    let mut roots = BTreeMap::new();
-    srcconfig::file_roots(workspace, &mut roots);
-    let Some(roots) = roots.get(&item.file) else { return true };
-    workspace
-        .targets
-        .iter()
-        .filter(|target| roots.contains(&target.file))
-        .any(|target| !matches!(target.kind.as_str(), "bin" | "test" | "example" | "bench" | "custom-build"))
+impl Reach {
+    /// The answer of the compiler for a definition: its effective visibility in a unit of a
+    /// library.
+    fn of(compiled: Result<bool, records::Missing>) -> Reach {
+        match compiled {
+            Ok(true) => Reach::Yes,
+            Ok(false) => Reach::No,
+            Err(records::Missing::NoRecord) => Reach::Waits,
+            Err(records::Missing::Unseen(cause)) => Reach::Unseen(cause),
+        }
+    }
 }
 
 /// The leaves of a `use` tree: the path of each leaf, the name that it gives, and the glob mark.
@@ -4144,144 +4107,48 @@ pub(crate) fn use_leaves(tree: &semilla_syntax::rs::UseTree, prefix: &[String], 
     }
 }
 
-/// The `use` lists of each item.
-type UseLists = Vec<(bool, Vec<(Vec<String>, Option<String>, bool)>)>;
-
-/// Decides if a different crate can name an item (batch 5x, round 2). The rule is conservative:
-/// each case that the text does not decide gives `Maybe`.
-///
-/// 1. `No`: the item is not `pub`, it is test code, or its file is not a part of a library.
-/// 2. `Yes`: each owner on the path of the item (a module or a type) is `pub`.
-/// 3. `Maybe`: a `pub use` line of the crate brings the item or an owner on its path (by the
-///    name, also through an `as` name of a `use` line), or it is a glob on a relative path.
-/// 4. `Maybe`: a macro of the crate has a `pub use` line, or a macro call names the item or
-///    an owner. A module of the crate has a `#[path]` attribute.
-/// 5. `Maybe`: the item is a member of a `pub` type. A public signature or a type alias can
-///    give the type to a different crate with no `pub use` line.
-/// 6. `No` in each other case.
+/// [R114-3] Decides if a different crate can name an item: the effective visibility of the
+/// compiler (`effective_visibilities`) in a unit of a library. A variant, a field, a method of
+/// a trait, and an item of a trait impl have their own effective visibility. With no
+/// definition of the compiler the answer is the cause: no text rule decides.
 pub(crate) fn api_reach(workspace: &Workspace, path: &str) -> Reach {
-    use semilla_syntax::ItemKind;
     let Some(item) = workspace.items.get(path) else { return Reach::No };
-    let compact = |text: &str| text.chars().filter(|c| !c.is_whitespace()).collect::<String>();
-    if item.test || compact(&item.vis) != "pub" || !in_library(workspace, item) {
+    // [R114-5] The virtual crate of an expansion compare: the made items of the call give the
+    // answer. An item with no answer of the compiler waits.
+    if let Some(made) = workspace.made_public.get()
+        && item.kind != semilla_syntax::ItemKind::Use
+    {
+        return made.get(path).map_or(Reach::Waits, |public| Reach::of(Ok(*public)));
+    }
+    if item.kind == semilla_syntax::ItemKind::Use {
+        return use_reach(workspace, item);
+    }
+    // [R114-3] A compiled place with no definition of its name (an `extern` block, an
+    // `extern crate` line) gives no name to a different crate.
+    Reach::of(records::compiled(workspace, path).map(|def| def.public).or_else(|missing| {
+        // An `extern` block or an `extern crate` line has no definition of its own: the
+        // units that compile its place give the answer.
+        let other = item.kind == semilla_syntax::ItemKind::Other && records::place_units(workspace, item).is_ok();
+        if other || records::built(workspace, item) {
+            Ok(false)
+        } else {
+            Err(missing)
+        }
+    }))
+}
+
+/// A `use` line has no definition of the compiler: it gives its names to a different crate when
+/// it is `pub` and a different crate can name its module (the open row A2 of the register). The
+/// module of the line is a module with its definition, or the root of a crate: then a unit of a
+/// library must build the place of the line.
+fn use_reach(workspace: &Workspace, item: &semilla_syntax::Item) -> Reach {
+    if item.vis.replace(' ', "") != "pub" {
         return Reach::No;
     }
-    // R70.2-1 (b): the effective visibility of the compiler decides. A false `cfg` that removes an
-    // item with a name of the path keeps the text rule below (the safe side): another
-    // configuration can have a `pub use` line or an owner with that name.
-    if let Some(public) = records::item_public(workspace, path) {
-        if public {
-            return Reach::Yes;
-        }
-        let path_names: Vec<String> = path
-            .split([':', '.'])
-            .filter(|part| !part.is_empty())
-            .map(|part| part.split('#').next().unwrap_or(part).to_string())
-            .collect();
-        if records::removed_name(workspace, &path_names).is_none() {
-            return Reach::No;
-        }
+    match item.path.rsplit_once("::") {
+        Some((module, _)) if module.contains("::") => api_reach(workspace, module),
+        _ => Reach::of(records::place_units(workspace, item).map(|units| units.library)),
     }
-    // The owners on the path, from the nearest one: `c::m::T.f` has `c::m::T` and `c::m`.
-    let mut owners: Vec<&semilla_syntax::Item> = Vec::new();
-    let mut current = path;
-    while let Some(at) = current.rfind("::").into_iter().chain(current.rfind('.')).max() {
-        current = &current[..at];
-        owners.extend(workspace.items.get(current));
-    }
-    if owners.iter().all(|owner| compact(&owner.vis) == "pub" || owner.kind == ItemKind::Impl) {
-        return Reach::Yes;
-    }
-    // The names on the path, with no twin suffix (`f#1`). The crate name is not one of them.
-    let own_name = |path: &str| path.rsplit(['.', ':']).next().unwrap_or(path).split('#').next().unwrap_or("").to_string();
-    let mut names: BTreeSet<String> = owners
-        .iter()
-        .map(|owner| own_name(&owner.path))
-        .chain([own_name(path)])
-        .filter(|name| !name.is_empty())
-        .collect();
-    // A `use` line has no name of its own: its names are the names that it brings.
-    if let Some(parsed) = semilla_syntax::rs::parse_use(&item.signature).filter(|_| item.kind == ItemKind::Use) {
-        let mut leaves = Vec::new();
-        use_leaves(&parsed.tree, &[], &mut leaves);
-        names.extend(
-            leaves
-                .into_iter()
-                .filter_map(|(target, alias, _)| alias.or_else(|| target.last().cloned())),
-        );
-    }
-    let same_crate = |other: &&semilla_syntax::Item| other.crate_name == item.crate_name;
-    let uses: UseLists = workspace
-        .items
-        .values()
-        .filter(same_crate)
-        .filter(|other| other.kind == ItemKind::Use)
-        .filter_map(|other| {
-            let parsed = semilla_syntax::rs::parse_use(&other.signature)?;
-            let mut leaves = Vec::new();
-            use_leaves(&parsed.tree, &[], &mut leaves);
-            Some((compact(&other.vis) == "pub", leaves))
-        })
-        .collect();
-    // An `as` name of a `use` line for a name of the path is a name of the path too.
-    for _ in 0..4 {
-        for (_, leaves) in &uses {
-            for (target, alias, glob) in leaves {
-                if let Some(alias) = alias.as_ref().filter(|_| !glob && target.last().is_some_and(|last| names.contains(last))) {
-                    names.insert(alias.clone());
-                }
-            }
-        }
-    }
-    let relative = |segment: &String| matches!(segment.as_str(), "crate" | "self" | "super");
-    for (_, leaves) in uses.iter().filter(|(public, _)| *public) {
-        for (target, _, glob) in leaves {
-            if *glob && target.iter().all(relative) {
-                return Reach::Maybe("a glob `pub use` line with a relative path".into());
-            }
-            let found = if *glob {
-                target.iter().find(|segment| names.contains(*segment))
-            } else {
-                target.last().filter(|last| names.contains(*last))
-            };
-            if let Some(name) = found {
-                return Reach::Maybe(format!("a {}`pub use` line names `{name}`", if *glob { "glob " } else { "" }));
-            }
-        }
-    }
-    for other in workspace.items.values().filter(same_crate) {
-        if other.kind == ItemKind::Macro {
-            if other.text.contains("pub use") {
-                return Reach::Maybe(format!("the macro `{}` has a `pub use` line", own_name(&other.path)));
-            }
-            let definition = other.text.starts_with("macro_rules");
-            if let Some(name) = names.iter().find(|name| {
-                !definition
-                    && other
-                        .text
-                        .split(|c: char| !(c.is_alphanumeric() || c == '_'))
-                        .any(|word| word == name.as_str())
-            }) {
-                return Reach::Maybe(format!("a macro call names `{name}`"));
-            }
-        }
-        if other.kind == ItemKind::Mod && other.attrs.iter().any(|attr| compact(attr).contains("path=")) {
-            return Reach::Maybe(format!("the module `{}` has a `#[path]` attribute", other.path));
-        }
-    }
-    if let Some(owner) = owners.iter().find(|owner| {
-        matches!(
-            owner.kind,
-            ItemKind::Struct | ItemKind::Enum | ItemKind::Trait | ItemKind::Type | ItemKind::Other
-        )
-    }) && compact(&owner.vis) == "pub"
-    {
-        return Reach::Maybe(format!(
-            "the type `{}` is `pub`, and a public signature can give it to a different crate",
-            own_name(&owner.path)
-        ));
-    }
-    Reach::No
 }
 
 /// The effect of a visibility edit on the public API (batch 5x, round 2): the words for the
@@ -4290,175 +4157,37 @@ pub(crate) fn visibility_api_change(edit: &Edit, before: &Workspace, after: &Wor
     let old = edit.before.as_ref().map_or(Reach::No, |anchor| api_reach(before, &anchor.item));
     let new = edit.after.as_ref().map_or(Reach::No, |anchor| api_reach(after, &anchor.item));
     match (old, new) {
-        (Reach::No, Reach::No) | (Reach::Yes, Reach::Yes) => None,
+        (Reach::No, Reach::No) | (Reach::Yes, Reach::Yes) | (Reach::Waits, _) | (_, Reach::Waits) => None,
         (_, Reach::Yes) => Some("the public API changes: a different crate can now use the item".into()),
         (Reach::Yes, Reach::No) => Some("the public API changes: a different crate can no longer use the item".into()),
-        (Reach::Maybe(cause), _) | (_, Reach::Maybe(cause)) => Some(format!("the public API can change: {cause}")),
+        (Reach::Unseen(cause), _) | (_, Reach::Unseen(cause)) => Some(unseen_note(&cause)),
     }
 }
 
-/// The answer of `api_reach` for an item of an identity pair (batch 5x, round 3). A variant, a
-/// field of a variant, and a method of a trait have no visibility of their own: the owner
-/// gives the answer.
-fn member_reach(workspace: &Workspace, path: &str) -> Reach {
-    use semilla_syntax::ItemKind;
-    let Some(item) = workspace.items.get(path) else { return Reach::No };
-    let owner = path
-        .rfind("::")
-        .into_iter()
-        .chain(path.rfind('.'))
-        .max()
-        .and_then(|at| workspace.items.get(&path[..at]));
-    match owner {
-        Some(owner) if item.vis.is_empty() && (matches!(owner.kind, ItemKind::Trait | ItemKind::Variant) || item.kind == ItemKind::Variant) => {
-            member_reach(workspace, &owner.path)
-        }
-        _ => api_reach(workspace, path),
-    }
+/// The public API note of an item with no answer of the compiler.
+fn unseen_note(cause: &str) -> String {
+    format!("the public API is not known: {cause}")
 }
 
-/// The answer to "can a different crate use this declaration?" (batch 6a, A1). It is
-/// `member_reach` for an item with a visibility. An impl block and a method of a trait impl
-/// have no visibility: the trait and the self type of the header give the answer.
+/// The answer to "can a different crate use this declaration?" (batch 6a, A1): the answer of
+/// the compiler for the item, also for an impl block (R77.3-7: the effective visibility of an
+/// impl joins its trait and its self type).
 pub(crate) fn declaration_reach(workspace: &Workspace, path: &str) -> Reach {
-    use semilla_syntax::ItemKind;
-    if let Some(item) = workspace.items.get(path).filter(|item| item.kind == ItemKind::Impl) {
-        return impl_reach(workspace, item);
-    }
-    // A method of a trait impl: `m::<T as Trait>::f` belongs to `m::impl <T as Trait>`.
-    if let Some((module, rest)) = path.split_once("::<")
-        && let Some(at) = rest.rfind(">::")
-    {
-        return match workspace.items.get(&format!("{module}::impl <{}>", &rest[..at])) {
-            Some(owner) => impl_reach(workspace, owner),
-            None if workspace.items.get(path).is_some_and(|item| item.test) => Reach::No,
-            None => Reach::Maybe("Semilla did not find the impl block of the method".into()),
-        };
-    }
-    member_reach(workspace, path)
-}
-
-/// Decides if a different crate can use an impl block (batch 6a, A1): it can, if it can name
-/// the trait or the self type. A name that is not a type or a trait of the crate (a trait of a
-/// different crate, a generic parameter, `&str`) gives "possibly": Semilla cannot decide.
-fn impl_reach(workspace: &Workspace, item: &semilla_syntax::Item) -> Reach {
-    use semilla_syntax::ItemKind;
-    use semilla_syntax::rs::ast;
-    if item.test || !in_library(workspace, item) {
-        return Reach::No;
-    }
-    let Some(ast::Item::Impl(parsed)) = semilla_syntax::rs::parse_item(&item.signature) else {
-        return Reach::Maybe("Semilla cannot read the header of the impl block".into());
-    };
-    let text = |ty: &ast::Type| semilla_syntax::rs::compare(ty).split_whitespace().collect::<String>();
-    // The last name of a plain path type (no `<T as Trait>::` start).
-    let last = |ty: &ast::Type| match ty {
-        ast::Type::PathType(path) => path
-            .path()
-            .filter(|path| path.first_segment().is_some_and(|first| first.type_anchor().is_none()))
-            .and_then(|path| path.segment())
-            .and_then(|segment| segment.name_ref())
-            .map(|name| name.text().to_string()),
-        _ => None,
-    };
-    let mut names: Vec<(Option<String>, String)> = Vec::new();
-    if let Some(path) = parsed.trait_() {
-        names.push((last(&path), text(&path)));
-    }
-    if let Some(self_ty) = parsed.self_ty() {
-        names.push((last(&self_ty), text(&self_ty)));
-    }
-    // [R77.3-7] The effective visibility of the compiler decides first (R70.2-1 (b)).
-    if let Some(public) = records::item_public(workspace, &item.path) {
-        return if public { Reach::Yes } else { Reach::No };
-    }
-    // [R77.3-7] A different crate can use a trait impl only if it can use the trait and the self
-    // type: each part must be reachable. A name that is not an item of the crate (a trait or a
-    // type of another crate, a generic parameter) is reachable. Before, one reachable part was
-    // enough, so the impl of a trait of another crate for a private type had the note.
-    let mut maybe: Option<String> = None;
-    for (name, _shown) in names {
-        let found: Vec<&semilla_syntax::Item> = match &name {
-            Some(name) => workspace
-                .items
-                .values()
-                .filter(|other| {
-                    other.crate_name == item.crate_name
-                        && matches!(
-                            other.kind,
-                            ItemKind::Struct | ItemKind::Enum | ItemKind::Trait | ItemKind::Type | ItemKind::Other
-                        )
-                })
-                .filter(|other| {
-                    other
-                        .path
-                        .rsplit("::")
-                        .next()
-                        .is_some_and(|own| own.split('#').next() == Some(name.as_str()))
-                })
-                .collect(),
-            None => Vec::new(),
-        };
-        if found.is_empty() {
-            continue;
-        }
-        // Two items with one name: the part is reachable if one of them is.
-        let mut part = Reach::No;
-        for other in found {
-            match api_reach(workspace, &other.path) {
-                Reach::Yes => {
-                    part = Reach::Yes;
-                    break;
-                }
-                Reach::Maybe(cause) => part = Reach::Maybe(cause),
-                Reach::No => {}
-            }
-        }
-        match part {
-            Reach::No => return Reach::No,
-            Reach::Maybe(cause) => {
-                maybe.get_or_insert(cause);
-            }
-            Reach::Yes => {}
-        }
-    }
-    maybe.map_or(Reach::Yes, Reach::Maybe)
+    api_reach(workspace, path)
 }
 
 /// The answer to "can a different crate use this associated constant or type?" (design
-/// 36.2). A member of a trait impl has no visibility: the impl gives the answer. A member of
-/// an inherent impl must be `pub`. A member that Semilla cannot find gets the answer of the
-/// impl (the higher level).
+/// 36.2): the effective visibility of the member of the impl, by the compiler.
 fn assoc_reach(workspace: &Workspace, impl_path: &str, name: &str) -> Reach {
-    use ast::{HasName, HasVisibility};
-    use semilla_syntax::rs::ast;
-    let Some(item) = workspace.items.get(impl_path) else { return Reach::No };
-    let public = match semilla_syntax::rs::parse_item(&item.source) {
-        Some(ast::Item::Impl(parsed)) if parsed.trait_().is_none() => {
-            let named = |node: Option<ast::Name>| node.is_some_and(|node| node.text() == name);
-            let vis = parsed
-                .assoc_item_list()
-                .into_iter()
-                .flat_map(|list| list.assoc_items())
-                .find_map(|member| match member {
-                    ast::AssocItem::Const(constant) if named(constant.name()) => Some(constant.visibility()),
-                    ast::AssocItem::TypeAlias(ty) if named(ty.name()) => Some(ty.visibility()),
-                    _ => None,
-                });
-            // Only `pub` is public: `pub(crate)` is not.
-            vis.is_none_or(|vis| vis.is_some_and(|vis| vis.visibility_inner().is_none()))
-        }
-        _ => true,
-    };
-    if public { impl_reach(workspace, item) } else { Reach::No }
+    Reach::of(records::member_public(workspace, impl_path, name))
 }
 
 /// The text of a possible public API change, from the answer for the two sides.
 fn reach_note(old: Reach, new: Reach) -> Option<String> {
     match (old, new) {
-        (Reach::No, Reach::No) => None,
+        (Reach::No, Reach::No) | (Reach::Waits, _) | (_, Reach::Waits) => None,
         (Reach::Yes, _) | (_, Reach::Yes) => Some("the public API can change: a different crate can use the item".to_string()),
-        (Reach::Maybe(cause), _) | (_, Reach::Maybe(cause)) => Some(format!("the public API can change: {cause}")),
+        (Reach::Unseen(cause), _) | (_, Reach::Unseen(cause)) => Some(unseen_note(&cause)),
     }
 }
 
@@ -4477,7 +4206,7 @@ fn is_auto_trait_impl(item: &semilla_syntax::Item) -> bool {
 
 /// The public API note of a fact about a new or removed trait impl (design 36.2).
 pub(crate) fn impl_api_note(impl_path: &str, before: &Workspace, after: &Workspace) -> Option<String> {
-    let side = |ws: &Workspace| ws.items.get(impl_path).map_or(Reach::No, |item| impl_reach(ws, item));
+    let side = |ws: &Workspace| ws.items.get(impl_path).map_or(Reach::No, |_| api_reach(ws, impl_path));
     let note = reach_note(side(before), side(after))?;
     let auto = before
         .items
@@ -4517,10 +4246,10 @@ pub(crate) fn item_api_note(workspace: &Workspace, path: &str, added: bool) -> O
         _ => declaration_reach(workspace, path),
     };
     match reach {
-        Reach::No => None,
+        Reach::No | Reach::Waits => None,
         Reach::Yes if added => Some("the public API changes: a different crate can now use the item".into()),
         Reach::Yes => Some("the public API changes: a different crate can no longer use the item".into()),
-        Reach::Maybe(cause) => Some(format!("the public API can change: {cause}")),
+        Reach::Unseen(cause) => Some(unseen_note(&cause)),
     }
 }
 
@@ -4574,11 +4303,7 @@ pub(crate) fn declaration_api_change(part: &str, item: &str, before: &Workspace,
         return (false, None);
     }
     let bounds = matches!(part, "generics" | "where clause");
-    let note = match (declaration_reach(before, item), declaration_reach(after, item)) {
-        (Reach::No, Reach::No) => None,
-        (Reach::Yes, _) | (_, Reach::Yes) => Some("the public API can change: a different crate can use the item".to_string()),
-        (Reach::Maybe(cause), _) | (_, Reach::Maybe(cause)) => Some(format!("the public API can change: {cause}")),
-    };
+    let note = reach_note(declaration_reach(before, item), declaration_reach(after, item));
     (bounds || note.is_some(), note)
 }
 
@@ -4609,17 +4334,14 @@ fn public_names(workspace: &Workspace, module: &str) -> BTreeMap<String, String>
 /// module make (batch 6a, A4). `None` if no line is a `pub use` line that a different crate
 /// can use.
 ///
-/// - The line must be `pub`. A `pub(crate) use` line gives no name to a different crate.
-/// - The module must be the crate root, or a different crate can possibly name it (the rule
-///   of batch 5x, `api_reach`).
+/// - The line must give its names to a different crate, by the compiler (`use_reach`). A
+///   line that the compiler did not see gives no change.
 /// - The names come from each `pub use` line of the module. So a name that goes from one
 ///   line to a different line with the same target is no change.
 pub(crate) fn pub_use_changes(before: &Workspace, after: &Workspace, old: Option<&str>, new: Option<&str>) -> Option<Vec<NameChange>> {
     let public = |workspace: &Workspace, path: &str| -> Option<Vec<(String, String, bool)>> {
         let item = workspace.items.get(path)?;
-        let module = path.rsplit_once("::").map(|(owner, _)| owner)?;
-        let reach = !item.test && in_library(workspace, item) && (!module.contains("::") || api_reach(workspace, module) != Reach::No);
-        (item.kind == semilla_syntax::ItemKind::Use && item.vis.replace(' ', "") == "pub" && reach)
+        (item.kind == semilla_syntax::ItemKind::Use && use_reach(workspace, item) == Reach::Yes)
             .then(|| checks::use_line_names(workspace, item).unwrap_or_default())
     };
     let (old_names, new_names) = (old.and_then(|path| public(before, path)), new.and_then(|path| public(after, path)));
@@ -4692,8 +4414,8 @@ pub(crate) fn identity_api_change(old: &str, new: &str, before: &Workspace, afte
     if identity::one_item(old, new, before, after) {
         return None;
     }
-    match (member_reach(before, old), member_reach(after, new)) {
-        (Reach::No, Reach::No) => None,
+    match (api_reach(before, old), api_reach(after, new)) {
+        (Reach::No, Reach::No) | (Reach::Waits, _) | (_, Reach::Waits) => None,
         (Reach::Yes, Reach::Yes) if pub_use_gives(after, old) => {
             Some(format!("public API: `{old}` is now `{new}` (a `pub use` line can keep the old path)"))
         }
@@ -4702,7 +4424,7 @@ pub(crate) fn identity_api_change(old: &str, new: &str, before: &Workspace, afte
         )),
         (_, Reach::Yes) => Some(format!("public API: a different crate can now use `{new}`")),
         (Reach::Yes, Reach::No) => Some(format!("public API: a different crate can no longer use `{old}`")),
-        (Reach::Maybe(cause), _) | (_, Reach::Maybe(cause)) => Some(format!("public API can change: {cause} (`{old}` is now `{new}`)")),
+        (Reach::Unseen(cause), _) | (_, Reach::Unseen(cause)) => Some(format!("public API is not known: {cause} (`{old}` is now `{new}`)")),
     }
 }
 
@@ -4773,8 +4495,11 @@ pub fn api_level(edits: &[Edit], before: &Workspace, after: &Workspace) -> (&'st
     let mut major = Vec::new();
     let mut minor = Vec::new();
     for edit in edits {
-        let old = edit.before.as_ref().map(|a| a.item.as_str()).filter(|item| is_public(before, item));
-        let new = edit.after.as_ref().map(|a| a.item.as_str()).filter(|item| is_public(after, item));
+        // An item of a trait impl (the compiler gives its item of the trait) has the line of its
+        // impl.
+        let listed = |ws: &Workspace, item: &str| is_public(ws, item) && !matches!(records::trait_item_of(ws, item), Ok(Some(_)));
+        let old = edit.before.as_ref().map(|a| a.item.as_str()).filter(|item| listed(before, item));
+        let new = edit.after.as_ref().map(|a| a.item.as_str()).filter(|item| listed(after, item));
         // An item edit, or an edit of a signature part (`sig/param[a]`).
         let path_only = edit
             .anchor()
@@ -4813,7 +4538,7 @@ pub fn api_level(edits: &[Edit], before: &Workspace, after: &Workspace) -> (&'st
                 .as_ref()
                 .and_then(|a| ws.items.get(&a.item))
                 .filter(|item| item.kind == semilla_syntax::ItemKind::Impl && item.path.contains(" as "));
-            if let Some(item) = item.filter(|item| impl_reach(ws, item) != Reach::No) {
+            if let Some(item) = item.filter(|item| api_reach(ws, &item.path) == Reach::Yes) {
                 // The form of a `derive` line: "`Version` now has `From<u64>`" (design 36.2).
                 let name = facts::trait_impl_name(item);
                 let inner = name.trim_start_matches('<').strip_suffix('>').unwrap_or(&name);
@@ -4851,7 +4576,7 @@ pub fn api_level(edits: &[Edit], before: &Workspace, after: &Workspace) -> (&'st
             let side = |ws: &Workspace, anchor: &Option<Anchor>| -> Option<(String, Vec<String>)> {
                 let item = ws.items.get(&anchor.as_ref()?.item)?;
                 let is_type = matches!(item.kind, semilla_syntax::ItemKind::Struct | semilla_syntax::ItemKind::Enum);
-                (is_type && declaration_reach(ws, &item.path) != Reach::No)
+                (is_type && declaration_reach(ws, &item.path) == Reach::Yes)
                     .then(|| (item.path.rsplit("::").next().unwrap_or("").to_string(), derive_names(&item.attrs)))
             };
             if let (Some((_, was)), Some((name, now))) = (side(before, &edit.before), side(after, &edit.after)) {
@@ -4881,8 +4606,8 @@ pub fn api_level(edits: &[Edit], before: &Workspace, after: &Workspace) -> (&'st
             // changed header or a changed bound can change the public API.
             EditKind::Signature
                 if facts::signature_part(edit).is_some()
-                    && (edit.before.as_ref().is_some_and(|a| declaration_reach(before, &a.item) != Reach::No)
-                        || edit.after.as_ref().is_some_and(|a| declaration_reach(after, &a.item) != Reach::No)) =>
+                    && (edit.before.as_ref().is_some_and(|a| declaration_reach(before, &a.item) == Reach::Yes)
+                        || edit.after.as_ref().is_some_and(|a| declaration_reach(after, &a.item) == Reach::Yes)) =>
             {
                 major.push(format!(
                     "signature of `{}` (the public API can change)",

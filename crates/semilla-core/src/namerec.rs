@@ -86,6 +86,9 @@ pub struct Def {
     pub public: bool,
     /// True if a unit of a library has the definition.
     pub in_library: bool,
+    /// True if a unit that is not a test build has the definition. Cargo builds a test unit
+    /// with `--test`, so only a test unit has the true `cfg` atom `test`.
+    pub outside_test: bool,
     pub unsafe_def: bool,
     pub under_cfg: bool,
     /// An impl of a trait: the trait reference with the self type. An inherent impl: its self
@@ -134,6 +137,25 @@ pub struct NameIndex {
     cfgs: BTreeMap<String, Vec<Cfg>>,
     /// The names of the items that a false `cfg` removes.
     removed: BTreeSet<String>,
+    /// The files of the file table of each unit, and of each unit of each kind.
+    files: UnitFiles,
+}
+
+/// The files that the units of one tree compile, by the kind of the unit.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct UnitFiles {
+    all: BTreeSet<String>,
+    library: BTreeSet<String>,
+    outside_test: BTreeSet<String>,
+}
+
+/// The kinds of the units that compile a place (design 114).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PlaceUnits {
+    /// A unit of a library compiles the place.
+    pub library: bool,
+    /// A unit that is not a test build compiles the place.
+    pub outside_test: bool,
 }
 
 /// True for the target of a unit of a library: `<crate>.<kind>.<hash>`, a kind that is not
@@ -141,6 +163,19 @@ pub struct NameIndex {
 fn library_unit(target: &str) -> bool {
     let kind = target.split('.').nth(1).unwrap_or("");
     !kind.is_empty() && kind != "test" && kind != "bin"
+}
+
+/// True for the target of a test build: the kind `test` (cargo gives it to each unit that it
+/// builds with `--test`).
+fn test_unit(target: &str) -> bool {
+    target.split('.').nth(1) == Some("test")
+}
+
+/// The kinds of one unit.
+#[derive(Clone, Copy)]
+struct UnitKind {
+    library: bool,
+    test: bool,
 }
 
 /// The key of a definition: its path, its kind, its file, and its span.
@@ -184,7 +219,12 @@ impl NameIndex {
     /// Adds the definitions, paths, unsafe blocks, and cfg attributes of the record of one unit.
     fn add_unit(&mut self, known: &mut BTreeMap<DefKey, usize>, target: &str, record: &Record) {
         let unit = UnitRecord { record };
-        let local = self.add_defs(known, &unit, library_unit(target));
+        let kind = UnitKind {
+            library: library_unit(target),
+            test: test_unit(target),
+        };
+        self.files.add(&record.f, kind);
+        let local = self.add_defs(known, &unit, kind);
         self.link_of(record, &local);
         self.add_paths(&unit, &local);
         self.add_unsafe_blocks(&unit);
@@ -193,16 +233,12 @@ impl NameIndex {
 
     /// Adds the definitions of a record, joined by their key with the definitions of the units
     /// before. Returns the index of each definition of the record.
-    fn add_defs(&mut self, known: &mut BTreeMap<DefKey, usize>, unit: &UnitRecord<'_>, library: bool) -> Vec<usize> {
-        let mut local: Vec<usize> = Vec::with_capacity(unit.record.d.len());
-        for def in &unit.record.d {
-            local.push(self.add_def(known, unit, def, library));
-        }
-        local
+    fn add_defs(&mut self, known: &mut BTreeMap<DefKey, usize>, unit: &UnitRecord<'_>, kind: UnitKind) -> Vec<usize> {
+        unit.record.d.iter().map(|def| self.add_def(known, unit, def, kind)).collect()
     }
 
     /// Adds one definition of a record, or joins it with the known definition of its key.
-    fn add_def(&mut self, known: &mut BTreeMap<DefKey, usize>, unit: &UnitRecord<'_>, def: &RecordDef, library: bool) -> usize {
+    fn add_def(&mut self, known: &mut BTreeMap<DefKey, usize>, unit: &UnitRecord<'_>, def: &RecordDef, kind: UnitKind) -> usize {
         let at = unit.place(def.s);
         let key = (
             def.p.clone(),
@@ -228,10 +264,11 @@ impl NameIndex {
         entry.under_cfg |= def.c;
         entry.of_default |= def.o;
         entry.inert.extend(def.h.iter().cloned());
-        if library && def.s.is_some() {
+        if kind.library && def.s.is_some() {
             entry.in_library = true;
             entry.public |= !def.v.is_empty();
         }
+        entry.outside_test |= !kind.test && def.s.is_some();
         found
     }
 
@@ -381,10 +418,48 @@ impl NameIndex {
             .filter(move |cfg| start <= cfg.start && cfg.end <= end)
     }
 
+    /// The kinds of the units that compile a place (design 114): the innermost definition with
+    /// a place that contains the range gives them, and with no such definition the file tables
+    /// of the units. `None`: no unit compiles the file. An inline module counts (a module under
+    /// `cfg(test)` is in the test builds only); a macro definition does not.
+    #[must_use]
+    pub fn place_units(&self, file: &str, start: usize, end: usize) -> Option<PlaceUnits> {
+        if !self.files.all.contains(file) {
+            return None;
+        }
+        let inner = self
+            .defs_in(file)
+            .filter(|def| !def.kind.ends_with("macro") && def.span.is_some_and(|(s, e)| s <= start && end <= e))
+            .min_by_key(|def| def.span.map_or(0, |(s, e)| e - s));
+        Some(match inner {
+            Some(def) => PlaceUnits {
+                library: def.in_library,
+                outside_test: def.outside_test,
+            },
+            None => PlaceUnits {
+                library: self.files.library.contains(file),
+                outside_test: self.files.outside_test.contains(file),
+            },
+        })
+    }
+
     /// True if a false `cfg` removes an item with this name in this configuration.
     #[must_use]
     pub fn removes(&self, name: &str) -> bool {
         self.removed.contains(name)
+    }
+}
+
+impl UnitFiles {
+    /// Adds the file table of a unit.
+    fn add(&mut self, files: &[String], kind: UnitKind) {
+        self.all.extend(files.iter().cloned());
+        if kind.library {
+            self.library.extend(files.iter().cloned());
+        }
+        if !kind.test {
+            self.outside_test.extend(files.iter().cloned());
+        }
     }
 }
 
@@ -453,7 +528,21 @@ mod tests {
         let record = record();
         let index = NameIndex::new([("shop.test.aaaa", &record)]);
         let def = index.def_of("src/lib.rs", 0, 40, "f", false).unwrap();
-        assert!(!def.public && !def.in_library);
+        assert!(!def.public && !def.in_library && !def.outside_test);
+        let units = index.place_units("src/lib.rs", 10, 12).unwrap();
+        assert!(!units.library && !units.outside_test);
+        assert_eq!(index.place_units("src/other.rs", 0, 1), None);
+    }
+
+    #[test]
+    fn a_unit_with_no_test_build_marks_its_definitions_and_its_files() {
+        let record = record();
+        let index = NameIndex::new([("shop.test.aaaa", &record), ("shop.bin.bbbb", &record)]);
+        let def = index.def_of("src/lib.rs", 0, 40, "f", false).unwrap();
+        assert!(def.outside_test && !def.in_library);
+        // A place outside each definition takes the file tables of the units.
+        let units = index.place_units("src/lib.rs", 200, 201).unwrap();
+        assert!(units.outside_test && !units.library);
     }
 
     #[test]

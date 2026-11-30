@@ -24,6 +24,8 @@ fn sorted(report: &StepReport) -> Vec<String> {
 /// Five stated pairs above the limit of the search pass the check, and one stated pair is
 /// sufficient for the search.
 pub(super) fn five_stated_pairs() {
+    // The compiler: each item is public.
+    let run_agent = run_agent_compiled;
     let names = NAMES;
     let after = five_renames();
     // Five items of one kind in one owner are above the limit of the search: no rename.

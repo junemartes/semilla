@@ -313,13 +313,73 @@ pub fn virtual_file(expansion: &Expansion) -> String {
     text
 }
 
+/// [R114-5] The effective visibility of the made items of one tree, by the compiler: the module
+/// of an item and its text with no layout → true if a different crate can name the item. Two
+/// made items with one key and two answers give no answer.
+#[derive(Default)]
+pub struct MadePublic(BTreeMap<(String, String), Option<bool>>);
+
+impl MadePublic {
+    /// The answers of the made items of one tree.
+    #[must_use]
+    pub fn new(made: &crate::made::Made) -> MadePublic {
+        let mut answers: BTreeMap<(String, String), Option<bool>> = BTreeMap::new();
+        for item in &made.items {
+            let answer = answers.entry((item.module.clone(), Self::flat(&item.text))).or_insert(Some(item.public));
+            if *answer != Some(item.public) {
+                *answer = None;
+            }
+        }
+        MadePublic(answers)
+    }
+
+    /// A text with each run of white space as one space: the virtual file and the made item
+    /// have the text of the printer of the compiler, with a different indent.
+    fn flat(text: &str) -> String {
+        text.split_whitespace().collect::<Vec<_>>().join(" ")
+    }
+
+    /// The module of an item of the virtual crate `name`, as the made items name it (`a::b`;
+    /// empty for the crate root): the innermost module around the item.
+    fn module(ws: &Workspace, item: &semilla_syntax::Item, name: &str) -> String {
+        std::iter::successors(item.path.rsplit_once("::").map(|(outer, _)| outer), |path| {
+            path.rsplit_once("::").map(|(outer, _)| outer)
+        })
+        .find(|outer| *outer == name || ws.items.get(*outer).is_some_and(|module| module.kind == semilla_syntax::ItemKind::Mod))
+        .and_then(|outer| outer.strip_prefix(name))
+        .map_or_else(String::new, |rest| rest.trim_start_matches("::").to_string())
+    }
+
+    /// Gives the virtual crate `name` of an expansion the answer of the compiler for each of
+    /// its items whose module and text a made item has.
+    fn give(&self, ws: &Workspace, name: &str) {
+        let answers: BTreeMap<String, bool> = ws
+            .items
+            .values()
+            .filter_map(|item| {
+                let (file, start, end) = ws.item_place(item)?;
+                let text = ws.rust_files.get(&file)?.get(start..end)?;
+                let public = (*self.0.get(&(Self::module(ws, item, name), Self::flat(text)))?)?;
+                Some((item.path.clone(), public))
+            })
+            .collect();
+        ws.made_public.set(Some(std::sync::Arc::new(answers)));
+    }
+}
+
 /// The facts of the normal compare of two expansions (R63.2-1): each fact text with its
 /// category, in the order of the facts. The text names the function of the virtual file
 /// `expansion`, not a path of the virtual crate.
 ///
 /// # Errors
 /// Returns the cause when an expansion does not parse.
-pub fn compare(old: &Expansion, new: &Expansion, crate_name: &str, exprs: &impl ExprOracle) -> Result<Vec<(String, Category)>, String> {
+pub fn compare(
+    old: &Expansion,
+    new: &Expansion,
+    crate_name: &str,
+    exprs: &impl ExprOracle,
+    public: &[MadePublic; 2],
+) -> Result<Vec<(String, Category)>, String> {
     static NEXT: AtomicUsize = AtomicUsize::new(0);
     let root = std::env::temp_dir().join(format!(
         "semilla-expansion-{}-{}",
@@ -346,6 +406,8 @@ pub fn compare(old: &Expansion, new: &Expansion, crate_name: &str, exprs: &impl 
     };
     let before = load(&write("old", old).map_err(|error| error.to_string())?)?;
     let after = load(&write("new", new).map_err(|error| error.to_string())?)?;
+    public[0].give(&before, name);
+    public[1].give(&after, name);
     let step = Step {
         index: 0,
         intent: "expansion".into(),
@@ -915,7 +977,11 @@ pub(crate) fn apply(input: &StepInput, bodies: &impl crate::BodyOracle, exprs: &
         .map(|e| (e.file.clone(), e.line, e.col))
         .collect();
     pass.flow.expansions_equal = equal.len();
-    let compare = |old: &Expansion, new: &Expansion, crate_name: &str| compare(old, new, crate_name, exprs);
+    let made = bodies.made(input.step).ok().flatten();
+    let public = made
+        .as_ref()
+        .map_or_else(Default::default, |[old, new]| [MadePublic::new(old), MadePublic::new(new)]);
+    let compare = |old: &Expansion, new: &Expansion, crate_name: &str| compare(old, new, crate_name, exprs, &public);
     for site in &sites {
         pass.site(&sites, site, &compare);
     }
@@ -1601,7 +1667,7 @@ mod tests {
             ),
         ];
         for (form, old, new, want) in pairs {
-            let got: Vec<String> = compare(&expansion(form, old), &expansion(form, new), "shop", &NoOracle)
+            let got: Vec<String> = compare(&expansion(form, old), &expansion(form, new), "shop", &NoOracle, &Default::default())
                 .unwrap()
                 .into_iter()
                 .map(|(text, category)| format!("{text} [{}]", category.name()))
@@ -1612,7 +1678,14 @@ mod tests {
         }
         // The negative case: two texts that differ only in the layout of the printer give no
         // fact.
-        let layout = compare(&expansion("expr", "f(a,\n    b)"), &expansion("expr", "f(a, b)"), "shop", &NoOracle).unwrap();
+        let layout = compare(
+            &expansion("expr", "f(a,\n    b)"),
+            &expansion("expr", "f(a, b)"),
+            "shop",
+            &NoOracle,
+            &Default::default(),
+        )
+        .unwrap();
         assert!(layout.is_empty(), "{layout:?}");
     }
 
@@ -2144,6 +2217,36 @@ mod tests {
             cause("gen/mac.rs:1", [&[], &[]])
                 .starts_with("the cause is not known: Semilla does not see the file `gen/mac.rs`, which no tree of the step has")
         );
+    }
+
+    // The made items of the call give the public API note of an item of the expanded code: the
+    // compiler decides, also for a `pub` item in a private module. With no answer the note
+    // waits.
+    #[test]
+    fn the_made_items_give_the_public_api_note_of_the_expanded_code() {
+        let made = |module: &str, public: bool, value: &str| crate::made::Made {
+            items: vec![crate::made::MadeItem {
+                module: module.into(),
+                text: format!("pub const   A: u32 =\n    {value};"),
+                public,
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let sides = |module: &str, public: bool| [MadePublic::new(&made(module, public, "1")), MadePublic::new(&made(module, public, "2"))];
+        let note = |module: &str, sides: [MadePublic; 2]| {
+            let mut old = expansion("items", "pub const A: u32 = 1;");
+            let mut new = expansion("items", "pub const A: u32 = 2;");
+            old.module = module.into();
+            new.module = module.into();
+            let facts = compare(&old, &new, "shop", &NoOracle, &sides).unwrap();
+            facts.iter().any(|(text, _)| text.contains("(the public API can change"))
+        };
+        assert!(note("", sides("", true)));
+        assert!(note("inner", sides("inner", true)));
+        assert!(!note("inner", sides("inner", false)));
+        assert!(!note("", sides("inner", true)));
+        assert!(!note("", [MadePublic::default(), MadePublic::default()]));
     }
 
     // rule+ R71.1-1

@@ -63,7 +63,7 @@ fn add_containers(graph: &mut WorkspaceGraph, workspace: &Workspace) -> BTreeSet
             changes: 0,
             badges: Vec::new(),
             entry: false,
-            test: item.test,
+            test: workspace.test_code(&item.path) == Some(true),
             file: Some(item.file.clone()),
         });
     }
@@ -87,8 +87,10 @@ fn add_items(
         };
         let parent = owner_module(&item.path, modules);
         let name = item.path.strip_prefix(&format!("{parent}::")).unwrap_or(&item.path).to_string();
-        let lib = workspace.crates.iter().any(|k| k.name == item.crate_name);
-        let entry = item.kind == ItemKind::Fn && (name == "main" || item.test || (item.vis == "pub" && lib));
+        // [R114-1, R114-3] Test code and the public API come from the record of the compiler;
+        // with no record, the node has no test mark and is no public entry.
+        let test = workspace.test_code(&item.path) == Some(true);
+        let entry = item.kind == ItemKind::Fn && (name == "main" || test || workspace.public_api(&item.path) == Some(true));
         graph.nodes.push(GraphNode {
             id: item.path.clone(),
             label: name,
@@ -98,7 +100,7 @@ fn add_items(
             changes: changes.get(&item.path).copied().unwrap_or(0),
             badges: Vec::new(),
             entry,
-            test: item.test,
+            test,
             file: Some(item.file.clone()),
         });
     }
@@ -295,7 +297,32 @@ mod tests {
         assert_eq!(parse.badges, ["err"]);
         let module = graph.nodes.iter().find(|n| n.id == "demo::a").unwrap();
         assert_eq!(module.changes, 2);
-        assert!(graph.nodes.iter().find(|n| n.id == "demo::a::t").unwrap().test);
-        assert!(graph.nodes.iter().find(|n| n.id == "demo::top").unwrap().entry);
+        // [R114-1, R114-3] With no record of the compiler, no node has a test mark or is a
+        // public entry: the answer waits for the build.
+        let node = |graph: &WorkspaceGraph, id: &str| graph.nodes.iter().find(|n| n.id == id).cloned().unwrap();
+        assert!(!node(&graph, "demo::a::t").test && !node(&graph, "demo::top").entry);
+        // The record: only the test unit has `t`; the library gives `top` a public effective
+        // visibility.
+        let def = |file: usize, text: &str, name: &str, public: bool| {
+            let at = text.find(&format!("fn {name}")).unwrap();
+            let ident = at + 3;
+            format!(
+                r#"{{"p":"demo::{name}","n":"{name}","k":"function","s":[{file},{at},{}],"i":[{file},{ident},{}],"v":"{}"}}"#,
+                text.len(),
+                ident + name.len(),
+                if public { "e" } else { "" }
+            )
+        };
+        let (lib, a) = (&ws.rust_files["src/lib.rs"], &ws.rust_files["src/a.rs"]);
+        let library: semilla_core::namerec::Record =
+            serde_json::from_str(&format!(r#"{{"f":["src/lib.rs","src/a.rs"],"d":[{}]}}"#, def(0, lib, "top", true))).unwrap();
+        let test: semilla_core::namerec::Record =
+            serde_json::from_str(&format!(r#"{{"f":["src/lib.rs","src/a.rs"],"d":[{}]}}"#, def(1, a, "t", false))).unwrap();
+        ws.names.set(Some(std::sync::Arc::new(semilla_core::namerec::NameIndex::new([
+            ("demo.lib.aaaa", &library),
+            ("demo.test.bbbb", &test),
+        ]))));
+        let graph = workspace_graph(&ws, &statuses, &changes);
+        assert!(node(&graph, "demo::a::t").test && node(&graph, "demo::top").entry);
     }
 }

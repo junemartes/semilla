@@ -11,6 +11,7 @@
 //! - [`graph`]: the workspace graph.
 
 pub mod comments;
+mod compiled;
 pub mod cover;
 pub mod diff;
 pub mod doc;
@@ -27,6 +28,7 @@ pub mod stored;
 pub mod tree;
 pub mod tt;
 
+pub use compiled::own_name;
 pub use diff::{BodyMaps, Edit, EditKind, NodePair, Refactor, Renames, SiteCount, StatementMap, diff, diff_maps};
 pub use load::{BodyItem, BodyItems, CodeFile, CrateInfo, Item, ItemKind, MacroModule, Target, Workspace};
 pub use tree::Node;

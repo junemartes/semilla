@@ -32,17 +32,9 @@ fn run(items: &[(&str, bool)], bodies: &[&str], reason: Option<&str>) -> StepRep
     if let Some(reason) = reason {
         step.reasons.insert("demo::make!#0".into(), reason.into());
     }
-    crate::verify_step_with(
-        &StepInput {
-            step: &step,
-            before: &old,
-            after: &new,
-        },
-        &oracle,
-        &NoOracle,
-        true,
-    )
-    .report
+    // The compiler: `Guard` and `keep` are public; the made items come from `made`.
+    let api = public(&["demo::Guard", "demo::keep"]);
+    verify_compiled([api, api], [&old, &new], &step, &oracle, true)
 }
 
 /// A public function, a function that no different crate can use, and a test function.
@@ -175,7 +167,8 @@ pub(super) fn items_that_semilla_cannot_list() {
         report.api_changes[0].ends_with("it makes items that Semilla cannot list (the public API can change)"),
         "{report:#?}"
     );
-    // The oracle gives no compiler data: the same rule.
+    // The oracle gives no compiler data: the fact and its spotlight stay, and the API level
+    // waits for the record of the compiler.
     let after = format!("{BASE}make! {{ pub fn made_one() -> u32 {{ 1 }} }}\n");
     let report = run_derived_with(
         BASE,
@@ -183,9 +176,7 @@ pub(super) fn items_that_semilla_cannot_list() {
         &MacroBodies(vec![body("demo::made_one", "src/lib.rs", 5, BodyStatus::AfterOnly)], none(), None),
     );
     assert!(
-        report.facts[0].description.ends_with("(makes items that Semilla cannot list)")
-            && report.open_spotlight()
-            && report.api_level.as_deref() == Some("major"),
+        report.facts[0].description.ends_with("(makes items that Semilla cannot list)") && report.open_spotlight() && report.api_level.is_none(),
         "{report:#?}"
     );
     // A call that makes no item.

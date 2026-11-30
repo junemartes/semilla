@@ -35,10 +35,29 @@ fn vis_bodies() -> [(&'static str, BodyStatus); 9] {
     ]
 }
 
-/// The visibility fact of a step: its text and its class.
-fn visibility(before: &[(&str, &str)], after: &[(&str, &str)]) -> (String, Compare) {
-    let bodies = vis_bodies();
-    let report = run_derived_files(before, after, &bodies);
+/// The items that a different crate can use with `LIB` (the record of the compiler).
+fn cal() -> Vec<&'static str> {
+    vec!["demo::calendar", "demo::calendar::days"]
+}
+
+/// `cal` and one more item.
+fn cal_and(item: &'static str) -> Vec<&'static str> {
+    let mut items = cal();
+    items.push(item);
+    items
+}
+
+/// The report of a step with the record of the compiler for each tree.
+fn vis_report(before: &[(&str, &str)], after: &[(&str, &str)], records: [crate::records::testing::Compiled; 2], claims: Vec<Claim>) -> StepReport {
+    let ((_d1, old), (_d2, new)) = (load_files(before), load_files(after));
+    let oracle = FakeBodies(vis_bodies().iter().map(|(name, status)| ((*name).to_string(), status.clone())).collect());
+    verify_compiled(records, [&old, &new], &step(claims), &oracle, true)
+}
+
+/// The visibility fact of a step: its text and its class. `api[0]`: the items that a different
+/// crate can use before the step, `api[1]` after it.
+fn visibility(before: &[(&str, &str)], after: &[(&str, &str)], api: [&[&str]; 2]) -> (String, Compare) {
+    let report = vis_report(before, after, [public(api[0]), public(api[1])], Vec::new());
     assert!(report.accepted(), "{report:#?}");
     let fact = report
         .facts
@@ -60,7 +79,8 @@ pub(super) fn a_function_in_a_public_module() {
     let leaked: &str = Box::leak(CALENDAR.replace("fn leap", "pub fn leap").into_boxed_str());
     let in_crate: &str = Box::leak(CALENDAR.replace("fn leap", "pub(crate) fn leap").into_boxed_str());
     // V1: `fn` → `pub fn` in a public module.
-    let (text, class) = visibility(&base, &files(LIB, DATE, leaked));
+    let leap = cal_and("demo::calendar::leap");
+    let (text, class) = visibility(&base, &files(LIB, DATE, leaked), [&cal(), &leap]);
     assert_eq!(
         (text, class),
         (
@@ -69,7 +89,7 @@ pub(super) fn a_function_in_a_public_module() {
         )
     );
     // The reverse of V1.
-    let (text, class) = visibility(&files(LIB, DATE, leaked), &base);
+    let (text, class) = visibility(&files(LIB, DATE, leaked), &base, [&leap, &cal()]);
     assert_eq!(
         (text, class),
         (
@@ -78,7 +98,7 @@ pub(super) fn a_function_in_a_public_module() {
         )
     );
     // `private` → `pub(crate)`: no crate other than this one sees a difference.
-    let (text, class) = visibility(&base, &files(LIB, DATE, in_crate));
+    let (text, class) = visibility(&base, &files(LIB, DATE, in_crate), [&cal(), &cal()]);
     assert_eq!(
         (text, class),
         (
@@ -87,7 +107,7 @@ pub(super) fn a_function_in_a_public_module() {
         )
     );
     // `pub(crate)` → `pub` in a public module.
-    let (text, class) = visibility(&files(LIB, DATE, in_crate), &files(LIB, DATE, leaked));
+    let (text, class) = visibility(&files(LIB, DATE, in_crate), &files(LIB, DATE, leaked), [&cal(), &leap]);
     assert_eq!(
         (text, class),
         (
@@ -100,76 +120,70 @@ pub(super) fn a_function_in_a_public_module() {
 /// `pub` in a private module, with and with no `pub use` line that can bring the item.
 pub(super) fn a_function_in_a_private_module() {
     let public_date: &str = Box::leak(DATE.replace("fn is_leap", "pub fn is_leap").into_boxed_str());
-    // `pub` in a private module with no re-export. A `pub use` line of a different item of
-    // the module does not bring the item.
+    // `pub` in a private module with no re-export: the compiler gives no path from a
+    // different crate. A `pub use` line of a different item of the module does not bring the
+    // item, and a glob in a child module does not re-export the private module `date`.
     for lib in [
         LIB,
         "pub mod calendar;\nmod date;\npub use self::date::parse;\n",
         "pub mod calendar;\nmod date;\npub use self::date::{parse as read};\n",
+        "pub mod calendar;\nmod date;\npub mod all {\n    pub use super::*;\n}\n",
     ] {
-        let (text, class) = visibility(&files(lib, DATE, CALENDAR), &files(lib, public_date, CALENDAR));
+        let (text, class) = visibility(&files(lib, DATE, CALENDAR), &files(lib, public_date, CALENDAR), [&cal(), &cal()]);
         assert_eq!(
             (text, class),
             ("visibility of `demo::date::is_leap`: `private` → `pub`".to_string(), Compare::CodeEqual),
             "{lib}"
         );
     }
-    // `pub` in a private module, and a `pub use` line that can bring the item: by its name, by
-    // the name of the module, with a glob, and through an `as` name of a private `use` line.
-    for (lib, cause) in [
-        (
-            "pub mod calendar;\nmod date;\npub use date::is_leap;\n",
-            "a `pub use` line names `is_leap`",
-        ),
-        (
-            "pub mod calendar;\nmod date;\npub use self::date::{parse, is_leap as leap};\n",
-            "a `pub use` line names `is_leap`",
-        ),
-        (
-            "pub mod calendar;\nmod date;\npub use crate::date as time;\n",
-            "a `pub use` line names `date`",
-        ),
-        ("pub mod calendar;\nmod date;\npub use date::*;\n", "a glob `pub use` line names `date`"),
-        (
-            "pub mod calendar;\nmod date;\nuse date as time;\npub use time::*;\n",
-            "a glob `pub use` line names `time`",
-        ),
-        (
-            "pub mod calendar;\nmod date;\npub mod all {\n    pub use super::*;\n}\n",
-            "a glob `pub use` line with a relative path",
-        ),
-        (
-            "pub mod calendar;\nmod date;\nmacro_rules! export {\n    ($name:ident) => {\n        pub use $name::*;\n    };\n}\nexport!(date);\n",
-            "the macro `export!` has a `pub use` line",
-        ),
-        ("pub mod calendar;\nmod date;\nother::export!(date);\n", "a macro call names `date`"),
-        (
-            "pub mod calendar;\nmod date;\n#[path = \"date.rs\"]\npub mod time;\n",
-            "the module `demo::time` has a `#[path]` attribute",
-        ),
+    // `pub` in a private module, and a `pub use` line that brings the item: by its name, by the
+    // name of the module, with a glob, through an `as` name of a private `use` line, and from a
+    // macro call. The compiler gives the item to a different crate.
+    for lib in [
+        "pub mod calendar;\nmod date;\npub use date::is_leap;\n",
+        "pub mod calendar;\nmod date;\npub use self::date::{parse, is_leap as leap};\n",
+        "pub mod calendar;\nmod date;\npub use crate::date as time;\n",
+        "pub mod calendar;\nmod date;\npub use date::*;\n",
+        "pub mod calendar;\nmod date;\nuse date as time;\npub use time::*;\n",
+        "pub mod calendar;\nmod date;\nmacro_rules! export {\n    ($name:ident) => {\n        pub use $name::*;\n    };\n}\nexport!(date);\n",
     ] {
-        let (text, class) = visibility(&files(lib, DATE, CALENDAR), &files(lib, public_date, CALENDAR));
-        assert!(
-            text.starts_with("visibility of `demo::date::is_leap`: `private` → `pub` (the public API can change: ") && text.contains(cause),
-            "{lib}: {text}"
+        let api = cal_and("demo::date::is_leap");
+        let (text, class) = visibility(&files(lib, DATE, CALENDAR), &files(lib, public_date, CALENDAR), [&cal(), &api]);
+        assert_eq!(
+            (text, class),
+            (format!("visibility of `demo::date::is_leap`: `private` → `pub`{NOW}"), Compare::CodeEqual),
+            "{lib}"
         );
-        assert_eq!(class, Compare::CodeEqual, "{lib}");
     }
+    // A tree that does not build (a macro of a crate that the package does not have) has no
+    // record: the line waits for the build, and no text rule gives a note.
+    let lib = "pub mod calendar;\nmod date;\nother::export!(date);\n";
+    let report = run_derived_files(&files(lib, DATE, CALENDAR), &files(lib, public_date, CALENDAR), &vis_bodies());
+    assert!(
+        report
+            .facts
+            .iter()
+            .any(|fact| fact.description == "visibility of `demo::date::is_leap`: `private` → `pub`"),
+        "{report:#?}"
+    );
 }
 
 /// A method of a `pub` type, a method of a type that is not `pub`, and a module that becomes
 /// public.
 pub(super) fn a_method_or_a_module() {
     let year_public: &str = Box::leak(YEAR.replace("    fn leap", "    pub fn leap").into_boxed_str());
-    let (text, class) = visibility(&files(LIB, YEAR, CALENDAR), &files(LIB, year_public, CALENDAR));
-    assert_eq!(class, Compare::CodeEqual, "{text}");
-    assert!(
-        text.contains("(the public API can change: the type `Year` is `pub`, and a public signature can give it to a different crate)"),
-        "{text}"
+    // The compiler: `Year` is in a private module, and no public signature names it.
+    let (text, class) = visibility(&files(LIB, YEAR, CALENDAR), &files(LIB, year_public, CALENDAR), [&cal(), &cal()]);
+    assert_eq!(
+        (text, class),
+        (
+            "visibility of `demo::date::Year::leap`: `private` → `pub`".to_string(),
+            Compare::CodeEqual
+        )
     );
     let hidden: &str = Box::leak(YEAR.replace("pub struct Year", "pub(crate) struct Year").into_boxed_str());
     let hidden_public: &str = Box::leak(hidden.replace("    fn leap", "    pub fn leap").into_boxed_str());
-    let (text, class) = visibility(&files(LIB, hidden, CALENDAR), &files(LIB, hidden_public, CALENDAR));
+    let (text, class) = visibility(&files(LIB, hidden, CALENDAR), &files(LIB, hidden_public, CALENDAR), [&cal(), &cal()]);
     assert_eq!(
         (text, class),
         (
@@ -178,7 +192,12 @@ pub(super) fn a_method_or_a_module() {
         )
     );
     // A module that becomes public.
-    let (text, class) = visibility(&files(LIB, DATE, CALENDAR), &files("pub mod calendar;\npub mod date;\n", DATE, CALENDAR));
+    let date = ["demo::calendar", "demo::calendar::days", "demo::date", "demo::date::parse"];
+    let (text, class) = visibility(
+        &files(LIB, DATE, CALENDAR),
+        &files("pub mod calendar;\npub mod date;\n", DATE, CALENDAR),
+        [&cal(), &date],
+    );
     assert_eq!(
         (text, class),
         (format!("visibility of `demo::date`: `private` → `pub`{NOW}"), Compare::CodeEqual)
@@ -198,7 +217,10 @@ pub(super) fn a_move_into_the_public_module() {
         ("demo::calendar::leap", equal("n0")),
         ("demo::calendar::days", equal("n0")),
     ];
-    let report = run_derived_files(&base, &files(LIB, moved_date, moved_calendar), &v2_bodies);
+    let moved_api = cal_and("demo::calendar::is_leap");
+    let ((_d1, old), (_d2, new)) = (load_files(&base), load_files(&files(LIB, moved_date, moved_calendar)));
+    let oracle = FakeBodies(v2_bodies.iter().map(|(name, status)| ((*name).to_string(), status.clone())).collect());
+    let report = verify_compiled([public(&cal()), public(&moved_api)], [&old, &new], &step(Vec::new()), &oracle, true);
     assert!(report.accepted(), "{report:#?}");
     let moved = report
         .facts
@@ -240,12 +262,34 @@ pub(super) fn a_binary_crate() {
     // A binary crate has no API for a different crate: the change stays proved neutral.
     let main = "pub mod calendar;\nfn main() {\n    let _ = calendar::days(4);\n}\n";
     let binary = |calendar: &'static str| vec![("Cargo.toml", MANIFEST), ("src/main.rs", main), ("src/calendar.rs", calendar)];
-    let (text, class) = visibility(&binary(CALENDAR), &binary(leaked));
+    // The compiler: the unit is a binary, so no item is public.
+    let bin = crate::records::testing::Compiled {
+        all_public: true,
+        binary: true,
+        ..Default::default()
+    };
+    let report = vis_report(&binary(CALENDAR), &binary(leaked), [bin, bin], Vec::new());
+    let fact = report
+        .facts
+        .iter()
+        .find(|fact| fact.description.starts_with("visibility of "))
+        .expect("the visibility fact");
+    assert!(report.accepted() && !fact.spotlight, "{report:#?}");
+    let (text, class) = (fact.description.clone(), fact.compare);
     assert_eq!(
         (text, class),
         (
             "visibility of `demo (bin \"demo\")::calendar::leap`: `private` → `pub`".to_string(),
             Compare::CodeEqual
         )
+    ); // [R114-2] A `pub use` line at the root of a binary: only a binary unit compiles its
+    // place, so no different crate can use the name.
+    let reexport: &str = Box::leak(main.replace("fn main", "pub use calendar::days;\nfn main").into_boxed_str());
+    let with_use = vec![("Cargo.toml", MANIFEST), ("src/main.rs", reexport), ("src/calendar.rs", CALENDAR)];
+    let report = vis_report(&binary(CALENDAR), &with_use, [bin, bin], Vec::new());
+    let text = format!("{report:?}");
+    assert!(
+        !report.facts.is_empty() && !text.contains("public API") && !text.contains("public name"),
+        "{report:#?}"
     );
 }

@@ -8752,7 +8752,7 @@ fn an_edit_in_code_that_no_configuration_compiles_needs_a_reason() {
         0,
     );
     assert!(
-        out.contains("value of `shop_core::small::LIMIT` changed: 7 → 8 [semantics · no compare]")
+        out.contains("value of `shop_core::small::LIMIT` changed: 7 → 8 (the public API is not known: the compiler did not see the code: `cfg(target_pointer_width = \"16\")` is false) [semantics · no compare]")
             && out.contains("reason: \"the limit of the small target is 8\""),
         "{out}"
     );

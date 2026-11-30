@@ -144,6 +144,78 @@ fn run(before: &str, after: &str, claims: Vec<Claim>, bodies: &[(&str, BodyStatu
     outcome.report
 }
 
+/// The two texts of a step and the answer of the compiler for each tree (the oracle of a test).
+struct Compiled<'a> {
+    texts: [&'a str; 2],
+    records: [crate::records::testing::Compiled<'a>; 2],
+}
+
+impl Compiled<'_> {
+    /// Checks the step with the records, the claims, and the bodies. `derive`: each edit with no
+    /// claim gets a derived fact.
+    fn run(&self, claims: Vec<Claim>, bodies: &[(&str, BodyStatus)], derive: bool) -> StepReport {
+        let bodies = FakeBodies(bodies.iter().map(|(k, v)| (k.to_string(), v.clone())).collect());
+        self.check(claims, &bodies, derive)
+    }
+
+    /// Checks the step with the records, the claims, and a body oracle.
+    fn check(&self, claims: Vec<Claim>, bodies: &impl BodyOracle, derive: bool) -> StepReport {
+        let (_d1, old) = load(self.texts[0]);
+        let (_d2, new) = load(self.texts[1]);
+        verify_compiled(self.records, [&old, &new], &step(claims), bodies, derive)
+    }
+}
+
+/// Gives the record of the compiler to each tree (`records[0]` before the step) and checks the
+/// step with the bodies.
+fn verify_compiled(
+    records: [crate::records::testing::Compiled; 2],
+    trees: [&Workspace; 2],
+    step: &Step,
+    bodies: &impl BodyOracle,
+    derive: bool,
+) -> StepReport {
+    records[0].give(trees[0]);
+    records[1].give(trees[1]);
+    let input = StepInput {
+        step,
+        before: trees[0],
+        after: trees[1],
+    };
+    verify_step_with(&input, bodies, &NoOracle, derive).report
+}
+
+/// The record of the compiler for a tree: the items whose effective visibility is public.
+fn public<'a>(items: &'a [&'a str]) -> crate::records::testing::Compiled<'a> {
+    crate::records::testing::Compiled {
+        public: items,
+        ..Default::default()
+    }
+}
+
+/// The record of the compiler for a tree whose items are each public.
+fn all_public() -> crate::records::testing::Compiled<'static> {
+    crate::records::testing::Compiled {
+        all_public: true,
+        ..Default::default()
+    }
+}
+
+/// `run_derived` with the record of the compiler for each tree: the effective visibility of
+/// each item of `items` is public (an item that a tree does not have is not in its record).
+fn run_public(before: &str, after: &str, bodies: &[(&str, BodyStatus)], items: &[&str]) -> StepReport {
+    run_records(before, after, [public(items), public(items)], bodies)
+}
+
+/// `run_derived` with the record of the compiler for each tree (`records[0]` before the step).
+fn run_records(before: &str, after: &str, records: [crate::records::testing::Compiled; 2], bodies: &[(&str, BodyStatus)]) -> StepReport {
+    Compiled {
+        texts: [before, after],
+        records,
+    }
+    .run(vec![], bodies, true)
+}
+
 /// Runs a step with an oracle that gives MIR facts (phase 2).
 fn run_facts(before: &str, after: &str, claims: Vec<Claim>, oracle: &impl BodyOracle) -> StepReport {
     let (_d1, old) = load(before);
@@ -603,14 +675,32 @@ fn subgroup_suggestions_follow_the_roles() {
 fn panic_delta_counts_explicit_sites() {
     let before = "pub fn f(v: &[u32], o: Option<u32>) -> u32 { o.unwrap() + v[0] }\n";
     let after = "pub fn f(v: &[u32], o: Option<u32>) -> u32 { o.unwrap_or(0) + v.first().copied().unwrap_or(0) }\n";
-    let report = run(
-        before,
-        after,
+    // The record of the compiler: the library unit compiles `f`, so it is no test code.
+    let step = Compiled {
+        texts: [before, after],
+        records: [public(&["demo::f"]), public(&["demo::f"])],
+    };
+    let report = step.run(
         vec![claim("c1", "replace-expression", Some("demo::f/tail"), serde_json::json!({}))],
         &[],
-        None,
+        false,
     );
     assert_eq!(report.panic_delta, -2);
+    // A function that only the test build compiles is test code: its sites do not count.
+    let tested = crate::records::testing::Compiled {
+        test_only: &["demo::f"],
+        ..Default::default()
+    };
+    let step = Compiled {
+        texts: [before, after],
+        records: [tested, tested],
+    };
+    let report = step.run(
+        vec![claim("c1", "replace-expression", Some("demo::f/tail"), serde_json::json!({}))],
+        &[],
+        false,
+    );
+    assert_eq!(report.panic_delta, 0);
 }
 
 #[test]
@@ -671,9 +761,20 @@ fn api_level_estimate() {
     let minor = "pub fn f(x: u32) -> u32 { x }\nfn private() {}\npub fn new_one() {}\npub mod m { pub fn g() {} }\n";
     let major = "pub fn f(x: u64) -> u32 { x as u32 }\nfn private() {}\npub mod m { pub fn g() {} }\n";
     let patch = "pub fn f(x: u32) -> u32 { x }\nfn private(_: u8) {}\npub mod m { pub fn g() {} }\n";
-    assert_eq!(run(before, minor, vec![], &[], None).api_level.as_deref(), Some("minor"));
-    assert_eq!(run(before, major, vec![], &[], None).api_level.as_deref(), Some("major"));
-    assert_eq!(run(before, patch, vec![], &[], None).api_level.as_deref(), Some("patch"));
+    // The effective visibility of the compiler: each `pub` item of a public module.
+    let api = public(&["demo::f", "demo::m", "demo::m::g", "demo::new_one"]);
+    let level = |after: &str| {
+        let step = Compiled {
+            texts: [before, after],
+            records: [api, api],
+        };
+        step.run(vec![], &[], false).api_level
+    };
+    assert_eq!(level(minor).as_deref(), Some("minor"));
+    assert_eq!(level(major).as_deref(), Some("major"));
+    assert_eq!(level(patch).as_deref(), Some("patch"));
+    // With no record the level waits for the build: no item is in the public API yet.
+    assert_eq!(run(before, major, vec![], &[], None).api_level, None);
 }
 
 #[test]
@@ -840,7 +941,15 @@ fn or_pattern_alternatives() {
 fn a_reexported_method_is_public_api() {
     let before = "mod inner {\n    pub struct T;\n    impl T {\n        pub fn a(&self) {}\n    }\n}\npub use inner::T;\n";
     let after = "mod inner {\n    pub struct T;\n    impl T {\n        pub fn a(&self) {}\n        pub fn b(&self) {}\n    }\n}\npub use inner::T;\n";
-    assert_eq!(run(before, after, vec![], &[], None).api_level.as_deref(), Some("minor"));
+    // The compiler: `T` and its methods are public through the `pub use` line.
+    let step = Compiled {
+        texts: [before, after],
+        records: [
+            public(&["demo::inner::T", "demo::inner::T::a"]),
+            public(&["demo::inner::T", "demo::inner::T::a", "demo::inner::T::b"]),
+        ],
+    };
+    assert_eq!(step.run(vec![], &[], false).api_level.as_deref(), Some("minor"));
 }
 
 /// A body oracle with MIR facts: each body name gets its external calls. An entry `live X` is a
@@ -2514,7 +2623,20 @@ fn an_ignored_test_proves_nothing() {
             claim("c2", "tested-by", Some("demo::f"), serde_json::json!({"test": "t"})),
         ]
     };
-    let report = run(before, &after("#[ignore]\n    ", "let _ = super::f();"), claims(), &[], None);
+    // The record of the compiler: only the test build compiles the module `tests`.
+    let tested = crate::records::testing::Compiled {
+        test_only: &["demo::tests"],
+        ..Default::default()
+    };
+    let check = |after: &str, bodies: &FactBodies| {
+        Compiled {
+            texts: [before, after],
+            records: [crate::records::testing::Compiled::default(), tested],
+        }
+        .check(claims(), bodies, false)
+    };
+    let none = FactBodies(Vec::new());
+    let report = check(&after("#[ignore]\n    ", "let _ = super::f();"), &none);
     assert!(
         matches!(status_of(&report, "c2"), ClaimStatus::Malformed { reason } if reason.contains("ignore")),
         "{:?}",
@@ -2522,14 +2644,14 @@ fn an_ignored_test_proves_nothing() {
     );
     // A test that checks nothing: verified (it has a reachable call), with a spotlight note.
     let live = FactBodies(vec![("demo::f", vec![]), ("demo::tests::t", vec!["live demo::f"])]);
-    let report = run_facts(before, &after("", "let _ = super::f();"), claims(), &live);
+    let report = check(&after("", "let _ = super::f();"), &live);
     assert!(status_of(&report, "c2").is_verified(), "{:?}", status_of(&report, "c2"));
     assert!(
         report.spotlight.iter().any(|s| s.starts_with("test without an assertion")),
         "{:?}",
         report.spotlight
     );
-    let report = run(before, &after("", "assert_eq!(super::f(), 1);"), claims(), &[], None);
+    let report = check(&after("", "assert_eq!(super::f(), 1);"), &none);
     assert!(!report.spotlight.iter().any(|s| s.starts_with("test without an assertion")));
 }
 
@@ -3262,7 +3384,13 @@ fn a_const_value_is_a_fact_that_owns_its_users() {
         ("demo::fee", different(false), vec![]),
         ("demo::other", equal("n0"), vec![]),
     ];
-    let report = run_calls(before, &after, bodies);
+    // The compiler: each item is public.
+    let api = public(&["demo::BASE_FEE", "demo::DOUBLE", "demo::fee", "demo::other"]);
+    let report = Compiled {
+        texts: [before, &after],
+        records: [api, api],
+    }
+    .check(vec![], &CallBodies(bodies), false);
     assert!(report.uncovered.is_empty(), "{:#?}", report.uncovered);
     assert_eq!(report.facts.len(), 1, "{:#?}", report.facts);
     assert_eq!(
@@ -3496,8 +3624,13 @@ fn attributes_use_an_allow_list() {
     }
     // A warning attribute (batch 6a, A1): it needs no reason. On an item that a different crate
     // can use, the text of the fact says so. The compiled code is equal.
+    let api = public(&["demo::f"]);
     for warning in ["#[must_use]", "#[deprecated]"] {
-        let report = run(base, &with(warning), vec![], &bodies, None);
+        let report = Compiled {
+            texts: [base, &with(warning)],
+            records: [api, api],
+        }
+        .run(vec![], &bodies, false);
         let fact = &report.facts[0];
         assert!(
             !fact.spotlight && (fact.category, fact.compare) == (Category::Attribute, Compare::CodeEqual),
@@ -4118,7 +4251,8 @@ fn a_doc_change_and_a_parameter_rename_do_not_stop_an_identity() {
     let after = before.replace("balance", "cents");
     let debug = "<demo::Account as std::fmt::Debug>::fmt";
     let bodies = [("demo::get", equal("n0")), ("demo::make", equal("n0")), (debug, different(false))];
-    let report = run_derived(before, &after, &bodies);
+    let api = ["demo::Account", "demo::Account.balance", "demo::Account.cents", "demo::get", "demo::make"];
+    let report = run_public(before, &after, &bodies, &api);
     assert!(report.accepted() && report.claims.is_empty(), "{report:#?}");
     let texts = descriptions(&report);
     assert_eq!(texts[0], "renamed `demo::Account.balance` → `demo::Account.cents`");
@@ -4217,6 +4351,25 @@ fn a_new_type_gives_one_fact() {
     let before = "pub enum Kind {\n    A,\n}\npub fn f() -> u32 {\n    1\n}\n";
     let types =
         "pub struct Label(pub u64);\npub struct Shown {\n    pub id: u64,\n}\npub enum Mode {\n    Fast,\n    Slow(u8),\n    Named { a: u8 },\n}\n";
+    // The compiler: each item is public.
+    let api = [
+        "demo::Kind",
+        "demo::Kind::A",
+        "demo::Kind::B",
+        "demo::f",
+        "demo::Label",
+        "demo::Label.0",
+        "demo::Shown",
+        "demo::Shown.id",
+        "demo::Mode",
+        "demo::Mode::Fast",
+        "demo::Mode::Slow",
+        "demo::Mode::Named",
+        "demo::Pair",
+        "demo::Pair.0",
+        "demo::Pair.1",
+    ];
+    let run_derived = |before: &str, after: &str, bodies: &[(&str, BodyStatus)]| run_public(before, after, bodies, &api);
     let report = run_derived(before, &format!("{before}{types}"), &[("demo::f", equal("n0"))]);
     assert_eq!(
         descriptions(&report),
@@ -4377,6 +4530,17 @@ fn a_variant_rename_with_a_derived_debug_is_a_derived_identity() {
         (debug, different(false)),
         ("<demo::LedgerError as std::cmp::PartialEq>::eq", equal("n0")),
     ];
+    // The compiler: each item is public.
+    let api = [
+        "demo::LedgerError",
+        "demo::LedgerError::Frozen",
+        "demo::LedgerError::Locked",
+        "demo::LedgerError::OverLimit",
+        "demo::LedgerError::OverLimit.max",
+        "demo::LedgerError::OverLimit.limit",
+        "demo::check",
+    ];
+    let run_derived = |before: &str, after: &str, bodies: &[(&str, BodyStatus)]| run_public(before, after, bodies, &api);
     let report = run_derived(before, &before.replace("Frozen", "Locked"), &bodies);
     assert!(report.accepted() && report.notes.is_empty(), "{report:#?}");
     // Two facts: the rename, and the fact for the public API (design 31.8).
@@ -4453,6 +4617,9 @@ fn a_rename_with_no_claim_gets_a_derived_proof() {
         (debug, different(false)),
         ("<demo::Account as std::clone::Clone>::clone", equal("n0")),
     ];
+    // The compiler: each item is public.
+    let api = ["demo::Account", "demo::Account.balance", "demo::Account.cents", "demo::get"];
+    let run_derived = |before: &str, after: &str, bodies: &[(&str, BodyStatus)]| run_public(before, after, bodies, &api);
     let report = run_derived(before, &after, &bodies);
     assert!(report.accepted(), "{report:#?}");
     assert!(report.claims.is_empty(), "{:#?}", report.claims);
@@ -4793,6 +4960,21 @@ fn equal_type_changes_fold_into_one_fact_with_each_place() {
         .replace("Unknown(u32, u8)", "Unknown(u64, u8)")
         .replace("find(id: u32) -> u32", "find(id: u64) -> u64");
     let bodies = [("demo::find", equal("n0")), ("demo::other", equal("n0"))];
+    // The compiler: each item is public.
+    let api = [
+        "demo::Account",
+        "demo::Account.id",
+        "demo::Account.size",
+        "demo::Event",
+        "demo::Event::Close",
+        "demo::Event::Close.account",
+        "demo::Event::Unknown",
+        "demo::Event::Unknown.0",
+        "demo::Event::Unknown.1",
+        "demo::find",
+        "demo::other",
+    ];
+    let run_derived = |before: &str, after: &str, bodies: &[(&str, BodyStatus)]| run_public(before, after, bodies, &api);
     let report = run_derived(before, &after, &bodies);
     assert_eq!(
         descriptions(&report),
@@ -4841,10 +5023,11 @@ fn equal_type_changes_fold_into_one_fact_with_each_place() {
     // A different class does not fold: the type of the parameter changes the body of `find`.
     // The items are private here: a declaration change of an item that a different crate can
     // use is a fact to read also with no changed body (batch 6a, A1).
-    let report = run_derived(
+    let report = run_public(
         &before.replace("pub ", ""),
         &after.replace("pub ", ""),
         &[("demo::find", different(false)), ("demo::other", equal("n0"))],
+        &[],
     );
     let texts = descriptions(&report);
     let classes: BTreeSet<String> = report.facts.iter().map(|fact| format!("{:?}", fact.compare)).collect();
@@ -5011,11 +5194,12 @@ fn a_public_api_fact_has_the_public_api_line() {
     // Batch 7b, part 3: the compare does not see the code of a different crate. A fact that
     // changes the public API has a sub line that says so, also with the result `code equal`.
     let before = "fn hidden(a: u32) -> u32 {\n    a + 1\n}\npub fn get(a: u32) -> u32 {\n    hidden(a)\n}\n";
-    let report = run_derived(
-        before,
-        &before.replace("fn hidden", "pub fn hidden"),
-        &[("demo::hidden", equal("n0")), ("demo::get", equal("n0"))],
-    );
+    // The compiler: `hidden` is public after the step only.
+    let report = Compiled {
+        texts: [before, &before.replace("fn hidden", "pub fn hidden")],
+        records: [public(&["demo::get"]), public(&["demo::get", "demo::hidden"])],
+    }
+    .run(vec![], &[("demo::hidden", equal("n0")), ("demo::get", equal("n0"))], true);
     let fact = &report.facts[0];
     assert!(fact.api_change() && fact.compare == Compare::CodeEqual, "{fact:?}");
     let text = crate::views::text_report_with(std::slice::from_ref(&report), false);
@@ -5023,7 +5207,12 @@ fn a_public_api_fact_has_the_public_api_line() {
     // The line asks for no reason.
     assert!(report.accepted(), "{report:#?}");
     // A change of a private item has no such line.
-    let report = run_derived(before, &before.replace("a + 1", "a + 2"), &[("demo::hidden", different(false))]);
+    let report = run_public(
+        before,
+        &before.replace("a + 1", "a + 2"),
+        &[("demo::hidden", different(false))],
+        &["demo::get"],
+    );
     let text = crate::views::text_report_with(std::slice::from_ref(&report), false);
     assert!(!text.contains("! public API"), "{text}");
 }
@@ -8379,9 +8568,12 @@ fn a_declaration_change_of_a_public_item_names_the_public_api() {
         ("pub const LIMIT: u32 = 4;", "pub const LIMIT: u32 = 5;", "value"),
         ("One = 1,", "One = 2,", "discriminant"),
     ];
+    // The compiler: each item is public.
+    let api = all_public();
     for (old, new, start) in cases {
         assert!(BASE.contains(old), "{old}");
-        let report = run_derived(BASE, &BASE.replace(old, new), &bodies);
+        let changed = BASE.replace(old, new);
+        let report = run_records(BASE, &changed, [api, api], &bodies);
         let fact = report
             .facts
             .iter()
@@ -8401,7 +8593,9 @@ fn a_declaration_change_of_a_public_item_names_the_public_api() {
         );
         // The API level of the report is `major`.
         let (_d1, before) = load(BASE);
-        let (_d2, after) = load(&BASE.replace(old, new));
+        let (_d2, after) = load(&changed);
+        api.give(&before);
+        api.give(&after);
         let level = crate::api_level(
             &semilla_syntax::diff(&before, &after, &semilla_syntax::Renames::default()),
             &before,
@@ -8411,10 +8605,12 @@ fn a_declaration_change_of_a_public_item_names_the_public_api() {
     }
     // A bound change of a private item with an equal MIR: a declaration fact with no API text.
     let private = BASE.replace("pub ", "");
-    let report = run_derived(
+    // The compiler: no item is public.
+    let report = run_public(
         &private,
         &private.replace("struct Show<T: AsRef<str>>(T);", "struct Show<T: AsRef<str> + Copy>(T);"),
         &bodies,
+        &[],
     );
     let fact = report
         .facts
@@ -8934,7 +9130,15 @@ fn a_move_into_a_new_public_module_gives_the_real_cause() {
             ("src/a.rs", a_after.as_str()),
             ("src/words.rs", words),
         ];
-        run_derived_files(&before, &after, &[("demo::a::one", equal("n1")), ("demo::words::helper", equal("n0"))])
+        let (_d1, old) = load_files(&before);
+        let (_d2, new) = load_files(&after);
+        // The compiler: a different crate can name the module `words` when it is `pub`.
+        let words: &[&str] = if module == "pub mod" { &["demo::words"] } else { &[] };
+        let bodies = FakeBodies(BTreeMap::from([
+            ("demo::a::one".to_string(), equal("n1")),
+            ("demo::words::helper".to_string(), equal("n0")),
+        ]));
+        verify_compiled([public(&[]), public(words)], [&old, &new], &step(Vec::new()), &bodies, true)
     };
     let report = run("pub mod", "");
     let texts = descriptions(&report);
@@ -9045,9 +9249,13 @@ fn the_spotlight_of_an_include_call_names_the_file() {
 
 /// Batch 6a, A6: each changed token of a Rust file is in a fact. A part that the diff does not
 /// know gives the net fact "changed source text with no other fact" with the class `other`.
-#[test]
-fn a_changed_source_text_with_no_other_fact_gets_the_net_fact() {
-    const BASE: &str = "/// A table.\npub struct Table(pub u8);\nimpl Table {\n    /// The first table.\n    pub const FIRST: Table = Table(1);\n    /// Makes a table.\n    pub fn new(x: u8) -> Table {\n        Table(x)\n    }\n}\n/// A set.\npub trait Set {\n    /// The item.\n    type Item;\n}\nimpl Set for Table {\n    type Item = u8;\n}\nmod inner {\n    pub fn helper() -> u8 {\n        1\n    }\n}\npub use inner::helper;\nfn private_user() -> u8 {\n    2\n}\nstruct Hidden;\nimpl Hidden {\n    fn go(&self) -> u8 {\n        3\n    }\n}\n";
+/// The fixture of the test of the net fact.
+const NET_BASE: &str = "/// A table.\npub struct Table(pub u8);\nimpl Table {\n    /// The first table.\n    pub const FIRST: Table = Table(1);\n    /// Makes a table.\n    pub fn new(x: u8) -> Table {\n        Table(x)\n    }\n}\n/// A set.\npub trait Set {\n    /// The item.\n    type Item;\n}\nimpl Set for Table {\n    type Item = u8;\n}\nmod inner {\n    pub fn helper() -> u8 {\n        1\n    }\n}\npub use inner::helper;\nfn private_user() -> u8 {\n    2\n}\nstruct Hidden;\nimpl Hidden {\n    fn go(&self) -> u8 {\n        3\n    }\n}\n";
+
+/// The facts of the step from `NET_BASE` with the first `old` replaced by `new`: their texts,
+/// their compare results, and their spotlights. The record of the compiler: the items of
+/// `net_api` are public before the step; after it, each one but the items of `gone`.
+fn net_facts(old: &str, new: &str, gone: &[&str]) -> Vec<(String, Compare, bool)> {
     let bodies = [
         ("demo::Hidden::go", equal("n0")),
         ("demo::Table::new", equal("n0")),
@@ -9055,37 +9263,60 @@ fn a_changed_source_text_with_no_other_fact_gets_the_net_fact() {
         ("demo::private_user", equal("n0")),
         ("demo::Table::FIRST", equal("n0")),
     ];
-    let facts = |old: &str, new: &str| {
-        assert!(BASE.contains(old), "{old}");
-        let report = run_derived(BASE, &BASE.replacen(old, new, 1), &bodies);
-        // A `cfg` attribute of an associated item has the spotlight of each `cfg` attribute.
-        assert!(report.accepted() || new.contains("#[cfg("), "{old}: {:#?}", report.facts);
-        // The category of a part of an associated item is the category of its change (36.2).
-        for fact in &report.facts {
-            let category = if fact.description.starts_with("visibility of `demo::Table::FIRST`") {
-                Some(Category::Visibility)
-            } else if fact.description.starts_with("attribute") {
-                Some(Category::Attribute)
-            } else {
-                None
-            };
-            assert!(category.is_none_or(|category| fact.category == category), "{fact:#?}");
-        }
-        report
-            .facts
-            .iter()
-            .map(|fact| (fact.description.clone(), fact.compare, fact.spotlight))
-            .collect::<Vec<_>>()
-    };
-    let one = |old: &str, new: &str| {
-        let list = facts(old, new);
+    let api = net_api();
+    assert!(NET_BASE.contains(old), "{old}");
+    let after: Vec<&str> = api.iter().copied().filter(|item| !gone.contains(item)).collect();
+    let report = run_records(NET_BASE, &NET_BASE.replacen(old, new, 1), [public(&api), public(&after)], &bodies);
+    // A `cfg` attribute of an associated item has the spotlight of each `cfg` attribute.
+    assert!(report.accepted() || new.contains("#[cfg("), "{old}: {:#?}", report.facts);
+    // The category of a part of an associated item is the category of its change (36.2).
+    for fact in &report.facts {
+        let category = if fact.description.starts_with("visibility of `demo::Table::FIRST`") {
+            Some(Category::Visibility)
+        } else if fact.description.starts_with("attribute") {
+            Some(Category::Attribute)
+        } else {
+            None
+        };
+        assert!(category.is_none_or(|category| fact.category == category), "{fact:#?}");
+    }
+    report
+        .facts
+        .iter()
+        .map(|fact| (fact.description.clone(), fact.compare, fact.spotlight))
+        .collect::<Vec<_>>()
+}
+
+/// The items of the fixture of the net fact that a different crate can use (the record of the
+/// compiler).
+fn net_api() -> Vec<&'static str> {
+    vec![
+        "demo::Table",
+        "demo::Table.0",
+        "demo::Table::FIRST",
+        "demo::Table::new",
+        "demo::Set",
+        "demo::Set::Item",
+        "demo::impl <Table as Set>",
+        "demo::<Table as Set>::Item",
+        "demo::inner::helper",
+    ]
+}
+
+#[test]
+fn a_changed_source_text_with_no_other_fact_gets_the_net_fact() {
+    let facts_without = net_facts;
+    let facts = |old: &str, new: &str| facts_without(old, new, &[]);
+    let one_without = |old: &str, new: &str, gone: &[&str]| {
+        let list = facts_without(old, new, gone);
         assert_eq!(list.len(), 1, "{old}: {list:#?}");
         list[0].clone()
     };
+    let one = |old: &str, new: &str| one_without(old, new, &[]);
     let api = "(the public API can change: a different crate can use the item)";
 
     // The visibility of an associated constant.
-    let (text, class, spotlight) = one("pub const FIRST", "pub(crate) const FIRST");
+    let (text, class, spotlight) = one_without("pub const FIRST", "pub(crate) const FIRST", &["demo::Table::FIRST"]);
     // Design 56.2: an associated constant is an item, and its facts have the item form.
     assert_eq!(
         text,
@@ -9107,7 +9338,7 @@ fn a_changed_source_text_with_no_other_fact_gets_the_net_fact() {
     assert_eq!(class, Compare::CodeEqual);
     // The visibility of a `use` line: one changed line, and the public name goes.
     for new in ["use inner::helper;", "pub(crate) use inner::helper;"] {
-        let (text, class, _) = one("pub use inner::helper;", new);
+        let (text, class, _) = one_without("pub use inner::helper;", new, &["demo::inner::helper"]);
         assert_eq!(
             text,
             format!(
@@ -9155,7 +9386,17 @@ fn a_changed_source_text_with_no_other_fact_gets_the_net_fact() {
     assert_eq!(facts("    type Item = u8;", "    type Item  =\n        u8;"), layout(3));
     let (text, _, _) = one("pub fn new(x: u8) -> Table {", "pub const fn new(x: u8) -> Table {");
     assert!(text.starts_with("qualifiers of `demo::Table::new`"), "{text}");
-    let (text, _, _) = one("pub struct Table(pub u8);", "pub(crate) struct Table(pub u8);");
+    let (text, _, _) = one_without(
+        "pub struct Table(pub u8);",
+        "pub(crate) struct Table(pub u8);",
+        &[
+            "demo::Table",
+            "demo::Table.0",
+            "demo::Table::FIRST",
+            "demo::Table::new",
+            "demo::<Table as Set>::Item",
+        ],
+    );
     assert!(text.starts_with("visibility of `demo::Table`"), "{text}");
     // An attribute of the `doc` family has its own fact: the net adds no second fact.
     let (text, _, _) = one("pub struct Table(pub u8);", "#[doc(hidden)]\npub struct Table(pub u8);");
@@ -9568,7 +9809,10 @@ fn a_bound_change_with_an_equal_set_of_predicates_is_neutral() {
             report.facts[0]
         );
         // The order and the place of a bound are not a part of the public API.
+        // The compiler: each item is public.
         let ((_d1, before), (_d2, after)) = (load(BOUNDS), load(&changed));
+        all_public().give(&before);
+        all_public().give(&after);
         let level = crate::api_level(
             &semilla_syntax::diff(&before, &after, &semilla_syntax::Renames::default()),
             &before,
@@ -9654,7 +9898,10 @@ fn a_bound_change_with_a_different_set_or_a_different_rest_is_a_generics_fact() 
             "{new}: {:#?}",
             descriptions(&report)
         );
+        // The compiler: each item is public.
         let ((_d1, before), (_d2, after)) = (load(BOUNDS), load(&changed));
+        all_public().give(&before);
+        all_public().give(&after);
         let level = crate::api_level(
             &semilla_syntax::diff(&before, &after, &semilla_syntax::Renames::default()),
             &before,
@@ -9773,8 +10020,12 @@ fn no_panic_names_an_index_site_and_an_explicit_site_with_different_words() {
 /// the public API changes. A removed `derive` says that the public API can change.
 #[test]
 fn a_changed_derive_list_of_a_public_type_is_a_public_api_change() {
+    // The compiler: each item of a `pub` type is public; with no `pub`, no item is.
     let level = |old: &str, new: &str| {
         let ((_d1, before), (_d2, after)) = (load(old), load(new));
+        let record = |text: &str| if text.contains("pub struct") { all_public() } else { public(&[]) };
+        record(old).give(&before);
+        record(new).give(&after);
         let (level, lines) = crate::api_level(
             &semilla_syntax::diff(&before, &after, &semilla_syntax::Renames::default()),
             &before,
@@ -14348,13 +14599,7 @@ const AGENT_BASE: &str = "pub struct Cart {\n    pub total: u32,\n    pub count:
 fn run_agent(before: &str, after: &str, same: &[&str], change: &[&str]) -> StepReport {
     let (_d1, old) = load(before);
     let (_d2, new) = load(after);
-    let mut step = step(Vec::new());
-    step.syntax_only = true;
-    step.agent = semilla_core::AgentFacts {
-        same: same.iter().map(std::string::ToString::to_string).collect(),
-        change: change.iter().map(std::string::ToString::to_string).collect(),
-        ..Default::default()
-    };
+    let step = agent_step(same, change);
     verify_step_with(
         &StepInput {
             step: &step,
@@ -14366,6 +14611,31 @@ fn run_agent(before: &str, after: &str, same: &[&str], change: &[&str]) -> StepR
         true,
     )
     .report
+}
+
+/// A step of the syntax pass with the facts of the agent.
+fn agent_step(same: &[&str], change: &[&str]) -> Step {
+    let mut step = step(Vec::new());
+    step.syntax_only = true;
+    step.agent = semilla_core::AgentFacts {
+        same: same.iter().map(std::string::ToString::to_string).collect(),
+        change: change.iter().map(std::string::ToString::to_string).collect(),
+        ..Default::default()
+    };
+    step
+}
+
+/// `run_agent` with the record of the compiler for each tree: each item is public, and only the
+/// test build compiles the module `demo::tests`.
+fn run_agent_compiled(before: &str, after: &str, same: &[&str], change: &[&str]) -> StepReport {
+    let (_d1, old) = load(before);
+    let (_d2, new) = load(after);
+    let record = crate::records::testing::Compiled {
+        all_public: true,
+        test_only: &["demo::tests"],
+        ..Default::default()
+    };
+    verify_compiled([record, record], [&old, &new], &agent_step(same, change), &NoOracle, true)
 }
 
 /// The lines of the agent facts, the gap list, and each fact with its origin.
@@ -14585,6 +14855,7 @@ fn two_change_facts_with_one_item_set_are_one_fact_with_two_sentences() {
 // Design 54.3 (A2): a `same` claim holds only if Semilla derives the same fact.
 #[test]
 fn a_rename_claim_and_a_move_claim_hold_only_if_semilla_derives_the_fact() {
+    let run_agent = run_agent_compiled;
     let renamed = AGENT_BASE.replace("pub fn b(", "pub fn bee(").replace("b(c) +", "bee(c) +");
     let report = run_agent(AGENT_BASE, &renamed, &["rename demo::b demo::bee"], &[]);
     let fact = agent_fact(&report, "a1");
@@ -14844,6 +15115,7 @@ fn two_forms_of_one_change_need_two_rewrite_claims() {
 // rule+ R54.4-1
 #[test]
 fn the_gap_list_groups_equal_edits_and_gives_the_option_that_covers_them() {
+    let run_agent = run_agent_compiled;
     let calls = AGENT_BASE
         .replace("c.total + 1", "c.total() + 1")
         .replace("c.total + 2", "c.total() + 2")
@@ -14977,13 +15249,7 @@ const SHOP: [(&str, &str); 4] = [
 fn run_agent_files(before: &[(&str, &str)], after: &[(&str, &str)], same: &[&str], change: &[&str]) -> StepReport {
     let (_d1, old) = load_files(before);
     let (_d2, new) = load_files(after);
-    let mut step = step(Vec::new());
-    step.syntax_only = true;
-    step.agent = semilla_core::AgentFacts {
-        same: same.iter().map(std::string::ToString::to_string).collect(),
-        change: change.iter().map(std::string::ToString::to_string).collect(),
-        ..Default::default()
-    };
+    let step = agent_step(same, change);
     verify_step_with(
         &StepInput {
             step: &step,
@@ -15940,13 +16206,7 @@ fn only_layout(report: &StepReport) -> bool {
 fn run_tagged(before: &[(&str, &str)], after: &[(&str, &str)], same: &[&str], change: &[&str], tags: &[&str]) -> StepReport {
     let (_d1, old) = load_files(before);
     let (_d2, new) = load_files(after);
-    let mut step = step(Vec::new());
-    step.syntax_only = true;
-    step.agent = semilla_core::AgentFacts {
-        same: same.iter().map(std::string::ToString::to_string).collect(),
-        change: change.iter().map(std::string::ToString::to_string).collect(),
-        ..Default::default()
-    };
+    let mut step = agent_step(same, change);
     step.tags = tags.iter().map(std::string::ToString::to_string).collect();
     verify_step_with(
         &StepInput {
@@ -15972,7 +16232,16 @@ const TAG_NET_NEW: &str = "pub fn retry() -> u32 {\n    5\n}\n\npub fn wait() ->
 fn tag_step(same: &[&str], change: &[&str], tags: &[&str]) -> StepReport {
     let old = [("Cargo.toml", MANIFEST), ("src/lib.rs", TAG_LIB_OLD), ("src/net.rs", TAG_NET_OLD)];
     let new = [("Cargo.toml", MANIFEST), ("src/lib.rs", TAG_LIB_NEW), ("src/net.rs", TAG_NET_NEW)];
-    run_tagged(&old, &new, same, change, tags)
+    run_tagged_public(&old, &new, same, change, tags)
+}
+
+/// `run_tagged` with the record of the compiler for each tree: each item is public.
+fn run_tagged_public(before: &[(&str, &str)], after: &[(&str, &str)], same: &[&str], change: &[&str], tags: &[&str]) -> StepReport {
+    let (_d1, old) = load_files(before);
+    let (_d2, new) = load_files(after);
+    let mut step = agent_step(same, change);
+    step.tags = tags.iter().map(std::string::ToString::to_string).collect();
+    verify_compiled([all_public(), all_public()], [&old, &new], &step, &NoOracle, true)
 }
 
 /// The facts of each tag of a report.
@@ -16242,7 +16511,17 @@ fn each_other_class_of_a_changed_line_is_in_a_fact() {
     assert_eq!(report.no_fact, [] as [semilla_core::Position; 0]);
     let before = "macro_rules! m {\n    ($a:expr) => { $a + 1 };\n}\n#[cfg(unix)]\npub fn f(a: u32) -> u32 {\n    let b = a * 2;\n    let c = m!(b);\n    println!(\"{}\", c);\n    c\n}\npub mod inner {\n    pub fn g() {}\n}\n";
     let after = "macro_rules! m {\n    ($a:expr) => { $a + 2 };\n}\n#[cfg(windows)]\npub fn f(a: u32) -> u32 {\n    let c = m!(a * 2);\n    println!(\"{} {}\", c, a);\n    c\n}\npub mod inner {\n    pub fn g() {}\n    pub fn h() {}\n}\npub mod other;\n";
-    let report = run_derived(before, after, &[]);
+    // The compiler: each item is public; after the step, the checked unit does not compile `f`.
+    let unseen = crate::records::testing::Compiled {
+        all_public: true,
+        unseen: &["demo::f"],
+        ..Default::default()
+    };
+    let report = Compiled {
+        texts: [before, after],
+        records: [all_public(), unseen],
+    }
+    .run(vec![], &[], true);
     let facts = placed(&report);
     for expected in [
         "attribute | attributes of `demo::f`: changed `#[cfg(unix)]` → `#[cfg(windows)]` | src/lib.rs:4, src/lib.rs:-4",
@@ -16649,7 +16928,16 @@ fn the_inner_lines_of_a_removed_file_are_in_the_fact_of_the_removed_module() {
         ("src/lib.rs", "pub mod a;\npub fn k() {}\n"),
         ("src/a.rs", "//! Docs of a.\n#![allow(dead_code)]\n\n// A note.\npub fn f() {}\n"),
     ];
-    let report = run_derived_files(&old, &[m, ("src/lib.rs", "pub fn k() {}\n")], &[]);
+    let (_d1, before) = load_files(&old);
+    let (_d2, after) = load_files(&[m, ("src/lib.rs", "pub fn k() {}\n")]);
+    // The compiler: each item is public.
+    let report = verify_compiled(
+        [all_public(), all_public()],
+        [&before, &after],
+        &step(Vec::new()),
+        &FakeBodies(BTreeMap::new()),
+        true,
+    );
     assert_eq!(
         placed(&report),
         [
@@ -16728,6 +17016,14 @@ fn a_doc_comment_in_a_macro_body_is_a_line_of_the_macro_fact() {
 // rule- R55.2-3
 #[test]
 fn a_block_at_a_slid_place_has_the_lines_that_git_shows() {
+    // The compiler: each item is public.
+    let run_derived = |before: &str, after: &str, bodies: &[(&str, BodyStatus)]| {
+        Compiled {
+            texts: [before, after],
+            records: [all_public(), all_public()],
+        }
+        .run(vec![], bodies, true)
+    };
     let report = run_derived(
         "pub fn a() {\n    x();\n}\npub fn x() {}\n",
         "pub fn a() {\n    x();\n    x();\n}\n\npub fn b() {\n    x();\n}\npub fn x() {}\n",
@@ -17498,7 +17794,7 @@ fn hunk_step(tags: &[&str]) -> StepReport {
         ("src/list.rs", HUNK_LIST_NEW),
         ("src/net.rs", HUNK_NET_NEW),
     ];
-    run_tagged(&old, &new, &[], &[], tags)
+    run_tagged_public(&old, &new, &[], &[], tags)
 }
 
 /// Design 55.3 (batch 9b4b, P2.1), the acceptance test: one tag whose places are each hunk
@@ -17782,7 +18078,13 @@ const MEMBERS: &str = "/// The format tools.\nuse std::fmt;\n\npub struct Shape;
 /// and no fact is a fallback fact of a block (design 56.2, rule 5).
 fn member_facts(old: &str, new: &str) -> Vec<String> {
     assert!(MEMBERS.contains(old), "{old}");
-    let report = run_derived(MEMBERS, &MEMBERS.replacen(old, new, 1), &[]);
+    // The compiler: each item is public.
+    let changed = MEMBERS.replacen(old, new, 1);
+    let report = Compiled {
+        texts: [MEMBERS, &changed],
+        records: [all_public(), all_public()],
+    }
+    .run(vec![], &[], true);
     let facts = placed(&report);
     assert_eq!(open_lines(&report), "", "{old}: {facts:#?}");
     for fallback in ["changed source text with no other fact", "changed code:", "changed macro or signature"] {
@@ -17858,19 +18160,23 @@ fn an_added_or_removed_member_has_one_fact_with_its_docs_and_attributes() {
         (
             "    pub fn first(x: u32) -> u32;\n",
             "    pub fn first(x: u32) -> u32;\n    /// The second function.\n    #[link_name = \"two\"]\n    pub fn second(x: u32) -> u32;\n",
-            "added | added `demo::extern C::second` | src/lib.rs:37-39",
+            "added | added `demo::extern C::second` (the public API changes: a different crate can now use the item) | src/lib.rs:37-39",
         ),
         (
             "    pub fn first(x: u32) -> u32;\n",
             "    pub fn first(x: u32) -> u32;\n    /// The level.\n    #[link_name = \"level\"]\n    pub static LEVEL: u32;\n",
-            "added | added `demo::extern C::LEVEL` | src/lib.rs:37-39",
+            "added | added `demo::extern C::LEVEL` (the public API changes: a different crate can now use the item) | src/lib.rs:37-39",
         ),
     ];
     for (old, new, expected) in cases {
         assert_eq!(member_facts(old, new), [expected.to_string()], "{new}");
         // The reverse edit removes the member.
         let (before, after) = (MEMBERS.replacen(old, new, 1), MEMBERS);
-        let report = run_derived(&before, after, &[]);
+        let report = Compiled {
+            texts: [&before, after],
+            records: [all_public(), all_public()],
+        }
+        .run(vec![], &[], true);
         assert_eq!(
             (placed(&report), open_lines(&report).as_str()),
             (
@@ -17949,11 +18255,23 @@ fn place_block(list: &str) -> String {
 }
 
 fn place_facts(before: &[(&str, &str)], after: &[(&str, &str)]) -> Vec<String> {
+    place_facts_without(before, after, &[])
+}
+
+/// `place_facts` with the record of the compiler for each tree: each item is public, but for the
+/// items `gone` after the step.
+fn place_facts_without(before: &[(&str, &str)], after: &[(&str, &str)], gone: &[&str]) -> Vec<String> {
     let mut old = vec![("Cargo.toml", MANIFEST)];
     old.extend(before.iter().copied());
     let mut new = vec![("Cargo.toml", MANIFEST)];
     new.extend(after.iter().copied());
-    let report = run_derived_files(&old, &new, &[]);
+    let ((_d1, old), (_d2, new)) = (load_files(&old), load_files(&new));
+    let after = crate::records::testing::Compiled {
+        all_public: true,
+        private: gone,
+        ..Default::default()
+    };
+    let report = verify_compiled([all_public(), after], [&old, &new], &step(Vec::new()), &FakeBodies(BTreeMap::new()), true);
     assert_eq!(open_lines(&report), "", "{:#?}", placed(&report));
     placed(&report)
 }
@@ -17996,11 +18314,11 @@ fn a_module_with_a_new_source_place_gets_one_fact_with_the_two_places() {
         ("demo::items::max", equal("n1")),
         ("demo::items::Pair::order", equal("n2")),
     ];
-    let report = run_derived_files(
-        &[("Cargo.toml", MANIFEST), ("src/lib.rs", PLACE_ROOT), ("src/list.rs", PLACE_LIST)],
-        &[("Cargo.toml", MANIFEST), ("src/lib.rs", &root), ("src/items.rs", PLACE_LIST)],
-        &bodies,
-    );
+    // The compiler: each item is public.
+    let (_d1, old) = load_files(&[("Cargo.toml", MANIFEST), ("src/lib.rs", PLACE_ROOT), ("src/list.rs", PLACE_LIST)]);
+    let (_d2, new) = load_files(&[("Cargo.toml", MANIFEST), ("src/lib.rs", &root), ("src/items.rs", PLACE_LIST)]);
+    let bodies = FakeBodies(bodies.iter().map(|(name, status)| ((*name).to_string(), status.clone())).collect());
+    let report = verify_compiled([all_public(), all_public()], [&old, &new], &step(Vec::new()), &bodies, true);
     assert_eq!(open_lines(&report), "");
     assert_eq!(
         placed(&report),
@@ -18080,9 +18398,10 @@ fn an_edit_in_a_module_with_a_new_source_place_keeps_its_own_fact() {
     );
     // The `mod` line with one more change: the change has its fact.
     let private = PLACE_ROOT.replace("pub mod list;", "pub(crate) mod list;");
-    let facts = place_facts(
+    let facts = place_facts_without(
         &[("src/lib.rs", &place_block(PLACE_LIST))],
         &[("src/lib.rs", &private), ("src/list.rs", PLACE_LIST)],
+        &["demo::list"],
     );
     assert_eq!(
         facts,

@@ -267,7 +267,9 @@ impl Calls<'_> {
     /// line for a call in library code.
     fn unlisted(&mut self, change: &Change, call: &Item, name: &str, whys: &mut Vec<String>) {
         whys.push(format!("the macro call `{name}` makes items that Semilla cannot list"));
-        let item_of_api = !call.test && crate::in_library(if change.new.is_some() { self.after } else { self.before }, call);
+        // [R114-2] A unit of a library builds the call, by the compiler.
+        let tree = if change.new.is_some() { self.after } else { self.before };
+        let item_of_api = crate::records::place_units(tree, call).is_ok_and(|units| units.library);
         let line = format!("macro call `{name}`: it makes items that Semilla cannot list (the public API can change)");
         if item_of_api && !self.outcome.major.contains(&line) {
             self.outcome.major.push(line);
