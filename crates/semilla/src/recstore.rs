@@ -1377,10 +1377,26 @@ pub(crate) fn read_expansions(folder: &Path) -> Option<Vec<semilla_verify::expan
 }
 
 /// [R112.2-1] The front end record of the unit of a record file, or `None`.
-fn front_record(file: &Path) -> Option<Arc<semilla_core::front::Record>> {
+pub(crate) fn front_record(file: &Path) -> Option<Arc<semilla_core::front::Record>> {
     let name = file.file_name()?.to_string_lossy();
     let text = std::fs::read_to_string(file.with_file_name(semilla_normal::front_file(&name))).ok()?;
     semilla_core::front::Record::parse(&text).map(Arc::new)
+}
+
+/// [R112.2-9] The name record of the unit of a record file (the first line of the file), or
+/// `None`.
+pub(crate) fn unit_names(file: &Path) -> Option<Arc<semilla_core::namerec::Record>> {
+    use std::io::BufRead as _;
+    #[derive(serde::Deserialize)]
+    struct Unit {
+        names: Option<semilla_core::namerec::Record>,
+    }
+    #[derive(serde::Deserialize)]
+    struct Line {
+        unit: Unit,
+    }
+    let line = std::io::BufReader::new(std::fs::File::open(file).ok()?).lines().next()?.ok()?;
+    serde_json::from_str::<Line>(&line).ok()?.unit.names.map(Arc::new)
 }
 
 /// [R118-1] The index file of the macro record of the unit of a record file, or `None`.

@@ -61,6 +61,11 @@ impl App {
             view.put_stored(&mut text, stored);
         } else {
             view.put_phase1(&mut text, phase1, &self.repo.cache_dir().join("worker.log"));
+            // [R112.2-9] The records of each build of the background check that runs now.
+            let trees: Vec<(usize, String)> = set.steps.iter().map(|step| (step.index, step.tree_after.clone())).collect();
+            for line in crate::live::progress_lines(&self.repo.cache_dir(), &trees) {
+                put_line(&mut text, &line);
+            }
         }
         // Batch 5k, D8: the problems of the present state that `semilla tag` rejects. They are
         // before the result line, and the result word is `rejected`.

@@ -249,6 +249,8 @@ pub(crate) fn run_worker(app: &mut App, log: bool) -> Result<bool> {
         return Ok(false);
     }
     app.no_bodies = false;
+    // [R112.2-9] The builds of the background check give their records while they run.
+    crate::live::turn_on();
     let mode = app.mode;
     loop {
         let Some((path, job)) = jobs(app).into_iter().next() else { break };

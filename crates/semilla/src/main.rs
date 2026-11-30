@@ -24,6 +24,7 @@ mod configs;
 mod gate;
 mod git;
 mod intentcrate;
+mod live;
 mod mcp;
 mod num;
 mod onestep;
