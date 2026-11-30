@@ -8,6 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use semilla_core::{Anchor, IntentFile};
 
+use semilla_syntax::rs::{AstNode, SyntaxNode, ast};
 use semilla_syntax::{Edit, Workspace};
 
 use super::syntax::SyntaxClaims;
@@ -17,27 +18,25 @@ pub(crate) const RULE_SYNTAX: &str = "R110.1-1";
 /// [R110.2-2] A scope that the item tree does not resolve: the statement is not placed.
 pub(crate) const RULE_NOT_PLACED: &str = "R110.2-2";
 
-/// The longest text of a node that a fit reads: a longer node is no site of a pair of code
-/// (the search of the holes would read too many splits of its tokens).
-const MAX_TEXT: usize = 2000;
-
-/// The text that each hole binds to, by the name of its parameter.
+/// The text that each hole binds to, by the name of its parameter; a local of a closure has the
+/// key `'NAME` (R110.3-3).
 type Binds = BTreeMap<String, String>;
 
 /// The place of a site on one side: the item and the path of the node in the item.
 type Key = (String, String);
 
+mod miss;
+mod node;
 mod tok;
+pub(super) use node::{Code, Found, Matcher, Pattern};
 pub(super) use tok::Tok;
-use tok::hole_name;
 
-/// One pair of code of a statement `#[rewrite]`: the tokens of each closure body with its
-/// holes, and the items of its scope in each version (`None`: no scope, each changed body).
+/// One pair of code of a statement `#[rewrite]`: the pattern of each closure with its holes,
+/// and the items of its scope in each version (`None`: no scope, each changed body).
 struct Pair {
     /// The intent file and the function of the statement.
     name: (String, String),
-    holes: [BTreeSet<String>; 2],
-    tokens: [Vec<Tok>; 2],
+    patterns: [Pattern; 2],
     scope: Option<[Option<String>; 2]>,
     /// [R110.3-7] The type of each hole whose type names an item of its version, as the path of
     /// the item (with no facade, no reference, and no generic arguments).
@@ -48,6 +47,43 @@ struct Pair {
 struct Fit {
     keys: [Option<Key>; 2],
     binds: Binds,
+}
+
+/// The two versions of a step for the fit: the trees, their parsed files and records, and the
+/// resolver of the paths of the intent files.
+pub(super) struct Versions<'a> {
+    trees: [&'a Workspace; 2],
+    codes: [Code<'a>; 2],
+    resolver: SyntaxClaims<'a>,
+}
+
+impl<'a> Versions<'a> {
+    pub(super) fn new(trees: [&'a Workspace; 2]) -> Versions<'a> {
+        Versions {
+            trees,
+            codes: [Code::new(trees[0], 0), Code::new(trees[1], 1)],
+            resolver: SyntaxClaims::new(trees),
+        }
+    }
+
+    /// The matcher of a pattern in an item of a side.
+    pub(super) fn matcher<'b>(&'b self, pattern: &'b Pattern, side: usize, item: &'b str, lenient: bool) -> Matcher<'b> {
+        Matcher {
+            pattern,
+            code: &self.codes[side],
+            resolver: &self.resolver,
+            item,
+            lenient,
+        }
+    }
+
+    pub(super) fn trees(&self) -> [&'a Workspace; 2] {
+        self.trees
+    }
+
+    pub(super) fn code(&self, side: usize) -> &Code<'a> {
+        &self.codes[side]
+    }
 }
 
 /// The heads of the statements of one intent file, in their order.
@@ -61,10 +97,9 @@ pub(super) fn file_heads(file: &IntentFile) -> Vec<semilla_intent::heads::Head> 
 }
 
 impl Pair {
-    /// The pairs of code of the files, in the order of the statements. A pair whose scope the
-    /// item tree does not resolve waits for pass B (R106.15-1): it has no site in pass A.
-    /// [R110.2-2] A pair whose scope the item tree does not resolve is not placed: it has no
-    /// site, and its cause names the scope.
+    /// The pairs of code of the files, in the order of the statements. [R110.2-2] A pair whose
+    /// scope the item tree does not resolve is not placed: it has no site, and its cause names
+    /// the scope.
     fn of_files(files: &[IntentFile], resolver: &SyntaxClaims<'_>) -> Vec<Result<Pair, Placed>> {
         files
             .iter()
@@ -78,15 +113,11 @@ impl Pair {
                     places: Vec::new(),
                     miss: Some(cause),
                 };
-                let holes = [0, 1].map(|side| {
-                    head.closures[side]
-                        .0
-                        .iter()
-                        .map(|pattern| hole_name(pattern))
-                        .collect::<BTreeSet<String>>()
-                });
-                let (Some(old), Some(new)) = (Tok::list(&head.closures[0].1, &holes[0]), Tok::list(&head.closures[1].1, &holes[1])) else {
-                    return Err(miss(format!("false: a closure body is no token tree ({RULE_SYNTAX})")));
+                let (Some(old), Some(new)) = (
+                    Pattern::closure(&head.closures[0].0, &head.closures[0].1),
+                    Pattern::closure(&head.closures[1].0, &head.closures[1].1),
+                ) else {
+                    return Err(miss(format!("false: a closure body is no expression of the parser ({RULE_SYNTAX})")));
                 };
                 let scope = match head.scope.first() {
                     Some(path) => Some(resolver.scope_items_of_each_configuration(path).ok_or_else(|| {
@@ -108,62 +139,16 @@ impl Pair {
                             let path = own.strip_prefix(super::facade(side))?;
                             // A path through a re-export names the item of its definition.
                             let item = resolver.found(side, path).unwrap_or_else(|| path.to_string());
-                            Some((hole_name(pattern), item))
+                            Some((Pattern::param_name(pattern)?, item))
                         })
                         .collect()
                 });
                 Ok(Pair {
                     name: name.clone(),
-                    holes,
-                    tokens: [Tok::with_locals(old), Tok::with_locals(new)],
+                    patterns: [old, new],
                     scope,
                     types,
                 })
-            })
-            .collect()
-    }
-
-    /// [R110.3-2] The tokens inside the braces of a closure with a block body, with no last `;`.
-    fn block_inner(&self, side: usize) -> Option<&[Tok]> {
-        match self.tokens[side].as_slice() {
-            [Tok::Group('{', inner)] => Some(inner.strip_suffix(&[Tok::Word(";".into())]).unwrap_or(inner)),
-            _ => None,
-        }
-    }
-
-    /// [R110.3-2] The fits of a closure with a block body at a run of statements of the block
-    /// that holds the statement `node` (at `part`): each run with the count of the statements of
-    /// the closure that holds the node, with the key of the run.
-    fn run_fits(&self, tree: &Workspace, side: usize, part: &Anchor, node: &semilla_syntax::Node, start: &Binds) -> Vec<(Key, Binds)> {
-        let Some(inner) = self.block_inner(side) else {
-            return Vec::new();
-        };
-        let parent = Anchor {
-            item: part.item.clone(),
-            path: part.path[..part.path.len().saturating_sub(1)].to_vec(),
-        };
-        let Some(block) = (node.stmt && !part.path.is_empty())
-            .then(|| semilla_syntax::resolve_node(tree, &parent))
-            .flatten()
-        else {
-            return Vec::new();
-        };
-        let statements: Vec<&semilla_syntax::Node> = block.children.iter().filter(|child| child.stmt).collect();
-        let Some(at) = statements.iter().position(|child| std::ptr::eq(*child, node)) else {
-            return Vec::new();
-        };
-        let count = inner.iter().filter(|token| token.is_word(";")).count() + 1;
-        let tokens: Vec<Vec<Tok>> = statements
-            .iter()
-            .map(|child| Tok::list(&child.text, &BTreeSet::new()).unwrap_or_default())
-            .collect();
-        (at.saturating_sub(count - 1)..=at)
-            .filter(|first| first + count <= statements.len())
-            .filter_map(|first| {
-                let run: Vec<Tok> = tokens[first..first + count].concat();
-                let run = run.strip_suffix(&[Tok::Word(";".into())]).unwrap_or(&run);
-                let found = Tok::fit(inner, run, start.clone())?;
-                Some(((part.item.clone(), format!("{parent}#{first}+{count}")), found))
             })
             .collect()
     }
@@ -173,17 +158,21 @@ impl Pair {
         self.scope.as_ref().is_none_or(|items| items[side].as_deref() == Some(item))
     }
 
-    /// The fits of the closure of a side at the node of `anchor` and at each node that holds it
-    /// (the lowest node first), each with its key and its bindings.
-    fn side_fits(&self, tree: &Workspace, side: usize, anchor: &Anchor, binds: &Binds) -> Vec<(Key, Binds)> {
+    /// [R116-1] The fits of the closure of a side at the node of `anchor` and at each node that
+    /// holds it (the lowest node first), each with its key and its bindings. [R110.3-2] A
+    /// closure with statements fits each run of the block of a statement node that holds the
+    /// node; the key of a run is the block and the first statement of the run.
+    fn side_fits(&self, versions: &Versions<'_>, side: usize, anchor: &Anchor, binds: &Binds, lenient: bool) -> Vec<(Key, Binds)> {
         if !self.in_scope(side, &anchor.item) {
             return Vec::new();
         }
+        let pattern = &self.patterns[side];
         let start: Binds = binds
             .iter()
-            .filter(|(name, _)| self.holes[side].contains(*name))
+            .filter(|(name, _)| pattern.holes().contains(*name))
             .map(|(name, text)| (name.clone(), text.clone()))
             .collect();
+        let matcher = versions.matcher(pattern, side, &anchor.item, lenient);
         (1..=anchor.path.len())
             .rev()
             .filter_map(|length| {
@@ -191,29 +180,41 @@ impl Pair {
                     item: anchor.item.clone(),
                     path: anchor.path[..length].to_vec(),
                 };
-                let node = semilla_syntax::resolve_node(tree, &part)?;
-                if node.text.len() > MAX_TEXT {
-                    return None;
-                }
-                let mut code = Tok::list(&node.text, &BTreeSet::new())?;
-                if matches!(code.last(), Some(Tok::Word(mark)) if mark == ";") {
-                    code.pop();
-                }
-                let key = (part.item.clone(), part.to_string());
-                // [R110.3-2] A block body fits the node itself, or the tokens inside its braces.
-                let whole = Tok::fit(&self.tokens[side], &code, start.clone()).map(|found| (key.clone(), found));
-                let inner = || Tok::fit(self.block_inner(side)?, &code, start.clone()).map(|found| (key.clone(), found));
-                // [R110.3-6] Parentheses around the whole code are no token of the fit.
-                let paren = || match code.as_slice() {
-                    [Tok::Group('(', inside)] => Tok::fit(&self.tokens[side], inside, start.clone()).map(|found| (key.clone(), found)),
-                    _ => None,
+                let node = semilla_syntax::resolve_node(versions.trees[side], &part)?;
+                let parent = Anchor {
+                    item: part.item.clone(),
+                    path: part.path[..length - 1].to_vec(),
                 };
-                let own: Vec<(Key, Binds)> = whole.or_else(inner).or_else(paren).into_iter().collect();
-                Some(own.into_iter().chain(self.run_fits(tree, side, &part, node, &start)).collect::<Vec<_>>())
+                let key = (part.item.clone(), part.to_string());
+                let found = Self::inside_parentheses(versions.code(side).at(&part.item, node).nodes());
+                let own = found
+                    .iter()
+                    .find_map(|code| {
+                        let block = || pattern.run_length().and_then(|_| matcher.fit_block(code, &start));
+                        matcher.fit_node(code, &start).or_else(block)
+                    })
+                    .map(|found| (key.clone(), found));
+                let runs = found.iter().flat_map(|code| matcher.fit_runs(code, &start)).map(|(first, found)| {
+                    let count = pattern.run_length().unwrap_or_default();
+                    ((part.item.clone(), format!("{parent}#{first}+{count}")), found)
+                });
+                Some(own.into_iter().chain(runs).collect::<Vec<_>>())
             })
             .flatten()
-            .filter(|(_, binds)| self.types_agree(tree, side, &anchor.item, binds))
+            .filter(|(_, binds)| self.types_agree(versions.trees[side], side, &anchor.item, binds))
             .collect()
+    }
+
+    /// [R116-2] The nodes of a site, with the node inside the parentheses of a node in
+    /// parentheses (the typed node `ParenExpr` gives it): the parentheses around a whole node
+    /// are no part of its code.
+    fn inside_parentheses(nodes: Vec<SyntaxNode>) -> Vec<SyntaxNode> {
+        let inner: Vec<SyntaxNode> = nodes
+            .iter()
+            .filter_map(|node| ast::ParenExpr::cast(node.clone())?.expr())
+            .map(|expr| expr.syntax().clone())
+            .collect();
+        nodes.into_iter().chain(inner).collect()
     }
 
     /// [R110.3-7] True unless a hole whose type names an item of its version binds a parameter
@@ -244,53 +245,42 @@ impl Pair {
         })
     }
 
-    /// [R110.3-4] The cause of a pair with no site: the first changed node where the closure of
-    /// one side fits and the code of the other side does not fit the other closure.
-    fn miss(&self, trees: [&Workspace; 2], edits: &[(usize, &Edit)]) -> String {
-        let fits = |side: usize| {
-            edits.iter().find_map(|(_, edit)| {
-                let anchor = [&edit.before, &edit.after][side].as_ref()?;
-                (!self.side_fits(trees[side], side, anchor, &Binds::new()).is_empty()).then(|| place(trees[side], side, anchor))
-            })
-        };
-        let near = match (fits(0), fits(1)) {
-            (Some(at), _) => format!("the old closure fits {at}, and the new code at this place does not fit the new closure"),
-            (None, Some(at)) => format!("the new closure fits {at}, and the old code at this place does not fit the old closure"),
-            (None, None) => "the old closure fits no changed node of the scope".to_string(),
-        };
-        format!("false: no site by the syntax ({RULE_SYNTAX}): {near}")
-    }
-
     /// The fit of one node: a changed node fits on the two sides with one binding of each hole
     /// of the two closures; a node of one side fits on its side.
-    fn node_fit(&self, trees: [&Workspace; 2], edit: &Edit) -> Option<Fit> {
+    fn node_fit(&self, versions: &Versions<'_>, edit: &Edit) -> Option<Fit> {
         // A moved node with the same text on the two sides has no edit of its own: it is the old
         // side of a site only when a node of the new side pairs with it (R110.3-5: the old code
         // moves into the new code of the site).
         if edit.text_before.is_some() && edit.text_before == edit.text_after {
-            let (key, binds) = self.side_fits(trees[0], 0, edit.before.as_ref()?, &Binds::new()).into_iter().next()?;
+            let (key, binds) = self
+                .side_fits(versions, 0, edit.before.as_ref()?, &Binds::new(), false)
+                .into_iter()
+                .next()?;
             return Some(Fit {
                 keys: [Some(key), None],
                 binds,
             });
         }
         match (&edit.before, &edit.after) {
-            (Some(old), Some(new)) => self.side_fits(trees[0], 0, old, &Binds::new()).into_iter().find_map(|(old_key, binds)| {
-                let (new_key, more) = self.side_fits(trees[1], 1, new, &binds).into_iter().next()?;
-                Some(Fit {
-                    keys: [Some(old_key), Some(new_key)],
-                    binds: binds.into_iter().chain(more).collect(),
-                })
-            }),
+            (Some(old), Some(new)) => self
+                .side_fits(versions, 0, old, &Binds::new(), false)
+                .into_iter()
+                .find_map(|(old_key, binds)| {
+                    let (new_key, more) = self.side_fits(versions, 1, new, &binds, false).into_iter().next()?;
+                    Some(Fit {
+                        keys: [Some(old_key), Some(new_key)],
+                        binds: binds.into_iter().chain(more).collect(),
+                    })
+                }),
             (Some(anchor), None) | (None, Some(anchor)) => {
                 let side = usize::from(edit.before.is_none());
-                let fits = self.side_fits(trees[side], side, anchor, &Binds::new());
+                let fits = self.side_fits(versions, side, anchor, &Binds::new(), false);
                 // [R110.3-5] A node of one side (an added arm, a removed call) is a part of a site
                 // when the node that holds it fits on its side and the node at the same place of
                 // the other tree fits the other closure.
                 let both = fits.iter().find_map(|(key, binds)| {
                     let (other_key, more) = self
-                        .side_fits(trees[1 - side], 1 - side, &holder(anchor, key), binds)
+                        .side_fits(versions, 1 - side, &holder(anchor, key), binds, false)
                         .into_iter()
                         .next()?;
                     let mut keys = [None, None];
@@ -315,8 +305,9 @@ impl Pair {
     /// True when the bindings of an old fit and of a new fit agree on each hole of the two
     /// closures.
     fn agree(&self, old: &Binds, new: &Binds) -> bool {
-        self.holes[0]
-            .intersection(&self.holes[1])
+        self.patterns[0]
+            .holes()
+            .intersection(self.patterns[1].holes())
             .all(|name| old.get(name).is_none_or(|text| new.get(name).is_none_or(|other| other == text)))
     }
 
@@ -324,10 +315,10 @@ impl Pair {
     /// nodes that fit at one key of a side are one site; a node of the old side and a node of
     /// the new side with no shared key are one site when their items are one item and their
     /// bindings agree (in the order of the nodes).
-    fn sites(&self, trees: [&Workspace; 2], edits: &[(usize, &Edit)]) -> Placed {
+    fn sites(&self, versions: &Versions<'_>, edits: &[(usize, &Edit)]) -> Placed {
         let fits: Vec<(usize, Fit)> = edits
             .iter()
-            .filter_map(|(index, edit)| self.node_fit(trees, edit).map(|fit| (*index, fit)))
+            .filter_map(|(index, edit)| self.node_fit(versions, edit).map(|fit| (*index, fit)))
             .collect();
         let mut sites: Vec<(BTreeSet<usize>, [BTreeSet<Key>; 2], Binds)> = Vec::new();
         for (index, fit) in fits {
@@ -375,10 +366,10 @@ impl Pair {
                     .find(|edit| edit.before.is_some())
                     .or_else(|| site.iter().find_map(found))?;
                 let side = usize::from(edit.before.is_none());
-                Some(place(trees[side], side, [&edit.before, &edit.after][side].as_ref()?))
+                Some(place(versions.trees[side], side, [&edit.before, &edit.after][side].as_ref()?))
             })
             .collect();
-        let miss = sites.is_empty().then(|| self.miss(trees, edits));
+        let miss = sites.is_empty().then(|| self.miss(versions, edits));
         Placed {
             name: self.name.clone(),
             sites,
@@ -429,7 +420,7 @@ fn param_type(signature: &str, name: &str) -> Option<String> {
         .collect();
     parts.iter().find_map(|part| {
         let (pattern, ty) = part.split_once(':')?;
-        (hole_name(pattern.trim()) == name).then(|| ty.trim().to_string())
+        (Pattern::param_name(pattern.trim()).as_deref() == Some(name)).then(|| ty.trim().to_string())
     })
 }
 
@@ -476,13 +467,13 @@ pub(crate) struct Placed {
 /// (pass A), and the result of each statement: each site is a set of the indices of its nodes in
 /// `edits` of the step. A node is in the site of the first statement that fits it.
 pub(super) fn sites(files: &[IntentFile], trees: [&Workspace; 2], edits: &[Edit], indices: &[usize]) -> Vec<Placed> {
-    let resolver = SyntaxClaims::new(trees);
+    let versions = Versions::new(trees);
     // Each node of a site, with the order, the scope, and the function of its statement.
     let mut taken: BTreeMap<usize, Owner> = BTreeMap::new();
     let mut clashes: Vec<(usize, String)> = Vec::new();
     // A statement with a scope fits before a statement with no scope: the narrower scope owns
     // its sites, as in the compiled check.
-    let mut pairs: Vec<(usize, Result<Pair, Placed>)> = Pair::of_files(files, &resolver).into_iter().enumerate().collect();
+    let mut pairs: Vec<(usize, Result<Pair, Placed>)> = Pair::of_files(files, &versions.resolver).into_iter().enumerate().collect();
     pairs.sort_by_key(|(at, pair)| (pair.as_ref().is_ok_and(|pair| pair.scope.is_none()), *at));
     let all: Vec<(usize, &Edit)> = indices.iter().map(|index| (*index, &edits[*index])).collect();
     let mut found: Vec<(usize, Placed)> = pairs
@@ -493,7 +484,7 @@ pub(super) fn sites(files: &[IntentFile], trees: [&Workspace; 2], edits: &[Edit]
                 Err(placed) => return (at, placed),
             };
             // [R106.2-4] Two statements with the same scope at one site: an error of the two.
-            let clash = pair.sites(trees, &all).sites.iter().flatten().find_map(|node| {
+            let clash = pair.sites(&versions, &all).sites.iter().flatten().find_map(|node| {
                 let (other, scope, function) = taken.get(node)?;
                 (*scope == pair.scope).then(|| {
                     (
@@ -519,7 +510,7 @@ pub(super) fn sites(files: &[IntentFile], trees: [&Workspace; 2], edits: &[Edit]
                 );
             }
             let open: Vec<(usize, &Edit)> = all.iter().filter(|(index, _)| !taken.contains_key(index)).copied().collect();
-            let placed = pair.sites(trees, &open);
+            let placed = pair.sites(&versions, &open);
             taken.extend(
                 placed
                     .sites

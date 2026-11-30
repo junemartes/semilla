@@ -64,9 +64,6 @@ The decisions of batch 10n for each list of the audit are in design 65.3 and 65.
 | `crates/semilla-ui/src/api.rs` | `fn path "1"` | tool | the texts of a true value of an option of the review server |
 | `crates/semilla-ui/src/search.rs` | `const KEYS` | tool | the keys of the search of the review page (its own options) |
 | `crates/semilla-verify/src/agent.rs` | `fn plain_names "self"` | language | the keywords that are not names of items (`self`, `true`, `false`, `_`) |
-| `crates/semilla-verify/src/astmap/fit/tok.rs` | `fn names "crate"` | language | the path keywords of Rust (`crate`, `self`, `super`, `Self`) before the parts of a path of the code; the syntax fit of a pair of code (R106.17-1); pass B gives the definitions |
-| `crates/semilla-verify/src/astmap/fit/tok.rs` | `fn separates ","` | language | the tokens of Rust that end a value (`,`, `;`, `=>`); a hole of a pair of code never binds over them (R106.17-1) |
-| `crates/semilla-verify/src/astmap/fit/tok.rs` | `const PATTERN_WORDS` | language | the keywords and the literal words of Rust that a pattern can have and that bind no name (`mut`, `ref`, `box`, `if`, `let`, `in`, `true`, `false`, `_`); a local of a closure is each other name of a pattern (R110.3-3) |
 | `crates/semilla-verify/src/astmap/fit.rs` | `fn type_path "mut"` | language | the words of Rust before the path of a type (`mut`, `dyn`, `impl`); the path of a type of a hole and of a parameter has no such word (R110.3-7) |
 | `crates/semilla-verify/src/astmap/types.rs` | `fn names_new "crate"` | language | the path keywords of Rust (`crate`, `self`, `super`) before the parts of a path of the new type; the syntax site of a stated pair of types (R106.20-1); pass B gives the definitions |
 | `crates/semilla-verify/src/checks.rs` | `fn check_add_statement "let"` | tool | the kinds of the statement nodes of the syntax tree of Semilla |

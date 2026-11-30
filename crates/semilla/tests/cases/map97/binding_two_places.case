@@ -42,21 +42,21 @@ rejected: step 0 "the change" is not stored
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
   ✗ fact a1 of the agent is false: `--same 'rewrite fn count in .semilla/intent/step.rs'`
-  ✗ the intent claim i1 `#[rewrite()] fn count()` (.semilla/intent/step.rs:3): false: the check of `--same 'rewrite fn count in .semilla/intent/step.rs'` fails (fact a1 of the agent: false: no site by the syntax (R110.1-1): the old closure fits `shop::pick` (src/lib.rs:-7), and the new code at this place does not fit the new closure)
+  ✗ the intent claim i1 `#[rewrite()] fn count()` (.semilla/intent/step.rs:3): false: the check of `--same 'rewrite fn count in .semilla/intent/step.rs'` fails (fact a1 of the agent: false: no site by the syntax (R110.1-1): the old closure fits `shop::pick` (src/lib.rs:-7), and the new code at this place does not fit the new closure: the hole `c` binds `x` in the old code and `y` in the new code (R116-1))
 
   facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
-  ✗ a1 same: rewrite `fn count` (the closure form, .semilla/intent/step.rs) (false: no site by the syntax (R110.1-1): the old closure fits `shop::pick` (src/lib.rs:-7), and the new code at this place does not fit the new closure)
+  ✗ a1 same: rewrite `fn count` (the closure form, .semilla/intent/step.rs) (false: no site by the syntax (R110.1-1): the old closure fits `shop::pick` (src/lib.rs:-7), and the new code at this place does not fit the new closure: the hole `c` binds `x` in the old code and `y` in the new code (R116-1))
   intent (0 claim(s), 1 hint(s); a claim is a proof only if it is proved):
-  ✗ i1 `#[rewrite()] fn count()` (.semilla/intent/step.rs:3): false: the check of `--same 'rewrite fn count in .semilla/intent/step.rs'` fails (fact a1 of the agent: false: no site by the syntax (R110.1-1): the old closure fits `shop::pick` (src/lib.rs:-7), and the new code at this place does not fit the new closure)
+  ✗ i1 `#[rewrite()] fn count()` (.semilla/intent/step.rs:3): false: the check of `--same 'rewrite fn count in .semilla/intent/step.rs'` fails (fact a1 of the agent: false: no site by the syntax (R110.1-1): the old closure fits `shop::pick` (src/lib.rs:-7), and the new code at this place does not fit the new closure: the hole `c` binds `x` in the old code and `y` in the new code (R116-1))
       the input is an exact input of the two versions: correct the claim or the code
   semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
-    ✗ false: i1 `#[rewrite()] fn count()`: the check of `--same 'rewrite fn count in .semilla/intent/step.rs'` fails (fact a1 of the agent: false: no site by the syntax (R110.1-1): the old closure fits `shop::pick` (src/lib.rs:-7), and the new code at this place does not fit the new closure)
+    ✗ false: i1 `#[rewrite()] fn count()`: the check of `--same 'rewrite fn count in .semilla/intent/step.rs'` fails (fact a1 of the agent: false: no site by the syntax (R110.1-1): the old closure fits `shop::pick` (src/lib.rs:-7), and the new code at this place does not fit the new closure: the hole `c` binds `x` in the old code and `y` in the new code (R116-1))
     changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
       MIR changes with no claim: `shop::pick` (src/lib.rs:6): the full compare: `#[same(shop::pick)] fn pick_same() {}`; a difference: `#[change(shop::pick)] fn pick_change(x_before: &before::shop::Cart, x_after: &after::shop::Cart, y_before: &before::shop::Cart, y_after: &after::shop::Cart) -> bool { … }` or `#[different(shop::pick)] fn pick_different() -> bool { … }`
   changed lines: 2; stated: 0 (form: 0, sentence only: 0; 1 statement, 1 explain no line); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 5 in entries (1 implicit), 0 in the section of R92.4-1
   what each statement proves:
   #[rewrite] fn count at .semilla/intent/step.rs:3 (a1): false; only it explains 0 changed line(s)
-  cause: no site by the syntax (R110.1-1): the old closure fits `shop::pick` (src/lib.rs:-7), and the new code at this place does not fit the new closure
+  cause: no site by the syntax (R110.1-1): the old closure fits `shop::pick` (src/lib.rs:-7), and the new code at this place does not fit the new closure: the hole `c` binds `x` in the old code and `y` in the new code (R116-1)
   no proposal: 0 of 2 changed line(s) after the file
   real edits:
   item `shop::pick`:

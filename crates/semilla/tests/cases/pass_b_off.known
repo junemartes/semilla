@@ -41,19 +41,18 @@ map106/two_kinds_one_place  # entries, result
 map106p3/scope_function_not_type  # owner
 map106p3/sentence_on_guarantee  # owner
 map106p4/joined_private_no_api_note  # entries, result
-map106p4/pair_no_syntax_fit  # owner, entries, remaining
 map106p4/relation_waits_keeps_members  # entries, result
 map106p4/statement_by_item_tree  # owner, result
 map106p4/statement_cfg_waits  # owner
 map106p4/type_pair_by_syntax  # entries, result
 map106p4/type_pair_does_more  # result
 map107/count_line  # owner
-map107/statement_numbers  # owner
 map94/extract_tie  # remaining
 map95/generic_two_impls  # owner, entries, remaining
 map95/trait_object_call  # owner, entries, remaining
 names70/pub_use_through_use_name  # entries
 pairs110/impl_to_child_file  # count, owner, entries
+pairs110/trait_body_to_inherent  # entries
 r68/u4_pub_use_same_type  # entries
 r68/u9_std_core_impl  # count, owner, entries
 suggest75/confirmed  # owner, result
