@@ -102,8 +102,8 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: ~ call `<Meters as From<u32>>::from` → `<Meters as From<u64>>::from` (src/lib.rs:-21, src/lib.rs:23)
   cover: each of the 8 changed line(s) is in a fact
   map check: 5 compiled difference(s): 0 direct, 5 indirect, 0 with no cause in the source; 0 mismatch(es)
-    indirect: `<shop::Meters as core::convert::From<u32>>::from` (src/lib.rs:4): possible cause f1, f2 (an affected body of the entry)
-    indirect: `<shop::Meters as core::convert::From<u64>>::from` (src/lib.rs:4): possible cause f1, f2 (an affected body of the entry)
+    indirect: `<shop::Meters as core::convert::From<u32>>::from` (src/lib.rs:4): possible cause f1, f2 (the entry adds or removes the body)
+    indirect: `<shop::Meters as core::convert::From<u64>>::from` (src/lib.rs:4): possible cause f1, f2 (the entry adds or removes the body)
     indirect: `shop::Meters` (src/lib.rs:1): possible cause f1 (an affected body of the entry)
     … 2 more indirect (semilla expand --step 0)
   control flow: 5 bodies

@@ -70,8 +70,8 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       ! public API: the compare does not cover the code of a different crate
   cover: each of the 4 changed line(s) is in a fact
   map check: 2 compiled difference(s): 0 direct, 2 indirect, 0 with no cause in the source; 0 mismatch(es)
-    indirect: `shop::api::limit` (src/lib.rs:3): possible cause f1 (an affected body of the entry)
-    indirect: `shop::open::limit` (src/lib.rs:9): possible cause f1 (an affected body of the entry)
+    indirect: `shop::api::limit` (src/lib.rs:3): possible cause f1 (the body names a changed symbol)
+    indirect: `shop::open::limit` (src/lib.rs:9): possible cause f1 (the body names a changed symbol)
   control flow: 2 bodies
     shop::api::limit (src/lib.rs:3): same graph; no edit in the body; MIR changes
     shop::open::limit (src/lib.rs:9): same graph; no edit in the body; MIR changes

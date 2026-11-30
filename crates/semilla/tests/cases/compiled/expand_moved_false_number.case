@@ -40,7 +40,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       expansion: `m!()` at `depot::f/tail` (src/lib.rs:6): expansion changed: changed literal `5u32` → `6u32` at `expansion` [semantics]
   cover: each of the 3 changed line(s) is in a fact
   map check: 1 compiled difference(s): 0 direct, 1 indirect, 0 with no cause in the source; 0 mismatch(es)
-    indirect: `depot::f` (src/lib.rs:6): possible cause f2 (the expansion of a macro call; an affected body of the entry)
+    indirect: `depot::f` (src/lib.rs:6): possible cause f2 (the expansion of a macro call)
   control flow: 1 body
     depot::f (src/lib.rs:6): same graph; no edit in the body; MIR changes; the expansion of `m!()` changes (semilla expand src/lib.rs:6 --step 0)
   expansions: 1 changed

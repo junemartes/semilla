@@ -1,0 +1,107 @@
+note: R120.1-1, negative (control): the callee `helper` gets the new name `assist`, a `pub use` keeps the old name, and the step adds two variants to `Kind`: the rename map pairs the callee, so `run` has equal MIR, and no indirect line names the entries of the variants
+=== both Cargo.toml
+[package]
+name = "depot"
+version = "0.1.0"
+edition = "2021"
+=== both .gitignore
+/.semilla/
+=== old src/lib.rs
+pub enum Kind {
+    A,
+    B,
+}
+
+pub fn helper() -> u32 {
+    7
+}
+
+pub fn run() -> u32 {
+    helper()
+}
+
+pub fn kind_code(k: &Kind) -> u32 {
+    match k {
+        Kind::A => 1,
+        _ => 2,
+    }
+}
+=== new src/lib.rs
+pub enum Kind {
+    A,
+    B,
+    C,
+    D,
+}
+
+pub use self::assist as helper;
+
+pub fn assist() -> u32 {
+    7
+}
+
+pub fn run() -> u32 {
+    helper()
+}
+
+pub fn kind_code(k: &Kind) -> u32 {
+    match k {
+        Kind::A => 1,
+        _ => 2,
+    }
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  changed bodies: 2 equal MIR, 0 explained by claims, 0 MIR changes with no claim
+    equal MIR: `depot::kind_code` (src/lib.rs:18)
+    equal MIR: `depot::run` (src/lib.rs:14)
+  changed lines: 6; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 6; guaranteed by Semilla: 1 (1 entry); proposed by Semilla: 5 (3 statements); no proposal: 0 (0 hunks); changed nodes: 5 in 6 entries, 2 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 2 in the section of R92.4-1
+  real edits:
+  item `depot::Kind::C`:
+  ◆ f2 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies; 2 nodes): variant `depot::Kind::C` added: `C` (the public API can change: a different crate can use the item) [added · no code]
+      proposed by Semilla, not confirmed by the agent: a new shape of the data: a field, a variant, or the members of a type change; Semilla does not derive the relation of the old and the new values; to confirm it: `s.changed("depot::Kind::C", "");`
+      ! public API: the compare does not cover the code of a different crate
+  item `depot::Kind::D`:
+  ◆ f3 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): variant `depot::Kind::D` added: `D` (the public API can change: a different crate can use the item) [added · no code]
+      proposed by Semilla, not confirmed by the agent: a new shape of the data: a field, a variant, or the members of a type change; Semilla does not derive the relation of the old and the new values; to confirm it: `s.changed("depot::Kind::D", "");`
+      ! public API: the compare does not cover the code of a different crate
+  compiled code that changes with no edit:
+  item `depot::assist`:
+  ◆ f6 rename (Semilla; R92.4-1, a line of the public API of a pair; the pair check holds (R90.2-5)): public API: `depot::helper` is now `depot::assist` (a `pub use` line can keep the old path) [rename · no code]
+      proposed by Semilla, not confirmed by the agent: compiled code that changes with no edit at its place: no changed line of its own (R92.4-1)
+  transformations:
+  item `depot::helper`:
+  ◆ f1 rename (Semilla; R90.2-5, the pair check holds; equal code (R104.1-3): the compiled code of 1 body(ies) is equal under the name map): renamed `depot::helper` → `depot::assist` [rename · code equal]
+      proposed by Semilla, not confirmed by the agent: a rename whose check holds, with each use; to refuse it: `semilla pair refuse depot::helper depot::assist --reason '…'` (R104.3-4); pair chosen by Semilla: `depot::helper` → `depot::assist` (by similarity); to confirm it: `s.became(before::depot::helper, after::depot::assist, "");`
+  item `depot::run`:
+  ◆ f5 same code (Semilla; R90.2-1, equal MIR): changed path: `helper` still names the old item `helper` (the place did not follow the rename to `assist`; the syntax tree shows no other item with the old name for the place) at `depot::run/tail/callee` [semantics · code equal]
+      guaranteed by Semilla: same code
+  syntax only:
+  item `depot::use#0`:
+  ◆ f4 add, syntax only (Semilla; R92.3-1, no MIR element and no partner; its names reach other modules: `depot::assist` (the name record)): added `use` line: `pub use self::assist as helper;` in `depot`: added the public name `depot::helper` (`depot::assist`) [import · code equal]
+      guaranteed by Semilla: syntax only: no MIR element (import)
+  cover: each of the 6 changed line(s) is in a fact
+  map check: 0 compiled difference(s): 0 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  control flow: 2 bodies
+    depot::kind_code (src/lib.rs:18): graph changes: +1 arrow, −1 arrow; no edit in the body; equivalent (proved by equal MIR)
+    depot::run (src/lib.rs:14): same graph (the edit keeps the control flow); equivalent (proved by equal MIR)
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+remaining diff: 0 hunk(s), 0 of 6 changed line(s) with no proposal; 5 proposed by Semilla (3 statements)
+=== positions
+◆ f2 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies; 2 nodes): variant `depot::Kind::C` added: `C` (the public API can change: a different crate can use the item) [added · no code]
+    lines: src/lib.rs:4
+◆ f3 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): variant `depot::Kind::D` added: `D` (the public API can change: a different crate can use the item) [added · no code]
+    lines: src/lib.rs:5
+◆ f6 rename (Semilla; R92.4-1, a line of the public API of a pair; the pair check holds (R90.2-5)): public API: `depot::helper` is now `depot::assist` (a `pub use` line can keep the old path) [rename · no code]
+    no position
+◆ f1 rename (Semilla; R90.2-5, the pair check holds; equal code (R104.1-3): the compiled code of 1 body(ies) is equal under the name map): renamed `depot::helper` → `depot::assist` [rename · code equal]
+    lines: src/lib.rs:9-10, src/lib.rs:-6
+◆ f5 same code (Semilla; R90.2-1, equal MIR): changed path: `helper` still names the old item `helper` (the place did not follow the rename to `assist`; the syntax tree shows no other item with the old name for the place) at `depot::run/tail/callee` [semantics · code equal]
+    lines: src/lib.rs:4-5, src/lib.rs:8-10, src/lib.rs:-6
+◆ f4 add, syntax only (Semilla; R92.3-1, no MIR element and no partner; its names reach other modules: `depot::assist` (the name record)): added `use` line: `pub use self::assist as helper;` in `depot`: added the public name `depot::helper` (`depot::assist`) [import · code equal]
+    lines: src/lib.rs:8

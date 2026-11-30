@@ -108,8 +108,8 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       ! public API: the compare does not cover the code of a different crate
   cover: each of the 14 changed line(s) is in a fact
   map check: 5 compiled difference(s): 3 direct, 2 indirect, 0 with no cause in the source; 0 mismatch(es)
-    indirect: `bits::offset` (src/lib.rs:7): possible cause f1 (the body names a changed symbol; an affected body of the entry)
-    indirect: `bits::run` (src/lib.rs:16): possible cause f1 (the body names a changed symbol; an affected body of the entry)
+    indirect: `bits::offset` (src/lib.rs:7): possible cause f1 (the body names a changed symbol; the body uses a type of a pair of types)
+    indirect: `bits::run` (src/lib.rs:16): possible cause f1 (the body names a changed symbol; the body uses a type of a pair of types)
   control flow: 5 bodies
     bits::Bits (src/lib.rs:1): graph added: 2 points, 1 arrow
     bits::advance (src/lib.rs:11): same graph (the edit keeps the control flow); MIR changes

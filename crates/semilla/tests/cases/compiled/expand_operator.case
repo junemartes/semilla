@@ -42,7 +42,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       expansion: `calc!(add a, b)` at `shop::f/tail` (src/lib.rs:6): expansion changed: changed operator `a + b` → `a * b` at `expansion` [semantics]
   cover: each of the 2 changed line(s) is in a fact
   map check: 1 compiled difference(s): 0 direct, 1 indirect, 0 with no cause in the source; 0 mismatch(es)
-    indirect: `shop::f` (src/lib.rs:6): possible cause f1 (the code of a changed macro definition; the expansion of a macro call; an affected body of the entry)
+    indirect: `shop::f` (src/lib.rs:6): possible cause f1 (the code of a changed macro definition; the expansion of a macro call)
   control flow: 1 body
     shop::f (src/lib.rs:6): same structure: 1 changed check; no edit in the body; MIR changes; the expansion of `calc!(add a, b)` changes (semilla expand src/lib.rs:6 --step 0)
   expansions: 1 changed, 1 equal
