@@ -32,6 +32,8 @@ mod facade;
 const META: &str = "meta";
 /// The list of the libraries of a build.
 const LIBRARIES: &str = "libraries.json";
+/// [R126-1] The folder of the renamed crates of the registry in a pair folder.
+const RENAMED_DEPS: &str = "deps-before";
 /// The source of the attribute crate and of the prelude crate (R78.1-3).
 const MACROS_SOURCE: &str = include_str!("../../semilla-intent-macros/src/lib.rs");
 const PRELUDE_SOURCE: &str = include_str!("../../semilla-intent-prelude/src/lib.rs");
@@ -80,7 +82,7 @@ fn unit_identity(cache: &Path, records: &[String], library: &Library) -> Option<
 
 /// The libraries of one tree: the members (files in the cache) and the dependencies (files in
 /// the target folder of the build).
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct Libraries {
     pub members: Vec<Library>,
     pub deps: Vec<Library>,
@@ -151,12 +153,17 @@ pub fn second_build(
         return Ok((found, false));
     }
     let _ = std::fs::remove_dir_all(folder.join(META));
-    let stdout = crate::cargo::intent_second_build(workspace, &folder.join("target"), names, config)?;
+    let (stdout, names) = crate::cargo::intent_second_build(workspace, &folder.join("target"), names, config)?;
     let workspace = std::fs::canonicalize(workspace).unwrap_or_else(|_| workspace.to_path_buf());
     let meta = folder.join(META);
     std::fs::create_dir_all(&meta)?;
     let mut list = Vec::new();
-    for mut library in crate::cargo::unit_libraries(&stdout, &workspace) {
+    // [R126-1] The list has the renamed crates only: each other crate of the old tree comes from
+    // the build of the step.
+    for mut library in crate::cargo::unit_libraries(&stdout, &workspace)
+        .into_iter()
+        .filter(|library| names.contains(&library.name))
+    {
         if library.member {
             let Some(name) = library.file.file_name().map(std::ffi::OsStr::to_os_string) else {
                 continue;
@@ -320,10 +327,19 @@ pub fn prepare(cache_root: &Path, key: &str, before: &Libraries, after: &Librari
         return Ok(prepared(false));
     }
     let _ = std::fs::remove_dir_all(&folder);
-    for part in [&open[0], &open[1], &folder.join("deps"), &folder.join("facade")] {
+    for part in [
+        &open[0],
+        &open[1],
+        &folder.join("deps"),
+        &folder.join(RENAMED_DEPS),
+        &folder.join("facade"),
+    ] {
         std::fs::create_dir_all(part)?;
     }
-    facade::link_deps(&folder.join("deps"), before, after, renamed)?;
+    facade::link_deps(&folder.join("deps"), before, after, None)?;
+    // [R126-1] A renamed crate of the registry has the file name of its copy of the build of
+    // the step: it goes to a folder of its own.
+    facade::link_deps(&folder.join(RENAMED_DEPS), &Libraries::default(), &Libraries::default(), renamed)?;
     let chosen = facade::choose_members(&open, before, after, renamed)?;
     for (index, side) in ["before", "after"].into_iter().enumerate() {
         facade::build_facade(&prepared(true), key, side, &chosen[index])?;
@@ -373,6 +389,7 @@ fn search_folders(prepared: &Prepared) -> Vec<PathBuf> {
         prepared.open[0].clone(),
         prepared.open[1].clone(),
         prepared.deps.clone(),
+        prepared.folder.join(RENAMED_DEPS),
         prepared.facade.clone(),
         prepared.prelude.clone(),
     ]

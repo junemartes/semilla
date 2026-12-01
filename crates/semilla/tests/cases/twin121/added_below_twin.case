@@ -75,7 +75,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   a1 sentence on `shop::word::fwd`: stated, not checked; only it explains 2 changed lines
   what each statement proves:
   s.added at .semilla/intent/step.rs:3 (group `helper_first`, i1): the form holds; only it explains 4 changed line(s): src/lib.rs:15, src/lib.rs:16, src/lib.rs:17, src/lib.rs:18
-  check: the step adds `shop::word#1::helper` (R110.1-4)
+  check: the step adds `shop::word::helper` (R110.1-4); `shop::word` is the definition at src/lib.rs:10 with `cfg(not(feature = "tables"))`, the one that the checked configuration compiles (R126-2)
   judgment: not decided: new code with no old partner
   causes: control flow: +1 body, +2 calls, +1 return, +3 arrows; 0 indirect difference(s) name it as a possible cause
   s.changed at .semilla/intent/step.rs:4 (group `helper_first`, a1): stated; only it explains 2 changed line(s): src/lib.rs:12, src/lib.rs:-12
@@ -86,7 +86,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::word#1::helper`:
   ◆ f2 add (i1; R90.2-3, a body of the new MIR only): added `shop::word#1::helper` (the public API changes: a different crate can now use the item) [added · code different]
-      stated by i1: the form holds (s.added: the step adds `shop::word#1::helper` (R110.1-4))
+      stated by i1: the form holds (s.added: the step adds `shop::word::helper` (R110.1-4); `shop::word` is the definition at src/lib.rs:10 with `cfg(not(feature = "tables"))`, the one that the checked configuration compiles (R126-2))
       affected bodies: shop::word#1::helper
       graph: +1 body, +2 calls, +1 return, +3 arrows
       control flow: + graph of `shop::word::helper`: 4 points, 3 arrows (semilla expand --step 0)

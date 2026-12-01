@@ -119,3 +119,36 @@ fn a_name_below_a_module_with_a_second_definition_under_a_false_cfg_gives_the_co
     // definition, so a name that it does not have is missing.
     assert!(matches!(index.resolve("k::tests::nope"), Lookup::Missing(_)));
 }
+
+/// The record of a unit with three definitions of the module `word`: the unit compiles the
+/// second one (its item has the condition of its true `cfg`), and a false `cfg` removes the
+/// first one and the third one.
+const THREE: &str = r#"{"front":{"v":1,"items":[
+ {"p":"k::word","k":"module","s":["src/lib.rs",9,0],"c":"all(feature = \"a\", not(feature = \"b\"))"},
+ {"p":"k::word::fwd","k":"function","s":["src/lib.rs",10,4]}],
+ "names":[{"m":"k","n":"word","s":"t","p":"k::word","w":"d"},{"m":"k::word","n":"fwd","s":"v","p":"k::word::fwd","w":"d"}],
+ "f":["src/lib.rs"],"off":[{"m":"k","n":"word","r":[0,6,20],"c":"feature = \"b\""},{"m":"k","n":"word","r":[0,200,220],"c":"not(feature = \"a\")"}]}}"#;
+
+#[test]
+fn a_module_with_three_definitions_gives_the_compiled_one_with_its_condition_and_each_removed_one() {
+    let records: Vec<Record> = [LIBRARY, THREE].iter().filter_map(|text| Record::parse(text)).collect();
+    let index = FrontIndex::new(&records);
+    let found = index.definitions("k", "word").expect("three definitions");
+    let compiled: Vec<(&str, usize, Option<&str>)> = found
+        .compiled
+        .iter()
+        .map(|item| (item.file.as_str(), item.line, item.cfg.as_deref()))
+        .collect();
+    assert_eq!(compiled, [("src/lib.rs", 9, Some("all(feature = \"a\", not(feature = \"b\"))"))]);
+    let off: Vec<&str> = found.off.iter().map(|off| off.cfg.as_str()).collect();
+    assert_eq!(off, ["feature = \"b\"", "not(feature = \"a\")"]);
+    // A name that the compiled definition does not have: each removed definition.
+    let Lookup::Off(first) = index.resolve("k::word::slow") else {
+        panic!("the name can be in the code that a false `cfg` removes")
+    };
+    assert_eq!(index.off_definitions(first).len(), 2);
+    // The negative cases: a name with one definition, and a module that one unit removes and
+    // another unit compiles.
+    assert!(index.definitions("k::word", "fwd").is_none());
+    assert!(index.definitions("k", "tests").is_none());
+}

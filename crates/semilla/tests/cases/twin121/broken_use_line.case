@@ -86,7 +86,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   >   |                  no `nothing` in the root
   what each statement proves:
   s.added at .semilla/intent/step.rs:5 (group `helper_first`, i1): the form holds; only it explains 0 changed line(s)
-  check: the step adds `shop::word#1::helper` (R110.1-4)
+  check: the step adds `shop::word::helper` (R110.1-4); `shop::word` is the definition at src/lib.rs:10 with `cfg(not(feature = "tables"))`, the one that the checked configuration compiles (R126-2)
   judgment: not decided: new code with no old partner
   causes: control flow: +3 calls, +1 body, +1 return, −2 calls, +5 arrows, −3 arrows; 0 indirect difference(s) name it as a possible cause
   s.moved_code at .semilla/intent/step.rs:6 (group `helper_first`, a1): the form holds; only it explains 6 changed line(s): src/lib.rs:12, src/lib.rs:15, src/lib.rs:16, src/lib.rs:17, src/lib.rs:18, src/lib.rs:-12

@@ -16,6 +16,8 @@ use semilla_syntax::{Edit, EditKind, ItemKind, Refactor, Workspace};
 
 use crate::{BodyOracle, StepInput, StepOutcome};
 
+mod definitions;
+pub(crate) use definitions::Named;
 mod fit;
 pub(crate) use fit::{Placed, RULE_SYNTAX};
 mod moved;

@@ -58,6 +58,10 @@ pub struct RecordItem {
     pub m: Option<(String, String, bool)>,
     #[serde(default)]
     pub i: Option<(String, String, String)>,
+    /// [R126-2] The condition of each true `cfg` of the item. `None`: no such `cfg`, or a
+    /// record of an earlier driver.
+    #[serde(default)]
+    pub c: Option<String>,
 }
 
 /// One name that a module exports.
@@ -136,6 +140,8 @@ pub struct FrontItem {
     pub line: usize,
     /// The macro that makes the item, or `None` for an item of the source.
     pub made_by: Option<String>,
+    /// [R126-2] The condition of each true `cfg` of the item, as the compiler gives it.
+    pub cfg: Option<String>,
 }
 
 impl FrontItem {
@@ -165,6 +171,16 @@ struct Head {
     written: String,
 }
 
+/// [R126-2] The definitions of a name that has more than one definition in one unit: the item
+/// that the unit compiles, and each definition that a false `cfg` removes in each unit.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Definitions<'a> {
+    /// The items of the name that the record has (one for each place).
+    pub compiled: Vec<&'a FrontItem>,
+    /// The definitions that a false `cfg` removes, in the order of the record.
+    pub off: &'a [OffItem],
+}
+
 /// The answer of the index for a written path.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Lookup<'a> {
@@ -191,8 +207,9 @@ pub struct FrontIndex {
     names: BTreeMap<(String, String), BTreeSet<(String, String)>>,
     /// The impls of each self type form.
     impls: BTreeMap<String, Vec<Head>>,
-    /// The condition of each item that a false `cfg` removes in a unit, by module and name.
-    off: BTreeMap<(String, String), OffItem>,
+    /// The condition of each item that a false `cfg` removes in a unit, by module and name (one
+    /// entry for each place of a condition).
+    off: BTreeMap<(String, String), Vec<OffItem>>,
     /// The crate root modules.
     crates: BTreeSet<String>,
     /// [R112.2-8] The names of the source of the units, when each record has them.
@@ -279,12 +296,16 @@ impl FrontIndex {
                 .and_then(|at| record.f.get(at))
                 .cloned()
                 .unwrap_or_default();
-            self.off.entry((off.m.clone(), off.n.clone())).or_insert_with(|| OffItem {
+            let item = OffItem {
                 name: off.n.clone(),
                 cfg: off.c.clone(),
                 file,
                 start: usize::try_from(off.r[1]).unwrap_or_default(),
-            });
+            };
+            let known = self.off.entry((off.m.clone(), off.n.clone())).or_default();
+            if !known.contains(&item) {
+                known.push(item);
+            }
         }
     }
 
@@ -295,6 +316,7 @@ impl FrontIndex {
             file: item.s.0.clone(),
             line: item.s.1,
             made_by: item.m.as_ref().map(|(name, _, _)| name.clone()),
+            cfg: item.c.clone(),
         };
         if let Some((self_type, trait_path, written)) = &item.i {
             let heads = self.impls.entry(self_type.clone()).or_default();
@@ -358,7 +380,7 @@ impl FrontIndex {
         }
         let key = (parent.to_string(), name.to_string());
         let Some(found) = self.names.get(&key) else {
-            if let Some(off) = self.off.get(&key).or_else(|| self.off_twin(parent)) {
+            if let Some(off) = self.off.get(&key).and_then(|found| found.first()).or_else(|| self.off_twin(parent)) {
                 return Lookup::Off(off);
             }
             return Lookup::Missing(self.nearest_names(parent, name));
@@ -380,7 +402,39 @@ impl FrontIndex {
     fn off_twin(&self, parent: &str) -> Option<&OffItem> {
         let (module, name) = parent.rsplit_once("::")?;
         let key = (module.to_string(), name.to_string());
-        self.twins.contains(&key).then(|| self.off.get(&key)).flatten()
+        self.twins
+            .contains(&key)
+            .then(|| self.off.get(&key))
+            .flatten()
+            .and_then(|found| found.first())
+    }
+
+    /// [R126-2] Each definition that a false `cfg` removes at the place of the name of `off`
+    /// (the definitions of one module and name, in the order of the record).
+    #[must_use]
+    pub fn off_definitions<'a>(&'a self, off: &'a OffItem) -> &'a [OffItem] {
+        self.off
+            .values()
+            .find(|list| list.contains(off))
+            .map_or(std::slice::from_ref(off), Vec::as_slice)
+    }
+
+    /// [R126-2] The definitions of the item `name` of the module `module` when one unit has
+    /// more than one definition of it: the item of the record and each definition that a false
+    /// `cfg` removes. `None`: the name has one definition.
+    #[must_use]
+    pub fn definitions(&self, module: &str, name: &str) -> Option<Definitions<'_>> {
+        let key = (module.to_string(), name.to_string());
+        if !self.twins.contains(&key) {
+            return None;
+        }
+        Some(Definitions {
+            compiled: self
+                .items
+                .get(&format!("{module}::{name}"))
+                .map_or_default(|items| items.iter().collect()),
+            off: self.off.get(&key).map_or(&[][..], Vec::as_slice),
+        })
     }
 
     /// The answer for the item paths of one name.

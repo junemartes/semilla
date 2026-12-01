@@ -103,7 +103,7 @@ impl<'a> SyntaxClaims<'a> {
         let states = [0, 1].map(|side| self.trees[side].front.get());
         // [R121-2] The version of the path first: its note names that version.
         let order = if path.trim().starts_with(facade(1)) { [1, 0] } else { [0, 1] };
-        if let Some(note) = order.iter().find_map(|side| Self::record_note(states[*side].as_deref(), *side, &plain)) {
+        if let Some(note) = order.iter().find_map(|side| self.record_note(states[*side].as_deref(), *side, &plain)) {
             return note;
         }
         let found: Vec<String> = [0, 1]
@@ -129,7 +129,7 @@ impl<'a> SyntaxClaims<'a> {
     /// the path waits for the front end (also in a check with no data of a build: no rule of
     /// the source answers for the compiler), a false `cfg` removes the item, or the path names
     /// more than one item. `None`: no such note.
-    fn record_note(state: Option<&FrontState>, side: usize, plain: &str) -> Option<String> {
+    fn record_note(&self, state: Option<&FrontState>, side: usize, plain: &str) -> Option<String> {
         match state.unwrap_or(&FrontState::Waits) {
             FrontState::Waits => Some(format!(
                 "; {WAITS}: the name needs the record of the compiler for {} ({RULE_FRONT})",
@@ -137,10 +137,10 @@ impl<'a> SyntaxClaims<'a> {
             )),
             FrontState::Index(index) => match index.resolve(&Self::plain_text(side, plain)) {
                 Lookup::Off(off) => Some(format!(
-                    "; {UNSEEN}: a false `cfg` removes `{}` in each checked configuration of {}: `cfg({})` ({RULE_OFF})",
+                    "; {UNSEEN}: a false `cfg` removes `{}` in each checked configuration of {}: {} ({RULE_OFF})",
                     off.name,
                     super::version_words(side),
-                    off.cfg
+                    super::Named { trees: self.trees }.conditions(side, index.off_definitions(off))
                 )),
                 Lookup::Many(items) => Some(format!(
                     "; the path names {} items of the compiler in {}, at {} ({RULE_FRONT})",

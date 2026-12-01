@@ -239,12 +239,15 @@ pub(crate) fn is_prelude(tcx: TyCtxt<'_>, krate: CrateNum) -> bool {
 /// that it decodes, with no query, and the interner keeps the first value for each definition:
 /// so the query must run first, or a type that the type check decodes first keeps its private
 /// fields. A decoded value of the same definition then gives the value of the query.
+///
+/// [R126-1] A crate that the compiler loads for its macros only (a proc-macro crate) has no type
+/// in its metadata: the loop skips it.
 pub(crate) fn open_adts(tcx: TyCtxt<'_>) {
     if FOLDERS.get().is_none() {
         return;
     }
     for &krate in tcx.crates(()) {
-        if !is_open(tcx, krate) {
+        if !is_open(tcx, krate) || tcx.crate_dep_kind(krate).macros_only() {
             continue;
         }
         let count = rustc_metadata::creader::CStore::from_tcx(tcx).num_def_ids_untracked(krate);
