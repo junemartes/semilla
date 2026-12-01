@@ -153,7 +153,14 @@ pub fn second_build(
         return Ok((found, false));
     }
     let _ = std::fs::remove_dir_all(folder.join(META));
-    let (stdout, names) = crate::cargo::intent_second_build(workspace, &folder.join("target"), names, config)?;
+    // [R127-3] The target folders of the second builds are shared by the old trees: the key of
+    // the folder has each build setting outside the tree (the outer cargo configuration, the
+    // tool chain, the driver) and the configuration. Cargo compiles again only what changed.
+    let driver = crate::cargo::find_driver()?;
+    let settings = crate::cargo::settings_key(workspace.parent().unwrap_or(workspace), Some(&driver));
+    let shared = format!("{:016x}", fnv(format!("{settings}\n{}", config.name()).as_bytes()));
+    let target_base = cache_root.join("intent").join(format!("second-{shared}"));
+    let (stdout, names) = crate::cargo::intent_second_build(workspace, &target_base, names, config)?;
     let workspace = std::fs::canonicalize(workspace).unwrap_or_else(|_| workspace.to_path_buf());
     let meta = folder.join(META);
     std::fs::create_dir_all(&meta)?;

@@ -226,22 +226,57 @@ fn write_result(repo: &crate::git::Repo, tree: &str, run: &BuildRun) {
     }
 }
 
+/// The line of a build check that the build of the compiled check gives (R96.8-1).
+const COMPILED_LINE: &str = "build check: passes (the build of the compiled check)";
+
+/// [R127-2] The file that says that the compiled check of the configuration `dev` built a tree
+/// (a folder of its own: the folder of the build check is for `cargo check` only):
+/// the key has the tree and each build setting outside the tree (the outer cargo configuration,
+/// the tool chain, and the driver). The file exists only after such a build.
+fn compiled_file(repo: &crate::git::Repo, tree: &str) -> Option<std::path::PathBuf> {
+    let folder = repo.cache_dir().join("compiled");
+    let driver = semilla_normal::cargo::find_driver().ok()?;
+    let key = semilla_normal::cargo::settings_key(&folder, Some(&driver));
+    Some(folder.join(format!("{tree}-{key}")))
+}
+
+/// [R127-2] True if the cache says that the compiled check of `dev` built the tree.
+fn compiled_pass(repo: &crate::git::Repo, tree: &str) -> bool {
+    compiled_file(repo, tree).is_some_and(|file| file.is_file())
+}
+
+/// [R127-2] Writes the file of [`compiled_file`]. A failed write only costs time.
+fn write_compiled_pass(repo: &crate::git::Repo, tree: &str) {
+    if let Some(file) = compiled_file(repo, tree)
+        && file.parent().is_some_and(|folder| std::fs::create_dir_all(folder).is_ok())
+    {
+        let _ = std::fs::write(file, "");
+    }
+}
+
 /// [R96.8-1] The build check of the new tree of a step that runs at the start of the step
-/// (design 96): a step with no compiled build (`--fast` with no property claim) always runs its
-/// own `cargo check`, and the check of the step does not read it. The time is the time of the
-/// task. The result goes to the cache only when the step uses it.
+/// (design 96): a step with no compiled build (`--fast` with no property claim) runs its own
+/// `cargo check`, and the check of the step does not read it. The time is the time of the task.
+/// The result goes to the cache only when the step uses it. [R127-2] A tree that the compiled
+/// check of `dev` built starts no `cargo check`: `result` is `None`.
 pub(crate) struct EarlyCheck {
-    result: Result<(BuildRun, bool)>,
+    result: Option<Result<(BuildRun, bool)>>,
     took: String,
 }
 
 impl EarlyCheck {
     pub(crate) fn run(repo: &crate::git::Repo, tree: &str) -> EarlyCheck {
-        semilla_core::tasks::delay("the build check");
         let started = std::time::Instant::now();
+        if compiled_pass(repo, tree) {
+            return EarlyCheck {
+                result: None,
+                took: seconds(started),
+            };
+        }
+        semilla_core::tasks::delay("the build check");
         let result = tree_build_in(repo, tree, false, false);
         EarlyCheck {
-            result,
+            result: Some(result),
             took: seconds(started),
         }
     }
@@ -322,22 +357,28 @@ impl App {
     /// [`App::build_check`] with the result of the build check of the new tree that ran at the
     /// start of the step (R96.8-1), if any.
     pub(crate) fn build_check_with(&mut self, before: &str, after: &str, early: Option<EarlyCheck>) -> Outcome {
-        if self.compiled_build(before, after) {
-            return Outcome::Stored {
-                record: BuildCheck::Passes,
-                lines: vec!["build check: passes (the build of the compiled check)".to_string()],
-            };
+        // [R127-2] The compiled check of `dev` of this command or of an earlier command built
+        // the new tree: that build is the build check, and no `cargo check` runs.
+        let compiled = self.compiled_build(before, after);
+        if compiled {
+            write_compiled_pass(&self.repo, after);
         }
+        let passes = || Outcome::Stored {
+            record: BuildCheck::Passes,
+            lines: vec![COMPILED_LINE.to_string()],
+        };
         let started = std::time::Instant::now();
+        let (found, took) = match early {
+            Some(EarlyCheck { result: None, .. }) => return passes(),
+            Some(EarlyCheck { result: Some(result), took }) => (result, Some(took)),
+            None if compiled || compiled_pass(&self.repo, after) => return passes(),
+            None => (self.tree_build(after, false), None),
+        };
         let cannot_run = |error: anyhow::Error| Outcome::CannotRun {
             text: format!(
                 "  ! build check: cannot run: {}\n",
                 semilla_core::text::block(format!("{error:#}").trim_end()).replace('\n', "\n    ")
             ),
-        };
-        let (found, took) = match early {
-            Some(early) => (early.result, Some(early.took)),
-            None => (self.tree_build(after, false), None),
         };
         let (run, stored) = match found {
             Ok(found) => found,

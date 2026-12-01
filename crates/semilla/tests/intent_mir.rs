@@ -916,6 +916,34 @@ fn the_second_build_gives_the_old_members_a_new_identity_and_shares_an_unchanged
     )
     .unwrap();
     assert!(!built && again.members.len() == pair.renamed.members.len() && started.elapsed() < std::time::Duration::from_secs(2));
+    // R127-3: a second build with another key and the same renamed crates builds in the same
+    // target folder; another set of renamed crates has a target folder of its own.
+    let targets = || {
+        std::fs::read_dir(pair.scratch.join("intent"))
+            .unwrap()
+            .flatten()
+            .filter(|entry| entry.file_name().to_string_lossy().starts_with("second-"))
+            .flat_map(|entry| std::fs::read_dir(entry.path()).unwrap().flatten())
+            .filter(|entry| entry.file_name().len() == 17 && entry.file_name().to_string_lossy().starts_with('t'))
+            .count()
+    };
+    assert_eq!(targets(), 1);
+    let rebuild = |key: &str, names: &[String]| {
+        semilla_normal::intent::second_build(
+            &pair.scratch,
+            key,
+            &pair.scratch.join("build"),
+            names,
+            &semilla_normal::Configuration::DEV,
+        )
+        .unwrap()
+    };
+    let (other, built) = rebuild("other", &pair.names);
+    assert!(built && other.members.len() == pair.renamed.members.len());
+    assert_eq!(targets(), 1);
+    let (_, built) = rebuild("third", &pair.names[..1]);
+    assert!(built);
+    assert_eq!(targets(), 2);
     // R78.1-2 (negative): with no second build, the old copy of a changed member has the
     // identity of the new member, so the pair cannot be prepared.
     let error = semilla_normal::intent::prepare(&pair.scratch, "none", &pair.libraries[0], &pair.libraries[1], None).unwrap_err();
