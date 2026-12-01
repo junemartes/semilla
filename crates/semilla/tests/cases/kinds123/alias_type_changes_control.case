@@ -1,0 +1,76 @@
+note: control: a type alias, a field, and a parameter get a different type: "type change"
+=== both Cargo.toml
+[package]
+name = "depot"
+version = "0.1.0"
+edition = "2021"
+=== old src/lib.rs
+pub type Block = usize;
+pub type Item = (usize, Block);
+
+pub struct Slot {
+    pub size: Block,
+}
+
+pub fn first(n: Block) -> usize {
+    n + 1
+}
+=== new src/lib.rs
+pub type Block = usize;
+pub type Item = (usize, u32);
+
+pub struct Slot {
+    pub size: u32,
+}
+
+pub fn first(n: u32) -> usize {
+    n as usize + 1
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
+    MIR changes with no claim: `depot::first` (src/lib.rs:8): the signature changes (`fn first (n : Block) -> usize` → `fn first (n : u32) -> usize`): a difference: `#[change(depot::first)] fn first_change() -> bool { … }` or `#[different(depot::first)] fn first_different() -> bool { … }`
+  changed lines: 8; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 8; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 8 (4 statements); no proposal: 0 (0 hunks); changed nodes: 4 in 4 entries, 4 real edits, 0 not mapped; control-flow changes: 1 in entries (1 implicit), 0 in the section of R92.4-1
+  real edits:
+  item `depot::Item`:
+  ◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): type of `depot::Item`: `type Item = (usize, Block);` → `type Item = (usize, u32);` (the public API can change: a different crate can use the item) [declaration · code equal]
+      proposed by Semilla, not confirmed by the agent: a new shape of the data: a field, a variant, or the members of a type change; Semilla does not derive the relation of the old and the new values; to confirm it: `s.changed("depot::Item", "");`
+      ! public API: the compare does not cover the code of a different crate
+  item `depot::Slot.size`:
+  ◆ f2 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): type of `depot::Slot.size`: `Block` → `u32` (the public API can change: a different crate can use the item) [declaration · code equal]
+      proposed by Semilla, not confirmed by the agent: a new shape of the data: a field, a variant, or the members of a type change; Semilla does not derive the relation of the old and the new values; to confirm it: `s.changed("depot::Slot.size", "");`
+      ! public API: the compare does not cover the code of a different crate
+  item `depot::first`:
+  ◆ f4 replace (Semilla; R90.2-2, 2 changed MIR elements): changed expression `n` → `n as usize` at `depot::first/tail/lhs` [semantics · code different]
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.changed(after::depot::first, "");`
+      affected bodies: depot::first (with 1 other edit of this body)
+      graph: no graph change of its own
+      equivalence: equivalent alone (proved by equal MIR); the body: MIR changes
+  ◆ f3 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): parameter of `depot::first` `n: Block` → `n: u32` (the public API can change: a different crate can use the item) [declaration · code different]
+      proposed by Semilla, not confirmed by the agent: a changed declaration; the entry has no line of a use; to confirm it: `s.changed(after::depot::first, "");`
+      affected bodies: depot::first (with 1 other edit of this body)
+      through: `depot::first` (1 body)
+      graph: same structure: 1 changed check (`overflow: n + 1` → `overflow: n as usize + 1`, implicit)
+      control flow: ~ check `overflow: n + 1` → `overflow: n as usize + 1` (src/lib.rs:-9, src/lib.rs:9)
+      equivalence: equivalent alone (proved by equal MIR); the body: MIR changes
+      ! public API: the compare does not cover the code of a different crate
+  cover: each of the 8 changed line(s) is in a fact
+  map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  control flow: 1 body
+    depot::first (src/lib.rs:8): same structure: 1 changed check; MIR changes
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+remaining diff: 0 hunk(s), 0 of 8 changed line(s) with no proposal; 8 proposed by Semilla (4 statements)
+=== positions
+◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): type of `depot::Item`: `type Item = (usize, Block);` → `type Item = (usize, u32);` (the public API can change: a different crate can use the item) [declaration · code equal]
+    lines: src/lib.rs:2, src/lib.rs:-2
+◆ f2 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): type of `depot::Slot.size`: `Block` → `u32` (the public API can change: a different crate can use the item) [declaration · code equal]
+    lines: src/lib.rs:5, src/lib.rs:-5
+◆ f4 replace (Semilla; R90.2-2, 2 changed MIR elements): changed expression `n` → `n as usize` at `depot::first/tail/lhs` [semantics · code different]
+    lines: src/lib.rs:9, src/lib.rs:-9
+◆ f3 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): parameter of `depot::first` `n: Block` → `n: u32` (the public API can change: a different crate can use the item) [declaration · code different]
+    lines: src/lib.rs:8, src/lib.rs:-8

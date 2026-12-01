@@ -74,13 +74,15 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: + arrow entry (src/lib.rs:16) → call `<Local as Value>::get` (src/lib.rs:19)
       control flow: − arrow entry (src/lib.rs:-16) → return (src/lib.rs:-18)
       equivalence: MIR changes
-  ◆ f2 add (Semilla; R90.2-3, an added node with no MIR element of its own (R111.2-1): no compare of its own code): added item `use crate::Value;` at `depot::f/S0` [semantics · code equal]
+  ◆ f2 add (Semilla; R90.2-3, an added node with no MIR element of its own (R111.2-1): no compare of its own code): added item `use crate::Value;` at `depot::f/S0` [semantics · no compare]
       proposed by Semilla, not confirmed by the agent: added code with no partner: a part of `depot::f`; Semilla found no partner; to confirm it: `s.changed(after::depot::f, "");`
       equivalence: MIR changes
-  ◆ f3 add (Semilla; R90.2-3, an added node with no MIR element of its own (R111.2-1): no compare of its own code): added macro statement `make!(Local);` at `depot::f/S1` [semantics · code equal]
+      note: no compare: the entry has no MIR element of its own (R123-1); the compare of `depot::f` that holds it: MIR changes (the same line for f3)
+  ◆ f3 add (Semilla; R90.2-3, an added node with no MIR element of its own (R111.2-1): no compare of its own code): added macro statement `make!(Local);` at `depot::f/S1` [semantics · no compare]
       proposed by Semilla, not confirmed by the agent: added code with no partner: a part of `depot::f`; Semilla found no partner; to confirm it: `s.changed(after::depot::f, "");`
       equivalence: MIR changes
       expanded code: open: it comes from f3, and no fact explains f3: (no node) → `struct Local ;` in the expanded code of `make!` at src/lib.rs:18 (R119-10)
+      note: the same line as f2
   compiled code that changes with no edit:
   item `<depot::f::Local as depot::Value>::get`:
   ◆ f5 replace (Semilla; R92.4-1, no node and no changed line of its own): code that Semilla does not see: `<depot::f::Local as depot::Value>::get` (the body exists only after the step) [indirect · code different]
@@ -105,9 +107,9 @@ remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no proposal; 4 proposed b
     lines: src/lib.rs:-17
 ◆ f4 add (Semilla; R90.2-3, 1 new MIR element): added statement `Local.get()` at `depot::f/tail` [semantics · code different]
     lines: src/lib.rs:19
-◆ f2 add (Semilla; R90.2-3, an added node with no MIR element of its own (R111.2-1): no compare of its own code): added item `use crate::Value;` at `depot::f/S0` [semantics · code equal]
+◆ f2 add (Semilla; R90.2-3, an added node with no MIR element of its own (R111.2-1): no compare of its own code): added item `use crate::Value;` at `depot::f/S0` [semantics · no compare]
     lines: src/lib.rs:17
-◆ f3 add (Semilla; R90.2-3, an added node with no MIR element of its own (R111.2-1): no compare of its own code): added macro statement `make!(Local);` at `depot::f/S1` [semantics · code equal]
+◆ f3 add (Semilla; R90.2-3, an added node with no MIR element of its own (R111.2-1): no compare of its own code): added macro statement `make!(Local);` at `depot::f/S1` [semantics · no compare]
     lines: src/lib.rs:18
 ◆ f5 replace (Semilla; R92.4-1, no node and no changed line of its own): code that Semilla does not see: `<depot::f::Local as depot::Value>::get` (the body exists only after the step) [indirect · code different]
     no position

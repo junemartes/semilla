@@ -47,24 +47,23 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
   changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
     MIR changes with no claim: `depot::unix::open` (src/unix.rs:1): the full compare: `#[same(depot::unix::open)] fn open_same() {}`; a difference: `#[change(depot::unix::open)] fn open_change() -> bool { … }` or `#[different(depot::unix::open)] fn open_different() -> bool { … }`
-  changed lines: 4; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 4; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 4 (2 statements); no proposal: 0 (0 hunks); changed nodes: 2 in 3 entries, 2 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
+  changed lines: 4; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 4; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 4 (2 statements); no proposal: 0 (0 hunks); changed nodes: 2 in 3 entries, 3 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
   real edits:
   file `src/other.rs`:
   ◆ f3 replace (Semilla; R90.3-2, no changed node (the fact of today)): src/other.rs: each edit of this file is in code that no checked configuration compiles [text · no compare]
       proposed by Semilla, not confirmed by the agent: a spotlight: inactive code: no checked configuration compiles the changed code (no checked unit reads the file `src/other.rs`; Semilla finds no option that checks it), so Semilla did not compare the edit; to confirm it: `s.reason_for("src/other.rs", "");`
       note: no compare: no checked configuration compiles `src/other.rs`
       ! spotlight: inactive code: no checked configuration compiles the changed code (no checked unit reads the file `src/other.rs`; Semilla finds no option that checks it), so Semilla did not compare the edit; it needs a reason: --reason 'src/other.rs=…'
+  item `depot::other::open`:
+  ◆ f1 replace (Semilla; R123-3, no checked configuration compiles): changed literal `5` → `6` at `depot::other::open/tail` [semantics · no compare]
+      proposed by Semilla, not confirmed by the agent: an edit with no compare of its compiled code: Semilla does not say that the compiled code is equal; the note gives the cause; to confirm it: `s.changed("depot::other::open", "");`
+      note: no compare: no checked configuration compiles `depot::other::open`
   item `depot::unix::open`:
   ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `3` → `4` at `depot::unix::open/tail` [semantics · code different]
       proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.changed("depot::unix::open", "");`
       affected bodies: depot::unix::open
       graph: same graph (the edit keeps the control flow)
       equivalence: MIR changes
-  syntax only:
-  item `depot::other::open`:
-  ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): changed literal `5` → `6` at `depot::other::open/tail` [semantics · no compare]
-      proposed by Semilla, not confirmed by the agent: no compiled code: Semilla cannot check the shape of the control flow (semantics with no MIR element); to confirm it: `s.changed("depot::other::open", "");`
-      note: no compare: no checked configuration compiles `depot::other::open`
   cover: each of the 4 changed line(s) is in a fact
   map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   control flow: 1 body
@@ -78,7 +77,7 @@ remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no proposal; 4 proposed b
 === positions
 ◆ f3 replace (Semilla; R90.3-2, no changed node (the fact of today)): src/other.rs: each edit of this file is in code that no checked configuration compiles [text · no compare]
     no position
+◆ f1 replace (Semilla; R123-3, no checked configuration compiles): changed literal `5` → `6` at `depot::other::open/tail` [semantics · no compare]
+    lines: src/other.rs:2, src/other.rs:-2
 ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `3` → `4` at `depot::unix::open/tail` [semantics · code different]
     lines: src/unix.rs:2, src/unix.rs:-2
-◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): changed literal `5` → `6` at `depot::other::open/tail` [semantics · no compare]
-    lines: src/other.rs:2, src/other.rs:-2

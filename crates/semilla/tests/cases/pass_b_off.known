@@ -6,6 +6,8 @@ compiled/equiv_quote  # owner, entries, remaining
 compiled/expand_attr_one_owner  # owner, entries, remaining
 compiled/reach_chain  # result
 compiled/reach_generic  # result
+kinds123/alias_type_changes_control  # entries
+kinds123/inner_use_trait_call  # owner, entries, remaining
 map101/arm_with_more_edit  # owner, entries, remaining
 map101/if_err_to_call  # owner, entries, remaining
 map102/intent_error_last_line  # result

@@ -1,0 +1,56 @@
+note: control: a `use` list that imports a different set of names: the change of the imports, with the names
+=== both Cargo.toml
+[package]
+name = "depot"
+version = "0.1.0"
+edition = "2021"
+=== old src/lib.rs
+use core::cmp::{max, min};
+
+pub fn pick(n: u32) -> u32 {
+    min(n, 4)
+}
+
+pub fn top(n: u32) -> u32 {
+    max(n, 4)
+}
+=== new src/lib.rs
+use core::cmp::min;
+
+pub fn pick(n: u32) -> u32 {
+    min(n, 4)
+}
+
+pub fn top(n: u32) -> u32 {
+    core::cmp::max(n, 4)
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  changed bodies: 1 equal MIR, 0 explained by claims, 0 MIR changes with no claim
+    equal MIR: `depot::top` (src/lib.rs:7)
+  changed lines: 4; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 4; guaranteed by Semilla: 4 (2 entries, 2 follow other entries); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); changed nodes: 3 in 2 entries, 0 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
+  transformations:
+  item `depot::top`:
+  ◆ f2 same code (Semilla; R90.2-1, equal MIR): changed path `max` → `core::cmp::max` at `depot::top/tail/callee` [semantics · code equal]
+      guaranteed by Semilla: same code
+      equivalence: equivalent (proved by equal MIR)
+  syntax only:
+  item `depot::use#0`:
+  ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher; an old node and a new node of one fact: the old node becomes the new node (R92.6-1); 2 nodes): changed `use` line: `use core::cmp::{max, min};` → `use core::cmp::min;` in `depot` [import · code equal]
+      follows the uses of its names: a `use` line that changes only because other entries add or remove the uses of its names (a part of the changes of its readers: `depot::top`)
+  cover: each of the 4 changed line(s) is in a fact
+  map check: 0 compiled difference(s): 0 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  control flow: 1 body
+    depot::top (src/lib.rs:7): same graph (the edit keeps the control flow); equivalent (proved by equal MIR)
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no proposal; 0 proposed by Semilla (0 statements)
+=== positions
+◆ f2 same code (Semilla; R90.2-1, equal MIR): changed path `max` → `core::cmp::max` at `depot::top/tail/callee` [semantics · code equal]
+    lines: src/lib.rs:8, src/lib.rs:-8
+◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher; an old node and a new node of one fact: the old node becomes the new node (R92.6-1); 2 nodes): changed `use` line: `use core::cmp::{max, min};` → `use core::cmp::min;` in `depot` [import · code equal]
+    lines: src/lib.rs:1, src/lib.rs:-1

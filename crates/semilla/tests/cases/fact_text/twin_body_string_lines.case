@@ -38,13 +38,14 @@ accepted: step 0 "the change" stored in group G1 "the change"
 build check: passes (the build of the compiled check)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed lines: 10; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 10; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 10 (2 statements); no proposal: 0 (0 hunks); changed nodes: 2 in 2 entries, 0 real edits, 0 not mapped
-  syntax only:
+  changed lines: 10; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 10; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 10 (2 statements); no proposal: 0 (0 hunks); changed nodes: 2 in 2 entries, 1 real edits, 0 not mapped
+  real edits:
   item `depot::Slab::name#1`:
-  ◆ f2 add, syntax only (Semilla; R92.3-1, no MIR element and no partner; reached from `depot::Slab::name` (the name record)): added `depot::Slab::name#1` (a twin of `depot::Slab::name` under `cfg(not(unix))`) with the body: `{ "one\n/// two\n//! three\nfour" }` [added · no compare]
+  ◆ f2 add (Semilla; R123-3, no checked configuration compiles): added `depot::Slab::name#1` (a twin of `depot::Slab::name` under `cfg(not(unix))`) with the body: `{ "one\n/// two\n//! three\nfour" }` [added · no compare]
       proposed by Semilla, not confirmed by the agent: a spotlight: a new item with an attribute that can change the behavior: `cfg` on `depot::Slab::name#1`; inactive code: no checked configuration compiles the changed code (`#[cfg(not(unix))]` at src/lib.rs:10; not on this target), so Semilla did not compare the edit; to confirm it: `s.reason_for("depot::Slab::name#1", "");`
       note: no compare: no checked configuration compiles `depot::Slab::name#1`
       ! spotlight: a new item with an attribute that can change the behavior: `cfg` on `depot::Slab::name#1`; inactive code: no checked configuration compiles the changed code (`#[cfg(not(unix))]` at src/lib.rs:10; not on this target), so Semilla did not compare the edit; it needs a reason: --reason 'depot::Slab::name#1=…'
+  syntax only:
   item `depot::Slab::name`:
   ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): attributes of `depot::Slab::name`: added `#[cfg(unix)]` [attribute · code equal]
       proposed by Semilla, not confirmed by the agent: a spotlight: a changed `cfg` attribute (`cfg`); to confirm it: `s.reason_for("depot::Slab::name", "");`
@@ -59,7 +60,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
 
 remaining diff: 0 hunk(s), 0 of 10 changed line(s) with no proposal; 10 proposed by Semilla (2 statements)
 === positions
-◆ f2 add, syntax only (Semilla; R92.3-1, no MIR element and no partner; reached from `depot::Slab::name` (the name record)): added `depot::Slab::name#1` (a twin of `depot::Slab::name` under `cfg(not(unix))`) with the body: `{ "one\n/// two\n//! three\nfour" }` [added · no compare]
+◆ f2 add (Semilla; R123-3, no checked configuration compiles): added `depot::Slab::name#1` (a twin of `depot::Slab::name` under `cfg(not(unix))`) with the body: `{ "one\n/// two\n//! three\nfour" }` [added · no compare]
     lines: src/lib.rs:8-16
 ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): attributes of `depot::Slab::name`: added `#[cfg(unix)]` [attribute · code equal]
     lines: src/lib.rs:4

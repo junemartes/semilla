@@ -34,14 +34,14 @@ accepted: step 0 "the change" stored in group G1 "the change"
 build check: passes (the build of the compiled check)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed lines: 1; stated: 1 (form: 0, sentence only: 1; 2 statements, 1 explain no line); for Semilla: 0; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 1 open difference(s) (R119-10); changed nodes: 1 in 1 entries, 0 real edits, 0 not mapped
+  changed lines: 1; stated: 1 (form: 0, sentence only: 1; 2 statements, 1 explain no line); for Semilla: 0; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 1 open difference(s) (R119-10); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped
   what each statement proves:
   s.reason_for at .semilla/intent/step.rs:3 (group `gate`): stated; only it explains 0 changed line(s)
   check: the reason of the spotlight `depot::table!#0`: Semilla does not check it
   no proposal: 0 of 1 changed line(s) after the file
-  syntax only:
+  real edits:
   item `depot::table!#0`:
-  ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): changed macro call `table!( A = 1, B = 2, )` → `table!( A = 1, #[cfg(windows)] B = 2, )` (made: `pub const A`, `pub const B`; makes: `pub const A`) [declaration · no compare]
+  ◆ f1 replace (Semilla; R123-3, Semilla cannot see if a checked configuration compiles the changed code (the input of `table!` at src/lib.rs:2 has a `cfg` condition), so Semilla did not compare the edit): changed macro call `table!( A = 1, B = 2, )` → `table!( A = 1, #[cfg(windows)] B = 2, )` (made: `pub const A`, `pub const B`; makes: `pub const A`) [declaration · no compare]
       stated by the reason of the agent: Semilla does not check it (a spotlight with the reason "B exists only on Windows." (R106.4-3))
       expansion: `table!( A = 1, #[cfg(windows)] B = 2, )` at `depot::table!#0` (src/lib.rs:2): expansion changed: removed `depot::B` (the public API changes: a different crate can no longer use the item) [removed]
       expanded code: open: it comes from f1, and only a sentence states f1 (Semilla does not check a sentence): `pub const B : u32  =  2 ;` → (no node) in the expanded code of `table!` at src/lib.rs:2 (R119-10)
@@ -55,5 +55,5 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
 
 remaining diff: 0 hunk(s), 0 of 1 changed line(s) with no proposal; 0 proposed by Semilla (0 statements)
 === positions
-◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): changed macro call `table!( A = 1, B = 2, )` → `table!( A = 1, #[cfg(windows)] B = 2, )` (made: `pub const A`, `pub const B`; makes: `pub const A`) [declaration · no compare]
+◆ f1 replace (Semilla; R123-3, Semilla cannot see if a checked configuration compiles the changed code (the input of `table!` at src/lib.rs:2 has a `cfg` condition), so Semilla did not compare the edit): changed macro call `table!( A = 1, B = 2, )` → `table!( A = 1, #[cfg(windows)] B = 2, )` (made: `pub const A`, `pub const B`; makes: `pub const A`) [declaration · no compare]
     lines: src/lib.rs:4

@@ -40,6 +40,9 @@ pub(crate) const START: &str = "inactive code: ";
 /// The start of the note of a fact with the result `no compare`.
 pub(crate) const NO_COMPARE: &str = "no compare:";
 
+/// The cause of the result `no compare` of a fact in code that no checked configuration compiles.
+pub(crate) const NO_CONFIGURATION: &str = "no checked configuration compiles";
+
 /// The clause for code that no checked configuration compiles.
 const NOT_COMPILED: &str = "no checked configuration compiles the changed code";
 

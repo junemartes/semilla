@@ -411,7 +411,10 @@ fn shape(fact: &Fact, report: &StepReport) -> Result<String, String> {
     let graph = report.flow.as_ref().and_then(|flow| flow.entries.get(&fact.id));
     let Some(graph) = graph else {
         // No graph part: no body with graph data has the edit.
-        return if fact.affected.is_empty() || fact.compare == Compare::CodeEqual {
+        // [R123-1] An entry with no compare of its own never says that the compiled code is equal.
+        return if fact.compare == Compare::NoCompare && fact.affected.is_empty() {
+            Err("an edit with no compare of its compiled code: Semilla does not say that the compiled code is equal; the note gives the cause".into())
+        } else if fact.affected.is_empty() || fact.compare == Compare::CodeEqual {
             Ok("a self-contained edit with no change of the compiled code".into())
         } else {
             Err("no graph data: Semilla is not sure that the edit keeps the shape of the control flow".into())
@@ -1658,7 +1661,7 @@ fn hunks(trees: [&Workspace; 2], report: &StepReport, explained: &Explained) -> 
 
 /// [R111.2-2] The first reader of a changed `use` line (a body that the check of the entry names
 /// with the words "reached from") whose compiled code differs, or `None`.
-fn changed_reader<'a>(fact: &Fact, outcome: &'a StepOutcome) -> Option<&'a str> {
+pub(crate) fn changed_reader<'a>(fact: &Fact, outcome: &'a StepOutcome) -> Option<&'a str> {
     if fact.category != Category::Import {
         return None;
     }

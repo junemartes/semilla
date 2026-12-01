@@ -76,9 +76,10 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: … 1 more (semilla expand --step 0)
       equivalence: MIR changes alone; the body: MIR changes
       docs of `shop::price`, no edit in this step (src/lib.rs:1): `/// Gives the price with a tax of 10 percent.`
-  ◆ f3 delete (Semilla; R90.2-3, a removed node with no MIR element of its own (R111.2-1): no compare of its own code): deleted statement `use core::cmp::max;` at `shop::price/S1` [semantics · code equal]
+  ◆ f3 delete (Semilla; R90.2-3, a removed node with no MIR element of its own (R111.2-1): no compare of its own code): deleted statement `use core::cmp::max;` at `shop::price/S1` [semantics · no compare]
       proposed by Semilla, not confirmed by the agent: removed code with no partner: a part of `shop::price`; Semilla found no partner; to confirm it: `s.changed(after::shop::price, "");`
       equivalence: no result alone (the body has 2 edits; an edit of the fact adds or removes a node); the body: MIR changes
+      note: no compare: the entry has no MIR element of its own (R123-1); the compare of `shop::price` that holds it: no result alone (the body has 2 edits; an edit of the fact adds or removes a node); the body: MIR changes
   transformations:
   file `src/lib.rs`:
   ◆ f4 same code (Semilla; R90.3-2, equal tokens (a new layout)): layout of `src/lib.rs`: 1 changed line with equal tokens [layout · no code]
@@ -98,7 +99,7 @@ remaining diff: 0 hunk(s), 0 of 6 changed line(s) with no proposal; 5 proposed b
     lines: src/lib.rs:11, src/lib.rs:-13
 ◆ f2 replace (Semilla; R90.2-2, 2 changed MIR elements): changed expression `max(min(x, 100), 1)` → `min(x, 100)` at `shop::price/tail/lhs` [semantics · code different]
     lines: src/lib.rs:5, src/lib.rs:-7
-◆ f3 delete (Semilla; R90.2-3, a removed node with no MIR element of its own (R111.2-1): no compare of its own code): deleted statement `use core::cmp::max;` at `shop::price/S1` [semantics · code equal]
+◆ f3 delete (Semilla; R90.2-3, a removed node with no MIR element of its own (R111.2-1): no compare of its own code): deleted statement `use core::cmp::max;` at `shop::price/S1` [semantics · no compare]
     lines: src/lib.rs:-6
 ◆ f4 same code (Semilla; R90.3-2, equal tokens (a new layout)): layout of `src/lib.rs`: 1 changed line with equal tokens [layout · no code]
     lines: src/lib.rs:-4

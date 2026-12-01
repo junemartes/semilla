@@ -34,11 +34,11 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       affected bodies: depot::mix
       graph: same graph (the edit keeps the control flow)
       equivalence: not checked alone (the variant with only this edit does not compile); the body: MIR changes
-      note: this body uses `#[cfg(not(target_pointer_width="64"))]`, `#[cfg(target_pointer_width="64")]`, `ROTATE` (under `cfg`; the record of the compiler does not resolve each use of the name), which Semilla did not check (`depot::mix`) (the same line for f1)
-  ◆ f1 add (Semilla; R90.2-3, an added node with no MIR element of its own (R111.2-1): no compare of its own code): added item `#[cfg(target_pointer_width = "64")] const ROTATE: u32 = 20;` at `depot::mix/S0` [semantics · code equal]
+      note: this body uses `#[cfg(not(target_pointer_width="64"))]`, `#[cfg(target_pointer_width="64")]`, `ROTATE` (under `cfg`; the record of the compiler does not resolve each use of the name), which Semilla did not check (`depot::mix`)
+  ◆ f1 add (Semilla; R90.2-3, an added node with no MIR element of its own (R111.2-1): no compare of its own code): added item `#[cfg(target_pointer_width = "64")] const ROTATE: u32 = 20;` at `depot::mix/S0` [semantics · no compare]
       proposed by Semilla, not confirmed by the agent: added code with no partner: a part of `depot::mix`; Semilla found no partner; to confirm it: `s.changed(after::depot::mix, "");`
       equivalence: no result alone (the body has 2 edits; the edit adds or removes a node); the body: MIR changes
-      note: the same line as f3
+      note: this body uses `#[cfg(not(target_pointer_width="64"))]`, `#[cfg(target_pointer_width="64")]`, `ROTATE` (under `cfg`; the record of the compiler does not resolve each use of the name), which Semilla did not check (`depot::mix`); no compare: the entry has no MIR element of its own (R123-1); the compare of `depot::mix` that holds it: no result alone (the body has 2 edits; the edit adds or removes a node); the body: MIR changes
   ◆ f2 add (Semilla; R90.2-3, an added node with no MIR element of its own (R111.2-1): no compare of its own code): added item `#[cfg(not(target_pointer_width = "64"))] const ROTATE: u32 = 12;` at `depot::mix/S1` [semantics · no compare]
       proposed by Semilla, not confirmed by the agent: a spotlight: inactive code: no checked configuration compiles the changed code (`#[cfg(not(target_pointer_width = "64"))]` at src/lib.rs:4; not on this target), so Semilla did not compare the edit; to confirm it: `s.reason_for("depot::mix", "");`
       equivalence: no result alone (the body has 2 edits; the edit adds or removes a node); the body: MIR changes
@@ -54,7 +54,7 @@ remaining diff: 0 hunk(s), 0 of 6 changed line(s) with no proposal; 6 proposed b
 === positions
 ◆ f3 replace (Semilla; R90.2-2, 2 changed MIR elements): changed expression `16` → `ROTATE` at `depot::mix/tail/lhs/args[0]` [semantics · code different]
     lines: src/lib.rs:6, src/lib.rs:-2
-◆ f1 add (Semilla; R90.2-3, an added node with no MIR element of its own (R111.2-1): no compare of its own code): added item `#[cfg(target_pointer_width = "64")] const ROTATE: u32 = 20;` at `depot::mix/S0` [semantics · code equal]
+◆ f1 add (Semilla; R90.2-3, an added node with no MIR element of its own (R111.2-1): no compare of its own code): added item `#[cfg(target_pointer_width = "64")] const ROTATE: u32 = 20;` at `depot::mix/S0` [semantics · no compare]
     lines: src/lib.rs:2-3
 ◆ f2 add (Semilla; R90.2-3, an added node with no MIR element of its own (R111.2-1): no compare of its own code): added item `#[cfg(not(target_pointer_width = "64"))] const ROTATE: u32 = 12;` at `depot::mix/S1` [semantics · no compare]
     lines: src/lib.rs:4-5

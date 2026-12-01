@@ -39,15 +39,15 @@ accepted: step 0 "the change" stored in group G1 "the change"
 build check: passes (the build of the compiled check)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed lines: 12; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 12; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 12 (2 statements); no proposal: 0 (0 hunks); changed nodes: 2 in 2 entries, 0 real edits, 0 not mapped
-  syntax only:
+  changed lines: 12; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 12; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 12 (2 statements); no proposal: 0 (0 hunks); changed nodes: 2 in 2 entries, 2 real edits, 0 not mapped
+  real edits:
   item `shop::path_sep#1`:
-  ◆ f2 add, syntax only (Semilla; R92.3-1, no MIR element and no partner; reached from `shop::path_sep#0` (the name record)): added `shop::path_sep#1` (the public API is not known: the compiler did not see the code: `cfg(target_os = "wasi")` is false) [added · no compare]
+  ◆ f2 add (Semilla; R123-3, no checked configuration compiles): added `shop::path_sep#1` (the public API is not known: the compiler did not see the code: `cfg(target_os = "wasi")` is false) [added · no compare]
       proposed by Semilla, not confirmed by the agent: a spotlight: a new item with an attribute that can change the behavior: `cfg` on `shop::path_sep#1`; inactive code: no checked configuration compiles the changed code (`#[cfg(target_os = "wasi")]` at src/lib.rs:5; not on this target), so Semilla did not compare the edit; to confirm it: `s.reason_for("shop::path_sep#1", "");`
       note: no compare: no checked configuration compiles `shop::path_sep#1`
       ! spotlight: a new item with an attribute that can change the behavior: `cfg` on `shop::path_sep#1`; inactive code: no checked configuration compiles the changed code (`#[cfg(target_os = "wasi")]` at src/lib.rs:5; not on this target), so Semilla did not compare the edit; it needs a reason: --reason 'shop::path_sep#1=…'
   item `shop::path_sep#2`:
-  ◆ f1 delete, syntax only (Semilla; R92.3-1, no MIR element and no partner; reached from `shop::path_sep#0` (the name record)): removed `shop::path_sep#2` (the public API is not known: the compiler did not see the code: `cfg(windows)` is false) [removed · no compare]
+  ◆ f1 delete (Semilla; R123-3, no checked configuration compiles the changed code (`#[cfg(windows)]` at src/lib.rs:5; not on this target), so Semilla did not compare the edit): removed `shop::path_sep#2` (the public API is not known: the compiler did not see the code: `cfg(windows)` is false) [removed · no compare]
       proposed by Semilla, not confirmed by the agent: a spotlight: inactive code: no checked configuration compiles the changed code (`#[cfg(windows)]` at src/lib.rs:5; not on this target), so Semilla did not compare the edit; to confirm it: `s.reason_for("shop::path_sep#2", "");`
       note: no compare: no checked configuration compiles `shop::path_sep#2`
       ! spotlight: inactive code: no checked configuration compiles the changed code (`#[cfg(windows)]` at src/lib.rs:5; not on this target), so Semilla did not compare the edit; it needs a reason: --reason 'shop::path_sep#2=…'
@@ -62,7 +62,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
 
 remaining diff: 0 hunk(s), 0 of 12 changed line(s) with no proposal; 12 proposed by Semilla (2 statements)
 === positions
-◆ f2 add, syntax only (Semilla; R92.3-1, no MIR element and no partner; reached from `shop::path_sep#0` (the name record)): added `shop::path_sep#1` (the public API is not known: the compiler did not see the code: `cfg(target_os = "wasi")` is false) [added · no compare]
+◆ f2 add (Semilla; R123-3, no checked configuration compiles): added `shop::path_sep#1` (the public API is not known: the compiler did not see the code: `cfg(target_os = "wasi")` is false) [added · no compare]
     lines: src/lib.rs:5-13
-◆ f1 delete, syntax only (Semilla; R92.3-1, no MIR element and no partner; reached from `shop::path_sep#0` (the name record)): removed `shop::path_sep#2` (the public API is not known: the compiler did not see the code: `cfg(windows)` is false) [removed · no compare]
+◆ f1 delete (Semilla; R123-3, no checked configuration compiles the changed code (`#[cfg(windows)]` at src/lib.rs:5; not on this target), so Semilla did not compare the edit): removed `shop::path_sep#2` (the public API is not known: the compiler did not see the code: `cfg(windows)` is false) [removed · no compare]
     lines: src/lib.rs:-5-7
