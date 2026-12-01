@@ -41,11 +41,18 @@ impl App {
         } else {
             wait
         };
+        // [R127-11] With no wait, the output is the state of the store at the start of the
+        // command: a check that this command starts, or that ends while it computes phase 1,
+        // is not in it. The same store gives the same output at each speed of the machine.
+        let early = wait.is_none().then(|| crate::background::stored_for(self, &key, &hash));
         let (state, stopped) = self.status_state(&key, &hash, &set, wait, commit.is_some())?;
         // Rule T6: no result comes from a git note or from a stored text. Phase 1 runs again now.
         // Phase 2 comes only from a report that this machine computed for this change set.
         let phase1 = self.phase1(&set, commit.is_some())?;
-        let stored = crate::background::stored_for(self, &key, &hash);
+        let stored = match early {
+            Some(found) => found,
+            None => crate::background::stored_for(self, &key, &hash),
+        };
         let view = StatusView {
             key,
             commit,
@@ -154,7 +161,9 @@ impl App {
         if matches!(state, State::Stale | State::Missing) && !set.steps.is_empty() {
             crate::background::enqueue(self, &self.status_job(key, hash, set))?;
             crate::background::spawn_worker(self)?;
-            state = crate::background::state(self, key, hash);
+            // [R127-11] The job of this command is in the queue: the state is not read again
+            // (the worker can end it before a second read).
+            state = State::Queued;
         }
         let mut rejected = false;
         if let Some(seconds) = wait {

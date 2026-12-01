@@ -165,6 +165,24 @@ fn a_change_of_an_input_gives_a_new_key_and_an_equal_tree_gives_pointers() {
     assert_ne!(key_of(&changed, "keys::caller"), caller);
     assert_ne!(key_of(&changed, "keys::callee"), called_key);
     assert_eq!(key_of(&changed, "keys::other"), other);
+    // [R127-9] A line in a body above a macro definition moves each span of the definition. The
+    // MIR and the HIR in a key have no spans (the places are relative to their items), so each
+    // body that the macro makes keeps its key, and the changed body gets a new key. A line in
+    // the macro definition moves the spans of each made body in their item: new keys.
+    let made = format!(
+        "{BASE}\npub fn top() -> u32 {{\n    1\n}}\n\nmacro_rules! getter {{\n    ($name:ident, $value:expr) => {{\n        pub fn $name() -> u32 {{\n            $value * 2\n        }}\n    }};\n}}\n\ngetter!(one, 1);\ngetter!(two, 2);\n"
+    );
+    let (first, _) = keys(&scratch, &made, &[]);
+    let (second, _) = keys(&scratch, &made.replace("    1\n}", "    let _local = 0;\n    1\n}"), &[]);
+    assert_ne!(key_of(&first, "keys::top"), key_of(&second, "keys::top"));
+    assert_eq!(key_of(&first, "keys::one"), key_of(&second, "keys::one"));
+    assert_eq!(key_of(&first, "keys::two"), key_of(&second, "keys::two"));
+    let (third, _) = keys(
+        &scratch,
+        &made.replace("            $value * 2\n", "            // a line\n            $value * 2\n"),
+        &[],
+    );
+    assert_ne!(key_of(&first, "keys::one"), key_of(&third, "keys::one"));
     // A changed type gives a new key (a field type of the same length: no place changes).
     let (typed, _) = keys(&scratch, &BASE.replace("pub b: u8,", "pub b: i8,"), &[]);
     assert_ne!(key_of(&typed, "keys::caller"), caller);
