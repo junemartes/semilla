@@ -62,6 +62,7 @@ impl StepRun<'_> {
         // Rule 9: a compiled check of this command that does not accept the step built the new
         // tree, or it has a different cause for the reject. No second build runs.
         let build = if !self.request.fast && !accepted {
+            app.note_compiled_build(&self.before, &self.tree);
             None
         } else {
             Some(app.build_check_with(&self.before, &self.tree, early.take()))

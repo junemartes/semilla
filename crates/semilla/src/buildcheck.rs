@@ -232,11 +232,19 @@ const COMPILED_LINE: &str = "build check: passes (the build of the compiled chec
 /// [R127-2] The file that says that the compiled check of the configuration `dev` built a tree
 /// (a folder of its own: the folder of the build check is for `cargo check` only):
 /// the key has the tree and each build setting outside the tree (the outer cargo configuration,
-/// the tool chain, and the driver). The file exists only after such a build.
+/// the tool chain of the driver, and the driver). The file exists only after such a build.
+/// [R127-6] The key has the tool chain of the build check of the tree too (the key of a stored
+/// result of `cargo check`): a command with another tool chain of the check does not read the
+/// file, and a command that cannot find the tool chain of the check has no file.
 fn compiled_file(repo: &crate::git::Repo, tree: &str) -> Option<std::path::PathBuf> {
     let folder = repo.cache_dir().join("compiled");
     let driver = semilla_normal::cargo::find_driver().ok()?;
-    let key = semilla_normal::cargo::settings_key(&folder, Some(&driver));
+    let toolchain = check_toolchain_of(repo, tree).ok()?;
+    let key = format!(
+        "{}-{}",
+        semilla_normal::cargo::settings_key(&folder, Some(&driver)),
+        semilla_normal::cargo::check_settings_key(&folder, &toolchain)
+    );
     Some(folder.join(format!("{tree}-{key}")))
 }
 
@@ -352,6 +360,15 @@ impl App {
     /// new tree, and it rejects a tree that does not build. Then no second build runs.
     pub(crate) fn build_check(&mut self, before: &str, after: &str) -> Outcome {
         self.build_check_with(before, after, None)
+    }
+
+    /// [R127-5] Writes the file of [`compiled_file`] when the compiled check of `dev` of this
+    /// command built the new tree, also for a step that the check rejects and that runs no build
+    /// check: the build of the compiled check does not depend on the statements of the step.
+    pub(crate) fn note_compiled_build(&self, before: &str, after: &str) {
+        if self.compiled_build(before, after) {
+            write_compiled_pass(&self.repo, after);
+        }
     }
 
     /// [`App::build_check`] with the result of the build check of the new tree that ran at the

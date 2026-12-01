@@ -32,15 +32,63 @@ pub(crate) enum Part {
     Write,
     /// [R93.3-1] The keys of the records: the hash of the unit and the key of each body.
     Key,
+    /// A piece of `Key`: the hash of the unit and the table of the items, one time in a compile.
+    KeyUnit,
+    /// A piece of `Key`: the places of the spans of a body (`places_key`).
+    KeyPlaces,
+    /// A piece of `Key`: the hash of the items that a body reaches (the walk of the mentions).
+    KeyReach,
+    /// A piece of `Key`: the stable hash of the MIR of an item (the query and the hash).
+    KeyMir,
+    /// A piece of `KeyMir`: the query of the MIR of a local item (`body_of`), with no hash.
+    KeyQuery,
+    /// A piece of `KeyPlaces`: the text of the place of one span (a span with a known text
+    /// adds no run).
+    KeySpan,
+    /// A piece of `Unit`: the list of the items after the expansion (`made`).
+    UnitMade,
+    /// A piece of `Unit`: the expansion of each macro call (`expand`).
+    UnitExpansions,
+    /// A piece of `Unit`: the front end record.
+    UnitFront,
+    /// A piece of `Unit`: the expanded code of each macro call with the origin of each node.
+    UnitOrigins,
+    /// A piece of `Unit`: the trait table.
+    UnitTraits,
+    /// A piece of `Unit`: the unit line (the name record and the definitions).
+    UnitLine,
 }
 
 /// The names of the parts in the timing line, in the order of [`Part`].
-pub(crate) const NAMES: [&str; 12] = [
-    "unit", "items", "mir", "text", "elements", "graph", "reach", "names", "forms", "json", "write", "key",
+pub(crate) const NAMES: [&str; 24] = [
+    "unit",
+    "items",
+    "mir",
+    "text",
+    "elements",
+    "graph",
+    "reach",
+    "names",
+    "forms",
+    "json",
+    "write",
+    "key",
+    "key.unit",
+    "key.places",
+    "key.reach",
+    "key.mir",
+    "key.query",
+    "key.span",
+    "unit.made",
+    "unit.expansions",
+    "unit.front",
+    "unit.origins",
+    "unit.traits",
+    "unit.line",
 ];
 
-static NANOS: [AtomicU64; 12] = [const { AtomicU64::new(0) }; 12];
-static COUNTS: [AtomicU64; 12] = [const { AtomicU64::new(0) }; 12];
+static NANOS: [AtomicU64; 24] = [const { AtomicU64::new(0) }; 24];
+static COUNTS: [AtomicU64; 24] = [const { AtomicU64::new(0) }; 24];
 
 /// The time since `started` in nanoseconds. A time above `u64::MAX` nanoseconds (584 years)
 /// saturates: the sum of a part keeps its largest value.

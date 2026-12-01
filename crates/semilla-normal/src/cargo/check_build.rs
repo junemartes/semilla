@@ -123,6 +123,19 @@ impl Folders {
     pub(super) fn record_timing(&self, file: &Path, started: std::time::SystemTime) {
         let lines = std::fs::read_to_string(file).unwrap_or_default();
         let _ = std::fs::remove_file(file);
+        // The time of each member crate: the compile that ends last sets the end of the build.
+        for line in lines.lines() {
+            let words: Vec<&str> = line.split(' ').collect();
+            if let [_, name, start, end, before, driver, ..] = words.as_slice() {
+                let seconds = |text: &str| text.parse::<f64>().unwrap_or_default() / 1e9;
+                eprintln!(
+                    "[timing] the compile of {name}: {:.2} s (rustc before the driver {:.2} s, the driver {:.2} s)",
+                    seconds(end) - seconds(start),
+                    seconds(before),
+                    seconds(driver)
+                );
+            }
+        }
         let split = DriverSplit::of(&lines, started, std::time::SystemTime::now());
         DRIVER_SPLITS
             .lock()
