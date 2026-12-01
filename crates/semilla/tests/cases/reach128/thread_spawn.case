@@ -1,0 +1,80 @@
+note: design 128 (R128-6): a known defect of the map (the base has it too): the entry of the rename lists `k::report`, and the map check gives a mismatch for it, because the body makes a closure; a body gives its closure to `std::thread::spawn`, and the closure calls the changed `side`
+must_match: map check mismatch \(part 1, a defect of Semilla\): the compiled code differs at `k::report` \(src/lib\.rs:5\), and an edit of the step is in the body, and no entry of the map lists the body
+=== both Cargo.toml
+[package]
+name = "k"
+version = "0.1.0"
+edition = "2021"
+=== old src/lib.rs
+pub fn side(x: u32) -> u32 {
+    x.wrapping_add(1)
+}
+
+pub fn report(x: u32) -> u32 {
+    let first = x;
+    std::thread::spawn(move || side(first)).join().unwrap_or(0)
+}
+
+pub fn plain(x: u32) -> u32 {
+    let first = side(x);
+    first
+}
+=== new src/lib.rs
+pub fn side(x: u32) -> u32 {
+    x.wrapping_add(2)
+}
+
+pub fn report(x: u32) -> u32 {
+    let second = x;
+    std::thread::spawn(move || side(second)).join().unwrap_or(0)
+}
+
+pub fn plain(x: u32) -> u32 {
+    let second = side(x);
+    second
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  changed bodies: 0 equal MIR, 0 explained by claims, 4 MIR changes with no claim
+    MIR changes with no claim: `k::plain` (src/lib.rs:10): the same MIR text; a changed callee: `k::side`; the full compare: `#[same(k::plain)] fn plain_same() {}`; a difference: `#[change(k::plain)] fn plain_change(x: u32) -> bool { … }` or `#[different(k::plain)] fn plain_different() -> bool { … }`
+    MIR changes with no claim: `k::report` (src/lib.rs:5): the same MIR text; a changed callee: `k::report::{closure#0}`; the way of a changed callee to a changed body: `k::report::{closure#0} → k::side`; the full compare: `#[same(k::report)] fn report_same() {}`; a difference: `#[change(k::report)] fn report_change(x: u32) -> bool { … }` or `#[different(k::report)] fn report_different() -> bool { … }`
+    MIR changes with no claim: `k::report::{closure#0} move || side(second)` (src/lib.rs:7): the same MIR text; a changed callee: `k::report::{closure#0}`, `k::side`; the way of a changed callee to a changed body: `k::report::{closure#0} → k::side`; the template of `k::report` covers its item `k::report`
+    MIR changes with no claim: `k::side` (src/lib.rs:1): the full compare: `#[same(k::side)] fn side_same() {}`; a difference: `#[change(k::side)] fn side_change(x: u32) -> bool { … }` or `#[different(k::side)] fn side_different() -> bool { … }`
+  changed lines: 10; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 10; guaranteed by Semilla: 8 (1 entry); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); changed nodes: 5 in 2 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
+  real edits:
+  item `k::side`:
+  ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `1` → `2` at `k::side/tail/args[0]` [semantics · code different]
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.changed(after::k::side, "");`
+      affected bodies: k::side
+      graph: same graph (the edit keeps the control flow)
+      equivalence: MIR changes
+  transformations:
+  item `k::plain`:
+  ◆ f1 same code (Semilla; R90.2-1, equal MIR; 4 nodes): 2 bodies: renamed local `first` → `second` [rename · code equal]
+      guaranteed by Semilla: same code
+      in: k::plain, k::report
+      equivalence: `k::plain`: MIR changes: the same MIR text; a changed callee: `k::side`
+      equivalence: `k::report`: MIR changes: the same MIR text; a changed callee: `k::report::{closure#0}`; the way of a changed callee to a changed body: `k::report::{closure#0} → k::side`
+      equivalence: `k::report::{closure#0} move || side(second)`: MIR changes: the same MIR text; a changed callee: `k::report::{closure#0}`, `k::side`; the way of a changed callee to a changed body: `k::report::{closure#0} → k::side`
+  cover: each of the 10 changed line(s) is in a fact
+  map check: 3 compiled difference(s): 2 direct, 1 indirect, 0 with no cause in the source; 1 mismatch(es)
+    indirect: `k::plain` (src/lib.rs:10): possible cause f2 (it calls a changed body)
+  the map check finds 1 mismatch(es) (an alarm: the compiled diff does not match the map; the map is not complete, and the step is not rejected):
+  ! map check mismatch (part 1, a defect of Semilla): the compiled code differs at `k::report` (src/lib.rs:5), and an edit of the step is in the body, and no entry of the map lists the body
+  control flow: 4 bodies
+    k::plain (src/lib.rs:10): same graph (the edit keeps the control flow); MIR changes (the same MIR text; a changed callee: `k::side`)
+    k::report (src/lib.rs:5): same graph (the edit keeps the control flow); MIR changes (the same MIR text; a changed callee: `k::report::{closure#0}`; the way of a changed callee to a changed body: `k::report::{closure#0} → k::side`)
+    k::report::{closure#0} move || side(second) (src/lib.rs:7): same graph (the edit keeps the control flow); MIR changes (the same MIR text; a changed callee: `k::report::{closure#0}`, `k::side`; the way of a changed callee to a changed body: `k::report::{closure#0} → k::side`)
+    k::side (src/lib.rs:1): same graph (the edit keeps the control flow); MIR changes
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+remaining diff: 0 hunk(s), 0 of 10 changed line(s) with no proposal; 2 proposed by Semilla (1 statement); the map is not complete: 1 mismatch(es) of the map check
+=== positions
+◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `1` → `2` at `k::side/tail/args[0]` [semantics · code different]
+    lines: src/lib.rs:2, src/lib.rs:-2
+◆ f1 same code (Semilla; R90.2-1, equal MIR; 4 nodes): 2 bodies: renamed local `first` → `second` [rename · code equal]
+    lines: src/lib.rs:6-7, src/lib.rs:11-12, src/lib.rs:-6-7, src/lib.rs:-11-12

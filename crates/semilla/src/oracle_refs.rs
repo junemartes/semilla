@@ -125,7 +125,8 @@ impl<F: Fn(&str) -> String> ReferenceScope<'_, F> {
 
 /// [R128-1] The bodies that a record calls with no instance between: its callees, its calls into
 /// another crate (a name of the workspace has a record, the others are no body of the workspace),
-/// and the drop function of each glue.
+/// and the drop function of each glue. [R128-6] And each body of the workspace that code from
+/// outside the workspace runs for the record (`lib`).
 pub(crate) fn calls(record: &semilla_normal::BodyRecord) -> Vec<&str> {
     record
         .callees
@@ -133,6 +134,7 @@ pub(crate) fn calls(record: &semilla_normal::BodyRecord) -> Vec<&str> {
         .map(String::as_str)
         .chain(record.externals.iter().map(|call| call.path.as_str()))
         .chain(record.glue.iter().filter_map(|glue| glue.d.as_deref()))
+        .chain(record.lib.iter().map(String::as_str))
         .collect()
 }
 

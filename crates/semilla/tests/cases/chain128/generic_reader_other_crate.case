@@ -1,0 +1,109 @@
+note: design 128 (R128-8): a generic body of crate `b` (`Tree::<W>::is_valid`) reads the associated constant `W::ZERO` of a trait of crate `a`, with an impl for each number type in crate `a`; the step changes only the signature of `a::scale`, which no constant reads
+=== both Cargo.toml
+[workspace]
+members = ["a", "b"]
+resolver = "2"
+=== both a/Cargo.toml
+[package]
+name = "a"
+version = "0.1.0"
+edition = "2021"
+=== old a/src/lib.rs
+pub trait Weight: Copy + PartialOrd {
+    const ZERO: Self;
+}
+
+impl Weight for f32 {
+    const ZERO: Self = 0.0;
+}
+
+impl Weight for f64 {
+    const ZERO: Self = 0.0;
+}
+
+impl Weight for i16 {
+    const ZERO: Self = 0;
+}
+
+pub fn scale(x: u32) -> u32 {
+    x.wrapping_mul(2)
+}
+=== new a/src/lib.rs
+pub trait Weight: Copy + PartialOrd {
+    const ZERO: Self;
+}
+
+impl Weight for f32 {
+    const ZERO: Self = 0.0;
+}
+
+impl Weight for f64 {
+    const ZERO: Self = 0.0;
+}
+
+impl Weight for i16 {
+    const ZERO: Self = 0;
+}
+
+pub fn scale(x: u64) -> u64 {
+    x.wrapping_mul(3)
+}
+=== both b/Cargo.toml
+[package]
+name = "b"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+a = { path = "../a" }
+=== both b/src/lib.rs
+pub struct Tree<W> {
+    pub weights: Vec<W>,
+}
+
+impl<W: a::Weight> Tree<W> {
+    pub fn is_valid(&self) -> bool {
+        let zero = W::ZERO;
+        self.weights.first().is_none_or(|w| *w >= zero)
+    }
+}
+
+pub fn small(x: u32) -> u32 {
+    x.wrapping_add(1)
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
+    MIR changes with no claim: `a::scale` (a/src/lib.rs:17): the signature changes (`fn scale (x : u32) -> u32` → `fn scale (x : u64) -> u64`): a difference: `#[change(a::scale)] fn scale_change() -> bool { … }` or `#[different(a::scale)] fn scale_different() -> bool { … }`
+  changed lines: 4; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 4; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 4 (2 statements); no proposal: 0 (0 hunks); changed nodes: 3 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 1 in entries (0 implicit), 0 in the section of R92.4-1
+  real edits:
+  item `a::scale`:
+  ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `2` → `3` at `a::scale/tail/args[0]` [semantics · code different]
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.changed(after::a::scale, "");`
+      affected bodies: a::scale (with 2 other edits of this body)
+      graph: no graph change of its own
+      equivalence: MIR changes alone; the body: MIR changes
+  ◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies; 2 nodes): type `u32` → `u64` in 2 places: parameter `x` of `a::scale`, return type of `a::scale` (the public API can change: a different crate can use the item) [declaration · code different]
+      proposed by Semilla, not confirmed by the agent: a changed declaration; the entry has no line of a use; to confirm it: `s.changed(after::a::scale, "");`
+      affected bodies: a::scale (with 2 other edits of this body)
+      through: `a::scale` (1 body)
+      graph: same structure: 1 changed call target (`num::<impl u32>::wrapping_mul` → `num::<impl u64>::wrapping_mul`)
+      control flow: ~ call `num::<impl u32>::wrapping_mul` → `num::<impl u64>::wrapping_mul` (a/src/lib.rs:-18, a/src/lib.rs:18)
+      equivalence: equivalent alone (proved by equal MIR); the body: MIR changes
+      ! public API: the compare does not cover the code of a different crate
+  cover: each of the 4 changed line(s) is in a fact
+  map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  control flow: 1 body
+    a::scale (a/src/lib.rs:17): same structure: 1 changed call target; MIR changes
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no proposal; 4 proposed by Semilla (2 statements)
+=== positions
+◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `2` → `3` at `a::scale/tail/args[0]` [semantics · code different]
+    lines: a/src/lib.rs:18, a/src/lib.rs:-18
+◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies; 2 nodes): type `u32` → `u64` in 2 places: parameter `x` of `a::scale`, return type of `a::scale` (the public API can change: a different crate can use the item) [declaration · code different]
+    lines: a/src/lib.rs:17, a/src/lib.rs:-17

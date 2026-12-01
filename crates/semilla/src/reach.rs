@@ -29,6 +29,10 @@ use super::{EquivSide, NormalOracle};
 #[path = "reach_walk.rs"]
 mod walk;
 
+#[cfg(test)]
+#[path = "reach_tests.rs"]
+mod tests;
+
 /// The depth limit of the walk: a caller further from the start set gets no check.
 pub(crate) const MAX_DEPTH: usize = 4;
 /// The most checked bodies of one configuration.
@@ -62,14 +66,10 @@ pub(crate) struct ConfigReach {
     pub toward: BTreeMap<String, String>,
 }
 
-/// The trait method path of an impl method record: `<shop::Food as shop::Tax>::rate` with
-/// `impl_of` = `[shop::Food, shop::Tax]` gives `shop::Tax::rate`.
+/// [R128-6] The trait method of an impl method record: the trait item that the compiler gives
+/// (`tm`), so a call of the trait method through a type parameter or `dyn` can resolve to it.
 fn trait_method(record: &semilla_normal::BodyRecord) -> Option<String> {
-    if record.impl_of.len() != 2 || !record.name.starts_with('<') {
-        return None;
-    }
-    let method = record.name.rsplit("::").next()?;
-    Some(format!("{}::{method}", record.impl_of[1]))
+    record.tm.clone()
 }
 
 /// The rename map of a step from the old names to the new names. An empty map keeps each name.
@@ -332,7 +332,12 @@ fn start_set(old: &EquivSide, new: &EquivSide, renames: &[(String, String)], ren
     for (trait_path, ty) in before.symmetric_difference(&after) {
         for list in new.records.values().chain(old.records.values()) {
             for record in list {
-                if record.impl_of.len() == 2 && rename.apply(&record.impl_of[1]) == *trait_path && rename.apply(&record.impl_of[0]) == *ty {
+                let of_trait = record
+                    .tm
+                    .as_deref()
+                    .and_then(|method| method.rsplit_once("::"))
+                    .map(|(path, _)| rename.apply(path));
+                if of_trait.as_deref() == Some(trait_path.as_str()) && record.impl_of.iter().any(|own| rename.apply(own) == *ty) {
                     start.insert(rename.apply(&record.name));
                 }
             }
