@@ -84,7 +84,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   changed lines: 4; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 4; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 4 (2 statements); no proposal: 0 (0 hunks); changed nodes: 2 in 3 entries, 2 real edits, 0 not mapped; control-flow changes: 1 in entries (1 implicit), 2 in the section of R92.4-1
   real edits:
   item `k::<A as Iterator>::Item`:
-  ◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): type of `k::<A as Iterator>::Item`: `type Item = (usize, u16);` → `type Item = (usize, u32);` (the public API can change: a different crate can use the item) [declaration · code equal]
+  ◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): type of `k::<A as Iterator>::Item`: `type Item = (usize, u16);` → `type Item = (usize, u32);` (the public API can change: a different crate can use the item) [declaration · code different]
       proposed by Semilla, not confirmed by the agent: a new shape of the data: a field, a variant, or the members of a type change; Semilla does not derive the relation of the old and the new values; to confirm it: `s.changed("k::<A as Iterator>::Item", "");`
       ! public API: the compare does not cover the code of a different crate
   item `k::<C as Iterator>::next`:
@@ -117,7 +117,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
 
 remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no proposal; 4 proposed by Semilla (2 statements)
 === positions
-◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): type of `k::<A as Iterator>::Item`: `type Item = (usize, u16);` → `type Item = (usize, u32);` (the public API can change: a different crate can use the item) [declaration · code equal]
+◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): type of `k::<A as Iterator>::Item`: `type Item = (usize, u16);` → `type Item = (usize, u32);` (the public API can change: a different crate can use the item) [declaration · code different]
     lines: src/lib.rs:9, src/lib.rs:-9
 ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `1` → `2` at `k::<C as Iterator>::next/S1/rhs` [semantics · code different]
     lines: src/lib.rs:27, src/lib.rs:-27

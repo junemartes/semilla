@@ -3,7 +3,9 @@
 //! the bytes on the disk. A span from a macro has the range of its tokens and the range of the
 //! outermost macro call. The symbol data of each element has the structs whose values the
 //! element holds (R120.8-1): a move, a copy, a drop, or the value of a call; a reference holds no
-//! value of its target.
+//! value of its target. A promoted constant of a generic body is a part of the element that
+//! holds it (R128-13): the text has one line for each element of the record, and the symbols of
+//! the promoted body are symbols of that element.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -61,7 +63,7 @@ fn the_element_ranges_are_offsets_in_the_file_as_written() {
         b"[package]\nname = \"ranges\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[lib]\npath = \"src/lib.rs\"\n\n[workspace]\n",
     );
     // The root file has a BOM and CRLF line ends. The module has CRLF line ends only.
-    write(&root.join("src/lib.rs"), b"\xef\xbb\xbfmod crlf;\r\nmod held;\r\nmacro_rules! twice {\r\n    ($e:expr) => { $e * 2 };\r\n}\r\n\r\npub fn bom(a: u32) -> u32 {\r\n    let b = twice!(a + 1);\r\n    b - 3\r\n}\r\n");
+    write(&root.join("src/lib.rs"), b"\xef\xbb\xbfmod crlf;\r\nmod held;\r\nmod promoted;\r\nmacro_rules! twice {\r\n    ($e:expr) => { $e * 2 };\r\n}\r\n\r\npub fn bom(a: u32) -> u32 {\r\n    let b = twice!(a + 1);\r\n    b - 3\r\n}\r\n");
     write(
         &root.join("src/crlf.rs"),
         b"// A comment.\r\npub fn crlf(x: u64) -> u64 {\r\n    let y = x * 7;\r\n    y + 11\r\n}\r\n",
@@ -69,6 +71,10 @@ fn the_element_ranges_are_offsets_in_the_file_as_written() {
     write(
         &root.join("src/held.rs"),
         b"pub struct Bag {\n    pub n: u32,\n}\n\npub fn take(bag: Bag) -> Bag {\n    bag\n}\n\npub fn look(bag: &Bag) -> u32 {\n    bag.n\n}\n",
+    );
+    write(
+        &root.join("src/promoted.rs"),
+        b"pub const LIMIT: u32 = 5;\n\npub fn read<T>(_tag: T) -> u32 {\n    let limit: &u32 = &LIMIT;\n    *limit + 1\n}\n",
     );
     let out = scratch.join("records");
     let _ = std::fs::remove_dir_all(&out);
@@ -104,6 +110,25 @@ fn the_element_ranges_are_offsets_in_the_file_as_written() {
     };
     assert!(held("ranges::held::take").contains(&"ranges::held::Bag".to_string()));
     assert_eq!(held("ranges::held::look"), Vec::<String>::new());
+    // [R128-13] The promoted constant `&LIMIT` of the generic `read`: its MIR is in the text of
+    // the element that holds it, the text has one element line for each element of the record,
+    // and that element names `LIMIT`.
+    let read = find("ranges::promoted::read");
+    let elements = read.elements.as_ref().expect("an N0 record has its element data");
+    let lines = read.text.lines().filter(|line| line.starts_with("        ")).count();
+    assert_eq!(lines, elements.n, "{}", read.text);
+    let symbols = elements.symbols().expect("the symbols of the elements");
+    let holder = read
+        .text
+        .lines()
+        .filter(|line| line.starts_with("        "))
+        .position(|line| line.contains("promoted"))
+        .expect("a promoted constant in place");
+    assert!(
+        symbols[holder].iter().any(|symbol| symbol.path == "ranges::promoted::LIMIT"),
+        "{symbols:?}"
+    );
+    assert!(semilla_normal::elements::diff((&read.text, elements), (&read.text, elements)).is_some());
     // The body range of the record is in the file as written too.
     let span = find("ranges::crlf::crlf").span.clone().unwrap();
     let (start, end) = span.range.expect("a body range");

@@ -742,7 +742,31 @@ pub(crate) fn apply(input: &crate::StepInput, outcome: &mut crate::StepOutcome) 
     for (statement, part) in outcome.report.method_calls.iter_mut().zip(parts) {
         statement.causes = part;
     }
-    outcome.report.compiled = Some(compiled);
+    outcome.report.compiled = Some(caused_type_changes(&mut outcome.report.facts, compiled));
+}
+
+/// [R128-14] An entry "type change" is a change of a declaration, and its compare reads the
+/// bodies that use the declaration (R90.2-4). A body whose indirect difference names the entry
+/// as a possible cause uses it by a fact of the compiler (a symbol, a drop glue, a layout), and
+/// its compiled code differs. So the compare of such an entry is never "code equal" and never
+/// "no code" (an added field changes the layout and the drop glue of its type). Returns the
+/// classes that it reads.
+fn caused_type_changes(facts: &mut [Fact], compiled: CompiledCauses) -> CompiledCauses {
+    let named: BTreeSet<&str> = compiled
+        .differences
+        .iter()
+        .filter(|found| found.class == CauseClass::Indirect)
+        .flat_map(|found| found.causes.iter().map(String::as_str))
+        .collect();
+    facts
+        .iter_mut()
+        .filter(|fact| {
+            fact.kind == Some(semilla_core::report::EntryKind::TypeChange)
+                && matches!(fact.compare, semilla_core::Compare::CodeEqual | semilla_core::Compare::NoCode)
+        })
+        .filter(|fact| named.contains(fact.id.as_str()))
+        .for_each(|fact| fact.compare = semilla_core::Compare::CodeDifferent);
+    compiled
 }
 
 /// [R124-3] True if the compiled code of a body differs: its MIR is not equal, or its MIR text is

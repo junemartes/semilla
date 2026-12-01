@@ -73,6 +73,15 @@ thread_local! {
 /// gets a unique word.
 const MAX_LAYOUT_ADTS: usize = 64;
 
+/// [R128-13] The text of a body that the compiler makes for a part of a source body (a
+/// promoted constant), in one line: the lines with no indent, joined by ` | `. The text of a
+/// body has one line for each element (a statement or a terminator), and the elements of the
+/// driver record count only the statements and the terminators of the source body.
+fn one_line(text: &str) -> String {
+    let lines: Vec<&str> = text.lines().map(str::trim).filter(|line| !line.is_empty()).collect();
+    lines.join(" | ")
+}
+
 /// The deepest nesting of promoted constants that the printer prints.
 const MAX_PROMOTED_DEPTH: usize = 4;
 
@@ -409,11 +418,9 @@ impl Printer {
         let mut texts: Vec<Option<String>> = Vec::new();
         for origin in &origins {
             let text = match origin {
-                Origin::Promoted(def_id, index) => self.promoted_text(*def_id, *index).map(|text| {
-                    // One line: other code reads the text of a body line by line.
-                    let lines: Vec<&str> = text.lines().map(str::trim).filter(|line| !line.is_empty()).collect();
-                    format!("promoted {{ {} }}", lines.join(" | "))
-                }),
+                Origin::Promoted(def_id, index) => self
+                    .promoted_text(*def_id, *index)
+                    .map(|text| format!("promoted {{ {} }}", one_line(&text))),
                 Origin::Named(path) => Some(path.clone()),
                 Origin::Hidden => None,
             };
@@ -957,8 +964,10 @@ impl Printer {
                 };
                 // A promoted constant of a generic body: print its MIR in place, with the
                 // same N0 rules. Its value depends only on this MIR and the generic arguments.
+                // [R128-13] The promoted body is a part of the element that holds it, so its
+                // text is one line of that element.
                 match self.promoted_body(unevaluated.def, index) {
-                    Some(text) => format!("const {ty} = promoted{args} {{\n{text}}}"),
+                    Some(text) => format!("const {ty} = promoted{args} {{ {} }}", one_line(&text)),
                     // The MIR is not available (for example a body of another crate without
                     // MIR in its metadata), or the promoted constants nest too deep.
                     None => unique("promoted"),
