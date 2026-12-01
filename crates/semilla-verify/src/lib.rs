@@ -4320,6 +4320,9 @@ pub(crate) fn identity_api_change(old: &str, new: &str, before: &Workspace, afte
     if identity::one_item(old, new, before, after) {
         return None;
     }
+    if let Some(words) = identity::head_change(old, new, before, after) {
+        return Some(words);
+    }
     match (api_reach(before, old), api_reach(after, new)) {
         (Reach::No, Reach::No) | (Reach::Waits, _) | (_, Reach::Waits) => None,
         // [R114-6] The export table of the new version gives the items of the old path.

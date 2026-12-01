@@ -1,0 +1,90 @@
+note: R122-6: an enum is renamed (`OldError` → `NewError`); the body of `check` has only the renamed path as its edit; its label says that its only edit is the rename, and its class follows from the compare under the name map
+known_failure: must_not_match: the label of a body whose only edit is a renamed path is still "no edit in the body" (point 6 of design 122 is left)
+must_not_match: no edit in the body
+=== both Cargo.toml
+[package]
+name = "k"
+version = "0.1.0"
+edition = "2021"
+=== both .gitignore
+/.semilla/
+=== old src/lib.rs
+#[derive(Debug, PartialEq)]
+pub enum OldError {
+    Empty,
+    Long,
+}
+
+pub fn check(s: &str) -> Result<(), OldError> {
+    if s.is_empty() {
+        return Err(OldError::Empty);
+    }
+    if s.len() > 8 {
+        return Err(OldError::Long);
+    }
+    Ok(())
+}
+
+pub fn code(long: bool) -> u8 {
+    let e = if long { OldError::Long } else { OldError::Empty };
+    e as u8
+}
+=== new src/lib.rs
+#[derive(Debug, PartialEq)]
+pub enum NewError {
+    Empty,
+    Long,
+}
+
+pub fn check(s: &str) -> Result<(), NewError> {
+    if s.is_empty() {
+        return Err(NewError::Empty);
+    }
+    if s.len() > 8 {
+        return Err(NewError::Long);
+    }
+    Ok(())
+}
+
+pub fn code(long: bool) -> u8 {
+    let e = if long { NewError::Long } else { NewError::Empty };
+    e as u8
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  changed bodies: 1 equal MIR, 0 explained by claims, 0 MIR changes with no claim
+    equal MIR: `<k::NewError as core::fmt::Debug>::fmt` (src/lib.rs:1)
+  changed lines: 10; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 10; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 10 (1 statement); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 10 open difference(s) (R119-10); changed nodes: 0 in 2 entries, 0 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 4 in the section of R92.4-1
+  compiled code that changes with no edit:
+  item `k::NewError`:
+  ◆ f2 rename (Semilla; R92.4-1, a line of the public API of a pair; the pair check holds (R90.2-5)): public API: `k::OldError` is now `k::NewError` (a different crate can no longer use the old path) [rename · no code]
+      proposed by Semilla, not confirmed by the agent: compiled code that changes with no edit at its place: no changed line of its own (R92.4-1)
+  transformations:
+  item `k::OldError`:
+  ◆ f1 rename (Semilla; R90.2-5, the pair check holds; equal code (R104.1-3): no other difference, and the pair has no compiled body): renamed `k::OldError` → `k::NewError` [rename · code equal]
+      proposed by Semilla, not confirmed by the agent: a rename whose check holds, with each use; to refuse it: `semilla pair refuse k::OldError k::NewError --reason '…'` (R104.3-4); pair chosen by Semilla: `k::OldError` → `k::NewError` (by similarity); to confirm it: `s.became(before::k::OldError, after::k::NewError, "");`
+      expansion: derived `Debug` of `k::NewError`: expansion changed: trait impl `<OldError as ::core::fmt::Debug>` removed with: `fn fmt` (the public API can change: a different crate can use the item) [removed]; trait impl `<NewError as ::core::fmt::Debug>` added with: `fn fmt` (the public API can change: a different crate can use the item) [added]
+      expansion: derived `PartialEq` of `k::NewError`: expansion changed: trait impl `<OldError as ::core::cmp::PartialEq>` removed with: `fn eq` (the public API can change: a different crate can use the item) [removed]; trait impl `<OldError as ::core::marker::StructuralPartialEq>` removed (the pub… (250 characters more; `semilla expand f1 --step 0` shows the full line) …:StructuralPartialEq>` added (the public API can change: a different crate can use the item) [added]
+      expanded code: open: it comes from f1, and no fact explains f1: `#[inline ]` → (no node) in the expanded code of `derive!` at src/lib.rs:1 (2 times) (R119-10)
+      expanded code: open: it comes from f1, and no fact explains f1: `impl ::core ::cmp ::PartialEq  for` → (no node) in the expanded code of `derive!` at src/lib.rs:1 (R119-10)
+      expanded code: open: it comes from f1, and no fact explains f1: `impl ::core ::fmt ::Debug  for OldError` → (no node) in the expanded code of `derive!` at src/lib.rs:1 (R119-10)
+      expanded code: … 5 more (semilla expand --macros --step 0)
+  cover: each of the 10 changed line(s) is in a fact
+  map check: 0 compiled difference(s): 0 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  control flow: 1 body
+    <k::NewError as core::fmt::Debug>::fmt (src/lib.rs:1): graph changes: +2 arrows, −2 arrows; no edit in the body; equivalent (proved by equal MIR); the expansion of derive `Debug` changes (semilla expand src/lib.rs:1 --step 0)
+  expansions: 2 changed
+    derive `Debug` at `k::NewError` (src/lib.rs:1): expansion changed: `derive Debug` (crate core): trait impl `<OldError as ::core::fmt::Debug>` removed with: `fn fmt` (the public API can change: a different crate can use the item) [removed]; trait impl `<NewError as ::core::fmt::Debug>` added with: `fn fmt` (the public API can change: a different crate can use the item) [added]; the input of the call changes
+    derive `PartialEq` at `k::NewError` (src/lib.rs:1): expansion changed: `derive PartialEq` (crate core): trait impl `<OldError as ::core::cmp::PartialEq>` removed with: `fn eq` (the public API can change: a different crate can use the item) [removed]; trait impl `<OldError as ::core::marker::Stru… (315 characters more; `semilla expand --step 0` shows the full line) …he public API can change: a different crate can use the item) [added]; the input of the call changes
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+remaining diff: 0 hunk(s), 0 of 10 changed line(s) with no proposal; 10 proposed by Semilla (1 statement)
+=== positions
+◆ f2 rename (Semilla; R92.4-1, a line of the public API of a pair; the pair check holds (R90.2-5)): public API: `k::OldError` is now `k::NewError` (a different crate can no longer use the old path) [rename · no code]
+    no position
+◆ f1 rename (Semilla; R90.2-5, the pair check holds; equal code (R104.1-3): no other difference, and the pair has no compiled body): renamed `k::OldError` → `k::NewError` [rename · code equal]
+    lines: src/lib.rs:2, src/lib.rs:7, src/lib.rs:9, src/lib.rs:12, src/lib.rs:18, src/lib.rs:-2, src/lib.rs:-7, src/lib.rs:-9, src/lib.rs:-12, src/lib.rs:-18

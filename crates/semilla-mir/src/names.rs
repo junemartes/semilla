@@ -73,6 +73,10 @@ pub(crate) struct Def {
     /// [R120.7-1] A `const`, an associated `const`, or a `static`: its type (`type_of`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub y: Option<String>,
+    /// [R122-1] An impl: the bounds of its head (`clauses_of`), each one printed by its
+    /// definition paths, in the order of their text, joined by `, `.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub b: Option<String>,
 }
 
 fn is_false<T: Default + PartialEq>(value: &T) -> bool {
@@ -330,6 +334,20 @@ impl<'tcx> Table<'tcx> {
         entry.y = matches!(kind, DefKind::Const | DefKind::AssocConst | DefKind::Static { .. }).then(|| {
             let ty = tcx.type_of(def_id).instantiate_identity().skip_norm_wip();
             ty::print::with_no_visible_paths!(ty::print::with_resolve_crate_name!(ty::print::with_no_trimmed_paths!(format!("{ty}"))))
+        });
+        entry.b = matches!(kind, DefKind::Impl { .. }).then(|| {
+            let mut bounds: Vec<String> = tcx
+                .clauses_of(def_id)
+                .clauses
+                .iter()
+                .map(|(clause, _)| {
+                    ty::print::with_no_visible_paths!(ty::print::with_resolve_crate_name!(ty::print::with_no_trimmed_paths!(format!(
+                        "{clause}"
+                    ))))
+                })
+                .collect();
+            bounds.sort();
+            bounds.join(", ")
         });
     }
 

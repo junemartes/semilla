@@ -1,11 +1,10 @@
-note: design 104 (R104.1-3): a method that moves to the impl block of another type is a pair whose bodies the compare does not pair: the state is "not compared", and the entry has no guarantee text of equal code
+note: design 104 (R104.1-3), R122-1: a method that moves to the impl block of another type is no pair: the self type by the record of the compiler differs (`depot::money::Price` and `depot::stock::Bin`, each version has the two types), so the old method is removed and the new method is added, and the entry has no guarantee text of equal code
 rule-: R104.1-3
-must_match: ◆ f1 move \(Semilla; R90.2-5, the pair check holds; not compared \(R104.1-3\)
-must_match: \[move · no compare\]
+must_match: removed `depot::money::Price::cents` \(the public API changes
+must_match: added `depot::money::super::stock::Bin::cents`
 must_not_match: ◆ f1 move .*(code equal|equal code)
 option: --same
 option: rename Price::cents Bin::cents
-must_match: ! map check mismatch \(part 1, a defect of Semilla\): the compiled code differs at `depot::money::Price::cents` \(src/lib.rs:13\), and an edit of the step is in the body, and no entry of the map lists the body
 === both Cargo.toml
 [package]
 name = "depot"
@@ -120,61 +119,44 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
   ✗ a1 same: rename Price::cents Bin::cents (false: Semilla derives no rename `Price::cents` → `Bin::cents` from the syntax tree)
       the stated pair is no fact: the two items have the name `cents`: a rename gives a new name. For a new module, write `--same 'move Price::cents Bin::cents'`
-      a fact that holds: `--same 'move depot::money::Price::cents depot::money::super::stock::Bin::cents'`
-      Semilla sees: f1 moved `depot::money::Price::cents` → `depot::money::super::stock::Bin::cents` [move]
-      Semilla sees: f2 changed cast: `self.0` → `self.0 as u64` at `depot::money::super::stock::Bin::cents/tail` [semantics]
-      Semilla sees: f4 indirect change, cause not known: `depot::money::Price::cents` (the body exists only before the step) [indirect]
-      Semilla sees: f5 public API: `depot::money::Price::cents` is now `depot::money::super::stock::Bin::cents` (a different crate can no longer use the old path) [move]
+      Semilla sees: f1 removed `depot::money::Price::cents` (the public API changes: a different crate can no longer use the item) [removed]
+      Semilla sees: f3 added `depot::money::super::stock::Bin::cents` (the public API changes: a different crate can now use the item) [added]
   changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
-    MIR changes with no claim: `depot::money::<impl depot::stock::Bin>::cents` (src/lib.rs:14): no template: the step pairs `depot::money::Price::cents` with `depot::stock::Bin::cents` (a rename or a twin pair), and one scope path names one item in the two versions: claim each version with its own claim
+    MIR changes with no claim: `depot::money::<impl depot::stock::Bin>::cents` (src/lib.rs:14): an added body: `#[new(depot::stock::Bin::cents)] fn cents_new(this: &after::depot::stock::Bin) -> bool { let new = after::depot::stock::Bin::cents(this); true }`
     MIR changes with no claim: `depot::money::Price::cents` (src/lib.rs:13): a removed body: `#[removed(depot::money::Price::cents)] fn cents_removed(this: &before::depot::money::Price) -> bool { let old = before::depot::money::Price::cents(this); true }`
-  changed lines: 3; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 3; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 3 (1 statement); no proposal: 0 (0 hunks); changed nodes: 2 in 5 entries, 2 real edits, 0 not mapped; control-flow changes: 6 in entries (0 implicit), 0 in the section of R92.4-1
+  changed lines: 3; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 3; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 3 (2 statements); no proposal: 0 (0 hunks); changed nodes: 3 in 3 entries, 3 real edits, 0 not mapped; control-flow changes: 6 in entries (0 implicit), 0 in the section of R92.4-1
   real edits:
+  item `depot::money::Price::cents`:
+  ◆ f1 delete (Semilla; R90.2-3, a body of the old MIR only): removed `depot::money::Price::cents` (the public API changes: a different crate can no longer use the item) [removed · code different]
+      proposed by Semilla, not confirmed by the agent: removed code with no partner: the item `depot::money::Price::cents`; Semilla found no partner; to confirm it: `s.removed(before::depot::money::Price::cents, "");`
+      affected bodies: depot::money::Price::cents
+      graph: −1 body, −1 return, −1 arrow
+      control flow: − graph of `depot::money::Price::cents`: 2 points, 1 arrow (semilla expand --step 0)
+      ! public API: the compare does not cover the code of a different crate
   item `depot::money::impl super::stock::Bin`:
-  ◆ f3 add (Semilla; R90.2-3, a body of the new MIR only): added `depot::money::impl super::stock::Bin` with: `fn cents` [added · code different]
+  ◆ f2 add (Semilla; R90.2-3, a body of the new MIR only): added `depot::money::impl super::stock::Bin` with: `fn cents` [added · code different]
       proposed by Semilla, not confirmed by the agent: added code with no partner: the item `depot::money::impl super::stock::Bin`; Semilla found no partner; to confirm it: `s.added("depot::money::impl super::stock::Bin", "");`
+      affected bodies: depot::money::super::stock::Bin::cents
+  item `depot::money::super::stock::Bin::cents`:
+  ◆ f3 add (Semilla; R90.2-3, a body of the new MIR only): added `depot::money::super::stock::Bin::cents` (the public API changes: a different crate can now use the item) [added · code different]
+      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `depot::money::super::stock::Bin::cents`; Semilla found no partner; to confirm it: `s.added(after::depot::money::super::stock::Bin::cents, "");`
       affected bodies: depot::money::super::stock::Bin::cents
       graph: +1 body, +1 return, +1 arrow
       control flow: + graph of `depot::money::<impl depot::stock::Bin>::cents`: 2 points, 1 arrow (semilla expand --step 0)
-  item `depot::money::super::stock::Bin::cents`:
-  ◆ f2 replace (Semilla; R120.7-2, a changed node of a body that the compare has on one side only): changed cast: `self.0` → `self.0 as u64` at `depot::money::super::stock::Bin::cents/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 2 point(s) go away (graph: −1 body, −1 return, −1 arrow); to confirm it: `s.changed("depot::money::impl Price", ""); s.changed("depot::money::impl super::stock::Bin", "");`
-      affected bodies: depot::money::super::stock::Bin::cents
-      graph: −1 body, −1 return, −1 arrow
-      control flow: − graph of `depot::money::Price::cents`: 2 points, 1 arrow (semilla expand --step 0)
-  compiled code that changes with no edit:
-  item `depot::money::Price::cents`:
-  ◆ f4 replace (Semilla; R92.4-1, no node and no changed line of its own): indirect change, cause not known: `depot::money::Price::cents` (the body exists only before the step) [indirect · code different]
-      proposed by Semilla, not confirmed by the agent: a spotlight: an indirect change that Semilla cannot explain: give the cause as the reason; to confirm it: `s.reason_for("depot::money::Price::cents", "");`
-      affected bodies: depot::money::Price::cents
-      graph: no graph change of its own
-      ! spotlight: an indirect change that Semilla cannot explain: give the cause as the reason; it needs a reason: --reason 'depot::money::Price::cents=…'
-  item `depot::money::super::stock::Bin::cents`:
-  ◆ f5 move (Semilla; R92.4-1, a line of the public API of a pair; the pair check holds (R90.2-5)): public API: `depot::money::Price::cents` is now `depot::money::super::stock::Bin::cents` (a different crate can no longer use the old path) [move · no code]
-      proposed by Semilla, not confirmed by the agent: compiled code that changes with no edit at its place: no changed line of its own (R92.4-1)
-  transformations:
-  item `depot::money::Price::cents`:
-  ◆ f1 move (Semilla; R90.2-5, the pair check holds; not compared (R104.1-3): the compare has 2 body(ies) of the pair on one side only (`depot::money::<impl depot::stock::Bin>::cents`, `depot::money::Price::cents`), so the pair gives no guarantee of the compiled code): moved `depot::money::Price::cents` → `depot::money::super::stock::Bin::cents` [move · no compare]
-      proposed by Semilla, not confirmed by the agent: a move whose check holds, with each use; to refuse it: `semilla pair refuse depot::money::Price::cents depot::money::super::stock::Bin::cents --reason '…'` (R104.3-4); pair chosen by Semilla: `depot::money::Price::cents` → `depot::money::super::stock::Bin::cents` (by similarity)
+      ! public API: the compare does not cover the code of a different crate
   cover: each of the 3 changed line(s) is in a fact
-  map check: 2 compiled difference(s): 2 direct (1 with an indirect part: f4), 0 indirect, 0 with no cause in the source; 1 mismatch(es)
-  the map check finds 1 mismatch(es) (an alarm: the compiled diff does not match the map; the map is not complete, and the step is not rejected):
-  ! map check mismatch (part 1, a defect of Semilla): the compiled code differs at `depot::money::Price::cents` (src/lib.rs:13), and an edit of the step is in the body, and no entry of the map lists the body
+  map check: 2 compiled difference(s): 2 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   control flow: 2 bodies
     depot::money::<impl depot::stock::Bin>::cents (src/lib.rs:14): graph added: 2 points, 1 arrow
     depot::money::Price::cents (src/lib.rs:13): graph removed: 2 points, 1 arrow
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 correct each false fact and run the step again. Or run the step with no false fact: Semilla then shows the edits of its items as facts, and the gap list names the items that can change the behavior.
-run again (without the false fact): semilla step 'the change' --reason 'depot::money::Price::cents=<why>'
+run again (without the false fact): semilla step 'the change'
 === positions
-the step is not accepted; the positions are from: semilla step 'the change' --reason 'depot::money::Price::cents=the reason of the test'
-◆ f3 add (Semilla; R90.2-3, a body of the new MIR only): added `depot::money::impl super::stock::Bin` with: `fn cents` [added · code different]
+the step is not accepted; the positions are from: semilla step 'the change'
+◆ f1 delete (Semilla; R90.2-3, a body of the old MIR only): removed `depot::money::Price::cents` (the public API changes: a different crate can no longer use the item) [removed · code different]
+    lines: src/lib.rs:-13
+◆ f2 add (Semilla; R90.2-3, a body of the new MIR only): added `depot::money::impl super::stock::Bin` with: `fn cents` [added · code different]
+    lines: src/lib.rs:13-14
+◆ f3 add (Semilla; R90.2-3, a body of the new MIR only): added `depot::money::super::stock::Bin::cents` (the public API changes: a different crate can now use the item) [added · code different]
     lines: src/lib.rs:14
-◆ f2 replace (Semilla; R120.7-2, a changed node of a body that the compare has on one side only): changed cast: `self.0` → `self.0 as u64` at `depot::money::super::stock::Bin::cents/tail` [semantics · code different]
-    lines: src/lib.rs:13-14, src/lib.rs:-13
-◆ f4 replace (Semilla; R92.4-1, no node and no changed line of its own): indirect change, cause not known: `depot::money::Price::cents` (the body exists only before the step) [indirect · code different]
-    no position
-◆ f5 move (Semilla; R92.4-1, a line of the public API of a pair; the pair check holds (R90.2-5)): public API: `depot::money::Price::cents` is now `depot::money::super::stock::Bin::cents` (a different crate can no longer use the old path) [move · no code]
-    no position
-◆ f1 move (Semilla; R90.2-5, the pair check holds; not compared (R104.1-3): the compare has 2 body(ies) of the pair on one side only (`depot::money::<impl depot::stock::Bin>::cents`, `depot::money::Price::cents`), so the pair gives no guarantee of the compiled code): moved `depot::money::Price::cents` → `depot::money::super::stock::Bin::cents` [move · no compare]
-    no position

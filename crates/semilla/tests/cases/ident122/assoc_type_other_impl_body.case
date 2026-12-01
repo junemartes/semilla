@@ -1,0 +1,126 @@
+note: R122-4: the associated type `Item` of `impl Iterator for A` changes, and by a different edit the body of `<C as Iterator>::next` changes; the entry of the type of `A` lists the bodies that use its definition, not the body of `C` that names a different `Item`. A different defect shows: the bodies of `A` whose MIR changes with the type have no entry (a mismatch of the map check)
+must_not_match: affected bodies: k::<C as Iterator>::next, 
+must_match: map check mismatch \(part 1, a defect of Semilla\): the compiled code differs at `<k::A as core::iter::traits::iterator::Iterator>::next` \(src/lib.rs:10\), and the map has no entry there
+must_match: map check mismatch \(part 1, a defect of Semilla\): the compiled code differs at `<k::A as core::iter::traits::iterator::Iterator>::next::\{closure#0\}` \(src/lib.rs:13\), and the map has no entry there
+=== both Cargo.toml
+[package]
+name = "k"
+version = "0.1.0"
+edition = "2021"
+=== both .gitignore
+/.semilla/
+=== old src/lib.rs
+pub struct B(pub u8);
+
+pub struct A {
+    pub items: Vec<B>,
+    pub at: usize,
+}
+
+impl Iterator for A {
+    type Item = (usize, u16);
+    fn next(&mut self) -> Option<Self::Item> {
+        let at = self.at;
+        self.at += 1;
+        self.items.get(at).map(|b| (at, b.0.into()))
+    }
+}
+
+pub struct C {
+    pub left: u8,
+}
+
+impl Iterator for C {
+    type Item = u8;
+    fn next(&mut self) -> Option<Self::Item> {
+        if self.left == 0 {
+            return None;
+        }
+        self.left -= 1;
+        Some(self.left)
+    }
+}
+=== new src/lib.rs
+pub struct B(pub u8);
+
+pub struct A {
+    pub items: Vec<B>,
+    pub at: usize,
+}
+
+impl Iterator for A {
+    type Item = (usize, u32);
+    fn next(&mut self) -> Option<Self::Item> {
+        let at = self.at;
+        self.at += 1;
+        self.items.get(at).map(|b| (at, b.0.into()))
+    }
+}
+
+pub struct C {
+    pub left: u8,
+}
+
+impl Iterator for C {
+    type Item = u8;
+    fn next(&mut self) -> Option<Self::Item> {
+        if self.left == 0 {
+            return None;
+        }
+        self.left -= 2;
+        Some(self.left)
+    }
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  changed bodies: 0 equal MIR, 0 explained by claims, 3 MIR changes with no claim
+    MIR changes with no claim: `<k::A as core::iter::traits::iterator::Iterator>::next` (src/lib.rs:10): a type of the signature changes (the type `Item` changes: `k::<A as Iterator>::Item`: `type Item = (usize , u16) ;` → `type Item = (usize , u32) ;`): no property template (the receiver has no for… (161 characters more; `semilla expand --step 0` shows the full line) …ifferent(<k::A as core::iter::traits::iterator::Iterator>::next)] fn next_different() -> bool { … }`
+    MIR changes with no claim: `<k::A as core::iter::traits::iterator::Iterator>::next::{closure#0} |b| (at, b.0.into())` (src/lib.rs:13): the template of `<k::A as core::iter::traits::iterator::Iterator>::next` covers its item `k::<A as Iterator>::next`
+    MIR changes with no claim: `<k::C as core::iter::traits::iterator::Iterator>::next` (src/lib.rs:23): a type of the signature changes (the type `Item` changes: `k::<A as Iterator>::Item`: `type Item = (usize , u16) ;` → `type Item = (usize , u32) ;`): no property template (the receiver has no for… (165 characters more; `semilla expand --step 0` shows the full line) …ferent(<k::C as core::iter::traits::iterator::Iterator>::next)] fn next_different_2() -> bool { … }`
+  changed lines: 4; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 4; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 4 (2 statements); no proposal: 0 (0 hunks); changed nodes: 2 in 3 entries, 2 real edits, 0 not mapped; control-flow changes: 1 in entries (1 implicit), 2 in the section of R92.4-1
+  real edits:
+  item `k::<A as Iterator>::Item`:
+  ◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): type of `k::<A as Iterator>::Item`: `type Item = (usize, u16);` → `type Item = (usize, u32);` (the public API can change: a different crate can use the item) [declaration · code equal]
+      proposed by Semilla, not confirmed by the agent: a new shape of the data: a field, a variant, or the members of a type change; Semilla does not derive the relation of the old and the new values; to confirm it: `s.changed("k::<A as Iterator>::Item", "");`
+      ! public API: the compare does not cover the code of a different crate
+  item `k::<C as Iterator>::next`:
+  ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `1` → `2` at `k::<C as Iterator>::next/S1/rhs` [semantics · code different]
+      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed check (`overflow: self.left -= 1` → `overflow: self.left -= 2`, implicit)); to confirm it: `s.changed("k::<C as Iterator>::next", "");`
+      affected bodies: k::<C as Iterator>::next
+      graph: same structure: 1 changed check (`overflow: self.left -= 1` → `overflow: self.left -= 2`, implicit)
+      control flow: ~ check `overflow: self.left -= 1` → `overflow: self.left -= 2` (src/lib.rs:-27, src/lib.rs:27)
+      equivalence: MIR changes
+  compiled code that changes with no edit:
+  item `k::<A as Iterator>::next`:
+  ◆ f3 replace (Semilla; R92.4-1, no node and no changed line of its own): the compiled code of `k::<A as Iterator>::next` changes with no edit at its place: `self.items.get(at).map(|b| (at, b.0.into()))` [indirect · code different]
+      proposed by Semilla, not confirmed by the agent: a spotlight: an indirect change that Semilla cannot explain: give the cause as the reason; to confirm it: `s.reason_for("k::<A as Iterator>::next", "");`
+      affected bodies: k::<A as Iterator>::next
+      note: lines 13
+      ! spotlight: an indirect change that Semilla cannot explain: give the cause as the reason; it needs a reason: --reason 'k::<A as Iterator>::next=…'
+  body `<k::A as core::iter::traits::iterator::Iterator>::next` (src/lib.rs:10): graph: 1 changed call target (`Option::<&B>::map::<(usize, u16), <A as Iterator>::next::{closure#0}>` → `Option::<&B>::map::<(usize, u32), <A as Iterator>::next::{closure#0}>`) (no entry: no changed node, R98.4-1)
+      control flow: ~ call `Option::<&B>::map::<(usize, u16), <A as Iterator>::next::{closure#0}>` → `Option::<&B>::map::<(usize, u32), <A as Iterator>::next::{closure#0}>` (src/lib.rs:-13, src/lib.rs:13)
+  body `<k::A as core::iter::traits::iterator::Iterator>::next::{closure#0} |b| (at, b.0.into())` (src/lib.rs:13): graph: 1 changed call target (`<u8 as Into<u16>>::into` → `<u8 as Into<u32>>::into`) (no entry: no changed node, R98.4-1)
+      control flow: ~ call `<u8 as Into<u16>>::into` → `<u8 as Into<u32>>::into` (src/lib.rs:-13, src/lib.rs:13)
+  cover: each of the 4 changed line(s) is in a fact
+  map check: 3 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 2 mismatch(es)
+  the map check finds 2 mismatch(es) (an alarm: the compiled diff does not match the map; the map is not complete, and the step is not rejected):
+  ! map check mismatch (part 1, a defect of Semilla): the compiled code differs at `<k::A as core::iter::traits::iterator::Iterator>::next` (src/lib.rs:10), and the map has no entry there
+  ! map check mismatch (part 1, a defect of Semilla): the compiled code differs at `<k::A as core::iter::traits::iterator::Iterator>::next::{closure#0}` (src/lib.rs:13), and the map has no entry there
+  control flow: 3 bodies
+    <k::A as core::iter::traits::iterator::Iterator>::next (src/lib.rs:10): same structure: 1 changed call target; no edit in the body; MIR changes
+    <k::A as core::iter::traits::iterator::Iterator>::next::{closure#0} |b| (at, b.0.into()) (src/lib.rs:13): same structure: 1 changed call target; no edit in the body; MIR changes
+    <k::C as core::iter::traits::iterator::Iterator>::next (src/lib.rs:23): same structure: 1 changed check; MIR changes
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no proposal; 4 proposed by Semilla (2 statements); the map is not complete: 2 mismatch(es) of the map check
+=== positions
+◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): type of `k::<A as Iterator>::Item`: `type Item = (usize, u16);` → `type Item = (usize, u32);` (the public API can change: a different crate can use the item) [declaration · code equal]
+    lines: src/lib.rs:9, src/lib.rs:-9
+◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `1` → `2` at `k::<C as Iterator>::next/S1/rhs` [semantics · code different]
+    lines: src/lib.rs:27, src/lib.rs:-27
+◆ f3 replace (Semilla; R92.4-1, no node and no changed line of its own): the compiled code of `k::<A as Iterator>::next` changes with no edit at its place: `self.items.get(at).map(|b| (at, b.0.into()))` [indirect · code different]
+    no position

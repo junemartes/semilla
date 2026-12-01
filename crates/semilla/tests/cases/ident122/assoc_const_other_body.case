@@ -1,0 +1,86 @@
+note: R122-4: the associated constant `Block::BITS` changes, and by a different edit the body of `sizes::bytes` (a user of the other constant `sizes::BITS`) changes; the entry of `Block::BITS` does not list `sizes::bytes`
+=== both Cargo.toml
+[package]
+name = "k"
+version = "0.1.0"
+edition = "2021"
+=== both .gitignore
+/.semilla/
+=== old src/lib.rs
+pub mod sizes {
+    pub const BITS: u32 = 8;
+
+    pub fn bytes() -> u32 {
+        BITS / 8
+    }
+}
+
+pub mod block {
+    pub struct Block;
+
+    impl Block {
+        pub const BITS: u32 = 64;
+
+        pub fn words(&self) -> u32 {
+            Self::BITS / 32
+        }
+    }
+}
+=== new src/lib.rs
+pub mod sizes {
+    pub const BITS: u32 = 8;
+
+    pub fn bytes() -> u32 {
+        BITS / 4
+    }
+}
+
+pub mod block {
+    pub struct Block;
+
+    impl Block {
+        pub const BITS: u32 = 128;
+
+        pub fn words(&self) -> u32 {
+            Self::BITS / 32
+        }
+    }
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
+    MIR changes with no claim: `k::block::Block::words` (src/lib.rs:15): the full compare: `#[same(k::block::Block::words)] fn words_same() {}`; a difference: `#[change(k::block::Block::words)] fn words_change(this_before: &before::k::block::Block, this_after: &after::k::block::Block) -> bool { … }` or `#[different(k::block::Block::words)] fn words_different() -> bool { … }`
+    MIR changes with no claim: `k::sizes::bytes` (src/lib.rs:4): the full compare: `#[same(k::sizes::bytes)] fn bytes_same() {}`; a difference: `#[change(k::sizes::bytes)] fn bytes_change() -> bool { … }` or `#[different(k::sizes::bytes)] fn bytes_different() -> bool { … }`
+  changed lines: 4; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 4; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 4 (2 statements); no proposal: 0 (0 hunks); changed nodes: 2 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
+  real edits:
+  item `k::block::Block::BITS`:
+  ◆ f1 replace (Semilla; R120.7-1, a changed declaration with the same type by the compiler; the uses with a MIR change are its bodies): value of `k::block::Block::BITS` changed: 64 → 128 (the public API can change: a different crate can use the item) [semantics · code different]
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.changed("k::block::Block::BITS", "");`
+      affected bodies: k::block::Block::words
+      through: `k::block::Block::BITS` (1 body)
+      graph: same graph (the edit keeps the control flow)
+      ! public API: the compare does not cover the code of a different crate
+  item `k::sizes::bytes`:
+  ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `8` → `4` at `k::sizes::bytes/tail/rhs` [semantics · code different]
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.changed(after::k::sizes::bytes, "");`
+      affected bodies: k::sizes::bytes
+      graph: same graph (the edit keeps the control flow)
+      equivalence: MIR changes
+  cover: each of the 4 changed line(s) is in a fact
+  map check: 2 compiled difference(s): 1 direct, 1 indirect, 0 with no cause in the source; 0 mismatch(es)
+    indirect: `k::block::Block::words` (src/lib.rs:15): possible cause f1 (the body names a changed symbol)
+  control flow: 2 bodies
+    k::block::Block::words (src/lib.rs:15): same graph; reads a changed constant: `k::block::Block::BITS` (64 → 128); MIR changes
+    k::sizes::bytes (src/lib.rs:4): same graph (the edit keeps the control flow); MIR changes
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no proposal; 4 proposed by Semilla (2 statements)
+=== positions
+◆ f1 replace (Semilla; R120.7-1, a changed declaration with the same type by the compiler; the uses with a MIR change are its bodies): value of `k::block::Block::BITS` changed: 64 → 128 (the public API can change: a different crate can use the item) [semantics · code different]
+    lines: src/lib.rs:13, src/lib.rs:-13
+◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `8` → `4` at `k::sizes::bytes/tail/rhs` [semantics · code different]
+    lines: src/lib.rs:5, src/lib.rs:-5

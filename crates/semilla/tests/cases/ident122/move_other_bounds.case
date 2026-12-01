@@ -1,0 +1,80 @@
+note: R122-1: a method moves between two inherent impl blocks of the same generic type with different bounds (`impl<T: Copy>` and `impl<T: Copy + Default>`); the heads differ by the record of the compiler, so the pair is a proposal that names the difference of the heads, and the public API line says what changes
+must_match: k::w::W::get
+must_match: the heads of the impl blocks differ by the record of the compiler
+must_match: public API: `k::w::W::get` keeps its path; the head of its impl block changes \(R122-1\)
+=== both Cargo.toml
+[package]
+name = "k"
+version = "0.1.0"
+edition = "2021"
+=== both .gitignore
+/.semilla/
+=== both src/lib.rs
+pub mod w;
+=== old src/w.rs
+pub struct W<T> {
+    pub v: T,
+}
+
+impl<T: Copy> W<T> {
+    pub fn get(&self) -> T {
+        self.v
+    }
+}
+=== new src/w.rs
+mod more;
+
+pub struct W<T> {
+    pub v: T,
+}
+=== new src/w/more.rs
+use super::W;
+
+impl<T: Copy + Default> W<T> {
+    pub fn get(&self) -> T {
+        self.v
+    }
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  changed lines: 15; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 15; guaranteed by Semilla: 1 (1 entry); proposed by Semilla: 14 (3 statements); no proposal: 0 (0 hunks); changed nodes: 3 in 5 entries, 1 real edits, 0 not mapped
+  real edits:
+  item `k::w::more::impl W`:
+  ◆ f2 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): generics of `k::w::more::impl W`: `impl<T: Copy> W<T> { }` → `impl<T: Copy + Default> W<T> { }` (the public API can change: a different crate can use the item) [declaration · code equal]
+      proposed by Semilla, not confirmed by the agent: a changed declaration; the entry has no line of a use; to confirm it: `s.changed("k::w::more::impl W", "");`
+      ! public API: the compare does not cover the code of a different crate
+  compiled code that changes with no edit:
+  item `k::w::more::W::get`:
+  ◆ f5 move (Semilla; R92.4-1, a line of the public API of a pair; the pair check holds (R90.2-5)): public API: `k::w::W::get` keeps its path; the head of its impl block changes (R122-1): `impl k::w::W<T> where T: core::marker::Copy, T: core::marker::Sized` → `impl k::w::W<T> where T: core::default::Default, T: core::marker::Copy, T: core::marker::Sized` [move · no code]
+      proposed by Semilla, not confirmed by the agent: compiled code that changes with no edit at its place: no changed line of its own (R92.4-1)
+  transformations:
+  item `k::w::W::get`:
+  ◆ f1 move (Semilla; R90.2-5, the pair check holds; equal code (R104.1-3): the compiled code of 1 body(ies) is equal under the name map): moved `k::w::W::get` → `k::w::more::W::get` [move · code equal]
+      proposed by Semilla, not confirmed by the agent: a move whose check holds, with each use; to refuse it: `semilla pair refuse k::w::W::get k::w::more::W::get --reason '…'` (R104.3-4); pair chosen by Semilla: `k::w::W::get` → `k::w::more::W::get` (by identity (R122-1): one self type and one name `k::w::W::get`; the heads of the impl blocks differ by the record of the compiler: `impl k::w::W<T> where T: core::marker::Copy, T: core::marker::Sized` → `impl k::w::W<T> where T: core::default::Default, T: core::marker::Copy, T: core::marker::Sized`); to confirm it: `s.became(before::k::w::W::get, after::k::w::more::W::get, "");`
+  syntax only:
+  item `k::w::more::use#0`:
+  ◆ f3 add, syntax only (Semilla; R92.3-1, no MIR element and no partner; reached from `k::w::more::W::get` (the name record)): added `use` line: `use super::W;` in `k::w::more` [import · code equal]
+      guaranteed by Semilla: syntax only: no MIR element (import)
+  item `k::w::more`:
+  ◆ f4 add, syntax only (Semilla; R90.2-6, no MIR element; the matcher): added `k::w::more` [added · no code]
+      proposed by Semilla, not confirmed by the agent: syntax only: no MIR element (added); Semilla found no partner; to confirm it: `s.added(after::k::w::more, "");`
+  cover: each of the 15 changed line(s) is in a fact
+  map check: 0 compiled difference(s): 0 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+remaining diff: 0 hunk(s), 0 of 15 changed line(s) with no proposal; 14 proposed by Semilla (3 statements)
+=== positions
+◆ f2 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): generics of `k::w::more::impl W`: `impl<T: Copy> W<T> { }` → `impl<T: Copy + Default> W<T> { }` (the public API can change: a different crate can use the item) [declaration · code equal]
+    lines: src/w.rs:-4-5, src/w.rs:-9, src/w/more.rs:2-3, src/w/more.rs:7
+◆ f5 move (Semilla; R92.4-1, a line of the public API of a pair; the pair check holds (R90.2-5)): public API: `k::w::W::get` keeps its path; the head of its impl block changes (R122-1): `impl k::w::W<T> where T: core::marker::Copy, T: core::marker::Sized` → `impl k::w::W<T> where T: core::default::Default, T: core::marker::Copy, T: core::marker::Sized` [move · no code]
+    no position
+◆ f1 move (Semilla; R90.2-5, the pair check holds; equal code (R104.1-3): the compiled code of 1 body(ies) is equal under the name map): moved `k::w::W::get` → `k::w::more::W::get` [move · code equal]
+    lines: src/w.rs:-6-8, src/w/more.rs:4-6
+◆ f3 add, syntax only (Semilla; R92.3-1, no MIR element and no partner; reached from `k::w::more::W::get` (the name record)): added `use` line: `use super::W;` in `k::w::more` [import · code equal]
+    lines: src/w/more.rs:1
+◆ f4 add, syntax only (Semilla; R90.2-6, no MIR element; the matcher): added `k::w::more` [added · no code]
+    lines: src/w.rs:1-2

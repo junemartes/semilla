@@ -173,6 +173,9 @@ pub struct Sentence {
     pub text: String,
     /// The lines of the scope in the two trees.
     pub lines: Vec<Position>,
+    /// [R122-2] The items that the scope names in the two trees (not the items in them).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub items: Vec<String>,
 }
 
 impl Sentence {
@@ -342,6 +345,9 @@ pub fn explain(step: &StepReport) -> Explained {
         let mut best: Option<(Group, String, bool)> = None;
         let mut open: Option<String> = None;
         let mut proposed: Option<String> = None;
+        // [R122-2] The proposals of the line: a sentence explains a line of moved code only when
+        // its scope names the item of a site.
+        let mut proposals: Vec<&Fact> = Vec::new();
         for fact in &holders {
             let state = fact.state.clone().unwrap_or_default();
             let follows = state.follows.iter().any(|range| range.contains(&position));
@@ -349,6 +355,7 @@ pub fn explain(step: &StepReport) -> Explained {
                 // [R106.4-1] A line of a proposal (also a line that follows it) is not explained.
                 State::Proposed => {
                     proposed.get_or_insert_with(|| fact.id.clone());
+                    proposals.push(fact);
                     continue;
                 }
                 _ if follows => (Group::Derived, fact.id.clone(), true),
@@ -383,7 +390,7 @@ pub fn explain(step: &StepReport) -> Explained {
                 let sentence = step
                     .sentences
                     .iter()
-                    .filter(|sentence| sentence.holds(&position))
+                    .filter(|sentence| sentence.holds(&position) && proposals.iter().all(|fact| fact.sentence_explains(&sentence.items)))
                     .min_by_key(|sentence| (sentence.width(), sentence.id.clone()));
                 match sentence {
                     Some(sentence) => Line {
@@ -685,7 +692,7 @@ pub fn proves_lines(report: &StepReport, before: Option<usize>) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::report::{DiffHunk, Fact};
+    use crate::report::{DiffHunk, EntryKind, Fact, RULE_CONTROL_MOVE};
 
     fn at(old: bool, start: usize, end: usize) -> Position {
         Position {
@@ -778,12 +785,14 @@ mod tests {
                 scope: "depot::shop".into(),
                 text: "the module".into(),
                 lines: vec![at(true, 1, 30), at(false, 1, 30)],
+                items: Vec::new(),
             },
             Sentence {
                 id: "a2".into(),
                 scope: "depot::shop::pick".into(),
                 text: "the item".into(),
                 lines: vec![at(true, 2, 2), at(false, 2, 2)],
+                items: Vec::new(),
             },
         ];
         let found = explain(&report);
@@ -843,6 +852,7 @@ mod tests {
             id: "a1".into(),
             scope: "x".into(),
             text: "t".into(),
+            items: Vec::new(),
             lines: vec![at(true, 1, 9), at(false, 1, 9)],
         }];
         assert_eq!(explain(&stated).count(Group::Proposed), 0);
@@ -858,6 +868,49 @@ mod tests {
             state.line(),
             "proposed by Semilla, not confirmed by the agent: a rename; pair chosen by Semilla: `a` → `b`; to confirm it: `s.became(before::a, after::b, \"\");`"
         );
+    }
+
+    #[test]
+    fn a_sentence_on_a_wider_scope_does_not_explain_a_line_of_moved_code() {
+        let sentence = Sentence {
+            id: "a1".into(),
+            scope: "k::impl <Big as Roots>".into(),
+            text: "t".into(),
+            lines: vec![at(true, 1, 9), at(false, 1, 9)],
+            items: vec!["k::impl <Big as Roots>".into()],
+        };
+        // Positive: under a sentence on the impl block, the lines of a proposal of moved code in a
+        // method of the block stay proposed.
+        let mut moved = fact("f1", vec![at(true, 2, 3), at(false, 2, 5)], State::Proposed);
+        moved.kind = Some(EntryKind::Extract);
+        moved.at = Some(crate::anchor::Anchor::item("k::<Big as Roots>::cbrt"));
+        let mut report = step(vec![moved.clone()]);
+        report.sentences = vec![sentence.clone()];
+        let found = explain(&report);
+        assert_eq!((found.count(Group::Proposed), found.count(Group::Sentence)), (6, 0));
+        // Negative: a sentence whose scope names the item of the site (the method itself)
+        // confirms the proposal: it explains the lines.
+        let mut report = step(vec![moved]);
+        report.sentences = vec![Sentence {
+            scope: "k::<Big as Roots>::cbrt".into(),
+            items: vec!["k::<Big as Roots>::cbrt".into()],
+            ..sentence.clone()
+        }];
+        assert_eq!(explain(&report).count(Group::Sentence), 6);
+        // Negative: the sentence explains the lines of a proposal of a different kind.
+        let mut replace = fact("f1", vec![at(true, 2, 3), at(false, 2, 5)], State::Proposed);
+        replace.kind = Some(EntryKind::Replace);
+        let mut report = step(vec![replace]);
+        report.sentences = vec![sentence.clone()];
+        assert_eq!(explain(&report).count(Group::Sentence), 6);
+        // Negative: a move under a new control dependence changes the behavior: the sentence
+        // explains its lines.
+        let mut control = fact("f1", vec![at(true, 2, 3), at(false, 2, 5)], State::Proposed);
+        control.kind = Some(EntryKind::Move);
+        control.check = format!("{RULE_CONTROL_MOVE}, equal MIR of the node");
+        let mut report = step(vec![control]);
+        report.sentences = vec![sentence];
+        assert_eq!(explain(&report).count(Group::Sentence), 6);
     }
 
     // rule+ R102.5-1
