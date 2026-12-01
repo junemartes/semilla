@@ -320,14 +320,14 @@ pub(crate) fn apply(input: &StepInput, bodies: &impl BodyOracle, outcome: &mut S
     // [R104.4-1] [R104.7-1] The maps of code across functions (design 104).
     semilla_core::timing::phase(crate::codemap::PHASE, || crate::codemap::plan(input, bodies, outcome));
     // [R119-5] The compare of the expanded code of the step, when the step has the records.
+    // [R127-7] The store keeps the outcome by the digest of its inputs.
     let macros = bodies.macro_units(input.step).map(|units| {
-        semilla_core::timing::phase(crate::macros::PHASE, || {
-            crate::macros::compare(&crate::macros::Versions {
-                units: [&units[0], &units[1]],
-                trees,
-                renames: &outcome.renames,
-            })
-        })
+        let versions = crate::macros::Versions {
+            units: [&units[0], &units[1]],
+            trees,
+            renames: &outcome.renames,
+        };
+        crate::macros::Outcome::of_store(&versions, bodies.macro_store(input.step).as_deref())
     });
     // [R110.1-1] The sites and the result of each pair of code come from the syntax (pass A);
     // [R97.2-2] the compiled check of design 97 translates each statement that holds to its

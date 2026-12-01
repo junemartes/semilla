@@ -15809,6 +15809,113 @@ memory of a cold step does not change by more than the noise (winnow 2596 / 2466
   check of the owners, the fold of the statements, the spotlight). Not found and not corrected.
 
 
+### 127.4 The compare of the expanded code in the store, and the other configurations of a cold step
+
+**Where the time goes** (the main at the start; the timing lines of one run of each kind).
+
+- The fast step with a warm cache of winnow: 21.0 s, of it 12.3 s in the compare of the expanded
+  code (one run, load 17). The worker of phase 2 runs the compare again. The compare has no
+  stored form (127.3, "limits").
+- The cold step of uuid: "the facts of the core check" 8.2 s. New timing lines in the later part
+  of the check give 6.8 s to the notes of the code that no checked configuration compiles: the
+  feature graph of each candidate configuration of each tree (`cargo metadata` with the dependency
+  graph, design 115). The step ran 58 such commands one after the other, 0.07 to 0.14 s each
+  (sum 6.6 s).
+
+**The inputs and the readers of the compare of the expanded code.**
+
+- Inputs: for each version, the units of the step (the configuration and the target, which pair
+  the units), the two files of the macro record of each unit (the index and the code), and the
+  source tree; the renames of pass A; the program. The diff of pass A that the compare runs on the
+  source trees reads the doc test record of a tree only for a field of an edit that the compare
+  does not read.
+- Readers: the lines of the expanded code of each entry (R119-10) and the other causes of a body
+  (R123-6) read the calls and their differences; the fit of a pair of code on the expanded code
+  (R119-5) also reads the parsed virtual crates and the edit of each difference; the option
+  `semilla expand --macros` prints the text.
+
+**The rules.**
+
+1. [R127-7] **The outcome of the compare of the expanded code is in the store by the digest of its
+   inputs.** The key has the bytes of each input above (with its length, in the order of the
+   units), the identity of the program, and the pair of trees of the step (for the clean). A
+   step, a fast step, its worker, and `semilla expand --macros` read the stored outcome; each one
+   that does not find it runs the compare and writes the outcome. The stored outcome has the
+   calls, the changed definitions, and for each pair of units the texts of the two virtual files
+   with the names of each one. A difference names its pair of units and its edit. The parse of
+   the two virtual files is a function of their texts, so the trees come from the texts at the
+   first read of a pair of code (at most one time in a process), and the run that computes the
+   outcome keeps its parsed trees. A call pair with equal digests has no compare (R118-3, as
+   before). The timing lines count the compares from the store and the computed ones (`the
+   stored compares of the expanded code`).
+2. [R127-8] **The feature graphs of the other configurations start at the same time.** The notes
+   of the code that no checked configuration compiles read the feature graph of each candidate
+   configuration of each tree. The runs of `cargo metadata` that the store and the process do not
+   have start together, on as many threads as the limit of the tasks of a step. Each run is a
+   process of its own with its own output and its own stored entry; the result of each one and the
+   order of the list do not change. The timing lines count these runs (`the feature graphs of the
+   other configurations`) and give the time of the part (`the facts of the core check: the other
+   configurations`).
+
+**The guard** (`pipeline96.rs`, and the unit tests of `macros/tests.rs`).
+
+- `a_fast_step_with_a_warm_cache_reads_the_compare_of_the_expanded_code_from_the_store`: the
+  crate with one macro and four calls. The full step computes 1 compare; the fast step of the same
+  tree runs 0 compares and reads 1 outcome from the store; the text of `semilla expand --macros`
+  with the store is the text with `--fresh` (no store). Mutations: no read of the store (the
+  test fails: 1 compare); the fast step with no store of its records (found by the first run of
+  the test: the key named the configuration and the hash of the target, which a step with no
+  build does not have).
+- `each_input_of_the_stored_compare_gives_other_input_bytes`: another configuration, target,
+  index file, code file, unit with no record, source tree, or renames gives other input bytes; a
+  new hash of a target name does not. Mutation: no tree in the inputs (the test fails).
+- `a_stored_outcome_reads_back_with_the_same_calls_and_the_same_virtual_crates`: the JSON form
+  gives the same calls and text, and the trees of the read virtual files are the parsed trees.
+- `the_feature_graphs_of_the_other_configurations_start_at_the_same_time`: a crate with two
+  features and an edit in code of one feature: 8 runs start together. Mutation: no start of the
+  runs together (the test fails: 0).
+- Not guarded by a count: the step after an edit makes the records of the bodies that the edit
+  touches only (point 3 below is not corrected).
+
+**The measure after the rules** (the main at the start / this change, in turn, on 4 pinned
+CPUs; seconds, median of 3 for the warm step, step N+1, and the fast warm step, one run for the
+other kinds; the 1-minute load average 1.9 to 24.8; hashbrown is rejected by its intent file).
+
+| pull request | fast warm: answer | fast warm: end of phase 2 | step N+1 | warm | cold |
+|---|---|---|---|---|---|
+| bitflags | 0.66 / 1.44 | 1.16 / 2.24 | 4.1 / 4.8 | 0.68 / 0.64 | 19.2 / 22.8 |
+| hashbrown (rejected) | 2.29 / 2.29 | 2.32 / 2.35 | 7.9 / 8.0 | 0.86 / 0.73 | 24.0 / 20.7 |
+| indexmap | 1.43 / 1.48 | 2.87 / 2.86 | 7.4 / 7.2 | 1.64 / 2.26 | 33.5 / 33.5 |
+| uuid | 1.09 / 1.03 | 2.17 / 2.03 | 4.4 / 4.5 | 1.16 / 0.96 | 57.6 / 46.0 |
+| num-traits | 5.52 / 1.10 | 11.0 / 2.20 | 13.9 / 13.6 | 1.03 / 1.03 | 32.9 / 35.5 |
+| itertools | 2.20 / 1.38 | 3.96 / 2.72 | 8.4 / 8.8 | 0.93 / 1.06 | 44.8 / 45.4 |
+| winnow | 14.9 / 5.84 | 29.6 / 10.2 | 35.2 / 26.7 | 3.25 / 3.21 | 136.7 / 166.7 |
+
+The timing lines: the fast warm step of winnow runs no compare (8.8 s before), and the AST map
+goes from 9.2 to 0.9 s; num-traits from 4.5 s of compare to none. The key of a stored compare
+costs 0.04 to 0.11 s. The part of the other configurations of uuid is 4.45 s (from 6.8 s); its 54
+runs together sum to 4.54 s, so they do not overlap much (a lock of cargo is a possible cause, not
+verified).
+
+**Limits and what is left.**
+
+- The fast step with a warm cache answers in 2.3 s or less on 6 of 7; winnow 5.8 s (the build
+  check task and the rest of the check; not analysed). The warm step answers in 3.3 s or less.
+- The cold step of winnow is 30 s slower in one run (load 8.6 to 12.9): the database of the
+  store 8.4 -> 27.9 s. The stored outcome of winnow is large (the virtual texts and their names);
+  the cause is not verified and not corrected.
+- R127-8 gains less than the count of runs suggests (see above).
+- Step N+1 is 4.5 to 26.7 s, far from the plain `cargo check` (1 to 4.6 s, 127.3). The records of
+  the macro calls of a unit after an edit (2.5 to 5.3 s) are not corrected: no key of an
+  expansion from the compiler was checked. The bodies with a new key after an edit of one function
+  (num-traits: 855 of 6174) are not analysed by a count: the edit is in a plain method of a blanket
+  impl, the places are relative to their items (R99.8-1), and the key has the MIR hash of each
+  reached local item, so each body that can reach the changed method gets a new key (a
+  hypothesis).
+- The peak memory of a cold step is not analysed (the change does not move it by more than the
+  noise).
+
+
 ## 128. An equal MIR text is a proof only with equal referenced definitions: the drop glue, and a callee of another crate of the workspace
 
 **The defect.** The graph shows a changed drop glue (R125-3): a struct gets a field with a destructor, and each body that drops a value of the struct gets the line "1 changed `drop` point; no edit in the body". The same line ended with "equivalent (proved by equal MIR)", and the count line said "equal MIR" for the body. The MIR text of a body names other code by reference. An equal text proves an equal behavior only when each definition that it names is equal. Semilla had that rule for a callee in the crate of the body ("the same MIR text; a changed callee: X", R84.1-2) and for a constant value (R64.5-2), not for the drop glue. And the entry that changes the glue (the new field) was not a possible cause.

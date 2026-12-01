@@ -657,6 +657,7 @@ const CORE_OWNERS: &str = "the facts of the core check: the owners of the bodies
 const CORE_CLAIMS: &str = "the facts of the core check: the checks of the claims";
 const CORE_MIR_FACTS: &str = "the facts of the core check: the MIR facts of the bodies";
 const CORE_IDENTITY: &str = "the facts of the core check: the identity of the step";
+const CORE_OTHERS: &str = "the facts of the core check: the other configurations";
 
 /// [R89.1-1] The kind of an entry of a [`PhaseStore`] (design 89).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -664,6 +665,8 @@ pub enum PhaseKind {
     /// A construction of the opaque inputs of two trees, with the answers of the rule of the
     /// build configuration that it read (`joint::OpaqueBases`).
     Opaque,
+    /// [R127-7] The outcome of the compare of the expanded code of a step (`macros::Outcome`).
+    Macros,
 }
 
 /// [R89.5-1] The counts of the stored kind of design 89 in the timing line of the new work of a
@@ -711,6 +714,12 @@ pub trait BodyOracle {
     /// step has.
     fn phase_store(&self, _step: &Step) -> Option<std::sync::Arc<Self::Store>> {
         None
+    }
+
+    /// [R127-7] The store of the outcome of the compare of the expanded code of a step: the
+    /// store of the oracle that gives the records of the expanded code ([`BodyOracle::macro_units`]).
+    fn macro_store(&self, step: &Step) -> Option<std::sync::Arc<Self::Store>> {
+        self.phase_store(step)
     }
 
     /// Compares all bodies of the two snapshots of a step.
@@ -3051,7 +3060,7 @@ pub(crate) fn verify_core<'a, B: BodyOracle, E: ExprOracle>(
         // [R85.4-1] With a list that is not the full list, each line names what checks the code
         // (design 85), and one note of the step gives the options of the command line.
         if !dead.is_empty() && !full_list {
-            let others = oracle.other_configs(step);
+            let others = semilla_core::timing::phase(CORE_OTHERS, || oracle.other_configs(step));
             dead = uncompiled::dead_edits([input.before, input.after], &truths, &body_index, &others);
             report.notes.extend(uncompiled::check_note(&dead, &others));
         }

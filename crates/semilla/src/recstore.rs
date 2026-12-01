@@ -527,8 +527,10 @@ fn keeps(key: &str, identity: &str, live: &Live) -> bool {
         // `opaque DIGEST BINARY OLD:NEW SLOT` (R89.1-1 with the pair of R91.4-1).
         // `file-syntax TEXT CONTEXT BINARY` (R91.2-1).
         [FILE_PHASE, text, _, binary] => *binary == identity && live.texts.contains(*text),
-        // `step OLD:NEW DIGEST BINARY` (R93.1-1).
-        ["opaque", _, binary, pair, _] | [STEP_PHASE, pair, _, binary] => *binary == identity && live.pairs.contains(*pair),
+        // `step OLD:NEW DIGEST BINARY` (R93.1-1). `macros DIGEST BINARY OLD:NEW` (R127-7).
+        ["opaque", _, binary, pair, _] | ["macros", _, binary, pair] | [STEP_PHASE, pair, _, binary] => {
+            *binary == identity && live.pairs.contains(*pair)
+        }
         _ => false,
     }
 }
@@ -630,6 +632,9 @@ impl ContentStore for FileStore {
 /// form of the construction.
 pub(crate) const OPAQUE_FORMAT: &str = "semilla-opaque-1";
 
+/// [R127-7] The format key of a stored outcome of the compare of the expanded code: its JSON form.
+pub(crate) const MACROS_FORMAT: &str = "semilla-macros-1";
+
 /// [R89.1-1] The store of the phase results of the verifier in the database of a cache folder.
 pub(crate) struct PhaseDb {
     db: Arc<Db>,
@@ -651,6 +656,7 @@ impl PhaseDb {
     fn kind(kind: semilla_verify::PhaseKind) -> (Kind, &'static str, &'static str) {
         match kind {
             semilla_verify::PhaseKind::Opaque => (Kind::Opaque, "opaque", OPAQUE_FORMAT),
+            semilla_verify::PhaseKind::Macros => (Kind::Item, "macros", MACROS_FORMAT),
         }
     }
 }

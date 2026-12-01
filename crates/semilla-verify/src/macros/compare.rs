@@ -116,7 +116,7 @@ impl Virtual {
 /// source place of each name of a side that is a copy of a source name: the byte range of the
 /// name in the virtual file → the file and the byte range in the source. The name record of the
 /// compiler has the meaning of a name at its source place.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(crate) struct Crates {
     pub(crate) trees: [Workspace; 2],
     pub(crate) names: [Names; 2],
@@ -125,15 +125,59 @@ pub(crate) struct Crates {
 /// [R119-5] [R119-9] The names of a virtual file of one side: the source place of each name
 /// that is a copy of a source name, and the target that the resolver gives for each name of
 /// the expanded code (also a name that the macro makes), by its byte range in the virtual file.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Names {
+    #[serde(with = "semilla_core::stored::pairs")]
     pub(crate) copies: Copies,
+    #[serde(with = "semilla_core::stored::pairs")]
     pub(crate) made: BTreeMap<(usize, usize), Made>,
+}
+
+/// [R127-7] The virtual crates of the call pairs of two units in the form of a stored outcome:
+/// the text and the names of the virtual file of each side. The parse of a text gives the same
+/// tree each time, so the trees come from the texts when a reader needs them (the fit of a pair
+/// of code), at most one time in a process.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub(crate) struct Virtuals {
+    pub(super) texts: [String; 2],
+    pub(super) names: [Names; 2],
+    #[serde(skip)]
+    pub(super) parsed: std::sync::OnceLock<Option<Crates>>,
+}
+
+impl Virtuals {
+    /// The two virtual crates: the parsed trees and the names.
+    pub(crate) fn crates(&self) -> Option<&Crates> {
+        self.parsed
+            .get_or_init(|| {
+                let [old, new] = Self::parse(&self.texts)?;
+                Some(Crates {
+                    trees: [old, new],
+                    names: self.names.clone(),
+                })
+            })
+            .as_ref()
+    }
+
+    /// The trees of the two virtual files: each text is the library root of a crate.
+    pub(super) fn parse(texts: &[String; 2]) -> Option<[Workspace; 2]> {
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let root = std::env::temp_dir().join(format!("semilla-macros-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
+        let _scratch = crate::expand::Scratch(root.clone());
+        let load = |side: &str, text: &str| -> Option<Workspace> {
+            let dir = root.join(side);
+            std::fs::create_dir_all(dir.join("src")).ok()?;
+            std::fs::write(dir.join("src/lib.rs"), text).ok()?;
+            let metadata = semilla_syntax::metadata::CargoMetadata::one_library(&dir, "expanded", "2021", &dir.join("src/lib.rs"));
+            Workspace::load_with_metadata(&dir, &metadata).ok()
+        };
+        Some([load("old", &texts[0])?, load("new", &texts[1])?])
+    }
 }
 
 /// [R119-9] The target of a name of the expanded code that the resolver gives: a definition (its
 /// def path, and its file, the line of its start, and its name in the tree), or a local.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(crate) enum Made {
     Local,
     Def(String, Option<(String, usize, String)>),
@@ -202,7 +246,7 @@ pub(crate) type Copies = BTreeMap<(usize, usize), (String, usize, usize)>;
 
 /// The differences of the call pairs of two units: the virtual crates, and the nodes and the
 /// edit of each difference by call pair.
-type Diffs = (Option<std::sync::Arc<Crates>>, BTreeMap<usize, Vec<([NodeSet; 2], Edit)>>);
+type Diffs = (Option<Virtuals>, BTreeMap<usize, Vec<([NodeSet; 2], Edit)>>);
 
 /// The compare of the calls of two units.
 pub(super) struct Compare<'s, 'a> {
@@ -222,8 +266,9 @@ impl<'s, 'a> Compare<'s, 'a> {
         record.codes(&marks)
     }
 
-    /// The result of each call pair with a difference.
-    pub(super) fn run(&self, pairs: &CallPairs) -> Vec<CallResult> {
+    /// The result of each call pair with a difference, and the virtual crates of the pairs
+    /// with a partner. `unit`: the index of these virtual crates in the outcome.
+    pub(super) fn run(&self, pairs: &CallPairs, unit: usize) -> (Vec<CallResult>, Option<Virtuals>) {
         let changed: Vec<usize> = (0..pairs.len()).filter(|index| self.differs(pairs[*index])).collect();
         let call = |side: usize, pair: usize| pairs[pair][side].map(|index| &self.sides[side].calls[index]);
         let files: [Virtual; 2] = [0, 1].map(|side| {
@@ -237,7 +282,7 @@ impl<'s, 'a> Compare<'s, 'a> {
         });
         let both: Vec<usize> = changed.iter().copied().filter(|pair| pairs[*pair].iter().all(Option::is_some)).collect();
         let (crates, mut by_pair) = if both.is_empty() { (None, BTreeMap::new()) } else { self.diff(&files) };
-        changed
+        let results = changed
             .iter()
             .map(|pair| {
                 let nodes = match pairs[*pair] {
@@ -245,16 +290,14 @@ impl<'s, 'a> Compare<'s, 'a> {
                         .remove(pair)
                         .unwrap_or_default()
                         .into_iter()
-                        .map(|(nodes, edit)| {
-                            let at = crates.clone().map(|crates| At { crates, edit });
-                            (nodes, at)
-                        })
+                        .map(|(nodes, edit)| (nodes, Some(At { unit, edit })))
                         .collect(),
                     _ => vec![([0, 1].map(|side| Self::whole(&files[side], *pair)), None)],
                 };
                 self.result(pairs[*pair], &files, nodes)
             })
-            .collect()
+            .collect();
+        (results, crates)
     }
 
     /// True if the two calls of a pair differ: a call with no partner, or other digests.
@@ -277,17 +320,8 @@ impl<'s, 'a> Compare<'s, 'a> {
     /// The differences of each call pair: the edits of the diff of pass A on the two virtual
     /// files, each with its nodes on each side.
     fn diff(&self, files: &[Virtual; 2]) -> Diffs {
-        static NEXT: AtomicUsize = AtomicUsize::new(0);
-        let root = std::env::temp_dir().join(format!("semilla-macros-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
-        let _scratch = crate::expand::Scratch(root.clone());
-        let load = |side: &str, text: &str| -> Option<Workspace> {
-            let dir = root.join(side);
-            std::fs::create_dir_all(dir.join("src")).ok()?;
-            std::fs::write(dir.join("src/lib.rs"), text).ok()?;
-            let metadata = semilla_syntax::metadata::CargoMetadata::one_library(&dir, "expanded", "2021", &dir.join("src/lib.rs"));
-            Workspace::load_with_metadata(&dir, &metadata).ok()
-        };
-        let (Some(old), Some(new)) = (load("old", &files[0].text), load("new", &files[1].text)) else {
+        let texts = [files[0].text.clone(), files[1].text.clone()];
+        let Some([old, new]) = Virtuals::parse(&texts) else {
             return (None, BTreeMap::new());
         };
         let trees = [&old, &new];
@@ -308,7 +342,12 @@ impl<'s, 'a> Compare<'s, 'a> {
             })
             .for_each(|(pair, found)| out.entry(pair).or_default().push(found));
         let names = [0, 1].map(|side| files[side].names(&self.sides[side]));
-        (Some(std::sync::Arc::new(Crates { trees: [old, new], names })), out)
+        let crates = Crates {
+            trees: [old, new],
+            names: names.clone(),
+        };
+        let parsed = std::sync::OnceLock::from(Some(crates));
+        (Some(Virtuals { texts, names, parsed }), out)
     }
 
     /// The result of one call pair: its name, its places, and its differences with their data.

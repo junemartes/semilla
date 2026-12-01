@@ -30,6 +30,8 @@ impl App {
             trees: [&trees[0], &trees[1]],
             renames: &renames,
         };
-        Ok(semilla_verify::macros::compare(&versions).text())
+        // [R127-7] The outcome of the check of the step is in the store by the digest of its inputs.
+        let store = crate::recstore::PhaseDb::of(&self.repo.cache_dir(), &one.base_tree, &one.head_tree);
+        Ok(semilla_verify::macros::Outcome::of_store(&versions, store.as_deref()).text())
     }
 }

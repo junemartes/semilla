@@ -456,6 +456,10 @@ fn first_error_line(text: &str) -> String {
 static METADATA: std::sync::Mutex<BTreeMap<String, Option<std::sync::Arc<semilla_syntax::metadata::CargoMetadata>>>> =
     std::sync::Mutex::new(BTreeMap::new());
 
+/// [R127-8] The count of the `cargo metadata` runs of the feature graphs of the other
+/// configurations that start at the same time, in the timing of a run.
+pub(crate) const SELECT_ALL: &str = "the feature graphs of the other configurations";
+
 /// The `cargo metadata` output with the dependency graph of each tree and feature selection of
 /// this process (design 115), by the tree and the cargo arguments of the selection.
 static SELECTED: std::sync::Mutex<BTreeMap<(String, Vec<String>), crate::app::Selected>> = std::sync::Mutex::new(BTreeMap::new());
@@ -684,6 +688,8 @@ impl NormalOracle {
         let features: Vec<String> = self.feature_names(&step.tree_after).into_iter().take(MOST_FEATURES).collect();
         let sets = self.feature_sets(&[&step.tree_before, &step.tree_after])?;
         let candidates = predict::candidates(&features, sets, &checked);
+        // [R127-8] The `cargo metadata` runs of the candidates start at the same time.
+        self.select_all(trees.map(String::as_str), candidates.iter().map(|config| &config.features));
         let mut out = Vec::new();
         for config in candidates {
             let selected = trees.map(|tree| self.selected(tree, &config.features));
@@ -741,6 +747,49 @@ impl NormalOracle {
 
     /// The `cargo metadata` output of a tree with the dependency graph for the feature
     /// selection `features` (design 115).
+    /// [R127-8] The feature graph of each tree for each selection of `selections`, as
+    /// [`NormalOracle::selected`] gives it. The `cargo metadata` runs that the store and this
+    /// process do not have run at the same time, on at most [`semilla_core::tasks::limit`]
+    /// threads: each run is a process of its own with its own output. The output of a run does
+    /// not depend on the other runs.
+    fn select_all<'f>(&self, trees: [&str; 2], selections: impl Iterator<Item = &'f Features>) {
+        let known: std::collections::BTreeSet<(String, Vec<String>)> = SELECTED
+            .lock()
+            .map_or_else(|_| std::collections::BTreeSet::new(), |cache| cache.keys().cloned().collect());
+        let missing: Vec<(String, Features)> = selections
+            .flat_map(|features| trees.map(|tree| (tree.to_string(), features.clone())))
+            .filter(|(tree, features)| !known.contains(&(tree.clone(), features.cargo_args())))
+            .collect::<std::collections::BTreeSet<_>>()
+            .into_iter()
+            .collect();
+        if missing.is_empty() {
+            return;
+        }
+        semilla_core::timing::count(SELECT_ALL, "runs at the same time", missing.len() as u64);
+        let chunk = missing.len().div_ceil(semilla_core::tasks::limit().get());
+        let found: Vec<_> = std::thread::scope(|scope| {
+            let runs: Vec<_> = missing
+                .chunks(chunk)
+                .map(|part| {
+                    scope.spawn(|| {
+                        part.iter()
+                            .map(|(tree, features)| {
+                                (
+                                    (tree.clone(), features.cargo_args()),
+                                    crate::app::selection_metadata(&self.repo, tree, features),
+                                )
+                            })
+                            .collect::<Vec<_>>()
+                    })
+                })
+                .collect();
+            runs.into_iter().filter_map(|run| run.join().ok()).flatten().collect()
+        });
+        if let Ok(mut cache) = SELECTED.lock() {
+            cache.extend(found);
+        }
+    }
+
     fn selected(&self, tree: &str, features: &Features) -> crate::app::Selected {
         let key = (tree.to_string(), features.cargo_args());
         if let Some(known) = SELECTED.lock().ok().and_then(|cache| cache.get(&key).cloned()) {
