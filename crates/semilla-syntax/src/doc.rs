@@ -47,7 +47,15 @@ impl What {
 pub enum DocTests {
     /// The doc tests change, by the record of rustdoc: the attributes of each changed doc test
     /// of the new tree (of the old tree for `removed`).
-    Change { what: What, attributes: Vec<String> },
+    ///
+    /// [R123-22] `unjoined`: the item path of rustdoc of each changed doc test that no item
+    /// joins (the doc tests at the place of the doc text decide).
+    Change {
+        what: What,
+        attributes: Vec<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        unjoined: Vec<String>,
+    },
     /// A tree has no doc test record: the cause. The edit can change a doc test.
     Waits(String),
 }
@@ -73,7 +81,9 @@ impl<'a> Holder<'a> {
         }
     }
 
-    /// True if the doc test is a doc test of the holder.
+    /// True if the doc test is a doc test of the holder. [R123-20] Rustdoc names the doc test of
+    /// a re-export (`pub use`) by the name that the re-export gives, and the path of a `use` item
+    /// has no such name: the line alone places it.
     fn holds(&self, test: &DocTest) -> bool {
         let innermost = self.workspace.item_at(&test.file, test.line);
         let name = test.last_name();
@@ -81,19 +91,123 @@ impl<'a> Holder<'a> {
             && match self.item {
                 Some(item) => {
                     innermost.is_some_and(|found| found.path == item.path)
-                        && self.path.split(|c: char| !(c.is_alphanumeric() || c == '_')).any(|word| word == name)
+                        && (item.kind == crate::load::ItemKind::Use
+                            || self.path.split(|c: char| !(c.is_alphanumeric() || c == '_')).any(|word| word == name))
                 }
                 None => innermost.is_none() && self.path.rsplit_once("::").map_or("", |(_, last)| last) == name,
             }
     }
 
+    /// [R123-22] True if the doc test is at the place of the doc text of the holder and joins
+    /// no item: in the file of the holder, in the holder by its line (an item of the source), or
+    /// with an item path of rustdoc that names no item of the tree (the code of a macro call).
+    fn at_place(&self, test: &DocTest) -> bool {
+        let innermost = self.workspace.item_at(&test.file, test.line);
+        let in_place = match self.item {
+            Some(item) => innermost.is_some_and(|found| found.path == item.path),
+            None => innermost.is_none(),
+        };
+        test.file == self.file && in_place && !self.holds(test)
+    }
+
+    /// True if the item path of rustdoc of a doc test of a macro call names no item of the tree.
+    fn names_no_item(&self, test: &DocTest) -> bool {
+        !self.workspace.items.keys().any(|path| made_by_call(path, test))
+    }
+
     /// The doc tests of the holder, or the cause when the tree has no record.
-    fn tests(&self) -> Result<Vec<DocTest>, String> {
-        match self.workspace.doc_tests.get().as_deref() {
-            Some(DocTestState::Index(tests)) => Ok(tests.iter().filter(|test| self.holds(test)).cloned().collect()),
-            Some(other) => Err(other.cause().unwrap_or_default()),
-            None => Err("the code has no doc test record of rustdoc (a check with no build of the tree)".to_string()),
-        }
+    fn tests(&self) -> Result<Vec<Read>, String> {
+        let state = self.workspace.doc_tests.get();
+        let unjoined = |test: &DocTest| match state.as_deref() {
+            Some(DocTestState::Made(_)) => self.names_no_item(test),
+            _ => self.at_place(test),
+        };
+        read(state.as_deref(), |test| self.holds(test), unjoined, self.path)
+    }
+}
+
+/// [R123-19] True if the doc test is a doc test of the item `path` in the code of a macro call:
+/// the item path of rustdoc in the crate of the item is the path of the item (the crate root for
+/// an empty item path). The item is in the expanded code, so the line of rustdoc (the line of
+/// the call) gives no item of the source.
+fn made_by_call(path: &str, test: &DocTest) -> bool {
+    let krate = path.split("::").next().unwrap_or_default();
+    match test.item_path() {
+        "" => path == krate,
+        item => path.strip_prefix(krate).and_then(|rest| rest.strip_prefix("::")) == Some(item),
+    }
+}
+
+/// [R123-19] The one reader of the doc test record for a changed doc text: the doc tests of the
+/// item `path`, or the cause when the tree has no record. A doc test of the record of the tree
+/// is the item's when `holds` places it in the source; a doc test of the code of one macro call
+/// (`DocTestState::Made`) is the item's by its item path of rustdoc.
+///
+/// [R123-22] A guarantee needs a proof: when no doc test joins the item, the doc tests at the
+/// place of the doc text that join no item (`unjoined`) are the list of the item, with the mark
+/// that no item joins them. Equal lists keep the guarantee; different lists are a doc test change.
+fn read(
+    state: Option<&DocTestState>,
+    holds: impl Fn(&DocTest) -> bool,
+    unjoined: impl Fn(&DocTest) -> bool,
+    path: &str,
+) -> Result<Vec<Read>, String> {
+    let tests = match state {
+        Some(DocTestState::Index(tests) | DocTestState::Made(tests)) => tests,
+        Some(other) => return Err(other.cause().unwrap_or_default()),
+        None => return Err("the code has no doc test record of rustdoc (a check with no build of the tree)".to_string()),
+    };
+    let joins = |test: &DocTest| match state {
+        Some(DocTestState::Made(_)) => made_by_call(path, test),
+        _ => holds(test),
+    };
+    let joined: Vec<Read> = tests
+        .iter()
+        .filter(|test| joins(test))
+        .map(|test| Read {
+            test: test.clone(),
+            joined: true,
+        })
+        .collect();
+    Ok(if joined.is_empty() {
+        tests
+            .iter()
+            .filter(|test| unjoined(test))
+            .map(|test| Read {
+                test: test.clone(),
+                joined: false,
+            })
+            .collect()
+    } else {
+        joined
+    })
+}
+
+/// One doc test of a reader, and false when no item joins it (R123-22).
+struct Read {
+    test: DocTest,
+    joined: bool,
+}
+
+/// [R123-21] One side of a macro call whose code holds a doc text: the doc test record of the
+/// tree, the file and the line of the call, and the path of the item of the doc text.
+pub struct CallSide<'a> {
+    pub state: &'a DocTestState,
+    pub file: &'a str,
+    pub line: usize,
+    pub item: &'a str,
+}
+
+impl CallSide<'_> {
+    /// The doc tests of the item at the call, or the cause when the tree has no list.
+    fn tests(&self) -> Result<Vec<Read>, String> {
+        read(Some(&self.state.of_call(self.file, self.line)), |_| false, |_| false, self.item)
+    }
+
+    /// True if the record has a doc test of the item at the call or below it.
+    #[must_use]
+    pub fn has_tests(&self) -> bool {
+        self.tests().is_ok_and(|tests| !tests.is_empty())
     }
 }
 
@@ -104,16 +218,32 @@ impl DocTests {
     #[must_use]
     pub fn of(before: &Workspace, old: &str, after: &Workspace, new: &str, inner: bool) -> Option<DocTests> {
         let tests = |workspace, path| Holder::of(workspace, path, inner).map_or_else(|| Ok(Vec::new()), |holder| holder.tests());
-        let (old, new) = match (tests(before, old), tests(after, new)) {
+        Self::compare(tests(before, old), tests(after, new))
+    }
+
+    /// [R123-21] The doc tests of the doc text of a macro call (`#[doc = include_str!(…)]`)
+    /// between its two sides (`None`: no call on that side), or `None` when the two sides have
+    /// the same doc tests.
+    #[must_use]
+    pub fn of_call(sides: [Option<&CallSide>; 2]) -> Option<DocTests> {
+        let [old, new] = sides.map(|side| side.map_or_else(|| Ok(Vec::new()), CallSide::tests));
+        Self::compare(old, new)
+    }
+
+    /// The compare of the doc tests of the two sides: an equal code with equal attributes is
+    /// the same doc test. `None`: the same doc tests.
+    fn compare(old: Result<Vec<Read>, String>, new: Result<Vec<Read>, String>) -> Option<DocTests> {
+        let (old, new) = match (old, new) {
             (Ok(old), Ok(new)) => (old, new),
             (Err(cause), _) | (_, Err(cause)) => return Some(DocTests::Waits(cause)),
         };
-        let key = |test: &DocTest| (test.code.clone(), test.attributes.clone());
-        let only = |from: &[DocTest], other: &[DocTest]| -> Vec<Vec<String>> {
+        // The key has no line: a doc test that only moves is the same doc test.
+        let key = |read: &Read| (read.test.code.clone(), read.test.attributes.clone());
+        let only = |from: &[Read], other: &[Read]| -> Vec<(Vec<String>, Option<String>)> {
             let mut rest: Vec<_> = other.iter().map(key).collect();
             from.iter()
-                .filter(|test| rest.iter().position(|seen| *seen == key(test)).map(|at| rest.remove(at)).is_none())
-                .map(|test| test.attributes.clone())
+                .filter(|read| rest.iter().position(|seen| *seen == key(read)).map(|at| rest.remove(at)).is_none())
+                .map(|read| (read.test.attributes.clone(), (!read.joined).then(|| read.test.item_path().to_string())))
                 .collect()
         };
         let (gone, came) = (only(&old, &new), only(&new, &old));
@@ -123,13 +253,17 @@ impl DocTests {
             (false, true) => (What::Removed, gone),
             (false, false) => (What::Changed, came),
         };
-        let mut attributes: Vec<String> = Vec::new();
-        changed.into_iter().flatten().for_each(|word| {
-            if !attributes.contains(&word) {
-                attributes.push(word);
-            }
-        });
-        Some(DocTests::Change { what, attributes })
+        let unique = |words: Vec<String>| {
+            words.into_iter().fold(Vec::new(), |mut out: Vec<String>, word| {
+                if !out.contains(&word) {
+                    out.push(word);
+                }
+                out
+            })
+        };
+        let attributes = unique(changed.iter().flat_map(|(words, _)| words.iter().cloned()).collect());
+        let unjoined = unique(changed.into_iter().filter_map(|(_, name)| name).collect());
+        Some(DocTests::Change { what, attributes, unjoined })
     }
 }
 
@@ -162,14 +296,16 @@ mod tests {
             change(&old, &new),
             Some(DocTests::Change {
                 what: What::Added,
-                attributes: Vec::new()
+                attributes: Vec::new(),
+                unjoined: Vec::new()
             })
         );
         assert_eq!(
             change(&new, &old),
             Some(DocTests::Change {
                 what: What::Removed,
-                attributes: Vec::new()
+                attributes: Vec::new(),
+                unjoined: Vec::new()
             })
         );
         // The attribute of rustdoc names the changed doc test.
@@ -178,7 +314,8 @@ mod tests {
             change(&new, &ignored),
             Some(DocTests::Change {
                 what: What::Changed,
-                attributes: vec!["ignore".into()]
+                attributes: vec!["ignore".into()],
+                unjoined: Vec::new()
             })
         );
         // Negative: a `text` block and a list line with four spaces are no doc test, and a change
@@ -192,5 +329,46 @@ mod tests {
         // With no record of a tree, the doc tests wait: no guess.
         new.doc_tests.set(Some(std::sync::Arc::new(DocTestState::Waits)));
         assert!(matches!(change(&old, &new), Some(DocTests::Waits(cause)) if cause.contains("wait for the doc test record")));
+    }
+
+    /// The edits of the syntax diff of two crates, with the doc tests of each edit.
+    fn edits(old: &str, new: &str) -> Vec<(crate::diff::EditKind, Option<DocTests>)> {
+        let (_a, before) = tree(old);
+        let (_b, after) = tree(new);
+        crate::diff::diff_maps(&before, &after, &crate::Renames::default())
+            .0
+            .into_iter()
+            .map(|edit| (edit.kind, edit.doc_tests))
+            .collect()
+    }
+
+    #[test]
+    fn a_doc_text_of_an_attribute_and_of_a_re_export_reads_the_record() {
+        let changed = Some(DocTests::Change {
+            what: What::Changed,
+            attributes: Vec::new(),
+            unjoined: Vec::new(),
+        });
+        let cfg_attr = |code: &str| format!("#[cfg_attr(all(), doc = \"```\\n{code}\\n```\")]\npub fn fee() {{}}\n");
+        let found = edits(&cfg_attr("demo::fee();"), &cfg_attr("let _ = 1;"));
+        assert!(
+            found
+                .iter()
+                .any(|(kind, tests)| *kind == crate::diff::EditKind::Attrs && *tests == changed),
+            "{found:?}"
+        );
+        let reexport = |code: &str| format!("mod inner {{\n    pub fn fee() {{}}\n}}\n\n/// ```\n/// {code}\n/// ```\npub use inner::fee;\n");
+        let found = edits(&reexport("demo::fee();"), &reexport("let _ = 1;"));
+        assert!(
+            found
+                .iter()
+                .any(|(kind, tests)| *kind == crate::diff::EditKind::Docs && *tests == changed),
+            "{found:?}"
+        );
+        // Negative: an attribute edit with the same doc tests has no doc test change.
+        let other =
+            |name: &str| format!("#[cfg_attr(all(), doc = \"```\\ndemo::fee();\\n```\")]\n#[must_use = \"{name}\"]\npub fn fee() -> u8 {{ 0 }}\n");
+        let found = edits(&other("a"), &other("b"));
+        assert!(found.iter().all(|(_, tests)| tests.is_none()), "{found:?}");
     }
 }

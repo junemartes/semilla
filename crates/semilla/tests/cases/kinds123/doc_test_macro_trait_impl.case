@@ -1,0 +1,76 @@
+note: a macro makes a trait impl method of a generic type, and the code block of its doc changes: the doc test joins no made item by its rustdoc name, and the doc tests at the call differ: the entry is not "syntax only"
+=== both Cargo.toml
+[package]
+name = "depot"
+version = "0.1.0"
+edition = "2021"
+=== old src/lib.rs
+pub struct Gauge<T>(pub T);
+
+pub trait Level {
+    fn level(&self) -> u32;
+}
+
+macro_rules! level {
+    () => {
+        impl<T> Level for Gauge<T> {
+            /// Gives the level.
+            ///
+            /// ```
+            /// let _ = 1;
+            /// ```
+            fn level(&self) -> u32 {
+                1
+            }
+        }
+    };
+}
+level!();
+=== new src/lib.rs
+pub struct Gauge<T>(pub T);
+
+pub trait Level {
+    fn level(&self) -> u32;
+}
+
+macro_rules! level {
+    () => {
+        impl<T> Level for Gauge<T> {
+            /// Gives the level.
+            ///
+            /// ```
+            /// let _ = 2;
+            /// ```
+            fn level(&self) -> u32 {
+                1
+            }
+        }
+    };
+}
+level!();
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  changed lines: 2; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 1 open difference(s) (R119-10); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped
+  real edits:
+  item `depot::level!`:
+  ◆ f1 replace (Semilla; R90.2-6, no MIR element; the matcher): changed macro `level`: [1] → [2] [declaration · no compare]
+        [1] macro_rules! level { () => { impl<T> Level for Gauge<T> { /// Gives the level. /// /// ``` /// let _ = 1; /// ``` fn level(&self) -> u32 { 1 } } }; }
+        [2] macro_rules! level { () => { impl<T> Level for Gauge<T> { /// Gives the level. /// /// ``` /// let _ = 2; /// ``` fn level(&self) -> u32 { 1 } } }; }
+      proposed by Semilla, not confirmed by the agent: an edit with no compare of its compiled code: Semilla does not say that the compiled code is equal; the note gives the cause; to confirm it: `s.changed("depot::level!", "");`
+      expansion: `level!()` at `depot::level!#0` (src/lib.rs:21): expansion changed: doc test of `depot::<Gauge as Level>::level` changed (rustdoc names it `Gauge<T>::level`; no item joins the name) [docs]
+      note: no compare: the build check of the step does not compile doc tests (`cargo test --doc` compiles them)
+  cover: each of the 2 changed line(s) is in a fact
+  map check: 0 compiled difference(s): 0 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  expansions: 1 changed
+    `level!()` at `depot::level!#0` (src/lib.rs:21): expansion changed: `macro_rules! level` (src/lib.rs:7): doc test of `depot::<Gauge as Level>::level` changed (rustdoc names it `Gauge<T>::level`; no item joins the name) [docs]; from `macro_rules! level` (src/lib.rs:7)
+  expanded code with no entry: open: a changed definition on its chain (`level`: the `macro_rules!` definition at src/lib.rs:7 changes): `/// Gives the level. … /// let _ = 1;` → `/// Gives the level. … /// let _ = 2;` in the expanded code of `level!` at src/lib.rs:21; a proposal, not a guarantee (R119-10)
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 2 proposed by Semilla (1 statement)
+=== positions
+◆ f1 replace (Semilla; R90.2-6, no MIR element; the matcher): changed macro `level`: [1] → [2] [declaration · no compare]
+    lines: src/lib.rs:13, src/lib.rs:-13

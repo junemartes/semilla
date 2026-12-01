@@ -1,0 +1,84 @@
+note: an attribute macro makes its item again from the text, so each token of the output has the span of the call: the doc comment of the input changes its code block, and the record lists the changed doc test of the made item
+=== both Cargo.toml
+[workspace]
+members = ["depot", "depot_macros"]
+resolver = "2"
+=== both depot_macros/Cargo.toml
+[package]
+name = "depot_macros"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+proc-macro = true
+=== both depot_macros/src/lib.rs
+use proc_macro::TokenStream;
+
+/// The item again from its text: each token has the span of the call.
+#[proc_macro_attribute]
+pub fn again(_attr: TokenStream, item: TokenStream) -> TokenStream {
+    item.to_string().parse().unwrap()
+}
+
+/// An empty impl of a trait of the crate `depot`.
+#[proc_macro_derive(Gauge)]
+pub fn gauge(item: TokenStream) -> TokenStream {
+    let text = item.to_string();
+    let name = text.split_whitespace().skip_while(|word| *word != "struct").nth(1).unwrap().trim_end_matches(';');
+    format!("impl crate::Gauge for {name} {{}}").parse().unwrap()
+}
+=== both depot/Cargo.toml
+[package]
+name = "depot"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+depot_macros = { path = "../depot_macros" }
+=== old depot/src/lib.rs
+/// Gives the level.
+///
+/// ```
+/// let _ = depot::level(1);
+/// ```
+#[depot_macros::again]
+pub fn level(n: u32) -> u32 {
+    n + 1
+}
+=== new depot/src/lib.rs
+/// Gives the level.
+///
+/// ```
+/// let _ = depot::level(2);
+/// ```
+#[depot_macros::again]
+pub fn level(n: u32) -> u32 {
+    n + 1
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  changed lines: 2; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped
+  real edits:
+  item `depot::level`:
+  ◆ f1 replace (Semilla; R90.2-6, no MIR element; the matcher): doc test of `depot::level` changed [docs · no compare]
+      proposed by Semilla, not confirmed by the agent: an edit with no compare of its compiled code: Semilla does not say that the compiled code is equal; the note gives the cause; to confirm it: `s.changed("depot::level", "");`
+      expansion: `#[depot_macros::again]` at `depot::level` (depot/src/lib.rs:6): expansion changed: doc test of `depot::level` changed [docs]
+      note: no compare: the build check of the step does not compile doc tests (`cargo test --doc` compiles them)
+      changed doc lines (`-` old, `+` new):
+        @@ line 4 @@
+        - /// let _ = depot::level(1);
+        + /// let _ = depot::level(2);
+  cover: each of the 2 changed line(s) is in a fact
+  map check: 0 compiled difference(s): 0 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  expansions: 1 changed, 1 equal
+    `#[depot_macros::again]` at `depot::level` (depot/src/lib.rs:6): expansion changed: `attribute macro depot_macros::again` (depot_macros/src/lib.rs:5): doc test of `depot::level` changed [docs]; the input of the call changes
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 2 proposed by Semilla (1 statement)
+=== positions
+◆ f1 replace (Semilla; R90.2-6, no MIR element; the matcher): doc test of `depot::level` changed [docs · no compare]
+    lines: depot/src/lib.rs:4, depot/src/lib.rs:-4

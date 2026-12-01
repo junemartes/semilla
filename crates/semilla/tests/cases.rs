@@ -824,7 +824,9 @@ fn equal_label_problems(output: &str) -> Vec<String> {
 /// from one value. No entry has the tag "code equal" with a line that says that its compiled code
 /// differs ("judgment: different", "equivalence: MIR changes", "differs under the name map"), and no entry has
 /// the tag "code different" with the line "equivalence: equivalent (proved by equal MIR)". No
-/// entry of code that no checked configuration compiles has the mark "syntax only".
+/// entry of code that no checked configuration compiles has the mark "syntax only". [R123-19] No
+/// entry with a line of a changed doc test (its own text, or a line of the code of a macro call
+/// that it owns: the record of rustdoc differs in the doc test) has the mark "syntax only".
 fn tag_problems(output: &str) -> Vec<String> {
     facts(output)
         .iter()
@@ -843,10 +845,15 @@ fn tag_problems(output: &str) -> Vec<String> {
                     .subs
                     .iter()
                     .any(|sub| sub.starts_with("note: no compare: no checked configuration compiles"));
+            let doc_test = fact.head.contains(", syntax only (")
+                && std::iter::once(&fact.head)
+                    .chain(fact.subs.iter())
+                    .any(|line| line.contains("doc test of `"));
             [
                 (equal, "the tag \"code equal\" and a line of different compiled code"),
                 (different, "the tag \"code different\" and the line of equal MIR"),
                 (inactive, "the mark \"syntax only\" on code that no checked configuration compiles"),
+                (doc_test, "the mark \"syntax only\" on an entry with a changed doc test"),
             ]
             .into_iter()
             .find(|(found, _)| *found)

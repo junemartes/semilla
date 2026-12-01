@@ -1,0 +1,67 @@
+note: control: the doc text of the method of a generic impl that a macro makes changes outside its code block: the doc tests at the call are equal in the two records, so the guarantee stays
+=== both Cargo.toml
+[package]
+name = "depot"
+version = "0.1.0"
+edition = "2021"
+=== old src/lib.rs
+pub struct Gauge<T>(pub T);
+
+macro_rules! gauge {
+    () => {
+        impl<T: Copy> Gauge<T> {
+            /// Gives the level.
+            ///
+            /// ```
+            /// assert_eq!(depot::Gauge(1).level(), 1);
+            /// ```
+            pub fn level(&self) -> T {
+                self.0
+            }
+        }
+    };
+}
+gauge!();
+=== new src/lib.rs
+pub struct Gauge<T>(pub T);
+
+macro_rules! gauge {
+    () => {
+        impl<T: Copy> Gauge<T> {
+            /// Gives the level of a tank.
+            ///
+            /// ```
+            /// assert_eq!(depot::Gauge(1).level(), 1);
+            /// ```
+            pub fn level(&self) -> T {
+                self.0
+            }
+        }
+    };
+}
+gauge!();
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  changed lines: 2; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 2; guaranteed by Semilla: 2 (1 entry); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 1 open difference(s) (R119-10); changed nodes: 1 in 1 entries, 0 real edits, 0 not mapped
+  syntax only:
+  item `depot::gauge!`:
+  ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): changed macro `gauge`: [1] → [2] [declaration · code equal]
+        [1] macro_rules! gauge { () => { impl<T: Copy> Gauge<T> { /// Gives the level. /// /// ``` /// assert_eq!(depot::Gauge(1).level(), 1); /// ``` pub fn level(&self) -> T { self.0 } } }; }
+        [2] macro_rules! gauge { () => { impl<T: Copy> Gauge<T> { /// Gives the level of a tank. /// /// ``` /// assert_eq!(depot::Gauge(1).level(), 1); /// ``` pub fn level(&self) -> T { self.0 } } }; }
+      guaranteed by Semilla: syntax only: no MIR element (declaration)
+      expansion: `gauge!()` at `depot::gauge!#0` (src/lib.rs:17): expansion changed: changed docs `/// Gives the level. /// /// ```/// assert_eq!(depot::Gauge(1).level(), 1); /// ```` → `/// Gives the level of a tank. /// /// ```/// assert_eq!(depot::Gauge(1).level(), 1); /// ```` [docs]
+  cover: each of the 2 changed line(s) is in a fact
+  map check: 0 compiled difference(s): 0 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  expansions: 1 changed
+    `gauge!()` at `depot::gauge!#0` (src/lib.rs:17): expansion changed: `macro_rules! gauge` (src/lib.rs:3): changed docs `/// Gives the level. /// /// ```/// assert_eq!(depot::Gauge(1).level(), 1); /// ```` → `/// Gives the level of a tank. /// /// ```/// assert_eq!(depot::Gauge(1).level(), 1); /// ```` [docs]; from `macro_rules! gauge` (src/lib.rs:3)
+  expanded code with no entry: open: a changed definition on its chain (`gauge`: the `macro_rules!` definition at src/lib.rs:3 changes): `/// Gives the level.` → `/// Gives the level of a tank.` in the expanded code of `gauge!` at src/lib.rs:17; a proposal, not a guarantee (R119-10)
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 0 proposed by Semilla (0 statements)
+=== positions
+◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): changed macro `gauge`: [1] → [2] [declaration · code equal]
+    lines: src/lib.rs:6, src/lib.rs:-6

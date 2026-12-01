@@ -567,14 +567,21 @@ pub fn diff_maps(before: &Workspace, after: &Workspace, renames: &Renames) -> (V
     inner_attr_edits(before, after, renames, &skip, &mut edits);
     edits.extend(file_edits(before, after));
     // [R123-13] The doc tests of each doc edit, from the doc test records of the two trees.
-    edits.iter_mut().filter(|edit| edit.kind == EditKind::Docs).for_each(|edit| {
-        let (old, new) = (edit.before.as_ref().map(|a| a.item.clone()), edit.after.as_ref().map(|a| a.item.clone()));
-        let (old, new) = (old.or_else(|| new.clone()).unwrap_or_default(), new.unwrap_or_default());
-        let file = edit.file.as_deref().unwrap_or("");
-        let inner = |side: &Workspace, path: &str| side.inner_attrs.get(path).is_some_and(|(at, _)| at == file);
-        let inner = inner(after, &new) || inner(before, &old);
-        edit.doc_tests = crate::doc::DocTests::of(before, &old, after, &new, inner);
-    });
+    // [R123-20] An edit of the attributes of an item can hold a doc text too
+    // (`#[cfg_attr(…, doc = …)]`): it is a doc test change when the records of the two trees differ
+    // in a doc test of the item.
+    edits
+        .iter_mut()
+        .filter(|edit| matches!(edit.kind, EditKind::Docs | EditKind::Attrs))
+        .for_each(|edit| {
+            let (old, new) = (edit.before.as_ref().map(|a| a.item.clone()), edit.after.as_ref().map(|a| a.item.clone()));
+            let (old, new) = (old.or_else(|| new.clone()).unwrap_or_default(), new.unwrap_or_default());
+            let file = edit.file.as_deref().unwrap_or("");
+            let inner = |side: &Workspace, path: &str| side.inner_attrs.get(path).is_some_and(|(at, _)| at == file);
+            let inner = inner(after, &new) || inner(before, &old);
+            let tests = crate::doc::DocTests::of(before, &old, after, &new, inner);
+            edit.doc_tests = tests.filter(|tests| edit.kind == EditKind::Docs || matches!(tests, crate::doc::DocTests::Change { .. }));
+        });
     (edits, maps)
 }
 

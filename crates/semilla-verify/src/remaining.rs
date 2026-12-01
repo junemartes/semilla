@@ -1717,6 +1717,7 @@ mod tests {
             sentence_templates: BTreeMap::default(),
             edit_lines: EditLines::default(),
             pair_gates: Vec::new(),
+            doc_test_facts: std::collections::BTreeSet::new(),
         }
     }
 
