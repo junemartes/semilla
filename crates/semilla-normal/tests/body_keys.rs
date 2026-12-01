@@ -174,6 +174,13 @@ fn a_change_of_an_input_gives_a_new_key_and_an_equal_tree_gives_pointers() {
     let (first, _) = keys(&scratch, &constant, &[]);
     let (second, _) = keys(&scratch, &constant.replace("= 3;", "= 4;"), &[]);
     assert_ne!(key_of(&first, "keys::reads"), key_of(&second, "keys::reads"));
+    // A static whose value points to memory that can change: the compiler makes a nested static
+    // for that memory, with no declaration and no type. The build gives the key of each body.
+    let nested = format!(
+        "{BASE}\npub static mut BUF: &mut [u8] = &mut [0; 4];\n\npub fn first() -> u8 {{\n    // SAFETY: the crate has one thread.\n    unsafe {{ (*std::ptr::addr_of!(BUF))[0] }}\n}}\n"
+    );
+    let (with_nested, _) = keys(&scratch, &nested, &[]);
+    assert!(with_nested.contains_key("keys::first"), "{with_nested:?}");
     // A constant of a trait with no default: the value of the local impl is a part of the key
     // of its reader (and the key asks the compiler for no body of the trait constant).
     let traited = format!(
