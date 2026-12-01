@@ -69,12 +69,12 @@ build check: passes (the build of the compiled check)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
   changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
-    MIR changes with no claim: `shop::price` (shop/src/lib.rs:5): no template: the check of the intent files stops before the templates: the compile of the facade `before` failed (error[E0460]: found possibly newer version of crate `depot` which `shop` depends on)
+    MIR changes with no claim: `shop::price` (shop/src/lib.rs:5): the full compare: `#[same(shop::price)] fn price_same() {}`; a difference: `#[change(shop::price)] fn price_change() -> bool { … }` or `#[different(shop::price)] fn price_different() -> bool { … }`
   changed lines: 2; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 0 open difference(s), 1 copied edit(s) (R119-10); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 2 in entries (1 implicit), 0 in the section of R92.4-1
   real edits:
   item `shop::price`:
   ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): replace macro input `twice!(<(u8, u8)>::size())` → `twice!(<(u8, u8, u8)>::size())` at `shop::price/tail` [macro · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed call target (`<(u8, u8) as Size>::size` → `<(u8, u8, u8) as Size>::size`), 1 changed check (`overflow: <(u8, u8)>::size() * 2` → `overflow: <(u8, u8, u8)>::size() * 2`, implicit)); to confirm it: `s.changed("shop::price", "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed call target (`<(u8, u8) as Size>::size` → `<(u8, u8, u8) as Size>::size`), 1 changed check (`overflow: <(u8, u8)>::size() * 2` → `overflow: <(u8, u8, u8)>::size() * 2`, implicit)); to confirm it: `s.changed(after::shop::price, "");`
       affected bodies: shop::price
       graph: same structure: 1 changed call target (`<(u8, u8) as Size>::size` → `<(u8, u8, u8) as Size>::size`), 1 changed check (`overflow: <(u8, u8)>::size() * 2` → `overflow: <(u8, u8, u8)>::size() * 2`, implicit)
       control flow: ~ call `<(u8, u8) as Size>::size` → `<(u8, u8, u8) as Size>::size` (shop/src/lib.rs:-5, shop/src/lib.rs:5)

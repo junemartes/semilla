@@ -866,49 +866,32 @@ pub fn run_cargo_check_delta_config_with<L: UnitListener>(
 
 /// [R78.1-2] The second check build of the old tree for the intent crate (option B of the user,
 /// 2026-11-26): `cargo check --workspace` of the tree in its own target folder, in the sandbox
-/// of a check build, with the driver as the wrapper of the members: each member in `names` gets
+/// of a check build, with the driver as the wrapper of each crate: each renamed crate gets
 /// the `-C metadata` value `semilla-intent-before`, so rustc gives it a new crate identity (also
 /// in its definition hashes and in the symbol of a proc-macro crate). No file is patched, and
-/// the builds of the step stay as they are. The result is the messages of cargo.
+/// the builds of the step stay as they are. The result is the messages of cargo and the names of
+/// the renamed members.
+///
+/// [R126-1] The renamed members are the members of `names` and each crate of the workspace
+/// that they depend on, by the unit graph of the same command (`units::renamed_closure`).
 ///
 /// [R107.1-1] `config` selects the configuration of the build (the profile and the features of
 /// the configuration of the intent crate).
 ///
 /// # Errors
 /// Returns an error when the driver or the sandbox cannot start, or when the build fails.
-pub fn intent_second_build(workspace: &Path, target_dir: &Path, names: &[String], config: &Configuration) -> Result<String> {
-    let driver = find_driver()?;
-    let root = toolchain_root()?;
-    std::fs::create_dir_all(target_dir)?;
-    let target_dir = std::fs::canonicalize(target_dir)?;
-    let temporary = target_dir.join("tmp");
-    std::fs::create_dir_all(&temporary)?;
-    CARGO_RUNS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let workspace_real = std::fs::canonicalize(workspace).unwrap_or_else(|_| workspace.to_path_buf());
-    let mut read = read_list(&workspace_real, &root);
-    read.push(driver.clone());
-    let mut sandbox = crate::sandbox::Sandbox {
-        folders: vec![target_dir.clone()],
-        files: Vec::new(),
-        read,
-    };
-    let lock = workspace.join("Cargo.lock");
-    if !lock.exists() && std::fs::write(&lock, "").is_ok() {
-        sandbox.files.push(lock);
+pub fn intent_second_build(workspace: &Path, target_dir: &Path, names: &[String], config: &Configuration) -> Result<(String, Vec<String>)> {
+    let build = SecondBuild::new(workspace, target_dir, config)?;
+    let graph = crate::sandbox::run_and_stop(&mut build.command(&["-Z", "unstable-options", "--unit-graph"], names)?).context("cannot run cargo")?;
+    if !graph.status.success() {
+        bail!(
+            "cargo gives no unit graph of the old tree: {}",
+            String::from_utf8_lossy(&graph.stderr).trim()
+        );
     }
-    let mut command = sandbox
-        .command(root.join("bin/cargo"))
-        .map_err(|cause| anyhow::anyhow!("cannot start the sandbox for the second build: {cause}"))?;
-    command.args(["check", "--workspace", "--quiet", "--offline", "--message-format=json"]);
-    command.args(config.cargo_args());
-    command.arg("--target-dir").arg(&target_dir).current_dir(workspace);
-    build_environment(&mut command, &root, Some(&temporary));
-    command
-        .env("RUSTC_WORKSPACE_WRAPPER", &driver)
-        .env("SEMILLA_INTENT_METADATA", "semilla-intent-before")
-        .env("SEMILLA_INTENT_RENAME", names.join(","))
-        .env("RUSTC_ICE", "0");
-    let output = crate::sandbox::run_and_stop(&mut command).context("cannot run cargo")?;
+    let names = units::renamed_closure(&String::from_utf8_lossy(&graph.stdout), names)?;
+    CARGO_RUNS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let output = crate::sandbox::run_and_stop(&mut build.command(&[], &names)?).context("cannot run cargo")?;
     let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
     if !output.status.success() {
         bail!(
@@ -917,7 +900,73 @@ pub fn intent_second_build(workspace: &Path, target_dir: &Path, names: &[String]
             error_text(&stdout, &String::from_utf8_lossy(&output.stderr))
         );
     }
-    Ok(stdout)
+    Ok((stdout, names))
+}
+
+/// [R78.1-2] The settings of the second check build of the old tree: the folders, the driver,
+/// the toolchain, and the sandbox.
+struct SecondBuild<'a> {
+    workspace: &'a Path,
+    target_dir: PathBuf,
+    temporary: PathBuf,
+    driver: PathBuf,
+    root: PathBuf,
+    sandbox: crate::sandbox::Sandbox,
+    config: &'a Configuration,
+}
+
+impl<'a> SecondBuild<'a> {
+    fn new(workspace: &'a Path, target_dir: &Path, config: &'a Configuration) -> Result<Self> {
+        let driver = find_driver()?;
+        let root = toolchain_root()?;
+        std::fs::create_dir_all(target_dir)?;
+        let target_dir = std::fs::canonicalize(target_dir)?;
+        let temporary = target_dir.join("tmp");
+        std::fs::create_dir_all(&temporary)?;
+        let workspace_real = std::fs::canonicalize(workspace).unwrap_or_else(|_| workspace.to_path_buf());
+        let mut read = read_list(&workspace_real, &root);
+        read.push(driver.clone());
+        let mut sandbox = crate::sandbox::Sandbox {
+            folders: vec![target_dir.clone()],
+            files: Vec::new(),
+            read,
+        };
+        let lock = workspace.join("Cargo.lock");
+        if !lock.exists() && std::fs::write(&lock, "").is_ok() {
+            sandbox.files.push(lock);
+        }
+        Ok(SecondBuild {
+            workspace,
+            target_dir,
+            temporary,
+            driver,
+            root,
+            sandbox,
+            config,
+        })
+    }
+
+    /// The cargo command of the build with the arguments `more`; each member of `names` gets a
+    /// new identity.
+    fn command(&self, more: &[&str], names: &[String]) -> Result<crate::sandbox::BuildCommand> {
+        let mut command = self
+            .sandbox
+            .command(self.root.join("bin/cargo"))
+            .map_err(|cause| anyhow::anyhow!("cannot start the sandbox for the second build: {cause}"))?;
+        command.args(["check", "--workspace", "--quiet", "--offline", "--message-format=json"]);
+        command.args(self.config.cargo_args());
+        command.args(more);
+        command.arg("--target-dir").arg(&self.target_dir).current_dir(self.workspace);
+        build_environment(&mut command, &self.root, Some(&self.temporary));
+        command
+            // [R126-1] The wrapper of each crate: a renamed crate of the registry gets its new
+            // identity too.
+            .env("RUSTC_WRAPPER", &self.driver)
+            .env("SEMILLA_INTENT_METADATA", "semilla-intent-before")
+            .env("SEMILLA_INTENT_RENAME", names.join(","))
+            .env("RUSTC_ICE", "0");
+        Ok(command)
+    }
 }
 
 /// A check build that cargo ran and that failed, with the standard output of cargo.

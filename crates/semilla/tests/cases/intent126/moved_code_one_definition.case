@@ -1,0 +1,89 @@
+note: R126-2 control: the same false extract in a module with one definition; the cause names no definition
+option: --intent
+option: .semilla/intent/step.rs
+=== both Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+
+=== both .gitignore
+/.semilla/
+=== old src/lib.rs
+pub mod word {
+    pub fn fwd(x: u32) -> u32 {
+        let y = x.wrapping_mul(3).wrapping_add(7);
+        y.rotate_left(5) ^ x
+    }
+}
+=== new src/lib.rs
+pub mod word {
+    pub fn fwd(x: u32) -> u32 {
+        let y = helper(x);
+        y.rotate_left(5) ^ x
+    }
+
+    pub fn helper(x: u32) -> u32 {
+        x.wrapping_mul(3).wrapping_add(9)
+    }
+}
+=== new .semilla/intent/step.rs
+/// A helper for the first part.
+fn helper_first(s: &mut Step) {
+    s.moved_code((before::shop::word::fwd,), (after::shop::word::fwd, after::shop::word::helper), "The first part gets a name.");
+}
+=== expected
+exit: 1
+rejected: step 0 "the change" is not stored
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  ✗ fact a1 of the agent is false: `--same 'extract shop::word::fwd shop::word::helper'`
+  ✗ the intent claim i1 `#[extract(shop::word::fwd, shop::word::helper)] fn helper_first__moved_code_1()` (.semilla/intent/step.rs:3): false: the check of `--same 'extract shop::word::fwd shop::word::helper'` fails (fact a1 of the agent: false: the syntax shows no moved code (R110.1-5): the body of `shop::word::helper` (each parameter a hole) fits no run of the code of the old `shop::word::fwd`; the first changed node of the body: `x . wrapping_mul (3 . wrapping_add (7` at `shop::word::fwd/S0/init`)
+
+  facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
+  ✗ a1 same: extract `shop::word::fwd` into `shop::word::helper` (false: the syntax shows no moved code (R110.1-5): the body of `shop::word::helper` (each parameter a hole) fits no run of the code of the old `shop::word::fwd`; the first changed node of the body: `x . wrapping_mul (3 . wrapping_add (7` at `shop::word::fwd/S0/init`)
+  intent (1 claim(s); a claim is a proof only if it is proved):
+  ✗ i1 `#[extract(shop::word::fwd, shop::word::helper)] fn helper_first__moved_code_1()` (.semilla/intent/step.rs:3): false: the check of `--same 'extract shop::word::fwd shop::word::helper'` fails (fact a1 of the agent: false: the syntax shows no moved code (R110.1-5): the body of `shop::word::helper` (each parameter a hole) fits no run of the code of the old `shop::word::fwd`; the first changed node of the body: `x . wrapping_mul (3 . wrapping_add (7` at `shop::word::fwd/S0/init`)
+      the input is an exact input of the two versions: correct the claim or the code
+  semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
+    ✗ false: i1 `#[extract(shop::word::fwd, shop::word::helper)] fn helper_first__moved_code_1()`: the check of `--same 'extract shop::word::fwd shop::word::helper'` fails (fact a1 of the agent: false: the syntax shows no moved code (R110.1-5): the body of `shop::word::helper` (each parameter a hole) fits no run of the code of the old `shop::word::fwd`; the first changed node of the body: `x . wrapping_mul (3 . wrapping_add (7` at `shop::word::fwd/S0/init`)
+    changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
+      MIR changes with no claim: `shop::word::fwd` (src/lib.rs:2): the full compare: `#[same(shop::word::fwd)] fn fwd_same() {}`; a difference: `#[change(shop::word::fwd)] fn fwd_change(x: u32) -> bool { … }` or `#[different(shop::word::fwd)] fn fwd_different() -> bool { … }`
+      MIR changes with no claim: `shop::word::helper` (src/lib.rs:7): an added body: `#[new(shop::word::helper)] fn helper_new(x: u32) -> bool { let new = after::shop::word::helper(x); true }`
+  changed lines: 6; stated: 0 (form: 0, sentence only: 0; 1 statement, 1 explain no line); for Semilla: 6; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 6 (2 statements); no proposal: 0 (0 hunks); changed nodes: 2 in 3 entries, 1 real edits, 0 not mapped; control-flow changes: 15 in entries (0 implicit, 6 explained by the check of a transformation), 0 in the section of R92.4-1
+  what each statement proves:
+  s.moved_code at .semilla/intent/step.rs:3 (group `helper_first`, a1): false; only it explains 0 changed line(s)
+  cause: the syntax shows no moved code (R110.1-5): the body of `shop::word::helper` (each parameter a hole) fits no run of the code of the old `shop::word::fwd`; the first changed node of the body: `x . wrapping_mul (3 . wrapping_add (7` at `shop::word::fwd/S0/init`
+  no proposal: 0 of 6 changed line(s) after the file
+  real edits:
+  item `shop::word::fwd`:
+  ◆ f3 replace (Semilla; R94.1-2, 2 MIR element place(s) that differ after the callee is put in at the call): the code of the extract of `shop::word::helper` that the MIR does not explain: `x.wrapping_mul(3).wrapping_add(7)` → `x.wrapping_mul(3).wrapping_add(9)` [semantics · code different]
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 2 point(s) go away and 2 point(s) come in (graph: +2 calls, −2 calls, +2 arrows, −3 arrows); to confirm it: `s.changed("shop::word::helper", ""); s.changed(after::shop::word::fwd, "");`; the statement a1 that names it is false: its places are a part of the rest (R106.2-3)
+      affected bodies: shop::word::fwd
+      graph: +2 calls, −2 calls, +2 arrows, −3 arrows
+      control flow: − call `num::<impl u32>::wrapping_mul` (src/lib.rs:-3): return → call `num::<impl u32>::wrapping_add`
+      control flow: − call `num::<impl u32>::wrapping_add` (src/lib.rs:-3): return → call `num::<impl u32>::rotate_left`
+      control flow: − arrow entry (src/lib.rs:-2) → call `num::<impl u32>::wrapping_mul` (src/lib.rs:-3)
+      control flow: … 2 more (semilla expand --step 0)
+  transformations:
+  item `shop::word::fwd`:
+  ◆ f1 extract (Semilla; R94.1-1, the MIR of `shop::word::helper` put in at the call explains 1 element place(s); 2 element place(s) differ: a real edit of its own (R94.1-2); the callee is public: a different crate can call it; part 1 of 2 of one statement of the agent: f1, f2 (R120.10-1); the compiled code of this entry and of f2 is one extract of a statement of the agent (R106.15-2)): changed expression `x.wrapping_mul(3).wrapping_add(7)` → `helper(x)` at `shop::word::fwd/S0/init` [semantics · code different]
+      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.changed(after::shop::word::fwd, "");`; the statement a1 that names it is false: its places are a part of the rest (R106.2-3)
+      affected bodies: shop::word::fwd
+      graph: no change after the check: the check of the extract explains 3 graph change(s)
+      equivalence: MIR changes
+  item `shop::word::helper`:
+  ◆ f2 extract (Semilla; R94.1-1, the new callee of the extract in `shop::word::fwd`; the callee is public: a different crate can call it; part 2 of 2 of one statement of the agent: f1, f2 (R120.10-1); the compiled code of this entry and of f1 is one extract of a statement of the agent (R106.15-2)): added `shop::word::helper` (the public API changes: a different crate can now use the item) [added · code different]
+      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.changed("shop::word", ""); s.changed("shop::word::helper", "");`; the statement a1 that names it is false: its places are a part of the rest (R106.2-3)
+      affected bodies: shop::word::helper
+      graph: no change after the check: the check of the extract explains 3 graph change(s)
+      ! public API: the compare does not cover the code of a different crate
+  cover: each of the 6 changed line(s) is in a fact
+  map check: 2 compiled difference(s): 2 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  control flow: 2 bodies
+    shop::word::fwd (src/lib.rs:2): graph changes: −2 calls, −3 arrows; explained by f1 (3 graph changes); MIR changes
+    shop::word::helper (src/lib.rs:7): graph added: +2 calls, +2 arrows; explained by f2 (3 graph changes)
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+correct the intent file `.semilla/intent/step.rs` (each error and each false statement is above; `semilla intent check .semilla/intent/step.rs` checks the references and the types), then run: semilla step 'the change' --intent '.semilla/intent/step.rs'
+=== positions
+none: the runner has no accepted step for this case

@@ -12,7 +12,8 @@
 //!   (with the disambiguator of the compiler: `shop::{impl#0}::m`), the kind, the place (for
 //!   an item from an expansion: the place of the outermost macro call), and for an item from an
 //!   expansion the macro, its definition, and if the macro is of this crate; for an impl its
-//!   self type and its trait, as the resolver gives them;
+//!   self type and its trait, as the resolver gives them; for an item with a true `cfg`, the
+//!   text of its condition (R126-2);
 //! - `names`: what each module of the crate exports: each name with its namespace, the item that
 //!   it refers to, and how (`d` a definition, `u` a `use` line, `g` a glob import, `e` an
 //!   `extern crate` line, `m` a macro export); the visibility of the name in the module; and
@@ -60,6 +61,10 @@ struct Item {
     /// impl).
     #[serde(skip_serializing_if = "Option::is_none")]
     i: Option<Head>,
+    /// [R126-2] The text of the condition of each true `cfg` of the item (the trace of the
+    /// expansion), joined with `, `.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    c: Option<String>,
 }
 
 /// One name that a module exports.
@@ -116,6 +121,8 @@ struct Walk<'a> {
     assoc: Vec<(rustc_ast::NodeId, rustc_span::Span)>,
     /// The node id and the head of each impl.
     impls: Vec<(rustc_ast::NodeId, &'a rustc_ast::Impl)>,
+    /// [R126-2] The node id of each item with a true `cfg`, and the text of its condition.
+    cfgs: Vec<(rustc_ast::NodeId, String)>,
 }
 
 impl<'a> Walk<'a> {
@@ -128,6 +135,10 @@ impl<'a> Walk<'a> {
 
     fn item(&mut self, item: &'a rustc_ast::Item) {
         use rustc_ast::{ItemKind, ModKind};
+        let conditions: Vec<String> = item.attrs.iter().filter_map(Self::condition).collect();
+        if !conditions.is_empty() {
+            self.cfgs.push((item.id, conditions.join(", ")));
+        }
         match &item.kind {
             ItemKind::Impl(value) => {
                 self.impls.push((item.id, value));
@@ -136,6 +147,18 @@ impl<'a> Walk<'a> {
             ItemKind::Trait(value) => self.assoc.extend(value.items.iter().map(|inner| (inner.id, inner.span))),
             ItemKind::Mod(_, _, ModKind::Loaded(inner, ..)) => self.items(inner),
             _ => {}
+        }
+    }
+
+    /// [R126-2] The text of the condition of a true `cfg`: the expansion replaces the attribute
+    /// with its trace.
+    fn condition(attr: &rustc_ast::Attribute) -> Option<String> {
+        match &attr.kind {
+            rustc_ast::AttrKind::Synthetic(synthetic) => match &**synthetic {
+                rustc_ast::SyntheticAttr::CfgTrace(entry) => Some(crate::names::cfg_text(entry)),
+                rustc_ast::SyntheticAttr::CfgAttrTrace(_) => None,
+            },
+            _ => None,
         }
     }
 }
@@ -167,9 +190,10 @@ impl Front<'_, '_> {
             .iter()
             .filter_map(|(def, item)| def.map(|def| self.item(def, (item.file.clone(), item.line, item.col), item.test)))
             .collect();
-        let (associated, heads) = self.associated();
+        let (associated, heads, cfgs) = self.associated();
         for item in &mut items {
             item.i = heads.get(&item.p).cloned();
+            item.c = cfgs.get(&item.p).cloned();
         }
         items.extend(associated);
         let modules: Vec<LocalDefId> = std::iter::once(CRATE_DEF_ID)
@@ -219,8 +243,15 @@ impl Front<'_, '_> {
 
     /// The associated items of the impls and the traits that the list of the made items does
     /// not have (an item that no macro call makes), from the syntax tree after the expansion:
-    /// the resolver gives their def ids, so no query of the type check runs.
-    fn associated(&self) -> (Vec<Item>, std::collections::HashMap<String, Head>) {
+    /// the resolver gives their def ids, so no query of the type check runs. [R126-2] Also the
+    /// condition of each item with a true `cfg`, by its def path.
+    fn associated(
+        &self,
+    ) -> (
+        Vec<Item>,
+        std::collections::HashMap<String, Head>,
+        std::collections::HashMap<String, String>,
+    ) {
         let made: std::collections::HashSet<LocalDefId> = self.made.iter().filter_map(|(def, _)| *def).collect();
         let (resolver, krate) = self.tcx.resolver_for_lowering();
         let (resolver, krate) = (resolver.borrow(), krate.borrow());
@@ -231,6 +262,11 @@ impl Front<'_, '_> {
             .iter()
             .filter_map(|(id, head)| Some((self.path(resolver.owners.get(id)?.def_id.to_def_id()), self.head(&resolver, head))))
             .collect();
+        let cfgs = found
+            .cfgs
+            .iter()
+            .filter_map(|(id, text)| Some((self.path(resolver.owners.get(id)?.def_id.to_def_id()), text.clone())))
+            .collect();
         let items = found
             .assoc
             .into_iter()
@@ -238,7 +274,7 @@ impl Front<'_, '_> {
             .filter(|(def, _)| !made.contains(def))
             .filter_map(|(def, span)| Some(self.item(def, crate::made::place(self.tcx, span)?, false)))
             .collect();
-        (items, heads)
+        (items, heads, cfgs)
     }
 
     /// The self type and the trait of one impl, as the resolver gives them.
@@ -289,6 +325,7 @@ impl Front<'_, '_> {
             t: test,
             m,
             i: None,
+            c: None,
         }
     }
 

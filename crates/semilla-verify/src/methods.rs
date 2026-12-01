@@ -1018,6 +1018,10 @@ pub(crate) fn apply(input: &StepInput, bodies: &impl crate::BodyOracle, outcome:
         entry.check = crate::cases::string_constants(&entry.check);
     }
     report.method_calls = found;
+    crate::astmap::Named {
+        trees: [input.before, input.after],
+    }
+    .report(report);
 }
 
 #[cfg(test)]

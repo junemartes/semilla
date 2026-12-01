@@ -58,13 +58,13 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   ✗ fact a2 of the agent is false: `--change 'shop::word::gone=A path that no version has.'`
 
   facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
-  ✓ a1 same: rewrite `fn offset_nine__rewritten_in_1` (the closure form, .semilla/intent/step.rs) (holds: the closure pair fits 1 site(s) by the syntax, each with one binding (R110.1-1): `shop::word#1::fwd` (src/lib.rs:-12))
+  ✓ a1 same: rewrite `fn offset_nine__rewritten_in_1` (the closure form, .semilla/intent/step.rs) (holds: the closure pair fits 1 site(s) by the syntax, each with one binding (R110.1-1): `shop::word::fwd` (src/lib.rs:-12); `shop::word` is the definition at src/lib.rs:10 with `cfg(not(feature = "tables"))`, the one that the checked configuration compiles (R126-2))
       places: shop::word#1::fwd/S0/init/args[0]
       entries, in the list below: f1
   ✗ a2 change: `shop::word::gone` "A path that no version has." (false: the tag `change` does not agree with the edit that Semilla sees)
       `shop::word::gone` names no item, no module, and no file of the old tree or the new tree
   intent (1 claim(s), 1 hint(s); a claim is a proof only if it is proved):
-  · i1 `#[rewrite(shop::word::fwd)] fn offset_nine__rewritten_in_1()` (.semilla/intent/step.rs:3): hint: the check of `--same 'rewrite fn offset_nine__rewritten_in_1 in .semilla/intent/step.rs'` holds (fact a1 of the agent: holds: the closure pair fits 1 site(s) by the syntax, each with one binding (R110.1-1): `shop::word#1::fwd` (src/lib.rs:-12)); a hint pairs the old and the new code and explains no body: a claim states the behavior
+  · i1 `#[rewrite(shop::word::fwd)] fn offset_nine__rewritten_in_1()` (.semilla/intent/step.rs:3): hint: the check of `--same 'rewrite fn offset_nine__rewritten_in_1 in .semilla/intent/step.rs'` holds (fact a1 of the agent: holds: the closure pair fits 1 site(s) by the syntax, each with one binding (R110.1-1): `shop::word::fwd` (src/lib.rs:-12)); a hint pairs the old and the new code and explains no body: a claim states the behavior; `shop::word` is the definition at src/lib.rs:10 with `cfg(not(feature = "tables"))`, the one that the checked configuration compiles (R126-2)
   · i2 `#[change(shop::word::gone)] fn offset_nine__changed_2()` (.semilla/intent/step.rs:4) (reason = "A path that no version has."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of its scope that nothing else explains (design 102)
   semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
     changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
@@ -84,7 +84,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   >   = note: `semilla intent explain S0112`
   what each statement proves:
   s.rewritten_in at .semilla/intent/step.rs:3 (group `offset_nine`, a1): the form holds; only it explains 2 changed line(s): src/lib.rs:12, src/lib.rs:-12
-  check: the closure pair fits 1 site(s) by the syntax, each with one binding (R110.1-1): `shop::word#1::fwd` (src/lib.rs:-12); at the first site the parameter `x` binds to `x.wrapping_mul(3)`; case table: 1 changed
+  check: the closure pair fits 1 site(s) by the syntax, each with one binding (R110.1-1): `shop::word::fwd` (src/lib.rs:-12); at the first site the parameter `x` binds to `x.wrapping_mul(3)`; case table: 1 changed; `shop::word` is the definition at src/lib.rs:10 with `cfg(not(feature = "tables"))`, the one that the checked configuration compiles (R126-2)
   judgment: different: f1: case 1 (each input): changed (the result: `Add(x, const u32 = 7)` → `Add(x, const u32 = 9)`)
   causes: no control-flow change; 0 indirect difference(s) name it as a possible cause
   s.changed at .semilla/intent/step.rs:4 (group `offset_nine`, a2): false; only it explains 0 changed line(s)

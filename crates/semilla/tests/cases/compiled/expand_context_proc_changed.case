@@ -84,8 +84,8 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       graph: no graph change of its own
       note: lines 7; the cause: the edit of this body at depot/src/lib.rs:5 (the step changes no other input of the body) (with the build code of step 0)
   changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
-    MIR changes with no claim: `depot::here` (depot/src/lib.rs:4): no template: the check of the intent files stops before the templates: the compile of the facade `before` failed (error[E0463]: can't find crate for `depot` which `shop` depends on)
-    MIR changes with no claim: `shop::one` (shop/src/lib.rs:3): no template: the check of the intent files stops before the templates: the compile of the facade `before` failed (error[E0463]: can't find crate for `depot` which `shop` depends on)
+    MIR changes with no claim: `depot::here` (depot/src/lib.rs:4): no template: error[S0112]: the scope path `before::depot::here` names no item of the version
+    MIR changes with no claim: `shop::one` (shop/src/lib.rs:3): the full compare: `#[same(shop::one)] fn one_same() {}`; a difference: `#[change(shop::one)] fn one_change() -> bool { … }` or `#[different(shop::one)] fn one_different() -> bool { … }`
   changed lines: 4; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 4; guaranteed by Semilla: 1 (1 entry); proposed by Semilla: 3 (2 statements); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 1 open difference(s) (R119-10); changed nodes: 1 in 5 entries, 3 real edits, 0 not mapped; control-flow changes: 6 in entries (6 implicit), 0 in the section of R92.4-1
   real edits:
   file `shop/src/lib.rs`:

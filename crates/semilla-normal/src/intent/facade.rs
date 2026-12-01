@@ -49,7 +49,16 @@ pub(super) fn choose_members(open: &[PathBuf; 2], before: &Libraries, after: &Li
 }
 
 /// The unit of one old member in the open folders. `None`: the file has no name.
+///
+/// [R126-1] A member that the second build renames is its copy of the second build: the
+/// renamed library of the second build loads the crates of that build only.
 fn old_member(open: &[PathBuf; 2], member: &Library, after: &Libraries, renamed: Option<&Libraries>) -> Result<Option<Unit>> {
+    if let Some(copy) = renamed.and_then(|renamed| second_build_copy(member, renamed)) {
+        let Some(name) = copy.file.file_name() else { return Ok(None) };
+        let target = open[0].join(name);
+        std::fs::copy(&copy.file, &target)?;
+        return Ok(Some((member.name.clone(), target, member.proc_macro, member.features.len())));
+    }
     let bytes = std::fs::read(&member.file).with_context(|| format!("cannot read {}", member.file.display()))?;
     let twin = after
         .members
@@ -57,16 +66,15 @@ fn old_member(open: &[PathBuf; 2], member: &Library, after: &Libraries, renamed:
         .find(|other| other.name == member.name && !member.identity.is_empty() && other.identity == member.identity);
     if let Some(twin) = twin {
         let other = std::fs::read(&twin.file)?;
-        if crate_hash(&bytes).is_some() && crate_hash(&bytes) == crate_hash(&other) {
-            // The same crate in the two trees: one crate for the two facades.
-            let path = open[1].join(twin.file.file_name().unwrap_or_default());
-            return Ok(Some((member.name.clone(), path, member.proc_macro, member.features.len())));
+        if crate_hash(&bytes).is_none() || crate_hash(&bytes) != crate_hash(&other) {
+            bail!(
+                "the old member `{}` has the crate identity of the new member and no copy of the second build",
+                member.name
+            );
         }
-        let copy = second_build_copy(member, renamed)?;
-        let Some(name) = copy.file.file_name() else { return Ok(None) };
-        let target = open[0].join(name);
-        std::fs::copy(&copy.file, &target)?;
-        return Ok(Some((member.name.clone(), target, member.proc_macro, member.features.len())));
+        // The same crate in the two trees: one crate for the two facades.
+        let path = open[1].join(twin.file.file_name().unwrap_or_default());
+        return Ok(Some((member.name.clone(), path, member.proc_macro, member.features.len())));
     }
     let Some(name) = member.file.file_name() else { return Ok(None) };
     let target = open[0].join(name);
@@ -74,27 +82,15 @@ fn old_member(open: &[PathBuf; 2], member: &Library, after: &Libraries, renamed:
     Ok(Some((member.name.clone(), target, member.proc_macro, member.features.len())))
 }
 
-/// [R78.1-2] One identity and two crate hashes: the copy of the second build, whose identity
-/// rustc made new (also the symbol of a proc-macro crate).
-fn second_build_copy<'a>(member: &Library, renamed: Option<&'a Libraries>) -> Result<&'a Library> {
-    let Some(copy) = renamed.and_then(|renamed| {
-        renamed
-            .members
-            .iter()
-            .find(|other| other.name == member.name && other.proc_macro == member.proc_macro && other.features == member.features)
-            .or_else(|| {
-                renamed
-                    .members
-                    .iter()
-                    .find(|other| other.name == member.name && other.proc_macro == member.proc_macro)
-            })
-    }) else {
-        bail!(
-            "the old member `{}` has the crate identity of the new member and no copy of the second build",
-            member.name
-        );
-    };
-    Ok(copy)
+/// [R78.1-2] [R126-1] The copy of the second build of a renamed member (its identity is new,
+/// also the symbol of a proc-macro crate): the unit with the same features first.
+fn second_build_copy<'a>(member: &Library, renamed: &'a Libraries) -> Option<&'a Library> {
+    let same = |other: &&Library| other.name == member.name && other.proc_macro == member.proc_macro;
+    renamed
+        .members
+        .iter()
+        .find(|other| same(other) && other.features == member.features)
+        .or_else(|| renamed.members.iter().find(same))
 }
 
 /// Builds the facade of one tree: a crate that names each chosen unit of the tree.
