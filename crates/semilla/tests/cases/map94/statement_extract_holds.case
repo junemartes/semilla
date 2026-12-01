@@ -47,7 +47,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
       MIR changes with no claim: `depot::part` (src/lib.rs:6): an added body: `#[new(depot::part)] fn part_new(a: u32, b: u32) -> bool { let new = after::depot::part(a, b); true }`
       MIR changes with no claim: `depot::total` (src/lib.rs:1): the full compare: `#[same(depot::total)] fn total_same() {}`; a difference: `#[change(depot::total)] fn total_change(a: u32, b: u32) -> bool { … }` or `#[different(depot::total)] fn total_different() -> bool { … }`
-  changed lines: 6; stated: 6 (form: 6, sentence only: 0; 1 statement); for Semilla: 0; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); changed nodes: 2 in 1 entries, 0 real edits, 0 not mapped; control-flow changes: 31 in entries (25 implicit, 31 explained by the check of a transformation), 0 in the section of R92.4-1
+  changed lines: 6; stated: 6 (form: 6, sentence only: 0; 1 statement); for Semilla: 0; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); changed nodes: 2 in 1 entries, 0 real edits, 0 not mapped; control-flow changes: 23 in entries (17 implicit, 23 explained by the check of a transformation), 0 in the section of R92.4-1
   what each statement proves:
   #[extract(depot::total, depot::part)] fn total_into_part at .semilla/intent/step.rs:3 (a1): the form holds; only it explains 6 changed line(s): src/lib.rs:2, src/lib.rs:5, src/lib.rs:6, src/lib.rs:7, src/lib.rs:8, src/lib.rs:-2
   check: the syntax shows the moved code of `depot::part` from `depot::total` in 2 node(s) (R110.1-5)
@@ -59,13 +59,13 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   ◆ f1 extract (a1; R94.1-1, the MIR of `depot::part` put in at the call is the MIR of the old code (3 element place(s) explained); 2 nodes; one change (R92.6-1)): changed expression `a * 3 + b` → `part(a, b)` at `depot::total/S0/init`; added `depot::part` [semantics · code different]
       stated by a1: the form holds (`--same 'extract `depot::total` into `depot::part`'`)
       affected bodies: depot::total, depot::part
-      graph: no change after the check: the check of the extract explains 31 graph change(s)
+      graph: no change after the check: the check of the extract explains 23 graph change(s)
       equivalence: MIR changes
   cover: each of the 6 changed line(s) is in a fact
   map check: 2 compiled difference(s): 2 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   control flow: 2 bodies
     depot::part (src/lib.rs:6): graph added: 6 points, 5 arrows; explained by f1 (11 graph changes)
-    depot::total (src/lib.rs:1): graph changes: explained by f1 (20 graph changes); MIR changes
+    depot::total (src/lib.rs:1): graph changes: explained by f1 (12 graph changes); MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 remaining diff: 0 hunk(s), 0 of 6 changed line(s) with no proposal; 0 proposed by Semilla (0 statements)

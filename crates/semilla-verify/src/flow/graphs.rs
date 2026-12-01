@@ -36,6 +36,7 @@ pub(super) fn apply_graphs(input: &crate::StepInput, outcome: &mut crate::StepOu
         };
         let mut pass = BodyPass {
             body,
+            map: &mut map,
             lines: &mut lines,
             outcomes: Vec::new(),
             firsts: BTreeMap::new(),
@@ -69,6 +70,8 @@ pub(super) fn apply_graphs(input: &crate::StepInput, outcome: &mut crate::StepOu
 /// and the graphs of each configuration for the first result (R71.2-1).
 struct BodyPass<'p, 'a> {
     body: &'p Work,
+    /// [R125-6] The edits of pass A, for the reason of a point pair.
+    map: &'p mut crate::mirmap::MirMap<'a>,
     lines: &'p mut Lines<'a>,
     outcomes: Vec<Outcome>,
     firsts: BTreeMap<String, FirstGraphs>,
@@ -104,7 +107,8 @@ impl BodyPass<'_, '_> {
     /// The outcome of two graphs that are not coroutine graphs.
     fn graph_outcome(&mut self, pair: &GraphPair, old: &FlowGraph, new: &FlowGraph) -> Outcome {
         // [R98.1-1] The pairs of the points come from the MIR alignment.
-        let (found, graph_links, cause) = graph_diff(old, new, &self.body.tables, &self.body.status);
+        let reasons = &mut super::reasons::Reasons { map: &mut *self.map };
+        let (found, graph_links, cause) = graph_diff(old, new, &self.body.tables, &self.body.status, Some(reasons));
         let rank = found.result();
         let word = match rank {
             FlowResult::Same => "same graph",

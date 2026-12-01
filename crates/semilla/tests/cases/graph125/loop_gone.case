@@ -1,0 +1,111 @@
+note: design 125 (R125-1): a `for` loop that goes away gives a removed drop of the loop variable and of the loop iterator
+=== both Cargo.toml
+[package]
+name = "depot"
+version = "0.1.0"
+edition = "2021"
+=== old src/lib.rs
+pub fn emit(names: Box<dyn Iterator<Item = String>>, out: &mut Vec<String>) -> Result<(), String> {
+    for name in names {
+        write(out, &name)?;
+    }
+    Ok(())
+}
+
+fn write(out: &mut Vec<String>, text: &str) -> Result<(), String> {
+    out.push(text.to_string());
+    Ok(())
+}
+=== new src/lib.rs
+pub fn emit(mut names: Box<dyn Iterator<Item = String>>, out: &mut Vec<String>) -> Result<(), String> {
+    let mut buf = String::new();
+    loop {
+        buf.clear();
+        match names.next() {
+            Some(name) => buf.push_str(&name),
+            None => return Ok(()),
+        }
+        write(out, &buf)?;
+    }
+}
+
+fn write(out: &mut Vec<String>, text: &str) -> Result<(), String> {
+    out.push(text.to_string());
+    Ok(())
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
+    MIR changes with no claim: `depot::emit` (src/lib.rs:1): the signature changes (`fn emit (names : Box < dyn Iterator < Item = String > > , out : & mut Vec < String >) -> Result < () , String >` → `fn emit (mut names : Box < dyn Iterator < Item = String > > , out : & mut Vec < String >) -> Result… (180 characters more; `semilla expand --step 0` shows the full line) …t)] fn emit_change() -> bool { … }` or `#[different(depot::emit)] fn emit_different() -> bool { … }`
+  changed lines: 13; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 13; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 13 (5 statements); no proposal: 0 (0 hunks); changed nodes: 5 in 5 entries, 5 real edits, 0 not mapped; control-flow changes: 42 in entries (10 implicit), 0 in the section of R92.4-1
+  real edits:
+  item `depot::emit`:
+  ◆ f2 replace (Semilla; R90.2-2, 10 changed MIR elements): deleted statement `for name in names { write(out, &name)?; }` at `depot::emit/S0` [semantics · code different]
+      proposed by Semilla, not confirmed by the agent: a body that Semilla pairs with low confidence: 17 of the 25 control-flow points of `depot::emit` have no pair (the limit: more than 1 of 2); to confirm it: `s.changed(after::depot::emit, "");`
+      affected bodies: depot::emit (with 4 other edits of this body)
+      graph: −1 for (`names`), −4 drops, −1 try (`write(out, &name)?`, implicit), −10 arrows (3 implicit)
+      control flow: − for `names` (src/lib.rs:-2): done → drop `iter: alloc::boxed::Box<dyn core::iter::traits::iterator::Iterator<Item = alloc::string::String>>`, next → call `<String as Deref>::deref`
+      control flow: − drop `iter: alloc::boxed::Box<dyn core::iter::traits::iterator::Iterator<Item = alloc::string::String>>` (src/lib.rs:-4): → return
+      control flow: − try `write(out, &name)?` (src/lib.rs:-3): continue → drop `name: alloc::string::String`, exit → drop `name: alloc::string::String`
+      control flow: … 4 more (semilla expand --step 0)
+      equivalence: no result alone (the body has 2 edits; the edit adds or removes a node); the body: MIR changes
+  ◆ f3 add (Semilla; R90.2-3, 1 new MIR element): added `let` `let mut buf = String::new();` at `depot::emit/S0` [semantics · code different]
+      proposed by Semilla, not confirmed by the agent: a body that Semilla pairs with low confidence: 17 of the 25 control-flow points of `depot::emit` have no pair (the limit: more than 1 of 2); to confirm it: `s.changed(after::depot::emit, "");`
+      affected bodies: depot::emit (with 4 other edits of this body)
+      graph: +1 call (`String::new`), +2 arrows
+      control flow: + call `String::new` (src/lib.rs:2): return → loop `loop`
+      control flow: + arrow entry (src/lib.rs:1) → call `String::new` (src/lib.rs:2)
+      equivalence: no result alone (the body has 2 edits; the edit adds or removes a node); the body: MIR changes
+  ◆ f4 add (Semilla; R90.2-3, 4 new MIR elements): added loop [1] at `depot::emit/S1` [semantics · code different]
+        [1] loop {
+                buf.clear();
+                match names.next() {
+                    Some(name) => buf.push_str(&name),
+                    None => return Ok(()),
+                }
+                write(out, &buf)?;
+            }
+      proposed by Semilla, not confirmed by the agent: a body that Semilla pairs with low confidence: 17 of the 25 control-flow points of `depot::emit` have no pair (the limit: more than 1 of 2); to confirm it: `s.changed(after::depot::emit, "");`
+      affected bodies: depot::emit (with 4 other edits of this body)
+      graph: +1 loop (`loop`), +4 calls (1 implicit), +1 branch (`names.next()`), +1 drop (`name: alloc::string::String`), +1 try (`write(out, &buf)?`, implicit), +11 arrows (4 implicit)
+      control flow: + loop `loop` (src/lib.rs:3): → call `String::clear`
+      control flow: + call `String::clear` (src/lib.rs:4): return → call `iter::<impl Iterator for Box<dyn Iterator<Item = String>>>::next`
+      control flow: + call `iter::<impl Iterator for Box<dyn Iterator<Item = String>>>::next` (src/lib.rs:5): return → branch `names.next()`
+      control flow: … 6 more (semilla expand --step 0)
+      equivalence: no result alone (the body has 2 edits; the edit adds or removes a node); the body: MIR changes
+  ◆ f5 replace (Semilla; R90.2-2, 2 changed MIR elements): deleted statement `Ok(())` at `depot::emit/tail` [semantics · code different]
+      proposed by Semilla, not confirmed by the agent: a body that Semilla pairs with low confidence: 17 of the 25 control-flow points of `depot::emit` have no pair (the limit: more than 1 of 2); to confirm it: `s.changed(after::depot::emit, "");`
+      affected bodies: depot::emit (with 4 other edits of this body)
+      graph: no graph change of its own
+      equivalence: no result alone (the body has 2 edits; the edit adds or removes a node); the body: MIR changes
+  ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): parameter of `depot::emit` `names: Box<dyn Iterator<Item = String>>` → `mut names: Box<dyn Iterator<Item = String>>` (the public API can change: a different crate can use the item) [declaration · code different]
+      proposed by Semilla, not confirmed by the agent: a body that Semilla pairs with low confidence: 17 of the 25 control-flow points of `depot::emit` have no pair (the limit: more than 1 of 2); to confirm it: `s.changed(after::depot::emit, "");`
+      affected bodies: depot::emit (with 4 other edits of this body)
+      through: `depot::emit` (1 body)
+      graph: +2 drops, +2 arrows
+      control flow: + drop `buf: alloc::string::String` (src/lib.rs:11): → drop `names: alloc::boxed::Box<dyn core::iter::traits::iterator::Iterator<Item = alloc::string::String>>`
+      control flow: + drop `names: alloc::boxed::Box<dyn core::iter::traits::iterator::Iterator<Item = alloc::string::String>>` (src/lib.rs:11): → return
+      equivalence: equivalent alone (proved by equal MIR); the body: MIR changes
+      ! public API: the compare does not cover the code of a different crate
+  cover: each of the 13 changed line(s) is in a fact
+  map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  control flow: 1 body
+    depot::emit (src/lib.rs:1): graph changes: +1 branch, +5 calls, +3 drops, +1 loop, +1 try, −4 drops, −1 for, −1 try, +15 arrows, −10 arrows; MIR changes
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+remaining diff: 0 hunk(s), 0 of 13 changed line(s) with no proposal; 13 proposed by Semilla (5 statements)
+=== positions
+◆ f2 replace (Semilla; R90.2-2, 10 changed MIR elements): deleted statement `for name in names { write(out, &name)?; }` at `depot::emit/S0` [semantics · code different]
+    lines: src/lib.rs:-2-3
+◆ f3 add (Semilla; R90.2-3, 1 new MIR element): added `let` `let mut buf = String::new();` at `depot::emit/S0` [semantics · code different]
+    lines: src/lib.rs:2
+◆ f4 add (Semilla; R90.2-3, 4 new MIR elements): added loop [1] at `depot::emit/S1` [semantics · code different]
+    lines: src/lib.rs:3-9
+◆ f5 replace (Semilla; R90.2-2, 2 changed MIR elements): deleted statement `Ok(())` at `depot::emit/tail` [semantics · code different]
+    lines: src/lib.rs:-5
+◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): parameter of `depot::emit` `names: Box<dyn Iterator<Item = String>>` → `mut names: Box<dyn Iterator<Item = String>>` (the public API can change: a different crate can use the item) [declaration · code different]
+    lines: src/lib.rs:1, src/lib.rs:-1

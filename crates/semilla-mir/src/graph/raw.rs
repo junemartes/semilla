@@ -59,8 +59,11 @@ impl BodyReader<'_, '_> {
                 None => self.raw(&block.terminator.kind, span, graph),
             };
             // R76.2-2: the expansions of one desugared construct are one group (`Hir::parts`).
+            // [R125-1] A drop is never a part of a construct: the drop of the loop variable and of
+            // the loop iterator of a `for` has the span of the desugaring, and it stays a point of
+            // its own, so a loop that comes or goes shows its drops.
             let group = match (&raw, span.desugaring_kind()) {
-                (Raw::Point(..), Some(kind)) => Some(hir.group_of(&mut parts, span, kind)),
+                (Raw::Point(point, _), Some(kind)) if point.k != "drop" => Some(hir.group_of(&mut parts, span, kind)),
                 _ => None,
             };
             raws.push(raw);
@@ -93,10 +96,11 @@ impl BodyReader<'_, '_> {
             // left runs the drop glue of its value. Its text is the name of the variable (when the
             // debug data has one) and the type of the place.
             TerminatorKind::Drop { target, .. } if !self.drops => Raw::Pass(*target),
-            TerminatorKind::Drop { place, target, .. } => Raw::Point(
-                Box::new(self.point("drop", drop_text(self.tcx, self.body, place), None, span, graph)),
-                vec![(String::new(), Target::Block(*target))],
-            ),
+            TerminatorKind::Drop { place, target, .. } => {
+                let mut found = self.point("drop", drop_text(self.tcx, self.body, place), None, span, graph);
+                found.x = self.glue_parts(place);
+                Raw::Point(Box::new(found), vec![(String::new(), Target::Block(*target))])
+            }
             TerminatorKind::Resume | TerminatorKind::Abort | TerminatorKind::Unreachable => Raw::End,
             TerminatorKind::Return => Raw::Point(Box::new(self.point("return", String::new(), None, span, graph)), Vec::new()),
             TerminatorKind::SwitchInt { discr, targets } => self.switch(discr, targets, span, graph),
@@ -112,6 +116,15 @@ impl BodyReader<'_, '_> {
                 None => Raw::Point(Box::new(self.point("panic", "asm!".into(), None, span, graph)), Vec::new()),
             },
         }
+    }
+
+    /// [R125-3] The parts of the drop glue of the value of a place (`glue.rs`).
+    fn glue_parts(&self, place: &rustc_public::mir::Place) -> Vec<String> {
+        let (Some(typing), Ok(ty)) = (self.typing, place.ty(self.body.locals())) else {
+            return Vec::new();
+        };
+        let ty = rustc_public::rustc_internal::internal(self.tcx, ty);
+        super::glue::Glue { tcx: self.tcx, typing }.parts(ty)
     }
 
     /// The raw form of a `SwitchInt` terminator.

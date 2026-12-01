@@ -67,7 +67,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
       MIR changes with no claim: `shop::tests::checks_the_limit` (src/lib.rs:12): no template: test, bench, or example code (the intent crate links the libraries only, design 78)
       MIR changes with no claim: `shop::tests::limit` (src/lib.rs:7): no template: test, bench, or example code (the intent crate links the libraries only, design 78)
-  changed lines: 4; stated: 4 (form: 4, sentence only: 0; 2 statements); for Semilla: 0; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 0 open difference(s), 1 copied edit(s) (R119-10); changed nodes: 2 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 2 in entries (2 implicit), 0 in the section of R92.4-1
+  changed lines: 4; stated: 4 (form: 4, sentence only: 0; 2 statements); for Semilla: 0; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 0 open difference(s), 1 copied edit(s) (R119-10); changed nodes: 2 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 1 in entries (1 implicit), 0 in the section of R92.4-1
   the errors of the intent files (the compiler; each statement at an error is false):
   > error[E0433]: cannot find `tests` in `shop`
   >  --> .semilla/intent/step.rs:3:33
@@ -115,16 +115,15 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   s.rewritten_in at .semilla/intent/step.rs:4 (group `limit_half`, a2): the form holds; only it explains 2 changed line(s): src/lib.rs:13, src/lib.rs:-13
   check: the closure pair fits 1 site(s) by the syntax, each with one binding (R110.1-1): `shop::tests::checks_the_limit` (src/lib.rs:-13) in the expanded code of 1 call(s): src/lib.rs:11 (R119-6)
   judgment: not decided: no compiled form of the fact: the statement names test, bench, or example code: the record of the compiler has the item, and the intent crate links the libraries only (design 78)
-  causes: hidden effects: 1 changed condition (`assert_eq!(limit(100), 10)` → `assert_eq!(limit(100), 5)`, implicit), 1 changed panic call (`assert_eq!(limit(100), 10)` → `assert_eq!(limit(100), 5)`, implicit); 0 indirect difference(s) name it as a possible cause
+  causes: hidden effects: 1 changed condition (`assert_eq!(limit(100), 10)` → `assert_eq!(limit(100), 5)`, implicit); 0 indirect difference(s) name it as a possible cause
   no proposal: 0 of 4 changed line(s) after the file
   real edits:
   item `shop::tests::checks_the_limit`:
   ◆ f1 replace (a2; R90.2-2, 2 changed MIR elements): changed literal `10` → `5` at `shop::tests::checks_the_limit/S0/args[1]` [semantics · code different]
       stated by a2: the form holds (`--same 'rewrite `fn limit_half__rewritten_in_2` (the closure form, .semilla/intent/step.rs)'`)
       affected bodies: shop::tests::checks_the_limit
-      graph: same structure: 1 changed condition (`assert_eq!(limit(100), 10)` → `assert_eq!(limit(100), 5)`, implicit), 1 changed panic call (`assert_eq!(limit(100), 10)` → `assert_eq!(limit(100), 5)`, implicit)
+      graph: same structure: 1 changed condition (`assert_eq!(limit(100), 10)` → `assert_eq!(limit(100), 5)`, implicit)
       control flow: ~ branch `assert_eq!(limit(100), 10)` → `assert_eq!(limit(100), 5)` (src/lib.rs:-13, src/lib.rs:13)
-      control flow: ~ panic `assert_eq!(limit(100), 10)` → `assert_eq!(limit(100), 5)` (src/lib.rs:-13, src/lib.rs:13)
       equivalence: MIR changes
       expansion: `assert_eq!(limit(100), 5)` at `shop::tests::checks_the_limit/S0` (src/lib.rs:13): expansion changed: changed literal `10` → `5` at `expansion/S0/body/S0/scrutinee/elems[1]/operand` [semantics]
   item `shop::tests::limit`:
@@ -136,7 +135,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   cover: each of the 4 changed line(s) is in a fact
   map check: 2 compiled difference(s): 2 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   control flow: 2 bodies
-    shop::tests::checks_the_limit (src/lib.rs:12): same structure: 1 changed condition, 1 changed panic call; MIR changes
+    shop::tests::checks_the_limit (src/lib.rs:12): same structure: 1 changed condition; MIR changes
     shop::tests::limit (src/lib.rs:7): same graph (the edit keeps the control flow); MIR changes
   expansions: 1 changed, 1 equal
     `assert_eq!(limit(100), 5)` at `shop::tests::checks_the_limit/S0` (src/lib.rs:13): expansion changed: `macro assert_eq` (crate core): changed literal `10` → `5` at `expansion/S0/body/S0/scrutinee/elems[1]/operand` [semantics]; the input of the call changes

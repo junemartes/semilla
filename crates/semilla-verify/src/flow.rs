@@ -24,6 +24,7 @@ use crate::MirPlace;
 
 mod elements;
 mod graphs;
+mod reasons;
 mod works;
 
 use graphs::apply_graphs;
@@ -1159,7 +1160,8 @@ pub(crate) fn apply(input: &crate::StepInput, oracle: &(impl crate::BodyOracle +
 
 /// [R98.1-1] The diff of the two graphs of a body (design 98), the places of the MIR elements of
 /// each point, and the cause when the pairs do not come from the element table:
-/// - with the element table of the body pair: the pairs of the alignment (`flowalign::align`);
+/// - with the element table of the body pair: the pairs of the alignment (`flowalign::align`),
+///   with a reason for each pair of two texts when `reasons` is given (R125-6);
 /// - [R98.1-2] with no table (a body whose MIR is equal, a body pair with no element data): the
 ///   points pair by their index when the two graphs have one structure;
 /// - else only the entries pair. The cause is in the summary of the body.
@@ -1168,8 +1170,9 @@ pub(crate) fn graph_diff(
     new: &FlowGraph,
     tables: &[std::sync::Arc<crate::MirTable>],
     status: &crate::BodyStatus,
+    mut reasons: Option<&mut reasons::Reasons>,
 ) -> (GraphDiff, Links, Option<String>) {
-    use crate::flowalign::{Role, TableSide, align, entries_only, identity, link, roles};
+    use crate::flowalign::{Role, TableSide, align_with, entries_only, identity, link, roles};
     let role = [roles(old), roles(new)];
     // [R98.1-2] Of two tables (two targets or two configurations with two texts), the table that
     // fits the two graphs: the most points of one terminator that find their terminator; a tie
@@ -1198,8 +1201,19 @@ pub(crate) fn graph_diff(
         }
     }
     if let Some((_, sides, linked, table)) = best {
-        let pairs = align([old, new], [&linked[0], &linked[1]], &table.pairs);
+        // [R125-6] A pair of two points with two texts needs a reason from pass A.
+        let anchors = reasons::AnchorSides([0usize, 1].map(|side| reasons::AnchorSide {
+            graph: [old, new][side],
+            linked: &linked[side],
+            table: &sides[side],
+            decls: &table.decls[side],
+        }));
+        let pairs = align_with([old, new], [&linked[0], &linked[1]], &table.pairs, |a, b| {
+            reasons.as_mut().is_none_or(|reasons| reasons.holds(&anchors, a, b))
+        });
         let mut found = diff_pairs(old, new, &pairs);
+        // [R125-5] A panic call whose only difference is its source text is no changed point.
+        found.changed.retain(|(a, b)| !anchors.place_only(*a, *b));
         found.moved = moved_points(old, new, &found, [&linked[0], &linked[1]], &table.moved);
         let places = [0usize, 1].map(|side| {
             linked[side]

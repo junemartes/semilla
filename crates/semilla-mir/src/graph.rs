@@ -14,7 +14,8 @@
 //!   `fail` goes to a `panic` point of its own);
 //! - `loop`: the head of a loop (the target of a back edge);
 //! - [R100.6-1] `drop`: a `Drop` terminator (the drop glue of a value). Its text is the name of
-//!   the variable and the type of the place.
+//!   the variable and the type of the place. [R125-3] A value of a type of the workspace has the
+//!   parts of the glue as its callees (`graph/glue.rs`).
 //!
 //! The terminators of one desugaring expansion (`?`, `for`, `.await`, each kind that the
 //! compiler gives) are one point with the name of the construct (`try`, `for`). Its arrows get
@@ -40,6 +41,7 @@ use rustc_span::{ExpnKind, Span};
 
 mod arms;
 mod build;
+mod glue;
 mod raw;
 use arms::arm_roles;
 use build::build_with;

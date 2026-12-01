@@ -1,0 +1,57 @@
+note: design 125 (R125-2): a new `for` over an iterator with drop glue gives a new drop of the loop iterator
+=== both Cargo.toml
+[package]
+name = "depot"
+version = "0.1.0"
+edition = "2021"
+=== old src/lib.rs
+pub fn fill(dst: &mut [usize], src: Vec<usize>) {
+    dst.fill(src.len());
+}
+=== new src/lib.rs
+pub fn fill(dst: &mut [usize], src: Vec<usize>) {
+    for (a, b) in dst.iter_mut().zip(src) {
+        *a = b;
+    }
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
+    MIR changes with no claim: `depot::fill` (src/lib.rs:1): the full compare: `#[same(depot::fill)] fn fill_same() {}`; a difference: `#[different(depot::fill)] fn fill_different() -> bool { … }`
+  changed lines: 4; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 4; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 4 (2 statements); no proposal: 0 (0 hunks); changed nodes: 2 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 17 in entries (2 implicit), 0 in the section of R92.4-1
+  real edits:
+  item `depot::fill`:
+  ◆ f1 delete (Semilla; R90.2-3, 2 removed MIR elements): deleted statement `dst.fill(src.len())` at `depot::fill/S0` [semantics · code different]
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: points go away here (−2 calls, −1 drop (`src: alloc::vec::Vec<usize>`, implicit), −4 arrows (1 implicit)) and other points come in at the same place (f2: +2 calls, +1 for (`dst.iter_mut().zip(src)`), +1 drop (`iter: core::iter::adapters::zip::Zip<core::slice::iter::IterMut<'_, usize>, alloc::vec::into_iter::IntoIter<usize>>`), +6 arrows); to confirm it: `s.changed(after::depot::fill, "");`
+      affected bodies: depot::fill (with 1 other edit of this body)
+      graph: −2 calls, −1 drop (`src: alloc::vec::Vec<usize>`, implicit), −4 arrows (1 implicit)
+      control flow: − call `Vec::<usize>::len` (src/lib.rs:-2): return → call `slice::<impl [usize]>::fill`
+      control flow: − call `slice::<impl [usize]>::fill` (src/lib.rs:-2): return → drop `src: alloc::vec::Vec<usize>`
+      control flow: − drop `src: alloc::vec::Vec<usize>` (src/lib.rs:-3): → return
+      control flow: … 1 more (semilla expand --step 0)
+      equivalence: MIR changes
+  ◆ f2 add (Semilla; R90.2-3, 11 new MIR elements): added loop `for (a, b) in dst.iter_mut().zip(src) { *a = b; }` at `depot::fill/S0` [semantics · code different]
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: points come in here (+2 calls, +1 for (`dst.iter_mut().zip(src)`), +1 drop (`iter: core::iter::adapters::zip::Zip<core::slice::iter::IterMut<'_, usize>, alloc::vec::into_iter::IntoIter<usize>>`), +6 arrows) and other points go away at the same place (f1: −2 calls, −1 drop (`src: alloc::vec::Vec<usize>`, implicit), −4 arrows (1 implicit)); to confirm it: `s.changed(after::depot::fill, "");`
+      affected bodies: depot::fill (with 1 other edit of this body)
+      graph: +2 calls, +1 for (`dst.iter_mut().zip(src)`), +1 drop (`iter: core::iter::adapters::zip::Zip<core::slice::iter::IterMut<'_, usize>, alloc::vec::into_iter::IntoIter<usize>>`), +6 arrows
+      control flow: + call `slice::<impl [usize]>::iter_mut` (src/lib.rs:2): return → call `<IterMut<'_, usize> as Iterator>::zip::<Vec<usize>> (trait default)`
+      control flow: + call `<IterMut<'_, usize> as Iterator>::zip::<Vec<usize>> (trait default)` (src/lib.rs:2): return → for `dst.iter_mut().zip(src)`
+      control flow: + for `dst.iter_mut().zip(src)` (src/lib.rs:2): done → drop `iter: core::iter::adapters::zip::Zip<core::slice::iter::IterMut<'_, usize>, alloc::vec::into_iter::IntoIter<usize>>`, next → drop `iter: core::iter::adapters::zip::Zip<core::slice::iter::IterMut<'_, usize>, alloc::vec::into_iter::IntoIter<usize>>`
+      control flow: … 2 more (semilla expand --step 0)
+      equivalence: MIR changes
+  cover: each of the 4 changed line(s) is in a fact
+  map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  control flow: 1 body
+    depot::fill (src/lib.rs:1): graph changes: +2 calls, +1 drop, +1 for, −2 calls, −1 drop, +6 arrows, −4 arrows; MIR changes
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no proposal; 4 proposed by Semilla (2 statements)
+=== positions
+◆ f1 delete (Semilla; R90.2-3, 2 removed MIR elements): deleted statement `dst.fill(src.len())` at `depot::fill/S0` [semantics · code different]
+    lines: src/lib.rs:-2
+◆ f2 add (Semilla; R90.2-3, 11 new MIR elements): added loop `for (a, b) in dst.iter_mut().zip(src) { *a = b; }` at `depot::fill/S0` [semantics · code different]
+    lines: src/lib.rs:2-4

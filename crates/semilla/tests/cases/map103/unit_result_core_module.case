@@ -69,12 +69,12 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       MIR changes with no claim: `shop::grow` (src/lib.rs:15): the full compare: `#[same(shop::grow)] fn grow_same() {}`; a difference: `#[change(shop::grow)] fn grow_change(mut m_before: before::shop::map::core::Core, mut m_after: after::shop::map::core::Core, n: usize) -> bool { … }` or `#[different(shop::grow)] fn grow_different() -> bool { … }`
       MIR changes with no claim: `shop::map::core::Core::reserve_entries` (src/lib.rs:7): an added body: `#[new(shop::map::core::Core::reserve_entries)] fn reserve_entries_new(mut this: after::shop::map::core::Core, n: usize) -> bool { let new = after::shop::map::core::Core::reserve_entries(&mut this, n); true }`
       MIR changes with no claim: `shop::map::core::RefMut::<'_>::reserve_entries` (no place): no result of the equivalence check; the full compare: `#[same(shop::map::core::RefMut::reserve_entries)] fn reserve_entries_same() {}`; a difference: `#[change(shop::map::core::RefMut::reserve_entries)] fn reserve_entries_change() -> bool { … }` or `#[different(shop::map::core::RefMut::reserve_entries)] fn reserve_entries_different() -> bool { … }`
-  changed lines: 3; stated: 2 (form: 2, sentence only: 0; 1 statement); for Semilla: 1; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 1 (1 statement); no proposal: 0 (0 hunks); changed nodes: 2 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 13 in entries (0 implicit), 0 in the section of R92.4-1
+  changed lines: 3; stated: 2 (form: 2, sentence only: 0; 1 statement); for Semilla: 1; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 1 (1 statement); no proposal: 0 (0 hunks); changed nodes: 2 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 10 in entries (0 implicit), 0 in the section of R92.4-1
   what each statement proves:
   #[rewrite] fn reserve_on_core at .semilla/intent/step.rs:3 (a1): the form holds; only it explains 2 changed line(s): src/lib.rs:15, src/lib.rs:-14
   check: the closure pair fits 1 site(s) by the syntax, each with one binding (R110.1-1): `shop::grow` (src/lib.rs:-14); at the first site the parameter `m` binds to `m`, the parameter `n` binds to `n`; case table: 1 changed
   judgment: not decided: the form cannot decide; the old code calls `RefMut::reserve_entries`, `borrow_mut`, and the new code calls `reserve_entries` (f1: case 1)
-  causes: control flow: +1 call (`Core::reserve_entries`), −2 calls, +2 arrows, −3 arrows; 0 indirect difference(s) name it as a possible cause
+  causes: hidden effects: 1 changed call target (`RefMut::<'_>::reserve_entries` → `Core::reserve_entries`); control flow: −1 call (`Core::borrow_mut`), +1 arrow, −2 arrows; 0 indirect difference(s) name it as a possible cause
   no proposal: 0 of 3 changed line(s) after the file
   real edits:
   item `shop::grow`:
@@ -82,11 +82,11 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       stated by a1: the form holds (`--same 'rewrite `fn reserve_on_core` (the closure form, .semilla/intent/step.rs)'`)
       case 1 (each input): changed (the result: `RefMut::<'_>::reserve_entries(&mut borrow_mut(&mut (*m)), n)` → `reserve_entries(&mut (*m), n)`; the effects: call `borrow_mut(&mut (*m))`, call `RefMut::<'_>::reserve_entries(&mut borrow_mut(&mut (*m)), n)` → call `reserve_entries(&mut (*m), n)`)
       affected bodies: shop::grow
-      graph: +1 call (`Core::reserve_entries`), −2 calls, +2 arrows, −3 arrows; see the case table
-      control flow: + call `Core::reserve_entries` (src/lib.rs:15): return → return
+      graph: −1 call (`Core::borrow_mut`), 1 changed call target (`RefMut::<'_>::reserve_entries` → `Core::reserve_entries`), +1 arrow, −2 arrows; see the case table
       control flow: − call `Core::borrow_mut` (src/lib.rs:-14): return → call `RefMut::<'_>::reserve_entries`
-      control flow: − call `RefMut::<'_>::reserve_entries` (src/lib.rs:-14): return → return
-      control flow: … 2 more (semilla expand --step 0)
+      control flow: ~ call `RefMut::<'_>::reserve_entries` → `Core::reserve_entries` (src/lib.rs:-14, src/lib.rs:15)
+      control flow: + arrow entry (src/lib.rs:15) → call `Core::reserve_entries` (src/lib.rs:15)
+      control flow: … 1 more (semilla expand --step 0)
       control flow: − instance RefMut::<'_>::reserve_entries
       equivalence: MIR changes
   item `shop::map::core::Core::reserve_entries`:
@@ -100,7 +100,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   cover: each of the 3 changed line(s) is in a fact
   map check: 2 compiled difference(s): 2 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   control flow: 3 bodies
-    shop::grow (src/lib.rs:15): graph changes: +1 call, −2 calls, +2 arrows, −3 arrows; MIR changes
+    shop::grow (src/lib.rs:15): graph changes: −1 call, 1 changed call target, +1 arrow, −2 arrows; MIR changes
     shop::map::core::Core::reserve_entries (src/lib.rs:7): graph added: 3 points, 2 arrows
     shop::map::core::RefMut::<'_>::reserve_entries (no place): − instance RefMut::<'_>::reserve_entries
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
