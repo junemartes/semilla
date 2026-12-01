@@ -515,14 +515,38 @@ impl Step {
     ///
     /// **How the code fits.** Semilla checks the statement on the syntax trees of the two
     /// versions: at each site the old code is the old closure body and the new code is the new
-    /// closure body, token for token, with one value for each parameter. A parameter binds one or
-    /// more tokens of the code, never over `,`, `;`, or `=>`; `mut v` is the parameter `v`. A
-    /// closure with a block body (`{ let t = o; t.unwrap_or(0) }`) fits the statements of one
-    /// block. A name that the closure binds (after `let`, in an arm pattern) fits another name
-    /// of the code, the same name at each use. An outer `unsafe` block on one side does not
-    /// change the fit. A literal through a `let` of the code is other tokens: copy the `let` into
-    /// the closure. The compiled code gives only the judgment; it never makes the statement
-    /// false.
+    /// closure body, node for node, with one value for each parameter. A parameter binds one
+    /// expression or type of the code; `mut v` is the parameter `v`. A path fits by the item that
+    /// it names. A closure with a block body (`{ let t = o; t.unwrap_or(0) }`) fits the statements
+    /// of one block. A name that the closure binds (after `let`, in an arm pattern) fits another
+    /// name of the code, the same name at each use. A literal through a `let` of the code is
+    /// another node: copy the `let` into the closure. The compiled code gives only the judgment;
+    /// it never makes the statement false.
+    ///
+    /// **Code in an unsafe context.** When the code of a site is inside an `unsafe` block or an
+    /// `unsafe fn`, the closure needs its own `unsafe` block to compile. An `unsafe` block that
+    /// is the whole body of a closure (`|r| unsafe { … }`, also `|r| { unsafe { … } }`) is the
+    /// unsafe context of the site: its statements fit the code, and the output names this rule
+    /// (R129-1). Each other `unsafe` block is code: an `unsafe` block of the code (for example a
+    /// new block around one call) fits only an `unsafe` block at the same place of the closure.
+    /// A statement with no site names the nearest place and the first token of the closure that
+    /// does not fit (R129-2).
+    ///
+    /// ```
+    /// # extern crate semilla_intent_prelude as semilla_intent;
+    /// # use semilla_intent::prelude::*;
+    /// # mod before { pub mod shop { pub unsafe fn read(p: *const u32) -> u32 { unsafe { *p } } } }
+    /// # mod after { pub mod shop { pub unsafe fn read_one(p: *const u32) -> u32 { unsafe { *p + 1 } } } }
+    /// /// The code `let v = read(p);` is inside a large `unsafe` block of the function.
+    /// fn read_one(s: &mut Step) {
+    ///     s.rewritten(
+    ///         |p: *const u32| unsafe { before::shop::read(p) },
+    ///         |p: *const u32| unsafe { after::shop::read_one(p) },
+    ///         "Each read adds one.",
+    ///     );
+    /// }
+    /// # fn main() {}
+    /// ```
     ///
     /// **The limit of a closure.** An operation whose two operands can change their order (`+`,
     /// `*`, `&`, `|`, `^`, `==`, `!=`) gives two forms when one operand is a hole. A closure can

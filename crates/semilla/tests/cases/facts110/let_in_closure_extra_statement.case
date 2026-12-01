@@ -57,21 +57,21 @@ rejected: step 0 "the change" is not stored
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
   ✗ fact a1 of the agent is false: `--same 'rewrite fn zero_default__rewritten_1 in .semilla/intent/step.rs'`
-  ✗ the intent claim i1 `#[rewrite()] fn zero_default__rewritten_1()` (.semilla/intent/step.rs:3): false: the check of `--same 'rewrite fn zero_default__rewritten_1 in .semilla/intent/step.rs'` fails (fact a1 of the agent: false: no site by the syntax (R110.1-1): the old closure fits `shop::get` (src/lib.rs:-8), and the new code at this place does not fit the new closure)
+  ✗ the intent claim i1 `#[rewrite()] fn zero_default__rewritten_1()` (.semilla/intent/step.rs:3): false: the check of `--same 'rewrite fn zero_default__rewritten_1 in .semilla/intent/step.rs'` fails (fact a1 of the agent: false: no site by the syntax (R110.1-1): the old closure fits `shop::get` (src/lib.rs:-8), and the new code at this place does not fit the new closure: `shop::get` (src/lib.rs:10): the closure has `let` where the code has `option` (R129-2))
 
   facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
-  ✗ a1 same: rewrite `fn zero_default__rewritten_1` (the closure form, .semilla/intent/step.rs) (false: no site by the syntax (R110.1-1): the old closure fits `shop::get` (src/lib.rs:-8), and the new code at this place does not fit the new closure)
+  ✗ a1 same: rewrite `fn zero_default__rewritten_1` (the closure form, .semilla/intent/step.rs) (false: no site by the syntax (R110.1-1): the old closure fits `shop::get` (src/lib.rs:-8), and the new code at this place does not fit the new closure: `shop::get` (src/lib.rs:10): the closure has `let` where the code has `option` (R129-2))
   intent (0 claim(s), 1 hint(s); a claim is a proof only if it is proved):
-  ✗ i1 `#[rewrite()] fn zero_default__rewritten_1()` (.semilla/intent/step.rs:3): false: the check of `--same 'rewrite fn zero_default__rewritten_1 in .semilla/intent/step.rs'` fails (fact a1 of the agent: false: no site by the syntax (R110.1-1): the old closure fits `shop::get` (src/lib.rs:-8), and the new code at this place does not fit the new closure)
+  ✗ i1 `#[rewrite()] fn zero_default__rewritten_1()` (.semilla/intent/step.rs:3): false: the check of `--same 'rewrite fn zero_default__rewritten_1 in .semilla/intent/step.rs'` fails (fact a1 of the agent: false: no site by the syntax (R110.1-1): the old closure fits `shop::get` (src/lib.rs:-8), and the new code at this place does not fit the new closure: `shop::get` (src/lib.rs:10): the closure has `let` where the code has `option` (R129-2))
       the input is an exact input of the two versions: correct the claim or the code
   semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
-    ✗ false: i1 `#[rewrite()] fn zero_default__rewritten_1()`: the check of `--same 'rewrite fn zero_default__rewritten_1 in .semilla/intent/step.rs'` fails (fact a1 of the agent: false: no site by the syntax (R110.1-1): the old closure fits `shop::get` (src/lib.rs:-8), and the new code at this place does not fit the new closure)
+    ✗ false: i1 `#[rewrite()] fn zero_default__rewritten_1()`: the check of `--same 'rewrite fn zero_default__rewritten_1 in .semilla/intent/step.rs'` fails (fact a1 of the agent: false: no site by the syntax (R110.1-1): the old closure fits `shop::get` (src/lib.rs:-8), and the new code at this place does not fit the new closure: `shop::get` (src/lib.rs:10): the closure has `let` where the code has `option` (R129-2))
     changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
       MIR changes with no claim: `shop::get` (src/lib.rs:7): the full compare: `#[same(shop::get)] fn get_same() {}`; a difference: `#[change(shop::get)] fn get_change(k: u32) -> bool { … }` or `#[different(shop::get)] fn get_different() -> bool { … }`
   changed lines: 7; stated: 0 (form: 0, sentence only: 0; 1 statement, 1 explain no line); for Semilla: 7; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 7 (4 statements); no proposal: 0 (0 hunks); changed nodes: 4 in 4 entries, 4 real edits, 0 not mapped; control-flow changes: 9 in entries (0 implicit), 0 in the section of R92.4-1
   what each statement proves:
   s.rewritten at .semilla/intent/step.rs:3 (group `zero_default`, a1): false; only it explains 0 changed line(s)
-  cause: no site by the syntax (R110.1-1): the old closure fits `shop::get` (src/lib.rs:-8), and the new code at this place does not fit the new closure
+  cause: no site by the syntax (R110.1-1): the old closure fits `shop::get` (src/lib.rs:-8), and the new code at this place does not fit the new closure: `shop::get` (src/lib.rs:10): the closure has `let` where the code has `option` (R129-2)
   no proposal: 0 of 7 changed line(s) after the file
   real edits:
   item `shop::get`:

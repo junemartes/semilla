@@ -43,15 +43,15 @@ rejected: step 0 "the change" is not stored
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
   ✗ fact a1 of the agent is false: `--same 'rewrite fn ok_or_unreachable in .semilla/intent/step.rs'`
-  ✗ the intent claim i1 `#[rewrite()] fn ok_or_unreachable()` (.semilla/intent/step.rs:3): false: the check of `--same 'rewrite fn ok_or_unreachable in .semilla/intent/step.rs'` fails (fact a1 of the agent: false: no site by the syntax (R110.1-1): the old closure fits `shop::check` (src/lib.rs:-2), and the new code at this place does not fit the new closure)
+  ✗ the intent claim i1 `#[rewrite()] fn ok_or_unreachable()` (.semilla/intent/step.rs:3): false: the check of `--same 'rewrite fn ok_or_unreachable in .semilla/intent/step.rs'` fails (fact a1 of the agent: false: no site by the syntax (R110.1-1): the old closure fits `shop::check` (src/lib.rs:-2), and the new code at this place does not fit the new closure: `shop::check` (src/lib.rs:3): the closure ends where the code has `}` (R129-2))
 
   facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
-  ✗ a1 same: rewrite `fn ok_or_unreachable` (the closure form, .semilla/intent/step.rs) (false: no site by the syntax (R110.1-1): the old closure fits `shop::check` (src/lib.rs:-2), and the new code at this place does not fit the new closure)
+  ✗ a1 same: rewrite `fn ok_or_unreachable` (the closure form, .semilla/intent/step.rs) (false: no site by the syntax (R110.1-1): the old closure fits `shop::check` (src/lib.rs:-2), and the new code at this place does not fit the new closure: `shop::check` (src/lib.rs:3): the closure ends where the code has `}` (R129-2))
   intent (0 claim(s), 1 hint(s); a claim is a proof only if it is proved):
-  ✗ i1 `#[rewrite()] fn ok_or_unreachable()` (.semilla/intent/step.rs:3): false: the check of `--same 'rewrite fn ok_or_unreachable in .semilla/intent/step.rs'` fails (fact a1 of the agent: false: no site by the syntax (R110.1-1): the old closure fits `shop::check` (src/lib.rs:-2), and the new code at this place does not fit the new closure)
+  ✗ i1 `#[rewrite()] fn ok_or_unreachable()` (.semilla/intent/step.rs:3): false: the check of `--same 'rewrite fn ok_or_unreachable in .semilla/intent/step.rs'` fails (fact a1 of the agent: false: no site by the syntax (R110.1-1): the old closure fits `shop::check` (src/lib.rs:-2), and the new code at this place does not fit the new closure: `shop::check` (src/lib.rs:3): the closure ends where the code has `}` (R129-2))
       the input is an exact input of the two versions: correct the claim or the code
   semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
-    ✗ false: i1 `#[rewrite()] fn ok_or_unreachable()`: the check of `--same 'rewrite fn ok_or_unreachable in .semilla/intent/step.rs'` fails (fact a1 of the agent: false: no site by the syntax (R110.1-1): the old closure fits `shop::check` (src/lib.rs:-2), and the new code at this place does not fit the new closure)
+    ✗ false: i1 `#[rewrite()] fn ok_or_unreachable()`: the check of `--same 'rewrite fn ok_or_unreachable in .semilla/intent/step.rs'` fails (fact a1 of the agent: false: no site by the syntax (R110.1-1): the old closure fits `shop::check` (src/lib.rs:-2), and the new code at this place does not fit the new closure: `shop::check` (src/lib.rs:3): the closure ends where the code has `}` (R129-2))
       n2 not mapped [R79.5-1]: added `let` `shop::check/S0` (src/lib.rs:2): not mapped in f2: `let result = r;`
           template: #[same(shop::check)] fn check(r: Result<u32, ()>) -> bool { after::shop::check(r) == before::shop::check(r) }
     changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
@@ -59,7 +59,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   changed lines: 6; stated: 0 (form: 0, sentence only: 0; 1 statement, 1 explain no line); for Semilla: 6; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 5 (2 statements); no proposal: 1 (1 hunk); changed nodes: 3 in 3 entries, 2 real edits, 1 not mapped; control-flow changes: 8 in entries (0 implicit), 0 in the section of R92.4-1
   what each statement proves:
   #[rewrite] fn ok_or_unreachable at .semilla/intent/step.rs:3 (a1): false; only it explains 0 changed line(s)
-  cause: no site by the syntax (R110.1-1): the old closure fits `shop::check` (src/lib.rs:-2), and the new code at this place does not fit the new closure
+  cause: no site by the syntax (R110.1-1): the old closure fits `shop::check` (src/lib.rs:-2), and the new code at this place does not fit the new closure: `shop::check` (src/lib.rs:3): the closure ends where the code has `}` (R129-2)
   no proposal: 1 of 6 changed line(s) after the file
   real edits:
   item `shop::check`:

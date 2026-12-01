@@ -42,15 +42,31 @@ impl Pair {
         let near = match (self.first_fit(versions, 0, edits, false), self.first_fit(versions, 1, edits, false)) {
             (Some((at, edit, binds)), _) => format!(
                 "the old closure fits {at}, and the new code at this place does not fit the new closure{}",
-                self.other_binding(versions, 0, edit, &binds)
+                self.other_cause(versions, (0, edit, &binds), edits)
             ),
             (None, Some((at, edit, binds))) => format!(
                 "the new closure fits {at}, and the old code at this place does not fit the old closure{}",
-                self.other_binding(versions, 1, edit, &binds)
+                self.other_cause(versions, (1, edit, &binds), edits)
             ),
             (None, None) => return self.no_fit(versions, edits),
         };
         format!("false: no site by the syntax ({RULE_SYNTAX}): {near}")
+    }
+
+    /// The cause at the place of a fit of one side: the hole that binds two nodes (R116-1), else
+    /// the first token of the closure of the other side that does not fit the code of the other
+    /// side at this place (R129-2), else at the nearest changed node of the other side. `fit`:
+    /// the side of the fit, its edit, and its bindings.
+    fn other_cause(&self, versions: &Versions<'_>, (side, edit, own): (usize, &Edit, &Binds), edits: &[(usize, &Edit)]) -> String {
+        let binding = self.other_binding(versions, side, edit, own);
+        if !binding.is_empty() {
+            return binding;
+        }
+        let other = 1 - side;
+        let at = |edit: &Edit| [&edit.before, &edit.after][other].clone();
+        self.nearest(versions, other, at(edit).iter())
+            .or_else(|| self.nearest(versions, other, edits.iter().filter_map(|(_, edit)| at(edit)).collect::<Vec<_>>().iter()))
+            .map_or_default(|near| format!(": {near}"))
     }
 
     /// [R116-1] The hole that binds one node in the old code and another node in the new code
@@ -100,7 +116,10 @@ impl Pair {
     /// [R119-5] The cause of a pair that fits no changed node: the cause of a changed node of a
     /// macro (its expanded code), else the statement is false.
     fn no_fit(&self, versions: &Versions<'_>, edits: &[(usize, &Edit)]) -> String {
-        self.expanded_miss(versions, edits)
-            .unwrap_or_else(|| format!("false: no site by the syntax ({RULE_SYNTAX}): the old closure fits no changed node of the scope"))
+        self.expanded_miss(versions, edits).unwrap_or_else(|| {
+            let anchors = edits.iter().filter_map(|(_, edit)| edit.before.as_ref());
+            let near = self.nearest(versions, 0, anchors).map_or_default(|near| format!("; nearest: {near}"));
+            format!("false: no site by the syntax ({RULE_SYNTAX}): the old closure fits no changed node of the scope{near}")
+        })
     }
 }

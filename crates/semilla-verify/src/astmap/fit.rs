@@ -25,8 +25,10 @@ type Binds = BTreeMap<String, String>;
 /// The place of a site on one side: the item and the path of the node in the item.
 type Key = (String, String);
 
+mod context;
 mod expanded;
 mod miss;
+mod near;
 mod node;
 mod tok;
 pub(super) use node::{Code, Matcher, Pattern};
@@ -162,32 +164,31 @@ impl Pair {
         self.scope.as_ref().is_none_or(|items| items[side].as_deref() == Some(item))
     }
 
-    /// [R116-1] The fits of the closure of a side at the node of `anchor` and at each node that
+    /// [R116-1] The fits of one pattern of a side at the node of `anchor` and at each node that
     /// holds it (the lowest node first), each with its key and its bindings. [R110.3-2] A
-    /// closure with statements fits each run of the block of a statement node that holds the
+    /// pattern with statements fits each run of the block of a statement node that holds the
     /// node; the key of a run is the block and the first statement of the run.
-    fn side_fits(&self, versions: &Versions<'_>, side: usize, anchor: &Anchor, binds: &Binds, lenient: bool) -> Vec<(Key, Binds)> {
-        if !self.in_scope(side, &anchor.item) {
-            return Vec::new();
-        }
-        let pattern = &self.patterns[side];
+    fn pattern_fits(
+        &self,
+        versions: &Versions<'_>,
+        pattern: &Pattern,
+        side: usize,
+        anchor: &Anchor,
+        binds: &Binds,
+        lenient: bool,
+    ) -> Vec<(Key, Binds)> {
         let start: Binds = binds
             .iter()
             .filter(|(name, _)| pattern.holes().contains(*name))
             .map(|(name, text)| (name.clone(), text.clone()))
             .collect();
         let matcher = versions.matcher(pattern, side, &anchor.item, lenient);
-        (1..=anchor.path.len())
-            .rev()
-            .filter_map(|length| {
-                let part = Anchor {
-                    item: anchor.item.clone(),
-                    path: anchor.path[..length].to_vec(),
-                };
+        prefixes(anchor)
+            .filter_map(|part| {
                 let node = semilla_syntax::resolve_node(versions.trees[side], &part)?;
                 let parent = Anchor {
                     item: part.item.clone(),
-                    path: part.path[..length - 1].to_vec(),
+                    path: part.path[..part.path.len() - 1].to_vec(),
                 };
                 let key = (part.item.clone(), part.to_string());
                 let found = Self::inside_parentheses(versions.code(side).at(&part.item, node).nodes());
@@ -371,22 +372,23 @@ impl Pair {
             binds.extend(fit.binds);
         }
         // A site has code on the two sides: a fit of one side alone is no site.
-        let sites: Vec<BTreeSet<usize>> = sites
+        let (sites, notes): (Vec<BTreeSet<usize>>, Vec<String>) = sites
             .into_iter()
             .filter(|(_, keys, _)| keys.iter().all(|side| !side.is_empty()))
-            .map(|(nodes, _, _)| nodes)
-            .collect();
+            .map(|(nodes, _, binds)| (nodes, Self::context_note(&binds)))
+            .unzip();
         let found = |index: &usize| edits.iter().find(|(known, _)| known == index).map(|(_, edit)| *edit);
         let places = sites
             .iter()
-            .filter_map(|site| {
+            .zip(&notes)
+            .filter_map(|(site, note)| {
                 let edit = site
                     .iter()
                     .filter_map(found)
                     .find(|edit| edit.before.is_some())
                     .or_else(|| site.iter().find_map(found))?;
                 let side = usize::from(edit.before.is_none());
-                Some(place(versions.trees[side], side, [&edit.before, &edit.after][side].as_ref()?))
+                Some(place(versions.trees[side], side, [&edit.before, &edit.after][side].as_ref()?) + note)
             })
             .collect();
         let (sites, places, wrong) = self.expanded_sites(versions, edits, sites, places);
@@ -398,6 +400,14 @@ impl Pair {
             miss,
         }
     }
+}
+
+/// The anchor and each anchor that holds it, the lowest first (no anchor of the item itself).
+fn prefixes(anchor: &Anchor) -> impl Iterator<Item = Anchor> + '_ {
+    (1..=anchor.path.len()).rev().map(|length| Anchor {
+        item: anchor.item.clone(),
+        path: anchor.path[..length].to_vec(),
+    })
 }
 
 /// The path of a type text: no reference, no `mut`, no lifetime, no `dyn` or `impl`, and no

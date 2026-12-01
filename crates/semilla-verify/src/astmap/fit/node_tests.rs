@@ -33,6 +33,11 @@ fn tree(code: &str) -> (tempfile::TempDir, Workspace) {
 /// The bindings of each fit of a closure at a node or a run of statements of the body of
 /// `item`, in the old version; `lenient` is the diagnosis fit.
 fn fits(tree: &Workspace, item: &str, closure: &str, lenient: bool) -> Vec<Binds> {
+    fits_of(tree, item, &pattern(closure), lenient)
+}
+
+/// The pattern of the text of a closure.
+fn pattern(closure: &str) -> Pattern {
     let Some(ast::Expr::ClosureExpr(parsed)) = rs::parse_expr(closure) else {
         panic!("no closure: {closure}")
     };
@@ -40,10 +45,14 @@ fn fits(tree: &Workspace, item: &str, closure: &str, lenient: bool) -> Vec<Binds
         .param_list()
         .map_or_default(|list| list.params().filter_map(|param| Some(param.pat()?.syntax().text().to_string())).collect());
     let body = parsed.body().map_or_default(|body| body.syntax().text().to_string());
-    let pattern = Pattern::closure(&params, &body).expect("the pattern");
+    Pattern::closure(&params, &body).expect("the pattern")
+}
+
+/// The bindings of each fit of a pattern, as in [`fits`].
+fn fits_of(tree: &Workspace, item: &str, pattern: &Pattern, lenient: bool) -> Vec<Binds> {
     let versions = Versions::new([tree, tree]);
     let node = tree.items[item].body.as_ref().expect("a body");
-    let matcher = versions.matcher(&pattern, 0, item, lenient);
+    let matcher = versions.matcher(pattern, 0, item, lenient);
     let start = Binds::new();
     versions
         .code(0)
@@ -223,4 +232,27 @@ fn a_path_fits_by_the_definition_that_the_compiler_resolved() {
             "{notes:?}"
         );
     }
+}
+
+#[test]
+fn an_unsafe_block_that_is_the_whole_body_of_a_closure_is_the_unsafe_context_of_the_site() {
+    // [R129-1] The statements of the `unsafe` block are the parts of the reading of the unsafe
+    // context: one expression, or a run of statements, also through a plain block body.
+    let (_dir, code) = tree("pub fn f(a: u32) -> u32 {\n    let t = a + 1;\n    let w = t * 2;\n    w\n}\n");
+    let context = |closure: &str| pattern(closure).context().map(|inner| inner.parts().len());
+    assert_eq!(context("|x: u32| unsafe { x + 1 }"), Some(1));
+    assert_eq!(context("|x: u32| { unsafe { let t = x + 1; let w = t * 2; } }"), Some(2));
+    let inner = |closure: &str| fits_of(&code, "g3::f", pattern(closure).context().expect("a context"), false);
+    assert_eq!(values(&inner("|x: u32| unsafe { x + 1 }"), "x"), ["a"]);
+    assert_eq!(inner("|x: u32| { unsafe { let t = x + 1; let w = t * 2; } }").len(), 1);
+    // The reading of the closure as it is keeps the keyword: the block is a node there.
+    assert_eq!(fits(&code, "g3::f", "|x: u32| unsafe { x + 1 }", false), NONE);
+    // Negative: an `unsafe` block that is not the whole body is a node of the pattern, and the
+    // context reading keeps each other token.
+    assert_eq!(context("|x: u32| unsafe { x } + 1"), None);
+    assert_eq!(context("|x: u32| { unsafe { x }; 1 }"), None);
+    assert_eq!(context("|x: u32| x + 1"), None);
+    assert_eq!(context("|x: u32| async { x + 1 }"), None);
+    assert_eq!(context("|x: u32| { const { 1 } }"), None);
+    assert_eq!(inner("|x: u32| unsafe { x + 2 }"), NONE);
 }
