@@ -44,8 +44,9 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   changed lines: 4; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 4; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 4 (2 statements); no proposal: 0 (0 hunks); changed nodes: 1 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
   real edits:
   file `src/other.rs`:
-  ◆ f1 replace (Semilla; R90.3-2, a file edit (no tree)): src/other.rs: changed [file · no code]
+  ◆ f1 replace (Semilla; R90.3-2, a file edit (no tree)): src/other.rs: changed [file · no compare]
       proposed by Semilla, not confirmed by the agent: a spotlight: Rust code that Semilla does not parse (a `.rs` file that no target of a member package names, or a file that `include!` reads); to confirm it: `s.reason_for("src/other.rs:", "");`
+      note: no compare: not parsed: the file is in the member package at `.` (cargo metadata), and no module of its targets that Semilla reads is the file (a file that `include!` reads, or a file that no module names)
       ! spotlight: Rust code that Semilla does not parse (a `.rs` file that no target of a member package names, or a file that `include!` reads); it needs a reason: --reason 'src/other.rs:=…'
   item `depot::unix::open`:
   ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `3` → `4` at `depot::unix::open/tail` [semantics · code different]
@@ -61,7 +62,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
 
 remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no proposal; 4 proposed by Semilla (2 statements)
 === positions
-◆ f1 replace (Semilla; R90.3-2, a file edit (no tree)): src/other.rs: changed [file · no code]
+◆ f1 replace (Semilla; R90.3-2, a file edit (no tree)): src/other.rs: changed [file · no compare]
     lines: src/other.rs:2, src/other.rs:-2
 ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `3` → `4` at `depot::unix::open/tail` [semantics · code different]
     lines: src/unix.rs:2, src/unix.rs:-2

@@ -70,7 +70,7 @@ pub(crate) struct Def {
     /// (R70.2-1 (f)). An attribute macro is not on the definition after the expansion.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub h: Vec<String>,
-    /// [R120.7-1] A `const`, an associated `const`, or a `static`: its type (`type_of`).
+    /// [R120.7-1] [R123-9] The type of a declaration by the compiler (`declared_type`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub y: Option<String>,
     /// [R122-1] An impl: the bounds of its head (`clauses_of`), each one printed by its
@@ -112,6 +112,18 @@ pub(crate) struct Names {
     /// of a binary), when the crate has one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub e: Option<usize>,
+    /// [R123-7] The place of each attribute that the compiler parses as a lint level
+    /// attribute (`AttributeKind::LintCheck`: `allow`, `warn`, `deny`, `forbid`, `expect`).
+    /// The lint pass reads it for the level of a lint, and no other pass reads it.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub l: Vec<[i64; 3]>,
+    /// [R123-8] Each name that a `use` item gives: the file, the start and the end of the
+    /// item, the start and the end of the name (the name after `as` when the line has one; the
+    /// path of a glob), and the index of the definition in `d`. A name of two namespaces (a
+    /// tuple struct and its constructor) gives its definition one time. The last value is 1 for a
+    /// glob (the names of the module that the path names), else 0.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub g: Vec<[i64; 7]>,
 }
 
 struct Table<'tcx> {
@@ -186,6 +198,55 @@ pub(crate) fn wanted(kind: DefKind) -> bool {
             | DefKind::Macro(_)
             | DefKind::ExternCrate
     )
+}
+
+/// A value printed by the definition paths of the compiler, with the crate name first.
+fn printed(value: impl std::fmt::Display) -> String {
+    ty::print::with_no_visible_paths!(ty::print::with_resolve_crate_name!(ty::print::with_no_trimmed_paths!(format!("{value}"))))
+}
+
+/// [R122-1] The clauses of a definition (`clauses_of`), each one printed by its definition
+/// paths, in the order of their text, joined by `, `.
+fn clauses(tcx: TyCtxt<'_>, def_id: DefId) -> String {
+    let mut clauses: Vec<String> = tcx.clauses_of(def_id).clauses.iter().map(|(clause, _)| printed(clause)).collect();
+    clauses.sort();
+    clauses.join(", ")
+}
+
+/// [R120.7-1] [R123-9] The type of a declaration by the compiler: the type of a `const`, an
+/// associated `const`, a `static`, a field, a type alias, and an associated type with a value
+/// (`type_of`: an alias in the type is its target); for a function, its constness, its
+/// signature (`fn_sig`), and its clauses (`clauses_of`, in the order of their text). The own
+/// generic parameters come first, in their order. `None` for each other kind.
+fn declared_type(tcx: TyCtxt<'_>, def_id: DefId, kind: DefKind) -> Option<String> {
+    let found = match kind {
+        DefKind::Const | DefKind::AssocConst | DefKind::Static { .. } | DefKind::Field | DefKind::TyAlias => {
+            Some(printed(tcx.type_of(def_id).instantiate_identity().skip_norm_wip()))
+        }
+        DefKind::AssocTy if tcx.defaultness(def_id).has_value() => Some(printed(tcx.type_of(def_id).instantiate_identity().skip_norm_wip())),
+        DefKind::Fn | DefKind::AssocFn => {
+            let constness = if matches!(tcx.constness(def_id), rustc_hir::Constness::Const { .. }) {
+                "const "
+            } else {
+                ""
+            };
+            let signature = printed(tcx.fn_sig(def_id).instantiate_identity().skip_norm_wip());
+            Some(format!("{constness}{signature} where {}", clauses(tcx, def_id)))
+        }
+        _ => None,
+    };
+    let found = found?;
+    // The own generic parameters in their order: a generic argument goes by its position. A
+    // field has no generics of its own.
+    let generics: Vec<String> = if kind == DefKind::Field {
+        Vec::new()
+    } else {
+        tcx.generics_of(def_id).own_params.iter().map(|param| param.name.to_string()).collect()
+    };
+    if generics.is_empty() {
+        return Some(found);
+    }
+    Some(format!("<{}> {found}", generics.join(", ")))
 }
 
 /// True if a `cfg` attribute is on the definition or on a parent: the definition exists only
@@ -263,6 +324,10 @@ pub(crate) fn collect(tcx: TyCtxt<'_>) -> Names {
     table.names.p.dedup();
     table.names.u.sort_unstable();
     table.names.u.dedup();
+    table.names.l.sort_unstable();
+    table.names.l.dedup();
+    table.names.g.sort_unstable();
+    table.names.g.dedup();
     table.names
 }
 
@@ -331,24 +396,8 @@ impl<'tcx> Table<'tcx> {
         entry.t = trait_ref;
         entry.r = of;
         entry.o = default;
-        entry.y = matches!(kind, DefKind::Const | DefKind::AssocConst | DefKind::Static { .. }).then(|| {
-            let ty = tcx.type_of(def_id).instantiate_identity().skip_norm_wip();
-            ty::print::with_no_visible_paths!(ty::print::with_resolve_crate_name!(ty::print::with_no_trimmed_paths!(format!("{ty}"))))
-        });
-        entry.b = matches!(kind, DefKind::Impl { .. }).then(|| {
-            let mut bounds: Vec<String> = tcx
-                .clauses_of(def_id)
-                .clauses
-                .iter()
-                .map(|(clause, _)| {
-                    ty::print::with_no_visible_paths!(ty::print::with_resolve_crate_name!(ty::print::with_no_trimmed_paths!(format!(
-                        "{clause}"
-                    ))))
-                })
-                .collect();
-            bounds.sort();
-            bounds.join(", ")
-        });
+        entry.y = declared_type(tcx, def_id, kind);
+        entry.b = matches!(kind, DefKind::Impl { .. }).then(|| clauses(tcx, def_id));
     }
 
     /// The trait reference (or the self type of an inherent impl), the trait or the trait
@@ -386,8 +435,8 @@ impl<'tcx> Table<'tcx> {
         (trait_ref, of, default)
     }
 
-    /// The `cfg` and `cfg_attr` attributes that the compiler evaluated, and the items that a
-    /// `cfg` removed.
+    /// The `cfg` and `cfg_attr` attributes that the compiler evaluated, the items that a `cfg`
+    /// removed, and the places of the lint level attributes (R123-7).
     fn note_cfgs(&mut self) {
         let tcx = self.tcx;
         for owner in tcx.hir_crate_items(()).owners() {
@@ -396,6 +445,10 @@ impl<'tcx> Table<'tcx> {
                     let (list, kind) = match attr {
                         Attribute::Parsed(AttributeKind::CfgTrace(list)) => (list, "cfg"),
                         Attribute::Parsed(AttributeKind::CfgAttrTrace(list)) => (list, "cfg_attr"),
+                        Attribute::Parsed(AttributeKind::LintCheck(lints)) => {
+                            self.note_lint_levels(lints);
+                            continue;
+                        }
                         _ => continue,
                     };
                     for (entry, span) in list {
@@ -427,6 +480,63 @@ impl<'tcx> Table<'tcx> {
                 });
             }
         }
+    }
+}
+
+impl<'tcx> Table<'tcx> {
+    /// The index of the definition that a name of the kind `kind` names, or `None` for a kind
+    /// that the record does not have. A constructor names its struct or its variant.
+    fn target(&mut self, kind: DefKind, def_id: DefId) -> Option<i64> {
+        if !wanted(kind) && !matches!(kind, DefKind::Ctor(..)) {
+            return None;
+        }
+        let target = if matches!(kind, DefKind::Ctor(..)) {
+            self.tcx.opt_parent(def_id).unwrap_or(def_id)
+        } else {
+            def_id
+        };
+        Some(crate::cast::count_i64(self.def(target)))
+    }
+
+    /// [R123-8] Records each name that a tree of a `use` item gives (`place`: the item), with
+    /// its definition in each namespace. A list gives the names of its parts.
+    fn note_given(&mut self, place: [i64; 3], tree: &rustc_hir::UseTree<'tcx>) {
+        let (name, glob) = match tree.kind {
+            rustc_hir::UseKind::Single(ident) => (ident.span, 0),
+            rustc_hir::UseKind::Glob => (tree.prefix.span, 1),
+            rustc_hir::UseKind::Nested { items } => {
+                for (part, _, _) in items {
+                    self.note_given(place, part);
+                }
+                return;
+            }
+        };
+        let Some([file, start, end]) = self.range(name).filter(|[file, _, _]| *file == place[0]) else {
+            return;
+        };
+        let targets: Vec<i64> = tree
+            .prefix
+            .res
+            .present_items()
+            .filter_map(|res| match res {
+                Res::Def(kind, def_id) => self.target(kind, def_id),
+                _ => None,
+            })
+            .collect();
+        self.names
+            .g
+            .extend(targets.into_iter().map(|target| [file, place[1], place[2], start, end, target, glob]));
+    }
+
+    /// [R123-7] Records the place of a lint level attribute. The compiler gives one entry for
+    /// each lint of the attribute, each with the place of the full attribute.
+    fn note_lint_levels(&mut self, lints: &[rustc_attr_ir::lint::LintCheck]) {
+        let places: Vec<[i64; 3]> = lints
+            .iter()
+            .filter(|lint| !lint.attr_span.from_expansion())
+            .filter_map(|lint| self.range(lint.attr_span))
+            .collect();
+        self.names.l.extend(places);
     }
 }
 
@@ -464,17 +574,20 @@ impl<'tcx> HirVisitor<'tcx> for Visit<'_, 'tcx> {
         self.typeck = old;
     }
 
+    fn visit_item(&mut self, item: &'tcx rustc_hir::Item<'tcx>) {
+        if let rustc_hir::ItemKind::Use(tree) = item.kind
+            && !item.span.from_expansion()
+            && let Some(place) = self.table.range(item.span)
+        {
+            self.table.note_given(place, &tree);
+        }
+        intravisit::walk_item(self, item);
+    }
+
     fn visit_path(&mut self, path: &rustc_hir::Path<'tcx>, _id: rustc_hir::HirId) {
         for segment in path.segments {
             match segment.res {
-                Res::Def(kind, def_id) if wanted(kind) || matches!(kind, DefKind::Ctor(..)) => {
-                    // A constructor names its struct or its variant.
-                    let target = if matches!(kind, DefKind::Ctor(..)) {
-                        self.table.tcx.opt_parent(def_id).unwrap_or(def_id)
-                    } else {
-                        def_id
-                    };
-                    let index = crate::cast::count_i64(self.table.def(target));
+                Res::Def(kind, def_id) if let Some(index) = self.table.target(kind, def_id) => {
                     self.table.path(segment.ident.span, index);
                 }
                 Res::Local(_) => self.table.path(segment.ident.span, -1),

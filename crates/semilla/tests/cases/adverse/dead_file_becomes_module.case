@@ -50,8 +50,9 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       proposed by Semilla, not confirmed by the agent: a spotlight: inactive code: no checked configuration compiles the changed code (no checked unit reads the file `src/unused.rs`; Semilla finds no option that checks it), so Semilla did not compare the edit; to confirm it: `s.reason_for("src/unused.rs", "");`
       note: no compare: no checked configuration compiles `src/unused.rs`
       ! spotlight: inactive code: no checked configuration compiles the changed code (no checked unit reads the file `src/unused.rs`; Semilla finds no option that checks it), so Semilla did not compare the edit; it needs a reason: --reason 'src/unused.rs=…'
-  ◆ f1 replace (Semilla; R90.3-2, a file edit (no tree)): src/unused.rs: changed [file · no code]
+  ◆ f1 replace (Semilla; R90.3-2, a file edit (no tree)): src/unused.rs: changed [file · no compare]
       proposed by Semilla, not confirmed by the agent: a spotlight: Rust code that Semilla does not parse (a `.rs` file that no target of a member package names, or a file that `include!` reads); to confirm it: `s.reason_for("src/unused.rs:", "");`
+      note: no compare: not parsed: the file is in the member package at `.` (cargo metadata), and no module of its targets that Semilla reads is the file (a file that `include!` reads, or a file that no module names)
       ! spotlight: Rust code that Semilla does not parse (a `.rs` file that no target of a member package names, or a file that `include!` reads); it needs a reason: --reason 'src/unused.rs:=…'
   item `depot::unused`:
   ◆ f2 add (Semilla; R90.2-3, a body of the new MIR only; 2 nodes): added `depot::unused` (the public API changes: a different crate can now use the item) [added · code different]
@@ -71,7 +72,7 @@ remaining diff: 0 hunk(s), 0 of 3 changed line(s) with no proposal; 3 proposed b
 === positions
 ◆ f3 replace (Semilla; R90.3-2, no changed node (the fact of today)): src/unused.rs: each edit of this file is in code that no checked configuration compiles [text · no compare]
     lines: src/unused.rs:1, src/unused.rs:-1
-◆ f1 replace (Semilla; R90.3-2, a file edit (no tree)): src/unused.rs: changed [file · no code]
+◆ f1 replace (Semilla; R90.3-2, a file edit (no tree)): src/unused.rs: changed [file · no compare]
     lines: src/unused.rs:1, src/unused.rs:-1
 ◆ f2 add (Semilla; R90.2-3, a body of the new MIR only; 2 nodes): added `depot::unused` (the public API changes: a different crate can now use the item) [added · code different]
     lines: src/lib.rs:6, src/unused.rs:1

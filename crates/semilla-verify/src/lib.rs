@@ -3255,6 +3255,14 @@ impl CompareInputs<'_> {
                 .is_some_and(|at| !functions(after, &at.item).is_empty() || !functions(before, &at.item).is_empty());
             let no_body = matches!(fact.category, Category::Added | Category::Removed) && !bodies;
             fact.compare = if no_code || no_body { Compare::NoCode } else { Compare::CodeEqual };
+            // [R123-10] Rust code that Semilla does not parse and that no compiled body reads is
+            // no file with no code.
+            if fact.compare == Compare::NoCode
+                && let Some(reason) = files::not_parsed(fact, [before, after])
+            {
+                fact.compare = Compare::NoCompare;
+                note(fact, format!("{} not parsed: {reason}", uncompiled::NO_COMPARE));
+            }
         }
     }
 }

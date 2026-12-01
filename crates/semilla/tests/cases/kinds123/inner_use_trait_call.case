@@ -68,7 +68,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   changed lines: 2; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); changed nodes: 1 in 2 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 1 in the section of R92.4-1
   real edits:
   item `depot::f`:
-  ◆ f1 replace (Semilla; R90.2-2, a changed inner item with no MIR element of its own (R111.2-1): no compare of its own code): changed item: `use crate::seq::First;` → `use crate::seq::Second;` at `depot::f/S0` [semantics · no compare]
+  ◆ f1 replace (Semilla; R90.2-2, a changed inner item with no MIR element of its own (R111.2-1): no compare of its own code; the imports change (R123-8, the name record of the compiler): it no longer gives `First` (`depot::seq::First`); it gives `Second` (`depot::seq::Second`)): changed `use` line: `use crate::seq::First;` → `use crate::seq::Second;` at `depot::f/S0` [import · no compare]
       proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.changed(after::depot::f, "");`
       affected bodies: depot::f
       graph: no graph change of its own
@@ -90,7 +90,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
 
 remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 2 proposed by Semilla (1 statement)
 === positions
-◆ f1 replace (Semilla; R90.2-2, a changed inner item with no MIR element of its own (R111.2-1): no compare of its own code): changed item: `use crate::seq::First;` → `use crate::seq::Second;` at `depot::f/S0` [semantics · no compare]
+◆ f1 replace (Semilla; R90.2-2, a changed inner item with no MIR element of its own (R111.2-1): no compare of its own code; the imports change (R123-8, the name record of the compiler): it no longer gives `First` (`depot::seq::First`); it gives `Second` (`depot::seq::Second`)): changed `use` line: `use crate::seq::First;` → `use crate::seq::Second;` at `depot::f/S0` [import · no compare]
     lines: src/lib.rs:23, src/lib.rs:-23
 ◆ f2 replace (Semilla; R92.4-1, no node and no changed line of its own): the compiled code of `depot::f` changes with no edit at its place: `s.m(r)` [indirect · code different]
     no position

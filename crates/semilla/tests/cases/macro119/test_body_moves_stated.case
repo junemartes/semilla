@@ -85,9 +85,9 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
       MIR changes with no claim: `probe::tests::first` (src/lib.rs:17): no template: test, bench, or example code (the intent crate links the libraries only, design 78)
       MIR changes with no claim: `probe::tests::helper` (src/lib.rs:11): no template: test, bench, or example code (the intent crate links the libraries only, design 78)
-  changed lines: 11; stated: 2 (form: 2, sentence only: 0; 2 statements, 1 explain no line); for Semilla: 9; guaranteed by Semilla: 5 (2 entries); proposed by Semilla: 4 (2 statements); no proposal: 0 (0 hunks); expanded code: 1 consequence(s), 1 open difference(s), 2 copied edit(s) (R119-10); changed nodes: 9 in 7 entries, 3 real edits, 0 not mapped; control-flow changes: 3 in entries (3 implicit), 0 in the section of R92.4-1
+  changed lines: 11; stated: 2 (form: 2, sentence only: 0; 2 statements, 1 explain no line); for Semilla: 9; guaranteed by Semilla: 6 (3 entries); proposed by Semilla: 3 (1 statement); no proposal: 0 (0 hunks); expanded code: 1 consequence(s), 1 open difference(s), 2 copied edit(s) (R119-10); changed nodes: 9 in 7 entries, 3 real edits, 0 not mapped; control-flow changes: 3 in entries (3 implicit), 0 in the section of R92.4-1
   what each statement proves:
-  s.rewritten at .semilla/intent/step.rs:3 (group `step`, a1): the form holds; only it explains 2 changed line(s): src/lib.rs:19, src/lib.rs:-16
+  s.rewritten at .semilla/intent/step.rs:3 (group `step`, a1): the form holds; only it explains 0 changed line(s)
   check: the closure pair fits 1 site(s) by the syntax, each with one binding (R110.1-1): `probe::tests::first` (src/lib.rs:-16) in the expanded code of 1 call(s): src/lib.rs:16 (R119-6); at the first site the parameter `v` binds to `helper()`; case table: 2 removed, 2 new
   judgment: different: f6: case 1 (`assert !(CheckedMul(v, const u32 = 2).1: bool), overflow Mul(v, const u32 = 2)` is `fails`): removed (before: a panic (`assert !(CheckedMul(v, const u32 = 2).1: bool), overflow Mul(v, const u32 = 2)`))
   causes: hidden effects: 1 changed check (`overflow: helper() * 2` → `overflow: helper() * 3`, implicit), 1 changed condition (`assert_eq!(helper() * 2, 4)` → `assert_eq!(helper() * 3, 6)`, implicit), 1 changed panic call (`assert_eq!(helper() * 2, 4)` → `assert_eq!(helper() * 3, 6)`, implicit); 0 indirect difference(s) name it as a possible cause
@@ -130,13 +130,13 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   ◆ f5 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): added comment `// The product of the helper.` [docs · no code]
       guaranteed by Semilla: syntax only: no MIR element (docs)
   item `probe::tests::helper`:
-  ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): attributes of `probe::tests::helper`: added `#[allow(dead_code)]` [attribute · no compare]
-      proposed by Semilla, not confirmed by the agent: syntax only (attribute), and Semilla did not compare its compiled code (`no compare`); to confirm it: `s.changed("probe::tests::helper", "");`
+  ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): attributes of `probe::tests::helper`: added `#[allow(dead_code)]` [attribute · no code]
+      guaranteed by Semilla: syntax only: no MIR element (attribute)
       equivalence: the same line as f2
-      note: no compare: the compare of the body of the entry gives no result alone (the body has 2 edits; an edit of the fact adds or removes a node); the body: MIR changes (R123-2)
+      note: no code: the compiler parses each changed attribute of the entry as a lint level attribute: it sets only the level of a lint, and no pass after the lint pass reads it, so the MIR change of `probe::tests::helper` has another cause (R123-7)
       comment above `probe::tests::helper`, changed in this step: see f4
   item `probe::tests::use#0`:
-  ◆ f3 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher; an old node and a new node of one fact: the old node becomes the new node (R92.6-1); 2 nodes): changed `use` line: `use super::two;` → `use super::*;` in `probe::tests` [import · code equal]
+  ◆ f3 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher; an old node and a new node of one fact: the old node becomes the new node (R92.6-1); 2 nodes; the imports change (R123-8, the name record of the compiler): it no longer gives `two` (`probe::two`); it gives `super::*` (each name of `probe`)): changed `use` line: `use super::two;` → `use super::*;` in `probe::tests` [import · code equal]
       guaranteed by Semilla: syntax only: no MIR element (import)
   item `probe::tests`:
   ◆ f4 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): changed comment `// A helper.` → `// A helper that calls `two`. // The product of the helper.` [docs · no code]
@@ -152,7 +152,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   expanded code with no entry: open: no source edit: the call moves from src/lib.rs:19 to src/lib.rs:22, and code that the compiler makes at a call can hold the place of the call (R119-13; chain: #[test] (crate `core`)): `pub static second : test ::TestDescAndFn  = … start_line :  20usize ,` → `pub static second : test ::TestDescAndFn  = … start_line :  23usize ,` in the expanded code of `test!` at src/lib.rs:22 (R119-10)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 11 changed line(s) with no proposal; 4 proposed by Semilla (2 statements)
+remaining diff: 0 hunk(s), 0 of 11 changed line(s) with no proposal; 3 proposed by Semilla (1 statement)
 === positions
 ◆ f6 replace (a1; R97.3-1, the form of `fn step__rewritten_1` holds at 1 site(s): `probe::tests::first` (src/lib.rs:16); 4 case(s): 2 removed, 2 new (form); at the first site the parameter `v` binds to `helper()`; a real edit that the statement states (statement 1); the compiled code of this entry and of f7 shares a changed MIR element (R106.12-1)): changed literal `2` → `3` at `probe::tests::first/S0/args[0]/rhs` [semantics · code different]
     lines: src/lib.rs:19, src/lib.rs:-16
@@ -162,9 +162,9 @@ remaining diff: 0 hunk(s), 0 of 11 changed line(s) with no proposal; 4 proposed 
     lines: src/lib.rs:12-13, src/lib.rs:-11
 ◆ f5 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): added comment `// The product of the helper.` [docs · no code]
     lines: src/lib.rs:18
-◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): attributes of `probe::tests::helper`: added `#[allow(dead_code)]` [attribute · no compare]
+◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): attributes of `probe::tests::helper`: added `#[allow(dead_code)]` [attribute · no code]
     lines: src/lib.rs:10
-◆ f3 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher; an old node and a new node of one fact: the old node becomes the new node (R92.6-1); 2 nodes): changed `use` line: `use super::two;` → `use super::*;` in `probe::tests` [import · code equal]
+◆ f3 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher; an old node and a new node of one fact: the old node becomes the new node (R92.6-1); 2 nodes; the imports change (R123-8, the name record of the compiler): it no longer gives `two` (`probe::two`); it gives `super::*` (each name of `probe`)): changed `use` line: `use super::two;` → `use super::*;` in `probe::tests` [import · code equal]
     lines: src/lib.rs:7, src/lib.rs:-7
 ◆ f4 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): changed comment `// A helper.` → `// A helper that calls `two`. // The product of the helper.` [docs · no code]
     lines: src/lib.rs:9, src/lib.rs:18, src/lib.rs:-9

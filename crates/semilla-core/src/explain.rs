@@ -220,6 +220,10 @@ pub struct Line {
     /// True for a line that follows another entry (R102.5-1).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub follows: bool,
+    /// [R123-11] True for a line that a second entry or statement explains too: no single
+    /// statement explains it alone.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub shared: bool,
 }
 
 impl Line {
@@ -315,6 +319,59 @@ fn has_line(fact: &Fact, line: &Position) -> bool {
     fact.positions.iter().any(|position| position.contains(line))
 }
 
+/// The states of the entries that hold one changed line.
+#[derive(Default)]
+struct Holders<'a> {
+    /// The group, the explainer, and the follow mark that explain the line.
+    best: Option<(Group, String, bool)>,
+    /// [R123-11] Each explainer of the line: a statement, or an entry that explains alone.
+    explainers: Vec<String>,
+    /// The first entry that leaves the line open.
+    open: Option<String>,
+    /// The first entry that proposes the line.
+    proposed: Option<String>,
+    /// [R122-2] The proposals of the line: a sentence explains a line of moved code only when
+    /// its scope names the item of a site.
+    proposals: Vec<&'a Fact>,
+}
+
+impl<'a> Holders<'a> {
+    /// Reads the state of each holder of the line at `position`.
+    fn read(holders: &[&'a Fact], position: &Position) -> Self {
+        let mut found = Holders::default();
+        for fact in holders {
+            let state = fact.state.clone().unwrap_or_default();
+            let follows = state.follows.iter().any(|range| range.contains(position));
+            let (group, by, follow) = match state.state {
+                // [R106.4-1] A line of a proposal (also a line that follows it) is not explained.
+                State::Proposed => {
+                    found.proposed.get_or_insert_with(|| fact.id.clone());
+                    found.proposals.push(fact);
+                    continue;
+                }
+                _ if follows => (Group::Derived, fact.id.clone(), true),
+                State::Remaining => {
+                    found.open.get_or_insert_with(|| fact.id.clone());
+                    continue;
+                }
+                State::Form if state.by == REASON_SOURCE => (Group::Sentence, state.by.clone(), false),
+                State::Form => (Group::Form, if state.by.is_empty() { fact.id.clone() } else { state.by.clone() }, false),
+                State::Follows => (Group::Derived, fact.id.clone(), true),
+                State::Derived => (Group::Derived, fact.id.clone(), false),
+            };
+            if !found.explainers.contains(&by) {
+                found.explainers.push(by.clone());
+            }
+            // A statement wins over a derived entry: the line counts as stated.
+            let statement = |group: Group| group == Group::Form;
+            if found.best.as_ref().is_none_or(|(known, ..)| statement(group) && !statement(*known)) {
+                found.best = Some((group, by, follow));
+            }
+        }
+        found
+    }
+}
+
 /// [R102.2-1] The one definition of "explained" (design 102). For each changed line: the
 /// entries that hold it; the line is explained when each such entry is explained (derived,
 /// follows, form). Else the narrowest sentence whose scope has the line explains it ("stated,
@@ -341,39 +398,13 @@ pub fn explain(step: &StepReport) -> Explained {
             .copied()
             .filter(|fact| has_line(fact, &position))
             .collect();
-        // The state of each holder for this line.
-        let mut best: Option<(Group, String, bool)> = None;
-        let mut open: Option<String> = None;
-        let mut proposed: Option<String> = None;
-        // [R122-2] The proposals of the line: a sentence explains a line of moved code only when
-        // its scope names the item of a site.
-        let mut proposals: Vec<&Fact> = Vec::new();
-        for fact in &holders {
-            let state = fact.state.clone().unwrap_or_default();
-            let follows = state.follows.iter().any(|range| range.contains(&position));
-            let (group, by, follow) = match state.state {
-                // [R106.4-1] A line of a proposal (also a line that follows it) is not explained.
-                State::Proposed => {
-                    proposed.get_or_insert_with(|| fact.id.clone());
-                    proposals.push(fact);
-                    continue;
-                }
-                _ if follows => (Group::Derived, fact.id.clone(), true),
-                State::Remaining => {
-                    open.get_or_insert_with(|| fact.id.clone());
-                    continue;
-                }
-                State::Form if state.by == REASON_SOURCE => (Group::Sentence, state.by.clone(), false),
-                State::Form => (Group::Form, if state.by.is_empty() { fact.id.clone() } else { state.by.clone() }, false),
-                State::Follows => (Group::Derived, fact.id.clone(), true),
-                State::Derived => (Group::Derived, fact.id.clone(), false),
-            };
-            // A statement wins over a derived entry: the line counts as stated.
-            let statement = |group: Group| group == Group::Form;
-            if best.as_ref().is_none_or(|(known, ..)| statement(group) && !statement(*known)) {
-                best = Some((group, by, follow));
-            }
-        }
+        let Holders {
+            best,
+            explainers,
+            open,
+            proposed,
+            proposals,
+        } = Holders::read(&holders, &position);
         // [R106.4-1] A statement wins over a proposal of the same line.
         let stated = best.as_ref().is_some_and(|(group, ..)| *group == Group::Form);
         let found = match (open, best) {
@@ -384,6 +415,7 @@ pub fn explain(step: &StepReport) -> Explained {
                 group,
                 by,
                 follows,
+                shared: explainers.len() > 1,
             },
             (open, _) => {
                 // [R102.6-1] The narrowest sentence explains a line that nothing else explains.
@@ -400,6 +432,7 @@ pub fn explain(step: &StepReport) -> Explained {
                         group: Group::Sentence,
                         by: sentence.id.clone(),
                         follows: false,
+                        shared: false,
                     },
                     // A proposal only: the group "proposed"; a line of no entry or of an entry with
                     // no proposal: the group "no proposal".
@@ -411,6 +444,7 @@ pub fn explain(step: &StepReport) -> Explained {
                             group: Group::Proposed,
                             by,
                             follows: false,
+                            shared: false,
                         },
                         (open, _) => Line {
                             file: position.file.clone(),
@@ -419,6 +453,7 @@ pub fn explain(step: &StepReport) -> Explained {
                             group: Group::Remaining,
                             by: open.unwrap_or_default(),
                             follows: false,
+                            shared: false,
                         },
                     },
                 }

@@ -439,6 +439,47 @@ const MODE_WHY: &str = "a file mode (a tool can run or skip a file by its mode)"
 pub(crate) const UNNAMED_RUST: &str =
     "Rust code that Semilla does not parse (a `.rs` file that no target of a member package names, or a file that `include!` reads)";
 
+/// [R123-10] The reason why Semilla does not parse the Rust file of a file fact whose spotlight
+/// says so, or `None` for each other fact. The package of a file is the package of the nearest
+/// manifest above it (the layout of cargo); the members of the workspace come from cargo
+/// metadata.
+pub(crate) fn not_parsed(fact: &semilla_core::Fact, trees: [&Workspace; 2]) -> Option<String> {
+    let file = fact.file.as_deref().filter(|_| fact.at.is_none())?;
+    let why = fact.spotlight_why.as_deref()?;
+    if !why.starts_with(NOT_PARSED_START) {
+        return None;
+    }
+    if why != UNNAMED_RUST {
+        return Some(why.trim_start_matches(NOT_PARSED_START).trim_start_matches(": ").to_string());
+    }
+    let folder = |path: &str| path.rsplit_once('/').map_or(".", |(folder, _)| folder).to_string();
+    let inside = |dir: &str| dir == "." || file.starts_with(&format!("{dir}/"));
+    let package = trees
+        .iter()
+        .flat_map(|tree| tree.files.keys())
+        .filter(|path| path.as_str() == MANIFEST || path.ends_with(&format!("/{MANIFEST}")))
+        .map(|path| folder(path))
+        .filter(|dir| inside(dir))
+        .max_by_key(String::len);
+    let member = |dir: &str| trees.iter().any(|tree| tree.crates.iter().any(|krate| krate.dir == dir));
+    Some(match package {
+        None => "no package of the workspace holds the file (cargo metadata)".to_string(),
+        Some(dir) if !member(&dir) => format!(
+            "the file is in the package of `{}`, and that package is no member of the workspace (cargo metadata)",
+            if dir == "." { MANIFEST.to_string() } else { format!("{dir}/{MANIFEST}") }
+        ),
+        Some(dir) => format!(
+            "the file is in the member package at `{dir}` (cargo metadata), and no module of its targets that Semilla reads is the file (a file that `include!` reads, or a file that no module names)"
+        ),
+    })
+}
+
+/// The file name of a manifest.
+const MANIFEST: &str = "Cargo.toml";
+
+/// The start of each spotlight of Rust code that Semilla does not parse.
+const NOT_PARSED_START: &str = "Rust code that Semilla does not parse";
+
 /// [R107.2-1] The units that read a `.rs` file on each side where the file exists, if a compiled
 /// unit reads it on each such side (the source files of the unit by the compiler: a module of a
 /// test target, a module that a macro declares). A file that an `include!` names is not a module

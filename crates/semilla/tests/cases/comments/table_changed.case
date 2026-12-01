@@ -87,7 +87,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       ! public API: the compare does not cover the code of a different crate
       docs of `shop::b`, no edit in this step (src/lib.rs:6): `/// B: is private.`
   item `shop::use#0`:
-  ◆ f3 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher; an old node and a new node of one fact: the old node becomes the new node (R92.6-1); 2 nodes): changed `use` line: `use std::collections::BTreeMap;` → `use std::collections::{BTreeMap, BTreeSet};` in `shop` [import · code equal]
+  ◆ f3 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher; an old node and a new node of one fact: the old node becomes the new node (R92.6-1); 2 nodes; the imports change (R123-8, the name record of the compiler): it gives `BTreeSet` (`alloc::collections::btree::set::BTreeSet`)): changed `use` line: `use std::collections::BTreeMap;` → `use std::collections::{BTreeMap, BTreeSet};` in `shop` [import · code equal]
       follows the uses of its names: a `use` line that changes only because other entries add or remove the uses of its names (a new form of the `use` lines: each name of the line stays imported in its module)
       comment above `shop::use#0`, no edit in this step (src/lib.rs:1): `// The map of the sums.`
   cover: each of the 11 changed line(s) is in a fact
@@ -113,5 +113,5 @@ remaining diff: 0 hunk(s), 0 of 11 changed line(s) with no proposal; 7 proposed 
     lines: src/lib.rs:4, src/lib.rs:-4
 ◆ f2 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): visibility of `shop::b`: `private` → `pub` (the public API changes: a different crate can now use the item) [visibility · code equal]
     lines: src/lib.rs:7, src/lib.rs:-6
-◆ f3 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher; an old node and a new node of one fact: the old node becomes the new node (R92.6-1); 2 nodes): changed `use` line: `use std::collections::BTreeMap;` → `use std::collections::{BTreeMap, BTreeSet};` in `shop` [import · code equal]
+◆ f3 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher; an old node and a new node of one fact: the old node becomes the new node (R92.6-1); 2 nodes; the imports change (R123-8, the name record of the compiler): it gives `BTreeSet` (`alloc::collections::btree::set::BTreeSet`)): changed `use` line: `use std::collections::BTreeMap;` → `use std::collections::{BTreeMap, BTreeSet};` in `shop` [import · code equal]
     lines: src/lib.rs:2, src/lib.rs:-2

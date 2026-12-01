@@ -80,7 +80,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       equivalence: `k::main`: MIR changes alone; the body: MIR changes
   syntax only:
   item `k::use#0`:
-  ◆ f1 replace, syntax only (Semilla; R92.3-1, no MIR element and no partner; reached from `k::units::Meters`, `k::units::Meters.0` (the name record); an old node and a new node of one fact: the old node becomes the new node (R92.6-1); 2 nodes): changed `use` line: `use units::Meters;` → `use units::Feet;` in `k` [import · code equal]
+  ◆ f1 replace, syntax only (Semilla; R92.3-1, no MIR element and no partner; reached from `k::units::Meters`, `k::units::Meters.0` (the name record); an old node and a new node of one fact: the old node becomes the new node (R92.6-1); 2 nodes; the imports change (R123-8, the name record of the compiler): it no longer gives `Meters` (`k::units::Meters`); it gives `Feet` (`k::units::Feet`)): changed `use` line: `use units::Meters;` → `use units::Feet;` in `k` [import · code equal]
       guaranteed by Semilla: syntax only: no MIR element (import)
   cover: each of the 8 changed line(s) is in a fact
   map check: 2 compiled difference(s): 2 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
@@ -96,5 +96,5 @@ remaining diff: 0 hunk(s), 0 of 8 changed line(s) with no proposal; 6 proposed b
     lines: src/main.rs:8, src/main.rs:-8
 ◆ f3 replace (Semilla; R90.2-2, 2 changed MIR elements; 2 nodes): 2 site(s): changed path `Meters` → `Feet` [semantics · code different]
     lines: src/lib.rs:5, src/lib.rs:-5, src/main.rs:9, src/main.rs:-9
-◆ f1 replace, syntax only (Semilla; R92.3-1, no MIR element and no partner; reached from `k::units::Meters`, `k::units::Meters.0` (the name record); an old node and a new node of one fact: the old node becomes the new node (R92.6-1); 2 nodes): changed `use` line: `use units::Meters;` → `use units::Feet;` in `k` [import · code equal]
+◆ f1 replace, syntax only (Semilla; R92.3-1, no MIR element and no partner; reached from `k::units::Meters`, `k::units::Meters.0` (the name record); an old node and a new node of one fact: the old node becomes the new node (R92.6-1); 2 nodes; the imports change (R123-8, the name record of the compiler): it no longer gives `Meters` (`k::units::Meters`); it gives `Feet` (`k::units::Feet`)): changed `use` line: `use units::Meters;` → `use units::Feet;` in `k` [import · code equal]
     lines: src/lib.rs:2, src/lib.rs:-2

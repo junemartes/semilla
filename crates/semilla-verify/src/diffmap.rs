@@ -103,27 +103,49 @@ fn item_kind(anchor: Option<&semilla_core::Anchor>, tree: &Workspace) -> Option<
     anchor.and_then(|anchor| tree.items.get(&anchor.item)).map(|item| item.kind)
 }
 
-/// [R120.7-1] True for an edit of a `const` or a `static` whose type by the compiler (`type_of`,
-/// the name record) is the same in the two trees. With no record of a tree: false.
+/// [R120.7-1] [R123-9] True for the kind of an item whose type the compiler gives (the name
+/// record, `y`): a `const`, a `static`, a type alias or an associated type, a field, a function.
+fn declared(kind: Option<ItemKind>) -> bool {
+    matches!(
+        kind,
+        Some(ItemKind::Const | ItemKind::Static | ItemKind::Type | ItemKind::Field | ItemKind::Fn)
+    )
+}
+
+/// [R120.7-1] [R123-9] True for an edit of the type of a declaration (a signature edit, or a
+/// changed field) whose type by the compiler (`type_of`, `fn_sig`, the name record) is the same
+/// in the two trees: an alias in the type is its target. With no record of a tree: false.
 fn same_value_type(edit: &Edit, trees: [&Workspace; 2]) -> bool {
+    // The type of a declaration: a signature (not a body that a trait method gets or loses), a
+    // changed node of a field, or a changed node of the signature of a function. A changed node
+    // of a body is code.
+    let declaration = [(&edit.before, trees[0]), (&edit.after, trees[1])].iter().all(|(anchor, tree)| {
+        anchor.as_ref().is_some_and(|anchor| {
+            item_kind(Some(anchor), tree) == Some(ItemKind::Field) || anchor.path.first().is_some_and(|segment| segment.to_string() == "sig")
+        })
+    });
+    let body = [edit.node_before, edit.node_after].contains(&Some("body"));
+    let typed = (edit.kind == EditKind::Signature && !body) || (matches!(edit.kind, EditKind::Modified | EditKind::Replaced) && declaration);
     let [Some(old), Some(new)] = [(&edit.before, trees[0]), (&edit.after, trees[1])].map(|(anchor, tree)| {
         let anchor = anchor.as_ref()?;
-        matches!(item_kind(Some(anchor), tree), Some(ItemKind::Const | ItemKind::Static))
-            .then(|| tree.value_type(&anchor.item))
-            .flatten()
+        declared(item_kind(Some(anchor), tree)).then(|| tree.value_type(&anchor.item)).flatten()
     }) else {
         return false;
     };
-    old == new
+    typed && old == new
 }
 
-/// [R120.7-3] The versions whose trees have no name record, for a signature edit of a `const` or
-/// a `static`: its kind needs the type by the compiler, so it waits for the front end. `None` when
-/// each tree has its record, or for an edit of another item.
+/// [R120.7-1] True for an edit of a `const` or a `static`: its value is in the compiled code of
+/// its uses.
+fn value_item(edit: &Edit, trees: [&Workspace; 2]) -> bool {
+    matches!(item_kind(edit.after.as_ref(), trees[1]), Some(ItemKind::Const | ItemKind::Static))
+}
+
+/// [R120.7-3] [R123-9] The versions whose trees have no name record, for a signature edit of a
+/// declaration whose type the compiler gives: its kind needs the type by the compiler, so it
+/// waits for the front end. `None` when each tree has its record, or for an edit of another item.
 fn value_type_waits(edit: &Edit, trees: [&Workspace; 2]) -> Option<String> {
-    let value = |anchor: &Option<semilla_core::Anchor>, tree: &Workspace| {
-        matches!(item_kind(anchor.as_ref(), tree), Some(ItemKind::Const | ItemKind::Static))
-    };
+    let value = |anchor: &Option<semilla_core::Anchor>, tree: &Workspace| declared(item_kind(anchor.as_ref(), tree));
     let both = edit.kind == EditKind::Signature && value(&edit.before, trees[0]) && value(&edit.after, trees[1]);
     let versions: Vec<&str> = ["the old version", "the new version"]
         .into_iter()
@@ -157,8 +179,9 @@ fn is_type_change(edit: &Edit, trees: [&Workspace; 2]) -> bool {
     }
     match edit.kind {
         // [R120.7-1] A `const` or a `static` whose type by the compiler is the same on the two
-        // sides: the edit changes its value, not its type.
-        EditKind::Signature if same_value_type(edit, trees) => false,
+        // sides: the edit changes its value, not its type. [R123-9] A declaration, a field, or a
+        // part of a signature whose type by the compiler is the same on the two sides.
+        EditKind::Signature | EditKind::Modified | EditKind::Replaced if same_value_type(edit, trees) => false,
         // [R122-1] An impl header whose head by the compiler is the same on the two sides: the
         // edit changes the spelling of the header, not a type.
         EditKind::Signature if crate::facts::impl_head_spelling(edit, trees[0], trees[1]).is_some() => false,
@@ -210,7 +233,7 @@ pub fn node_kind(edit: &Edit, mir: Option<&NodeMir>, fact: Option<&Fact>, trees:
             false,
             RULE_VALUE_WAITS,
             format!(
-                "the kind of a changed `const` or `static` needs its type by the compiler; {WAITS}: it needs the name record of the compiler for {version}"
+                "the kind of a changed declaration needs its type by the compiler; {WAITS}: it needs the name record of the compiler for {version}"
             ),
         );
     }
@@ -252,12 +275,27 @@ pub fn node_kind(edit: &Edit, mir: Option<&NodeMir>, fact: Option<&Fact>, trees:
     }
     // [R120.7-1] A new value of a `const` or a `static` with the same type: the compiled code
     // of its uses has the value, so the edit is no syntax only, also with no element of its own.
-    if edit.kind == EditKind::Signature && same_value_type(edit, trees) {
+    if edit.kind == EditKind::Signature && same_value_type(edit, trees) && value_item(edit, trees) {
         return NodeKind::new(
             EntryKind::Replace,
             false,
             RULE_VALUE,
             "a changed declaration with the same type by the compiler; the uses with a MIR change are its bodies".into(),
+        );
+    }
+    // [R123-9] The same type by the compiler with another text: an alias written as its target,
+    // or the other way. The spelling of the type changes, not the type.
+    if same_value_type(edit, trees) {
+        let ty = edit
+            .after
+            .as_ref()
+            .and_then(|anchor| trees[1].value_type(&anchor.item))
+            .unwrap_or_default();
+        return NodeKind::new(
+            EntryKind::Replace,
+            false,
+            RULE_SPELLING,
+            format!("the same type by the compiler (`{ty}`): the text of the declaration changes, not its type"),
         );
     }
     let mir = mir.cloned().unwrap_or_default();
@@ -651,6 +689,8 @@ const RULE_ONE_CHANGE: &str = "R92.6-1";
 /// [R120.7-1] The rule of a changed value of a `const` or a `static` with the same type.
 const RULE_VALUE: &str = "R120.7-1";
 const RULE_VALUE_WAITS: &str = "R120.7-3";
+/// [R123-9] The rule of a changed declaration whose type by the compiler is the same.
+const RULE_SPELLING: &str = "R123-9";
 /// [R120.7-2] The rule of a changed node in a body of one MIR side only.
 const RULE_ONE_SIDE: &str = "R120.7-2";
 

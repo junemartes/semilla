@@ -59,7 +59,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       MIR changes with no claim: `dyn core::fmt::Debug` (no place): no result of the equivalence check; no template: `dyn core::fmt::Debug` is no item of the syntax tree and no definition of the name record (a body that the compiler makes)
   changed lines: 9; stated: 9 (form: 9, sentence only: 0; 2 statements); for Semilla: 0; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); expanded code: 2 consequence(s), 0 open difference(s) (R119-10); changed nodes: 3 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 4 in entries (0 implicit), 1 in the section of R92.4-1
   what each statement proves:
-  s.removed at .semilla/intent/step.rs:3 (group `step`, a1): the form holds; only it explains 4 changed line(s): src/lib.rs:4, src/lib.rs:-3, src/lib.rs:-6, src/lib.rs:-9
+  s.removed at .semilla/intent/step.rs:3 (group `step`, a1): the form holds; only it explains 2 changed line(s): src/lib.rs:-3, src/lib.rs:-9
   check: the step removes `probe::Visitor.expecting` (R105.3-8, R119-11)
   judgment: not decided: removed code with no new partner
   causes: control flow: −1 call (`impls::<impl Clone for &str>::clone`), +1 arrow, −2 arrows; 2 indirect difference(s) name it as a possible cause
