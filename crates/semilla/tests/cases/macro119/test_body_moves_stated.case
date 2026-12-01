@@ -112,7 +112,6 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       equivalence: MIR changes alone; the body: MIR changes
       expansion: `assert_eq!(helper() * 3, 6)` at `probe::tests::first/S0` (src/lib.rs:19): expansion changed: changed literal `2` → `3` at `expansion/S0/body/S0/scrutinee/elems[0]/operand/rhs` [semantics]; changed literal `4` → `6` at `expansion/S0/body/S0/scrutinee/elems[1]/operand` [semantics] (also the change of f7)
       expanded code: consequence: follows from f6, f7 (or from the move of the call from src/lib.rs:14 to src/lib.rs:16: the macro makes the node; the definition of each macro on its chain is equal): `pub static first : test ::TestDescAndFn  = … start_line :  15usize ,` → `pub static first : test ::TestDescAndFn  = … start_line :  17usize ,` in the expanded code of `test!` at src/lib.rs:16; pass B for `probe::tests::first`: the compiled code differs (R119-10)
-      note: the item that `#[test]` makes next to its item follows it (1 item, 1 body; R112.1-4)
       comment above line 19, added in this step: see f4, f5
   ◆ f7 replace (a2; R90.2-2, 3 changed MIR elements; the compiled code of this entry and of f6 shares a changed MIR element (R106.12-1)): changed literal `4` → `6` at `probe::tests::first/S0/args[1]` [semantics · code different]
       stated by a2: the form holds (`--same 'rewrite `fn step__rewritten_2` (the closure form, .semilla/intent/step.rs)'`)
@@ -120,7 +119,6 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       affected bodies: probe::tests::first (with 1 other edit of this body)
       graph: no graph change of its own
       equivalence: MIR changes alone; the body: MIR changes
-      note: the item that `#[test]` makes next to its item follows it (1 item, 1 body; R112.1-4)
   item `probe::tests::helper`:
   ◆ f2 replace (Semilla; R94.3-2, an extracted variable: the MIR is not equal after the normal form, and it is not a new order of the same parts; 2 nodes): extracted variable `value` = `two()` (1 use) at `probe::tests::helper/S0` [move · code different]
       proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.changed("probe::tests::helper", "");`
@@ -131,7 +129,6 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   item `probe::tests::first`:
   ◆ f5 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): added comment `// The product of the helper.` [docs · no code]
       guaranteed by Semilla: syntax only: no MIR element (docs)
-      note: the item that `#[test]` makes next to its item follows it (1 item, 1 body; R112.1-4)
   item `probe::tests::helper`:
   ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): attributes of `probe::tests::helper`: added `#[allow(dead_code)]` [attribute · no compare]
       proposed by Semilla, not confirmed by the agent: syntax only (attribute), and Semilla did not compare its compiled code (`no compare`); to confirm it: `s.changed("probe::tests::helper", "");`

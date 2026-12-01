@@ -84,6 +84,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       affected bodies: depot::total (with 1 other edit of this body)
       graph: same structure: 1 changed call target (`<Food as Tax>::rate` → `taxed::<Fuel>`)
       control flow: ~ call `<Food as Tax>::rate` → `taxed::<Fuel>` (src/lib.rs:-22, src/lib.rs:22)
+      control flow: + instance taxed::<depot::Fuel>
       equivalence: not checked alone (the variant with only this edit does not compile); the body: MIR changes
   not mapped:
   item `depot::total`:

@@ -93,12 +93,14 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `#[change(shop::Core::get, reason = "")] fn get_sentence() {}`
       affected bodies: shop::Core::get
       graph: same graph (the edit keeps the control flow)
+      control flow: − instance Pair::<'_>::second
       equivalence: MIR changes
   item `shop::Core::second`:
   ◆ f4 replace (Semilla; R90.2-2, 2 changed MIR elements): changed expression `*self.b` → `self.n` at `shop::Core::second/tail/lhs` [semantics · code different]
       proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `#[change("shop::Core::second", reason = "")] fn second_sentence() {}`
       affected bodies: shop::Core::second
       graph: no graph change of its own
+      control flow: − instance Pair::<'_>::second
       equivalence: MIR changes
   transformations:
   item `shop::Pair::second`:

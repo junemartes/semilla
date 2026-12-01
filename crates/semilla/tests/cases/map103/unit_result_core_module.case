@@ -87,6 +87,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: − call `Core::borrow_mut` (src/lib.rs:-14): return → call `RefMut::<'_>::reserve_entries`
       control flow: − call `RefMut::<'_>::reserve_entries` (src/lib.rs:-14): return → return
       control flow: … 2 more (semilla expand --step 0)
+      control flow: − instance RefMut::<'_>::reserve_entries
       equivalence: MIR changes
   item `shop::map::core::Core::reserve_entries`:
   ◆ f2 add (Semilla; R90.2-3, 1 new or changed MIR element): added `shop::map::core::Core::reserve_entries` (the public API changes: a different crate can now use the item) [added · code different]

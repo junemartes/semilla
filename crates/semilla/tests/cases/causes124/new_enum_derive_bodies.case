@@ -1,0 +1,63 @@
+note: R124-2, positive: the step adds an enum with `#[derive(Clone, PartialEq)]`; the derived `clone` and `eq` of the new enum are bodies of one side, so they belong to the entry that adds the enum (a direct part of it), not to the class indirect
+=== both Cargo.toml
+[package]
+name = "k"
+version = "0.1.0"
+edition = "2021"
+=== both .gitignore
+/.semilla/
+=== old src/lib.rs
+pub fn one() -> u32 {
+    1
+}
+=== new src/lib.rs
+pub fn one() -> u32 {
+    1
+}
+
+#[derive(Clone, PartialEq)]
+pub enum Mode {
+    Fast,
+    Slow,
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
+    MIR changes with no claim: `<k::Mode as core::clone::Clone>::clone` (src/lib.rs:5): no template: error[S0112]: the scope path `before::k::Mode::clone` names no item of the version; candidates: `before::k::one`
+    MIR changes with no claim: `<k::Mode as core::cmp::PartialEq>::eq` (src/lib.rs:5): no template: error[S0112]: the scope path `before::k::Mode::eq` names no item of the version
+  changed lines: 6; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 6; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 6 (1 statement); no proposal: 0 (0 hunks); changed nodes: 3 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 9 in the section of R92.4-1
+  real edits:
+  item `k::Mode`:
+  ◆ f1 add (Semilla; R90.2-3, a body of the new MIR only; 3 nodes): added `k::Mode` (the public API changes: a different crate can now use the item) [added · code different]
+      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `k::Mode`; Semilla found no partner; to confirm it: `s.added(after::k::Mode, "");`
+      affected bodies: <k::Mode as core::clone::Clone>::clone, <k::Mode as core::cmp::PartialEq>::eq
+      graph: no graph change of its own
+      expansion: derived `Clone` of `k::Mode`: expansion added: makes `impl ::core::clone::Clone for Mode`
+      expansion: derived `PartialEq` of `k::Mode`: expansion added: makes `impl ::core::marker::StructuralPartialEq for Mode`, `impl ::core::cmp::PartialEq for Mode`
+      ! public API: the compare does not cover the code of a different crate
+  compiled code that changes with no edit:
+  body `<k::Mode as core::clone::Clone>::clone` (src/lib.rs:5): graph: +1 body, +1 branch (`Clone`), +1 return, +3 arrows (no entry: no changed node, R98.4-1); the compiled code of the body is in the list of f1
+      control flow: + entry (src/lib.rs:5): → branch `Clone`
+      control flow: + branch `Clone` (src/lib.rs:5): k::Mode::Fast → return, k::Mode::Slow → return
+      control flow: + return (src/lib.rs:5)
+  body `<k::Mode as core::cmp::PartialEq>::eq` (src/lib.rs:5): graph: +1 body, +1 return, +1 arrow (no entry: no changed node, R98.4-1); the compiled code of the body is in the list of f1
+      control flow: + entry (src/lib.rs:5): → return
+      control flow: + return (src/lib.rs:5)
+  cover: each of the 6 changed line(s) is in a fact
+  map check: 2 compiled difference(s): 2 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  control flow: 2 bodies
+    <k::Mode as core::clone::Clone>::clone (src/lib.rs:5): graph added: 3 points, 3 arrows; no edit in the body
+    <k::Mode as core::cmp::PartialEq>::eq (src/lib.rs:5): graph added: 2 points, 1 arrow; no edit in the body
+  expansions: 2 added
+    derive `Clone` at `k::Mode` (src/lib.rs:5): expansion added: `derive Clone` (crate core): makes `impl ::core::clone::Clone for Mode`; the step adds the call or its input
+    derive `PartialEq` at `k::Mode` (src/lib.rs:5): expansion added: `derive PartialEq` (crate core): makes `impl ::core::marker::StructuralPartialEq for Mode`, `impl ::core::cmp::PartialEq for Mode`; the step adds the call or its input
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+remaining diff: 0 hunk(s), 0 of 6 changed line(s) with no proposal; 6 proposed by Semilla (1 statement)
+=== positions
+◆ f1 add (Semilla; R90.2-3, a body of the new MIR only; 3 nodes): added `k::Mode` (the public API changes: a different crate can now use the item) [added · code different]
+    lines: src/lib.rs:4-9

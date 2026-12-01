@@ -1,0 +1,209 @@
+note: point 6 of design 124 (R124-6): one statement removes the inherent impl `impl Cart`; its entry f6 lists the four removed methods, whose removed graphs go to the entries f2 to f5 of Semilla; the `causes:` line of the statement names them (before: "no control-flow change")
+must_not_match: causes: no control-flow change
+option: --intent
+option: .semilla/intent/step.rs
+=== both Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+=== both .gitignore
+/.semilla/
+=== old src/lib.rs
+pub struct Cart {
+    pub items: Vec<u32>,
+}
+
+fn price(n: u32) -> u32 {
+    n * 2
+}
+
+fn tax(n: u32) -> u32 {
+    n / 10
+}
+
+impl Cart {
+    pub fn total(&self) -> u32 {
+        self.items.iter().map(|n| price(*n)).sum()
+    }
+
+    pub fn count(&self) -> usize {
+        self.items.len()
+    }
+
+    pub fn first(&self) -> u32 {
+        self.items.first().copied().unwrap_or(0)
+    }
+
+    pub fn last(&self) -> u32 {
+        self.items.last().copied().unwrap_or(0)
+    }
+}
+=== new src/lib.rs
+pub struct Cart {
+    pub items: Vec<u32>,
+}
+
+fn price(n: u32) -> u32 {
+    n * 2
+}
+
+fn tax(n: u32) -> u32 {
+    n / 10
+}
+
+pub trait Basket {
+    fn total(&self) -> u32;
+    fn count(&self) -> usize;
+    fn first(&self) -> u32;
+    fn last(&self) -> u32;
+}
+
+impl Basket for Cart {
+    fn total(&self) -> u32 {
+        let sum: u32 = self.items.iter().map(|n| price(*n)).sum();
+        sum + tax(sum)
+    }
+
+    fn count(&self) -> usize {
+        if self.items.is_empty() { 0 } else { self.items.len() }
+    }
+
+    fn first(&self) -> u32 {
+        match self.items.first() {
+            Some(n) => price(*n),
+            None => 0,
+        }
+    }
+
+    fn last(&self) -> u32 {
+        tax(self.items.iter().copied().max().unwrap_or(0))
+    }
+}
+=== new .semilla/intent/step.rs
+/// The cart is a basket.
+fn basket(s: &mut Step) {
+    s.added("shop::impl <Cart as Basket>", "The cart is a basket, with tax and price.");
+    s.removed("shop::impl Cart", "The methods go to the trait.");
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
+  ✓ a1 change: `shop::impl <Cart as Basket>` "The cart is a basket, with tax and price." (holds: no reject)
+      places: shop::impl <Cart as Basket>
+      note: Semilla shows `shop::impl <Cart as Basket>` as added: the fact covers no existing code
+  ✓ a2 change: `shop::impl Cart` "The methods go to the trait." (holds: no reject)
+      places: shop::impl Cart
+      note: Semilla shows `shop::impl Cart` as removed: the fact covers no existing code
+  intent (2 claim(s); a claim is a proof only if it is proved):
+  · i1 `#[change(shop::impl <Cart as Basket>)] fn basket__added_1()` (.semilla/intent/step.rs:3) (reason = "The cart is a basket, with tax and price."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of its scope that nothing else explains (design 102)
+  · i2 `#[change(shop::impl Cart)] fn basket__removed_2()` (.semilla/intent/step.rs:4) (reason = "The methods go to the trait."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of its scope that nothing else explains (design 102)
+  semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
+    changed bodies: 0 equal MIR, 0 explained by claims, 10 MIR changes with no claim
+      MIR changes with no claim: `<shop::Cart as shop::Basket>::count` (src/lib.rs:26): an added body: `#[new(<shop::Cart as shop::Basket>::count)] fn count_new() -> bool { … }`
+      MIR changes with no claim: `<shop::Cart as shop::Basket>::first` (src/lib.rs:30): an added body: `#[new(<shop::Cart as shop::Basket>::first)] fn first_new() -> bool { … }`
+      MIR changes with no claim: `<shop::Cart as shop::Basket>::last` (src/lib.rs:37): an added body: `#[new(<shop::Cart as shop::Basket>::last)] fn last_new() -> bool { … }`
+      MIR changes with no claim: `<shop::Cart as shop::Basket>::total` (src/lib.rs:21): an added body: `#[new(<shop::Cart as shop::Basket>::total)] fn total_new() -> bool { … }`
+      MIR changes with no claim: `<shop::Cart as shop::Basket>::total::{closure#0} |n| price(*n)` (src/lib.rs:22): the template of `<shop::Cart as shop::Basket>::total` covers its item `shop::<Cart as Basket>::total`
+      MIR changes with no claim: `shop::Cart::count` (src/lib.rs:18): a removed body: `#[removed(shop::Cart::count)] fn count_removed(this: &before::shop::Cart) -> bool { let old = before::shop::Cart::count(this); true }`
+      MIR changes with no claim: `shop::Cart::first` (src/lib.rs:22): a removed body: `#[removed(shop::Cart::first)] fn first_removed(this: &before::shop::Cart) -> bool { let old = before::shop::Cart::first(this); true }`
+      MIR changes with no claim: `shop::Cart::last` (src/lib.rs:26): a removed body: `#[removed(shop::Cart::last)] fn last_removed(this: &before::shop::Cart) -> bool { let old = before::shop::Cart::last(this); true }`
+      MIR changes with no claim: `shop::Cart::total` (src/lib.rs:14): a removed body: `#[removed(shop::Cart::total)] fn total_removed(this: &before::shop::Cart) -> bool { let old = before::shop::Cart::total(this); true }`
+      MIR changes with no claim: `shop::Cart::total::{closure#0} |n| price(*n)` (src/lib.rs:-15): the template of `shop::Cart::total` covers its item `shop::Cart::total`
+  changed lines: 29; stated: 23 (form: 23, sentence only: 0; 2 statements); for Semilla: 6; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 6 (1 statement); no proposal: 0 (0 hunks); changed nodes: 15 in 7 entries, 6 real edits, 0 not mapped; control-flow changes: 102 in entries (4 implicit), 0 in the section of R92.4-1
+  what each statement proves:
+  s.added at .semilla/intent/step.rs:3 (group `basket`, a1): the form holds; only it explains 14 changed line(s): src/lib.rs:19, src/lib.rs:20, src/lib.rs:21, src/lib.rs:22, src/lib.rs:23, src/lib.rs:26, and 8 more
+  check: the step adds `shop::impl <Cart as Basket>` (R105.3-8, R119-11)
+  judgment: not decided: new code with no old partner
+  causes: hidden effects: +1 overflow check (implicit), +1 panic (implicit), +2 arrows (implicit); control flow: +5 bodys, +17 calls, +2 branches, +5 returns, +26 arrows; 0 indirect difference(s) name it as a possible cause
+  s.removed at .semilla/intent/step.rs:4 (group `basket`, a2): the form holds; only it explains 9 changed line(s): src/lib.rs:-13, src/lib.rs:-14, src/lib.rs:-15, src/lib.rs:-18, src/lib.rs:-19, src/lib.rs:-22, and 3 more
+  check: the step removes `shop::impl Cart` (R105.3-8, R119-11)
+  judgment: not decided: removed code with no new partner
+  causes: the bodies that its entries add or remove, in f2, f3, f4, f5: −1 body, −1 call (`Vec::<u32>::len`), −1 return, −2 arrows, −1 body, −4 calls, −1 return, −5 arrows, −1 body, −4 calls, −1 return, −5 arrows, −2 bodys, −5 calls, −2 returns, −7 arrows; 0 indirect difference(s) name it as a possible cause
+  no proposal: 0 of 29 changed line(s) after the file
+  real edits:
+  item `shop::Cart::count`:
+  ◆ f2 delete (Semilla; R90.2-3, a body of the old MIR only): removed `shop::Cart::count` (the public API changes: a different crate can no longer use the item) [removed · code different]
+      proposed by Semilla, not confirmed by the agent: removed code with no partner: the item `shop::Cart::count`; Semilla found no partner; to confirm it: `s.removed(before::shop::Cart::count, "");`
+      affected bodies: shop::Cart::count
+      graph: −1 body, −1 call (`Vec::<u32>::len`), −1 return, −2 arrows
+      control flow: − graph of `shop::Cart::count`: 3 points, 2 arrows (semilla expand --step 0)
+      ! public API: the compare does not cover the code of a different crate
+  item `shop::Cart::first`:
+  ◆ f3 delete (Semilla; R90.2-3, a body of the old MIR only): removed `shop::Cart::first` (the public API changes: a different crate can no longer use the item) [removed · code different]
+      proposed by Semilla, not confirmed by the agent: removed code with no partner: the item `shop::Cart::first`; Semilla found no partner; to confirm it: `s.removed(before::shop::Cart::first, "");`
+      affected bodies: shop::Cart::first
+      graph: −1 body, −4 calls, −1 return, −5 arrows
+      control flow: − graph of `shop::Cart::first`: 6 points, 5 arrows (semilla expand --step 0)
+      ! public API: the compare does not cover the code of a different crate
+  item `shop::Cart::last`:
+  ◆ f4 delete (Semilla; R90.2-3, a body of the old MIR only): removed `shop::Cart::last` (the public API changes: a different crate can no longer use the item) [removed · code different]
+      proposed by Semilla, not confirmed by the agent: removed code with no partner: the item `shop::Cart::last`; Semilla found no partner; to confirm it: `s.removed(before::shop::Cart::last, "");`
+      affected bodies: shop::Cart::last
+      graph: −1 body, −4 calls, −1 return, −5 arrows
+      control flow: − graph of `shop::Cart::last`: 6 points, 5 arrows (semilla expand --step 0)
+      ! public API: the compare does not cover the code of a different crate
+  item `shop::Cart::total`:
+  ◆ f5 delete (Semilla; R90.2-3, a body of the old MIR only): removed `shop::Cart::total` (the public API changes: a different crate can no longer use the item) [removed · code different]
+      proposed by Semilla, not confirmed by the agent: removed code with no partner: the item `shop::Cart::total`; Semilla found no partner; to confirm it: `s.removed(before::shop::Cart::total, "");`
+      affected bodies: shop::Cart::total
+      graph: −2 bodys, −5 calls, −2 returns, −7 arrows
+      control flow: − graph of `shop::Cart::total`: 6 points, 5 arrows (semilla expand --step 0)
+      control flow: − graph of `shop::Cart::total::{closure#0} |n| price(*n)`: 3 points, 2 arrows (semilla expand --step 0)
+      ! public API: the compare does not cover the code of a different crate
+  item `shop::impl <Cart as Basket>`:
+  ◆ f1 add (a1; R90.2-3, a body of the new MIR only; 5 nodes): trait impl `<Cart as Basket>` added with: `fn total`, `fn count`, `fn first`, `fn last` (the public API can change: a different crate can use the item) [added · code different]
+      stated by a1: the form holds (s.added: the step adds `shop::impl <Cart as Basket>` (R105.3-8, R119-11))
+      affected bodies: shop::<Cart as Basket>::count, shop::<Cart as Basket>::first, shop::<Cart as Basket>::last, shop::<Cart as Basket>::total
+      graph: +5 bodys, +17 calls, +2 branches, +5 returns, +1 overflow check (implicit), +1 panic (implicit), +28 arrows (2 implicit)
+      control flow: + graph of `<shop::Cart as shop::Basket>::count`: 5 points, 5 arrows (semilla expand --step 0)
+      control flow: + graph of `<shop::Cart as shop::Basket>::first`: 6 points, 6 arrows (semilla expand --step 0)
+      control flow: + graph of `<shop::Cart as shop::Basket>::last`: 8 points, 7 arrows (semilla expand --step 0)
+      control flow: + graph of `<shop::Cart as shop::Basket>::total`: 9 points, 8 arrows (semilla expand --step 0)
+      control flow: + graph of `<shop::Cart as shop::Basket>::total::{closure#0} |n| price(*n)`: 3 points, 2 arrows (semilla expand --step 0)
+      ! public API: the compare does not cover the code of a different crate
+  item `shop::impl Cart`:
+  ◆ f6 delete (a2; R90.2-3, a body of the old MIR only): removed `shop::impl Cart` with: `fn total`, `fn count`, `fn first`, `fn last` [removed · code different]
+      stated by a2: the form holds (s.removed: the step removes `shop::impl Cart` (R105.3-8, R119-11))
+      affected bodies: shop::Cart::count, shop::Cart::first, shop::Cart::last, shop::Cart::total
+      graph: no graph change of its own
+  syntax only:
+  item `shop::Basket`:
+  ◆ f7 add, syntax only (Semilla; R90.2-6, no MIR element; the matcher; 5 nodes): added `shop::Basket` (the public API changes: a different crate can now use the item) [added · no code]
+      proposed by Semilla, not confirmed by the agent: syntax only: no MIR element (added); Semilla found no partner; to confirm it: `s.added(after::shop::Basket, "");`
+      ! public API: the compare does not cover the code of a different crate
+  cover: each of the 29 changed line(s) is in a fact
+  map check: 10 compiled difference(s): 10 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  control flow: 10 bodies
+    <shop::Cart as shop::Basket>::count (src/lib.rs:26): graph added: 5 points, 5 arrows
+    <shop::Cart as shop::Basket>::first (src/lib.rs:30): graph added: 6 points, 6 arrows
+    <shop::Cart as shop::Basket>::last (src/lib.rs:37): graph added: 8 points, 7 arrows
+    <shop::Cart as shop::Basket>::total (src/lib.rs:21): graph added: 9 points, 8 arrows
+    <shop::Cart as shop::Basket>::total::{closure#0} |n| price(*n) (src/lib.rs:22): graph added: 3 points, 2 arrows
+    shop::Cart::count (src/lib.rs:18): graph removed: 3 points, 2 arrows
+    shop::Cart::first (src/lib.rs:22): graph removed: 6 points, 5 arrows
+    shop::Cart::last (src/lib.rs:26): graph removed: 6 points, 5 arrows
+    shop::Cart::total (src/lib.rs:14): graph removed: 6 points, 5 arrows
+    shop::Cart::total::{closure#0} |n| price(*n) (src/lib.rs:-15): graph removed: 3 points, 2 arrows
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+remaining diff: 0 hunk(s), 0 of 29 changed line(s) with no proposal; 6 proposed by Semilla (1 statement)
+=== positions
+◆ f2 delete (Semilla; R90.2-3, a body of the old MIR only): removed `shop::Cart::count` (the public API changes: a different crate can no longer use the item) [removed · code different]
+    lines: src/lib.rs:-18-19
+◆ f3 delete (Semilla; R90.2-3, a body of the old MIR only): removed `shop::Cart::first` (the public API changes: a different crate can no longer use the item) [removed · code different]
+    lines: src/lib.rs:-22-23
+◆ f4 delete (Semilla; R90.2-3, a body of the old MIR only): removed `shop::Cart::last` (the public API changes: a different crate can no longer use the item) [removed · code different]
+    lines: src/lib.rs:-26-27
+◆ f5 delete (Semilla; R90.2-3, a body of the old MIR only): removed `shop::Cart::total` (the public API changes: a different crate can no longer use the item) [removed · code different]
+    lines: src/lib.rs:-14-15
+◆ f1 add (a1; R90.2-3, a body of the new MIR only; 5 nodes): trait impl `<Cart as Basket>` added with: `fn total`, `fn count`, `fn first`, `fn last` (the public API can change: a different crate can use the item) [added · code different]
+    lines: src/lib.rs:19-23, src/lib.rs:26-27, src/lib.rs:30-34, src/lib.rs:37-38
+◆ f6 delete (a2; R90.2-3, a body of the old MIR only): removed `shop::impl Cart` with: `fn total`, `fn count`, `fn first`, `fn last` [removed · code different]
+    lines: src/lib.rs:-13-15, src/lib.rs:-18-19, src/lib.rs:-22-23, src/lib.rs:-26-27
+◆ f7 add, syntax only (Semilla; R90.2-6, no MIR element; the matcher; 5 nodes): added `shop::Basket` (the public API changes: a different crate can now use the item) [added · no code]
+    lines: src/lib.rs:13-18

@@ -386,13 +386,15 @@ pub fn type_names(text: &str) -> Vec<String> {
 
 /// Adds the lines of the changed instances (part B): a line under each fact that names an old
 /// type and a new type of the line (the cause), and a line in the step section.
-pub(crate) fn instance_lines(outcome: &mut crate::StepOutcome, lines: &[InstanceLine]) {
+pub(crate) fn instance_lines(input: &crate::StepInput, outcome: &mut crate::StepOutcome, lines: &[InstanceLine]) {
     if lines.is_empty() {
         return;
     }
     let mut flow = outcome.report.flow.take().unwrap_or_default();
     let word = |text: &str, name: &str| text.split(|c: char| !(c.is_alphanumeric() || c == '_')).any(|part| part == name);
+    let mut map = crate::mirmap::MirMap::new(input.before, input.after, &outcome.edits);
     for line in lines {
+        let callers = instance_callers(&mut map, outcome, &line.body);
         flow.bodies.push(semilla_core::report::FlowBody {
             name: line.body.clone(),
             place: "no place".into(),
@@ -403,7 +405,12 @@ pub(crate) fn instance_lines(outcome: &mut crate::StepOutcome, lines: &[Instance
         });
         for fact in &outcome.report.facts {
             let text = &fact.description;
-            if line.names[0].iter().any(|name| word(text, name)) && line.names[1].iter().any(|name| word(text, name)) {
+            let cause = if callers.is_empty() {
+                line.names[0].iter().any(|name| word(text, name)) && line.names[1].iter().any(|name| word(text, name))
+            } else {
+                callers.contains(&fact.id)
+            };
+            if cause {
                 let found = flow.facts.entry(fact.id.clone()).or_default();
                 if !found.contains(&line.text) {
                     found.push(line.text.clone());
@@ -412,6 +419,47 @@ pub(crate) fn instance_lines(outcome: &mut crate::StepOutcome, lines: &[Instance
         }
     }
     outcome.report.flow = Some(flow);
+}
+
+/// [R124-7] The entries whose edits hold a changed MIR element that names the generic body (a
+/// call of an instance, by the symbols of the compiler): an instance of a generic body changes
+/// when a caller passes different type arguments. With no such entry, the caller of
+/// [`instance_lines`] reads the names of the types in the text of each entry.
+fn instance_callers(map: &mut crate::mirmap::MirMap<'_>, outcome: &crate::StepOutcome, generic: &str) -> BTreeSet<String> {
+    let places: Vec<(usize, &crate::MirPlace)> = outcome
+        .bodies
+        .iter()
+        .filter_map(|body| body.elements.as_ref())
+        .flat_map(|diff| {
+            let old = diff.old.iter().map(|element| (0usize, element));
+            old.chain(diff.new.iter().map(|element| (1usize, element)))
+        })
+        .filter(|(_, element)| element.symbols.iter().any(|symbol| symbol.path == generic))
+        .filter_map(|(side, element)| element.tokens.as_ref().map(|place| (side, place)))
+        .collect();
+    places
+        .into_iter()
+        .filter_map(|(side, place)| map.holder(side, place))
+        .filter_map(|edit| outcome.fact_of.get(edit).copied().flatten())
+        .filter_map(|fact| outcome.report.facts.get(fact))
+        .map(|fact| fact.id.clone())
+        .collect()
+}
+
+/// [R124-3] The words of an equal-MIR verdict whose MIR texts are equal and whose inlined callee
+/// changes (R84.1-2); a list of quoted body names follows.
+pub const CHANGED_CALLEE: &str = "the same MIR text; a changed callee: ";
+
+/// [R124-3] The words of an equal-MIR verdict whose MIR texts are equal and whose named constant
+/// changes its value (R64.5-2); a list of quoted constant paths follows.
+pub const CHANGED_CONSTANT: &str = "the same MIR text; a constant that it names changes or has no value to compare: ";
+
+/// [R124-3] The quoted names of a verdict text that starts with `words` (one of
+/// [`CHANGED_CALLEE`] and [`CHANGED_CONSTANT`]): the names that the check of the oracle found.
+pub fn verdict_names(verdict: &Verdict, words: &str) -> Vec<String> {
+    let Verdict::MirChanges(text) = verdict else { return Vec::new() };
+    let Some(list) = text.strip_prefix(words) else { return Vec::new() };
+    list.split('`').skip(1).step_by(2).map(str::to_string).collect()
 }
 
 /// The most characters of the source text of a cause.

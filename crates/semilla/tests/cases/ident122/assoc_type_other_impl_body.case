@@ -1,7 +1,7 @@
-note: R122-4: the associated type `Item` of `impl Iterator for A` changes, and by a different edit the body of `<C as Iterator>::next` changes; the entry of the type of `A` lists the bodies that use its definition, not the body of `C` that names a different `Item`. A different defect shows: the bodies of `A` whose MIR changes with the type have no entry (a mismatch of the map check)
+note: R122-4: the associated type `Item` of `impl Iterator for A` changes, and by a different edit the body of `<C as Iterator>::next` changes; the entry of the type of `A` lists the bodies that use its definition, not the body of `C` that names a different `Item`. R124-8: the bodies of `A` whose MIR changes with the type are indirect with the entry of the type (before: 2 mismatches of the map check)
 must_not_match: affected bodies: k::<C as Iterator>::next, 
-must_match: map check mismatch \(part 1, a defect of Semilla\): the compiled code differs at `<k::A as core::iter::traits::iterator::Iterator>::next` \(src/lib.rs:10\), and the map has no entry there
-must_match: map check mismatch \(part 1, a defect of Semilla\): the compiled code differs at `<k::A as core::iter::traits::iterator::Iterator>::next::\{closure#0\}` \(src/lib.rs:13\), and the map has no entry there
+must_match: indirect: `<k::A as core::iter::traits::iterator::Iterator>::next` \(src/lib.rs:10\): possible cause f1 \(
+must_match: indirect: `<k::A as core::iter::traits::iterator::Iterator>::next::\{closure#0\}` \(src/lib.rs:13\): possible cause f1 \(
 === both Cargo.toml
 [package]
 name = "k"
@@ -106,17 +106,16 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   body `<k::A as core::iter::traits::iterator::Iterator>::next::{closure#0} |b| (at, b.0.into())` (src/lib.rs:13): graph: 1 changed call target (`<u8 as Into<u16>>::into` → `<u8 as Into<u32>>::into`) (no entry: no changed node, R98.4-1)
       control flow: ~ call `<u8 as Into<u16>>::into` → `<u8 as Into<u32>>::into` (src/lib.rs:-13, src/lib.rs:13)
   cover: each of the 4 changed line(s) is in a fact
-  map check: 3 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 2 mismatch(es)
-  the map check finds 2 mismatch(es) (an alarm: the compiled diff does not match the map; the map is not complete, and the step is not rejected):
-  ! map check mismatch (part 1, a defect of Semilla): the compiled code differs at `<k::A as core::iter::traits::iterator::Iterator>::next` (src/lib.rs:10), and the map has no entry there
-  ! map check mismatch (part 1, a defect of Semilla): the compiled code differs at `<k::A as core::iter::traits::iterator::Iterator>::next::{closure#0}` (src/lib.rs:13), and the map has no entry there
+  map check: 3 compiled difference(s): 1 direct, 2 indirect, 0 with no cause in the source; 0 mismatch(es)
+    indirect: `<k::A as core::iter::traits::iterator::Iterator>::next` (src/lib.rs:10): possible cause f1 (the body names a changed symbol)
+    indirect: `<k::A as core::iter::traits::iterator::Iterator>::next::{closure#0}` (src/lib.rs:13): possible cause f1 (the body names a changed symbol)
   control flow: 3 bodies
     <k::A as core::iter::traits::iterator::Iterator>::next (src/lib.rs:10): same structure: 1 changed call target; no edit in the body; MIR changes
     <k::A as core::iter::traits::iterator::Iterator>::next::{closure#0} |b| (at, b.0.into()) (src/lib.rs:13): same structure: 1 changed call target; no edit in the body; MIR changes
     <k::C as core::iter::traits::iterator::Iterator>::next (src/lib.rs:23): same structure: 1 changed check; MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no proposal; 4 proposed by Semilla (2 statements); the map is not complete: 2 mismatch(es) of the map check
+remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no proposal; 4 proposed by Semilla (2 statements)
 === positions
 ◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): type of `k::<A as Iterator>::Item`: `type Item = (usize, u16);` → `type Item = (usize, u32);` (the public API can change: a different crate can use the item) [declaration · code equal]
     lines: src/lib.rs:9, src/lib.rs:-9

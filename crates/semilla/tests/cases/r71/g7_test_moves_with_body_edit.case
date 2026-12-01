@@ -64,7 +64,6 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       equivalence: MIR changes
       expansion: `assert_eq!(super::add(x), 3)` at `shop::tests::two/S1` (src/lib.rs:16): expansion changed: changed expression `2` → `x` at `expansion/S0/body/S0/scrutinee/elems[0]/operand/args[0]` [semantics]
       expanded code: open: it comes from f1 or from the move of the call from src/lib.rs:12 to src/lib.rs:13 (the macro makes the node), and no fact explains f1: `pub static two : test ::TestDescAndFn  = … start_line :  13usize ,` → `pub static two : test ::TestDescAndFn  = … start_line :  14usize ,` in the expanded code of `test!` at src/lib.rs:13 (R119-10)
-      note: the item that `#[test]` makes next to its item follows it (1 item, 1 body; R112.1-4)
   syntax only:
   item `shop::add`:
   ◆ f2 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): added comment `// a comment` [docs · no code]
