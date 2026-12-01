@@ -65,3 +65,28 @@ fn a_statement_of_a_manifest_fact_holds_only_for_its_change() {
     assert!(check("s.dependency_added", "shop/Cargo.toml: rand").is_err());
     assert!(check("s.feature_added", "rand").is_err());
 }
+
+#[test]
+fn the_form_of_a_manifest_fact_names_its_key_and_the_file_of_a_member_manifest() {
+    let fact = |file: &str, thing: Thing, change: Change| Fact {
+        thing,
+        change,
+        file: file.to_string(),
+        name: "serde".to_string(),
+        lines: Vec::new(),
+        detail: Vec::new(),
+    };
+    assert_eq!(
+        fact("Cargo.toml", Thing::Dependency, Change::Added).statement(),
+        "s.dependency_added(\"serde\", \"\");"
+    );
+    assert_eq!(
+        fact("crates/a/Cargo.toml", Thing::Feature, Change::Changed).statement(),
+        "s.feature_changed(\"crates/a/Cargo.toml: serde\", \"\");"
+    );
+    // Negative: the form of one change is not the form of another change.
+    assert_ne!(
+        fact("Cargo.toml", Thing::Dependency, Change::Removed).statement(),
+        fact("Cargo.toml", Thing::Dependency, Change::Added).statement()
+    );
+}

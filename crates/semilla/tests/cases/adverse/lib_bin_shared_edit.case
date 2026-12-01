@@ -30,7 +30,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot (bin "depot")::util::helper`:
   ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element; 2 nodes): 2 site(s): changed literal `2` → `3` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed check (`overflow: n * 2` → `overflow: n * 3`, implicit)); to confirm it: `s.changed("depot (bin \"depot\")::util::helper", "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed check (`overflow: n * 2` → `overflow: n * 3`, implicit)); to confirm it: `s.rewritten(|| 2, || 3, "");`
       in: depot (bin "depot")::util::helper, depot::util::helper
       affected bodies: depot (bin "depot")::util::helper
       graph: same structure: 1 changed check (`overflow: n * 2` → `overflow: n * 3`, implicit)

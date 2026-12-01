@@ -69,7 +69,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::cap`:
   ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element; 2 nodes): 2 site(s): changed literal `10` → `20` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed condition (`assert_eq!(limit(), 10)` → `assert_eq!(cap(), 20)`, implicit)); to confirm it: `s.changed("depot::cap", ""); s.changed("depot::tests::t_limit", ""); s.changed("depot::limit", "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed condition (`assert_eq!(limit(), 10)` → `assert_eq!(cap(), 20)`, implicit)); to confirm it: `s.rewritten(|| 10, || 20, ""); s.rewritten_in(after::depot::tests::t_limit, || assert_eq!(limit(), 10), || assert_eq!(cap(), 20), "");`
       in: depot::cap, depot::tests::t_limit
       affected bodies: depot::cap, depot::tests::t_limit
       graph: same structure: 1 changed condition (`assert_eq!(limit(), 10)` → `assert_eq!(cap(), 20)`, implicit)

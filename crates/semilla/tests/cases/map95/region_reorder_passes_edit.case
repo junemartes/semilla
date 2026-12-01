@@ -32,7 +32,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::total`:
   ◆ f2 replace (Semilla; R90.2-2, 3 changed MIR elements): changed literal `1` → `2` at `depot::total/S1/args[0]` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 3 arrow(s) change (graph: +2 arrows, −1 arrow); to confirm it: `s.changed(after::depot::total, "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 3 arrow(s) change (graph: +2 arrows, −1 arrow); to confirm it: `s.rewritten_in(after::depot::total, || 1, || 2, "");`
       affected bodies: depot::total
       graph: +2 arrows, −1 arrow
       control flow: + arrow entry (src/lib.rs:1) → call `Vec::<u32>::push` (src/lib.rs:2)
@@ -40,7 +40,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: − arrow call `Vec::<u32>::push` (src/lib.rs:-3) → return (src/lib.rs:-5) (return)
       equivalence: MIR changes alone; the body: MIR changes
   ◆ f1 reorder, the order can matter (Semilla; R94.4-3, a part that can panic and a part with an effect or a read through a reference, with a part of an other edit: `v.len()` and `v.push(1)`): moved statement `let n = v.len();` from `depot::total/S0` to `depot::total/S1` [semantics · code equal]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: a reorder whose order can matter (a part that can panic and a part with an effect or a read through a reference, with a part of an other edit: `v.len()` and `v.push(1)`); to confirm it: `s.changed(after::depot::total, "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: a reorder whose order can matter (a part that can panic and a part with an effect or a read through a reference, with a part of an other edit: `v.len()` and `v.push(1)`); to confirm it: `s.new_construct("depot::total", "moved statement 'let n = v.len();' from 'depot::total/S0' to 'depot::total/S1'", "");`
       graph: +1 arrow (implicit), −2 arrows (implicit)
       control flow: + arrow call `Vec::<u32>::len` (src/lib.rs:3) → return (src/lib.rs:5) (return)
       control flow: − arrow entry (src/lib.rs:-1) → call `Vec::<u32>::len` (src/lib.rs:-2)

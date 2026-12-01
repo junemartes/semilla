@@ -28,7 +28,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::emit`:
   ◆ f1 replace (Semilla; R90.2-2, 3 changed MIR elements): changed expression `name.clone()` → `name.to_uppercase()` at `depot::emit/S0/body/S0/args[0]` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 1 point(s) come in (graph: +1 call (`<String as Deref>::deref`), 1 changed call target (`<String as Clone>::clone` → `str::<impl str>::to_uppercase`), +2 arrows, −1 arrow); to confirm it: `s.changed(after::depot::emit, "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 1 point(s) come in (graph: +1 call (`<String as Deref>::deref`), 1 changed call target (`<String as Clone>::clone` → `str::<impl str>::to_uppercase`), +2 arrows, −1 arrow); to confirm it: `s.rewritten_in(after::depot::emit, |name: _| name.clone(), |name: _| name.to_uppercase(), "");`
       affected bodies: depot::emit
       graph: +1 call (`<String as Deref>::deref`), 1 changed call target (`<String as Clone>::clone` → `str::<impl str>::to_uppercase`), +2 arrows, −1 arrow
       control flow: + call `<String as Deref>::deref` (src/lib.rs:3): return → call `str::<impl str>::to_uppercase`

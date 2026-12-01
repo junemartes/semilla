@@ -28,6 +28,15 @@ pub(crate) enum Change {
     Changed,
 }
 
+impl Thing {
+    fn word(self) -> &'static str {
+        match self {
+            Thing::Dependency => "dependency",
+            Thing::Feature => "feature",
+        }
+    }
+}
+
 impl Change {
     fn word(self) -> &'static str {
         match self {
@@ -52,12 +61,21 @@ pub(crate) struct Fact {
 }
 
 impl Fact {
+    /// [R130-5] The form that states the fact, with an empty reason: the name of the key, with
+    /// the file for a manifest that is not the root manifest.
+    pub(crate) fn statement(&self) -> String {
+        let thing = self.thing.word();
+        let name = if self.file == "Cargo.toml" {
+            self.name.clone()
+        } else {
+            format!("{}: {}", self.file, self.name)
+        };
+        format!("s.{thing}_{}({name:?}, \"\");", self.change.word())
+    }
+
     /// The text of the fact in an output.
     pub(crate) fn text(&self) -> String {
-        let thing = match self.thing {
-            Thing::Dependency => "dependency",
-            Thing::Feature => "feature",
-        };
+        let thing = self.thing.word();
         let detail = if self.detail.is_empty() {
             String::new()
         } else {
@@ -311,7 +329,7 @@ impl Statement<'_> {
         if !found.is_empty() {
             return Ok(found);
         }
-        let thing_word = if thing == Thing::Dependency { "dependency" } else { "feature" };
+        let thing_word = thing.word();
         Err(match same_name.first() {
             Some(other) => format!("{} (not {}) (R130-3)", other.text(), change.word()),
             None => format!(

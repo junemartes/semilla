@@ -31,7 +31,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   transformations:
   file `src/lib.rs`:
   ◆ f1 reorder (Semilla; R94.4-1, the items in another order with equal tokens; the compiled code is the same): layout of `src/lib.rs`: 6 changed lines of 1 item with equal tokens at a new place [layout · no code]
-      proposed by Semilla, not confirmed by the agent: a reorder whose check holds; pair chosen by Semilla: the reorder that the check finds; to confirm it: `s.changed("src/lib.rs", "");`
+      proposed by Semilla, not confirmed by the agent: a reorder whose check holds; pair chosen by Semilla: the reorder that the check finds; to confirm it: `s.new_construct("src/lib.rs", "layout of 'src/lib.rs': 6 changed lines of 1 item with equal tokens at a new place", "");`
   cover: each of the 6 changed line(s) is in a fact
   map check: 0 compiled difference(s): 0 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`

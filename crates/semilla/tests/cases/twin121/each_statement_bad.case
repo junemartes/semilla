@@ -59,22 +59,22 @@ rejected: step 0 "the change" is not stored
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
   ! features that no checked configuration enables: `shop/tables` (`--features tables` checks it); no result covers the code or the dependencies that they enable
-  ✗ fact a1 of the agent is false: `--change 'shop::word::gone=A path that no version has.'`
   ✗ the intent claim i1 `#[new(shop::word::helpr)] fn wrong__added_1()` (.semilla/intent/step.rs:3) (reason = "A wrong name."): false: not placed: `shop::word::helpr` has no item of the compiler; the compiler did not see the code: a false `cfg` removes `word` in each checked configuration of the new version: `cfg(feature = "tables")` (R112.2-2) (R105.3-8)
 
   facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
-  ✗ a1 change: `shop::word::gone` "A path that no version has." (false: the tag `change` does not agree with the edit that Semilla sees)
+  ✓ a1 change: `shop::word::gone` "A path that no version has." (removed: a text on Rust code is not a statement of the language (R130-1))
       `shop::word::gone` names no item, no module, and no file of the old tree or the new tree
   intent (2 claim(s); a claim is a proof only if it is proved):
   ✗ i1 `#[new(shop::word::helpr)] fn wrong__added_1()` (.semilla/intent/step.rs:3) (reason = "A wrong name."): false: not placed: `shop::word::helpr` has no item of the compiler; the compiler did not see the code: a false `cfg` removes `word` in each checked configuration of the new version: `cfg(feature = "tables")` (R112.2-2) (R105.3-8)
       the input is an exact input of the two versions: correct the claim or the code
-  · i2 `#[change(shop::word::gone)] fn wrong__changed_2()` (.semilla/intent/step.rs:4) (reason = "A path that no version has."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of a file that is not Rust code in its scope that nothing else explains, and on Rust code it is a note that covers no line (R130-1)
+  · i2 `#[change(shop::word::gone)] fn wrong__changed_2()` (.semilla/intent/step.rs:4) (reason = "A path that no version has."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of a file that is not Rust code in its scope that nothing else explains, and on Rust code it is not a statement of the language: it covers no line (R130-1)
   semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
     ✗ false: i1 `#[new(shop::word::helpr)] fn wrong__added_1()`: not placed: `shop::word::helpr` has no item of the compiler; the compiler did not see the code: a false `cfg` removes `word` in each checked configuration of the new version: `cfg(feature = "tables")` (R112.2-2) (R105.3-8)
     changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
       MIR changes with no claim: `shop::word::fwd` (src/lib.rs:11): the full compare: `#[same(shop::word::fwd)] fn fwd_same() {}`; a difference: `#[change(shop::word::fwd)] fn fwd_change(x: u32) -> bool { … }` or `#[different(shop::word::fwd)] fn fwd_different() -> bool { … }`
       MIR changes with no claim: `shop::word::helper` (src/lib.rs:16): an added body: `#[new(shop::word::helper)] fn helper_new(x: u32) -> bool { let new = after::shop::word::helper(x); true }`
   changed lines: 6; stated: 0 (form: 0, sentence only: 0; 2 statements, 2 explain no line); for Semilla: 6; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 6 (2 statements); no proposal: 0 (0 hunks); changed nodes: 2 in 2 entries, 1 real edits, 0 not mapped; control-flow changes: 15 in entries (0 implicit, 8 explained by the check of a transformation), 0 in the section of R92.4-1
+  a1 sentence on `shop::word::gone`: stated, not checked; note: the sentence explains no line (each changed line of its scope has another explanation, or the scope has no changed line)
   the errors of the intent files (the compiler; each statement at an error is false):
   > error[E0425]: cannot find value `helpr` in module `after::shop::word`
   >   --> .semilla/intent/step.rs:3:32
@@ -111,13 +111,13 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   what each statement proves:
   s.added at .semilla/intent/step.rs:3 (group `wrong`, i1): not placed; only it explains 0 changed line(s)
   cause: not placed: `shop::word::helpr` has no item of the compiler; the compiler did not see the code: a false `cfg` removes `word` in each checked configuration of the new version: `cfg(feature = "tables")` (R112.2-2)
-  s.changed at .semilla/intent/step.rs:4 (group `wrong`, a1): false; only it explains 0 changed line(s)
-  cause: the tag `change` does not agree with the edit that Semilla sees; `shop::word::gone` names no item, no module, and no file of the old tree or the new tree
+  s.changed at .semilla/intent/step.rs:4 (group `wrong`, a1): removed; only it explains 0 changed line(s)
+  cause: a text on Rust code is not a statement of the language (R130-1): it states no line and Semilla does not check it; state each edit with its form (the statement that the proposal of the place prints), or with `s.new_construct` when no form exists; a text states only a file that is not Rust code (R130-2)
   no proposal: 0 of 6 changed line(s) after the file
   real edits:
   item `shop::word#1::helper`:
   ◆ f2 add (Semilla; R90.2-3, a body of the new MIR only): added `shop::word#1::helper` (the public API changes: a different crate can now use the item) [added · code different]
-      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `shop::word#1::helper`; Semilla found no partner; to confirm it: `s.added("shop::word#1::helper", "");`
+      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `shop::word#1::helper`; Semilla found no partner; to confirm it: `s.new_construct("shop::word#1::helper", "added 'shop::word#1::helper'", "");`
       affected bodies: shop::word#1::helper
       graph: +1 body, +2 calls, +1 return, +3 arrows
       control flow: + graph of `shop::word::helper`: 4 points, 3 arrows (semilla expand --step 0)
@@ -125,7 +125,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   transformations:
   item `shop::word#1::fwd`:
   ◆ f1 extract (Semilla; R94.1-1, the MIR of `shop::word::helper` put in at the call is the MIR of the old code (2 element place(s) explained)): changed expression `x.wrapping_mul(3).wrapping_add(7)` → `helper(x)` at `shop::word#1::fwd/S0/init` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.changed("shop::word#1::fwd", "");`
+      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.rewritten(|x: u32| x.wrapping_mul(3).wrapping_add(7), |x: u32| after::shop::word::helper(x), "");`
       affected bodies: shop::word#1::fwd
       graph: no change after the check: the check of the extract explains 8 graph change(s)
       equivalence: MIR changes

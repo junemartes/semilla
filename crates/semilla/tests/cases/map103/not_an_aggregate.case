@@ -61,14 +61,14 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::Pos::new`:
   ◆ f2 add (Semilla; R90.2-3, a body of the new MIR only): added `shop::Pos::new` (the public API changes: a different crate can now use the item) [added · code different]
-      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `shop::Pos::new`; Semilla found no partner; to confirm it: `#[new(shop::Pos::new)] fn new_new() {}`
+      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `shop::Pos::new`; Semilla found no partner; to confirm it: `s.added(after::shop::Pos::new, "");`
       affected bodies: shop::Pos::new
       graph: +1 body, +1 return, +1 arrow
       control flow: + graph of `shop::Pos::new`: 2 points, 1 arrow (semilla expand --step 0)
       ! public API: the compare does not cover the code of a different crate
   item `shop::impl Pos`:
   ◆ f3 add (Semilla; R90.2-3, a body of the new MIR only): added `shop::impl Pos` with: `fn new` [added · code different]
-      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `shop::impl Pos`; Semilla found no partner; to confirm it: `#[new("shop::impl Pos")] fn implpos_new() {}`
+      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `shop::impl Pos`; Semilla found no partner; to confirm it: `s.new_construct("shop::impl Pos", "added 'shop::impl Pos' with: 'fn new'", "");`
       affected bodies: shop::Pos::new
       graph: no graph change of its own
   compiled code that changes with no edit:
@@ -78,7 +78,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   transformations:
   item `shop::Pos.line`:
   ◆ f1 rename (Semilla; R90.2-5, the pair check holds; equal code (R104.1-3): no other difference, and the pair has no compiled body): renamed `shop::Pos.line` → `shop::Pos.row` [rename · code equal]
-      proposed by Semilla, not confirmed by the agent: a rename whose check holds, with each use; to refuse it: `semilla pair refuse shop::Pos.line shop::Pos.row --reason '…'` (R104.3-4); pair chosen by Semilla: `shop::Pos.line` → `shop::Pos.row` (by similarity); to confirm it: `#[change("shop::Pos.line", reason = "")] fn line_sentence() {}`
+      proposed by Semilla, not confirmed by the agent: a rename whose check holds, with each use; to refuse it: `semilla pair refuse shop::Pos.line shop::Pos.row --reason '…'` (R104.3-4); pair chosen by Semilla: `shop::Pos.line` → `shop::Pos.row` (by similarity); to confirm it: `s.new_construct("shop::Pos.line", "renamed 'shop::Pos.line' → 'shop::Pos.row'", "");`
       note: 1 site(s) by name (the syntax tree does not give the type of the receiver or the target of the path)
   cover: each of the 10 changed line(s) is in a fact
   map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)

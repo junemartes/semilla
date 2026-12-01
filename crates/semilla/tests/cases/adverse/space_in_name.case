@@ -57,7 +57,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       proposed by Semilla, not confirmed by the agent: a self-contained edit with no change of the compiled code; to confirm it: `s.changed("docs/my notes.md", "");`
   item `depot::odd::value`:
   ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `1` → `2` at `depot::odd::value/tail/rhs` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.changed(after::depot::odd::value, "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.rewritten_in(after::depot::odd::value, || 1, || 2, "");`
       affected bodies: depot::odd::value
       graph: same graph (the edit keeps the control flow)
       equivalence: MIR changes

@@ -120,7 +120,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::uses_limit`:
   ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): changed expression `limit()` → `wrap(3)` at `depot::uses_limit/tail/rhs` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed call target (`cap` → `wrap`), 1 changed check (`overflow: limit() + limit()` → `overflow: cap() + wrap(3)`, implicit)); to confirm it: `s.changed(after::depot::uses_limit, "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed call target (`cap` → `wrap`), 1 changed check (`overflow: limit() + limit()` → `overflow: cap() + wrap(3)`, implicit)); to confirm it: `s.rewritten_in(after::depot::uses_limit, || before::depot::limit(), || after::depot::wrap(3), "");`
       affected bodies: depot::uses_limit
       graph: same structure: 1 changed call target (`cap` → `wrap`), 1 changed check (`overflow: limit() + limit()` → `overflow: cap() + wrap(3)`, implicit)
       control flow: ~ call `cap` → `wrap` (src/lib.rs:-26, src/lib.rs:26)

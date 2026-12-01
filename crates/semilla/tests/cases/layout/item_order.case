@@ -56,7 +56,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::limit`:
   ◆ f1 reorder, the order can matter (Semilla; R94.4-3, the items in another order): moved `depot::limit` past 1 item that can give a macro: `depot::twice!`; a macro has a textual scope: a macro call in `depot::limit` can have a new meaning [macro · no code]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: a reorder whose order can matter (an item gets a new order to an item that can give a macro: a macro call can get a different definition (design 54.2)); to confirm it: `s.changed(after::depot::limit, "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: a reorder whose order can matter (an item gets a new order to an item that can give a macro: a macro call can get a different definition (design 54.2)); to confirm it: `s.new_construct("depot::limit", "moved 'depot::limit' past 1 item that can give a macro: 'depot::twice!'; a macro has a textual scope: a macro call in 'depot::limit' can have a new meaning", "");`
   cover: each of the 2 changed line(s) is in a fact
   map check: 0 compiled difference(s): 0 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`

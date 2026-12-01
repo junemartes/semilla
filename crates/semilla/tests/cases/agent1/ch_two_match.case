@@ -67,7 +67,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::conf::depth`:
   ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `4` → `5` at `depot::conf::depth/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.changed(after::depot::conf::depth, "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.rewritten_in(after::depot::conf::depth, || 4, || 5, "");`
       affected bodies: depot::conf::depth
       graph: same graph (the edit keeps the control flow)
       equivalence: MIR changes

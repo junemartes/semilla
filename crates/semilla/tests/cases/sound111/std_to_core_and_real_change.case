@@ -35,7 +35,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::g`:
   ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): changed path `std::cmp::min` → `core::cmp::max` at `depot::g/tail/lhs/callee` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed call target (`min::<u32>` → `max::<u32>`), 1 changed check (`overflow: std::cmp::min(a, b) + 2` → `overflow: core::cmp::max(a, b) + 2`, implicit)); to confirm it: `s.changed(after::depot::g, "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed call target (`min::<u32>` → `max::<u32>`), 1 changed check (`overflow: std::cmp::min(a, b) + 2` → `overflow: core::cmp::max(a, b) + 2`, implicit)); to confirm it: `s.rewritten_in(after::depot::g, || std::cmp::min, || core::cmp::max, "");`
       affected bodies: depot::g
       graph: same structure: 1 changed call target (`min::<u32>` → `max::<u32>`), 1 changed check (`overflow: std::cmp::min(a, b) + 2` → `overflow: core::cmp::max(a, b) + 2`, implicit)
       control flow: ~ call `min::<u32>` → `max::<u32>` (src/lib.rs:-6, src/lib.rs:6)

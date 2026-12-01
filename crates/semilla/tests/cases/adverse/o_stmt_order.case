@@ -25,7 +25,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::f`:
   ◆ f1 reorder, the order can matter (Semilla; R94.4-3, two parts with an effect each (a call, a drop, or a write through a reference): `v.push(1)` and `v.clear()`): moved statement `v.push(1)` from `depot::f/S0` to `depot::f/S1` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: a reorder whose order can matter (two parts with an effect each (a call, a drop, or a write through a reference): `v.push(1)` and `v.clear()`); to confirm it: `s.changed(after::depot::f, "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: a reorder whose order can matter (two parts with an effect each (a call, a drop, or a write through a reference): `v.push(1)` and `v.clear()`); to confirm it: `s.new_construct("depot::f", "moved statement 'v.push(1)' from 'depot::f/S0' to 'depot::f/S1'", "");`
       affected bodies: depot::f
       graph: 2 moved calls, +3 arrows, −3 arrows
       control flow: ~ moved call `Vec::<u32>::push` (src/lib.rs:-2, src/lib.rs:3)

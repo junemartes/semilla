@@ -44,7 +44,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::impl <Op as From>`:
   ◆ f1 add (Semilla; R90.2-3, a body of the new MIR only; 2 nodes): trait impl `<Op as From<u8>>` added with: `fn from` (the public API can change: a different crate can use the item) [added · code different]
-      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `shop::impl <Op as From>`; Semilla found no partner; to confirm it: `s.added("shop::impl <Op as From>", "");`
+      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `shop::impl <Op as From>`; Semilla found no partner; to confirm it: `s.new_construct("shop::impl <Op as From>", "trait impl '<Op as From<u8>>' added with: 'fn from'", "");`
       affected bodies: shop::<Op as From>::from
       graph: +1 body, +1 return, +1 arrow
       control flow: + graph of `<shop::Op as core::convert::From<u8>>::from`: 2 points, 1 arrow (semilla expand --step 0)

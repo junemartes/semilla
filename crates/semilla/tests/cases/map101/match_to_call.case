@@ -103,7 +103,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       ! unsafe code: the changed body has an `unsafe` block
   item `shop::second`:
   ◆ f3 add (Semilla; R90.2-3, 1 new MIR element): added statement `r.unwrap_unchecked()` at `shop::second/S0/body/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: points come in here (+1 call (`Result::<u8, ()>::unwrap_unchecked`), +2 arrows) and other points go away at the same place (f4: −1 branch (`r`), −1 panic, −3 arrows); to confirm it: `#[change(shop::second, reason = "")] fn second_sentence() {}`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: points come in here (+1 call (`Result::<u8, ()>::unwrap_unchecked`), +2 arrows) and other points go away at the same place (f4: −1 branch (`r`), −1 panic, −3 arrows); to confirm it: `s.rewritten(|r: Result<u8, ()>| unsafe { match r { Ok(v) => v, Err(_) => core::hint::unreachable_unchecked(), } }, |r: Result<u8, ()>| unsafe { r.unwrap_unchecked() }, "");`
       affected bodies: shop::second (with 1 other edit of this body)
       graph: +1 call (`Result::<u8, ()>::unwrap_unchecked`), +2 arrows
       control flow: + call `Result::<u8, ()>::unwrap_unchecked` (src/lib.rs:6): return → return
@@ -111,7 +111,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       equivalence: MIR changes
       ! unsafe code: the changed body has an `unsafe` block
   ◆ f4 delete (Semilla; R90.2-3, 5 removed MIR elements): deleted statement `match r { Ok(v) => v, Err(_) => core::hint::unreachable_unchecked(), }` at `shop::second/S0/body/S0` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: points go away here (−1 branch (`r`), −1 panic, −3 arrows) and other points come in at the same place (f3: +1 call (`Result::<u8, ()>::unwrap_unchecked`), +2 arrows); to confirm it: `#[change(shop::second, reason = "")] fn second_sentence() {}`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: points go away here (−1 branch (`r`), −1 panic, −3 arrows) and other points come in at the same place (f3: +1 call (`Result::<u8, ()>::unwrap_unchecked`), +2 arrows); to confirm it: `s.rewritten(|r: Result<u8, ()>| unsafe { match r { Ok(v) => v, Err(_) => core::hint::unreachable_unchecked(), } }, |r: Result<u8, ()>| unsafe { r.unwrap_unchecked() }, "");`
       affected bodies: shop::second (with 1 other edit of this body)
       graph: −1 branch (`r`), −1 panic, −3 arrows
       control flow: − branch `r` (src/lib.rs:-10): core::result::Result::Ok → return, core::result::Result::Err → panic `unreachable_unchecked`

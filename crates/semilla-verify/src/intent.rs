@@ -196,6 +196,28 @@ pub(crate) fn same_facts(files: &[IntentFile]) -> Vec<String> {
 /// states the change of its item, so the item is not in the gap list, and the item must have
 /// an edit that can change the behavior (design 54.2).
 pub(crate) fn change_facts(files: &[IntentFile]) -> Vec<String> {
+    change_claims(files).into_iter().map(|(text, _)| text).collect()
+}
+
+/// [R130-1] The `--change` facts of the files that come from a form with a check of its own: a
+/// new construct (R130-4), a fact of a manifest (R130-3), and an item string of `added` or
+/// `removed`. Each other text on Rust code is no statement of the language.
+pub(crate) fn form_change_facts(files: &[IntentFile]) -> std::collections::BTreeSet<String> {
+    // A call of the method form lowers to the function `GROUP__METHOD_N`: each method but
+    // `changed` has a check of its own (an item string of `added`, a construct, a manifest fact).
+    let method = |function: &str| {
+        let (_, call) = function.rsplit_once("__")?;
+        Some(call.rsplit_once('_')?.0.to_string())
+    };
+    change_claims(files)
+        .into_iter()
+        .filter(|(_, function)| method(function).is_some_and(|name| name != "changed"))
+        .map(|(text, _)| text)
+        .collect()
+}
+
+/// The `--change` fact of each `#[change(ITEM)]` claim, with the function of its claim.
+fn change_claims(files: &[IntentFile]) -> Vec<(String, String)> {
     let Ok(parsed) = parse_files(files) else { return Vec::new() };
     let mut out = Vec::new();
     for file in &parsed {
@@ -213,17 +235,19 @@ pub(crate) fn change_facts(files: &[IntentFile]) -> Vec<String> {
                 }
                 None => {
                     for target in &claim.targets {
-                        out.push(format!(
-                            "{}=the claim `fn {}` of the intent file `{}`",
-                            target.name(),
-                            claim.func.name,
-                            file.path
+                        out.push((
+                            format!("{}=the claim `fn {}` of the intent file `{}`", target.name(), claim.func.name, file.path),
+                            claim.func.name.clone(),
                         ));
                     }
                 }
             }
         }
-        out.extend(grouped.into_iter().map(|(_, reason, items)| format!("{}={reason}", items.join(","))));
+        out.extend(
+            grouped
+                .into_iter()
+                .map(|(function, reason, items)| (format!("{}={reason}", items.join(",")), function)),
+        );
     }
     out
 }
@@ -858,7 +882,7 @@ pub(crate) fn apply(input: &StepInput, bodies: &impl BodyOracle, outcome: &mut S
                         }
                         // [R102.6-1] A sentence on a scope: stated, not checked (design 102).
                         ClaimKind::Change if is_sentence(claim) => {
-                            line(claim.kind.name(), claim.text(), &claim.place, IntentResult::Stated, "a sentence on a scope: Semilla does not check it; it explains each changed line of a file that is not Rust code in its scope that nothing else explains, and on Rust code it is a note that covers no line (R130-1)".into(), options);
+                            line(claim.kind.name(), claim.text(), &claim.place, IntentResult::Stated, "a sentence on a scope: Semilla does not check it; it explains each changed line of a file that is not Rust code in its scope that nothing else explains, and on Rust code it is not a statement of the language: it covers no line (R130-1)".into(), options);
                         }
                         ClaimKind::Same | ClaimKind::Change | ClaimKind::Different => {
                             let at = asked.iter().position(|query| query.id == id);

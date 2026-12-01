@@ -43,7 +43,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::parts`:
   ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `10` → `5` at `shop::parts/tail/args[1]/rhs` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed panic call (`vec![ // The base is first. x, // base // The tax is 10 percent. x / 10, // ten ]` → `vec![ // The base is first. x, // base // The tax is 10 percent. x / 5, // ten ]`, implicit)); to confirm it: `s.changed(after::shop::parts, "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed panic call (`vec![ // The base is first. x, // base // The tax is 10 percent. x / 10, // ten ]` → `vec![ // The base is first. x, // base // The tax is 10 percent. x / 5, // ten ]`, implicit)); to confirm it: `s.rewritten_in(after::shop::parts, || vec![ x, x / 10, ], || vec![ x, x / 5, ], "");`
       affected bodies: shop::parts
       graph: same structure: 1 changed panic call (`vec![ // The base is first. x, // base // The tax is 10 percent. x / 10, // ten ]` → `vec![ // The base is first. x, // base // The tax is 10 percent. x / 5, // ten ]`, implicit)
       control flow: ~ panic `vec![ // The base is first. x, // base // The tax is 10 percent. x / 10, // ten ]` → `vec![ // The base is first. x, // base // The tax is 10 percent. x / 5, // ten ]` (src/lib.rs:-3, src/lib.rs:3)

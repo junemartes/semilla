@@ -35,7 +35,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::limit`:
   ◆ f1 add (Semilla; R90.2-3, a body of the new MIR only): added `depot::limit` (the public API changes: a different crate can now use the item) [added · code different]
-      proposed by Semilla, not confirmed by the agent: a spotlight: a new item with an attribute that can change the behavior: `cfg` on `depot::limit`; to confirm it: `s.reason_for("depot::limit", "");`
+      proposed by Semilla, not confirmed by the agent: a spotlight: a new item with an attribute that can change the behavior: `cfg` on `depot::limit`; to confirm it: `s.added(after::depot::limit, "");`
       affected bodies: depot::limit
       graph: +1 body, +1 return, +1 arrow
       control flow: + graph of `depot::limit`: 2 points, 1 arrow (semilla expand --step 0)

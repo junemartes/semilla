@@ -48,7 +48,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::f`:
   ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): changed expression `a + b` → `a * 2` at `shop::f/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed check (`overflow: a + b` → `overflow: a * 2`, implicit)); to confirm it: `s.changed(after::shop::f, "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed check (`overflow: a + b` → `overflow: a * 2`, implicit)); to confirm it: `s.rewritten_in(after::shop::f, |a: u32, b: u32| a + b, |a: u32| a * 2, "");`
       affected bodies: shop::f
       graph: same structure: 1 changed check (`overflow: a + b` → `overflow: a * 2`, implicit)
       control flow: ~ check `overflow: a + b` → `overflow: a * 2` (src/lib.rs:-2, src/lib.rs:2)

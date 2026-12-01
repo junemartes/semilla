@@ -319,6 +319,18 @@ fn an_option_and_its_intent_statement_give_the_same_entry_and_the_same_result() 
             ..Default::default()
         };
         let (a, b) = (run(before, after, by_option), run(before, after, by_file));
+        if kind == "change" {
+            // [R130-1] A text of an intent file on Rust code is no statement of the language: the
+            // result `removed`, and it is the source of no entry. The option keeps its check (an
+            // open part of R130-1), so the two forms differ here.
+            assert!(
+                b.agent_facts.iter().all(|fact| fact.holds && fact.result == crate::agent::REMOVED),
+                "{:#?}",
+                b.agent_facts
+            );
+            assert!(b.facts.iter().all(|fact| fact.source != ["a1"]), "{:#?}", b.facts);
+            continue;
+        }
         assert_eq!(agent_view(&a), agent_view(&b), "{option}");
         assert!(a.agent_facts.iter().all(|fact| fact.holds), "{:#?}", a.agent_facts);
         // The statement is the source of its entries.

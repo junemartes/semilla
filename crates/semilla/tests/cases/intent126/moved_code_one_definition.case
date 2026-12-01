@@ -58,7 +58,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::word::fwd`:
   ◆ f3 replace (Semilla; R94.1-2, 2 MIR element place(s) that differ after the callee is put in at the call): the code of the extract of `shop::word::helper` that the MIR does not explain: `x.wrapping_mul(3).wrapping_add(7)` → `x.wrapping_mul(3).wrapping_add(9)` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 2 point(s) go away and 2 point(s) come in (graph: +2 calls, −2 calls, +2 arrows, −3 arrows); to confirm it: `s.changed("shop::word::helper", ""); s.changed(after::shop::word::fwd, "");`; the statement a1 that names it is false: its places are a part of the rest (R106.2-3)
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 2 point(s) go away and 2 point(s) come in (graph: +2 calls, −2 calls, +2 arrows, −3 arrows); to confirm it: `s.new_construct("shop::word::fwd", "the code of the extract of 'shop::word::helper' that the MIR does not explain: 'x.wrapping_mul(3).wrapping_add(7)' → 'x.wrapping_mul(3).wrapping_add(9)'", "");`; the statement a1 that names it is false: its places are a part of the rest (R106.2-3)
       affected bodies: shop::word::fwd
       graph: +2 calls, −2 calls, +2 arrows, −3 arrows
       control flow: − call `num::<impl u32>::wrapping_mul` (src/lib.rs:-3): return → call `num::<impl u32>::wrapping_add`
@@ -68,13 +68,13 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   transformations:
   item `shop::word::fwd`:
   ◆ f1 extract (Semilla; R94.1-1, the MIR of `shop::word::helper` put in at the call explains 1 element place(s); 2 element place(s) differ: a real edit of its own (R94.1-2); the callee is public: a different crate can call it; part 1 of 2 of one statement of the agent: f1, f2 (R120.10-1); the compiled code of this entry and of f2 is one extract of a statement of the agent (R106.15-2)): changed expression `x.wrapping_mul(3).wrapping_add(7)` → `helper(x)` at `shop::word::fwd/S0/init` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.changed(after::shop::word::fwd, "");`; the statement a1 that names it is false: its places are a part of the rest (R106.2-3)
+      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.rewritten_in(after::shop::word::fwd, |x: u32| x.wrapping_mul(3).wrapping_add(7), |x: u32| after::shop::word::helper(x), "");`; the statement a1 that names it is false: its places are a part of the rest (R106.2-3)
       affected bodies: shop::word::fwd
       graph: no change after the check: the check of the extract explains 3 graph change(s)
       equivalence: MIR changes
   item `shop::word::helper`:
   ◆ f2 extract (Semilla; R94.1-1, the new callee of the extract in `shop::word::fwd`; the callee is public: a different crate can call it; part 2 of 2 of one statement of the agent: f1, f2 (R120.10-1); the compiled code of this entry and of f1 is one extract of a statement of the agent (R106.15-2)): added `shop::word::helper` (the public API changes: a different crate can now use the item) [added · code different]
-      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.changed("shop::word", ""); s.changed("shop::word::helper", "");`; the statement a1 that names it is false: its places are a part of the rest (R106.2-3)
+      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.new_construct("shop::word::helper", "added 'shop::word::helper'", "");`; the statement a1 that names it is false: its places are a part of the rest (R106.2-3)
       affected bodies: shop::word::helper
       graph: no change after the check: the check of the extract explains 3 graph change(s)
       ! public API: the compare does not cover the code of a different crate

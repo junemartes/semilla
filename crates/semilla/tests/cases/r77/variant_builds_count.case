@@ -35,27 +35,27 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::f`:
   ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `1` → `2` at `shop::f/S0/init/args[0]` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.changed(after::shop::f, "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.rewritten_in(after::shop::f, || 1, || 2, "");`
       affected bodies: shop::f (with 4 other edits of this body)
       graph: same graph (the edit keeps the control flow)
       equivalence: MIR changes alone; the body: MIR changes
   ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `2` → `3` at `shop::f/S1/init/args[0]` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.changed(after::shop::f, "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.rewritten_in(after::shop::f, || 2, || 3, "");`
       affected bodies: shop::f (with 4 other edits of this body)
       graph: same graph (the edit keeps the control flow)
       equivalence: MIR changes alone; the body: MIR changes
   ◆ f3 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `3` → `4` at `shop::f/S2/init/args[0]` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.changed(after::shop::f, "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.rewritten_in(after::shop::f, || 3, || 4, "");`
       affected bodies: shop::f (with 4 other edits of this body)
       graph: same graph (the edit keeps the control flow)
       equivalence: MIR changes alone; the body: MIR changes
   ◆ f4 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `4` → `5` at `shop::f/S3/init/args[0]` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.changed(after::shop::f, "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.rewritten_in(after::shop::f, || 4, || 5, "");`
       affected bodies: shop::f (with 4 other edits of this body)
       graph: same graph (the edit keeps the control flow)
       equivalence: MIR changes alone in dev; not checked alone in release (the budget of the step); the body: MIR changes (the same line for f5)
   ◆ f5 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `5` → `6` at `shop::f/tail/args[0]` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.changed(after::shop::f, "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.rewritten_in(after::shop::f, || 5, || 6, "");`
       affected bodies: shop::f (with 4 other edits of this body)
       graph: same graph (the edit keeps the control flow)
       equivalence: the same line as f4

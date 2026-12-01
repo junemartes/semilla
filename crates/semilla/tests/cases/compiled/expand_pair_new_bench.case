@@ -68,7 +68,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop (bench "extra")::x`:
   ◆ f3 add (Semilla; R90.2-3, a body of the new MIR only): added `shop (bench "extra")::x` [added · code different]
-      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `shop (bench "extra")::x`; Semilla found no partner; to confirm it: `s.added("shop (bench \"extra\")::x", "");`
+      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `shop (bench "extra")::x`; Semilla found no partner; to confirm it: `s.new_construct("shop (bench \"extra\")::x", "added 'shop (bench \"extra\")::x'", "");`
       affected bodies: shop (bench "extra")::x
       graph: +1 body, +1 call (`one`), +1 branch (`ck!(shop::one())`, implicit), +1 panic (implicit), +1 return, +4 arrows (2 implicit)
       control flow: + graph of `extra::x`: 5 points, 4 arrows (semilla expand --step 0)
@@ -80,7 +80,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       proposed by Semilla, not confirmed by the agent: syntax only: no MIR element (added); Semilla found no partner; to confirm it: `s.added("shop (bench \"extra\")::ck!", "");`
   item `shop::base!`:
   ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): changed macro `base`: `macro_rules! base { () => { 1 } }` → `macro_rules! base { () => { 1 + 0 } }` [declaration · code different]
-      proposed by Semilla, not confirmed by the agent: syntax only (declaration), and Semilla did not compare its compiled code (`code different`); to confirm it: `s.changed("shop::base!", "");`
+      proposed by Semilla, not confirmed by the agent: syntax only (declaration), and Semilla did not compare its compiled code (`code different`); to confirm it: `s.new_construct("shop::base!", "changed macro 'base': 'macro_rules! base { () => { 1 } }' → 'macro_rules! base { () => { 1 + 0 } }'", "");`
       affected bodies: shop::one
       expansion: `base!()` at `shop::one/tail` (src/lib.rs:3): expansion changed: changed expression `1` → `1 + 0` at `expansion` [semantics]
       expanded code: open: a changed definition on its chain (`base`: the `macro_rules!` definition at src/lib.rs:1 changes): `1` → `1  +  0` in the expanded code of `base!` at src/lib.rs:3; a proposal, not a guarantee (R119-10)

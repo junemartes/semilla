@@ -32,7 +32,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   syntax only:
   item `depot::extern crate std`:
   ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): attributes of `depot::extern crate std`: added `#[cfg(all())]` [attribute · code equal]
-      proposed by Semilla, not confirmed by the agent: a spotlight: a changed `cfg` attribute (`cfg`); to confirm it: `s.reason_for("depot::extern crate std", "");`
+      proposed by Semilla, not confirmed by the agent: a spotlight: a changed `cfg` attribute (`cfg`); to confirm it: `s.new_construct("depot::extern crate std", "attributes of 'depot::extern crate std': added '#[cfg(all())]'", "");`
       ! spotlight: a changed `cfg` attribute (`cfg`); it needs a reason: --reason 'depot::extern crate std=…'
       docs of `depot::extern crate std`, no edit in this step (src/lib.rs:5): `/// The old doc.`
       note: Semilla does not check that a comment agrees with the code. A comment with no edit can be out of date.

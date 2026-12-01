@@ -6,7 +6,7 @@ must_match: control flow: moved check `bounds: v\[i\]` \(src/lib.rs:2\) from `sh
 must_not_match: \+1 check
 must_match: graph removed
 must_not_match: to state them
-must_match: to confirm it: `s\.changed\(after::shop::pick, ""\);`
+must_match: to confirm it: `s\.new_construct\("shop::pick", 
 === both Cargo.toml
 [package]
 name = "shop"
@@ -34,7 +34,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::pick`:
   ◆ f1 replace (Semilla; R90.2-2, 4 changed MIR elements): changed expression `get(i)` → `v[i]` at `shop::pick/tail/recv` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 1 point(s) go away and 2 point(s) come in (graph: +1 bounds check moved in (implicit), +1 panic moved in (implicit), −1 call (`get`), +3 arrows (implicit), −2 arrows); to confirm it: `s.changed(after::shop::pick, "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 1 point(s) go away and 2 point(s) come in (graph: +1 bounds check moved in (implicit), +1 panic moved in (implicit), −1 call (`get`), +3 arrows (implicit), −2 arrows); to confirm it: `s.rewritten_in(after::shop::pick, |get: _, i: usize| get(i), |v: &[u32], i: usize| v[i], "");`
       affected bodies: shop::pick (with 1 other edit of this body)
       graph: +1 bounds check moved in (implicit), +1 panic moved in (implicit), −1 call (`get`), +3 arrows (implicit), −2 arrows
       control flow: moved check `bounds: v[i]` (src/lib.rs:2) from `shop::pick::{closure#0}`: ok → call `num::<impl u32>::wrapping_add`, fail → panic `bounds`
@@ -43,7 +43,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: … 2 more (semilla expand --step 0)
       equivalence: MIR changes alone; the body: MIR changes
   ◆ f2 delete (Semilla; R90.2-3, 2 removed MIR elements): deleted statement `let get = |k: usize| v[k];` at `shop::pick/S0` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: the removed statement takes `−1 return`; to confirm it: `s.changed(after::shop::pick, "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: the removed statement takes `−1 return`; to confirm it: `s.new_construct("shop::pick", "deleted statement 'let get = |k: usize| v[k];' at 'shop::pick/S0'", "");`
       affected bodies: shop::pick (with 1 other edit of this body)
       graph: −1 body, −1 bounds check moved out (implicit), −1 return, −1 panic moved out (implicit), −3 arrows (2 implicit)
       control flow: − graph of `shop::pick::{closure#0} |k: usize| v[k]`: 4 points, 3 arrows (semilla expand --step 0)

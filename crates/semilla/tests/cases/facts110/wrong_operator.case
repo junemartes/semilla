@@ -49,7 +49,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::total`:
   ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): changed method_call: `a.wrapping_add(b)` → `a.wrapping_sub(b)` at `shop::total/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed call target (`num::<impl u32>::wrapping_add` → `num::<impl u32>::wrapping_sub`)); to confirm it: `s.changed(after::shop::total, "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed call target (`num::<impl u32>::wrapping_add` → `num::<impl u32>::wrapping_sub`)); to confirm it: `s.rewritten_in(after::shop::total, |a: u32, b: u32| a.wrapping_add(b), |a: u32, b: u32| a.wrapping_sub(b), "");`
       affected bodies: shop::total
       graph: same structure: 1 changed call target (`num::<impl u32>::wrapping_add` → `num::<impl u32>::wrapping_sub`)
       control flow: ~ call `num::<impl u32>::wrapping_add` → `num::<impl u32>::wrapping_sub` (src/lib.rs:-2, src/lib.rs:2)

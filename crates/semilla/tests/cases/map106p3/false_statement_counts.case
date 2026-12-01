@@ -53,7 +53,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   intent (1 claim(s), 1 hint(s); a claim is a proof only if it is proved):
   ✗ i1 `#[rename(shop::total, shop::keep)] fn wrong__became_1()` (.semilla/intent/step.rs:3): false: the check of `--same 'rename shop::total shop::keep'` fails (fact a1 of the agent: false: Semilla derives no rename `shop::total` → `shop::keep` from the syntax tree)
       the input is an exact input of the two versions: correct the claim or the code
-  · i2 `#[change(src/none.rs)] fn wrong__changed_2()` (.semilla/intent/step.rs:4) (reason = "A file that does not exist."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of a file that is not Rust code in its scope that nothing else explains, and on Rust code it is a note that covers no line (R130-1)
+  · i2 `#[change(src/none.rs)] fn wrong__changed_2()` (.semilla/intent/step.rs:4) (reason = "A file that does not exist."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of a file that is not Rust code in its scope that nothing else explains, and on Rust code it is not a statement of the language: it covers no line (R130-1)
   semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
     ✗ false: i1 `#[rename(shop::total, shop::keep)] fn wrong__became_1()`: the check of `--same 'rename shop::total shop::keep'` fails (fact a1 of the agent: false: Semilla derives no rename `shop::total` → `shop::keep` from the syntax tree)
     changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
@@ -68,7 +68,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::keep`:
   ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): changed expression `x` → `x ^ 1` at `shop::keep/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.changed(after::shop::keep, "");`; the statement a1 that names it is false: its places are a part of the rest (R106.2-3)
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.rewritten_in(after::shop::keep, |x: u32| x, |x: u32| x ^ 1, "");`; the statement a1 that names it is false: its places are a part of the rest (R106.2-3)
       affected bodies: shop::keep
       graph: same graph (the edit keeps the control flow)
       equivalence: MIR changes

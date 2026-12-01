@@ -31,10 +31,10 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   file `src/lib.rs`:
   ◆ f3 replace (Semilla; R90.3-2, no changed node (the fact of today)): comment in `src/lib.rs`: removed `// The tax is 10 percent.` [docs · no code]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit with no change of the compiled code; to confirm it: `s.changed("src/lib.rs", "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit with no change of the compiled code; to confirm it: `s.new_construct("src/lib.rs", "comment in 'src/lib.rs': removed '// The tax is 10 percent.'", "");`
   item `shop::price`:
   ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `10` → `5` at `shop::price/tail/rhs/rhs` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed check (`overflow: x + x / 10` → `overflow: x + x / 5`, implicit)); to confirm it: `s.changed(after::shop::price, "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed check (`overflow: x + x / 10` → `overflow: x + x / 5`, implicit)); to confirm it: `s.rewritten_in(after::shop::price, || 10, || 5, "");`
       affected bodies: shop::price
       graph: same structure: 1 changed check (`overflow: x + x / 10` → `overflow: x + x / 5`, implicit)
       control flow: ~ check `overflow: x + x / 10` → `overflow: x + x / 5` (src/lib.rs:-3, src/lib.rs:3)

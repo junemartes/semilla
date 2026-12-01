@@ -63,24 +63,24 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `probe::one`:
   ◆ f1 replace (Semilla; R90.2-2, 2 changed MIR elements): deleted statement `twice!(1)` at `probe::one/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.changed(after::probe::one, "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.new_construct("probe::one", "deleted statement 'twice!(1)' at 'probe::one/tail'", "");`
       affected bodies: probe::one (with 1 other edit of this body)
       graph: same graph (the edit keeps the control flow)
       equivalence: MIR changes
       expanded code: open: it comes from f1, and no fact explains f1: `1  *  2` → (no node) in the expanded code of `twice!` at src/lib.rs:8 (R119-10)
   ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): added statement `1` at `probe::one/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.changed(after::probe::one, "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.new_construct("probe::one", "added statement '1' at 'probe::one/tail'", "");`
       affected bodies: probe::one (with 1 other edit of this body)
       graph: same graph (the edit keeps the control flow)
       equivalence: MIR changes
   item `probe::two`:
   ◆ f3 replace (Semilla; R90.2-2, 1 changed MIR element): deleted statement `7` at `probe::two/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.changed(after::probe::two, "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.new_construct("probe::two", "deleted statement '7' at 'probe::two/tail'", "");`
       affected bodies: probe::two (with 1 other edit of this body)
       graph: same graph (the edit keeps the control flow)
       equivalence: MIR changes
   ◆ f4 replace (Semilla; R90.2-2, 2 changed MIR elements): added macro statement `twice!(7)` at `probe::two/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.changed(after::probe::two, "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.new_construct("probe::two", "added macro statement 'twice!(7)' at 'probe::two/tail'", "");`
       affected bodies: probe::two (with 1 other edit of this body)
       graph: same graph (the edit keeps the control flow)
       equivalence: MIR changes

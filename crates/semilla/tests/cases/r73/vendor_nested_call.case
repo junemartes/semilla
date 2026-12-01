@@ -59,7 +59,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   file `vendor/depot/src/lib.rs`:
   ◆ f1 replace (Semilla; R90.3-2, a file edit (no tree)): vendor/depot/src/lib.rs: changed [file · code different]
-      proposed by Semilla, not confirmed by the agent: a spotlight: Rust code that Semilla does not parse: this file is code of the lib target `depot` of the package in `vendor/depot` (not a workspace member); to confirm it: `s.reason_for("vendor/depot/src/lib.rs:", "");`
+      proposed by Semilla, not confirmed by the agent: a spotlight: Rust code that Semilla does not parse: this file is code of the lib target `depot` of the package in `vendor/depot` (not a workspace member); to confirm it: `s.new_construct("vendor/depot/src/lib.rs", "vendor/depot/src/lib.rs: changed", "");`
       affected bodies: shop::made
       graph: same graph (the edit keeps the control flow)
       expansion: `mkfn!(made, depot::add!(4; 5))` at `shop::mkfn!#0` (shop/src/lib.rs:3): expansion changed: changed operator `4 + 5` → `4 * 5` at `shop::made/tail` [semantics]

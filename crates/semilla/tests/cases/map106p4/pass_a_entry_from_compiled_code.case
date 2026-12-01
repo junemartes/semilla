@@ -46,7 +46,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::one`:
   ◆ f1 replace (Semilla; R97.7-1, the same edit at 2 sites: the old and the new MIR are equal after a rename of the locals: `shop::one` (src/lib.rs:7), `shop::two` (src/lib.rs:11); the compiled code of this entry and of f2 is one replace that Semilla derives (R106.13-1)): changed expression `b.items.len()` → `b.size` at `shop::one/tail/lhs` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 1 point(s) go away (graph: −1 call (`Vec::<u32>::len`), 1 changed check (`overflow: b.items.len() + 1` → `overflow: b.size + 1`, implicit), +1 arrow, −2 arrows); to confirm it: `s.changed(after::shop::one, "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 1 point(s) go away (graph: −1 call (`Vec::<u32>::len`), 1 changed check (`overflow: b.items.len() + 1` → `overflow: b.size + 1`, implicit), +1 arrow, −2 arrows); to confirm it: `s.rewritten_in(after::shop::one, |b: &before::shop::Box2| b.items.len(), |b: &after::shop::Box2| b.size, "");`
       template: `#[rewrite] fn one_rewrite() { (|b: &before::shop::Box2| b.items.len(), |b: &after::shop::Box2| b.size) }`
       affected bodies: shop::one
       graph: −1 call (`Vec::<u32>::len`), 1 changed check (`overflow: b.items.len() + 1` → `overflow: b.size + 1`, implicit), +1 arrow, −2 arrows
@@ -57,7 +57,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       equivalence: MIR changes
   item `shop::two`:
   ◆ f2 replace (Semilla; R97.7-1, the same edit at 2 sites: the old and the new MIR are equal after a rename of the locals: `shop::one` (src/lib.rs:7), `shop::two` (src/lib.rs:11); the compiled code of this entry and of f1 is one replace that Semilla derives (R106.13-1)): changed expression `other.items.len()` → `other.size` at `shop::two/tail/lhs` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 1 point(s) go away (graph: −1 call (`Vec::<u32>::len`), 1 changed check (`overflow: other.items.len() * 2` → `overflow: other.size * 2`, implicit), +1 arrow, −2 arrows); to confirm it: `s.changed(after::shop::two, "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 1 point(s) go away (graph: −1 call (`Vec::<u32>::len`), 1 changed check (`overflow: other.items.len() * 2` → `overflow: other.size * 2`, implicit), +1 arrow, −2 arrows); to confirm it: `s.rewritten_in(after::shop::two, |other: &before::shop::Box2| other.items.len(), |other: &after::shop::Box2| other.size, "");`
       affected bodies: shop::two
       graph: −1 call (`Vec::<u32>::len`), 1 changed check (`overflow: other.items.len() * 2` → `overflow: other.size * 2`, implicit), +1 arrow, −2 arrows
       control flow: − call `Vec::<u32>::len` (src/lib.rs:-11): return → check `overflow: other.items.len() * 2`

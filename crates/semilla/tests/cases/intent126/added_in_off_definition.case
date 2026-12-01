@@ -76,11 +76,9 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   ✗ the intent claim i2 `#[new(shop::word::slow)] fn offset_nine__added_2()` (.semilla/intent/step.rs:4) (reason = "A slow path for the build with no feature `a`."): false: not placed: `shop::word::slow` has no item of the compiler; the compiler did not see the code: a false `cfg` removes `word` in each checked configuration of the new version: `cfg(feature = "b")` at src/lib.rs:1, `cfg(not(feature = "a"))` at src/lib.rs:16 (R112.2-2) (R105.3-8)
 
   facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
-  ✓ a1 change: `shop::word::fwd` "The offset is 9." (holds: the behavior of existing code can change in each item (3 items with this path); covers 2 fact(s) in 2 item(s) with 2 changed line(s))
-      places: shop::word#1::fwd/S0/init/args[0], shop::word#2::fwd
-      entries, in the list below: f1, f3
+  ✓ a1 change: `shop::word::fwd` "The offset is 9." (removed: a text on Rust code is not a statement of the language (R130-1))
   intent (2 claim(s); a claim is a proof only if it is proved):
-  · i1 `#[change(shop::word::fwd)] fn offset_nine__changed_1()` (.semilla/intent/step.rs:3) (reason = "The offset is 9."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of a file that is not Rust code in its scope that nothing else explains, and on Rust code it is a note that covers no line (R130-1)
+  · i1 `#[change(shop::word::fwd)] fn offset_nine__changed_1()` (.semilla/intent/step.rs:3) (reason = "The offset is 9."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of a file that is not Rust code in its scope that nothing else explains, and on Rust code it is not a statement of the language: it covers no line (R130-1)
   ✗ i2 `#[new(shop::word::slow)] fn offset_nine__added_2()` (.semilla/intent/step.rs:4) (reason = "A slow path for the build with no feature `a`."): false: not placed: `shop::word::slow` has no item of the compiler; the compiler did not see the code: a false `cfg` removes `word` in each checked configuration of the new version: `cfg(feature = "b")` at src/lib.rs:1, `cfg(not(feature = "a"))` at src/lib.rs:16 (R112.2-2) (R105.3-8)
       the input is an exact input of the two versions: correct the claim or the code
   semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
@@ -88,7 +86,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
       MIR changes with no claim: `shop::word::fwd` (src/lib.rs:10): the full compare: `#[same(shop::word::fwd)] fn fwd_same() {}`; a difference: `#[change(shop::word::fwd)] fn fwd_change(x: u32) -> bool { … }` or `#[different(shop::word::fwd)] fn fwd_different() -> bool { … }`
   changed lines: 6; stated: 0 (form: 0, sentence only: 0; 2 statements, 2 explain no line); for Semilla: 6; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 6 (2 statements); no proposal: 0 (0 hunks); changed nodes: 2 in 3 entries, 2 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
-  a1 note on `shop::word::fwd`: a text states no line of Rust code (R130-1); it shows next to the entries of its place
+  a1 removed: a text on Rust code is not a statement of the language (R130-1): it states no line and Semilla does not check it; state each edit with its form (the statement that the proposal of the place prints), or with `s.new_construct` when no form exists; a text states only a file that is not Rust code (R130-2) (`shop::word::fwd`)
   the errors of the intent files (the compiler; each statement at an error is false):
   > error[E0425]: cannot find value `slow` in module `after::shop::word`
   >  --> .semilla/intent/step.rs:4:32
@@ -102,26 +100,25 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   >   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
   >   = note: `semilla intent explain S0112`
   what each statement proves:
-  s.changed at .semilla/intent/step.rs:3 (group `offset_nine`, a1): note; only it explains 0 changed line(s)
-  check: a note on the place (the behavior of existing code can change in each item (3 items with this path)): a text states no line of Rust code (R130-1); state each edit of the place with its form, or with `s.new_construct` when no form exists
-  causes: no control-flow change; 0 indirect difference(s) name it as a possible cause
+  s.changed at .semilla/intent/step.rs:3 (group `offset_nine`, a1): removed; only it explains 0 changed line(s)
+  cause: a text on Rust code is not a statement of the language (R130-1): it states no line and Semilla does not check it; state each edit with its form (the statement that the proposal of the place prints), or with `s.new_construct` when no form exists; a text states only a file that is not Rust code (R130-2)
   s.added at .semilla/intent/step.rs:4 (group `offset_nine`, i2): not placed; only it explains 0 changed line(s)
   cause: not placed: `shop::word::slow` has no item of the compiler; the compiler did not see the code: a false `cfg` removes `word` in each checked configuration of the new version: `cfg(feature = "b")` at src/lib.rs:1, `cfg(not(feature = "a"))` at src/lib.rs:16 (R112.2-2)
   no proposal: 0 of 6 changed line(s) after the file
   real edits:
   item `shop::word#1::fwd`:
-  ◆ f1 replace (a1, i1; R90.2-2, 1 changed MIR element): changed literal `7` → `9` at `shop::word#1::fwd/S0/init/args[0]` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: no graph data: Semilla is not sure that the edit keeps the shape of the control flow; to confirm it: `s.changed("shop::word#1::fwd", "");`; a note of a1: a text states no line of Rust code (R130-1)
+  ◆ f1 replace (i1; R90.2-2, 1 changed MIR element): changed literal `7` → `9` at `shop::word#1::fwd/S0/init/args[0]` [semantics · code different]
+      proposed by Semilla, not confirmed by the agent: no graph data: Semilla is not sure that the edit keeps the shape of the control flow; to confirm it: `s.rewritten(|| 7, || 9, "");`
       affected bodies: shop::word#1::fwd
       equivalence: MIR changes
   item `shop::word#2::slow`:
   ◆ f2 add (Semilla; R123-3, no checked configuration compiles the changed code (`#[cfg(not(feature = "a"))]` at src/lib.rs:16; `--no-default-features` checks it), so Semilla did not compare the edit): added `shop::word#2::slow` (the public API is not known: the compiler did not see the code: `cfg(not(feature = "a"))` is false) [added · no compare]
-      proposed by Semilla, not confirmed by the agent: a spotlight: inactive code: no checked configuration compiles the changed code (`#[cfg(not(feature = "a"))]` at src/lib.rs:16; `--no-default-features` checks it), so Semilla did not compare the edit; to confirm it: `s.reason_for("shop::word#2::slow", "");`
+      proposed by Semilla, not confirmed by the agent: a spotlight: inactive code: no checked configuration compiles the changed code (`#[cfg(not(feature = "a"))]` at src/lib.rs:16; `--no-default-features` checks it), so Semilla did not compare the edit; to confirm it: `s.new_construct("shop::word#2::slow", "added 'shop::word#2::slow'", "");`
       note: no compare: no checked configuration compiles `shop::word#2::slow`
       ! spotlight: inactive code: no checked configuration compiles the changed code (`#[cfg(not(feature = "a"))]` at src/lib.rs:16; `--no-default-features` checks it), so Semilla did not compare the edit (the same text for f2, f3); it needs a reason: --reason 'shop::word#2::slow=…'
   compiled code that changes with no edit:
   item `shop::word#2::fwd`:
-  ◆ f3 replace (a1; R92.4-1, no node and no changed line of its own): an edit in `shop::word#2::fwd`, in code that no checked configuration compiles [text · no compare]
+  ◆ f3 replace (Semilla; R92.4-1, no node and no changed line of its own): an edit in `shop::word#2::fwd`, in code that no checked configuration compiles [text · no compare]
       proposed by Semilla, not confirmed by the agent: a spotlight: inactive code: no checked configuration compiles the changed code (`#[cfg(not(feature = "a"))]` at src/lib.rs:16; `--no-default-features` checks it), so Semilla did not compare the edit; to confirm it: `s.reason_for("shop::word#2::fwd", "");`
       note: no compare: no checked configuration compiles `shop::word#2::fwd`
       ! spotlight: the same text as f2; it needs a reason: --reason 'shop::word#2::fwd=…'

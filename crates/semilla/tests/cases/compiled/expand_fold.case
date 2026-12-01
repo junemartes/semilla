@@ -38,7 +38,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   syntax only:
   item `shop::bump!`:
   ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): changed macro `bump`: `macro_rules! bump { ($v:expr) => { $v + 1 } }` → `macro_rules! bump { ($v:expr) => { $v + 5 } }` [declaration · code different]
-      proposed by Semilla, not confirmed by the agent: syntax only (declaration), and Semilla did not compare its compiled code (`code different`); to confirm it: `s.changed("shop::bump!", "");`
+      proposed by Semilla, not confirmed by the agent: syntax only (declaration), and Semilla did not compare its compiled code (`code different`); to confirm it: `s.new_construct("shop::bump!", "changed macro 'bump': 'macro_rules! bump { ($v:expr) => { $v + 1 } }' → 'macro_rules! bump { ($v:expr) => { $v + 5 } }'", "");`
       affected bodies: shop::a, shop::b, shop::c, shop::d, shop::e
       graph: same structure: 5 changed checks
       control flow: ~ check `overflow: v + 1` → `overflow: v + 5` (src/lib.rs:-3, src/lib.rs:3)

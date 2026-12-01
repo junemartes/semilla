@@ -912,6 +912,17 @@ impl<'a> Check<'a> {
         Some(Ok(target))
     }
 
+    /// [R130-1] True when each item of a text names Rust code: no item is a file of a tree that
+    /// no tree names Rust code.
+    fn on_rust(&self, items: &[String]) -> bool {
+        let trees = [self.before, self.after];
+        items.iter().all(|item| {
+            let name = plain(item);
+            let file = name.strip_prefix("./").unwrap_or(&name);
+            !trees.iter().any(|tree| tree.files.contains_key(file)) || trees.iter().any(|tree| tree.is_rust_file(file))
+        })
+    }
+
     /// Resolves the loose path of a `change` item. The error has the lines for the agent.
     fn resolve(&self, query: &str) -> Result<Target, Vec<String>> {
         fn add(found: &mut Vec<(Option<String>, Option<String>)>, pair: (Option<String>, Option<String>)) {
@@ -1571,13 +1582,9 @@ impl<'a> Check<'a> {
         result.result = if result.holds {
             "holds: the behavior of existing code can change in each item".to_string()
         } else if items.len() == 1 {
-            "false: the tag `change` does not agree with the edit that Semilla sees".to_string()
+            KEPT_BEHAVIOR.to_string()
         } else {
-            format!(
-                "false: the tag `change` does not agree with the edit that Semilla sees in {} of {} items",
-                items.len() - held,
-                items.len()
-            )
+            format!("{KEPT_BEHAVIOR} in {} of {} items", items.len() - held, items.len())
         };
         if covered.is_empty() && result.holds {
             result.result = "holds: no reject".to_string();
@@ -1588,6 +1595,12 @@ impl<'a> Check<'a> {
         covered
     }
 }
+
+/// [R130-1] The result of a text on Rust code.
+pub(crate) const REMOVED: &str = "removed: a text on Rust code is not a statement of the language (R130-1)";
+
+/// The result of a fact `change` whose place has only edits that keep the behavior.
+pub(crate) const KEPT_BEHAVIOR: &str = "false: the tag `change` does not agree with the edit that Semilla sees";
 
 /// The renames and the moves that the agent states, as candidate pairs of the rename rule
 /// (design 54.11). Each pair has the index of its `same` option. A pair with a form that the
@@ -1785,6 +1798,8 @@ pub(crate) fn apply(input: &StepInput, outcome: &mut StepOutcome) {
     }
     let mut item_sets: Vec<BTreeSet<String>> = Vec::new();
     let first_change = results.len();
+    let forms = crate::intent::form_change_facts(&input.step.agent.intent);
+    let from_files: BTreeSet<String> = crate::intent::change_facts(&input.step.agent.intent).into_iter().collect();
     for text in &input.step.agent.change {
         let (items, sentence) = match parse_change(text) {
             Ok(parsed) => parsed,
@@ -1821,7 +1836,16 @@ pub(crate) fn apply(input: &StepInput, outcome: &mut StepOutcome) {
             options: vec![text.clone()],
             ..Default::default()
         };
-        let covered = check.change(&items, &mut result);
+        let mut covered = check.change(&items, &mut result);
+        // [R130-1] A text of an intent file on Rust code is no statement of the language: it
+        // states nothing and rejects no step. A new construct and a fact of a manifest keep their
+        // check. The option `--change` keeps its check (an open part of R130-1).
+        if from_files.contains(text) && !forms.contains(text) && check.on_rust(&items) {
+            result.holds = true;
+            result.result = REMOVED.to_string();
+            result.places.clear();
+            covered.clear();
+        }
         results.push((result, covered));
         item_sets.push(key);
     }

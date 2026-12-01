@@ -39,12 +39,12 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::run`:
   ◆ f1 reorder, the order can matter (Semilla; R94.4-3, two parts that each can panic: `first(v)` and `second(v)`): moved statement `let n = v ^ 7;` from `depot::run/S1` to `depot::run/S1` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: a reorder whose order can matter (two parts that each can panic: `first(v)` and `second(v)`); to confirm it: `s.changed(after::depot::run, "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: a reorder whose order can matter (two parts that each can panic: `first(v)` and `second(v)`); to confirm it: `s.new_construct("depot::run", "moved statement 'let n = v ^ 7;' from 'depot::run/S1' to 'depot::run/S1'", "");`
       affected bodies: depot::run (with 1 other edit of this body)
       graph: no graph change of its own
       equivalence: equivalent alone (proved by equal MIR); the body: MIR changes
   ◆ f2 reorder, the order can matter (Semilla; R94.4-3, two parts that each can panic: `first(v)` and `second(v)`): moved statement `let a = first(v);` from `depot::run/S0` to `depot::run/S2` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: a reorder whose order can matter (two parts that each can panic: `first(v)` and `second(v)`); to confirm it: `s.changed(after::depot::run, "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: a reorder whose order can matter (two parts that each can panic: `first(v)` and `second(v)`); to confirm it: `s.new_construct("depot::run", "moved statement 'let a = first(v);' from 'depot::run/S0' to 'depot::run/S2'", "");`
       affected bodies: depot::run (with 1 other edit of this body)
       graph: 2 moved calls, +3 arrows, −3 arrows
       control flow: ~ moved call `first` (src/lib.rs:-5, src/lib.rs:7)

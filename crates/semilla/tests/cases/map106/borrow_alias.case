@@ -90,14 +90,14 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::Core::get`:
   ◆ f2 replace (Semilla; R90.2-2, 6 changed MIR elements): changed expression `Pair { a: &self.n, b: &self.n }` → `self` at `shop::Core::get/tail/recv` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `#[change(shop::Core::get, reason = "")] fn get_sentence() {}`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.rewritten_in(after::shop::Core::get, |this: _| before::shop::Pair { a: &this.n, b: &this.n }, |this: _| this, "");`
       affected bodies: shop::Core::get
       graph: same graph (the edit keeps the control flow)
       control flow: − instance Pair::<'_>::second
       equivalence: MIR changes
   item `shop::Core::second`:
   ◆ f4 replace (Semilla; R90.2-2, 2 changed MIR elements): changed expression `*self.b` → `self.n` at `shop::Core::second/tail/lhs` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `#[change("shop::Core::second", reason = "")] fn second_sentence() {}`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.rewritten(|this: _| *this.b, |this: _| this.n, "");`
       affected bodies: shop::Core::second
       graph: no graph change of its own
       control flow: − instance Pair::<'_>::second
@@ -116,7 +116,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       uses that do more (R103.3-2): f2 (one more change), f4 (one more change)
   item `shop::impl Pair`:
   ◆ f5 delete, syntax only (Semilla; R90.2-6, no MIR element; the matcher): removed `shop::impl Pair` with: `fn second` [removed · code equal]
-      proposed by Semilla, not confirmed by the agent: syntax only: no MIR element (removed); Semilla found no partner; to confirm it: `#[removed("shop::impl Pair")] fn implpair_removed() {}`
+      proposed by Semilla, not confirmed by the agent: syntax only: no MIR element (removed); Semilla found no partner; to confirm it: `s.new_construct("shop::impl Pair", "removed 'shop::impl Pair' with: 'fn second'", "");`
       graph: same structure: 1 changed check (`overflow: *self.b + 1` → `overflow: self.n + 1`, implicit)
       control flow: ~ check `overflow: *self.b + 1` → `overflow: self.n + 1` (src/lib.rs:-18, src/lib.rs:11)
   cover: each of the 11 changed line(s) is in a fact

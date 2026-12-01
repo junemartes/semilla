@@ -71,14 +71,14 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::COUNT`:
   ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): value of `shop::COUNT` changed: AtomicU32::new(1) → AtomicU32::new(2) [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.changed(after::shop::COUNT, "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.new_construct("shop::COUNT", "value of 'shop::COUNT' changed: AtomicU32::new(1) → AtomicU32::new(2)", "");`
       affected bodies: shop::COUNT, shop::count
       through: `shop::COUNT` (1 body)
       graph: same graph (the edit keeps the control flow)
       equivalence: MIR changes
   item `shop::TABLE`:
   ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): value of `shop::TABLE` changed: [1, 2, 3, 4, 5, 6, 7, 8] → [1, 2, 9, 4, 5, 6, 7, 8] [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.changed(after::shop::TABLE, "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.new_construct("shop::TABLE", "value of 'shop::TABLE' changed: [1, 2, 3, 4, 5, 6, 7, 8] → [1, 2, 9, 4, 5, 6, 7, 8]", "");`
       affected bodies: shop::TABLE, shop::look
       through: `shop::TABLE` (1 body)
       graph: same graph (the edit keeps the control flow)

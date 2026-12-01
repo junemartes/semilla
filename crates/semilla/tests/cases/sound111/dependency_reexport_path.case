@@ -74,7 +74,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   file `shop/Cargo.toml`:
   ◆ f1 replace (Semilla; R90.3-2, a file edit (no tree)): shop/Cargo.toml: dependencies.base.path added ("../base") [manifest · no code]
-      proposed by Semilla, not confirmed by the agent: a spotlight: a new dependency; to confirm it: `s.reason_for("shop/Cargo.toml:dependencies.base.path", "");`
+      proposed by Semilla, not confirmed by the agent: a spotlight: a new dependency; to confirm it: `s.dependency_added("shop/Cargo.toml: base", "");`
       ! spotlight: a new dependency; it needs a reason: --reason 'shop/Cargo.toml:dependencies.base.path=…'
   transformations:
   item `shop::eight`:

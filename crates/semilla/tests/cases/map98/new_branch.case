@@ -34,7 +34,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::price`:
   ◆ f1 add (Semilla; R90.2-3, 4 new MIR elements): added early exit `if qty == 0 { return 1; }` at `depot::price/S0` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: the added statement brings `+1 branch (`qty == 0`)`; to confirm it: `s.changed(after::depot::price, "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: the added statement brings `+1 branch (`qty == 0`)`; to confirm it: `s.new_construct("depot::price", "added early exit 'if qty == 0 { return 1; }' at 'depot::price/S0'", "");`
       affected bodies: depot::price
       graph: +1 branch (`qty == 0`), +3 arrows, −1 arrow
       control flow: + branch `qty == 0` (src/lib.rs:2): false → check `overflow: qty * 2`, true → return

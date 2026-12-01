@@ -33,7 +33,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::sum`:
   ◆ f1 replace (Semilla; R90.2-2, 2 changed MIR elements): changed expression `v.iter()` → `v.iter().rev()` at `depot::sum/S1/iter` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 1 point(s) come in (graph: +1 call (`<Iter<'_, u32> as Iterator>::rev (trait default)`), 1 changed `for` point (`v.iter()` → `v.iter().rev()`), +2 arrows, −1 arrow); to confirm it: `s.changed(after::depot::sum, "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 1 point(s) come in (graph: +1 call (`<Iter<'_, u32> as Iterator>::rev (trait default)`), 1 changed `for` point (`v.iter()` → `v.iter().rev()`), +2 arrows, −1 arrow); to confirm it: `s.rewritten_in(after::depot::sum, |v: &[u32]| v.iter(), |v: &[u32]| v.iter().rev(), "");`
       affected bodies: depot::sum
       graph: +1 call (`<Iter<'_, u32> as Iterator>::rev (trait default)`), 1 changed `for` point (`v.iter()` → `v.iter().rev()`), +2 arrows, −1 arrow
       control flow: + call `<Iter<'_, u32> as Iterator>::rev (trait default)` (src/lib.rs:3): return → for `v.iter().rev()`

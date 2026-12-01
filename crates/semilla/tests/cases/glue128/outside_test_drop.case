@@ -51,7 +51,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       ! public API: the compare does not cover the code of a different crate
   item `k::Opts::new`:
   ◆ f2 replace (Semilla; R90.2-2, 2 changed MIR elements): changed statement `k::Opts::new/tail`: `Opts { width , name : String :: new () }` → `Opts { width , name : String :: new () , label : None }` [added · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.changed("k::Opts::new", "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.rewritten_in(after::k::Opts::new, |width: u32, e1: _| before::k::Opts { width, name: e1 }, |width: u32, e1: _| after::k::Opts { width, name: e1, label: None }, "");`
       affected bodies: k::Opts::new
       graph: same graph (the edit keeps the control flow)
   cover: each of the 3 changed line(s) is in a fact

@@ -74,7 +74,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       ! public API: the compare does not cover the code of a different crate
   item `depot::limit`:
   ◆ f3 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `10` → `11` at `depot::limit/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.changed(after::depot::limit, ""); s.changed(after::depot::wrap2, "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.rewritten_in(after::depot::limit, || 10, || 11, "");`
       affected bodies: depot::limit
       graph: same graph (the edit keeps the control flow)
       equivalence: MIR changes
@@ -88,7 +88,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       note: the item that `#[test]` makes next to its item follows it (1 item, 2 bodies; R112.1-4)
   item `depot::tests::t_limit`:
   ◆ f4 replace (Semilla; R90.2-2, 7 changed MIR elements): changed macro: `assert_eq!(limit(), 10);` → `assert!(limit() > 9);` at `depot::tests::t_limit/S0` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed condition (`assert_eq!(limit(), 10)` → `limit() > 9`), 1 changed panic call (`assert_eq!(limit(), 10)` → `assert!(limit() > 9)`)); to confirm it: `s.changed("depot::tests::t_limit", "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed condition (`assert_eq!(limit(), 10)` → `limit() > 9`), 1 changed panic call (`assert_eq!(limit(), 10)` → `assert!(limit() > 9)`)); to confirm it: `s.rewritten_in(after::depot::tests::t_limit, || assert_eq!(limit(), 10), || assert!(limit() > 9), "");`
       affected bodies: depot::tests::t_limit
       graph: same structure: 1 changed condition (`assert_eq!(limit(), 10)` → `limit() > 9`), 1 changed panic call (`assert_eq!(limit(), 10)` → `assert!(limit() > 9)`)
       control flow: ~ branch `assert_eq!(limit(), 10)` → `limit() > 9` (src/lib.rs:-19, src/lib.rs:19)

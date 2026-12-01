@@ -36,7 +36,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::total`:
   ◆ f3 replace (Semilla; R94.1-2, 2 MIR element place(s) that differ after the callee is put in at the call): the code of the extract of `depot::part` that the MIR does not explain: `a * 3` → `a * 4` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 2 point(s) go away and 2 point(s) come in (graph: +1 overflow check (implicit), +1 panic (implicit), −1 overflow check (implicit), −1 panic (implicit), +2 arrows (implicit), −3 arrows (implicit)); to confirm it: `s.changed("depot::part", ""); s.changed(after::depot::total, "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 2 point(s) go away and 2 point(s) come in (graph: +1 overflow check (implicit), +1 panic (implicit), −1 overflow check (implicit), −1 panic (implicit), +2 arrows (implicit), −3 arrows (implicit)); to confirm it: `s.new_construct("depot::total", "the code of the extract of 'depot::part' that the MIR does not explain: 'a * 3' → 'a * 4'", "");`
       affected bodies: depot::total
       graph: +1 overflow check (implicit), +1 panic (implicit), −1 overflow check (implicit), −1 panic (implicit), +2 arrows (implicit), −3 arrows (implicit)
       control flow: + check `overflow: a * 4` (src/lib.rs:7): ok → check `overflow: a * 4 + b`, fail → panic `overflow`
@@ -46,12 +46,12 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   transformations:
   item `depot::part`:
   ◆ f2 extract (Semilla; R94.1-1, the new callee of the extract in `depot::total`; the compiled code of this entry and of f1 is one extract that Semilla derives (R106.13-1)): added `depot::part` [added · code different]
-      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.changed("depot::part", "");`
+      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.new_construct("depot::part", "added 'depot::part'", "");`
       affected bodies: depot::part
       graph: no change after the check: the check of the extract explains 7 graph change(s)
   item `depot::total`:
   ◆ f1 extract (Semilla; R94.1-1, the MIR of `depot::part` put in at the call explains 2 element place(s); 2 element place(s) differ: a real edit of its own (R94.1-2); the compiled code of this entry and of f2 is one extract that Semilla derives (R106.13-1)): changed expression `a * 3 + b` → `part(a, b)` at `depot::total/S0/init` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.changed(after::depot::total, "");`
+      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.rewritten_in(after::depot::total, |a: u32, b: u32| a * 3 + b, |a: u32, b: u32| after::depot::part(a, b), "");`
       affected bodies: depot::total
       graph: no change after the check: the check of the extract explains 7 graph change(s)
       equivalence: MIR changes

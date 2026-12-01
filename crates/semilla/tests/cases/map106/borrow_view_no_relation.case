@@ -178,7 +178,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::Core::add`:
   ◆ f5 replace (Semilla; R90.2-2, 3 changed MIR elements; 4 nodes): 4 site(s): changed expression `self.view()` → `self` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 4 point(s) go away (graph: −4 calls, +4 arrows, −8 arrows); to confirm it: `#[change(shop::Core::add, reason = "")] fn add_sentence() {}`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 4 point(s) go away (graph: −4 calls, +4 arrows, −8 arrows); to confirm it: `s.rewritten(|this: _| this.view(), |this: _| this, "");`
       in: shop::Core::add, shop::Core::again, shop::Core::reset, shop::Core::total
       affected bodies: shop::Core::add, shop::Core::again, shop::Core::reset, shop::Core::total
       graph: −4 calls, +4 arrows, −8 arrows
@@ -196,7 +196,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       equivalence: `shop::Core::total`: MIR changes
   item `shop::Core::clear_all`:
   ◆ f8 replace (Semilla; R90.2-2, 2 changed MIR elements; 2 nodes): 2 site(s): changed expression `*self.count` → `self.count` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed check (`overflow: *self.count += 1` → `overflow: self.count += 1`, implicit)); to confirm it: `#[change("shop::Core::clear_all", reason = "")] fn clear_all_sentence() {}`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed check (`overflow: *self.count += 1` → `overflow: self.count += 1`, implicit)); to confirm it: `s.rewritten(|this: _| *this.count, |this: _| this.count, "");`
       in: shop::Core::clear_all, shop::Core::push_item
       affected bodies: shop::Core::clear_all, shop::Core::push_item
       graph: same structure: 1 changed check (`overflow: *self.count += 1` → `overflow: self.count += 1`, implicit)
@@ -205,7 +205,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       equivalence: `shop::Core::push_item`: MIR changes
   item `shop::Core::sum_items`:
   ◆ f9 replace (Semilla; R90.2-2, 4 changed MIR elements): changed method_call: `self.items.iter().sum::<u32>()` → `self.items.iter().sum::<u32>().wrapping_add(1)` at `shop::Core::sum_items/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 1 point(s) come in (graph: +1 call (`num::<impl u32>::wrapping_add`), +2 arrows, −1 arrow); to confirm it: `#[change("shop::Core::sum_items", reason = "")] fn sum_items_sentence() {}`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 1 point(s) come in (graph: +1 call (`num::<impl u32>::wrapping_add`), +2 arrows, −1 arrow); to confirm it: `s.rewritten(|this: _| this.items.iter().sum::<u32>(), |this: _| this.items.iter().sum::<u32>().wrapping_add(1), "");`
       affected bodies: shop::Core::sum_items
       graph: +1 call (`num::<impl u32>::wrapping_add`), +2 arrows, −1 arrow
       control flow: + call `num::<impl u32>::wrapping_add` (src/lib.rs:34): return → return
@@ -215,14 +215,14 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       equivalence: MIR changes
   item `shop::Core::view`:
   ◆ f6 delete (Semilla; R90.2-3, 0 removed or changed MIR elements): removed `shop::Core::view` [removed · code different]
-      proposed by Semilla, not confirmed by the agent: removed code with no partner: the item `shop::Core::view`; Semilla found no partner; to confirm it: `#[removed(shop::Core::view)] fn view_removed() {}`
+      proposed by Semilla, not confirmed by the agent: removed code with no partner: the item `shop::Core::view`; Semilla found no partner; to confirm it: `s.removed(before::shop::Core::view, "");`
       affected bodies: shop::Core::add, shop::Core::again, shop::Core::clear_and_push, shop::Core::reset, shop::Core::total, shop::Core::view
       through: `shop::Core` (5 bodies)
       graph: −1 body, −1 return, −1 arrow
       control flow: − graph of `shop::Core::view`: 2 points, 1 arrow (semilla expand --step 0)
   item `shop::impl View`:
   ◆ f10 delete (Semilla; R90.2-3, 10 removed or changed MIR elements): removed `shop::impl View` with: `fn push_item`, `fn clear_all`, `fn sum_items`, `fn clear_and_push` [removed · code different]
-      proposed by Semilla, not confirmed by the agent: removed code with no partner: the item `shop::impl View`; Semilla found no partner; to confirm it: `#[removed("shop::impl View")] fn implview_removed() {}`
+      proposed by Semilla, not confirmed by the agent: removed code with no partner: the item `shop::impl View`; Semilla found no partner; to confirm it: `s.new_construct("shop::impl View", "removed 'shop::impl View' with: 'fn push_item', 'fn clear_all', 'fn sum_items', 'fn clear_and_push'", "");`
       affected bodies: shop::Core::clear_all, shop::Core::clear_and_push, shop::Core::push_item
       graph: no graph change of its own
       control flow: − instance View::<'_>::push_item
@@ -245,7 +245,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   syntax only:
   item `shop::View`:
   ◆ f7 delete, syntax only (Semilla; R92.3-1, no MIR element and no partner; reached from `shop::Core::add`, `shop::Core::again`, `shop::Core::reset`, `shop::Core::total` (the name record); 3 nodes): removed `shop::View` [removed · no code]
-      proposed by Semilla, not confirmed by the agent: syntax only: no MIR element (removed); Semilla found no partner; to confirm it: `#[removed(shop::View)] fn view_removed() {}`
+      proposed by Semilla, not confirmed by the agent: syntax only: no MIR element (removed); Semilla found no partner; to confirm it: `s.removed(before::shop::View, "");`
   cover: each of the 25 changed line(s) is in a fact
   map check: 9 compiled difference(s): 8 direct, 1 indirect, 0 with no cause in the source; 0 mismatch(es)
     indirect: `shop::Core::clear_and_push` (src/lib.rs:37): possible cause f1, f2, f3, f10 (the body names a changed symbol)

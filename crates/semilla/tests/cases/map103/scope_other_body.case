@@ -71,7 +71,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::View::size`:
   ◆ f1 replace (Semilla; R90.2-2, 2 changed MIR elements): changed method_call: `self.text.len()` → `self.text.chars().count()` at `shop::View::size/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 1 point(s) come in (graph: +1 call (`str::<impl str>::chars`), 1 changed call target (`str::<impl str>::len` → `<Chars<'_> as Iterator>::count`), +2 arrows, −1 arrow); to confirm it: `#[change(shop::View::size, reason = "")] fn size_sentence() {}`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 1 point(s) come in (graph: +1 call (`str::<impl str>::chars`), 1 changed call target (`str::<impl str>::len` → `<Chars<'_> as Iterator>::count`), +2 arrows, −1 arrow); to confirm it: `s.rewritten_in(after::shop::View::size, |this: _| this.text.len(), |this: _| this.text.chars().count(), "");`
       affected bodies: shop::View::size
       graph: +1 call (`str::<impl str>::chars`), 1 changed call target (`str::<impl str>::len` → `<Chars<'_> as Iterator>::count`), +2 arrows, −1 arrow
       control flow: + call `str::<impl str>::chars` (src/lib.rs:7): return → call `<Chars<'_> as Iterator>::count`

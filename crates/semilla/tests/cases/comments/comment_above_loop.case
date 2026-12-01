@@ -44,7 +44,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::total`:
   ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `10` → `5` at `shop::total/S1/body/S0/rhs/rhs/rhs` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed check (`overflow: sum += price + price / 10` → `overflow: sum += price + price / 5`, implicit)); to confirm it: `s.changed(after::shop::total, "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed check (`overflow: sum += price + price / 10` → `overflow: sum += price + price / 5`, implicit)); to confirm it: `s.rewritten_in(after::shop::total, || 10, || 5, "");`
       affected bodies: shop::total
       graph: same structure: 1 changed check (`overflow: sum += price + price / 10` → `overflow: sum += price + price / 5`, implicit)
       control flow: ~ check `overflow: sum += price + price / 10` → `overflow: sum += price + price / 5` (src/lib.rs:-7, src/lib.rs:7)

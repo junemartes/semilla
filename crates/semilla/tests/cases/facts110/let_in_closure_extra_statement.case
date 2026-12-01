@@ -76,27 +76,27 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::get`:
   ◆ f1 delete (Semilla; R90.2-3, 7 removed MIR elements): deleted statement `match lookup(k) { Some(v) => v, None => 0, }` at `shop::get/S0` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: points go away here (−1 branch (`lookup(k)`), −3 arrows) and other points come in at the same place (f3: +1 call (`log`), +2 arrows); to confirm it: `s.changed(after::shop::get, "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: points go away here (−1 branch (`lookup(k)`), −3 arrows) and other points come in at the same place (f3: +1 call (`log`), +2 arrows); to confirm it: `s.new_construct("shop::get", "deleted statement 'match lookup(k) { Some(v) => v, None => 0, }' at 'shop::get/S0'", "");`
       affected bodies: shop::get (with 2 other edits of this body)
       graph: −1 branch (`lookup(k)`), −3 arrows
       control flow: − branch `lookup(k)` (src/lib.rs:-8): core::option::Option::None → return, core::option::Option::Some → return
       control flow: − arrow call `lookup` (src/lib.rs:-8) → branch `lookup(k)` (src/lib.rs:-8) (return)
       equivalence: MIR changes
   ◆ f3 add (Semilla; R90.2-3, 1 new MIR element): added statement `log()` at `shop::get/S1` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: points come in here (+1 call (`log`), +2 arrows) and other points go away at the same place (f1: −1 branch (`lookup(k)`), −3 arrows); to confirm it: `s.changed(after::shop::get, "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: points come in here (+1 call (`log`), +2 arrows) and other points go away at the same place (f1: −1 branch (`lookup(k)`), −3 arrows); to confirm it: `s.new_construct("shop::get", "added statement 'log()' at 'shop::get/S1'", "");`
       affected bodies: shop::get (with 2 other edits of this body)
       graph: +1 call (`log`), +2 arrows
       control flow: + call `log` (src/lib.rs:9): return → call `Option::<u32>::unwrap_or`
       control flow: + arrow call `lookup` (src/lib.rs:8) → call `log` (src/lib.rs:9) (return)
       equivalence: MIR changes
   ◆ f4 add (Semilla; R90.2-3, 1 new MIR element): added statement `option.unwrap_or(0)` at `shop::get/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: points come in here (+1 call (`Option::<u32>::unwrap_or`), +1 arrow) and other points go away at the same place (f1: −1 branch (`lookup(k)`), −3 arrows); to confirm it: `s.changed(after::shop::get, "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: points come in here (+1 call (`Option::<u32>::unwrap_or`), +1 arrow) and other points go away at the same place (f1: −1 branch (`lookup(k)`), −3 arrows); to confirm it: `s.new_construct("shop::get", "added statement 'option.unwrap_or(0)' at 'shop::get/tail'", "");`
       affected bodies: shop::get (with 2 other edits of this body)
       graph: +1 call (`Option::<u32>::unwrap_or`), +1 arrow
       control flow: + call `Option::<u32>::unwrap_or` (src/lib.rs:10): return → return
       equivalence: MIR changes
   ◆ f2 add (Semilla; R90.2-3, an added node with no MIR element of its own (R111.2-1): no compare of its own code): added `let` `let option = lookup(k);` at `shop::get/S0` [semantics · no compare]
-      proposed by Semilla, not confirmed by the agent: added code with no partner: a part of `shop::get`; Semilla found no partner; to confirm it: `s.changed(after::shop::get, "");`
+      proposed by Semilla, not confirmed by the agent: added code with no partner: a part of `shop::get`; Semilla found no partner; to confirm it: `s.new_construct("shop::get", "added 'let' 'let option = lookup(k);' at 'shop::get/S0'", "");`
       equivalence: MIR changes
       note: no compare: the entry has no MIR element of its own (R123-1); the compare of `shop::get` that holds it: MIR changes
   cover: each of the 7 changed line(s) is in a fact

@@ -34,7 +34,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::price`:
   ◆ f2 add (Semilla; R90.2-3, 3 new MIR elements): added statement `log(x + 1)` at `shop::price/S0` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: added code with no partner: a part of `shop::price`; Semilla found no partner; to confirm it: `s.changed(after::shop::price, "");`
+      proposed by Semilla, not confirmed by the agent: added code with no partner: a part of `shop::price`; Semilla found no partner; to confirm it: `s.new_construct("shop::price", "added statement 'log(x + 1)' at 'shop::price/S0'", "");`
       affected bodies: shop::price
       graph: +1 overflow check (implicit), +1 call (`log`), +1 panic (implicit), +4 arrows (3 implicit), −1 arrow (implicit)
       control flow: + check `overflow: x + 1` (src/lib.rs:4): ok → call `log`, fail → panic `overflow`

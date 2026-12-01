@@ -51,7 +51,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::list::first`:
   ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `0` → `1` at `depot::list::first/tail/index` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed check (`bounds: v[0]` → `bounds: v[1]`, implicit)); to confirm it: `s.changed(after::depot::list::first, "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed check (`bounds: v[0]` → `bounds: v[1]`, implicit)); to confirm it: `s.rewritten_in(after::depot::list::first, || 0, || 1, "");`
       affected bodies: depot::list::first
       graph: same structure: 1 changed check (`bounds: v[0]` → `bounds: v[1]`, implicit)
       control flow: ~ check `bounds: v[0]` → `bounds: v[1]` (src/list.rs:-8, src/list.rs:8)

@@ -27,7 +27,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::add`:
   ◆ f1 replace (Semilla; R90.2-2, 6 changed MIR elements): changed expression `a.unwrap_or(0)` → `a?` at `depot::add/S0/init` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 1 point(s) go away and 1 point(s) come in (graph: +1 try (`a?`), −1 call (`Option::<u32>::unwrap_or`), +3 arrows, −2 arrows); to confirm it: `s.changed(after::depot::add, "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 1 point(s) go away and 1 point(s) come in (graph: +1 try (`a?`), −1 call (`Option::<u32>::unwrap_or`), +3 arrows, −2 arrows); to confirm it: `s.rewritten_in(after::depot::add, |a: Option<u32>| a.unwrap_or(0), |a: Option<u32>| a?, "");`
       affected bodies: depot::add
       graph: +1 try (`a?`), −1 call (`Option::<u32>::unwrap_or`), +3 arrows, −2 arrows
       control flow: + try `a?` (src/lib.rs:2): continue → return, exit → return

@@ -49,14 +49,14 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::base!`:
   ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): changed macro `base`: `macro_rules! base { () => { 7 } }` → `macro_rules! base { () => { 8 } }` [declaration · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.changed("shop::base!", "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.new_construct("shop::base!", "changed macro 'base': 'macro_rules! base { () => { 7 } }' → 'macro_rules! base { () => { 8 } }'", "");`
       affected bodies: shop::price
       graph: no graph change of its own
       expansion: `base!()` at `shop::price/S1/init` (src/lib.rs:9): expansion changed: changed literal `7` → `8` at `expansion` [semantics]
       expanded code: open: a changed definition on its chain (`base`: the `macro_rules!` definition at src/lib.rs:1 changes): `7` → `8` in the expanded code of `base!` at src/lib.rs:9; a proposal, not a guarantee (R119-10)
   item `shop::price`:
   ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): changed expression `n as u16` → `n` at `shop::price/S0/init` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.changed(after::shop::price, "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.rewritten_in(after::shop::price, |n: u32| n as u16, |n: u32| n, "");`
       affected bodies: shop::price
       graph: no graph change of its own
       equivalence: `shop::price`: MIR changes

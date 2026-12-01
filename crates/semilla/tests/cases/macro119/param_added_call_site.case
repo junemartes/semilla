@@ -42,7 +42,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       places: probe::scale/sig/param[k]
       entries, in the list below: f1
   intent (1 claim(s); a claim is a proof only if it is proved):
-  · i1 `#[change(probe::scale/sig/param[k])] fn step__added_1()` (.semilla/intent/step.rs:3) (reason = "The scale gets a factor."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of a file that is not Rust code in its scope that nothing else explains, and on Rust code it is a note that covers no line (R130-1)
+  · i1 `#[change(probe::scale/sig/param[k])] fn step__added_1()` (.semilla/intent/step.rs:3) (reason = "The scale gets a factor."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of a file that is not Rust code in its scope that nothing else explains, and on Rust code it is not a statement of the language: it covers no line (R130-1)
   semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
     changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
       MIR changes with no claim: `probe::run` (src/lib.rs:5): the full compare: `#[same(probe::run)] fn run_same() {}`; a difference: `#[change(probe::run)] fn run_change() -> bool { … }` or `#[different(probe::run)] fn run_different() -> bool { … }`
@@ -57,7 +57,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `probe::run`:
   ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): changed statement `probe::run/tail`: `scale (3)` → `scale (3 , 2)` [declaration · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.changed(after::probe::run, "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.rewritten_in(after::probe::run, || before::probe::scale(3), || after::probe::scale(3, 2), "");`
       affected bodies: probe::run
       graph: same graph (the edit keeps the control flow)
       equivalence: `probe::run`: MIR changes

@@ -67,7 +67,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::both`:
   ◆ f1 replace (Semilla; R90.2-2, 2 changed MIR elements): changed expression `c.total` → `d.total()` at `depot::both/tail/lhs/args[0]/lhs` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 1 point(s) come in (graph: +1 call (`Cart::total`), 2 changed checks (implicit), +2 arrows, −1 arrow); to confirm it: `s.changed(after::depot::both, "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 1 point(s) come in (graph: +1 call (`Cart::total`), 2 changed checks (implicit), +2 arrows, −1 arrow); to confirm it: `s.rewritten_in(after::depot::both, |c: &before::depot::Cart| c.total, |d: &after::depot::Cart| d.total(), "");`
       affected bodies: depot::both
       graph: +1 call (`Cart::total`), 2 changed checks (implicit), +2 arrows, −1 arrow
       control flow: + call `Cart::total` (src/lib.rs:8): return → check `overflow: d.total() + 1`

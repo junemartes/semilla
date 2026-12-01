@@ -123,7 +123,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::money::<Price as fmt::Display>::fmt`:
   ◆ f1 replace (Semilla; R90.2-2, 4 changed MIR elements): changed literal `"{}"` → `"${}"` at `depot::money::<Price as fmt::Display>::fmt/tail/args[1]` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed `construct` point (`{}`, implicit)); to confirm it: `s.changed("depot::money::<Price as fmt::Display>::fmt", "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed `construct` point (`{}`, implicit)); to confirm it: `s.rewritten(|| write!(f, "{}", self.0), || write!(f, "${}", self.0), "");`
       affected bodies: depot::money::<Price as fmt::Display>::fmt
       graph: same structure: 1 changed `construct` point (`{}`, implicit)
       control flow: ~ construct `{}` (src/lib.rs:-6, src/lib.rs:6): callees −`Arguments::<'_>::new::<2, 1>` +`Arguments::<'_>::new::<4, 1>`

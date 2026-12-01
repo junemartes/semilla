@@ -36,14 +36,14 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::part`:
   ◆ f2 add (Semilla; R90.2-3, a body of the new MIR only): added `depot::part` [added · code different]
-      proposed by Semilla, not confirmed by the agent: a spotlight: a new item with an attribute that can change the behavior: `track_caller` on `depot::part`; to confirm it: `s.reason_for("depot::part", "");`
+      proposed by Semilla, not confirmed by the agent: a spotlight: a new item with an attribute that can change the behavior: `track_caller` on `depot::part`; to confirm it: `s.added(after::depot::part, "");`
       affected bodies: depot::part
       graph: +1 body, +1 call (`Option::<u32>::unwrap`), +1 return, +2 arrows
       control flow: + graph of `depot::part`: 3 points, 2 arrows (semilla expand --step 0)
       ! spotlight: a new item with an attribute that can change the behavior: `track_caller` on `depot::part`; it needs a reason: --reason 'depot::part=…'
   item `depot::total`:
   ◆ f1 replace (Semilla; R90.2-2, 2 changed MIR elements): changed expression `a.unwrap()` → `part(a)` at `depot::total/S0/init` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 1 point(s) go away and 1 point(s) come in (graph: +1 call (`part`), −1 call (`Option::<u32>::unwrap`), +2 arrows, −2 arrows); to confirm it: `s.changed(after::depot::total, "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 1 point(s) go away and 1 point(s) come in (graph: +1 call (`part`), −1 call (`Option::<u32>::unwrap`), +2 arrows, −2 arrows); to confirm it: `s.rewritten_in(after::depot::total, |a: Option<u32>| a.unwrap(), |a: Option<u32>| after::depot::part(a), "");`
       affected bodies: depot::total
       graph: +1 call (`part`), −1 call (`Option::<u32>::unwrap`), +2 arrows, −2 arrows
       control flow: + call `part` (src/lib.rs:2): return → check `overflow: s + 1`

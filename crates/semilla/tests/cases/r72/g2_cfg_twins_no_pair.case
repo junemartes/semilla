@@ -43,12 +43,12 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::path_sep#1`:
   ◆ f2 add (Semilla; R123-3, no checked configuration compiles): added `shop::path_sep#1` (the public API is not known: the compiler did not see the code: `cfg(target_os = "wasi")` is false) [added · no compare]
-      proposed by Semilla, not confirmed by the agent: a spotlight: a new item with an attribute that can change the behavior: `cfg` on `shop::path_sep#1`; inactive code: no checked configuration compiles the changed code (`#[cfg(target_os = "wasi")]` at src/lib.rs:5; not on this target), so Semilla did not compare the edit; to confirm it: `s.reason_for("shop::path_sep#1", "");`
+      proposed by Semilla, not confirmed by the agent: a spotlight: a new item with an attribute that can change the behavior: `cfg` on `shop::path_sep#1`; inactive code: no checked configuration compiles the changed code (`#[cfg(target_os = "wasi")]` at src/lib.rs:5; not on this target), so Semilla did not compare the edit; to confirm it: `s.new_construct("shop::path_sep#1", "added 'shop::path_sep#1'", "");`
       note: no compare: no checked configuration compiles `shop::path_sep#1`
       ! spotlight: a new item with an attribute that can change the behavior: `cfg` on `shop::path_sep#1`; inactive code: no checked configuration compiles the changed code (`#[cfg(target_os = "wasi")]` at src/lib.rs:5; not on this target), so Semilla did not compare the edit; it needs a reason: --reason 'shop::path_sep#1=…'
   item `shop::path_sep#2`:
   ◆ f1 delete (Semilla; R123-3, no checked configuration compiles the changed code (`#[cfg(windows)]` at src/lib.rs:5; not on this target), so Semilla did not compare the edit): removed `shop::path_sep#2` (the public API is not known: the compiler did not see the code: `cfg(windows)` is false) [removed · no compare]
-      proposed by Semilla, not confirmed by the agent: a spotlight: inactive code: no checked configuration compiles the changed code (`#[cfg(windows)]` at src/lib.rs:5; not on this target), so Semilla did not compare the edit; to confirm it: `s.reason_for("shop::path_sep#2", "");`
+      proposed by Semilla, not confirmed by the agent: a spotlight: inactive code: no checked configuration compiles the changed code (`#[cfg(windows)]` at src/lib.rs:5; not on this target), so Semilla did not compare the edit; to confirm it: `s.new_construct("shop::path_sep#2", "removed 'shop::path_sep#2'", "");`
       note: no compare: no checked configuration compiles `shop::path_sep#2`
       ! spotlight: inactive code: no checked configuration compiles the changed code (`#[cfg(windows)]` at src/lib.rs:5; not on this target), so Semilla did not compare the edit; it needs a reason: --reason 'shop::path_sep#2=…'
   cover: each of the 12 changed line(s) is in a fact

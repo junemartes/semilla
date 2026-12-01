@@ -29,7 +29,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::count`:
   ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): changed pattern `names: Vec<String>` → `alliteration: Vec<String>` at `depot::count/S0/pat` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 1 point(s) go away (graph: −1 drop (`names: alloc::vec::Vec<alloc::string::String>`), +1 arrow, −2 arrows); to confirm it: `s.changed(after::depot::count, "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 1 point(s) go away (graph: −1 drop (`names: alloc::vec::Vec<alloc::string::String>`), +1 arrow, −2 arrows); to confirm it: `s.new_construct("depot::count", "changed pattern 'names: Vec<String>' → 'alliteration: Vec<String>' at 'depot::count/S0/pat'", "");`
       affected bodies: depot::count (with 2 other edits of this body)
       graph: −1 drop (`names: alloc::vec::Vec<alloc::string::String>`), +1 arrow, −2 arrows
       control flow: − drop `names: alloc::vec::Vec<alloc::string::String>` (src/lib.rs:-5): → return
@@ -39,7 +39,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       equivalence: `depot::count::{closure#0} |w| w.to_string()`: no result alone (the body has 3 edits); the body: equivalent (proved by equal MIR) (the same line for f2, f3)
       equivalence: `depot::count::{closure#1} |n| n.starts_with('a')`: not checked alone (the variant with only this edit does not compile); the body: MIR changes
   ◆ f2 replace (Semilla; R90.2-2, 6 changed MIR elements): changed expression `words.iter().map(|w| w.to_string())` → `words.iter().map(|w| w.to_string()).filter(|n| n.starts_with('a'))` at `depot::count/S0/init/recv` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 1 point(s) come in (graph: +1 call (`<Map<Iter<'_, &str>, {closure#0}> as Iterator>::filter::<{closure#1}> (trait default)`), 1 changed call target (`<Map<Iter<'_, &str>, {closure#0}> as Iterator>::collect::<Vec<String>> (trait default)` → `<Filter<Map<Iter<'_, &str>, {closure#0}>, {closure#1}> as Iterator>::collect::<Vec<String>> (trait default)`), +2 arrows, −1 arrow); to confirm it: `s.changed(after::depot::count, "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 1 point(s) come in (graph: +1 call (`<Map<Iter<'_, &str>, {closure#0}> as Iterator>::filter::<{closure#1}> (trait default)`), 1 changed call target (`<Map<Iter<'_, &str>, {closure#0}> as Iterator>::collect::<Vec<String>> (trait default)` → `<Filter<Map<Iter<'_, &str>, {closure#0}>, {closure#1}> as Iterator>::collect::<Vec<String>> (trait default)`), +2 arrows, −1 arrow); to confirm it: `s.new_construct("depot::count", "changed expression 'words.iter().map(|w| w.to_string())' → 'words.iter().map(|w| w.to_string()).filter(|n| n.starts_with('a'))' at 'depot::count/S0/init/recv'", "");`
       affected bodies: depot::count (with 2 other edits of this body)
       graph: +1 call (`<Map<Iter<'_, &str>, {closure#0}> as Iterator>::filter::<{closure#1}> (trait default)`), 1 changed call target (`<Map<Iter<'_, &str>, {closure#0}> as Iterator>::collect::<Vec<String>> (trait default)` → `<Filter<Map<Iter<'_, &str>, {closure#0}>, {closure#1}> as Iterator>::collect::<Vec<String>> (trait default)`), +2 arrows, −1 arrow
       control flow: + call `<Map<Iter<'_, &str>, {closure#0}> as Iterator>::filter::<{closure#1}> (trait default)` (src/lib.rs:2): return → call `<Filter<Map<Iter<'_, &str>, {closure#0}>, {closure#1}> as Iterator>::collect::<Vec<String>> (trait default)`
@@ -51,7 +51,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       equivalence: `depot::count::{closure#1} |n| n.starts_with('a')`: MIR changes alone; the body: MIR changes
   ◆ f3 delete (Semilla; R90.2-3, 5 removed MIR elements): deleted statement [1] at `depot::count/S1` [semantics · code different]
         [1] let alliteration: Vec<String> = names.iter().filter(|n| n.starts_with('a')).cloned().collect();
-      proposed by Semilla, not confirmed by the agent: removed code with no partner: a part of `depot::count`; Semilla found no partner; to confirm it: `s.changed(after::depot::count, "");`
+      proposed by Semilla, not confirmed by the agent: removed code with no partner: a part of `depot::count`; Semilla found no partner; to confirm it: `s.new_construct("depot::count", "deleted statement ' let alliteration: Vec<String> = names.iter().filter(|n| n.starts_with('a')).cloned().collect(); ' at 'depot::count/S1'", "");`
       affected bodies: depot::count (with 2 other edits of this body)
       graph: −5 calls, +1 arrow, −6 arrows
       control flow: − call `<Vec<String> as Deref>::deref` (src/lib.rs:-3): return → call `slice::<impl [String]>::iter`

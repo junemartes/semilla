@@ -58,13 +58,13 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::part`:
   ◆ f2 add (Semilla; R90.2-3, a body of the new MIR only): added `depot::part` [added · code different]
-      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `depot::part`; Semilla found no partner; to confirm it: `#[new(depot::part)] fn part_new() {}`; the statement a1 that names it is false: its places are a part of the rest (R106.2-3)
+      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `depot::part`; Semilla found no partner; to confirm it: `s.added(after::depot::part, "");`; the statement a1 that names it is false: its places are a part of the rest (R106.2-3)
       affected bodies: depot::part
       graph: +1 body, +1 return, +1 arrow
       control flow: + graph of `depot::part`: 2 points, 1 arrow (semilla expand --step 0)
   item `depot::total`:
   ◆ f1 replace (Semilla; R90.2-2, 6 changed MIR elements): changed expression `a * 3 + b` → `part(a, b)` at `depot::total/S0/init` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 4 point(s) go away and 1 point(s) come in (graph: +1 call (`part`), −2 overflow checks (implicit), −2 panics (implicit), +2 arrows, −5 arrows (implicit)); to confirm it: `#[change(depot::total, reason = "")] fn total_sentence() {}`; the statement a1 that names it is false: its places are a part of the rest (R106.2-3)
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 4 point(s) go away and 1 point(s) come in (graph: +1 call (`part`), −2 overflow checks (implicit), −2 panics (implicit), +2 arrows, −5 arrows (implicit)); to confirm it: `s.rewritten_in(after::depot::total, |a: u32, b: u32| a * 3 + b, |a: u32, b: u32| after::depot::part(a, b), "");`; the statement a1 that names it is false: its places are a part of the rest (R106.2-3)
       affected bodies: depot::total
       graph: +1 call (`part`), −2 overflow checks (implicit), −2 panics (implicit), +2 arrows, −5 arrows (implicit)
       control flow: + call `part` (src/lib.rs:2): return → check `overflow: s + 1`

@@ -35,7 +35,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::sum`:
   ◆ f1 replace (Semilla; R90.2-2, 3 changed MIR elements): changed expression `a` → `a + 2` at `shop::sum/tail/lhs/operand/args[0]` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 2 point(s) come in (graph: +1 overflow check (implicit), +1 panic (implicit), 1 changed `await` point (`fetch(a).await` → `fetch(a + 2).await`, implicit), 1 changed check (`overflow: fetch(a).await + 1` → `overflow: fetch(a + 2).await + 1`, implicit), +3 arrows (implicit), −1 arrow (implicit)); to confirm it: `s.changed(after::shop::sum, "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 2 point(s) come in (graph: +1 overflow check (implicit), +1 panic (implicit), 1 changed `await` point (`fetch(a).await` → `fetch(a + 2).await`, implicit), 1 changed check (`overflow: fetch(a).await + 1` → `overflow: fetch(a + 2).await + 1`, implicit), +3 arrows (implicit), −1 arrow (implicit)); to confirm it: `s.rewritten_in(after::shop::sum, |a: u32| a, |a: u32| a + 2, "");`
       affected bodies: shop::sum
       graph: +1 overflow check (implicit), +1 panic (implicit), 1 changed `await` point (`fetch(a).await` → `fetch(a + 2).await`, implicit), 1 changed check (`overflow: fetch(a).await + 1` → `overflow: fetch(a + 2).await + 1`, implicit), +3 arrows (implicit), −1 arrow (implicit)
       control flow: + check `overflow: a + 2` (src/lib.rs:6): ok → call `fetch`, fail → panic `overflow`

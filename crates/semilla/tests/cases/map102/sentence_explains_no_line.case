@@ -4,7 +4,7 @@ rule-: R102.6-2
 option: --intent
 option: .semilla/intent/step.rs
 exit: 0
-must_match: a1 note on `depot::over`: a text states no line of Rust code \(R130-1\)
+must_match: a1 removed: a text on Rust code is not a statement of the language \(R130-1\).*\(`depot::over`\)
 must_match: proposed by Semilla: 2 \(1 statement\)
 === both Cargo.toml
 [package]
@@ -33,25 +33,22 @@ build check: passes (the build of the compiled check)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
   facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
-  ✓ a1 change: `depot::over` "the limit is 20" (holds: the behavior of existing code can change in each item; covers 1 fact(s) in 1 item(s) with 2 changed line(s))
-      places: depot::over/tail/rhs
-      entries, in the list below: f1
+  ✓ a1 change: `depot::over` "the limit is 20" (removed: a text on Rust code is not a statement of the language (R130-1))
   intent (1 claim(s); a claim is a proof only if it is proved):
-  · i1 `#[change(depot::over)] fn over()` (.semilla/intent/step.rs:3) (reason = "the limit is 20"): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of a file that is not Rust code in its scope that nothing else explains, and on Rust code it is a note that covers no line (R130-1)
+  · i1 `#[change(depot::over)] fn over()` (.semilla/intent/step.rs:3) (reason = "the limit is 20"): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of a file that is not Rust code in its scope that nothing else explains, and on Rust code it is not a statement of the language: it covers no line (R130-1)
   semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
     changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
       MIR changes with no claim: `depot::over` (src/lib.rs:1): the full compare: `#[same(depot::over)] fn over_same() {}`; a difference: `#[change(depot::over)] fn over_change(x: u32) -> bool { … }` or `#[different(depot::over)] fn over_different() -> bool { … }`
   changed lines: 2; stated: 0 (form: 0, sentence only: 0; 1 statement, 1 explain no line); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
-  a1 note on `depot::over`: a text states no line of Rust code (R130-1); it shows next to the entries of its place
+  a1 removed: a text on Rust code is not a statement of the language (R130-1): it states no line and Semilla does not check it; state each edit with its form (the statement that the proposal of the place prints), or with `s.new_construct` when no form exists; a text states only a file that is not Rust code (R130-2) (`depot::over`)
   what each statement proves:
-  #[change(depot::over)] fn over at .semilla/intent/step.rs:3 (a1): note; only it explains 0 changed line(s)
-  check: a note on the place (the behavior of existing code can change in each item): a text states no line of Rust code (R130-1); state each edit of the place with its form, or with `s.new_construct` when no form exists
-  causes: no control-flow change; 0 indirect difference(s) name it as a possible cause
+  #[change(depot::over)] fn over at .semilla/intent/step.rs:3 (a1): removed; only it explains 0 changed line(s)
+  cause: a text on Rust code is not a statement of the language (R130-1): it states no line and Semilla does not check it; state each edit with its form (the statement that the proposal of the place prints), or with `s.new_construct` when no form exists; a text states only a file that is not Rust code (R130-2)
   no proposal: 0 of 2 changed line(s) after the file
   real edits:
   item `depot::over`:
-  ◆ f1 replace (a1, i1; R90.2-2, 1 changed MIR element): changed literal `10` → `20` at `depot::over/tail/rhs` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `#[change(depot::over, reason = "")] fn over_sentence() {}`; a note of a1: a text states no line of Rust code (R130-1)
+  ◆ f1 replace (i1; R90.2-2, 1 changed MIR element): changed literal `10` → `20` at `depot::over/tail/rhs` [semantics · code different]
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.rewritten_in(after::depot::over, || 10, || 20, "");`
       affected bodies: depot::over
       graph: same graph (the edit keeps the control flow)
       equivalence: MIR changes
@@ -63,5 +60,5 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
 
 remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 2 proposed by Semilla (1 statement)
 === positions
-◆ f1 replace (a1, i1; R90.2-2, 1 changed MIR element): changed literal `10` → `20` at `depot::over/tail/rhs` [semantics · code different]
+◆ f1 replace (i1; R90.2-2, 1 changed MIR element): changed literal `10` → `20` at `depot::over/tail/rhs` [semantics · code different]
     lines: src/lib.rs:2, src/lib.rs:-2

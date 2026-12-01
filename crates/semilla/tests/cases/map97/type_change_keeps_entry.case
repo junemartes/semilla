@@ -66,7 +66,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::Kind::Other`:
   ◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies; 3 nodes; one change (R92.6-1)): the tuple fields of `shop::Kind::Other` changed: `()` → `(& 'static str)` (the public API can change: a different crate can use the item); changed macro or signature `Other` → `Other( )` [declaration · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the data: a field, a variant, or the members of a type change; Semilla does not derive the relation of the old and the new values; to confirm it: `#[change(shop::Kind::Other, reason = "")] fn other_sentence() {}`
+      proposed by Semilla, not confirmed by the agent: a new shape of the data: a field, a variant, or the members of a type change; Semilla does not derive the relation of the old and the new values; to confirm it: `s.new_construct("shop::Kind::Other", "the tuple fields of 'shop::Kind::Other' changed: '()' → '(& 'static str)'", "");`
       affected bodies: shop::Kind::Other, shop::err
       through: `shop::err` (1 body)
       graph: same structure: 1 changed call target (`str::<impl str>::len` → `<Range<usize> as ExactSizeIterator>::len (trait default)`)

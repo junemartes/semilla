@@ -31,12 +31,12 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::T::a#0`:
   ◆ f1 replace (Semilla; R123-3, no checked configuration compiles the changed code (`#[cfg(windows)]` at src/lib.rs:3; not on this target), so Semilla did not compare the edit): changed literal `2` → `1` at `depot::T::a#0/tail` [semantics · no compare]
-      proposed by Semilla, not confirmed by the agent: a spotlight: inactive code: no checked configuration compiles the changed code (`#[cfg(windows)]` at src/lib.rs:3; not on this target), so Semilla did not compare the edit; to confirm it: `s.reason_for("depot::T::a#0", "");`
+      proposed by Semilla, not confirmed by the agent: a spotlight: inactive code: no checked configuration compiles the changed code (`#[cfg(windows)]` at src/lib.rs:3; not on this target), so Semilla did not compare the edit; to confirm it: `s.rewritten(|| 2, || 1, "");`
       note: no compare: no checked configuration compiles `depot::T::a#0`
       ! spotlight: inactive code: no checked configuration compiles the changed code (`#[cfg(windows)]` at src/lib.rs:3; not on this target), so Semilla did not compare the edit; it needs a reason: --reason 'depot::T::a#0/tail=…'
   item `depot::T::a#1`:
   ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `1` → `2` at `depot::T::a#1/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: no graph data: Semilla is not sure that the edit keeps the shape of the control flow; to confirm it: `s.changed("depot::T::a#1", "");`
+      proposed by Semilla, not confirmed by the agent: no graph data: Semilla is not sure that the edit keeps the shape of the control flow; to confirm it: `s.rewritten(|| 1, || 2, "");`
       affected bodies: depot::T::a#1
       equivalence: MIR changes
   cover: each of the 4 changed line(s) is in a fact

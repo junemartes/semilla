@@ -188,7 +188,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::Core::add`:
   ◆ f5 replace (Semilla; R90.2-2, 3 changed MIR elements; 4 nodes): 4 site(s): changed expression `self.view()` → `self` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 4 point(s) go away (graph: −4 calls, +4 arrows, −8 arrows); to confirm it: `s.changed("shop::Core::add", ""); s.changed("shop::Core::reset", ""); s.changed("shop::Core::total", ""); s.changed("shop::Core::again", ""); s.changed("shop::impl Core", "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 4 point(s) go away (graph: −4 calls, +4 arrows, −8 arrows); to confirm it: `s.rewritten(|this: _| this.view(), |this: _| this, "");`
       in: shop::Core::add, shop::Core::again, shop::Core::reset, shop::Core::total
       affected bodies: shop::Core::add, shop::Core::again, shop::Core::reset, shop::Core::total
       graph: −4 calls, +4 arrows, −8 arrows
@@ -215,7 +215,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       equivalence: `shop::Core::push_item`: MIR changes
   item `shop::Core::sum_items`:
   ◆ f9 replace (Semilla; R90.2-2, 4 changed MIR elements): changed method_call: `self.items.iter().sum::<u32>()` → `self.items.iter().sum::<u32>().wrapping_add(1)` at `shop::Core::sum_items/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 1 point(s) come in (graph: +1 call (`num::<impl u32>::wrapping_add`), +2 arrows, −1 arrow); to confirm it: `s.changed("shop::Core::sum_items", ""); s.changed("shop::View::sum_items", "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 1 point(s) come in (graph: +1 call (`num::<impl u32>::wrapping_add`), +2 arrows, −1 arrow); to confirm it: `s.rewritten(|this: _| this.items.iter().sum::<u32>(), |this: _| this.items.iter().sum::<u32>().wrapping_add(1), "");`
       affected bodies: shop::Core::sum_items
       graph: +1 call (`num::<impl u32>::wrapping_add`), +2 arrows, −1 arrow
       control flow: + call `num::<impl u32>::wrapping_add` (src/lib.rs:34): return → return

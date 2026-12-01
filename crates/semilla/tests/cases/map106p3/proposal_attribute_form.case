@@ -1,7 +1,7 @@
-note: with an intent file of the attribute form, a proposal prints its statement in the attribute form
+note: with an intent file of the attribute form, a proposal prints its statement in the method form (R130-5): the form of an edit has no attribute form
 option: --intent
 option: .semilla/intent/step.rs
-must_match: to confirm it: `#\[new\(shop::extra\)\] fn extra_new\(\) \{\}`
+must_match: to confirm it: `s\.added\(after::shop::extra, ""\);`
 === both Cargo.toml
 [package]
 name = "shop"
@@ -51,7 +51,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::extra`:
   ◆ f2 add (Semilla; R90.2-3, a body of the new MIR only): added `shop::extra` (the public API changes: a different crate can now use the item) [added · code different]
-      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `shop::extra`; Semilla found no partner; to confirm it: `#[new(shop::extra)] fn extra_new() {}`
+      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `shop::extra`; Semilla found no partner; to confirm it: `s.added(after::shop::extra, "");`
       affected bodies: shop::extra
       graph: +1 body, +1 overflow check (implicit), +1 return, +1 panic (implicit), +3 arrows (2 implicit)
       control flow: + graph of `shop::extra`: 4 points, 3 arrows (semilla expand --step 0)

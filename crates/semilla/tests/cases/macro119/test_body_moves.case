@@ -71,26 +71,23 @@ build check: passes (the build of the compiled check)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
   facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
-  ✓ a1 change: `probe::tests::first` "The test multiplies by 3." (holds: the behavior of existing code can change in each item; covers 2 fact(s) in 1 item(s) with 2 changed line(s))
-      places: probe::tests::first/S0/args[0]/rhs, probe::tests::first/S0/args[1]
-      entries, in the list below: f6, f7
+  ✓ a1 change: `probe::tests::first` "The test multiplies by 3." (removed: a text on Rust code is not a statement of the language (R130-1))
   intent (1 claim(s); a claim is a proof only if it is proved):
-  · i1 `#[change(probe::tests::first)] fn step__changed_1()` (.semilla/intent/step.rs:3) (reason = "The test multiplies by 3."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of a file that is not Rust code in its scope that nothing else explains, and on Rust code it is a note that covers no line (R130-1)
+  · i1 `#[change(probe::tests::first)] fn step__changed_1()` (.semilla/intent/step.rs:3) (reason = "The test multiplies by 3."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of a file that is not Rust code in its scope that nothing else explains, and on Rust code it is not a statement of the language: it covers no line (R130-1)
   semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
     changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
       MIR changes with no claim: `probe::tests::first` (src/lib.rs:17): no template: test, bench, or example code (the intent crate links the libraries only, design 78)
       MIR changes with no claim: `probe::tests::helper` (src/lib.rs:11): no template: test, bench, or example code (the intent crate links the libraries only, design 78)
   changed lines: 11; stated: 0 (form: 0, sentence only: 0; 1 statement, 1 explain no line); for Semilla: 11; guaranteed by Semilla: 6 (3 entries); proposed by Semilla: 5 (2 statements); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 2 open difference(s), 2 copied edit(s) (R119-10); changed nodes: 9 in 7 entries, 3 real edits, 0 not mapped; control-flow changes: 2 in entries (2 implicit), 0 in the section of R92.4-1
-  a1 note on `probe::tests::first`: a text states no line of Rust code (R130-1); it shows next to the entries of its place
+  a1 removed: a text on Rust code is not a statement of the language (R130-1): it states no line and Semilla does not check it; state each edit with its form (the statement that the proposal of the place prints), or with `s.new_construct` when no form exists; a text states only a file that is not Rust code (R130-2) (`probe::tests::first`)
   what each statement proves:
-  s.changed at .semilla/intent/step.rs:3 (group `step`, a1): note; only it explains 0 changed line(s)
-  check: a note on the place (the behavior of existing code can change in each item): a text states no line of Rust code (R130-1); state each edit of the place with its form, or with `s.new_construct` when no form exists
-  causes: hidden effects: 1 changed check (`overflow: helper() * 2` → `overflow: helper() * 3`, implicit), 1 changed condition (`assert_eq!(helper() * 2, 4)` → `assert_eq!(helper() * 3, 6)`, implicit); 0 indirect difference(s) name it as a possible cause
+  s.changed at .semilla/intent/step.rs:3 (group `step`, a1): removed; only it explains 0 changed line(s)
+  cause: a text on Rust code is not a statement of the language (R130-1): it states no line and Semilla does not check it; state each edit with its form (the statement that the proposal of the place prints), or with `s.new_construct` when no form exists; a text states only a file that is not Rust code (R130-2)
   no proposal: 0 of 11 changed line(s) after the file
   real edits:
   item `probe::tests::first`:
-  ◆ f6 replace (a1; R90.2-2, 3 changed MIR elements; the compiled code of this entry and of f7 shares a changed MIR element (R106.12-1)): changed literal `2` → `3` at `probe::tests::first/S0/args[0]/rhs` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed check (`overflow: helper() * 2` → `overflow: helper() * 3`, implicit), 1 changed condition (`assert_eq!(helper() * 2, 4)` → `assert_eq!(helper() * 3, 6)`, implicit)); to confirm it: `s.changed("probe::tests::first", "");`; a note of a1: a text states no line of Rust code (R130-1)
+  ◆ f6 replace (Semilla; R90.2-2, 3 changed MIR elements; the compiled code of this entry and of f7 shares a changed MIR element (R106.12-1)): changed literal `2` → `3` at `probe::tests::first/S0/args[0]/rhs` [semantics · code different]
+      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed check (`overflow: helper() * 2` → `overflow: helper() * 3`, implicit), 1 changed condition (`assert_eq!(helper() * 2, 4)` → `assert_eq!(helper() * 3, 6)`, implicit)); to confirm it: `s.rewritten(|| assert_eq!(helper() * 2, 4), || assert_eq!(helper() * 3, 6), "");`
       affected bodies: probe::tests::first (with 1 other edit of this body)
       graph: same structure: 1 changed check (`overflow: helper() * 2` → `overflow: helper() * 3`, implicit), 1 changed condition (`assert_eq!(helper() * 2, 4)` → `assert_eq!(helper() * 3, 6)`, implicit)
       control flow: ~ check `overflow: helper() * 2` → `overflow: helper() * 3` (src/lib.rs:-16, src/lib.rs:19)
@@ -99,21 +96,21 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       expansion: `assert_eq!(helper() * 3, 6)` at `probe::tests::first/S0` (src/lib.rs:19): expansion changed: changed literal `2` → `3` at `expansion/S0/body/S0/scrutinee/elems[0]/operand/rhs` [semantics]; changed literal `4` → `6` at `expansion/S0/body/S0/scrutinee/elems[1]/operand` [semantics] (also the change of f7)
       expanded code: open: it comes from f6, f7 or from the move of the call from src/lib.rs:14 to src/lib.rs:16 (the macro makes the node), and no fact explains f6, f7: `pub static first : test ::TestDescAndFn  = … start_line :  15usize ,` → `pub static first : test ::TestDescAndFn  = … start_line :  17usize ,` in the expanded code of `test!` at src/lib.rs:16 (R119-10)
       comment above line 19, added in this step: see f4, f5
-  ◆ f7 replace (a1; the same check as f6; the compiled code of this entry and of f6 shares a changed MIR element (R106.12-1)): changed literal `4` → `6` at `probe::tests::first/S0/args[1]` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.changed("probe::tests::first", "");`; a note of a1: a text states no line of Rust code (R130-1)
+  ◆ f7 replace (Semilla; R90.2-2, 3 changed MIR elements; the compiled code of this entry and of f6 shares a changed MIR element (R106.12-1)): changed literal `4` → `6` at `probe::tests::first/S0/args[1]` [semantics · code different]
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.rewritten(|| assert_eq!(helper() * 2, 4), || assert_eq!(helper() * 3, 6), "");`
       affected bodies: probe::tests::first (with 1 other edit of this body)
       graph: no graph change of its own
       equivalence: MIR changes alone; the body: MIR changes
   item `probe::tests::helper`:
   ◆ f2 replace (Semilla; R94.3-2, an extracted variable: the MIR is not equal after the normal form, and it is not a new order of the same parts; 2 nodes): extracted variable `value` = `two()` (1 use) at `probe::tests::helper/S0` [move · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.changed("probe::tests::helper", "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.new_construct("probe::tests::helper", "extracted variable 'value' = 'two()' (1 use) at 'probe::tests::helper/S0'", "");`
       ! the compiled code changes: probe::tests::helper
       graph: same graph (the edit keeps the control flow)
       equivalence: no result alone (the body has 2 edits; an edit of the fact adds or removes a node); the body: MIR changes (the same line for f1)
   syntax only:
   item `probe::tests::first`:
   ◆ f5 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): added comment `// The product of the helper.` [docs · no code]
-      guaranteed by Semilla: syntax only: no MIR element (docs); a note of a1: a text states no line of Rust code (R130-1)
+      guaranteed by Semilla: syntax only: no MIR element (docs)
   item `probe::tests::helper`:
   ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): attributes of `probe::tests::helper`: added `#[allow(dead_code)]` [attribute · no code]
       guaranteed by Semilla: syntax only: no MIR element (attribute)
@@ -125,7 +122,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       guaranteed by Semilla: syntax only: no MIR element (import)
   item `probe::tests`:
   ◆ f4 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): changed comment `// A helper.` → `// A helper that calls `two`. // The product of the helper.` [docs · no code]
-      guaranteed by Semilla: syntax only: no MIR element (docs); a note of a1: a text states no line of Rust code (R130-1)
+      guaranteed by Semilla: syntax only: no MIR element (docs)
   cover: each of the 11 changed line(s) is in a fact
   map check: 2 compiled difference(s): 2 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   control flow: 2 bodies
@@ -139,9 +136,9 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
 
 remaining diff: 0 hunk(s), 0 of 11 changed line(s) with no proposal; 5 proposed by Semilla (2 statements)
 === positions
-◆ f6 replace (a1; R90.2-2, 3 changed MIR elements; the compiled code of this entry and of f7 shares a changed MIR element (R106.12-1)): changed literal `2` → `3` at `probe::tests::first/S0/args[0]/rhs` [semantics · code different]
+◆ f6 replace (Semilla; R90.2-2, 3 changed MIR elements; the compiled code of this entry and of f7 shares a changed MIR element (R106.12-1)): changed literal `2` → `3` at `probe::tests::first/S0/args[0]/rhs` [semantics · code different]
     lines: src/lib.rs:19, src/lib.rs:-16
-◆ f7 replace (a1; the same check as f6; the compiled code of this entry and of f6 shares a changed MIR element (R106.12-1)): changed literal `4` → `6` at `probe::tests::first/S0/args[1]` [semantics · code different]
+◆ f7 replace (Semilla; R90.2-2, 3 changed MIR elements; the compiled code of this entry and of f6 shares a changed MIR element (R106.12-1)): changed literal `4` → `6` at `probe::tests::first/S0/args[1]` [semantics · code different]
     lines: src/lib.rs:19, src/lib.rs:-16
 ◆ f2 replace (Semilla; R94.3-2, an extracted variable: the MIR is not equal after the normal form, and it is not a new order of the same parts; 2 nodes): extracted variable `value` = `two()` (1 use) at `probe::tests::helper/S0` [move · code different]
     lines: src/lib.rs:12-13, src/lib.rs:-11

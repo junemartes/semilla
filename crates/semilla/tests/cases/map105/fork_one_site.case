@@ -74,7 +74,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::store`:
   ◆ f1 replace (Semilla; R90.2-2, 2 changed MIR elements): changed method_call: `fee(x)` → `fee(x).saturating_add(1)` at `shop::store/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 1 point(s) come in (graph: +1 call (`num::<impl u32>::saturating_add`), +2 arrows, −1 arrow); to confirm it: `s.changed(after::shop::store, "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 1 point(s) come in (graph: +1 call (`num::<impl u32>::saturating_add`), +2 arrows, −1 arrow); to confirm it: `s.rewritten_in(after::shop::store, |x: u32| before::shop::fee(x), |x: u32| after::shop::fee(x).saturating_add(1), "");`
       affected bodies: shop::store
       graph: +1 call (`num::<impl u32>::saturating_add`), +2 arrows, −1 arrow
       control flow: + call `num::<impl u32>::saturating_add` (src/lib.rs:14): return → return

@@ -45,7 +45,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::price`:
   ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): changed expression `n as u16` → `n` at `shop::price/S0/init` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.changed(after::shop::price, "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.rewritten_in(after::shop::price, |n: u32| n as u16, |n: u32| n, "");`
       affected bodies: shop::price
       graph: no graph change of its own
       equivalence: `shop::price`: MIR changes

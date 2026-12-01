@@ -67,7 +67,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::tests::t`:
   ◆ f1 replace (Semilla; R90.2-2, 3 changed MIR elements; the compiled code of this entry and of f2 shares a changed MIR element (R106.12-1)): changed literal `100` → `200` at `shop::tests::t/S1/args[0]/args[0]` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed condition (`assert_eq!(super::fee(100), 10)` → `assert_eq!(super::fee(200), 20)`, implicit)); to confirm it: `s.changed("shop::tests::t", "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed condition (`assert_eq!(super::fee(100), 10)` → `assert_eq!(super::fee(200), 20)`, implicit)); to confirm it: `s.rewritten(|| assert_eq!(super::fee(100), 10), || assert_eq!(super::fee(200), 20), "");`
       affected bodies: shop::tests::t (with 1 other edit of this body)
       graph: same structure: 1 changed condition (`assert_eq!(super::fee(100), 10)` → `assert_eq!(super::fee(200), 20)`, implicit)
       control flow: ~ branch `assert_eq!(super::fee(100), 10)` → `assert_eq!(super::fee(200), 20)` (src/lib.rs:-11, src/lib.rs:11)
@@ -75,7 +75,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       expansion: `assert_eq!(super::fee(200), 20)` at `shop::tests::t/S1` (src/lib.rs:11): expansion changed: changed literal `100` → `200` at `expansion/S0/body/S0/scrutinee/elems[0]/operand/args[0]` [semantics]; changed literal `10` → `20` at `expansion/S0/body/S0/scrutinee/elems[1]/operand` [semantics] (also the change of f2)
       note: this body uses `#[cfg(feature="no_std")]`, which Semilla did not check (`shop::tests::t`)
   ◆ f2 replace (Semilla; R90.2-2, 3 changed MIR elements; the compiled code of this entry and of f1 shares a changed MIR element (R106.12-1)): changed literal `10` → `20` at `shop::tests::t/S1/args[1]` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.changed("shop::tests::t", "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.rewritten(|| assert_eq!(super::fee(100), 10), || assert_eq!(super::fee(200), 20), "");`
       affected bodies: shop::tests::t (with 1 other edit of this body)
       graph: no graph change of its own
       equivalence: MIR changes alone; the body: MIR changes

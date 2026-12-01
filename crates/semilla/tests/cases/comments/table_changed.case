@@ -48,7 +48,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::a`:
   ◆ f4 add (Semilla; R90.2-3, 2 new MIR elements): added `let` `let _: BTreeSet<u32> = BTreeSet::new();` at `shop::a/S0` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: added code with no partner: a part of `shop::a`; Semilla found no partner; to confirm it: `s.changed(after::shop::a, "");`
+      proposed by Semilla, not confirmed by the agent: added code with no partner: a part of `shop::a`; Semilla found no partner; to confirm it: `s.new_construct("shop::a", "added 'let' 'let _: BTreeSet<u32> = BTreeSet::new();' at 'shop::a/S0'", "");`
       affected bodies: shop::a
       graph: +1 call (`BTreeSet::<u32>::new`), +1 drop (`alloc::collections::btree::set::BTreeSet<u32>`), +3 arrows, −1 arrow
       control flow: + call `BTreeSet::<u32>::new` (src/lib.rs:5): return → drop `alloc::collections::btree::set::BTreeSet<u32>`
@@ -60,14 +60,14 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       note: Semilla does not check that a comment agrees with the code. A comment with no edit can be out of date.
   item `shop::d`:
   ◆ f5 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `"ten"` → `"five"` at `shop::d/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.changed(after::shop::d, "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.rewritten_in(after::shop::d, || "ten", || "five", "");`
       affected bodies: shop::d
       graph: same graph (the edit keeps the control flow)
       equivalence: MIR changes
       docs of `shop::d`, no edit in this step (src/lib.rs:8): `/// D: says "ten".`
   item `shop::e`:
   ◆ f6 replace (Semilla; R90.2-2, 7 changed MIR elements): replace macro input `println!("{}", x);` → `println!("{} {}", x, x);` at `shop::e/S0` [macro · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed `construct` point (`{}`, implicit)); to confirm it: `s.changed(after::shop::e, "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed `construct` point (`{}`, implicit)); to confirm it: `s.rewritten_in(after::shop::e, || println!("{}", x), || println!("{} {}", x, x), "");`
       affected bodies: shop::e
       graph: same structure: 1 changed `construct` point (`{}`, implicit)
       control flow: ~ construct `{}` (src/lib.rs:-10, src/lib.rs:11): callees −`Arguments::<'_>::new::<4, 1>` +`Arguments::<'_>::new::<7, 2>`
@@ -78,7 +78,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   syntax only:
   item `shop::a`:
   ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): attributes of `shop::a`: added `#[inline]` [attribute · no compare]
-      proposed by Semilla, not confirmed by the agent: syntax only (attribute), and Semilla did not compare its compiled code (`no compare`); to confirm it: `s.changed(after::shop::a, "");`
+      proposed by Semilla, not confirmed by the agent: syntax only (attribute), and Semilla did not compare its compiled code (`no compare`); to confirm it: `s.new_construct("shop::a", "attributes of 'shop::a': added '#[inline]'", "");`
       equivalence: the same line as f4
       note: no compare: the compare of the body of the entry gives no result alone (the body has 2 edits; an edit of the fact adds or removes a node); the body: MIR changes (R123-2)
   item `shop::b`:

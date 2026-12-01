@@ -35,14 +35,14 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::Bits.items`:
   ◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): type of `shop::Bits.items`: `Vec<u8>` → `Vec<u16>` (the public API can change: a different crate can use the item) [declaration · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the data: a field, a variant, or the members of a type change; Semilla does not derive the relation of the old and the new values; to confirm it: `s.changed("shop::Bits.items", "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the data: a field, a variant, or the members of a type change; Semilla does not derive the relation of the old and the new values; to confirm it: `s.new_construct("shop::Bits.items", "type of 'shop::Bits.items': 'Vec<u8>' → 'Vec<u16>'", "");`
       affected bodies: shop::Bits::count, shop::Bits::first
       through: `shop::Bits` (2 bodies), `shop::Bits.items` (2 bodies)
       graph: no graph change of its own
       ! public API: the compare does not cover the code of a different crate
   item `shop::Bits.lo`:
   ◆ f2 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): type of `shop::Bits.lo`: `u8` → `i8` (the public API can change: a different crate can use the item) [declaration · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the data: a field, a variant, or the members of a type change; Semilla does not derive the relation of the old and the new values; to confirm it: `s.changed("shop::Bits.lo", "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the data: a field, a variant, or the members of a type change; Semilla does not derive the relation of the old and the new values; to confirm it: `s.new_construct("shop::Bits.lo", "type of 'shop::Bits.lo': 'u8' → 'i8'", "");`
       affected bodies: shop::Bits::count, shop::Bits::first
       through: `shop::Bits` (2 bodies)
       graph: no graph change of its own

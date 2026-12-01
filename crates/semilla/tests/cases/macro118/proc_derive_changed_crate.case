@@ -92,7 +92,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
         -     format!("impl {name} {{ pub fn name() -> &'static str {{ \"{name}\" }} }}").parse().unwrap()
         +     format!("impl {name} {{ pub fn name() -> &'static str {{ \"{name}!\" }} }}").parse().unwrap()
   ◆ f1 replace (Semilla; R90.2-2, 4 changed MIR elements): changed literal `"impl {name} {{ pub fn name() -> &'static str {{ \"{name}\" }} }}"` → `"impl {name} {{ pub fn name() -> &'static str {{ \"{name}!\" }} }}"` at `pm::named/tail/recv/recv/args[0]` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed `construct` point (`{name}`, implicit)); to confirm it: `s.changed("pm::named", "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed `construct` point (`{name}`, implicit)); to confirm it: `s.rewritten_in(after::pm::named, || format!("impl {name} {{ pub fn name() -> &'static str {{ \"{name}\" }} }}"), || format!("impl {name} {{ pub fn name() -> &'static str {{ \"{name}!\" }} }}"), "");`
       affected bodies: pm::named
       graph: same structure: 1 changed `construct` point (`{name}`, implicit)
       control flow: ~ construct `{name}` (pm/src/lib.rs:-14, pm/src/lib.rs:14): callees −`Arguments::<'_>::new::<54, 1>` +`Arguments::<'_>::new::<55, 1>`

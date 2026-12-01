@@ -41,7 +41,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::twice`:
   ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `2` → `3` at `depot::twice/tail/rhs` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed check (`overflow: limit() * 2` → `overflow: cap() * 3`, implicit)); to confirm it: `s.changed(after::depot::twice, "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed check (`overflow: limit() * 2` → `overflow: cap() * 3`, implicit)); to confirm it: `s.rewritten_in(after::depot::twice, || 2, || 3, "");`
       affected bodies: depot::twice
       graph: same structure: 1 changed check (`overflow: limit() * 2` → `overflow: cap() * 3`, implicit)
       control flow: ~ check `overflow: limit() * 2` → `overflow: cap() * 3` (src/lib.rs:-6, src/lib.rs:6)

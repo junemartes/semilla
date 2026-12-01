@@ -55,7 +55,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       ! public API: the compare does not cover the code of a different crate
   item `depot::twice`:
   ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): changed path `limit` → `cap` at `depot::twice/tail/lhs/callee` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed call target (`limit` → `cap`), 1 changed check (`overflow: limit() * 2` → `overflow: cap() * 2`, implicit)); to confirm it: `s.changed(after::depot::twice, "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed call target (`limit` → `cap`), 1 changed check (`overflow: limit() * 2` → `overflow: cap() * 2`, implicit)); to confirm it: `s.rewritten_in(after::depot::twice, || before::depot::limit, || after::depot::cap, "");`
       affected bodies: depot::twice
       graph: same structure: 1 changed call target (`limit` → `cap`), 1 changed check (`overflow: limit() * 2` → `overflow: cap() * 2`, implicit)
       control flow: ~ call `limit` → `cap` (src/lib.rs:-6, src/lib.rs:10)

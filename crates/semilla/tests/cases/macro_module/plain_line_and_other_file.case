@@ -45,12 +45,12 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   file `src/other.rs`:
   ◆ f1 replace (Semilla; R90.3-2, a file edit (no tree)): src/other.rs: changed [file · no compare]
-      proposed by Semilla, not confirmed by the agent: a spotlight: Rust code that Semilla does not parse (a `.rs` file that no target of a member package names, or a file that `include!` reads); to confirm it: `s.reason_for("src/other.rs:", "");`
+      proposed by Semilla, not confirmed by the agent: a spotlight: Rust code that Semilla does not parse (a `.rs` file that no target of a member package names, or a file that `include!` reads); to confirm it: `s.new_construct("src/other.rs", "src/other.rs: changed", "");`
       note: no compare: not parsed: the file is in the member package at `.` (cargo metadata), and no module of its targets that Semilla reads is the file (a file that `include!` reads, or a file that no module names)
       ! spotlight: Rust code that Semilla does not parse (a `.rs` file that no target of a member package names, or a file that `include!` reads); it needs a reason: --reason 'src/other.rs:=…'
   item `depot::unix::open`:
   ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `3` → `4` at `depot::unix::open/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.changed(after::depot::unix::open, "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.rewritten_in(after::depot::unix::open, || 3, || 4, "");`
       affected bodies: depot::unix::open
       graph: same graph (the edit keeps the control flow)
       equivalence: MIR changes

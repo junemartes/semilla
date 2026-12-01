@@ -43,7 +43,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::<Sq as Sides>::m`:
   ◆ f1 add (Semilla; R90.2-3, a body of the new MIR only): `depot::<Sq as Sides>::m` now overrides the default body of `depot::Sides::m`: `pub trait Sides { fn m(&self) -> u32 { 0 } fn n(&self) -> u32; }` → `/// The new doc. /// One more line. #[cfg(all())] fn m(&self) -> u32 { 5 }` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a spotlight: a new item with an attribute that can change the behavior: `cfg` on `depot::<Sq as Sides>::m`; to confirm it: `s.reason_for("depot::<Sq as Sides>::m", "");`
+      proposed by Semilla, not confirmed by the agent: a spotlight: a new item with an attribute that can change the behavior: `cfg` on `depot::<Sq as Sides>::m`; to confirm it: `s.new_construct("depot::<Sq as Sides>::m", "'depot::<Sq as Sides>::m' now overrides the default body of 'depot::Sides::m': 'pub trait Sides { fn m(&self) -> u32 { 0 } fn n(&self) -> u32; }' → '/// The new doc. /// One more line. #[cfg(all())] fn m(&self) -> u32 { 5 }'", "");`
       affected bodies: depot::<Sq as Sides>::m
       graph: +1 body, +1 return, +1 arrow
       control flow: + graph of `<depot::Sq as depot::Sides>::m`: 2 points, 1 arrow (semilla expand --step 0)

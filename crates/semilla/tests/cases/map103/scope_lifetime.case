@@ -84,7 +84,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       equivalence: MIR changes
   item `shop::other`:
   ◆ f2 replace (Semilla; R90.2-2, 2 changed MIR elements): changed method_call: `text.len()` → `text.chars().count()` at `shop::other/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 1 point(s) come in (graph: +1 call (`str::<impl str>::chars`), 1 changed call target (`str::<impl str>::len` → `<Chars<'_> as Iterator>::count`), +2 arrows, −1 arrow); to confirm it: `#[change(shop::other, reason = "")] fn other_sentence() {}`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 1 point(s) come in (graph: +1 call (`str::<impl str>::chars`), 1 changed call target (`str::<impl str>::len` → `<Chars<'_> as Iterator>::count`), +2 arrows, −1 arrow); to confirm it: `s.rewritten_in(after::shop::other, |text: &str| text.len(), |text: &str| text.chars().count(), "");`
       affected bodies: shop::other
       graph: +1 call (`str::<impl str>::chars`), 1 changed call target (`str::<impl str>::len` → `<Chars<'_> as Iterator>::count`), +2 arrows, −1 arrow
       control flow: + call `str::<impl str>::chars` (src/lib.rs:12): return → call `<Chars<'_> as Iterator>::count`

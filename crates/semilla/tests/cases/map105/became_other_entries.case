@@ -59,7 +59,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::b::scale`:
   ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `7` → `9` at `shop::b::scale/S0/init/args[0]` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.changed("shop::b::scale", ""); s.changed("shop::a::scale", "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.rewritten(|| 7, || 9, "");`
       affected bodies: shop::b::scale
       graph: same graph (the edit keeps the control flow)
       equivalence: MIR changes

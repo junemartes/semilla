@@ -52,7 +52,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::width`:
   ◆ f1 replace (Semilla; R90.2-2, 3 changed MIR elements): added operand `+ skip!(wide::make())` at `shop::width/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 2 point(s) come in (graph: +1 overflow check (implicit), +1 panic (implicit), 1 changed check (`overflow: b + 1` → `overflow: b + skip!(wide::make()) + 1`, implicit), +3 arrows (implicit), −1 arrow (implicit)); to confirm it: `s.changed(after::shop::width, "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 2 point(s) come in (graph: +1 overflow check (implicit), +1 panic (implicit), 1 changed check (`overflow: b + 1` → `overflow: b + skip!(wide::make()) + 1`, implicit), +3 arrows (implicit), −1 arrow (implicit)); to confirm it: `s.rewritten_in(after::shop::width, |b: usize| b + 1, |b: usize| b + skip!(wide::make()) + 1, "");`
       affected bodies: shop::width
       graph: +1 overflow check (implicit), +1 panic (implicit), 1 changed check (`overflow: b + 1` → `overflow: b + skip!(wide::make()) + 1`, implicit), +3 arrows (implicit), −1 arrow (implicit)
       control flow: + check `overflow: b + skip!(wide::make())` (src/lib.rs:15): ok → check `overflow: b + skip!(wide::make()) + 1`, fail → panic `overflow`

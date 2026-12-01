@@ -83,7 +83,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::first`:
   ◆ f1 replace (Semilla; R97.7-1, the same edit at 2 sites: the old and the new MIR are equal after a rename of the locals: `shop::first` (src/lib.rs:7), `shop::second` (src/lib.rs:11); 2 nodes): 2 site(s): changed expression `c.items.len()` → `c.count` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 2 point(s) go away (graph: −2 calls, 2 changed checks (implicit), +2 arrows, −4 arrows); to confirm it: `#[change(shop::first, reason = "")] fn first_sentence() {}`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 2 point(s) go away (graph: −2 calls, 2 changed checks (implicit), +2 arrows, −4 arrows); to confirm it: `s.new_construct("shop::first", "2 site(s): changed expression 'c.items.len()' → 'c.count'", "");`
       template: `#[rewrite] fn first_rewrite() { (|c: &before::shop::Cart| c.items.len(), |c: &after::shop::Cart| c.count) }`
       in: shop::first, shop::second
       affected bodies: shop::first, shop::second

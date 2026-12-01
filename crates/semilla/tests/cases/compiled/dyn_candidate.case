@@ -42,7 +42,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::all`:
   ◆ f1 replace (Semilla; R90.2-2, 5 changed MIR elements): changed method_call: `talk(&Dog)` → `talk(&Dog).wrapping_add(talk(&Cat))` at `shop::all/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 2 point(s) come in (graph: +2 calls, +3 arrows, −1 arrow); to confirm it: `s.changed(after::shop::all, "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 2 point(s) come in (graph: +2 calls, +3 arrows, −1 arrow); to confirm it: `s.rewritten_in(after::shop::all, || before::shop::talk(&before::shop::Dog), || after::shop::talk(&after::shop::Dog).wrapping_add(after::shop::talk(&after::shop::Cat)), "");`
       affected bodies: shop::all
       graph: +2 calls, +3 arrows, −1 arrow
       control flow: + call `talk` (src/lib.rs:11): return → call `num::<impl u32>::wrapping_add`

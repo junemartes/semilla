@@ -196,7 +196,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::Core::add`:
   ◆ f5 replace (Semilla; R90.2-2, 3 changed MIR elements; 4 nodes): 4 site(s): changed expression `self.view()` → `self` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 4 point(s) go away (graph: −4 calls, +4 arrows, −8 arrows); to confirm it: `#[change(shop::Core::add, reason = "")] fn add_sentence() {}`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 4 point(s) go away (graph: −4 calls, +4 arrows, −8 arrows); to confirm it: `s.rewritten(|this: _| this.view(), |this: _| this, "");`
       in: shop::Core::add, shop::Core::again, shop::Core::reset, shop::Core::total
       affected bodies: shop::Core::add, shop::Core::again, shop::Core::reset, shop::Core::total
       graph: −4 calls, +4 arrows, −8 arrows
@@ -223,7 +223,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       equivalence: `shop::Core::push_item`: MIR changes
   item `shop::Core::sum_items`:
   ◆ f9 replace (Semilla; R90.2-2, 4 changed MIR elements): changed method_call: `self.items.iter().sum::<u32>()` → `self.items.iter().sum::<u32>().wrapping_add(1)` at `shop::Core::sum_items/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 1 point(s) come in (graph: +1 call (`num::<impl u32>::wrapping_add`), +2 arrows, −1 arrow); to confirm it: `#[change("shop::Core::sum_items", reason = "")] fn sum_items_sentence() {}`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 1 point(s) come in (graph: +1 call (`num::<impl u32>::wrapping_add`), +2 arrows, −1 arrow); to confirm it: `s.rewritten(|this: _| this.items.iter().sum::<u32>(), |this: _| this.items.iter().sum::<u32>().wrapping_add(1), "");`
       affected bodies: shop::Core::sum_items
       graph: +1 call (`num::<impl u32>::wrapping_add`), +2 arrows, −1 arrow
       control flow: + call `num::<impl u32>::wrapping_add` (src/lib.rs:34): return → return
@@ -233,7 +233,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       equivalence: MIR changes
   item `shop::Core::view`:
   ◆ f6 delete (Semilla; R90.2-3, 0 removed or changed MIR elements): removed `shop::Core::view` [removed · code different]
-      proposed by Semilla, not confirmed by the agent: removed code with no partner: the item `shop::Core::view`; Semilla found no partner; to confirm it: `#[removed(shop::Core::view)] fn view_removed() {}`
+      proposed by Semilla, not confirmed by the agent: removed code with no partner: the item `shop::Core::view`; Semilla found no partner; to confirm it: `s.removed(before::shop::Core::view, "");`
       affected bodies: shop::Core::add, shop::Core::again, shop::Core::clear_and_push, shop::Core::reset, shop::Core::total, shop::Core::view
       through: `shop::Core` (5 bodies)
       graph: −1 body, −1 return, −1 arrow

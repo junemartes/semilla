@@ -31,7 +31,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::limit`:
   ◆ f1 replace (Semilla; R120.7-2, a changed node of a body that the compare has on one side only): attributes of `depot::limit`: changed `#[cfg(unix)]` → `#[cfg(windows)]` [attribute · code different]
-      proposed by Semilla, not confirmed by the agent: a spotlight: a changed `cfg` attribute (`cfg`); to confirm it: `s.reason_for("depot::limit", "");`
+      proposed by Semilla, not confirmed by the agent: a spotlight: a changed `cfg` attribute (`cfg`); to confirm it: `s.new_construct("depot::limit", "attributes of 'depot::limit': changed '#[cfg(unix)]' → '#[cfg(windows)]'", "");`
       ! the compiled code changes: depot::limit
       graph: no graph change of its own
       ! spotlight: a changed `cfg` attribute (`cfg`); it needs a reason: --reason 'depot::limit=…'

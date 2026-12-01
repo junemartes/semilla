@@ -59,11 +59,11 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot (test "a")::common::extra`:
   ◆ f1 delete (Semilla; R90.2-3, a body of the old MIR only): removed `depot (test "a")::common::extra` [removed · code different]
-      proposed by Semilla, not confirmed by the agent: removed code with no partner: the item `depot (test "a")::common::extra`; Semilla found no partner; to confirm it: `s.removed("depot (test \"a\")::common::extra", "");`
+      proposed by Semilla, not confirmed by the agent: removed code with no partner: the item `depot (test "a")::common::extra`; Semilla found no partner; to confirm it: `s.new_construct("depot (test \"a\")::common::extra", "removed 'depot (test \"a\")::common::extra'", "");`
       affected bodies: depot (test "a")::common::extra
   item `depot (test "b")::common::extra`:
   ◆ f2 delete (Semilla; R90.2-3, a body of the old MIR only): removed `depot (test "b")::common::extra` [removed · code different]
-      proposed by Semilla, not confirmed by the agent: removed code with no partner: the item `depot (test "b")::common::extra`; Semilla found no partner; to confirm it: `s.removed("depot (test \"b\")::common::extra", "");`
+      proposed by Semilla, not confirmed by the agent: removed code with no partner: the item `depot (test "b")::common::extra`; Semilla found no partner; to confirm it: `s.new_construct("depot (test \"b\")::common::extra", "removed 'depot (test \"b\")::common::extra'", "");`
       affected bodies: depot (test "a")::common::extra
       graph: −2 bodys, −2 returns, −2 arrows
       control flow: − graph of `a::common::extra`: 2 points, 1 arrow (semilla expand --step 0)

@@ -81,12 +81,12 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `k::lookup`:
   ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): change condition `10` → `20` at `k::lookup/S0/cond/rhs` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.changed(after::k::lookup, "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.rewritten_in(after::k::lookup, || 10, || 20, "");`
       affected bodies: k::lookup (with 1 other edit of this body)
       graph: no graph change of its own
       equivalence: MIR changes alone; the body: MIR changes
   ◆ f1 replace (Semilla; R94.3-2, an extracted variable: the MIR is not equal after the normal form, and it is not a new order of the same parts; 2 nodes): extracted variable `code` = `c as u32` (1 use) at `k::lookup/S0` [move · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed condition (`(c as u32) < 10` → `code < 20`)); to confirm it: `s.changed(after::k::lookup, "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed condition (`(c as u32) < 10` → `code < 20`)); to confirm it: `s.new_construct("k::lookup", "extracted variable 'code' = 'c as u32' (1 use) at 'k::lookup/S0'", "");`
       ! the compiled code changes: k::lookup (with 1 other edit of this body)
       graph: same structure: 1 changed condition (`(c as u32) < 10` → `code < 20`)
       control flow: ~ branch `(c as u32) < 10` → `code < 20` (src/lib.rs:-7, src/lib.rs:8)

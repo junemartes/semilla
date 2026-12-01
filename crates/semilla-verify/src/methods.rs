@@ -860,6 +860,21 @@ pub(crate) fn apply(input: &StepInput, bodies: &impl crate::BodyOracle, outcome:
                         // statement whose name waits for the front end has no result yet.
                         entry.result = placed_result(cause).into();
                         entry.cause = cause.to_string();
+                    } else if report.agent_facts[at].result == crate::agent::REMOVED
+                        && call.construct.is_empty()
+                        && crate::manifest::Statement::kind(&call.method).is_none()
+                        && (crate::textcover::Text { input, call }).on_rust()
+                    {
+                        // [R130-1] A text on Rust code is no statement of the language: one result,
+                        // no line, and no reject of the step, also when its place has no edit.
+                        crate::textcover::Text::removed(&mut entry);
+                    } else if !holds && !call.construct.is_empty() && result.starts_with(crate::agent::KEPT_BEHAVIOR) {
+                        // [R130-11] A new construct needs only an edit at its place: an edit that
+                        // keeps the behavior is an edit too.
+                        let agent = &mut report.agent_facts[at];
+                        agent.holds = true;
+                        agent.result = "holds: the place has an edit".into();
+                        crate::textcover::Text { input, call }.result(agent, &mut entry, "the edits keep the behavior");
                     } else if !holds {
                         entry.result = "false".into();
                         entry.cause = std::iter::once(result.trim_start_matches("false: ").to_string())

@@ -49,14 +49,14 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   file `src/list.rs`:
   ◆ f4 replace (Semilla; R90.3-2, no changed node (the fact of today)): comment in `src/list.rs`: removed `// A plain comment.` [docs · no code]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit with no change of the compiled code; to confirm it: `s.changed("src/list.rs", "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit with no change of the compiled code; to confirm it: `s.new_construct("src/list.rs", "comment in 'src/list.rs': removed '// A plain comment.'", "");`
   file `src/list/mod.rs`:
   ◆ f5 replace (Semilla; R90.3-2, no changed node (the fact of today)): comment in `src/list/mod.rs`: added `// A changed comment.` [docs · no code]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit with no change of the compiled code; to confirm it: `s.changed("src/list/mod.rs", "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit with no change of the compiled code; to confirm it: `s.new_construct("src/list/mod.rs", "comment in 'src/list/mod.rs': added '// A changed comment.'", "");`
   transformations:
   item `depot::list`:
   ◆ f3 move (Semilla; R90.2-5, the pair check holds): source place of `depot::list`: file `src/list.rs` → file `src/list/mod.rs`; 1 of 2 items and 10 lines keep their tokens [move · no code]
-      proposed by Semilla, not confirmed by the agent: a move whose check holds, with each use; pair chosen by Semilla: `depot::list` → `src/list.rs` (by similarity); to confirm it: `s.changed("depot::list", "");`
+      proposed by Semilla, not confirmed by the agent: a move whose check holds, with each use; pair chosen by Semilla: `depot::list` → `src/list.rs` (by similarity); to confirm it: `s.new_construct("depot::list", "source place of 'depot::list': file 'src/list.rs' → file 'src/list/mod.rs'; 1 of 2 items and 10 lines keep their tokens", "");`
   syntax only:
   item `depot::list::larger`:
   ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): changed docs `/// The larger one.` → `/// The largest one.` [docs · no code]

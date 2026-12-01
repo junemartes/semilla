@@ -33,14 +33,14 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::LIMIT`:
   ◆ f1 replace (Semilla; R120.7-1, a changed declaration with the same type by the compiler; the uses with a MIR change are its bodies): value of `shop::LIMIT` changed: 10 → 12 (the public API can change: a different crate can use the item) [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.changed(after::shop::LIMIT, "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.new_construct("shop::LIMIT", "value of 'shop::LIMIT' changed: 10 → 12", "");`
       affected bodies: shop::cap
       through: `shop::LIMIT` (1 body)
       graph: same graph (the edit keeps the control flow)
       ! public API: the compare does not cover the code of a different crate
   item `shop::START`:
   ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): value of `shop::START` changed: 1 → 2 (the public API can change: a different crate can use the item) [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.changed(after::shop::START, "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.new_construct("shop::START", "value of 'shop::START' changed: 1 → 2", "");`
       affected bodies: shop::START, shop::cap
       through: `shop::START` (1 body)
       graph: same graph (the edit keeps the control flow)

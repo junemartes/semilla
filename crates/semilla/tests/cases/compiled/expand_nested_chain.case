@@ -31,7 +31,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   syntax only:
   item `shop::base!`:
   ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): changed macro `base`: `macro_rules! base { ($v:expr) => { $v + 10 } }` → `macro_rules! base { ($v:expr) => { $v + 12 } }` [declaration · code different]
-      proposed by Semilla, not confirmed by the agent: syntax only (declaration), and Semilla did not compare its compiled code (`code different`); to confirm it: `s.changed("shop::base!", "");`
+      proposed by Semilla, not confirmed by the agent: syntax only (declaration), and Semilla did not compare its compiled code (`code different`); to confirm it: `s.new_construct("shop::base!", "changed macro 'base': 'macro_rules! base { ($v:expr) => { $v + 10 } }' → 'macro_rules! base { ($v:expr) => { $v + 12 } }'", "");`
       affected bodies: shop::price
       graph: same structure: 1 changed check (`overflow: v + 10` → `overflow: v + 12`)
       control flow: ~ check `overflow: v + 10` → `overflow: v + 12` (src/lib.rs:-4, src/lib.rs:4)

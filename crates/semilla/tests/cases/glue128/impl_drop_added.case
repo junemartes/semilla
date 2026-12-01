@@ -41,7 +41,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `k::impl <Later as Drop>`:
   ◆ f1 add (Semilla; R90.2-3, a body of the new MIR only; 2 nodes): trait impl `<Later as Drop>` added with: `fn drop` (the public API can change: a different crate can use the item) [added · code different]
-      proposed by Semilla, not confirmed by the agent: a spotlight: an implicit call: the compiler calls `Drop` with no call in the text, so the MIR of the callers does not show the change (a name list of the language decided it (the traits that the compiler calls with no call); the compiled mode: the MIR of the drop glue and of each method call); to confirm it: `s.reason_for("k::impl <Later as Drop>", "");`
+      proposed by Semilla, not confirmed by the agent: a spotlight: an implicit call: the compiler calls `Drop` with no call in the text, so the MIR of the callers does not show the change (a name list of the language decided it (the traits that the compiler calls with no call); the compiled mode: the MIR of the drop glue and of each method call); to confirm it: `s.new_construct("k::impl <Later as Drop>", "trait impl '<Later as Drop>' added with: 'fn drop'", "");`
       affected bodies: k::<Later as Drop>::drop
       graph: +1 body, +2 calls (implicit), +1 return, +3 arrows (2 implicit)
       control flow: + graph of `<k::Later as core::ops::drop::Drop>::drop`: 4 points, 3 arrows (semilla expand --step 0)

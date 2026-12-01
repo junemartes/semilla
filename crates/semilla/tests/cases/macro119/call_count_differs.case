@@ -54,13 +54,13 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `probe::arms`:
   ◆ f2 replace (Semilla; R90.2-2, 3 changed MIR elements): changed array: `[pick!(1), pick!(2)]` → `[pick!(1), pick!(5), pick!(2)]` at `probe::arms/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.changed(after::probe::arms, "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.rewritten_in(after::probe::arms, || [pick!(1), pick!(2)], || [pick!(1), pick!(5), pick!(2)], "");`
       affected bodies: probe::arms (with 1 other edit of this body)
       graph: same graph (the edit keeps the control flow)
       equivalence: not checked alone (the variant with only this edit does not compile); the body: MIR changes
       expanded code: open: it comes from f2, and no fact explains f2: (no node) → `5  +  10` in the expanded code of `pick!` at src/lib.rs:8 (R119-10)
   ◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): return type of `probe::arms` `-> [u32; 2]` → `-> [u32; 3]` (the public API can change: a different crate can use the item) [declaration · code different]
-      proposed by Semilla, not confirmed by the agent: a changed declaration; the entry has no line of a use; to confirm it: `s.changed(after::probe::arms, "");`
+      proposed by Semilla, not confirmed by the agent: a changed declaration; the entry has no line of a use; to confirm it: `s.new_construct("probe::arms", "return type of 'probe::arms' '-> [u32; 2]' → '-> [u32; 3]'", "");`
       affected bodies: probe::arms (with 1 other edit of this body)
       graph: same graph (the edit keeps the control flow)
       equivalence: equivalent alone (proved by equal MIR); the body: MIR changes

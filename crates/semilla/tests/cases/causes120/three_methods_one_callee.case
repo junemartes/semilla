@@ -75,28 +75,28 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::Tool::a`:
   ◆ f2 delete (Semilla; R90.2-3, a body of the old MIR only): removed `depot::Tool::a` (the public API changes: a different crate can no longer use the item) [removed · code different]
-      proposed by Semilla, not confirmed by the agent: removed code with no partner: the item `depot::Tool::a`; Semilla found no partner; to confirm it: `s.removed(before::depot::Tool::a, "");`
+      proposed by Semilla, not confirmed by the agent: removed code with no partner: the item `depot::Tool::a`; Semilla found no partner; to confirm it: `s.new_construct("depot::Tool::a", "removed 'depot::Tool::a'", "");`
       affected bodies: depot::Tool::a
       graph: −1 body, −1 return, −1 arrow
       control flow: − graph of `depot::Tool::a`: 2 points, 1 arrow (semilla expand --step 0)
       ! public API: the compare does not cover the code of a different crate
   item `depot::Tool::b`:
   ◆ f3 delete (Semilla; R90.2-3, a body of the old MIR only): removed `depot::Tool::b` (the public API changes: a different crate can no longer use the item) [removed · code different]
-      proposed by Semilla, not confirmed by the agent: removed code with no partner: the item `depot::Tool::b`; Semilla found no partner; to confirm it: `s.removed(before::depot::Tool::b, "");`
+      proposed by Semilla, not confirmed by the agent: removed code with no partner: the item `depot::Tool::b`; Semilla found no partner; to confirm it: `s.new_construct("depot::Tool::b", "removed 'depot::Tool::b'", "");`
       affected bodies: depot::Tool::b
       graph: −1 body, −1 overflow check (implicit), −1 return, −1 panic (implicit), −3 arrows (2 implicit)
       control flow: − graph of `depot::Tool::b`: 4 points, 3 arrows (semilla expand --step 0)
       ! public API: the compare does not cover the code of a different crate
   item `depot::Tool::c`:
   ◆ f4 delete (Semilla; R90.2-3, a body of the old MIR only): removed `depot::Tool::c` (the public API changes: a different crate can no longer use the item) [removed · code different]
-      proposed by Semilla, not confirmed by the agent: removed code with no partner: the item `depot::Tool::c`; Semilla found no partner; to confirm it: `s.removed(before::depot::Tool::c, "");`
+      proposed by Semilla, not confirmed by the agent: removed code with no partner: the item `depot::Tool::c`; Semilla found no partner; to confirm it: `s.new_construct("depot::Tool::c", "removed 'depot::Tool::c'", "");`
       affected bodies: depot::Tool::c
       graph: −1 body, −1 overflow check (implicit), −1 return, −1 panic (implicit), −3 arrows (2 implicit)
       control flow: − graph of `depot::Tool::c`: 4 points, 3 arrows (semilla expand --step 0)
       ! public API: the compare does not cover the code of a different crate
   item `depot::impl <Tool as Ops>`:
   ◆ f1 add (Semilla; R90.2-3, a body of the new MIR only; 4 nodes): trait impl `<Tool as Ops>` added with: `fn a`, `fn b`, `fn c` (the public API can change: a different crate can use the item) [added · code different]
-      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `depot::impl <Tool as Ops>`; Semilla found no partner; to confirm it: `s.added("depot::impl <Tool as Ops>", "");`
+      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `depot::impl <Tool as Ops>`; Semilla found no partner; to confirm it: `s.new_construct("depot::impl <Tool as Ops>", "trait impl '<Tool as Ops>' added with: 'fn a', 'fn b', 'fn c'", "");`
       affected bodies: depot::<Tool as Ops>::a, depot::<Tool as Ops>::b, depot::<Tool as Ops>::c
       graph: +3 bodys, +3 returns, +2 overflow checks (implicit), +2 panics (implicit), +7 arrows (4 implicit)
       control flow: + graph of `<depot::Tool as depot::Ops>::a`: 2 points, 1 arrow (semilla expand --step 0)
@@ -105,7 +105,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       ! public API: the compare does not cover the code of a different crate
   item `depot::impl Tool`:
   ◆ f5 delete (Semilla; R90.2-3, a body of the old MIR only): removed `depot::impl Tool` with: `fn a`, `fn b`, `fn c` [removed · code different]
-      proposed by Semilla, not confirmed by the agent: removed code with no partner: the item `depot::impl Tool`; Semilla found no partner; to confirm it: `s.removed("depot::impl Tool", "");`
+      proposed by Semilla, not confirmed by the agent: removed code with no partner: the item `depot::impl Tool`; Semilla found no partner; to confirm it: `s.new_construct("depot::impl Tool", "removed 'depot::impl Tool' with: 'fn a', 'fn b', 'fn c'", "");`
       affected bodies: depot::Tool::a, depot::Tool::b, depot::Tool::c
       graph: no graph change of its own
   compiled code that changes with no edit:

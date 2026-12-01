@@ -57,7 +57,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::make!#1`:
   ◆ f1 add (i1; R90.2-3, a body of the new MIR only): added macro call `make!(tax, |x: u32| x / 5)` (makes: `pub fn tax`) [added · code different]
-      stated by i1: the form holds (s.added: the step adds `shop::make!#1` (R110.1-4)); a note of i1: a text states no line of Rust code (R130-1)
+      stated by i1: the form holds (s.added: the step adds `shop::make!#1` (R110.1-4))
       affected bodies: shop::tax, shop::tax::{closure#0}
       graph: no graph change of its own
       expansion: `make!(tax, |x: u32| x / 5)` at `shop::make!#1` (src/lib.rs:10): expansion added: makes `shop::tax`

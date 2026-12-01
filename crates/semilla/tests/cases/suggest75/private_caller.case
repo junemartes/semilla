@@ -65,7 +65,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::step`:
   ◆ f1 replace (i1; R90.2-2, 1 changed MIR element): changed literal `2` → `3` at `depot::step/tail/rhs` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed check (`overflow: x * 2` → `overflow: x * 3`, implicit)); to confirm it: `#[change(depot::step, reason = "")] fn step_sentence() {}`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed check (`overflow: x * 2` → `overflow: x * 3`, implicit)); to confirm it: `s.rewritten_in(after::depot::step, || 2, || 3, "");`
       affected bodies: depot::step
       graph: same structure: 1 changed check (`overflow: x * 2` → `overflow: x * 3`, implicit)
       control flow: ~ check `overflow: x * 2` → `overflow: x * 3` (src/lib.rs:-2, src/lib.rs:2)

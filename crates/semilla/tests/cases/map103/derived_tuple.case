@@ -43,7 +43,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `bits::Bits`:
   ◆ f4 type change (Semilla; R103.4-1, the pair of types that Semilla derives (`(u32, usize)` → `bits::Bits`) holds: `(u32, usize)` → `bits::Bits`; 2 field line(s): 2 maps; 3 node(s) follow in 2 body(ies); equal code under the map: 2 body(ies) (a guarantee for each body: the table has only "maps" lines); 0 use(s) that do more (R103.5-1); 3 nodes; the compiled code of this entry and of f1 is one type change that Semilla derives (R106.13-1)): added `bits::Bits` (the public API changes: a different crate can now use the item) [added · code different]
-      proposed by Semilla, not confirmed by the agent: a pair of types that Semilla derives (`(u32, usize)` → `bits::Bits`): each node follows the field map (R103.5-1); pair chosen by Semilla: the pair of types `(u32, usize)` → `bits::Bits`; to confirm it: `s.changed("bits::Bits", "");`
+      proposed by Semilla, not confirmed by the agent: a pair of types that Semilla derives (`(u32, usize)` → `bits::Bits`): each node follows the field map (R103.5-1); pair chosen by Semilla: the pair of types `(u32, usize)` → `bits::Bits`; to confirm it: `s.new_construct("bits::Bits", "added 'bits::Bits'", "");`
       affected bodies: bits::Bits, bits::offset
       through: `bits::Bits` (1 body), `bits::Bits.1` (1 body), `bits::offset` (1 body)
       graph: +1 body, +1 return, +1 arrow
@@ -51,7 +51,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       ! public API: the compare does not cover the code of a different crate
   item `bits::offset`:
   ◆ f1 type change (Semilla; R103.4-1, the pair of types that Semilla derives (`(u32, usize)` → `bits::Bits`) holds: `(u32, usize)` → `bits::Bits`; 2 field line(s): 2 maps; 3 node(s) follow in 2 body(ies); equal code under the map: 2 body(ies) (a guarantee for each body: the table has only "maps" lines); 0 use(s) that do more (R103.5-1); the compiled code of this entry and of f2, f3, f4 is one type change that Semilla derives (R106.13-1)): parameter of `bits::offset` `b: &(u32, usize)` → `b: &Bits` (the public API can change: a different crate can use the item) [declaration · code different]
-      proposed by Semilla, not confirmed by the agent: a pair of types that Semilla derives (`(u32, usize)` → `bits::Bits`): each node follows the field map (R103.5-1); pair chosen by Semilla: the pair of types `(u32, usize)` → `bits::Bits`; to confirm it: `s.changed(after::bits::offset, "");`
+      proposed by Semilla, not confirmed by the agent: a pair of types that Semilla derives (`(u32, usize)` → `bits::Bits`): each node follows the field map (R103.5-1); pair chosen by Semilla: the pair of types `(u32, usize)` → `bits::Bits`; to confirm it: `s.new_construct("bits::offset", "parameter of 'bits::offset' 'b: &(u32, usize)' → 'b: &Bits'", "");`
       field 1 (`bits::Bits.0`): maps `(u32, usize).0`
       field 2 (`bits::Bits.1`): maps `(u32, usize).1`
       follows (R103.3-1): 3 node(s) in 2 body(ies): `bits::offset`, `bits::start`
@@ -63,12 +63,12 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       ! public API: the compare does not cover the code of a different crate
   item `bits::start`:
   ◆ f3 type change (Semilla; R103.4-1, the pair of types that Semilla derives (`(u32, usize)` → `bits::Bits`) holds: `(u32, usize)` → `bits::Bits`; 2 field line(s): 2 maps; 3 node(s) follow in 2 body(ies); equal code under the map: 2 body(ies) (a guarantee for each body: the table has only "maps" lines); 0 use(s) that do more (R103.5-1); the compiled code of this entry and of f1 is one type change that Semilla derives (R106.13-1)): changed call: `(input, 0)` → `Bits(input, 0)` at `bits::start/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a pair of types that Semilla derives (`(u32, usize)` → `bits::Bits`): each node follows the field map (R103.5-1); pair chosen by Semilla: the pair of types `(u32, usize)` → `bits::Bits`; to confirm it: `s.changed(after::bits::start, "");`
+      proposed by Semilla, not confirmed by the agent: a pair of types that Semilla derives (`(u32, usize)` → `bits::Bits`): each node follows the field map (R103.5-1); pair chosen by Semilla: the pair of types `(u32, usize)` → `bits::Bits`; to confirm it: `s.rewritten_in(after::bits::start, |input: u32| (input, 0), |input: u32| after::bits::Bits(input, 0), "");`
       affected bodies: bits::start (with 1 other edit of this body)
       graph: same graph (the edit keeps the control flow)
       equivalence: not checked alone (the variant with only this edit does not compile); the body: MIR changes
   ◆ f2 type change (Semilla; R103.4-1, the pair of types that Semilla derives (`(u32, usize)` → `bits::Bits`) holds: `(u32, usize)` → `bits::Bits`; 2 field line(s): 2 maps; 3 node(s) follow in 2 body(ies); equal code under the map: 2 body(ies) (a guarantee for each body: the table has only "maps" lines); 0 use(s) that do more (R103.5-1); the compiled code of this entry and of f1 is one type change that Semilla derives (R106.13-1)): return type of `bits::start` `-> (u32, usize)` → `-> Bits` (the public API can change: a different crate can use the item) [declaration · code different]
-      proposed by Semilla, not confirmed by the agent: a pair of types that Semilla derives (`(u32, usize)` → `bits::Bits`): each node follows the field map (R103.5-1); pair chosen by Semilla: the pair of types `(u32, usize)` → `bits::Bits`; to confirm it: `s.changed(after::bits::start, "");`
+      proposed by Semilla, not confirmed by the agent: a pair of types that Semilla derives (`(u32, usize)` → `bits::Bits`): each node follows the field map (R103.5-1); pair chosen by Semilla: the pair of types `(u32, usize)` → `bits::Bits`; to confirm it: `s.new_construct("bits::start", "return type of 'bits::start' '-> (u32, usize)' → '-> Bits'", "");`
       affected bodies: bits::start (with 1 other edit of this body)
       graph: same graph (the edit keeps the control flow)
       equivalence: equivalent alone (proved by equal MIR); the body: MIR changes

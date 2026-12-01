@@ -1,7 +1,7 @@
 note: R130-3: a dependency and a feature of the manifest are facts that Semilla checks on the two parsed manifests; a form that holds states the lines of its fact; the two statements on one manifest are one fact of the agent (a1), so each one names the lines of the two
 option: --intent
 option: .semilla/intent/step.rs
-must_match: s\.dependency_added at \.semilla/intent/step\.rs:3 \(group `deps`, a1\): the form holds; only it explains 2 changed line\(s\): Cargo.toml:7, Cargo.toml:10
+must_match: s\.dependency_added at \.semilla/intent/step\.rs:3 \(group `deps`, a1\): the form holds; only it explains 1 changed line\(s\): Cargo.toml:7
 must_match: check: the dependency `helper` is added in `Cargo.toml`
 must_match: s\.feature_added at \.semilla/intent/step\.rs:4 \(group `deps`, a1\): the form holds
 must_match: check: the feature `fast` is added in `Cargo.toml`
@@ -54,17 +54,17 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       places: Cargo.toml
       entries, in the list below: f1, f2
   intent (2 claim(s); a claim is a proof only if it is proved):
-  · i1 `#[change(Cargo.toml)] fn deps__dependency_added_1()` (.semilla/intent/step.rs:3) (reason = "The shop uses the helper."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of a file that is not Rust code in its scope that nothing else explains, and on Rust code it is a note that covers no line (R130-1)
-  · i2 `#[change(Cargo.toml)] fn deps__feature_added_2()` (.semilla/intent/step.rs:4) (reason = "The fast path is optional."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of a file that is not Rust code in its scope that nothing else explains, and on Rust code it is a note that covers no line (R130-1)
+  · i1 `#[change(Cargo.toml)] fn deps__dependency_added_1()` (.semilla/intent/step.rs:3) (reason = "The shop uses the helper."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of a file that is not Rust code in its scope that nothing else explains, and on Rust code it is not a statement of the language: it covers no line (R130-1)
+  · i2 `#[change(Cargo.toml)] fn deps__feature_added_2()` (.semilla/intent/step.rs:4) (reason = "The fast path is optional."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of a file that is not Rust code in its scope that nothing else explains, and on Rust code it is not a statement of the language: it covers no line (R130-1)
   semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
     changed bodies: no changed body
-  changed lines: 6; stated: 2 (form: 2, sentence only: 0; 2 statements); for Semilla: 4; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 4 (1 statement); no proposal: 0 (0 hunks); changed nodes: 0 in 2 entries, 2 real edits, 0 not mapped
+  changed lines: 6; stated: 6 (form: 6, sentence only: 0; 2 statements); for Semilla: 0; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); changed nodes: 0 in 2 entries, 2 real edits, 0 not mapped
   what each statement proves:
-  s.dependency_added at .semilla/intent/step.rs:3 (group `deps`, a1): the form holds; only it explains 2 changed line(s): Cargo.toml:7, Cargo.toml:10
+  s.dependency_added at .semilla/intent/step.rs:3 (group `deps`, a1): the form holds; only it explains 1 changed line(s): Cargo.toml:7
   check: the dependency `helper` is added in `Cargo.toml`
   judgment: not decided: a fact of the manifests has no compiled code
   causes: no control-flow change; 0 indirect difference(s) name it as a possible cause
-  s.feature_added at .semilla/intent/step.rs:4 (group `deps`, a1): the form holds; only it explains 2 changed line(s): Cargo.toml:7, Cargo.toml:10
+  s.feature_added at .semilla/intent/step.rs:4 (group `deps`, a1): the form holds; only it explains 1 changed line(s): Cargo.toml:10
   check: the feature `fast` is added in `Cargo.toml`
   judgment: not decided: a fact of the manifests has no compiled code
   causes: no control-flow change; 0 indirect difference(s) name it as a possible cause
@@ -72,10 +72,10 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   file `Cargo.toml`:
   ◆ f1 replace (a1; R90.3-2, a file edit (no tree)): Cargo.toml: dependencies.helper.path added ("helper") [manifest · no code]
-      proposed by Semilla, not confirmed by the agent: a spotlight: a new dependency; to confirm it: `s.reason_for("Cargo.toml:dependencies.helper.path", "");`
+      stated by a1: the form holds (the facts of the manifest that the form states (R130-3))
       ! spotlight: a new dependency; it needs a reason: --reason 'Cargo.toml:dependencies.helper.path=…'
   ◆ f2 replace (a1; R90.3-2, no changed node (the fact of today)): Cargo.toml: features.fast added ([]) [manifest · no compare]
-      proposed by Semilla, not confirmed by the agent: a spotlight: a build setting (profile, patch, features, lints, or a target table); to confirm it: `s.reason_for("Cargo.toml:features.fast", "");`
+      stated by a1: the form holds (the facts of the manifest that the form states (R130-3))
       note: no compare: no checked configuration uses the feature `fast`; `--features fast` checks it
       ! spotlight: a build setting (profile, patch, features, lints, or a target table); it needs a reason: --reason 'Cargo.toml:features.fast=…'
   cover: each of the 6 changed line(s) is in a fact
@@ -83,7 +83,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
   ! spotlight: features: Cargo.toml (the key of the reason: `Cargo.toml:features.fast`)
 
-remaining diff: 0 hunk(s), 0 of 6 changed line(s) with no proposal; 4 proposed by Semilla (1 statement)
+remaining diff: 0 hunk(s), 0 of 6 changed line(s) with no proposal; 0 proposed by Semilla (0 statements)
 === positions
 ◆ f1 replace (a1; R90.3-2, a file edit (no tree)): Cargo.toml: dependencies.helper.path added ("helper") [manifest · no code]
     lines: Cargo.toml:5-10

@@ -64,7 +64,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::both`:
   ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): changed path `wrap` → `wrap2` at `depot::both/tail/lhs/callee` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed call target (`wrap` → `wrap2`), 1 changed check (`overflow: wrap(c.total + 1) + d.total` → `overflow: wrap2(c.total() + 1) + d.total`, implicit)); to confirm it: `s.changed(after::depot::both, "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed call target (`wrap` → `wrap2`), 1 changed check (`overflow: wrap(c.total + 1) + d.total` → `overflow: wrap2(c.total() + 1) + d.total`, implicit)); to confirm it: `s.rewritten_in(after::depot::both, || before::depot::wrap, || after::depot::wrap2, "");`
       affected bodies: depot::both (with 1 other edit of this body)
       graph: same structure: 1 changed call target (`wrap` → `wrap2`), 1 changed check (`overflow: wrap(c.total + 1) + d.total` → `overflow: wrap2(c.total() + 1) + d.total`, implicit)
       control flow: ~ call `wrap` → `wrap2` (src/lib.rs:-8, src/lib.rs:8)

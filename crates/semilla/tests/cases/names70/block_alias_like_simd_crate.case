@@ -189,12 +189,12 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       note: Semilla does not check that a comment agrees with the code. A comment with no edit can be out of date.
   item `shop::Bits::with_capacity_and_blocks`:
   ◆ f4 add (Semilla; R90.2-3, 1 new MIR element): added `let` `let first: Block = 0;` at `shop::Bits::with_capacity_and_blocks/S1` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: added code with no partner: a part of `shop::Bits::with_capacity_and_blocks`; Semilla found no partner; to confirm it: `s.changed("shop::Bits::with_capacity_and_blocks", "");`
+      proposed by Semilla, not confirmed by the agent: added code with no partner: a part of `shop::Bits::with_capacity_and_blocks`; Semilla found no partner; to confirm it: `s.new_construct("shop::Bits::with_capacity_and_blocks", "added 'let' 'let first: Block = 0;' at 'shop::Bits::with_capacity_and_blocks/S1'", "");`
       affected bodies: shop::Bits::with_capacity_and_blocks (with 1 other edit of this body)
       graph: no graph change of its own
       equivalence: no result alone (the body has 2 edits; an edit of the fact adds or removes a node); the body: MIR changes
   ◆ f5 replace (Semilla; R90.2-2, 3 changed MIR elements): changed expression `words * BITS` → `words * BITS + first` at `shop::Bits::with_capacity_and_blocks/S1/init/args[0]` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 2 point(s) come in (graph: +1 overflow check (implicit), +1 panic (implicit), +3 arrows (implicit), −1 arrow (implicit)); to confirm it: `s.changed("shop::Bits::with_capacity_and_blocks", "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 2 point(s) come in (graph: +1 overflow check (implicit), +1 panic (implicit), +3 arrows (implicit), −1 arrow (implicit)); to confirm it: `s.rewritten_in(after::shop::Bits::with_capacity_and_blocks, |words: _| words * before::shop::BITS, |words: _, first: after::shop::Block| words * after::shop::BITS + first, "");`
       affected bodies: shop::Bits::with_capacity_and_blocks (with 1 other edit of this body)
       graph: +1 overflow check (implicit), +1 panic (implicit), +3 arrows (implicit), −1 arrow (implicit)
       control flow: + check `overflow: words * BITS + first` (src/lib.rs:18): ok → call `impls::<impl Ord for usize>::min`, fail → panic `overflow`
@@ -205,7 +205,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   transformations:
   item `shop::Bits::blocks`:
   ◆ f2 extract (Semilla; R94.3-1, equal MIR after the normal form (the copy and move chains of a local); 2 nodes): extracted variable `count` = `self.data.len()` (1 use) at `shop::Bits::blocks/S0` [move · code equal]
-      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.changed("shop::Bits::blocks", "");`
+      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.new_construct("shop::Bits::blocks", "extracted variable 'count' = 'self.data.len()' (1 use) at 'shop::Bits::blocks/S0'", "");`
       graph: no change after the check: the equal MIR at `n0` explains 1 graph change(s)
       equivalence: equivalent (proved by equal MIR)
   item `shop::Bits::get_unchecked`:

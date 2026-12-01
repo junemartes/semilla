@@ -55,7 +55,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::Inner`:
   ◆ f5 add (Semilla; R90.2-3, 2 new or changed MIR elements; 2 nodes): added `shop::Inner` (the public API changes: a different crate can now use the item) [added · code different]
-      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `shop::Inner`; Semilla found no partner; to confirm it: `#[new(shop::Inner)] fn inner_new() {}`
+      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `shop::Inner`; Semilla found no partner; to confirm it: `s.added(after::shop::Inner, "");`
       affected bodies: shop::twice
       through: `shop::Pos` (1 body), `shop::twice` (1 body)
       graph: no graph change of its own
@@ -74,12 +74,12 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       ! public API: the compare does not cover the code of a different crate
   item `shop::twice`:
   ◆ f3 replace (Semilla; R90.2-2, 2 changed MIR elements; the compiled code of this entry and of f4 shares a changed MIR element (R106.12-1)): changed expression `p` → `p.at` at `shop::twice/tail/lhs/base` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `#[change(shop::twice, reason = "")] fn twice_sentence() {}`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.rewritten_in(after::shop::twice, |p: &before::shop::Pos| p, |p: &after::shop::Pos| p.at, "");`
       affected bodies: shop::twice (with 1 other edit of this body)
       graph: no graph change of its own
       equivalence: not checked alone (the variant with only this edit does not compile); the body: MIR changes
   ◆ f4 replace (Semilla; R90.2-2, 1 changed MIR element; the compiled code of this entry and of f3 shares a changed MIR element (R106.12-1)): changed literal `2` → `3` at `shop::twice/tail/rhs` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `#[change(shop::twice, reason = "")] fn twice_sentence() {}`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.rewritten_in(after::shop::twice, || 2, || 3, "");`
       affected bodies: shop::twice (with 1 other edit of this body)
       graph: no graph change of its own
       equivalence: MIR changes alone; the body: MIR changes

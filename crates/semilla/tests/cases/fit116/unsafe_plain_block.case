@@ -78,7 +78,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::f`:
   ◆ f1 replace (Semilla; R90.2-2, 2 changed MIR elements): changed call: `unsafe { get(p) }` → `get_checked(p)` at `shop::f/S0/init` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed call target (`get` → `get_checked`)); to confirm it: `s.changed(after::shop::f, "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed call target (`get` → `get_checked`)); to confirm it: `s.rewritten_in(after::shop::f, |p: &u32| unsafe { before::shop::get(p) }, |p: &u32| after::shop::get_checked(p), "");`
       affected bodies: shop::f
       graph: same structure: 1 changed call target (`get` → `get_checked`)
       control flow: ~ call `get` → `get_checked` (src/lib.rs:-12, src/lib.rs:12)

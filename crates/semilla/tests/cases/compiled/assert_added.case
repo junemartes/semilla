@@ -26,7 +26,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::half`:
   ◆ f1 add (Semilla; R90.2-3, 5 new MIR elements): added macro statement `assert!(q > 0, "no zero");` at `depot::half/S0` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: the added statement brings `+1 branch (`q > 0`)`, `+1 panic (`assert!(q > 0`; to confirm it: `s.changed(after::depot::half, "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: the added statement brings `+1 branch (`q > 0`)`, `+1 panic (`assert!(q > 0`; to confirm it: `s.new_construct("depot::half", "added macro statement 'assert!(q > 0, \"no zero\");' at 'depot::half/S0'", "");`
       affected bodies: depot::half
       graph: +1 branch (`q > 0`), +1 panic (`assert!(q > 0, "no zero")`, implicit), +3 arrows, −1 arrow
       control flow: + branch `q > 0` (src/lib.rs:2): false → panic `assert!(q > 0, "no zero")`, true → return

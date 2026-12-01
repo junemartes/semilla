@@ -74,12 +74,12 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot (bench "list")::main`:
   ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `1u32` → `2u32` at `depot (bench "list")::main/S0/init/elems[0]` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: no graph data: Semilla is not sure that the edit keeps the shape of the control flow; to confirm it: `s.changed("depot (bench \"list\")::main", "");`
+      proposed by Semilla, not confirmed by the agent: no graph data: Semilla is not sure that the edit keeps the shape of the control flow; to confirm it: `s.rewritten(|| 1u32, || 2u32, "");`
       affected bodies: depot (bench "list")::main
       equivalence: MIR changes
   item `depot::list::first`:
   ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `0` → `1` at `depot::list::first/tail/index` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed check (`bounds: v[0]` → `bounds: v[1]`, implicit)); to confirm it: `s.changed(after::depot::list::first, "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed check (`bounds: v[0]` → `bounds: v[1]`, implicit)); to confirm it: `s.rewritten_in(after::depot::list::first, || 0, || 1, "");`
       affected bodies: depot::list::first
       graph: same structure: 1 changed check (`bounds: v[0]` → `bounds: v[1]`, implicit)
       control flow: ~ check `bounds: v[0]` → `bounds: v[1]` (src/list.rs:-8, src/list.rs:8)

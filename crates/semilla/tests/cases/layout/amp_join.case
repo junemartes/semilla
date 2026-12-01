@@ -58,7 +58,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::total`:
   ◆ f1 replace (Semilla; R90.2-2, 3 changed MIR elements): change condition `a & &*b` → `a && *b` at `depot::total/S1/cond` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 1 point(s) go away and 1 point(s) come in (graph: +1 branch (`a`), −1 call (`<bool as BitAnd<&bool>>::bitand`), 1 changed condition (`a & &*b` → `*b`), +3 arrows, −2 arrows); to confirm it: `s.changed(after::depot::total, "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 1 point(s) go away and 1 point(s) come in (graph: +1 branch (`a`), −1 call (`<bool as BitAnd<&bool>>::bitand`), 1 changed condition (`a & &*b` → `*b`), +3 arrows, −2 arrows); to confirm it: `s.rewritten_in(after::depot::total, |a: bool, b: &bool| a & &*b, |a: bool, b: &bool| a && *b, "");`
       affected bodies: depot::total
       graph: +1 branch (`a`), −1 call (`<bool as BitAnd<&bool>>::bitand`), 1 changed condition (`a & &*b` → `*b`), +3 arrows, −2 arrows
       control flow: + branch `a` (src/lib.rs:8): false → call `str::<impl str>::len`, true → branch `*b`

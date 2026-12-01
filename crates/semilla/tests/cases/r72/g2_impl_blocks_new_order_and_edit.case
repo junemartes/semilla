@@ -37,7 +37,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::W::get#1`:
   ◆ f1 replace (Semilla; R90.2-2, 3 changed MIR elements): changed expression `self.0` → `self.0 + 1` at `shop::W::get#1/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 2 point(s) come in (graph: +1 overflow check (implicit), +1 panic (implicit), +3 arrows (implicit), −1 arrow (implicit)); to confirm it: `s.changed("shop::impl W#1", ""); s.changed("shop::W::get#1", "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 2 point(s) come in (graph: +1 overflow check (implicit), +1 panic (implicit), +3 arrows (implicit), −1 arrow (implicit)); to confirm it: `s.rewritten(|this: _| this.0, |this: _| this.0 + 1, "");`
       affected bodies: shop::W::get#1
       graph: +1 overflow check (implicit), +1 panic (implicit), +3 arrows (implicit), −1 arrow (implicit)
       control flow: + check `overflow: self.0 + 1` (src/lib.rs:6): ok → return, fail → panic `overflow`

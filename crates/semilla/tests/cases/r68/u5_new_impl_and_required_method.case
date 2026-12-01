@@ -58,14 +58,14 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::<Dog as Speak>::id`:
   ◆ f2 add (Semilla; R90.2-3, a body of the new MIR only): added `shop::<Dog as Speak>::id` (the public API changes: a different crate can now use the item) [added · code different]
-      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `shop::<Dog as Speak>::id`; Semilla found no partner; to confirm it: `s.added("shop::<Dog as Speak>::id", "");`
+      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `shop::<Dog as Speak>::id`; Semilla found no partner; to confirm it: `s.new_construct("shop::<Dog as Speak>::id", "added 'shop::<Dog as Speak>::id'", "");`
       affected bodies: shop::<Dog as Speak>::id
       graph: +1 body, +1 return, +1 arrow
       control flow: + graph of `<shop::Dog as shop::Speak>::id`: 2 points, 1 arrow (semilla expand --step 0)
       ! public API: the compare does not cover the code of a different crate
   item `shop::impl <Cat as Speak>`:
   ◆ f1 add (Semilla; R90.2-3, a body of the new MIR only; 3 nodes): trait impl `<Cat as Speak>` added with: `fn name`, `fn id` (the public API can change: a different crate can use the item) [added · code different]
-      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `shop::impl <Cat as Speak>`; Semilla found no partner; to confirm it: `s.added("shop::impl <Cat as Speak>", "");`
+      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `shop::impl <Cat as Speak>`; Semilla found no partner; to confirm it: `s.new_construct("shop::impl <Cat as Speak>", "trait impl '<Cat as Speak>' added with: 'fn name', 'fn id'", "");`
       affected bodies: shop::<Cat as Speak>::id, shop::<Cat as Speak>::name
       graph: +2 bodys, +2 returns, +2 arrows
       control flow: + graph of `<shop::Cat as shop::Speak>::id`: 2 points, 1 arrow (semilla expand --step 0)

@@ -37,12 +37,12 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   transformations:
   item `depot::part`:
   ◆ f2 extract (Semilla; R95.5-1, the new callee of the extract in `depot::total`; the compiled code of this entry and of f1 is one extract that Semilla derives (R106.13-1)): added `depot::part` [added · code different]
-      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.changed("depot::part", "");`
+      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.new_construct("depot::part", "added 'depot::part'", "");`
       affected bodies: depot::part
       graph: no change after the check: the check of the extract explains 8 graph change(s)
   item `depot::total`:
   ◆ f1 extract (Semilla; R95.5-1, the MIR of `depot::part` put in at the call is the MIR of the old code (4 element place(s) explained); an early `return`: 2 way(s) out of the callee, 1 write(s) of `()` with no reader (R95.5-1); the compiled code of this entry and of f2 is one extract that Semilla derives (R106.13-1)): changed call: `if a > 9 { 0 } else { a.wrapping_mul(2) }` → `part(a)` at `depot::total/S0/init` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.changed(after::depot::total, "");`
+      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.rewritten_in(after::depot::total, |a: u32| if a > 9 { 0 } else { a.wrapping_mul(2) }, |a: u32| after::depot::part(a), "");`
       affected bodies: depot::total
       graph: no change after the check: the check of the extract explains 9 graph change(s)
       equivalence: MIR changes

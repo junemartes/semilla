@@ -43,7 +43,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: + graph of `depot::part`: 4 points, 3 arrows (semilla expand --step 0)
   item `depot::total`:
   ◆ f2 delete (Semilla; R90.2-3, 2 removed MIR elements): deleted statement `a = a.wrapping_add(1)` at `depot::total/S0` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: removed code with no partner: a part of `depot::total`; Semilla found no partner; to confirm it: `s.changed(after::depot::total, "");`
+      proposed by Semilla, not confirmed by the agent: removed code with no partner: a part of `depot::total`; Semilla found no partner; to confirm it: `s.new_construct("depot::total", "deleted statement 'a = a.wrapping_add(1)' at 'depot::total/S0'", "");`
       affected bodies: depot::total (with 1 other edit of this body)
       graph: −1 call (`num::<impl u32>::wrapping_add`), +1 arrow, −2 arrows
       control flow: − call `num::<impl u32>::wrapping_add` (src/lib.rs:-2): return → call `num::<impl u32>::wrapping_mul`
@@ -51,7 +51,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: − arrow entry (src/lib.rs:-1) → call `num::<impl u32>::wrapping_add` (src/lib.rs:-2)
       equivalence: no result alone (the body has 3 edits; an edit of the fact adds or removes a node); the body: MIR changes (the same line for f1)
   ◆ f3 replace (Semilla; R90.2-2, 1 changed MIR element): changed expression `a.wrapping_mul(2)` → `part(a)` at `depot::total/S1/init` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed call target (`num::<impl u32>::wrapping_mul` → `part`)); to confirm it: `s.changed(after::depot::total, "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed call target (`num::<impl u32>::wrapping_mul` → `part`)); to confirm it: `s.rewritten_in(after::depot::total, |a: u32| a.wrapping_mul(2), |a: u32| after::depot::part(a), "");`
       affected bodies: depot::total (with 1 other edit of this body)
       graph: same structure: 1 changed call target (`num::<impl u32>::wrapping_mul` → `part`)
       control flow: ~ call `num::<impl u32>::wrapping_mul` → `part` (src/lib.rs:-3, src/lib.rs:3)

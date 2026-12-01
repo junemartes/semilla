@@ -63,7 +63,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::walk`:
   ◆ f1 replace (i1; R90.2-2, 2 changed MIR elements): changed operator `x / 2` → `x >> 2` at `depot::walk/tail/args[0]` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `#[change(depot::walk, reason = "")] fn walk_sentence() {}`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.rewritten_in(after::depot::walk, |x: u32| x / 2, |x: u32| x >> 2, "");`
       affected bodies: depot::walk
       graph: same graph (the edit keeps the control flow)
       equivalence: MIR changes

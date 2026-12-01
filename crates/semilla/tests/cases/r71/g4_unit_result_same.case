@@ -30,7 +30,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::T::C`:
   ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): value of `shop::T::C` changed: const { if 3 > 2 { 4 } else { 5 } } + 1 → const { if 3 > 2 { 4 } else { 6 } } + 1 (the public API can change: a different crate can use the item) [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.changed("shop::T::C", "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.new_construct("shop::T::C", "value of 'shop::T::C' changed: const { if 3 > 2 { 4 } else { 5 } } + 1 → const { if 3 > 2 { 4 } else { 6 } } + 1", "");`
       affected bodies: shop::T::C
       graph: same graph (the edit keeps the control flow)
       equivalence: `shop::T::C`: equivalent (proved by equal MIR)

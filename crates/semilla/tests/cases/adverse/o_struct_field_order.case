@@ -25,7 +25,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::P`:
   ◆ f1 reorder, the order can matter (Semilla; R94.4-3, a `#[repr]` of the type fixes the layout: the order of the fields is a part of it): member order of `depot::P`: `a, b` → `b, a` [declaration · no compare]
-      proposed by Semilla, not confirmed by the agent: a spotlight: an order change in a type with `#[repr]`, a derive, or an attribute macro (`#[repr]`): the code that it makes reads the members in order; to confirm it: `s.reason_for("depot::P", "");`
+      proposed by Semilla, not confirmed by the agent: a spotlight: an order change in a type with `#[repr]`, a derive, or an attribute macro (`#[repr]`): the code that it makes reads the members in order; to confirm it: `s.new_construct("depot::P", "member order of 'depot::P': 'a, b' → 'b, a'", "");`
       note: no compare: the MIR bodies do not show each effect of a member order
       ! spotlight: an order change in a type with `#[repr]`, a derive, or an attribute macro (`#[repr]`): the code that it makes reads the members in order; it needs a reason: --reason 'depot::P=…'
   cover: each of the 2 changed line(s) is in a fact

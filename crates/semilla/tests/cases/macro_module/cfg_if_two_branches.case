@@ -56,11 +56,11 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       ! spotlight: inactive code: no checked configuration compiles the changed code (no checked unit reads the file `src/other.rs`; Semilla finds no option that checks it), so Semilla did not compare the edit; it needs a reason: --reason 'src/other.rs=…'
   item `depot::other::open`:
   ◆ f1 replace (Semilla; R123-3, no checked configuration compiles): changed literal `5` → `6` at `depot::other::open/tail` [semantics · no compare]
-      proposed by Semilla, not confirmed by the agent: an edit with no compare of its compiled code: Semilla does not say that the compiled code is equal; the note gives the cause; to confirm it: `s.changed("depot::other::open", "");`
+      proposed by Semilla, not confirmed by the agent: an edit with no compare of its compiled code: Semilla does not say that the compiled code is equal; the note gives the cause; to confirm it: `s.rewritten(|| 5, || 6, "");`
       note: no compare: no checked configuration compiles `depot::other::open`
   item `depot::unix::open`:
   ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `3` → `4` at `depot::unix::open/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.changed("depot::unix::open", "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.rewritten_in(after::depot::unix::open, || 3, || 4, "");`
       affected bodies: depot::unix::open
       graph: same graph (the edit keeps the control flow)
       equivalence: MIR changes

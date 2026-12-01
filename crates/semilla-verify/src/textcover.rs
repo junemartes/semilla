@@ -23,7 +23,7 @@ impl Text<'_> {
     /// item tree, or a file that a tree names Rust code. A file that is not Rust code is a file
     /// of a tree that no tree names Rust code (its name, a target or a module of cargo, a file of
     /// Rust code that the loader does not parse).
-    fn on_rust(&self) -> bool {
+    pub(crate) fn on_rust(&self) -> bool {
         let trees = [self.input.before, self.input.after];
         let other_file = |text: &str| {
             let file = text.split_once(": ").map_or(text, |(file, _)| file).trim().trim_start_matches("./");
@@ -47,15 +47,21 @@ impl Text<'_> {
             return;
         }
         if self.on_rust() {
-            entry.result = "note".into();
-            entry.check = format!(
-                "a note on the place ({place}): a text states no line of Rust code (R130-1); state each edit of the place with its form, or with `s.new_construct` when no form exists"
-            );
+            Self::removed(entry);
             return;
         }
         entry.result = "stated".into();
         entry.check = format!("a text on a file that is not Rust code ({place})");
         entry.judgment = "not decided: a text has no form check".into();
+    }
+
+    /// [R130-1] A text on Rust code is not a statement of the language: the result `removed`,
+    /// the message, no line, and no reject of the step.
+    pub(crate) fn removed(entry: &mut MethodStatement) {
+        entry.result = "removed".into();
+        entry.check = String::new();
+        entry.cause = semilla_core::explain::REMOVED_TEXT.into();
+        entry.judgment = String::new();
     }
 
     /// [R130-3] The check of a fact of a manifest on the two parsed manifests: the form holds

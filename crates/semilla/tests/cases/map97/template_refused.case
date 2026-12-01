@@ -54,7 +54,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::first`:
   ◆ f1 replace (Semilla; R97.7-1, the same edit at 2 sites: the old and the new MIR are equal after a rename of the locals: `shop::first` (src/lib.rs:10), `shop::second` (src/lib.rs:14); 2 nodes): 2 site(s): changed path `base` → `other` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 2 changed call targets); to confirm it: `s.changed(after::shop::first, ""); s.changed("shop::second", "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 2 changed call targets); to confirm it: `s.rewritten(|| before::shop::base, || after::shop::other, "");`
       no template: error[E0425]: cannot find function `base` in this scope
       in: shop::first, shop::second
       affected bodies: shop::first, shop::second

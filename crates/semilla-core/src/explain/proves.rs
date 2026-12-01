@@ -16,11 +16,18 @@ impl<'a> StatementEntry<'a> {
             .lines
             .iter()
             // [R123-11] A line that a second entry or statement explains too is not its alone.
+            // [R130-8] A manifest form explains only the lines of its own facts, also when a
+            // second form on the same manifest is the same fact of the agent.
             .filter(|line| {
                 !statement.id.is_empty()
                     && line.by == statement.id
                     && !line.shared
                     && matches!(line.group, Group::Form | Group::Sentence | Group::Construct)
+                    && (statement.lines.is_empty()
+                        || statement
+                            .lines
+                            .iter()
+                            .any(|own| own.file == line.file && own.old == line.old && own.start <= line.line && line.line <= own.end))
             })
             .collect();
         Self { report, statement, lines }

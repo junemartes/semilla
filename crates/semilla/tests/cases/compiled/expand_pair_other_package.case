@@ -74,7 +74,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::price`:
   ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): replace macro input `twice!(<(u8, u8)>::size())` → `twice!(<(u8, u8, u8)>::size())` at `shop::price/tail` [macro · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed call target (`<(u8, u8) as Size>::size` → `<(u8, u8, u8) as Size>::size`), 1 changed check (`overflow: <(u8, u8)>::size() * 2` → `overflow: <(u8, u8, u8)>::size() * 2`, implicit)); to confirm it: `s.changed(after::shop::price, "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed call target (`<(u8, u8) as Size>::size` → `<(u8, u8, u8) as Size>::size`), 1 changed check (`overflow: <(u8, u8)>::size() * 2` → `overflow: <(u8, u8, u8)>::size() * 2`, implicit)); to confirm it: `s.rewritten_in(after::shop::price, || twice!(<(u8, u8)>::size()), || twice!(<(u8, u8, u8)>::size()), "");`
       affected bodies: shop::price
       graph: same structure: 1 changed call target (`<(u8, u8) as Size>::size` → `<(u8, u8, u8) as Size>::size`), 1 changed check (`overflow: <(u8, u8)>::size() * 2` → `overflow: <(u8, u8, u8)>::size() * 2`, implicit)
       control flow: ~ call `<(u8, u8) as Size>::size` → `<(u8, u8, u8) as Size>::size` (shop/src/lib.rs:-5, shop/src/lib.rs:5)

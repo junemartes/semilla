@@ -44,30 +44,29 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   ✓ a1 change: `tests/clamp.rs` "Tests of the limit." (holds: no reject)
       places: tests/clamp.rs
       note: Semilla shows `tests/clamp.rs` as added: the fact covers no existing code
-  ✓ a2 change: `src/lib.rs` "The limit." (holds: no reject)
-      places: src/lib.rs
+  ✓ a2 change: `src/lib.rs` "The limit." (removed: a text on Rust code is not a statement of the language (R130-1))
       note: Semilla shows `src/lib.rs` as added: the fact covers no existing code
   intent (2 claim(s); a claim is a proof only if it is proved):
-  · i1 `#[change(tests/clamp.rs)] fn limit__added_1()` (.semilla/intent/step.rs:3) (reason = "Tests of the limit."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of a file that is not Rust code in its scope that nothing else explains, and on Rust code it is a note that covers no line (R130-1)
-  · i2 `#[change(src/lib.rs)] fn limit__changed_2()` (.semilla/intent/step.rs:4) (reason = "The limit."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of a file that is not Rust code in its scope that nothing else explains, and on Rust code it is a note that covers no line (R130-1)
+  · i1 `#[change(tests/clamp.rs)] fn limit__added_1()` (.semilla/intent/step.rs:3) (reason = "Tests of the limit."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of a file that is not Rust code in its scope that nothing else explains, and on Rust code it is not a statement of the language: it covers no line (R130-1)
+  · i2 `#[change(src/lib.rs)] fn limit__changed_2()` (.semilla/intent/step.rs:4) (reason = "The limit."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of a file that is not Rust code in its scope that nothing else explains, and on Rust code it is not a statement of the language: it covers no line (R130-1)
   semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
     changed bodies: 0 equal MIR, 0 explained by claims, 3 MIR changes with no claim
       MIR changes with no claim: `clamp::clamp` (tests/clamp.rs:2): no template: test, bench, or example code (the intent crate links the libraries only, design 78)
       MIR changes with no claim: `clamp::{test-harness-main}` (no place): no result of the equivalence check; no template: `clamp` is no item of the syntax tree and no definition of the name record (a body that the compiler makes)
       MIR changes with no claim: `shop::clamp` (src/lib.rs:5): an added body: `#[new(shop::clamp)] fn clamp_new(x: u32) -> bool { let new = after::shop::clamp(x); true }`
   changed lines: 8; stated: 0 (form: 0, sentence only: 0; 2 statements, 2 explain no line); for Semilla: 8; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 8 (2 statements); no proposal: 0 (0 hunks); changed nodes: 2 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 14 in entries (3 implicit), 0 in the section of R92.4-1
-  a1 note on `tests/clamp.rs`: a text states no line of Rust code (R130-1); it shows next to the entries of its place
-  a2 note on `src/lib.rs`: a text states no line of Rust code (R130-1); it shows next to the entries of its place
+  a1 removed: a text on Rust code is not a statement of the language (R130-1): it states no line and Semilla does not check it; state each edit with its form (the statement that the proposal of the place prints), or with `s.new_construct` when no form exists; a text states only a file that is not Rust code (R130-2) (`tests/clamp.rs`)
+  a2 removed: a text on Rust code is not a statement of the language (R130-1): it states no line and Semilla does not check it; state each edit with its form (the statement that the proposal of the place prints), or with `s.new_construct` when no form exists; a text states only a file that is not Rust code (R130-2) (`src/lib.rs`)
   what each statement proves:
-  s.added at .semilla/intent/step.rs:3 (group `limit`, a1): note; only it explains 0 changed line(s)
-  check: a note on the place (no reject): a text states no line of Rust code (R130-1); state each edit of the place with its form, or with `s.new_construct` when no form exists
-  s.changed at .semilla/intent/step.rs:4 (group `limit`, a2): note; only it explains 0 changed line(s)
-  check: a note on the place (no reject): a text states no line of Rust code (R130-1); state each edit of the place with its form, or with `s.new_construct` when no form exists
+  s.added at .semilla/intent/step.rs:3 (group `limit`, a1): removed; only it explains 0 changed line(s)
+  cause: a text on Rust code is not a statement of the language (R130-1): it states no line and Semilla does not check it; state each edit with its form (the statement that the proposal of the place prints), or with `s.new_construct` when no form exists; a text states only a file that is not Rust code (R130-2)
+  s.changed at .semilla/intent/step.rs:4 (group `limit`, a2): removed; only it explains 0 changed line(s)
+  cause: a text on Rust code is not a statement of the language (R130-1): it states no line and Semilla does not check it; state each edit with its form (the statement that the proposal of the place prints), or with `s.new_construct` when no form exists; a text states only a file that is not Rust code (R130-2)
   no proposal: 0 of 8 changed line(s) after the file
   real edits:
   item `shop (test "clamp")::clamp`:
   ◆ f1 add (Semilla; R90.2-3, a body of the new MIR only): added `shop (test "clamp")::clamp` [added · code different]
-      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `shop (test "clamp")::clamp`; Semilla found no partner; to confirm it: `s.added("shop (test \"clamp\")::clamp", "");`; a note of a1: a text states no line of Rust code (R130-1)
+      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `shop (test "clamp")::clamp`; Semilla found no partner; to confirm it: `s.new_construct("shop (test \"clamp\")::clamp", "added 'shop (test \"clamp\")::clamp'", "");`
       affected bodies: shop (test "clamp")::clamp
       graph: +1 body, +1 call (`clamp`), +1 branch (`assert_eq!(shop::clamp(200), 100)`, implicit), +1 panic (`assert_eq!(shop::clamp(200), 100)`), +1 return, +4 arrows (2 implicit)
       control flow: + graph of `clamp::clamp`: 5 points, 4 arrows (semilla expand --step 0)
@@ -75,7 +74,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       note: the item that `#[test]` makes next to its item follows it (1 item, 2 bodies; R112.1-4)
   item `shop::clamp`:
   ◆ f2 add (Semilla; R90.2-3, a body of the new MIR only): added `shop::clamp` (the public API changes: a different crate can now use the item) [added · code different]
-      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `shop::clamp`; Semilla found no partner; to confirm it: `s.added(after::shop::clamp, "");`; a note of a2: a text states no line of Rust code (R130-1)
+      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `shop::clamp`; Semilla found no partner; to confirm it: `s.added(after::shop::clamp, "");`
       affected bodies: shop::clamp
       graph: +1 body, +1 call (`impls::<impl Ord for u32>::min`), +1 return, +2 arrows
       control flow: + graph of `shop::clamp`: 3 points, 2 arrows (semilla expand --step 0)

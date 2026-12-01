@@ -31,7 +31,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::make`:
   ◆ f1 replace (Semilla; R90.2-2, 5 changed MIR elements): changed expression `format!("n = {}", n)` → `String::new()` at `shop::make/S0/init` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a body that Semilla pairs with low confidence: 12 of the 20 control-flow points of `shop::make` have no pair (the limit: more than 1 of 2); to confirm it: `s.changed(after::shop::make, "");`
+      proposed by Semilla, not confirmed by the agent: a body that Semilla pairs with low confidence: 12 of the 20 control-flow points of `shop::make` have no pair (the limit: more than 1 of 2); to confirm it: `s.rewritten_in(after::shop::make, || format!("n = {}", n), || String::new(), "");`
       affected bodies: shop::make (with 2 other edits of this body)
       graph: −1 construct (`{}`, implicit), −1 call (`format`, implicit), 1 changed call target (`must_use::<String>` → `String::new`), +1 arrow (implicit), −3 arrows (implicit)
       control flow: − construct `{}` (src/lib.rs:-2): return → call `format`
@@ -41,14 +41,14 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       equivalence: MIR changes alone; the body: MIR changes
       expanded code: open: it comes from f1, and no fact explains f1: `::alloc ::__export ::must_use  (  {` → (no node) in the expanded code of `format!` at src/lib.rs:2 (R119-10)
   ◆ f2 delete (Semilla; R90.2-3, 1 removed MIR element): deleted statement `Vec::new()` at `shop::make/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: points go away here (−1 call (`Vec::<u32>::new`), −2 arrows) and other points come in at the same place (f3: +2 calls (implicit), +2 overflow checks (implicit), +3 panics (implicit), +1 alignment check (implicit), +1 null pointer check (implicit), +11 arrows (implicit)); to confirm it: `s.changed(after::shop::make, "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: points go away here (−1 call (`Vec::<u32>::new`), −2 arrows) and other points come in at the same place (f3: +2 calls (implicit), +2 overflow checks (implicit), +3 panics (implicit), +1 alignment check (implicit), +1 null pointer check (implicit), +11 arrows (implicit)); to confirm it: `s.new_construct("shop::make", "deleted statement 'Vec::new()' at 'shop::make/tail'", "");`
       affected bodies: shop::make (with 2 other edits of this body)
       graph: −1 call (`Vec::<u32>::new`), −2 arrows
       control flow: − call `Vec::<u32>::new` (src/lib.rs:-4): return → drop `label: alloc::string::String`
       control flow: − arrow call `must_use::<String>` (src/lib.rs:-2) → call `Vec::<u32>::new` (src/lib.rs:-4) (return)
       equivalence: no result alone (the body has 2 edits; the edit adds or removes a node); the body: MIR changes
   ◆ f3 add (Semilla; R90.2-3, 7 new MIR elements): added macro statement `vec![n, n + 1, n + 2]` at `shop::make/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: points come in here (+2 calls (implicit), +2 overflow checks (implicit), +3 panics (implicit), +1 alignment check (implicit), +1 null pointer check (implicit), +11 arrows (implicit)) and other points go away at the same place (f2: −1 call (`Vec::<u32>::new`), −2 arrows); to confirm it: `s.changed(after::shop::make, "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: points come in here (+2 calls (implicit), +2 overflow checks (implicit), +3 panics (implicit), +1 alignment check (implicit), +1 null pointer check (implicit), +11 arrows (implicit)) and other points go away at the same place (f2: −1 call (`Vec::<u32>::new`), −2 arrows); to confirm it: `s.new_construct("shop::make", "added macro statement 'vec![n, n + 1, n + 2]' at 'shop::make/tail'", "");`
       affected bodies: shop::make (with 2 other edits of this body)
       graph: +2 calls (implicit), +2 overflow checks (implicit), +3 panics (implicit), +1 alignment check (implicit), +1 null pointer check (implicit), +11 arrows (implicit)
       control flow: + call `Box::<[u32; 3]>::new_uninit` (src/lib.rs:4): return → check `overflow: n + 1`

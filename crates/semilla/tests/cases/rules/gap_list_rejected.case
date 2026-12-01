@@ -8,7 +8,7 @@ option: idle=more
 exit: 1
 must_not_match: add facts to the stored step
 must_not_match: semilla fact
-must_match: to confirm it: `s\.reason_for\("depot::far", ""\);`
+must_match: to confirm it: `s\.rewritten_in\(after::depot::far, 
 === both Cargo.toml
 [package]
 name = "depot"
@@ -74,12 +74,12 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::far`:
   ◆ f1 replace (Semilla; R123-3, no checked configuration compiles the changed code (`#[cfg(windows)]` at src/lib.rs:1; not on this target), so Semilla did not compare the edit): changed literal `1` → `2` at `depot::far/tail` [semantics · no compare]
-      proposed by Semilla, not confirmed by the agent: a spotlight: inactive code: no checked configuration compiles the changed code (`#[cfg(windows)]` at src/lib.rs:1; not on this target), so Semilla did not compare the edit; to confirm it: `s.reason_for("depot::far", "");`
+      proposed by Semilla, not confirmed by the agent: a spotlight: inactive code: no checked configuration compiles the changed code (`#[cfg(windows)]` at src/lib.rs:1; not on this target), so Semilla did not compare the edit; to confirm it: `s.rewritten_in(after::depot::far, || 1, || 2, "");`
       note: no compare: no checked configuration compiles `depot::far`
       ! spotlight: inactive code: no checked configuration compiles the changed code (`#[cfg(windows)]` at src/lib.rs:1; not on this target), so Semilla did not compare the edit; it needs a reason: --reason 'depot::far/tail=…'
   item `depot::limit`:
   ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `10` → `11` at `depot::limit/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.changed(after::depot::limit, "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.rewritten_in(after::depot::limit, || 10, || 11, "");`
       affected bodies: depot::limit
       graph: same graph (the edit keeps the control flow)
       equivalence: MIR changes

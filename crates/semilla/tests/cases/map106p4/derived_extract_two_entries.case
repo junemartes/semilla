@@ -35,12 +35,12 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   transformations:
   item `depot::base`:
   ◆ f2 extract (Semilla; R94.1-1, the new callee of the extract in `depot::price`; the compiled code of this entry and of f1 is one extract that Semilla derives (R106.13-1)): added `depot::base` [added · code different]
-      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.changed("depot::base", "");`
+      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.new_construct("depot::base", "added 'depot::base'", "");`
       affected bodies: depot::base
       graph: no change after the check: the check of the extract explains 11 graph change(s)
   item `depot::price`:
   ◆ f1 extract (Semilla; R94.1-1, the MIR of `depot::base` put in at the call is the MIR of the old code (3 element place(s) explained); the compiled code of this entry and of f2 is one extract that Semilla derives (R106.13-1)): changed expression `n * 5 + m` → `base(n, m)` at `depot::price/S0/init` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.changed(after::depot::price, "");`
+      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.rewritten_in(after::depot::price, |n: u32, m: u32| n * 5 + m, |n: u32, m: u32| after::depot::base(n, m), "");`
       affected bodies: depot::price
       graph: no change after the check: the check of the extract explains 12 graph change(s)
       equivalence: MIR changes

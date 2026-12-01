@@ -27,12 +27,12 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::closed`:
   ◆ f1 delete (Semilla; R90.2-3, 1 removed MIR element): deleted statement `!(a && b)` at `shop::closed/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: removed code with no partner: a part of `shop::closed`; Semilla found no partner; to confirm it: `s.changed(after::shop::closed, "");`
+      proposed by Semilla, not confirmed by the agent: removed code with no partner: a part of `shop::closed`; Semilla found no partner; to confirm it: `s.new_construct("shop::closed", "deleted statement '!(a && b)' at 'shop::closed/tail'", "");`
       affected bodies: shop::closed (with 1 other edit of this body)
       graph: same graph (the edit keeps the control flow)
       equivalence: MIR changes
   ◆ f2 replace (Semilla; R90.2-2, 2 changed MIR elements): added statement `!a && !b` at `shop::closed/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.changed(after::shop::closed, "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.new_construct("shop::closed", "added statement '!a && !b' at 'shop::closed/tail'", "");`
       affected bodies: shop::closed (with 1 other edit of this body)
       graph: same graph (the edit keeps the control flow)
       equivalence: MIR changes

@@ -42,7 +42,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `probe::at`:
   ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `1` → `2` at `probe::at/tail/rhs` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed check (`overflow: value + 1` → `overflow: value + 2`, implicit)); to confirm it: `s.changed(after::probe::at, "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed check (`overflow: value + 1` → `overflow: value + 2`, implicit)); to confirm it: `s.rewritten_in(after::probe::at, || 1, || 2, "");`
       affected bodies: probe::at
       graph: same structure: 1 changed check (`overflow: value + 1` → `overflow: value + 2`, implicit)
       control flow: ~ check `overflow: value + 1` → `overflow: value + 2` (src/lib.rs:-2, src/lib.rs:3)
@@ -50,7 +50,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   syntax only:
   item `probe::at`:
   ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): attributes of `probe::at`: added `#[inline]`, added `#[allow(dead_code)]` [attribute · no compare]
-      proposed by Semilla, not confirmed by the agent: syntax only (attribute), and Semilla did not compare its compiled code (`no compare`); to confirm it: `s.changed(after::probe::at, "");`
+      proposed by Semilla, not confirmed by the agent: syntax only (attribute), and Semilla did not compare its compiled code (`no compare`); to confirm it: `s.new_construct("probe::at", "attributes of 'probe::at': added '#[inline]', added '#[allow(dead_code)]'", "");`
       equivalence: no result alone (the body has 2 edits; an edit of the fact adds or removes a node); the body: MIR changes
       note: no compare: the compare of the body of the entry gives no result alone (the body has 2 edits; an edit of the fact adds or removes a node); the body: MIR changes (R123-2)
   cover: each of the 3 changed line(s) is in a fact

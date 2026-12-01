@@ -60,7 +60,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   ◆ f1 replace (Semilla; R90.2-6, no MIR element; the matcher): changed macro `level`: [1] → [2] [declaration · no compare]
         [1] macro_rules! level { () => { impl<T> Level for Gauge<T> { /// Gives the level. /// /// ``` /// let _ = 1; /// ``` fn level(&self) -> u32 { 1 } } }; }
         [2] macro_rules! level { () => { impl<T> Level for Gauge<T> { /// Gives the level. /// /// ``` /// let _ = 2; /// ``` fn level(&self) -> u32 { 1 } } }; }
-      proposed by Semilla, not confirmed by the agent: an edit with no compare of its compiled code: Semilla does not say that the compiled code is equal; the note gives the cause; to confirm it: `s.changed("depot::level!", "");`
+      proposed by Semilla, not confirmed by the agent: an edit with no compare of its compiled code: Semilla does not say that the compiled code is equal; the note gives the cause; to confirm it: `s.new_construct("depot::level!", "changed macro 'level': ' macro_rules! level { () => { impl<T> Level for Gauge<T> { /// Gives the level. /// /// ''' /// let _ = 1; /// ''' fn level(&self) -> u32 { 1 } } }; } ' → ' macro_rules! level { () => { impl<T> Level for Gauge<T> { /// Gives the level. /// /// ''' /// let _ = 2; /// ''' fn level(&self) -> u32 { 1 } } }; } '", "");`
       expansion: `level!()` at `depot::level!#0` (src/lib.rs:21): expansion changed: doc test of `depot::<Gauge as Level>::level` changed (rustdoc names it `Gauge<T>::level`; no item joins the name) [docs]
       note: no compare: the build check of the step does not compile doc tests (`cargo test --doc` compiles them)
   cover: each of the 2 changed line(s) is in a fact

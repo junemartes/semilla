@@ -83,7 +83,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop (test "probe")::hash`:
   ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): change condition `10` → `12` at `shop (test "probe")::hash/S0/cond/rhs` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed condition (`x > 10` → `x > 12`)); to confirm it: `s.changed("shop (test \"probe\")::hash", "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed condition (`x > 10` → `x > 12`)); to confirm it: `s.rewritten(|| 10, || 12, "");`
       affected bodies: shop (test "probe")::hash
       graph: same structure: 1 changed condition (`x > 10` → `x > 12`)
       control flow: ~ branch `x > 10` → `x > 12` (tests/probe.rs:-2, tests/probe.rs:2)

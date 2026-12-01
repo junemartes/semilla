@@ -89,6 +89,9 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     cause (f1, f2, f3): a tie: 2 candidates for one pair, and no statement decides it
     to explain it: `depot::a::scale` pairs with `depot::b::scaled`: `#[moved(before::depot::a::scale, after::depot::b::scaled)] fn scale_to_scaled() {}`
     to explain it: `depot::a::scale` pairs with `depot::b::scaled_too`: `#[moved(before::depot::a::scale, after::depot::b::scaled_too)] fn scale_to_scaled_too() {}`
+    to explain it: `s.new_construct("depot::a::scale", "removed 'depot::a::scale'", "");`
+    to explain it: `s.new_construct("depot::b::scaled", "added 'depot::b::scaled'", "");`
+    to explain it: `s.new_construct("depot::b::scaled_too", "added 'depot::b::scaled_too'", "");`
   control flow: 3 bodies
     depot::a::scale (src/lib.rs:2): graph removed: 4 points, 3 arrows
     depot::b::scaled (src/lib.rs:4): graph added: 4 points, 3 arrows

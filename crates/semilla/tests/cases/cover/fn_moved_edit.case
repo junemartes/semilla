@@ -71,7 +71,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::beta`:
   ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): changed operator `*x > best` → `*x >= best` at `depot::beta/S1/body/S0/cond` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed condition (`*x > best` → `*x >= best`)); to confirm it: `s.changed(after::depot::beta, "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed condition (`*x > best` → `*x >= best`)); to confirm it: `s.rewritten_in(after::depot::beta, |x: _, best: _| *x > best, |x: _, best: _| *x >= best, "");`
       affected bodies: depot::beta
       graph: same structure: 1 changed condition (`*x > best` → `*x >= best`)
       control flow: ~ branch `*x > best` → `*x >= best` (src/lib.rs:-12, src/lib.rs:22)

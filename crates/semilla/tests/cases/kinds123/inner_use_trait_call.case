@@ -69,7 +69,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::f`:
   ◆ f1 replace (Semilla; R90.2-2, a changed inner item with no MIR element of its own (R111.2-1): no compare of its own code; the imports change (R123-8, the name record of the compiler): it no longer gives `First` (`depot::seq::First`); it gives `Second` (`depot::seq::Second`)): changed `use` line: `use crate::seq::First;` → `use crate::seq::Second;` at `depot::f/S0` [import · no compare]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.changed(after::depot::f, "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.new_construct("depot::f", "changed 'use' line: 'use crate::seq::First;' → 'use crate::seq::Second;' at 'depot::f/S0'", "");`
       affected bodies: depot::f
       graph: no graph change of its own
       equivalence: MIR changes

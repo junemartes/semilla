@@ -55,14 +55,14 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::sum_all`:
   ◆ f3 add (Semilla; R90.2-3, a body of the new MIR only): added `shop::sum_all` (the public API changes: a different crate can now use the item) [added · code different]
-      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `shop::sum_all`; Semilla found no partner; to confirm it: `#[new(shop::sum_all)] fn sum_all_new() {}`
+      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `shop::sum_all`; Semilla found no partner; to confirm it: `s.added(after::shop::sum_all, "");`
       affected bodies: shop::sum_all
       graph: +1 body, +2 calls, +1 return, +3 arrows
       control flow: + graph of `shop::sum_all`: 4 points, 3 arrows (semilla expand --step 0)
       ! public API: the compare does not cover the code of a different crate
   item `shop::sum_b`:
   ◆ f2 replace (Semilla; R90.2-2, 3 changed MIR elements): changed expression `v.iter().sum()` → `v.iter().sum::<u32>() + 1` at `shop::sum_b/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 2 point(s) come in (graph: +1 overflow check (implicit), +1 panic (implicit), +3 arrows (implicit), −1 arrow (implicit)); to confirm it: `#[change("shop::sum_b", reason = "")] fn sum_b_sentence() {}`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 2 point(s) come in (graph: +1 overflow check (implicit), +1 panic (implicit), +3 arrows (implicit), −1 arrow (implicit)); to confirm it: `s.rewritten(|v: &[u32]| v.iter().sum(), |v: &[u32]| v.iter().sum::<u32>() + 1, "");`
       affected bodies: shop::sum_b
       graph: +1 overflow check (implicit), +1 panic (implicit), +3 arrows (implicit), −1 arrow (implicit)
       control flow: + check `overflow: v.iter().sum::<u32>() + 1` (src/lib.rs:6): ok → return, fail → panic `overflow`

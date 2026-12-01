@@ -56,7 +56,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::COUNT`:
   ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): value of `shop::COUNT` changed: AtomicU32::new(5) → AtomicU32::new(7) (the public API can change: a different crate can use the item) [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.changed(after::shop::COUNT, "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.new_construct("shop::COUNT", "value of 'shop::COUNT' changed: AtomicU32::new(5) → AtomicU32::new(7)", "");`
       affected bodies: shop::COUNT, shop::get
       through: `shop::COUNT` (1 body)
       graph: same graph (the edit keeps the control flow)

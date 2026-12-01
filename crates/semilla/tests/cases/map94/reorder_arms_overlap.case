@@ -35,7 +35,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::name`:
   ◆ f1 reorder, the order can matter (Semilla; R94.4-3, the patterns `0 ..= 5` and `3` can both match one value): moved match arm `0..=5 => 10` from `depot::name/S0/arm[0].pat` to `depot::name/S0/arm[1].pat` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: a reorder whose order can matter (the patterns `0 ..= 5` and `3` can both match one value); to confirm it: `s.changed(after::depot::name, "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: a reorder whose order can matter (the patterns `0 ..= 5` and `3` can both match one value); to confirm it: `s.new_construct("depot::name", "moved match arm '0..=5 => 10' from 'depot::name/S0/arm[0].pat' to 'depot::name/S0/arm[1].pat'", "");`
       affected bodies: depot::name
       graph: +4 arrows, −4 arrows
       control flow: + arrow entry (src/lib.rs:1) → branch `x` (src/lib.rs:2)

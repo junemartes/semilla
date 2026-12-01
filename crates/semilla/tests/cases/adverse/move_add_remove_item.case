@@ -50,7 +50,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::list::last`:
   ◆ f3 replace (Semilla; R90.2-2, 4 changed MIR elements): changed expression `0` → `v.len() - 1` at `depot::list::last/tail/index` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 3 point(s) come in (graph: +1 call (`slice::<impl [u32]>::len`), +1 overflow check (implicit), +1 panic (implicit), 1 changed check (`bounds: v[0]` → `bounds: v[v.len() - 1]`, implicit), +4 arrows (2 implicit), −1 arrow); to confirm it: `s.changed("depot::list::first", ""); s.changed("depot::list::last", "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 3 point(s) come in (graph: +1 call (`slice::<impl [u32]>::len`), +1 overflow check (implicit), +1 panic (implicit), 1 changed check (`bounds: v[0]` → `bounds: v[v.len() - 1]`, implicit), +4 arrows (2 implicit), −1 arrow); to confirm it: `s.rewritten(|| 0, |v: &[u32]| v.len() - 1, "");`
       affected bodies: depot::list::last
       graph: +1 call (`slice::<impl [u32]>::len`), +1 overflow check (implicit), +1 panic (implicit), 1 changed check (`bounds: v[0]` → `bounds: v[v.len() - 1]`, implicit), +4 arrows (2 implicit), −1 arrow
       control flow: + call `slice::<impl [u32]>::len` (src/list/mod.rs:13): return → check `overflow: v.len() - 1`
@@ -69,7 +69,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       proposed by Semilla, not confirmed by the agent: a rename whose check holds, with each use; to refuse it: `semilla pair refuse depot::list::first depot::list::last --reason '…'` (R104.3-4); pair chosen by Semilla: `depot::list::first` → `depot::list::last` (by similarity)
   item `depot::list`:
   ◆ f5 move (Semilla; R90.2-5, the pair check holds): source place of `depot::list`: file `src/list.rs` → file `src/list/mod.rs`; 1 of 2 items and 12 lines keep their tokens [move · no code]
-      proposed by Semilla, not confirmed by the agent: a move whose check holds, with each use; pair chosen by Semilla: `depot::list` → `src/list.rs` (by similarity); to confirm it: `s.changed("depot::list", "");`
+      proposed by Semilla, not confirmed by the agent: a move whose check holds, with each use; pair chosen by Semilla: `depot::list` → `src/list.rs` (by similarity); to confirm it: `s.new_construct("depot::list", "source place of 'depot::list': file 'src/list.rs' → file 'src/list/mod.rs'; 1 of 2 items and 12 lines keep their tokens", "");`
   syntax only:
   item `depot::list::last`:
   ◆ f2 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): removed docs `/// The first element.` [docs · no code]

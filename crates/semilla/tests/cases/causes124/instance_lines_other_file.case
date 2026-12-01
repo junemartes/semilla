@@ -66,11 +66,11 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `k (bin "k")::main`:
   ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): changed path `Feet` → `Meters` at `k (bin "k")::main/S0/init/callee` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: no graph data: Semilla is not sure that the edit keeps the shape of the control flow; to confirm it: `s.changed("k (bin \"k\")::main", "");`
+      proposed by Semilla, not confirmed by the agent: no graph data: Semilla is not sure that the edit keeps the shape of the control flow; to confirm it: `s.rewritten(|| before::k::units::Feet, || after::k::units::Meters, "");`
       affected bodies: k (bin "k")::main (with 1 other edit of this body)
       equivalence: MIR changes alone; the body: MIR changes
   ◆ f3 replace (Semilla; R90.2-2, 2 changed MIR elements; 2 nodes): 2 site(s): changed path `Meters` → `Feet` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed call target (`run::<Meters>` → `run::<Feet>`)); to confirm it: `s.changed("k::base", ""); s.changed("k (bin \"k\")::main", "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed call target (`run::<Meters>` → `run::<Feet>`)); to confirm it: `s.rewritten(|| before::k::units::Meters, || after::k::units::Feet, "");`
       in: k (bin "k")::main, k::base
       affected bodies: k (bin "k")::main, k::base (with 1 other edit of this body)
       graph: same structure: 1 changed call target (`run::<Meters>` → `run::<Feet>`)

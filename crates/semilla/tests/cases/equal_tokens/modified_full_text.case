@@ -33,7 +33,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::total`:
   ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): changed operator `a + g( 1, b, )` → `a - g( 1, b )` at `depot::total/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed check (`overflow: a + g( 1, b, )` → `overflow: a - g( 1, b )`, implicit)); to confirm it: `s.changed(after::depot::total, "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed check (`overflow: a + g( 1, b, )` → `overflow: a - g( 1, b )`, implicit)); to confirm it: `s.rewritten_in(after::depot::total, |a: u32, b: u32| a + before::depot::g( 1, b, ), |a: u32, b: u32| a - after::depot::g( 1, b ), "");`
       affected bodies: depot::total
       graph: same structure: 1 changed check (`overflow: a + g( 1, b, )` → `overflow: a - g( 1, b )`, implicit)
       control flow: ~ check `overflow: a + g( 1, b, )` → `overflow: a - g( 1, b )` (src/lib.rs:-3, src/lib.rs:3)

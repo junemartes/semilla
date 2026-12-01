@@ -91,7 +91,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       equivalence: MIR changes
   item `shop::map::core::Core::reserve_entries`:
   ◆ f2 add (Semilla; R90.2-3, 1 new or changed MIR element): added `shop::map::core::Core::reserve_entries` (the public API changes: a different crate can now use the item) [added · code different]
-      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `shop::map::core::Core::reserve_entries`; Semilla found no partner; to confirm it: `#[new(shop::map::core::Core::reserve_entries)] fn reserve_entries_new() {}`
+      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `shop::map::core::Core::reserve_entries`; Semilla found no partner; to confirm it: `s.added(after::shop::map::core::Core::reserve_entries, "");`
       affected bodies: shop::grow, shop::map::core::Core::reserve_entries
       through: `shop::map::core::Core` (1 body)
       graph: +1 body, +1 call (`Vec::<u32>::reserve`), +1 return, +2 arrows

@@ -10,7 +10,7 @@ must_not_match: one statement for 3 places
 must_not_match: \n      (derived by Semilla|remaining|stated by|follows)[^\n]*\); to state it: --change 'depot::a=TEXT'
 must_not_match: more line\(s\)
 must_not_match: add these options to the command of the step
-must_match: to confirm it: `s\.changed\(after::depot::a, ""\); s\.changed\("depot::b", ""\);`
+must_match: to confirm it: `s\.rewritten\(
 must_match: reason \(key `depot::far`\)
 === both Cargo.toml
 [package]
@@ -75,7 +75,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::a`:
   ◆ f1 replace (Semilla; R97.7-1, the same edit at 2 sites: the old and the new MIR are equal after a rename of the locals: `depot::a` (src/lib.rs:8), `depot::b` (src/lib.rs:9); 2 nodes): 2 site(s): changed expression `c.total` → `c.total()` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 2 point(s) come in (graph: +2 calls, 2 changed checks (implicit), +4 arrows, −2 arrows); to confirm it: `s.changed(after::depot::a, ""); s.changed("depot::b", "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 2 point(s) come in (graph: +2 calls, 2 changed checks (implicit), +4 arrows, −2 arrows); to confirm it: `s.rewritten(|c: &before::depot::Cart| c.total, |c: &after::depot::Cart| c.total(), "");`
       template: `#[rewrite] fn a_rewrite() { (|c: &before::depot::Cart| c.total, |c: &after::depot::Cart| c.total()) }`
       in: depot::a, depot::b
       affected bodies: depot::a, depot::b
@@ -88,12 +88,12 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       equivalence: `depot::b`: MIR changes
   item `depot::far`:
   ◆ f2 replace (Semilla; R123-3, no checked configuration compiles the changed code (`#[cfg(windows)]` at src/lib.rs:1; not on this target), so Semilla did not compare the edit): changed literal `1` → `2` at `depot::far/tail` [semantics · no compare]
-      proposed by Semilla, not confirmed by the agent: a spotlight: inactive code: no checked configuration compiles the changed code (`#[cfg(windows)]` at src/lib.rs:1; not on this target), so Semilla did not compare the edit; to confirm it: `s.changed("depot::far", "");`; a note of the reason of the agent: a text states no line of Rust code (R130-1)
+      proposed by Semilla, not confirmed by the agent: a spotlight: inactive code: no checked configuration compiles the changed code (`#[cfg(windows)]` at src/lib.rs:1; not on this target), so Semilla did not compare the edit; to confirm it: `s.rewritten_in(after::depot::far, || 1, || 2, "");`
       note: no compare: no checked configuration compiles `depot::far`
       spotlight: inactive code: no checked configuration compiles the changed code (`#[cfg(windows)]` at src/lib.rs:1; not on this target), so Semilla did not compare the edit; reason (key `depot::far`): "a function of the windows build only"
   item `depot::limit`:
   ◆ f3 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `10` → `11` at `depot::limit/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.changed(after::depot::limit, "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.rewritten_in(after::depot::limit, || 10, || 11, "");`
       affected bodies: depot::limit
       graph: same graph (the edit keeps the control flow)
       equivalence: MIR changes

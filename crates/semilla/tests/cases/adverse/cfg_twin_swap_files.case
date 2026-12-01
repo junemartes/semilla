@@ -49,12 +49,12 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       ! spotlight: inactive code: no checked configuration compiles the changed code (no checked unit reads the file `src/imp_win.rs`: `#[cfg(windows)]` at `depot::imp#1`; not on this target), so Semilla did not compare the edit; it needs a reason: --reason 'src/imp_win.rs=…'
   item `depot::imp#0::value`:
   ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `1` → `2` at `depot::imp#0::value/tail/rhs` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: no graph data: Semilla is not sure that the edit keeps the shape of the control flow; to confirm it: `s.changed("depot::imp#0::value", "");`
+      proposed by Semilla, not confirmed by the agent: no graph data: Semilla is not sure that the edit keeps the shape of the control flow; to confirm it: `s.rewritten(|| 1, || 2, "");`
       affected bodies: depot::imp#0::value
       equivalence: MIR changes
   item `depot::imp#1::value`:
   ◆ f2 replace (Semilla; R123-3, no checked configuration compiles): changed literal `2` → `1` at `depot::imp#1::value/tail/rhs` [semantics · no compare]
-      proposed by Semilla, not confirmed by the agent: an edit with no compare of its compiled code: Semilla does not say that the compiled code is equal; the note gives the cause; to confirm it: `s.changed("depot::imp#1::value", "");`
+      proposed by Semilla, not confirmed by the agent: an edit with no compare of its compiled code: Semilla does not say that the compiled code is equal; the note gives the cause; to confirm it: `s.rewritten(|| 2, || 1, "");`
       note: no compare: no checked configuration compiles `depot::imp#1::value`
   cover: each of the 4 changed line(s) is in a fact
   map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)

@@ -76,7 +76,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot (test "checks")::one`:
   ◆ f4 add (Semilla; R90.2-3, a body of the new MIR only): added `depot (test "checks")::one` [added · code different]
-      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `depot (test "checks")::one`; Semilla found no partner; to confirm it: `s.added("depot (test \"checks\")::one", "");`
+      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `depot (test "checks")::one`; Semilla found no partner; to confirm it: `s.new_construct("depot (test \"checks\")::one", "added 'depot (test \"checks\")::one'", "");`
       affected bodies: depot (test "checks")::one
       graph: +1 body, +1 call (`first`), +1 branch (`assert_eq!(first(&v), 1)`, implicit), +1 panic (`assert_eq!(first(&v), 1)`), +1 return, +4 arrows (2 implicit)
       control flow: + graph of `checks::one`: 5 points, 4 arrows (semilla expand --step 0)
@@ -84,7 +84,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       note: the item that `#[test]` makes next to its item follows it (1 item, 2 bodies; R112.1-4)
   item `depot (test "checks")::two`:
   ◆ f5 add (Semilla; R90.2-3, a body of the new MIR only): added `depot (test "checks")::two` [added · code different]
-      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `depot (test "checks")::two`; Semilla found no partner; to confirm it: `s.added("depot (test \"checks\")::two", "");`
+      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `depot (test "checks")::two`; Semilla found no partner; to confirm it: `s.new_construct("depot (test \"checks\")::two", "added 'depot (test \"checks\")::two'", "");`
       affected bodies: depot (test "checks")::two
       graph: +1 body, +1 call (`first`), +1 branch (`assert_eq!(first(&v), 2)`, implicit), +1 panic (`assert_eq!(first(&v), 2)`), +1 return, +4 arrows (2 implicit)
       control flow: + graph of `checks::two`: 5 points, 4 arrows (semilla expand --step 0)

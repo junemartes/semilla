@@ -37,7 +37,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::total`:
   ◆ f1 replace (Semilla; R90.2-2, 6 changed MIR elements): changed expression `items.iter()` → `items.iter().filter(|x| x.cost() > 0)` at `shop::total/tail/recv/recv` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 4 point(s) come in (graph: +2 calls, +1 body, +1 return, 2 changed call targets, +4 arrows, −1 arrow); to confirm it: `s.changed(after::shop::total, "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 4 point(s) come in (graph: +2 calls, +1 body, +1 return, 2 changed call targets, +4 arrows, −1 arrow); to confirm it: `s.rewritten_in(after::shop::total, |items: &[before::shop::Item]| items.iter(), |items: &[after::shop::Item]| items.iter().filter(|x| x.cost() > 0), "");`
       affected bodies: shop::total
       graph: +2 calls, +1 body, +1 return, 2 changed call targets, +4 arrows, −1 arrow
       control flow: + call `<Iter<'_, Item> as Iterator>::filter::<{closure#0}> (trait default)` (src/lib.rs:7): return → call `<Filter<Iter<'_, Item>, {closure#0}> as Iterator>::map::<u32, {closure#1}> (trait default)`

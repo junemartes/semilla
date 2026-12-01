@@ -112,7 +112,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::copy`:
   ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): moved statement `w * 2` from `shop::copy/S0/body/tail` to `shop::copy/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.changed(after::shop::copy, "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.new_construct("shop::copy", "moved statement 'w * 2' from 'shop::copy/S0/body/tail' to 'shop::copy/tail'", "");`
       affected bodies: shop::copy (with 2 other edits of this body)
       graph: no graph change of its own
       equivalence: equivalent alone (proved by equal MIR); the body: MIR changes
@@ -125,7 +125,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
                 };
                 w * 2
             }
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: points go away here (−1 branch (`make(n)`), −1 panic, −3 arrows) and other points come in at the same place (f5: +1 call (`Result::<u32, Fail>::unwrap_unchecked`), +2 arrows); to confirm it: `s.changed(after::shop::copy, "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: points go away here (−1 branch (`make(n)`), −1 panic, −3 arrows) and other points come in at the same place (f5: +1 call (`Result::<u32, Fail>::unwrap_unchecked`), +2 arrows); to confirm it: `s.new_construct("shop::copy", "deleted statement ' unsafe { let w = match make(n) { Ok(table) => table, Err(_) => core::hint::unreachable_unchecked(), }; w * 2 } ' (inner statements: 1 moved to a different place; 1 not in an added statement: 'let w = match make(n) { Ok(table) => table, Err(_) => core::hint::unreachable_unchecked(), };') at 'shop::copy/S0'", "");`
       affected bodies: shop::copy (with 2 other edits of this body)
       graph: −1 branch (`make(n)`), −1 panic, −3 arrows
       control flow: − branch `make(n)` (src/lib.rs:-23): core::result::Result::Ok → check `overflow: w * 2`, core::result::Result::Err → panic `unreachable_unchecked`
@@ -134,7 +134,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       equivalence: no result alone (the body has 2 edits; the edit adds or removes a node); the body: MIR changes
       ! unsafe code: the changed body has an `unsafe` block
   ◆ f5 add (Semilla; R90.2-3, 1 new MIR element): added `let` `let w = unsafe { result.unwrap_unchecked() };` at `shop::copy/S1` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: points come in here (+1 call (`Result::<u32, Fail>::unwrap_unchecked`), +2 arrows) and other points go away at the same place (f3: −1 branch (`make(n)`), −1 panic, −3 arrows); to confirm it: `s.changed(after::shop::copy, "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: points come in here (+1 call (`Result::<u32, Fail>::unwrap_unchecked`), +2 arrows) and other points go away at the same place (f3: −1 branch (`make(n)`), −1 panic, −3 arrows); to confirm it: `s.new_construct("shop::copy", "added 'let' 'let w = unsafe { result.unwrap_unchecked() };' at 'shop::copy/S1'", "");`
       affected bodies: shop::copy (with 2 other edits of this body)
       graph: +1 call (`Result::<u32, Fail>::unwrap_unchecked`), +2 arrows
       control flow: + call `Result::<u32, Fail>::unwrap_unchecked` (src/lib.rs:25): return → check `overflow: w * 2`
@@ -143,7 +143,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       ! unsafe code: the changed body has an `unsafe` block
       comment above line 25, added in this step: see f2
   ◆ f4 add (Semilla; R90.2-3, an added node with no MIR element of its own (R111.2-1): no compare of its own code): added `let` `let result = unsafe { make(n) };` at `shop::copy/S0` [semantics · no compare]
-      proposed by Semilla, not confirmed by the agent: added code with no partner: a part of `shop::copy`; Semilla found no partner; to confirm it: `s.changed(after::shop::copy, "");`
+      proposed by Semilla, not confirmed by the agent: added code with no partner: a part of `shop::copy`; Semilla found no partner; to confirm it: `s.new_construct("shop::copy", "added 'let' 'let result = unsafe { make(n) };' at 'shop::copy/S0'", "");`
       equivalence: no result alone (the body has 2 edits; the edit adds or removes a node); the body: MIR changes
       ! unsafe code: the changed body has an `unsafe` block
       note: no compare: the entry has no MIR element of its own (R123-1); the compare of `shop::copy` that holds it: no result alone (the body has 2 edits; the edit adds or removes a node); the body: MIR changes

@@ -34,7 +34,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::run`:
   ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): changed path `small` → `large` at `depot::run/S0/init/callee` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed call target (`small` → `large`)); to confirm it: `s.changed(after::depot::run, "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed call target (`small` → `large`)); to confirm it: `s.rewritten_in(after::depot::run, || before::depot::small, || after::depot::large, "");`
       affected bodies: depot::run
       graph: same structure: 1 changed call target (`small` → `large`)
       control flow: ~ call `small` → `large` (src/lib.rs:-5, src/lib.rs:5)

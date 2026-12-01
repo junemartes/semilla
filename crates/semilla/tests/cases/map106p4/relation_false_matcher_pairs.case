@@ -68,7 +68,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   transformations:
   item `shop::geo::Span.lo`:
   ◆ f1 rename (Semilla; R90.2-5, the pair check holds; equal code (R104.1-3): no other difference, and the pair has no compiled body): renamed `shop::geo::Span.lo` → `shop::geo::Span.start` [rename · code equal]
-      proposed by Semilla, not confirmed by the agent: a rename whose check holds, with each use; to refuse it: `semilla pair refuse shop::geo::Span.lo shop::geo::Span.start --reason '…'` (R104.3-4); pair chosen by Semilla: `shop::geo::Span.lo` → `shop::geo::Span.start` (by similarity); to confirm it: `#[change("shop::geo::Span.lo", reason = "")] fn lo_sentence() {}`
+      proposed by Semilla, not confirmed by the agent: a rename whose check holds, with each use; to refuse it: `semilla pair refuse shop::geo::Span.lo shop::geo::Span.start --reason '…'` (R104.3-4); pair chosen by Semilla: `shop::geo::Span.lo` → `shop::geo::Span.start` (by similarity); to confirm it: `s.new_construct("shop::geo::Span.lo", "renamed 'shop::geo::Span.lo' → 'shop::geo::Span.start'", "");`
       note: 1 site(s) by name (the syntax tree does not give the type of the receiver or the target of the path)
   cover: each of the 4 changed line(s) is in a fact
   map check: 0 compiled difference(s): 0 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)

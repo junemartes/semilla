@@ -128,7 +128,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::start`:
   ◆ f3 replace (Semilla; R90.2-2, 1 changed MIR element): changed path `Mode::Idle` → `State::Busy` at `depot::start/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.changed(after::depot::start, "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.rewritten_in(after::depot::start, || before::depot::Mode::Idle, || after::depot::State::Busy, "");`
       affected bodies: depot::start
       graph: same graph (the edit keeps the control flow)
       equivalence: MIR changes

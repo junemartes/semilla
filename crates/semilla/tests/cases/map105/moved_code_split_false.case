@@ -72,14 +72,14 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: + graph of `shop::part_b`: 3 points, 2 arrows (semilla expand --step 0)
   item `shop::total`:
   ◆ f1 delete (Semilla; R90.2-3, 1 removed MIR element): deleted statement `a.wrapping_add(b)` at `shop::total/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: points go away here (−1 call (`num::<impl u32>::wrapping_add`), −2 arrows) and other points come in at the same place (f2: +2 calls, +3 arrows); to confirm it: `s.changed(after::shop::total, "");`; the statement a1 that names it is false: its places are a part of the rest (R106.2-3)
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: points go away here (−1 call (`num::<impl u32>::wrapping_add`), −2 arrows) and other points come in at the same place (f2: +2 calls, +3 arrows); to confirm it: `s.new_construct("shop::total", "deleted statement 'a.wrapping_add(b)' at 'shop::total/tail'", "");`; the statement a1 that names it is false: its places are a part of the rest (R106.2-3)
       affected bodies: shop::total (with 1 other edit of this body)
       graph: −1 call (`num::<impl u32>::wrapping_add`), −2 arrows
       control flow: − call `num::<impl u32>::wrapping_add` (src/lib.rs:-2): return → return
       control flow: − arrow entry (src/lib.rs:-1) → call `num::<impl u32>::wrapping_add` (src/lib.rs:-2)
       equivalence: MIR changes
   ◆ f2 add (Semilla; R90.2-3, 3 new MIR elements): added statement `part_a(a) ^ part_b(b)` at `shop::total/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: points come in here (+2 calls, +3 arrows) and other points go away at the same place (f1: −1 call (`num::<impl u32>::wrapping_add`), −2 arrows); to confirm it: `s.changed(after::shop::total, "");`; the statement a1 that names it is false: its places are a part of the rest (R106.2-3)
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: points come in here (+2 calls, +3 arrows) and other points go away at the same place (f1: −1 call (`num::<impl u32>::wrapping_add`), −2 arrows); to confirm it: `s.new_construct("shop::total", "added statement 'part_a(a) ^ part_b(b)' at 'shop::total/tail'", "");`; the statement a1 that names it is false: its places are a part of the rest (R106.2-3)
       affected bodies: shop::total (with 1 other edit of this body)
       graph: +2 calls, +3 arrows
       control flow: + call `part_a` (src/lib.rs:2): return → call `part_b`

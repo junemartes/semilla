@@ -29,11 +29,12 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   file `src/rate.in`:
   ◆ f1 replace (Semilla; R90.3-2, a file edit (no tree)): src/rate.in: changed [file · code different]
-      proposed by Semilla, not confirmed by the agent: a spotlight: Rust code that Semilla does not parse (a `.rs` file that no target of a member package names, or a file that `include!` reads); to confirm it: `s.reason_for("src/rate.in:", "");`
+      proposed by Semilla, not confirmed by the agent: a spotlight: Rust code that Semilla does not parse: this file is code of the lib target `` of ``; to confirm it: `s.new_construct("src/rate.in", "src/rate.in: changed", "");`
       affected bodies: shop::rate
       graph: same graph (the edit keeps the control flow)
       expansion: `mkfn!(rate, include!("rate.in"))` at `shop::mkfn!#0` (src/lib.rs:3): expansion changed: changed literal `10` → `12` at `shop::rate/tail` [semantics]
-      ! spotlight: Rust code that Semilla does not parse (a `.rs` file that no target of a member package names, or a file that `include!` reads); it needs a reason: --reason 'src/rate.in:=…'
+      expanded code: open: it comes from f1, and no fact explains f1: `10` → `12` in the expanded code of `mkfn!` at src/lib.rs:3 (R119-10)
+      ! spotlight: Rust code that Semilla does not parse: this file is code of the lib target `` of ``; it needs a reason: --reason 'src/rate.in:=…'
   cover: each of the 2 changed line(s) is in a fact
   map check: 1 compiled difference(s): 0 direct, 1 indirect, 0 with no cause in the source; 0 mismatch(es)
     indirect: `shop::rate` (src/lib.rs:1): possible cause f1 (an affected body of the entry)
@@ -41,7 +42,6 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     shop::rate (src/lib.rs:1): same graph; no edit in the body; MIR changes
   expansions: 1 changed, 1 equal
     `mkfn!(rate, include!("rate.in"))` at `shop::mkfn!#0` (src/lib.rs:3): expansion changed: `macro_rules! mkfn` (src/lib.rs:1): changed literal `10` → `12` at `shop::rate/tail` [semantics]; the code of the call reads `src/rate.in`, which the step changes
-  expanded code with no entry: open: no source edit: the step changes `src/rate.in`, a file that is no Rust source and that the build can read (R119-13; chain: mkfn! (src/lib.rs:1)): `10` → `12` in the expanded code of `mkfn!` at src/lib.rs:3 (R119-10)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 2 proposed by Semilla (1 statement)

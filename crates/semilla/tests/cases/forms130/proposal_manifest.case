@@ -1,0 +1,55 @@
+note: R130-3, R130-5: a spotlight of a manifest prints the form of its dependency fact, not a reason
+must_match: to confirm it: `s\.dependency_added\("log", ""\);`
+=== old Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+=== new Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+log = { path = "log" }
+=== both .gitignore
+/.semilla/
+=== both log/Cargo.toml
+[package]
+name = "log"
+version = "0.1.0"
+edition = "2021"
+=== both log/src/lib.rs
+pub fn info() {}
+=== both src/lib.rs
+pub fn total(x: u32) -> u32 {
+    x
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  changed lines: 1; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 1; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 1 (1 statement); no proposal: 0 (0 hunks); changed nodes: 0 in 2 entries, 2 real edits, 0 not mapped
+  real edits:
+  file `Cargo.toml`:
+  ◆ f1 replace (Semilla; R90.3-2, a file edit (no tree)): Cargo.toml: dependencies removed ({}) [manifest · no code]
+      proposed by Semilla, not confirmed by the agent: a spotlight: a manifest key that is not in the allow list; to confirm it: `s.dependency_added("log", "");`
+      ! spotlight: a manifest key that is not in the allow list; it needs a reason: --reason 'Cargo.toml:dependencies=…'
+  ◆ f2 replace (Semilla; R90.3-2, no changed node (the fact of today)): Cargo.toml: dependencies.log.path added ("log") [manifest · no code]
+      proposed by Semilla, not confirmed by the agent: a spotlight: a new dependency; to confirm it: `s.dependency_added("log", "");`
+      ! spotlight: a new dependency; it needs a reason: --reason 'Cargo.toml:dependencies.log.path=…'
+  cover: each of the 1 changed line(s) is in a fact
+  map check: 0 compiled difference(s): 0 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+remaining diff: 0 hunk(s), 0 of 1 changed line(s) with no proposal; 1 proposed by Semilla (1 statement)
+=== positions
+◆ f1 replace (Semilla; R90.3-2, a file edit (no tree)): Cargo.toml: dependencies removed ({}) [manifest · no code]
+    lines: Cargo.toml:7
+◆ f2 replace (Semilla; R90.3-2, no changed node (the fact of today)): Cargo.toml: dependencies.log.path added ("log") [manifest · no code]
+    lines: Cargo.toml:7

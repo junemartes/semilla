@@ -40,13 +40,13 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::total`:
   ◆ f1 replace (Semilla; R90.2-2, 2 changed MIR elements): deleted statement `v` at `shop::total/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.changed(after::shop::total, "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.new_construct("shop::total", "deleted statement 'v' at 'shop::total/tail'", "");`
       affected bodies: shop::total (with 2 other edits of this body)
       graph: no graph change of its own
       equivalence: `shop::total`: MIR changes: the same MIR text; a changed callee: `shop::total::{closure#0}`
       equivalence: `shop::total::{closure#0} { let v = get(a).await; let w = get(v).…`: MIR changes
   ◆ f2 add (Semilla; R90.2-3, 12 new MIR elements): added `let` `let w = get(v).await;` at `shop::total/S1` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: the added statement brings `+1 await (`get(v).await`)`; to confirm it: `s.changed(after::shop::total, "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: the added statement brings `+1 await (`get(v).await`)`; to confirm it: `s.new_construct("shop::total", "added 'let' 'let w = get(v).await;' at 'shop::total/S1'", "");`
       affected bodies: shop::total (with 2 other edits of this body)
       graph: +1 call (`get`), +1 await (`get(v).await`), +3 arrows, −1 arrow
       control flow: + call `get` (src/lib.rs:7): return → await `get(v).await`
@@ -56,7 +56,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       equivalence: `shop::total`: MIR changes: the same MIR text; a changed callee: `shop::total::{closure#0}`
       equivalence: `shop::total::{closure#0} { let v = get(a).await; let w = get(v).…`: MIR changes
   ◆ f3 replace (Semilla; R90.2-2, 2 changed MIR elements): added statement `w` at `shop::total/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.changed(after::shop::total, "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.new_construct("shop::total", "added statement 'w' at 'shop::total/tail'", "");`
       affected bodies: shop::total (with 2 other edits of this body)
       graph: no graph change of its own
       equivalence: `shop::total`: MIR changes: the same MIR text; a changed callee: `shop::total::{closure#0}`

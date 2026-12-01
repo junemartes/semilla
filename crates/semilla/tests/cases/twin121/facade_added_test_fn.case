@@ -83,7 +83,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `probe::tests::two_is_even`:
   ◆ f1 add (i1; R90.2-3, a body of the new MIR only): added `probe::tests::two_is_even` [added · code different]
-      stated by i1: the form holds (s.added: the step adds `probe::tests::two_is_even` (R110.1-4)); a note of i1: a text states no line of Rust code (R130-1)
+      stated by i1: the form holds (s.added: the step adds `probe::tests::two_is_even` (R110.1-4))
       affected bodies: probe::tests::two_is_even
       graph: +1 body, +1 call (`two`), +1 branch (`assert_eq!(super::two() % 2, 0)`, implicit), +1 panic (`assert_eq!(super::two() % 2, 0)`), +1 return, +4 arrows (2 implicit)
       control flow: + graph of `probe::tests::two_is_even`: 5 points, 4 arrows (semilla expand --step 0)

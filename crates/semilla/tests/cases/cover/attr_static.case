@@ -34,7 +34,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::NAME`:
   ◆ f1 replace (Semilla; R120.7-1, a changed declaration with the same type by the compiler; the uses with a MIR change are its bodies): attributes of the declaration of `depot::NAME`: `static NAME: &str = "depot";` → `#[cfg(all())] static NAME: &str = "depot";` (the public API can change: a different crate can use the item) [declaration · code equal]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit with no change of the compiled code; to confirm it: `s.changed(after::depot::NAME, "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit with no change of the compiled code; to confirm it: `s.new_construct("depot::NAME", "attributes of the declaration of 'depot::NAME': 'static NAME: &str = \"depot\";' → '#[cfg(all())] static NAME: &str = \"depot\";'", "");`
       equivalence: no result alone (the body has 2 edits); the body: equivalent (proved by equal MIR)
       ! public API: the compare does not cover the code of a different crate
       docs of `depot::NAME`, no edit in this step (src/lib.rs:5): `/// The old doc.`
@@ -42,7 +42,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   syntax only:
   item `depot::NAME`:
   ◆ f2 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): attributes of `depot::NAME`: added `#[cfg(all())]` [attribute · code equal]
-      proposed by Semilla, not confirmed by the agent: a spotlight: a changed `cfg` attribute (`cfg`); to confirm it: `s.reason_for("depot::NAME", "");`
+      proposed by Semilla, not confirmed by the agent: a spotlight: a changed `cfg` attribute (`cfg`); to confirm it: `s.new_construct("depot::NAME", "attributes of 'depot::NAME': added '#[cfg(all())]'", "");`
       equivalence: no result alone (the body has 2 edits); the body: equivalent (proved by equal MIR)
       ! spotlight: a changed `cfg` attribute (`cfg`); it needs a reason: --reason 'depot::NAME=…'
   cover: each of the 1 changed line(s) is in a fact

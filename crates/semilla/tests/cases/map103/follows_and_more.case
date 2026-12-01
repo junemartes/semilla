@@ -66,7 +66,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `bits::advance`:
   ◆ f4 replace (Semilla; R90.2-2, 4 changed MIR elements): changed expression `(input, offset + by)` → `Bits(input, offset + by + 1)` at `bits::advance/S1/rhs` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 2 point(s) come in (graph: +1 overflow check (implicit), +1 panic (implicit), +3 arrows (implicit), −1 arrow (implicit)); to confirm it: `#[change(bits::advance, reason = "")] fn advance_sentence() {}`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 2 point(s) come in (graph: +1 overflow check (implicit), +1 panic (implicit), +3 arrows (implicit), −1 arrow (implicit)); to confirm it: `s.rewritten_in(after::bits::advance, |input: _, offset: _, by: usize| (input, offset + by), |input: _, offset: _, by: usize| after::bits::Bits(input, offset + by + 1), "");`
       affected bodies: bits::advance (with 2 other edits of this body)
       graph: +1 overflow check (implicit), +1 panic (implicit), +3 arrows (implicit), −1 arrow (implicit)
       control flow: + check `overflow: offset + by + 1` (src/lib.rs:5): ok → return, fail → panic `overflow`
@@ -75,7 +75,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: … 1 more (semilla expand --step 0)
       equivalence: not checked alone (the variant with only this edit does not compile); the body: MIR changes
   ◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): parameter of `bits::advance` `b: &mut (u32, usize)` → `b: &mut Bits` (the public API can change: a different crate can use the item) [declaration · code different]
-      proposed by Semilla, not confirmed by the agent: a changed declaration; the entry has no line of a use; to confirm it: `#[change(bits::advance, reason = "")] fn advance_sentence() {}`
+      proposed by Semilla, not confirmed by the agent: a changed declaration; the entry has no line of a use; to confirm it: `s.new_construct("bits::advance", "parameter of 'bits::advance' 'b: &mut (u32, usize)' → 'b: &mut Bits'", "");`
       affected bodies: bits::advance (with 2 other edits of this body)
       through: `bits::advance` (1 body)
       graph: no graph change of its own

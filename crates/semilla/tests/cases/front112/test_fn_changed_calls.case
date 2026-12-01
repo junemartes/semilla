@@ -70,7 +70,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::tests::t`:
   ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): changed path `super::a` → `super::b` at `shop::tests::t/S0/callee` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed call target (`a` → `b`)); to confirm it: `s.changed("shop::tests::t", "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed call target (`a` → `b`)); to confirm it: `s.rewritten_in(after::shop::tests::t, || before::shop::a, || after::shop::b, "");`
       affected bodies: shop::tests::t
       graph: same structure: 1 changed call target (`a` → `b`)
       control flow: ~ call `a` → `b` (src/lib.rs:-13, src/lib.rs:13)

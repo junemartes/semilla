@@ -29,7 +29,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::price`:
   ◆ f1 delete (Semilla; R90.2-3, 4 removed MIR elements): deleted statement `if qty == 0 { return 1; }` at `depot::price/S0` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: the removed statement takes `−1 branch (`qty == 0`)`; to confirm it: `s.changed(after::depot::price, "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: the removed statement takes `−1 branch (`qty == 0`)`; to confirm it: `s.new_construct("depot::price", "deleted statement 'if qty == 0 { return 1; }' at 'depot::price/S0'", "");`
       affected bodies: depot::price
       graph: −1 branch (`qty == 0`), +1 arrow, −3 arrows
       control flow: − branch `qty == 0` (src/lib.rs:-2): false → check `overflow: qty + 1`, true → return

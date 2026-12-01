@@ -29,7 +29,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   syntax only:
   item `shop::mkfn!`:
   ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): changed macro `mkfn`: `macro_rules! mkfn { ($n:ident, $v:expr) => { pub fn $n() -> u32 { $v } } }` → `macro_rules! mkfn { ($n:ident, $v:expr) => { pub fn $n() -> u32 { $v + 1 } } }` [declaration · code different]
-      proposed by Semilla, not confirmed by the agent: syntax only (declaration), and Semilla did not compare its compiled code (`code different`); to confirm it: `s.changed("shop::mkfn!", "");`
+      proposed by Semilla, not confirmed by the agent: syntax only (declaration), and Semilla did not compare its compiled code (`code different`); to confirm it: `s.new_construct("shop::mkfn!", "changed macro 'mkfn': 'macro_rules! mkfn { ($n:ident, $v:expr) => { pub fn $n() -> u32 { $v } } }' → 'macro_rules! mkfn { ($n:ident, $v:expr) => { pub fn $n() -> u32 { $v + 1 } } }'", "");`
       affected bodies: shop::rate
       expansion: `mkfn!(rate, include!("rate.in"))` at `shop::mkfn!#0` (src/lib.rs:3): expansion changed: changed expression `10` → `10 + 1` at `shop::rate/tail` [semantics]
       expanded code: open: a changed definition on its chain (`mkfn`: the `macro_rules!` definition at src/lib.rs:1 changes): `10` → `10  +  1` in the expanded code of `mkfn!` at src/lib.rs:3; a proposal, not a guarantee (R119-10)

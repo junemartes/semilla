@@ -44,7 +44,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot (test "list")::first`:
   ◆ f1 replace (Semilla; R90.2-2, 2 changed MIR elements; 2 nodes): 2 site(s): changed literal `1` → `2` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed condition (`assert_eq!(1, 1)` → `assert_eq!(2, 2)`, implicit)); to confirm it: `s.changed("depot (test \"list\")::first", "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed condition (`assert_eq!(1, 1)` → `assert_eq!(2, 2)`, implicit)); to confirm it: `s.rewritten(|| assert_eq!(1, 1), || assert_eq!(2, 2), "");`
       in: depot (test "list")::first (2)
       affected bodies: depot (test "list")::first (with 1 other edit of this body)
       graph: same structure: 1 changed condition (`assert_eq!(1, 1)` → `assert_eq!(2, 2)`, implicit)

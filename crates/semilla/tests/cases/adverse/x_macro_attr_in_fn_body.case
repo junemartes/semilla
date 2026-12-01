@@ -35,7 +35,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   transformations:
   item `depot::f`:
   ◆ f1 same code (Semilla; R90.2-1, equal MIR): replace macro input `table!( A = 1, #[cfg(unix)] B = 2, );` → `table!( A = 1, #[cfg(windows)] B = 2, );` at `depot::f/S0` [macro · no compare]
-      proposed by Semilla, not confirmed by the agent: a spotlight: inactive code: Semilla cannot see if a checked configuration compiles the changed code (the input of `table!` at src/lib.rs:3 has a `cfg` condition), so Semilla did not compare the edit; to confirm it: `s.reason_for("depot::f", "");`
+      proposed by Semilla, not confirmed by the agent: a spotlight: inactive code: Semilla cannot see if a checked configuration compiles the changed code (the input of `table!` at src/lib.rs:3 has a `cfg` condition), so Semilla did not compare the edit; to confirm it: `s.rewritten_in(after::depot::f, || table!( A = 1, #[cfg(unix)] B = 2, ), || table!( A = 1, #[cfg(windows)] B = 2, ), "");`
       equivalence: equivalent (proved by equal MIR)
       expansion: `table!( A = 1, #[cfg(windows)] B = 2, )` at `depot::f/S0` (src/lib.rs:3): expansion changed: deleted statement `pub const B: u32 = 2;` at `expansion/S1` [semantics]
       expanded code: open: it comes from f1, and no fact explains f1: `pub const B : u32  =  2 ;` → (no node) in the expanded code of `table!` at src/lib.rs:3 (R119-10)

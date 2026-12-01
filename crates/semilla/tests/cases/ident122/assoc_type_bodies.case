@@ -65,19 +65,19 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   changed lines: 6; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 6; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 6 (3 statements); no proposal: 0 (0 hunks); changed nodes: 3 in 3 entries, 3 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
   real edits:
   item `k::<Count as Source>::Item`:
-  ◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): type of `k::<Count as Source>::Item`: `type Item = u32;` → `type Item = u64;` (the public API can change: a different crate can use the item) [declaration · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the data: a field, a variant, or the members of a type change; Semilla does not derive the relation of the old and the new values; to confirm it: `s.changed("k::<Count as Source>::Item", "");`
+  ◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): type of `k::<Count as Source>::Item`: `type Item = u32;` → `type Item = u64;` (the public API can change: a different crate can use the item) [declaration · code equal]
+      proposed by Semilla, not confirmed by the agent: a new shape of the data: a field, a variant, or the members of a type change; Semilla does not derive the relation of the old and the new values; to confirm it: `s.new_construct("k::<Count as Source>::Item", "type of 'k::<Count as Source>::Item': 'type Item = u32;' → 'type Item = u64;'", "");`
       ! public API: the compare does not cover the code of a different crate
   item `k::<Count as Source>::next`:
   ◆ f2 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): return type of `k::<Count as Source>::next` `-> Option<u32>` → `-> Option<u64>` (the public API can change: a different crate can use the item) [declaration · code different]
-      proposed by Semilla, not confirmed by the agent: a changed declaration; the entry has no line of a use; to confirm it: `s.changed("k::<Count as Source>::next", "");`
+      proposed by Semilla, not confirmed by the agent: a changed declaration; the entry has no line of a use; to confirm it: `s.new_construct("k::<Count as Source>::next", "return type of 'k::<Count as Source>::next' '-> Option<u32>' → '-> Option<u64>'", "");`
       affected bodies: k::<Count as Source>::next
       through: `k::<Count as Source>::next` (1 body)
       equivalence: MIR changes
       ! public API: the compare does not cover the code of a different crate
   item `k::Count`:
   ◆ f3 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): the tuple fields of `k::Count` changed: `(u32)` → `(u64)` (the public API can change: a different crate can use the item) [declaration · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the data: a field, a variant, or the members of a type change; Semilla does not derive the relation of the old and the new values; to confirm it: `s.changed("k::Count", "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the data: a field, a variant, or the members of a type change; Semilla does not derive the relation of the old and the new values; to confirm it: `s.new_construct("k::Count", "the tuple fields of 'k::Count' changed: '(u32)' → '(u64)'", "");`
       affected bodies: k::<Count as Source>::next, k::Count
       through: `k::Count` (1 body), `k::Count.0` (1 body)
       graph: same graph (the edit keeps the control flow)

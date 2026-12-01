@@ -130,7 +130,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       ! public API: the compare does not cover the code of a different crate
   item `depot::mode_name`:
   ◆ f3 delete (Semilla; R90.2-3, 3 removed MIR elements): removed match arm `Mode::Idle => "idle"` at `depot::mode_name/S0/arm[0].pat` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: the removed statement takes `−1 branch (`m`)`; to confirm it: `s.changed(after::depot::mode_name, "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: the removed statement takes `−1 branch (`m`)`; to confirm it: `s.rewritten_in(after::depot::mode_name, |m: &before::depot::Mode| match m { before::depot::Mode::Idle => "idle", before::depot::Mode::Busy => "busy" }, |m: &after::depot::Mode| match m { after::depot::Mode::Busy => "busy" }, "");`
       affected bodies: depot::mode_name
       graph: −1 branch (`m`), +1 arrow, −3 arrows
       control flow: − branch `m` (src/lib.rs:-23): depot::Mode::Idle → return, depot::Mode::Busy → return
@@ -139,12 +139,12 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       equivalence: MIR changes
   item `depot::start`:
   ◆ f4 replace (Semilla; R90.2-2, 1 changed MIR element): changed path `Mode::Idle` → `Other::Rest` at `depot::start/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.changed(after::depot::start, "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.rewritten_in(after::depot::start, || before::depot::Mode::Idle, || after::depot::Other::Rest, "");`
       affected bodies: depot::start (with 1 other edit of this body)
       graph: same graph (the edit keeps the control flow)
       equivalence: not checked alone (the variant with only this edit does not compile); the body: MIR changes
   ◆ f2 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): return type of `depot::start` `-> Mode` → `-> Other` (the public API can change: a different crate can use the item) [declaration · code different]
-      proposed by Semilla, not confirmed by the agent: a changed declaration; the entry has no line of a use; to confirm it: `s.changed(after::depot::start, "");`
+      proposed by Semilla, not confirmed by the agent: a changed declaration; the entry has no line of a use; to confirm it: `s.new_construct("depot::start", "return type of 'depot::start' '-> Mode' → '-> Other'", "");`
       affected bodies: depot::start (with 1 other edit of this body)
       graph: same graph (the edit keeps the control flow)
       equivalence: equivalent alone (proved by equal MIR); the body: MIR changes

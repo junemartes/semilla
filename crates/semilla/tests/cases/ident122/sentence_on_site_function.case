@@ -1,6 +1,6 @@
 note: R130-1 (was R122-2): a sentence on the function that holds the site of an extract is a note: the extract stays a proposal of Semilla, and the note shows on its entry
-must_match: ◆ f2 extract \(a1, i2; R94.1-1
-must_match: proposed by Semilla, not confirmed by the agent: a extract whose check holds.*; a note of a1: a text states no line of Rust code \(R130-1\)
+must_match: ◆ f2 extract \(i2; R94.1-1
+must_not_match: a note of a
 option: --intent
 option: .semilla/intent/step.rs
 === both Cargo.toml
@@ -49,45 +49,42 @@ build check: passes (the build of the compiled check)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
   facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
-  ✓ a1 change: `k::word::fwd` "It calls the helper." (holds: the behavior of existing code can change in each item; covers 1 fact(s) in 1 item(s) with 2 changed line(s))
-      places: k::word::fwd/S0/init
-      entries, in the list below: f2
+  ✓ a1 change: `k::word::fwd` "It calls the helper." (removed: a text on Rust code is not a statement of the language (R130-1))
   intent (2 claim(s); a claim is a proof only if it is proved):
   ? i1 `#[new(k::word::helper)] fn helper_first__added_1()` (.semilla/intent/step.rs:3) (reason = "The first part gets a name."): claimed: the check of `#[new]` comes in batch 13d
-  · i2 `#[change(k::word::fwd)] fn helper_first__changed_2()` (.semilla/intent/step.rs:4) (reason = "It calls the helper."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of a file that is not Rust code in its scope that nothing else explains, and on Rust code it is a note that covers no line (R130-1)
+  · i2 `#[change(k::word::fwd)] fn helper_first__changed_2()` (.semilla/intent/step.rs:4) (reason = "It calls the helper."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of a file that is not Rust code in its scope that nothing else explains, and on Rust code it is not a statement of the language: it covers no line (R130-1)
   semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
     changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim, 1 with a claim that is checked later
       MIR changes with no claim: `k::word::back` (src/lib.rs:11): the full compare: `#[same(k::word::back)] fn back_same() {}`; a difference: `#[change(k::word::back)] fn back_change(x: u32) -> bool { … }` or `#[different(k::word::back)] fn back_different() -> bool { … }`
       MIR changes with no claim: `k::word::fwd` (src/lib.rs:2): the full compare: `#[same(k::word::fwd)] fn fwd_same() {}`; a difference: `#[change(k::word::fwd)] fn fwd_change(x: u32) -> bool { … }` or `#[different(k::word::fwd)] fn fwd_different() -> bool { … }`
       with a claim that is checked later: `k::word::helper` (src/lib.rs:7): claim i1 (`#[new]`): the check of `#[new]` comes in batch 13d
   changed lines: 8; stated: 4 (form: 4, sentence only: 0; 2 statements, 1 explain no line); for Semilla: 4; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 4 (2 statements); no proposal: 0 (0 hunks); changed nodes: 3 in 3 entries, 1 real edits, 0 not mapped; control-flow changes: 15 in entries (0 implicit, 15 explained by the check of a transformation), 0 in the section of R92.4-1
-  a1 note on `k::word::fwd`: a text states no line of Rust code (R130-1); it shows next to the entries of its place
+  a1 removed: a text on Rust code is not a statement of the language (R130-1): it states no line and Semilla does not check it; state each edit with its form (the statement that the proposal of the place prints), or with `s.new_construct` when no form exists; a text states only a file that is not Rust code (R130-2) (`k::word::fwd`)
   what each statement proves:
   s.added at .semilla/intent/step.rs:3 (group `helper_first`, i1): the form holds; only it explains 4 changed line(s): src/lib.rs:7, src/lib.rs:8, src/lib.rs:9, src/lib.rs:10
   check: the step adds `k::word::helper` (R110.1-4)
   judgment: not decided: new code with no old partner
   causes: no control-flow change; 0 indirect difference(s) name it as a possible cause
-  s.changed at .semilla/intent/step.rs:4 (group `helper_first`, a1): note; only it explains 0 changed line(s)
-  check: a note on the place (the behavior of existing code can change in each item): a text states no line of Rust code (R130-1); state each edit of the place with its form, or with `s.new_construct` when no form exists
-  causes: no control-flow change; 0 indirect difference(s) name it as a possible cause
+  s.changed at .semilla/intent/step.rs:4 (group `helper_first`, a1): removed; only it explains 0 changed line(s)
+  cause: a text on Rust code is not a statement of the language (R130-1): it states no line and Semilla does not check it; state each edit with its form (the statement that the proposal of the place prints), or with `s.new_construct` when no form exists; a text states only a file that is not Rust code (R130-2)
   no proposal: 0 of 8 changed line(s) after the file
   real edits:
   item `k::word::back`:
   ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `1` → `3` at `k::word::back/tail/rhs` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.changed(after::k::word::back, "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.rewritten_in(after::k::word::back, || 1, || 3, "");`
       affected bodies: k::word::back
       graph: same graph (the edit keeps the control flow)
       equivalence: MIR changes
   transformations:
   item `k::word::fwd`:
-  ◆ f2 extract (a1, i2; R94.1-1, the MIR of `k::word::helper` put in at the call is the MIR of the old code (2 element place(s) explained); the callee is public: a different crate can call it; the compiled code of this entry and of f3 is one extract that Semilla derives (R106.13-1)): changed expression `x.wrapping_mul(3).wrapping_add(7)` → `helper(x)` at `k::word::fwd/S0/init` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.changed(after::k::word::fwd, "");`; a note of a1: a text states no line of Rust code (R130-1)
+  ◆ f2 extract (i2; R94.1-1, the MIR of `k::word::helper` put in at the call is the MIR of the old code (2 element place(s) explained); the callee is public: a different crate can call it; the compiled code of this entry and of f3 is one extract that Semilla derives (R106.13-1)): changed expression `x.wrapping_mul(3).wrapping_add(7)` → `helper(x)` at `k::word::fwd/S0/init` [semantics · code different]
+      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.rewritten_in(after::k::word::fwd, |x: u32| x.wrapping_mul(3).wrapping_add(7), |x: u32| after::k::word::helper(x), "");`
       affected bodies: k::word::fwd
       graph: no change after the check: the check of the extract explains 8 graph change(s)
       equivalence: MIR changes
   item `k::word::helper`:
   ◆ f3 extract (i1; R94.1-1, the new callee of the extract in `k::word::fwd`; the callee is public: a different crate can call it; the compiled code of this entry and of f2 is one extract that Semilla derives (R106.13-1)): added `k::word::helper` (the public API changes: a different crate can now use the item) [added · code different]
-      stated by i1: the form holds (s.added: the step adds `k::word::helper` (R110.1-4)); a note of i1: a text states no line of Rust code (R130-1)
+      stated by i1: the form holds (s.added: the step adds `k::word::helper` (R110.1-4))
       affected bodies: k::word::helper
       graph: no change after the check: the check of the extract explains 7 graph change(s)
       ! public API: the compare does not cover the code of a different crate
@@ -103,7 +100,7 @@ remaining diff: 0 hunk(s), 0 of 8 changed line(s) with no proposal; 4 proposed b
 === positions
 ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `1` → `3` at `k::word::back/tail/rhs` [semantics · code different]
     lines: src/lib.rs:12, src/lib.rs:-8
-◆ f2 extract (a1, i2; R94.1-1, the MIR of `k::word::helper` put in at the call is the MIR of the old code (2 element place(s) explained); the callee is public: a different crate can call it; the compiled code of this entry and of f3 is one extract that Semilla derives (R106.13-1)): changed expression `x.wrapping_mul(3).wrapping_add(7)` → `helper(x)` at `k::word::fwd/S0/init` [semantics · code different]
+◆ f2 extract (i2; R94.1-1, the MIR of `k::word::helper` put in at the call is the MIR of the old code (2 element place(s) explained); the callee is public: a different crate can call it; the compiled code of this entry and of f3 is one extract that Semilla derives (R106.13-1)): changed expression `x.wrapping_mul(3).wrapping_add(7)` → `helper(x)` at `k::word::fwd/S0/init` [semantics · code different]
     lines: src/lib.rs:3, src/lib.rs:-3
 ◆ f3 extract (i1; R94.1-1, the new callee of the extract in `k::word::fwd`; the callee is public: a different crate can call it; the compiled code of this entry and of f2 is one extract that Semilla derives (R106.13-1)): added `k::word::helper` (the public API changes: a different crate can now use the item) [added · code different]
     lines: src/lib.rs:7-10

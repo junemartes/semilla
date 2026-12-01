@@ -31,7 +31,7 @@ mod miss;
 mod near;
 mod node;
 mod tok;
-pub(super) use node::{Code, Matcher, Pattern};
+pub(super) use node::{Code, Matcher, Named, Pattern};
 pub(super) use tok::Tok;
 
 /// One pair of code of a statement `#[rewrite]`: the pattern of each closure with its holes,

@@ -65,10 +65,10 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   file `shop/src/lib.rs`:
   ◆ f4 replace (Semilla; R90.3-2, no changed node (the fact of today)): comment in `shop/src/lib.rs`: added `// The line of each call is in its value.` [docs · no code]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit with no change of the compiled code; to confirm it: `s.changed("shop/src/lib.rs", "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit with no change of the compiled code; to confirm it: `s.new_construct("shop/src/lib.rs", "comment in 'shop/src/lib.rs': added '// The line of each call is in its value.'", "");`
   item `shop::two`:
   ◆ f1 replace (Semilla; R90.2-2, 2 changed MIR elements): replace macro input `depot::here!(2)` → `depot::here!(3)` at `shop::two/tail` [macro · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.changed(after::shop::two, "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.rewritten_in(after::shop::two, || depot::here!(2), || depot::here!(3), "");`
       affected bodies: shop::two
       graph: same graph (the edit keeps the control flow)
       equivalence: MIR changes

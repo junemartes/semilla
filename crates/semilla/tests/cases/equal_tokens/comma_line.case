@@ -51,7 +51,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::rules`:
   ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `4` → `5` at `depot::rules/tail/args[1]/fields[level]` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed panic call (`vec![ Rule { name: 1, level: 2 }, Rule { name: 3, level: 4 }, ]` → `vec![ Rule { name: 1, level: 2, }, Rule { name: 3, level: 5, }, ]`, implicit)); to confirm it: `s.changed(after::depot::rules, "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed panic call (`vec![ Rule { name: 1, level: 2 }, Rule { name: 3, level: 4 }, ]` → `vec![ Rule { name: 1, level: 2, }, Rule { name: 3, level: 5, }, ]`, implicit)); to confirm it: `s.rewritten_in(after::depot::rules, || vec![ Rule { name: 1, level: 2 }, Rule { name: 3, level: 4 }, ], || vec![ Rule { name: 1, level: 2, }, Rule { name: 3, level: 5, }, ], "");`
       affected bodies: depot::rules
       graph: same structure: 1 changed panic call (`vec![ Rule { name: 1, level: 2 }, Rule { name: 3, level: 4 }, ]` → `vec![ Rule { name: 1, level: 2, }, Rule { name: 3, level: 5, }, ]`, implicit)
       control flow: ~ panic `vec![ Rule { name: 1, level: 2 }, Rule { name: 3, level: 4 }, ]` → `vec![ Rule { name: 1, level: 2, }, Rule { name: 3, level: 5, }, ]` (src/lib.rs:-6, src/lib.rs:6)

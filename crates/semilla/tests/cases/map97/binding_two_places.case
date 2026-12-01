@@ -61,7 +61,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::pick`:
   ◆ f1 replace (Semilla; R90.2-2, 2 changed MIR elements): changed expression `x.items.len()` → `y.count` at `shop::pick/tail/lhs` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 1 point(s) go away (graph: −1 call (`Vec::<u32>::len`), 1 changed check (`overflow: x.items.len() + y.count` → `overflow: y.count + y.count`, implicit), +1 arrow, −2 arrows); to confirm it: `#[change(shop::pick, reason = "")] fn pick_sentence() {}`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 1 point(s) go away (graph: −1 call (`Vec::<u32>::len`), 1 changed check (`overflow: x.items.len() + y.count` → `overflow: y.count + y.count`, implicit), +1 arrow, −2 arrows); to confirm it: `s.rewritten_in(after::shop::pick, |x: &before::shop::Cart| x.items.len(), |y: &after::shop::Cart| y.count, "");`
       affected bodies: shop::pick
       graph: −1 call (`Vec::<u32>::len`), 1 changed check (`overflow: x.items.len() + y.count` → `overflow: y.count + y.count`, implicit), +1 arrow, −2 arrows
       control flow: − call `Vec::<u32>::len` (src/lib.rs:-7): return → check `overflow: x.items.len() + y.count`

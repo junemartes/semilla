@@ -58,7 +58,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::extra`:
   ◆ f2 add (i2; R90.2-3, a body of the new MIR only): added `shop::extra` (the public API changes: a different crate can now use the item) [added · code different]
-      stated by i2: the form holds (s.added: the step adds `shop::extra` (R110.1-4)); a note of i2: a text states no line of Rust code (R130-1)
+      stated by i2: the form holds (s.added: the step adds `shop::extra` (R110.1-4))
       affected bodies: shop::extra
       graph: +1 body, +1 overflow check (implicit), +1 return, +1 panic (implicit), +3 arrows (2 implicit)
       control flow: + graph of `shop::extra`: 4 points, 3 arrows (semilla expand --step 0)
