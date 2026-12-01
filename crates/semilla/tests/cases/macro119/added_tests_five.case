@@ -179,7 +179,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       note: the item that `#[test]` makes next to its item follows it (1 item, 2 bodies; R112.1-4)
   syntax only:
   item `probe::tests::use#0`:
-  ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher; an old node and a new node of one fact: the old node becomes the new node (R92.6-1); 2 nodes): changed `use` line: `use super::two;` → `use super::*;` in `probe::tests` [import · code equal]
+  ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher; an old node and a new node of one fact: the old node becomes the new node (R92.6-1); 2 nodes; the imports change (R123-8, the name record of the compiler): it no longer gives `two` (`probe::two`); it gives `super::*` (each name of `probe`)): changed `use` line: `use super::two;` → `use super::*;` in `probe::tests` [import · code equal]
       guaranteed by Semilla: syntax only: no MIR element (import)
   item `probe::tests`:
   ◆ f2 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): added comment `// The sum of two calls. // The product of two calls. // The rest of a division.` [docs · no code]
@@ -214,7 +214,7 @@ remaining diff: 0 hunk(s), 0 of 34 changed line(s) with no proposal; 0 proposed 
     lines: src/lib.rs:41-44
 ◆ f7 add (a1; R90.2-3, a body of the new MIR only): added `probe::tests::sum_is_four` [added · code different]
     lines: src/lib.rs:15-18
-◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher; an old node and a new node of one fact: the old node becomes the new node (R92.6-1); 2 nodes): changed `use` line: `use super::two;` → `use super::*;` in `probe::tests` [import · code equal]
+◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher; an old node and a new node of one fact: the old node becomes the new node (R92.6-1); 2 nodes; the imports change (R123-8, the name record of the compiler): it no longer gives `two` (`probe::two`); it gives `super::*` (each name of `probe`)): changed `use` line: `use super::two;` → `use super::*;` in `probe::tests` [import · code equal]
     lines: src/lib.rs:7, src/lib.rs:-7
 ◆ f2 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): added comment `// The sum of two calls. // The product of two calls. // The rest of a division.` [docs · no code]
     lines: src/lib.rs:13-14, src/lib.rs:19-21, src/lib.rs:39-40

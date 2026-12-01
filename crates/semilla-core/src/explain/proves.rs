@@ -15,7 +15,8 @@ impl<'a> StatementEntry<'a> {
         let lines = explained
             .lines
             .iter()
-            .filter(|line| !statement.id.is_empty() && line.by == statement.id && matches!(line.group, Group::Form | Group::Sentence))
+            // [R123-11] A line that a second entry or statement explains too is not its alone.
+            .filter(|line| !statement.id.is_empty() && line.by == statement.id && !line.shared && matches!(line.group, Group::Form | Group::Sentence))
             .collect();
         Self { report, statement, lines }
     }

@@ -43,8 +43,9 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   changed lines: 4; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 4; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 4 (1 statement); no proposal: 0 (0 hunks); changed nodes: 0 in 1 entries, 1 real edits, 0 not mapped
   real edits:
   file `tests/suite/gamma.rs`:
-  ◆ f1 replace (Semilla; R90.3-2, a file edit (no tree)): tests/suite/gamma.rs: changed [file · no code]
+  ◆ f1 replace (Semilla; R90.3-2, a file edit (no tree)): tests/suite/gamma.rs: changed [file · no compare]
       proposed by Semilla, not confirmed by the agent: a spotlight: Rust code that Semilla does not parse (a `.rs` file that no target of a member package names, or a file that `include!` reads); to confirm it: `s.reason_for("tests/suite/gamma.rs:", "");`
+      note: no compare: not parsed: the file is in the member package at `.` (cargo metadata), and no module of its targets that Semilla reads is the file (a file that `include!` reads, or a file that no module names)
       ! spotlight: Rust code that Semilla does not parse (a `.rs` file that no target of a member package names, or a file that `include!` reads); it needs a reason: --reason 'tests/suite/gamma.rs:=…'
   cover: each of the 4 changed line(s) is in a fact
   map check: 0 compiled difference(s): 0 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
@@ -52,5 +53,5 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
 
 remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no proposal; 4 proposed by Semilla (1 statement)
 === positions
-◆ f1 replace (Semilla; R90.3-2, a file edit (no tree)): tests/suite/gamma.rs: changed [file · no code]
+◆ f1 replace (Semilla; R90.3-2, a file edit (no tree)): tests/suite/gamma.rs: changed [file · no compare]
     lines: tests/suite/gamma.rs:2-3, tests/suite/gamma.rs:-2-3

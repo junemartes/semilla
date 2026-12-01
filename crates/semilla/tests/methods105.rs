@@ -345,10 +345,17 @@ fn the_kind_of_a_changed_const_waits_for_the_name_record_in_a_fast_step() {
         out.contains("it needs the name record of the compiler for the old version and the new version"),
         "{out}"
     );
-    // Negative: the kind of a changed function signature needs no record.
+    // [R123-9] The kind of a changed function signature needs the types by the compiler too.
     let dir = common::TestDir::new();
     let typed = "pub const LIMIT: u32 = 1;\n\npub fn get() -> u64 {\n    u64::from(LIMIT)\n}\n";
     let repo = repo_with(dir.path(), [old, typed]);
+    let (code, out) = run_with(&repo, &["step", "limit", "--fast"], &[("SEMILLA_NO_WORKER", "1")]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("waits for the front end (Semilla; R120.7-3"), "{out}");
+    // Negative: the kind of a changed body needs no record.
+    let dir = common::TestDir::new();
+    let body = "pub const LIMIT: u32 = 1;\n\npub fn get() -> u32 {\n    LIMIT + 1\n}\n";
+    let repo = repo_with(dir.path(), [old, body]);
     let (code, out) = run_with(&repo, &["step", "limit", "--fast"], &[("SEMILLA_NO_WORKER", "1")]);
     assert_eq!(code, 0, "{out}");
     assert!(!out.contains("R120.7-3"), "{out}");

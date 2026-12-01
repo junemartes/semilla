@@ -25,7 +25,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   changed lines: 2; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 2; guaranteed by Semilla: 2 (1 entry, 2 follow other entries); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); changed nodes: 2 in 1 entries, 0 real edits, 0 not mapped
   syntax only:
   item `depot::use#0`:
-  ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher; an old node and a new node of one fact: the old node becomes the new node (R92.6-1); 2 nodes): changed `use` line: `use core::option::Option::{Some, None};` → `use core::option::Option::{None, Some};` in `depot` [import · code equal]
+  ◆ f1 replace, syntax only (Semilla; R123-8, the line gives the same names in a new order (the name record of the compiler): `None` (`core::option::Option::None`), `Some` (`core::option::Option::Some`); no name of its scope changes; 2 nodes): changed `use` line: `use core::option::Option::{Some, None};` → `use core::option::Option::{None, Some};` in `depot` [import · code equal]
       follows the uses of its names: a `use` line that changes only because other entries add or remove the uses of its names (a new form of the `use` lines: each name of the line stays imported in its module)
   cover: each of the 2 changed line(s) is in a fact
   map check: 0 compiled difference(s): 0 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
@@ -33,5 +33,5 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
 
 remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 0 proposed by Semilla (0 statements)
 === positions
-◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher; an old node and a new node of one fact: the old node becomes the new node (R92.6-1); 2 nodes): changed `use` line: `use core::option::Option::{Some, None};` → `use core::option::Option::{None, Some};` in `depot` [import · code equal]
+◆ f1 replace, syntax only (Semilla; R123-8, the line gives the same names in a new order (the name record of the compiler): `None` (`core::option::Option::None`), `Some` (`core::option::Option::Some`); no name of its scope changes; 2 nodes): changed `use` line: `use core::option::Option::{Some, None};` → `use core::option::Option::{None, Some};` in `depot` [import · code equal]
     lines: src/lib.rs:1, src/lib.rs:-1

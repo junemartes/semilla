@@ -28,6 +28,14 @@ pub struct Record {
     /// compiler), when the crate has one.
     #[serde(default)]
     pub e: Option<usize>,
+    /// [R123-7] The place of each lint level attribute (`AttributeKind::LintCheck` of the
+    /// compiler).
+    #[serde(default)]
+    pub l: Vec<[i64; 3]>,
+    /// [R123-8] Each name that a `use` item gives: the file, the place of the item, the place
+    /// of the name, and the index of its definition in `d`.
+    #[serde(default)]
+    pub g: Vec<[i64; 7]>,
 }
 
 /// One definition of a record (see the driver, `names.rs`).
@@ -115,8 +123,8 @@ pub struct Def {
     /// The last names of the attributes that the compiler keeps on the definition with no
     /// meaning of its own: a derive helper attribute, a tool attribute (R70.2-1 (f)).
     pub inert: BTreeSet<String>,
-    /// [R120.7-1] The type of a `const`, an associated `const`, or a `static` (`type_of` of
-    /// the compiler).
+    /// [R120.7-1] [R123-9] The type of a declaration by the compiler: a `const`, a `static`, a
+    /// field, a type alias (`type_of`), a function (`fn_sig` and `clauses_of`).
     pub value_type: Option<String>,
     /// [R122-1] An impl: the bounds of its head (`clauses_of` of the compiler), in the order of
     /// their text.
@@ -146,6 +154,19 @@ pub struct Cfg {
     pub removes: String,
 }
 
+/// [R123-8] A name that a `use` item gives, by the compiler.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Given {
+    /// The byte range of the `use` item.
+    pub item: (usize, usize),
+    /// The byte range of the name (the name after `as`; the path of a glob).
+    pub name: (usize, usize),
+    /// The index of the definition in [`NameIndex::defs`].
+    pub def: usize,
+    /// True for a glob: the line gives each name of the module `def`.
+    pub glob: bool,
+}
+
 /// The records of the units of one tree, joined (design 70).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct NameIndex {
@@ -153,6 +174,10 @@ pub struct NameIndex {
     by_file: BTreeMap<String, Vec<usize>>,
     paths: BTreeMap<String, Vec<(usize, usize, Target)>>,
     unsafe_blocks: BTreeMap<String, Vec<(usize, usize)>>,
+    /// [R123-7] The places of the lint level attributes, by file.
+    lint_levels: BTreeMap<String, Vec<(usize, usize)>>,
+    /// [R123-8] The names that the `use` items give, by file.
+    given: BTreeMap<String, Vec<Given>>,
     cfgs: BTreeMap<String, Vec<Cfg>>,
     /// The names of the items that a false `cfg` removes.
     removed: BTreeSet<String>,
@@ -219,6 +244,16 @@ impl UnitRecord<'_> {
         self.record.f.get(usize::try_from(index).ok()?).cloned()
     }
 
+    /// Adds the places of a list of the record (the `unsafe` blocks, the lint level
+    /// attributes) to a map by file.
+    fn add_places(&self, list: &[[i64; 3]], into: &mut BTreeMap<String, Vec<(usize, usize)>>) {
+        for [f, start, end] in list {
+            if let Some(name) = self.file(*f) {
+                into.entry(name).or_default().push((record_offset(*start), record_offset(*end)));
+            }
+        }
+    }
+
     /// The file and the byte range of a place of the record.
     fn place(&self, range: Option<[i64; 3]>) -> Option<(String, (usize, usize))> {
         range.and_then(|[f, start, end]| Some((self.file(f)?, (record_offset(start.max(0)), record_offset(end.max(0))))))
@@ -276,7 +311,9 @@ impl NameIndex {
         }
         self.link_of(record, &local);
         self.add_paths(&unit, &local);
-        self.add_unsafe_blocks(&unit);
+        self.add_given(&unit, &local);
+        unit.add_places(&record.u, &mut self.unsafe_blocks);
+        unit.add_places(&record.l, &mut self.lint_levels);
         self.add_cfgs(&unit);
     }
 
@@ -353,15 +390,18 @@ impl NameIndex {
         }
     }
 
-    /// Adds the unsafe blocks of a record.
-    fn add_unsafe_blocks(&mut self, unit: &UnitRecord<'_>) {
-        for [f, start, end] in &unit.record.u {
-            if let Some(name) = unit.file(*f) {
-                self.unsafe_blocks
-                    .entry(name)
-                    .or_default()
-                    .push((record_offset(*start), record_offset(*end)));
-            }
+    /// [R123-8] Adds the names that the `use` items of a record give.
+    fn add_given(&mut self, unit: &UnitRecord<'_>, local: &[usize]) {
+        for [f, item_start, item_end, start, end, target, glob] in &unit.record.g {
+            let (Some(name), Some(def)) = (unit.file(*f), local.get(record_offset(*target))) else {
+                continue;
+            };
+            self.given.entry(name).or_default().push(Given {
+                item: (record_offset(*item_start), record_offset(*item_end)),
+                name: (record_offset(*start), record_offset(*end)),
+                def: *def,
+                glob: *glob == 1,
+            });
         }
     }
 
@@ -394,7 +434,11 @@ impl NameIndex {
             list.sort_by_key(|(start, end, target)| (*start, *end, matches!(target, Target::Local)));
             list.dedup();
         }
-        for list in self.unsafe_blocks.values_mut() {
+        for list in self.unsafe_blocks.values_mut().chain(self.lint_levels.values_mut()) {
+            list.sort_unstable();
+            list.dedup();
+        }
+        for list in self.given.values_mut() {
             list.sort_unstable();
             list.dedup();
         }
@@ -458,6 +502,23 @@ impl NameIndex {
                         .or(def.span.map(|(s, _)| (s, s + 1)))
                         .is_some_and(|(s, e)| start <= s && e <= end.max(s + 1) && s < end)
             })
+    }
+
+    /// [R123-7] True if a lint level attribute of the compiler contains the range. Such an
+    /// attribute sets only the level of a lint: it has no compiled form.
+    #[must_use]
+    pub fn lint_level_at(&self, file: &str, start: usize, end: usize) -> bool {
+        self.lint_levels.get(file).into_iter().flatten().any(|(s, e)| *s <= start && end <= *e)
+    }
+
+    /// [R123-8] The names that the `use` items in the range give (each item whose place is in
+    /// the range), in the order of their places.
+    pub fn given_in(&self, file: &str, start: usize, end: usize) -> impl Iterator<Item = &Given> {
+        self.given
+            .get(file)
+            .into_iter()
+            .flatten()
+            .filter(move |given| start <= given.item.0 && given.item.1 <= end)
     }
 
     /// Each `cfg` and `cfg_attr` attribute that the compiler evaluated in the range.
@@ -551,6 +612,8 @@ mod tests {
                  {"p":"shop::m","n":"m","k":"module","s":[0,0,200]}],
             "p":[[0,20,21,-1],[0,25,26,0]],
             "u":[[0,10,30]],
+            "l":[[0,41,50]],
+            "g":[[0,100,120,110,111,0,0],[0,100,120,113,114,1,0]],
             "c":[{"r":[0,90,100],"v":false,"k":"cfg","t":"unix","s":"h"}]}"#,
         )
         .unwrap()
@@ -591,6 +654,17 @@ mod tests {
         assert!(index.unsafe_in("src/lib.rs", 41, 60));
         assert_eq!(index.cfgs_in("src/lib.rs", 80, 120).count(), 1);
         assert!(index.removes("h"));
+        // [R123-7] A range in a lint level attribute; a range that goes past it is not.
+        assert!(index.lint_level_at("src/lib.rs", 41, 50));
+        assert!(!index.lint_level_at("src/lib.rs", 41, 51));
+        assert!(!index.lint_level_at("src/other.rs", 41, 50));
+        // [R123-8] The names of a `use` item in the range, in the order of their places.
+        let given: Vec<&str> = index
+            .given_in("src/lib.rs", 100, 121)
+            .map(|given| index.defs[given.def].path.as_str())
+            .collect();
+        assert_eq!(given, ["shop::f", "shop::g"]);
+        assert_eq!(index.given_in("src/lib.rs", 101, 121).count(), 0);
         assert_eq!(
             index.def_of("src/lib.rs", 0, 40, "f", false).map(|def| def.path.as_str()),
             Some("shop::f")

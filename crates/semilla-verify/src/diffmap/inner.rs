@@ -19,15 +19,20 @@
 //! [R123-6] An entry with no MIR element of its own keeps "syntax only" (the result `no code`)
 //! when each compiled difference of its body has a cause that is not this entry (`other`).
 //!
+//! [R123-7] An attribute entry whose changed lines are each in a lint level attribute of the
+//! compiler (the name record: `AttributeKind::LintCheck`) keeps "syntax only" (the result
+//! `no code`) also when its body has a MIR change: the attribute sets only the level of a lint.
+//!
 //! [R123-3] Code that no checked configuration compiles is never "syntax only": the entry is a
 //! real edit, and its check names the condition and the option that checks it.
 
 use semilla_core::namerec::{Def, Target};
-use semilla_core::{Category, Compare, EntryKind, Fact};
+use semilla_core::{Category, Compare, EntryKind, Fact, Position};
 use semilla_syntax::Workspace;
 
 use super::control::OWN_CODE_WORDS;
 
+mod imports;
 mod other;
 
 /// [R123-1] The rule of the compare of an entry with no MIR element of its own.
@@ -44,6 +49,9 @@ const BODY_CHANGES: &str = "the body: MIR changes";
 
 /// [R123-2] The rule of a tag that follows the `equivalence:` line of its entry.
 pub(crate) const RULE_TAG: &str = "R123-2";
+
+/// [R123-7] The rule of an attribute entry with only lint level attributes.
+pub(crate) const RULE_LINT_LEVEL: &str = "R123-7";
 
 /// [R123-3] The rule of an entry of code that no checked configuration compiles.
 pub(crate) const RULE_INACTIVE: &str = "R123-3";
@@ -64,6 +72,7 @@ impl OwnCompare<'_> {
     /// Gives each entry with no compare of its own the result "no compare" and the note of the
     /// compare of its body. It runs after the kinds of the map (`diffmap::entries`).
     pub(crate) fn apply(&self, outcome: &mut crate::StepOutcome) {
+        self.imports(&mut outcome.report.facts);
         let notes: Vec<(usize, (Compare, String))> = outcome
             .report
             .facts
@@ -124,6 +133,19 @@ impl OwnCompare<'_> {
             .and_then(|flow| flow.equivalence.get(&fact.id))
             .and_then(|lines| lines.first())
             .filter(|line| !line.starts_with(EQUAL_BODY));
+        // [R123-8] A `use` line that gives the same names changes no name of its scope: a MIR
+        // change of its body has another cause.
+        if fact.check.starts_with(imports::SAME_NAMES) {
+            return line.map(|line| {
+                (
+                    Compare::NoCode,
+                    format!(
+                        "no code: the line gives the same names in the two versions, so the compare of `{item}` ({line}) has another cause ({})",
+                        imports::RULE_IMPORT_NAMES
+                    ),
+                )
+            });
+        }
         if fact.check.contains(OWN_CODE_WORDS) {
             let calls = self.calls(&Places { body: item, line: item });
             return Some((
@@ -152,6 +174,14 @@ impl OwnCompare<'_> {
             if let Some(note) = causes.note(item).filter(|_| fact.syntax_only) {
                 return Some((Compare::NoCode, note));
             }
+            if fact.syntax_only && fact.category == Category::Attribute && self.lint_levels_only(fact) {
+                return Some((
+                    Compare::NoCode,
+                    format!(
+                        "no code: the compiler parses each changed attribute of the entry as a lint level attribute: it sets only the level of a lint, and no pass after the lint pass reads it, so the MIR change of `{item}` has another cause ({RULE_LINT_LEVEL})"
+                    ),
+                ));
+            }
             return Some((
                 Compare::NoCompare,
                 format!("no compare: the compare of the body of the entry gives {line} ({RULE_TAG})"),
@@ -166,6 +196,42 @@ impl OwnCompare<'_> {
             Compare::NoCompare,
             format!("{}; the compiled code of `{reader}` that reads it changes{calls}", Self::start()),
         ))
+    }
+
+    /// [R123-7] True if each changed line of the entry has its text in a lint level attribute
+    /// of the name record of its tree. `false` with no record, or with no line.
+    fn lint_levels_only(&self, fact: &Fact) -> bool {
+        let mut seen = false;
+        let all = fact.positions.iter().all(|position| {
+            let tree = self.trees[usize::from(!position.old)];
+            self.lines(position).all(|(file, at, line)| {
+                let Some(first) = line.find(|c: char| !c.is_whitespace()) else {
+                    return true;
+                };
+                seen = true;
+                tree.names
+                    .get()
+                    .is_some_and(|names| names.lint_level_at(file, at + first, at + line.trim_end().len()))
+            })
+        });
+        all && seen
+    }
+
+    /// The lines of a position in the text of its tree: the file, the byte offset of the line,
+    /// and the line.
+    fn lines<'b>(&'b self, position: &'b Position) -> impl Iterator<Item = (&'b str, usize, &'b str)> {
+        let tree = self.trees[usize::from(!position.old)];
+        let text = tree.rust_files.get(&position.file).map_or("", String::as_str);
+        text.split_inclusive('\n')
+            .scan(0, |start, line| {
+                let at = *start;
+                *start += line.len();
+                Some((at, line))
+            })
+            .enumerate()
+            .filter(move |(index, _)| (position.start..=position.end).contains(&(index + 1)))
+            .map(|(_, found)| found)
+            .map(move |(at, line)| (position.file.as_str(), at, line))
     }
 
     /// The definitions that the names in the place of an item resolve to, by the name record of

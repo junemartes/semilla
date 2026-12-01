@@ -50,8 +50,8 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       affected bodies: depot::bump (with 1 other edit of this body)
       graph: same graph (the edit keeps the control flow)
       equivalence: MIR changes alone; the body: MIR changes
-  ◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): parameter of `depot::bump` `n: &mut Block` → `n: &mut usize` (the public API can change: a different crate can use the item) [declaration · code different]
-      proposed by Semilla, not confirmed by the agent: a changed declaration; the entry has no line of a use; to confirm it: `s.changed(after::depot::bump, "");`
+  ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): parameter of `depot::bump` `n: &mut Block` → `n: &mut usize` (the public API can change: a different crate can use the item) [declaration · code different]
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.changed(after::depot::bump, "");`
       affected bodies: depot::bump (with 1 other edit of this body)
       through: `depot::bump` (1 body)
       graph: same graph (the edit keeps the control flow)
@@ -67,5 +67,5 @@ remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no proposal; 4 proposed b
 === positions
 ◆ f2 replace (Semilla; R90.2-2, 2 changed MIR elements): changed expression `1 as Block` → `1_usize` at `depot::bump/S0/rhs/args[0]` [semantics · code different]
     lines: src/lib.rs:4, src/lib.rs:-4
-◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): parameter of `depot::bump` `n: &mut Block` → `n: &mut usize` (the public API can change: a different crate can use the item) [declaration · code different]
+◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): parameter of `depot::bump` `n: &mut Block` → `n: &mut usize` (the public API can change: a different crate can use the item) [declaration · code different]
     lines: src/lib.rs:3, src/lib.rs:-3
