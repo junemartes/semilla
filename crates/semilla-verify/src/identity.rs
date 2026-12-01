@@ -1260,7 +1260,7 @@ fn pair_diff_facts(failed: &StepOutcome, pair: &Candidate, known: &BTreeSet<Stri
             },
             note: doc_test
                 .as_ref()
-                .map(|_| format!("{} Semilla does not compile a doc test", crate::uncompiled::NO_COMPARE)),
+                .map(|_| format!("{} {}", crate::uncompiled::NO_COMPARE, crate::facts::DOC_TEST_COMPARE)),
             affected,
             // [R92.4-1] The line of the edit: the fact has an edit of its own.
             positions: edit

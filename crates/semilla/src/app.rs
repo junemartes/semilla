@@ -375,6 +375,21 @@ impl semilla_verify::BodyOracle for Guard<'_> {
         }
     }
 
+    /// [R123-12] A step that this command does not build has the doc test record of each
+    /// version that the store has; each other version waits for the record.
+    fn doc_tests(&self, step: &Step) -> Option<[semilla_core::doctests::DocTestState; 2]> {
+        use semilla_core::doctests::DocTestState;
+        match self.on(step) {
+            Some(inner) => inner.doc_tests(step),
+            None if step.syntax_only => None,
+            None => Some(
+                self.stored
+                    .stored_units(step)
+                    .map(|units| units.map_or(DocTestState::Waits, |units| semilla_verify::expand::ExpansionUnit::doc_test_state(&units))),
+            ),
+        }
+    }
+
     /// [R112.2-6] A step that this command does not build has the name record of each version
     /// that the store has (the same reader as the front end record); each other version has no
     /// index, so its names wait.

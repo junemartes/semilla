@@ -283,6 +283,7 @@ fn text_edit(before: &Item, after: &Item, old: String, new: String, line: usize)
         line,
         note: None,
         refactor: None,
+        doc_tests: None,
     }
 }
 

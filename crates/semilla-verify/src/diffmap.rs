@@ -1196,7 +1196,8 @@ pub(crate) fn entries(outcome: &mut StepOutcome, trees: [&Workspace; 2]) {
             }
         };
         fact.kind = Some(kind);
-        fact.syntax_only = syntax_only;
+        // [R123-14] A doc test is compiled code of a test target: its entry is never "syntax only".
+        fact.syntax_only = syntax_only && fact.part != "doc test";
         fact.check = check;
         fact.check_head = start;
         // [R94.3-2] [R94.4-3] A transformation whose parts depend on each other.

@@ -6,7 +6,10 @@ use std::process::Command;
 use anyhow::{Context, Result, bail};
 
 mod check_build;
+mod doctests;
 pub mod units;
+
+pub use doctests::doctests_file;
 
 /// The toolchain file of the semilla workspace. The driver links to this exact nightly, so the
 /// checked workspace must use the same toolchain (the metadata of its crates must match).
@@ -861,6 +864,23 @@ pub fn run_cargo_check_delta_config_with<L: UnitListener>(
     built.other.sort();
     known.extend(units);
     save(&known)?;
+    // [R123-12] The doc test record of each library of the tree.
+    if level == "n0" {
+        doctests::DocRun {
+            run: CheckRun {
+                workspace,
+                level,
+                out,
+                target_dir,
+                nonce: &fingerprint,
+                mode: Mode::Json,
+                config,
+                trait_table: false,
+            },
+            check: &stdout,
+        }
+        .record()?;
+    }
     Ok(built)
 }
 
@@ -1053,11 +1073,13 @@ pub fn front_file(unit: &str) -> String {
 }
 
 /// [R112.1-1] The name of the record file of the unit of a front end record
-/// (`k.lib.1a2b.front.json` is the record of `k.lib.1a2b.jsonl`), or of a file of the macro
+/// (`k.lib.1a2b.front.json` is the record of `k.lib.1a2b.jsonl`), of a doc test record
+/// (R123-12), or of a file of the macro
 /// record (`k.lib.1a2b.macros.json` and `k.lib.1a2b.macros.nodes`, R117.1-1). `None`: the file
 /// is no such record.
 fn front_unit(name: &str) -> Option<String> {
     name.strip_suffix(".front.json")
+        .or_else(|| name.strip_suffix(".doctests.json"))
         .or_else(|| name.strip_suffix(".macros.json"))
         .or_else(|| name.strip_suffix(".macros.nodes"))
         .map(|stem| format!("{stem}.jsonl"))

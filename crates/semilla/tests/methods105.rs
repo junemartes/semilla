@@ -360,3 +360,33 @@ fn the_kind_of_a_changed_const_waits_for_the_name_record_in_a_fast_step() {
     assert_eq!(code, 0, "{out}");
     assert!(!out.contains("R120.7-3"), "{out}");
 }
+
+#[test]
+fn the_doc_tests_of_a_fast_step_wait_for_the_record_or_come_from_the_store() {
+    // [R123-12] With `--fast` and no record in the store, the doc tests of a doc edit wait for the
+    // doc test record of rustdoc: no guess. After a full step and `semilla undo`, the fast step
+    // of the same trees reads the record of the store.
+    let old = "/// Doubles.\npub fn double(x: u32) -> u32 {\n    x.wrapping_mul(2)\n}\n";
+    let new = "/// Doubles.\n///\n/// ```\n/// assert_eq!(shop::double(2), 4);\n/// ```\npub fn double(x: u32) -> u32 {\n    x.wrapping_mul(2)\n}\n";
+    let fast = ["step", "docs", "--fast"];
+    let dir = common::TestDir::new();
+    let repo = repo_with(dir.path(), [old, new]);
+    let (code, out) = run_with(&repo, &fast, &[("SEMILLA_NO_WORKER", "1")]);
+    assert_eq!(code, 0, "{out}");
+    assert!(
+        out.contains("doc comment of `shop::double` changed; the doc tests wait for the doc test record of rustdoc"),
+        "{out}"
+    );
+    assert!(!out.contains("doc test of `shop::double` added"), "{out}");
+    let dir = common::TestDir::new();
+    let repo = repo_with(dir.path(), [old, new]);
+    let (code, out) = run_with(&repo, &["step", "docs"], &[]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("doc test of `shop::double` added [docs · no compare]"), "{out}");
+    let (code, out) = run_with(&repo, &["undo"], &[]);
+    assert_eq!(code, 0, "{out}");
+    let (code, out) = run_with(&repo, &fast, &[("SEMILLA_NO_WORKER", "1")]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("doc test of `shop::double` added [docs · no compare]"), "{out}");
+    assert!(!out.contains("wait for the doc test record"), "{out}");
+}

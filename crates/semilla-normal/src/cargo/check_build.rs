@@ -46,6 +46,13 @@ impl Folders {
             Mode::Json => drop(command.arg("--message-format=json")),
         }
         command.args(run.config.cargo_args());
+        self.environment(command, run, root, driver, forms);
+    }
+
+    /// The target folder, the working folder, and the environment of a cargo command of the
+    /// build: the check build and the doc test record of its tree (R123-12) get the same
+    /// values, so cargo finds each unit of the check fresh for the run of rustdoc.
+    pub(super) fn environment(&self, command: &mut Command, run: CheckRun<'_>, root: &Path, driver: &Path, forms: bool) {
         command.arg("--target-dir").arg(&self.target_dir).current_dir(run.workspace);
         // A new environment: no variable of the Semilla command goes to the build. So the records
         // of a tree depend only on the tree and on the settings in `settings_key`.

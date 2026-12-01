@@ -24,13 +24,13 @@ accepted: step 0 "the change" stored in group G1 "the change"
 build check: passes (the build of the compiled check)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed lines: 4; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 4; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 4 (1 statement); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 0 real edits, 0 not mapped
-  syntax only:
+  changed lines: 4; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 4; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 4 (1 statement); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped
+  real edits:
   item `depot::level`:
-  ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): doc test of `depot::level` added [docs · no compare]
-      proposed by Semilla, not confirmed by the agent: syntax only (docs), and Semilla did not compare its compiled code (`no compare`); to confirm it: `s.changed("depot::level", "");`
-      note: no compare: Semilla does not compile a doc test
-      changed doc lines (a code block of the docs is the code of a doc test; `-` old, `+` new):
+  ◆ f1 replace (Semilla; R90.2-6, no MIR element; the matcher): doc test of `depot::level` added [docs · no compare]
+      proposed by Semilla, not confirmed by the agent: an edit with no compare of its compiled code: Semilla does not say that the compiled code is equal; the note gives the cause; to confirm it: `s.changed("depot::level", "");`
+      note: no compare: the build check of the step does not compile doc tests (`cargo test --doc` compiles them)
+      changed doc lines (`-` old, `+` new):
         @@ line 2 @@
         + ///
         + /// ```
@@ -42,5 +42,5 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
 
 remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no proposal; 4 proposed by Semilla (1 statement)
 === positions
-◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): doc test of `depot::level` added [docs · no compare]
+◆ f1 replace (Semilla; R90.2-6, no MIR element; the matcher): doc test of `depot::level` added [docs · no compare]
     lines: src/lib.rs:2-5

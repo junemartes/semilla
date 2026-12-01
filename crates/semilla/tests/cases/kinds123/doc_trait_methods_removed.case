@@ -1,0 +1,73 @@
+note: a trait gets a doc comment with no code block, and two methods with doc tests go away: no doc test of the trait changes
+=== both Cargo.toml
+[package]
+name = "depot"
+version = "0.1.0"
+edition = "2021"
+=== old src/lib.rs
+pub trait Tank {
+    /// Fills the tank.
+    ///
+    /// ```
+    /// assert_eq!(2 + 2, 4);
+    /// ```
+    fn fill(&mut self) {}
+
+    /// Empties the tank.
+    ///
+    /// ```
+    /// assert_eq!(3 + 3, 6);
+    /// ```
+    fn drain(&mut self) {}
+
+    fn level(&self) -> u32;
+}
+=== new src/lib.rs
+/// A tank of water. Its level is in liters.
+pub trait Tank {
+    fn level(&self) -> u32;
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
+    MIR changes with no claim: `depot::Tank::drain` (src/lib.rs:14): a removed body: `#[removed(depot::Tank::drain)] fn drain_removed() -> bool { … }`
+    MIR changes with no claim: `depot::Tank::fill` (src/lib.rs:7): a removed body: `#[removed(depot::Tank::fill)] fn fill_removed() -> bool { … }`
+  changed lines: 15; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 15; guaranteed by Semilla: 1 (1 entry); proposed by Semilla: 14 (2 statements); no proposal: 0 (0 hunks); changed nodes: 3 in 3 entries, 2 real edits, 0 not mapped; control-flow changes: 6 in entries (0 implicit), 0 in the section of R92.4-1
+  real edits:
+  item `depot::Tank::drain`:
+  ◆ f2 delete (Semilla; R90.2-3, a body of the old MIR only): removed `depot::Tank::drain` (the public API changes: a different crate can no longer use the item) [removed · code different]
+      proposed by Semilla, not confirmed by the agent: removed code with no partner: the item `depot::Tank::drain`; Semilla found no partner; to confirm it: `s.removed(before::depot::Tank::drain, "");`
+      affected bodies: depot::Tank::drain
+      graph: −1 body, −1 return, −1 arrow
+      control flow: − graph of `depot::Tank::drain`: 2 points, 1 arrow (semilla expand --step 0)
+      ! public API: the compare does not cover the code of a different crate
+  item `depot::Tank::fill`:
+  ◆ f3 delete (Semilla; R90.2-3, a body of the old MIR only): removed `depot::Tank::fill` (the public API changes: a different crate can no longer use the item) [removed · code different]
+      proposed by Semilla, not confirmed by the agent: removed code with no partner: the item `depot::Tank::fill`; Semilla found no partner; to confirm it: `s.removed(before::depot::Tank::fill, "");`
+      affected bodies: depot::Tank::fill
+      graph: −1 body, −1 return, −1 arrow
+      control flow: − graph of `depot::Tank::fill`: 2 points, 1 arrow (semilla expand --step 0)
+      ! public API: the compare does not cover the code of a different crate
+  syntax only:
+  item `depot::Tank`:
+  ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): added docs `/// A tank of water. Its level is in liters.` [docs · no code]
+      guaranteed by Semilla: syntax only: no MIR element (docs)
+  cover: each of the 15 changed line(s) is in a fact
+  map check: 2 compiled difference(s): 2 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  control flow: 2 bodies
+    depot::Tank::drain (src/lib.rs:14): graph removed: 2 points, 1 arrow
+    depot::Tank::fill (src/lib.rs:7): graph removed: 2 points, 1 arrow
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+remaining diff: 0 hunk(s), 0 of 15 changed line(s) with no proposal; 14 proposed by Semilla (2 statements)
+=== positions
+◆ f2 delete (Semilla; R90.2-3, a body of the old MIR only): removed `depot::Tank::drain` (the public API changes: a different crate can no longer use the item) [removed · code different]
+    lines: src/lib.rs:-8-15
+◆ f3 delete (Semilla; R90.2-3, a body of the old MIR only): removed `depot::Tank::fill` (the public API changes: a different crate can no longer use the item) [removed · code different]
+    lines: src/lib.rs:-2-7
+◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): added docs `/// A tank of water. Its level is in liters.` [docs · no code]
+    lines: src/lib.rs:1

@@ -1371,6 +1371,7 @@ pub(crate) fn read_expansions(folder: &Path) -> Option<Vec<semilla_verify::expan
             names: unit.names.map(Arc::new),
             front: front_record(&file),
             macros: macros_index(&file),
+            doc_tests: doc_test_record(&file),
         });
     }
     Some(out)
@@ -1381,6 +1382,13 @@ pub(crate) fn front_record(file: &Path) -> Option<Arc<semilla_core::front::Recor
     let name = file.file_name()?.to_string_lossy();
     let text = std::fs::read_to_string(file.with_file_name(semilla_normal::front_file(&name))).ok()?;
     semilla_core::front::Record::parse(&text).map(Arc::new)
+}
+
+/// [R123-12] The doc test record of rustdoc for the unit of a record file, or `None`.
+pub(crate) fn doc_test_record(file: &Path) -> Option<Arc<semilla_core::doctests::Record>> {
+    let name = file.file_name()?.to_string_lossy();
+    let text = std::fs::read_to_string(file.with_file_name(semilla_normal::doctests_file(&name))).ok()?;
+    semilla_core::doctests::Record::parse(&text).map(Arc::new)
 }
 
 /// [R112.2-9] The name record of the unit of a record file (the first line of the file), or
@@ -1414,6 +1422,7 @@ fn generic_expansions(folder: &Path) -> Option<Vec<semilla_verify::expand::Expan
             .map(|unit| semilla_verify::expand::ExpansionUnit {
                 front: front_record(&folder.join(format!("{}.jsonl", unit.target))),
                 macros: macros_index(&folder.join(format!("{}.jsonl", unit.target))),
+                doc_tests: doc_test_record(&folder.join(format!("{}.jsonl", unit.target))),
                 config: String::new(),
                 target: unit.target,
                 package: unit.package,
