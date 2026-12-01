@@ -1,0 +1,47 @@
+note: an item under `#[cfg(doctest)]` holds the text of `README.md` as its doc: the build check does not compile the item, and rustdoc lists its doc tests (rustdoc sets `cfg(doctest)` in its list of doc tests, as `cargo test --doc` does); limit: the file entry keeps its spotlight and reads no record
+=== both Cargo.toml
+[package]
+name = "depot"
+version = "0.1.0"
+edition = "2021"
+=== old README.md
+# Depot
+
+```
+assert_eq!(depot::level(1), 2);
+```
+=== new README.md
+# Depot
+
+```
+assert_eq!(depot::level(2), 3);
+```
+=== both src/lib.rs
+/// Gives the level.
+pub fn level(n: u32) -> u32 {
+    n + 1
+}
+
+#[doc = include_str!("../README.md")]
+#[cfg(doctest)]
+pub struct ReadmeDoctests;
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  changed lines: 2; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); changed nodes: 0 in 1 entries, 1 real edits, 0 not mapped
+  real edits:
+  file `README.md`:
+  ◆ f1 replace (Semilla; R90.3-2, a file edit (no tree)): README.md: changed [file · no code]
+      proposed by Semilla, not confirmed by the agent: a spotlight: a doc attribute includes this file (`#[doc = include_str!(…)]`): its doc tests run in `cargo test`; to confirm it: `s.reason_for("README.md:", "");`
+      ! spotlight: a doc attribute includes this file (`#[doc = include_str!(…)]`): its doc tests run in `cargo test`; it needs a reason: --reason 'README.md:=…'
+  cover: each of the 2 changed line(s) is in a fact
+  map check: 0 compiled difference(s): 0 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 2 proposed by Semilla (1 statement)
+=== positions
+◆ f1 replace (Semilla; R90.3-2, a file edit (no tree)): README.md: changed [file · no code]
+    lines: README.md:4, README.md:-4

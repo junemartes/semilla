@@ -1,0 +1,49 @@
+note: control: the included file changes only its text outside the code block: the doc tests of the record stay equal; limit: the file entry keeps its spotlight and reads no record
+=== both Cargo.toml
+[package]
+name = "depot"
+version = "0.1.0"
+edition = "2021"
+=== old GAUGE.md
+The gauge of a tank.
+
+```
+let _ = depot::Gauge;
+```
+=== new GAUGE.md
+The gauge of a full tank.
+
+```
+let _ = depot::Gauge;
+```
+=== both src/lib.rs
+/// Gives the level.
+pub fn level(n: u32) -> u32 {
+    n + 1
+}
+
+#[doc = include_str!("../GAUGE.md")]
+pub struct Gauge;
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  changed lines: 2; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); changed nodes: 0 in 1 entries, 1 real edits, 0 not mapped
+  real edits:
+  file `GAUGE.md`:
+  ◆ f1 replace (Semilla; R90.3-2, a file edit (no tree)): GAUGE.md: changed [file · no code]
+      proposed by Semilla, not confirmed by the agent: a spotlight: a doc attribute includes this file (`#[doc = include_str!(…)]`): its doc tests run in `cargo test`; to confirm it: `s.reason_for("GAUGE.md:", "");`
+      expansion: `include_str!("../GAUGE.md")` at `depot::Gauge` (src/lib.rs:6): expansion changed: only the context of the call changes: the file `GAUGE.md` (`include_str!("../GAUGE.md")`); changed code `tank` → `full tank`
+      ! spotlight: a doc attribute includes this file (`#[doc = include_str!(…)]`): its doc tests run in `cargo test`; it needs a reason: --reason 'GAUGE.md:=…'
+  cover: each of the 2 changed line(s) is in a fact
+  map check: 0 compiled difference(s): 0 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  expansions: 1 changed
+    `include_str!("../GAUGE.md")` at `depot::Gauge` (src/lib.rs:6): expansion changed: `macro include_str` (crate core): only the context of the call changes: the file `GAUGE.md` (`include_str!("../GAUGE.md")`); changed code `tank` → `full tank`; the code of the call reads `GAUGE.md`, which the step changes
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 2 proposed by Semilla (1 statement)
+=== positions
+◆ f1 replace (Semilla; R90.3-2, a file edit (no tree)): GAUGE.md: changed [file · no code]
+    lines: GAUGE.md:1, GAUGE.md:-1
