@@ -50,6 +50,8 @@ struct Causes<'a> {
     comments: BTreeSet<String>,
     /// [R124-3] The verdicts of the equal-MIR check of each body, by the name of the body.
     verdicts: &'a BTreeMap<String, Vec<(String, crate::equiv::Verdict)>>,
+    /// [R128-11] The names of the bodies whose MIR texts differ.
+    texts_differ: BTreeSet<&'a str>,
 }
 
 /// [R120.2-1] The edits of one entry and the items that they change on each side: the item of
@@ -167,6 +169,9 @@ struct Key<'a> {
     uses: [BTreeSet<String>; 2],
     /// [R120.8-1] The fields and the held types of the changed MIR elements of the body.
     fields: fields::BodyFields,
+    /// [R128-11] True for a body whose MIR texts are equal: its difference comes only from the
+    /// definitions that the text names, never from an edit or an expansion inside its text.
+    equal_text: bool,
 }
 
 impl Key<'_> {
@@ -374,16 +379,19 @@ impl Causes<'_> {
         let [definition, call] = by_macro;
         add(definition, "the code of a changed macro definition");
         add(call, "the input of the macro call changes");
+        // [R128-11] An expansion or an edit inside the text of a body with an equal MIR text
+        // changes none of its compiled code: only the definitions that the text names can.
+        let own_text = !key.equal_text;
         add(
             self.flow
                 .expansions
                 .iter()
-                .filter(|site| site.bodies.iter().any(|line| line.starts_with(&format!("{name} ("))))
+                .filter(|site| own_text && site.bodies.iter().any(|line| line.starts_with(&format!("{name} ("))))
                 .flat_map(|site| site.owners.iter().cloned())
                 .collect(),
             "the expansion of a macro call",
         );
-        let parents = parents(name);
+        let parents: Vec<String> = parents(name).into_iter().filter(|_| own_text).collect();
         add(
             ids(self
                 .flow
@@ -419,6 +427,7 @@ impl Causes<'_> {
                     one_side: false,
                     uses: Default::default(),
                     fields: fields::BodyFields::default(),
+                    equal_text: false,
                 })
                 .filter(|callee| self.edit(callee))
                 .flat_map(|callee| self.own_entries(&callee))
@@ -431,15 +440,22 @@ impl Causes<'_> {
         // that the compiler makes and that no compare of an entry sees, so an entry with the
         // compare "no code" counts here, as on the dependences that read a MIR place (R120.1-2).
         let glue = self.verdict_names(name, crate::equiv::CHANGED_GLUE);
-        add(
-            self.facts
-                .iter()
-                .zip(&self.changed)
-                .filter(|(fact, changed)| placed(fact) && changed.items.iter().any(|items| glue.iter().any(|ty| items.contains(ty))))
-                .map(|(fact, _)| fact.id.clone())
-                .collect(),
-            "the drop glue of a type that it drops changes",
-        );
+        add(self.changing(&glue), "the drop glue of a type that it drops changes");
+        // [R128-9] The layout of a type that the body reads through code from outside the
+        // workspace changes with the entries that change the type, as the glue above.
+        let layouts = self.verdict_names(name, crate::equiv::CHANGED_LAYOUT);
+        add(self.changing(&layouts), "the layout of a type that it reads changes");
+    }
+
+    /// [R128-3] [R128-9] The entries with a place that change one of the types: a field or a
+    /// variant changes its parent (rule 3 of design 44), on the side of either record.
+    fn changing(&self, types: &[String]) -> Vec<String> {
+        self.facts
+            .iter()
+            .zip(&self.changed)
+            .filter(|(fact, changed)| placed(fact) && changed.items.iter().any(|items| types.iter().any(|ty| items.contains(ty))))
+            .map(|(fact, _)| fact.id.clone())
+            .collect()
     }
 
     /// The changed callees of a body: the end of each chain of the closure of the changed bodies
@@ -530,6 +546,7 @@ impl Causes<'_> {
             one_side: matches!(body.status, crate::BodyStatus::BeforeOnly | crate::BodyStatus::AfterOnly),
             uses,
             fields: fields::BodyFields::of(body.elements.as_ref(), &self.places, self.sides),
+            equal_text,
         };
         let place = body
             .span
@@ -544,8 +561,14 @@ impl Causes<'_> {
         // change comes from a callee or a constant, so the class is not direct. A nested body of
         // the body (its closure, its coroutine) is a part of it: when each changed callee is one,
         // an edit in the body is its direct cause.
+        // [R128-11] Only a nested body whose own MIR text differs carries an edit of the body: a
+        // nested body with an equal text changes through its own callees, which the classes
+        // below give.
         let inlined = self.verdict_names(&body.name, crate::equiv::CHANGED_CALLEE);
-        let nested = !inlined.is_empty() && inlined.iter().all(|callee| within(callee, &body.name));
+        let nested = !inlined.is_empty()
+            && inlined
+                .iter()
+                .all(|callee| within(callee, &body.name) && self.texts_differ.contains(callee.as_str()));
         if (!equal_text || nested) && self.edit(&key) {
             // The entries of a direct difference are the entries of its edits; the map check
             // reads them (each one "syntax only" is a mismatch of part 2).
@@ -674,6 +697,12 @@ pub(crate) fn apply(input: &crate::StepInput, outcome: &mut crate::StepOutcome) 
         sides: [input.before, input.after],
         comments,
         verdicts: &outcome.verdicts,
+        texts_differ: outcome
+            .bodies
+            .iter()
+            .filter(|body| !matches!(body.status, crate::BodyStatus::Equal { .. }))
+            .map(|body| body.name.as_str())
+            .collect(),
     };
     let differences: Vec<CompiledDifference> = outcome
         .bodies

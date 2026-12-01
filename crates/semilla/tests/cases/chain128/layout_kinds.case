@@ -1,0 +1,102 @@
+note: design 128 (R128-9): the ways by which a body reads a layout through code from outside the workspace: `size_of_val` (an intrinsic in the library), `transmute` of an enum whose discriminant changes, and `Vec::push` (the constants of the size and the layout); control: `count` reads no layout
+=== both Cargo.toml
+[package]
+name = "k"
+version = "0.1.0"
+edition = "2021"
+=== old src/lib.rs
+pub struct Plain {
+    pub id: u32,
+}
+
+#[derive(Clone, Copy)]
+#[repr(u8)]
+pub enum Tag {
+    A = 1,
+    B = 2,
+}
+
+pub fn val_size(p: &Plain) -> usize {
+    std::mem::size_of_val(p)
+}
+
+pub fn tag_bits(t: Tag) -> u8 {
+    unsafe { std::mem::transmute::<Tag, u8>(t) }
+}
+
+pub fn push(v: &mut Vec<Plain>, p: Plain) {
+    v.push(p)
+}
+
+pub fn count(items: &[Plain]) -> usize {
+    items.len()
+}
+=== new src/lib.rs
+pub struct Plain {
+    pub id: u32,
+    pub big: u64,
+}
+
+#[derive(Clone, Copy)]
+#[repr(u8)]
+pub enum Tag {
+    A = 3,
+    B = 2,
+}
+
+pub fn val_size(p: &Plain) -> usize {
+    std::mem::size_of_val(p)
+}
+
+pub fn tag_bits(t: Tag) -> u8 {
+    unsafe { std::mem::transmute::<Tag, u8>(t) }
+}
+
+pub fn push(v: &mut Vec<Plain>, p: Plain) {
+    v.push(p)
+}
+
+pub fn count(items: &[Plain]) -> usize {
+    items.len()
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  changed bodies: 0 equal MIR, 0 explained by claims, 3 MIR changes with no claim
+    MIR changes with no claim: `k::push` (src/lib.rs:21): the same MIR text; a changed layout: `k::Plain`; a type of the signature changes (the type `Plain` changes: `k::Plain`: + `big: u64`): `#[same(k::push)] fn push(mut v_before: Vec<before::k::Plain>, mut v_after: Vec<after::k::Plain>, p_before:… (291 characters more; `semilla expand --step 0` shows the full line) …:push)] fn push_change() -> bool { … }` or `#[different(k::push)] fn push_different() -> bool { … }`
+    MIR changes with no claim: `k::tag_bits` (src/lib.rs:17): a type of the signature changes (the type `Tag` changes: `k::Tag`: `enum Tag { }` → `enum Tag { }`): `#[same(k::tag_bits)] fn tag_bits(t_before: before::k::Tag, t_after: after::k::Tag) -> bool { !(same(&t_before, &t_after)) || after::k::tag_bits(t_after) == before::k::tag_bits(t_before) }`; a difference: `#[change(k::tag_bits)] fn tag_bits_change() -> bool { … }` or `#[different(k::tag_bits)] fn tag_bits_different() -> bool { … }`
+    MIR changes with no claim: `k::val_size` (src/lib.rs:13): the same MIR text; a changed layout: `k::Plain`; a type of the signature changes (the type `Plain` changes: `k::Plain`: + `big: u64`): `#[same(k::val_size)] fn val_size(p_before: &before::k::Plain, p_after: &after::k::Plain) -> bool { !(s… (134 characters more; `semilla expand --step 0` shows the full line) …al_size_change() -> bool { … }` or `#[different(k::val_size)] fn val_size_different() -> bool { … }`
+  changed lines: 3; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 3; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 3 (2 statements); no proposal: 0 (0 hunks); changed nodes: 3 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
+  real edits:
+  item `k::Plain.big`:
+  ◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies; 2 nodes): field `k::Plain.big` added: `u64` (the public API can change: a different crate can use the item) [added · no code]
+      proposed by Semilla, not confirmed by the agent: a new shape of the data: a field, a variant, or the members of a type change; Semilla does not derive the relation of the old and the new values; to confirm it: `s.added("k::Plain.big", "");`
+      ! public API: the compare does not cover the code of a different crate
+  item `k::Tag::A`:
+  ◆ f2 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): discriminant of `k::Tag::A`: `A = 1` → `A = 3` (the public API can change: a different crate can use the item) [declaration · code different]
+      proposed by Semilla, not confirmed by the agent: a new shape of the data: a field, a variant, or the members of a type change; Semilla does not derive the relation of the old and the new values; to confirm it: `s.changed("k::Tag::A", "");`
+      affected bodies: k::tag_bits
+      through: `k::Tag` (1 body), `k::tag_bits` (1 body)
+      graph: same graph (the edit keeps the control flow)
+      ! public API: the compare does not cover the code of a different crate
+      ! unsafe code: the changed body has an `unsafe` block
+  cover: each of the 3 changed line(s) is in a fact
+  map check: 3 compiled difference(s): 0 direct, 3 indirect, 0 with no cause in the source; 0 mismatch(es)
+    indirect: `k::push` (src/lib.rs:21): possible cause f1 (the layout of a type that it reads changes)
+    indirect: `k::tag_bits` (src/lib.rs:17): possible cause f2 (the body names a changed symbol)
+    indirect: `k::val_size` (src/lib.rs:13): possible cause f1 (the layout of a type that it reads changes)
+  control flow: 3 bodies
+    k::push (src/lib.rs:21): same graph; no edit in the body; reads a changed layout: `k::Plain` (size 4 align 4 → size 16 align 8); MIR changes (the same MIR text; a changed layout: `k::Plain`)
+    k::tag_bits (src/lib.rs:17): same graph; no edit in the body; MIR changes
+    k::val_size (src/lib.rs:13): same graph; no edit in the body; reads a changed layout: `k::Plain` (size 4 align 4 → size 16 align 8); MIR changes (the same MIR text; a changed layout: `k::Plain`)
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+remaining diff: 0 hunk(s), 0 of 3 changed line(s) with no proposal; 3 proposed by Semilla (2 statements)
+=== positions
+◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies; 2 nodes): field `k::Plain.big` added: `u64` (the public API can change: a different crate can use the item) [added · no code]
+    lines: src/lib.rs:3
+◆ f2 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): discriminant of `k::Tag::A`: `A = 1` → `A = 3` (the public API can change: a different crate can use the item) [declaration · code different]
+    lines: src/lib.rs:9, src/lib.rs:-8

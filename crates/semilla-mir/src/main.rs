@@ -233,6 +233,10 @@ struct BodyRecord {
     /// [R128-2] The drop glue of each type of the workspace that the body can drop. At n0 only.
     #[serde(rename = "gl", skip_serializing_if = "Vec::is_empty")]
     glue: Vec<graph::glue::GlueUse>,
+    /// [R128-9] The layout of each type of the workspace that the body reads through code from
+    /// outside the workspace. At n0 only, for a body with no generic parameter.
+    #[serde(rename = "ly", skip_serializing_if = "Vec::is_empty")]
+    layouts: Vec<instances::library::LayoutUse>,
     /// The types in the parameters of a function (see `reach::note_inputs`). At n0 only.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     param_types: Vec<DropType>,
@@ -1055,6 +1059,7 @@ fn add_forms(found: &mut BodyRecord, item: CrateItem, body: &Body) {
         let walk = guarded(|| instances::RootInstances::of(item, body)).unwrap_or_default();
         found.inst = walk.inst;
         found.lib = walk.lib;
+        found.layouts = walk.layouts;
     }
     found.dyn_casts = guarded(|| instances::dyn_casts(body)).unwrap_or_default();
 }
@@ -1175,6 +1180,7 @@ fn failed_record(name: String, level: Level, target: &str) -> BodyRecord {
         drop_of: None,
         tm: None,
         glue: Vec::new(),
+        layouts: Vec::new(),
         live_callees: None,
         sure_callees: None,
         sure_ends: None,
@@ -1602,6 +1608,7 @@ fn record(
         drop_of: None,
         tm: None,
         glue: Vec::new(),
+        layouts: Vec::new(),
         live_callees: None,
         sure_callees: None,
         sure_ends: None,

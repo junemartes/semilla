@@ -1,4 +1,4 @@
-note: design 128 (R128-2): a generic body drops a `T`; its glue is a fact of each instance, so the record of the generic body has no glue of `T`; the caller that makes the instance names the type in the generic arguments of its call, and its record has the glue
+note: design 128 (R128-2, R128-10): a generic body drops a `T`; its glue is a fact of each instance, so the record of the generic body has no glue of `T`; the caller that makes the instance names the type in the generic arguments of its call, and its record has the glue: `k::run` passes the `Request` to `consume::<Request>` with no `drop` point of its own, and it has a line with the changed glue; `k::both` also drops a `Request`
 === both Cargo.toml
 [package]
 name = "k"
@@ -45,8 +45,9 @@ accepted: step 0 "the change" stored in group G1 "the change"
 build check: passes (the build of the compiled check)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
+  changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
     MIR changes with no claim: `k::both` (src/lib.rs:15): the same MIR text; a changed drop glue: `k::Request`; a type of the signature changes (the type `Request` changes: `k::Request`: + `tags: Vec < String >`): `#[same(k::both)] fn both(request_before: before::k::Request, request_after: after::k:… (289 characters more; `semilla expand --step 0` shows the full line) …:both)] fn both_change() -> bool { … }` or `#[different(k::both)] fn both_different() -> bool { … }`
+    MIR changes with no claim: `k::run` (src/lib.rs:11): the same MIR text; a changed drop glue: `k::Request`; a type of the signature changes (the type `Request` changes: `k::Request`: + `tags: Vec < String >`): `#[same(k::run)] fn run(request_before: before::k::Request, request_after: after::k::Re… (150 characters more; `semilla expand --step 0` shows the full line) …e(k::run)] fn run_change() -> bool { … }` or `#[different(k::run)] fn run_different() -> bool { … }`
   changed lines: 1; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 1; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 1 (1 statement); no proposal: 0 (0 hunks); changed nodes: 2 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 1 in the section of R92.4-1
   real edits:
   item `k::Request.tags`:
@@ -54,10 +55,12 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       proposed by Semilla, not confirmed by the agent: a new shape of the data: a field, a variant, or the members of a type change; Semilla does not derive the relation of the old and the new values; to confirm it: `s.added("k::Request.tags", "");`
       ! public API: the compare does not cover the code of a different crate
   cover: each of the 1 changed line(s) is in a fact
-  map check: 1 compiled difference(s): 0 direct, 1 indirect, 0 with no cause in the source; 0 mismatch(es)
+  map check: 2 compiled difference(s): 0 direct, 2 indirect, 0 with no cause in the source; 0 mismatch(es)
     indirect: `k::both` (src/lib.rs:15): possible cause f1 (the drop glue of a type that it drops changes)
-  control flow: 1 body
+    indirect: `k::run` (src/lib.rs:11): possible cause f1 (the drop glue of a type that it drops changes)
+  control flow: 2 bodies
     k::both (src/lib.rs:15): same structure: 1 changed `drop` point; no edit in the body; MIR changes (the same MIR text; a changed drop glue: `k::Request`)
+    k::run (src/lib.rs:11): same graph; no edit in the body; MIR changes (the same MIR text; a changed drop glue: `k::Request`)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 remaining diff: 0 hunk(s), 0 of 1 changed line(s) with no proposal; 1 proposed by Semilla (1 statement)

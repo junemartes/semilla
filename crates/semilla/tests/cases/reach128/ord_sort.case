@@ -98,7 +98,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       equivalence: MIR changes
   transformations:
   item `k::plain`:
-  ◆ f1 same code (Semilla; R90.2-1, equal MIR; 4 nodes): 2 bodies: renamed local `first` → `second` [rename · code equal]
+  ◆ f1 same code (Semilla; R90.2-1, the edit keeps the MIR text; a body of the entry changes through a definition that its text names (its `equivalence:` line); 4 nodes): 2 bodies: renamed local `first` → `second` [rename · code equal]
       guaranteed by Semilla: same code
       in: k::plain, k::report
       equivalence: `k::plain`: MIR changes: the same MIR text; a changed callee: `k::side`
@@ -117,5 +117,5 @@ remaining diff: 0 hunk(s), 0 of 10 changed line(s) with no proposal; 2 proposed 
 === positions
 ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `1` → `2` at `k::side/tail/args[0]` [semantics · code different]
     lines: src/lib.rs:5, src/lib.rs:-5
-◆ f1 same code (Semilla; R90.2-1, equal MIR; 4 nodes): 2 bodies: renamed local `first` → `second` [rename · code equal]
+◆ f1 same code (Semilla; R90.2-1, the edit keeps the MIR text; a body of the entry changes through a definition that its text names (its `equivalence:` line); 4 nodes): 2 bodies: renamed local `first` → `second` [rename · code equal]
     lines: src/lib.rs:29-30, src/lib.rs:34-35, src/lib.rs:-29-30, src/lib.rs:-34-35

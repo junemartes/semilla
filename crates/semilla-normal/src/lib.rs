@@ -148,6 +148,11 @@ pub struct BodyRecord {
     /// generic code (only at N0). The MIR text names the type, not its glue.
     #[serde(rename = "gl", default, skip_serializing_if = "Vec::is_empty")]
     pub glue: Vec<GlueUse>,
+    /// [R128-9] The layout of each type of the workspace that the body reads through code from
+    /// outside the workspace (only at N0, for a body with no generic parameter). The MIR text
+    /// names the type, not its layout.
+    #[serde(rename = "ly", default, skip_serializing_if = "Vec::is_empty")]
+    pub layouts: Vec<LayoutUse>,
     /// The functions that the body can call from a block that its start block reaches after
     /// the constant conditions fold, through its closures: the def paths (only at N0, not for a
     /// closure).
@@ -305,6 +310,17 @@ pub struct GlueUse {
     pub d: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub p: Vec<String>,
+}
+
+/// [R128-9] The layout of one type that a body reads through code from outside the workspace,
+/// from the driver: the text of the type, the path of each type of the workspace in it, and the
+/// digest of its layout (the size, the alignment, the parts).
+#[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct LayoutUse {
+    pub t: String,
+    #[serde(default)]
+    pub a: Vec<String>,
+    pub l: String,
 }
 
 /// One instance of a generic body (design 61, part B).

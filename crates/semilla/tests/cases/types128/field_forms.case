@@ -1,0 +1,275 @@
+note: design 128 (R128-9 to R128-12, point 1 of part 4): the field `subsec: Option<t::Nanos>` of `B` becomes `Option<i32>` (`t::Nanos` is an alias of a range type of the crate); each body that reads it with no edit of its text has an indirect difference whose cause is the field entry: a direct read, a reference field of a second struct, a generic struct with two lifetimes, a method of `B`, a tuple field, an enum variant field, and a field of a field; the test function builds a `B`; control: `control` reads only `flag`, and `alias_read` reads a field whose type does not change
+=== both Cargo.toml
+[package]
+name = "k"
+version = "0.1.0"
+edition = "2021"
+=== both src/lib.rs
+pub mod t;
+pub mod m;
+pub mod fmt;
+=== both src/t.rs
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Ri32<const MIN: i32, const MAX: i32>(pub i32);
+
+pub type Nanos = Ri32<0, 999_999_999>;
+
+impl<const MIN: i32, const MAX: i32> From<i32> for Ri32<MIN, MAX> {
+    fn from(v: i32) -> Self {
+        Ri32(v)
+    }
+}
+=== old src/m.rs
+use crate::t;
+
+pub type Width = u16;
+
+#[derive(Debug)]
+pub enum E {
+    NeedsTime,
+}
+
+pub struct B {
+    pub subsec: Option<t::Nanos>,
+    pub flag: u8,
+}
+
+pub struct Wide {
+    pub w: Width,
+}
+
+pub struct Pair(pub Option<t::Nanos>, pub u8);
+
+pub enum Ev {
+    A { s: Option<t::Nanos> },
+    C,
+}
+
+pub struct Outer {
+    pub inner: B,
+}
+
+impl B {
+    pub fn has_sub(&self) -> bool {
+        self.subsec.is_some()
+    }
+}
+
+pub fn direct(b: &B) -> Result<(), E> {
+    let _v = b.subsec.ok_or(E::NeedsTime)?;
+    Ok(())
+}
+
+pub fn via_method(b: &B) -> bool {
+    b.has_sub()
+}
+
+pub fn alias_read(x: &Wide) -> u64 {
+    x.w as u64
+}
+
+pub fn tuple(p: &Pair) -> Result<(), E> {
+    let _v = p.0.ok_or(E::NeedsTime)?;
+    Ok(())
+}
+
+pub fn variant(e: &Ev) -> bool {
+    match e {
+        Ev::A { s } => s.is_some(),
+        Ev::C => false,
+    }
+}
+
+pub fn field_of_field(o: &Outer) -> Result<(), E> {
+    let _v = o.inner.subsec.ok_or(E::NeedsTime)?;
+    Ok(())
+}
+
+pub fn control(b: &B) -> u8 {
+    b.flag
+}
+=== new src/m.rs
+use crate::t;
+
+pub type Width = u16;
+
+#[derive(Debug)]
+pub enum E {
+    NeedsTime,
+}
+
+pub struct B {
+    pub subsec: Option<i32>,
+    pub flag: u8,
+}
+
+pub struct Wide {
+    pub w: Width,
+}
+
+pub struct Pair(pub Option<i32>, pub u8);
+
+pub enum Ev {
+    A { s: Option<i32> },
+    C,
+}
+
+pub struct Outer {
+    pub inner: B,
+}
+
+impl B {
+    pub fn has_sub(&self) -> bool {
+        self.subsec.is_some()
+    }
+}
+
+pub fn direct(b: &B) -> Result<(), E> {
+    let _v = b.subsec.ok_or(E::NeedsTime)?;
+    Ok(())
+}
+
+pub fn via_method(b: &B) -> bool {
+    b.has_sub()
+}
+
+pub fn alias_read(x: &Wide) -> u64 {
+    x.w as u64
+}
+
+pub fn tuple(p: &Pair) -> Result<(), E> {
+    let _v = p.0.ok_or(E::NeedsTime)?;
+    Ok(())
+}
+
+pub fn variant(e: &Ev) -> bool {
+    match e {
+        Ev::A { s } => s.is_some(),
+        Ev::C => false,
+    }
+}
+
+pub fn field_of_field(o: &Outer) -> Result<(), E> {
+    let _v = o.inner.subsec.ok_or(E::NeedsTime)?;
+    Ok(())
+}
+
+pub fn control(b: &B) -> u8 {
+    b.flag
+}
+=== both src/fmt.rs
+use crate::m::{B, E};
+
+pub struct Holder<'a> {
+    pub tm: &'a B,
+}
+
+impl<'a> Holder<'a> {
+    pub fn via_ref(&self) -> Result<(), E> {
+        let _v = self.tm.subsec.ok_or(E::NeedsTime)?;
+        Ok(())
+    }
+}
+
+pub struct Formatter<'a, 'b, L> {
+    pub tm: &'a B,
+    pub wtr: &'b mut L,
+}
+
+impl<'a, 'b, L> Formatter<'a, 'b, L> {
+    pub fn fmt_subsec(&mut self) -> Result<(), E> {
+        let _v = self.tm.subsec.ok_or(E::NeedsTime)?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::m::{direct, B};
+
+    #[test]
+    fn builds_b() {
+        let b = B { subsec: Some(5.into()), flag: 1 };
+        assert!(direct(&b).is_ok());
+    }
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  changed bodies: 0 equal MIR, 0 explained by claims, 10 MIR changes with no claim
+    MIR changes with no claim: `k::fmt::Formatter::<'a, 'b, L>::fmt_subsec` (src/fmt.rs:20): the full compare: `#[same(k::fmt::Formatter::fmt_subsec)] fn fmt_subsec_same() {}`; a difference: `#[change(k::fmt::Formatter::fmt_subsec)] fn fmt_subsec_change() -> bool { … }` or `#[different(k::fmt::Formatter::fmt_subsec)] fn fmt_subsec_different() -> bool { … }`
+    MIR changes with no claim: `k::fmt::Holder::<'a>::via_ref` (src/fmt.rs:8): the full compare: `#[same(k::fmt::Holder::via_ref)] fn via_ref_same() {}`; a difference: `#[change(k::fmt::Holder::via_ref)] fn via_ref_change() -> bool { … }` or `#[different(k::fmt::Holder::via_ref)] fn via_ref_different() -> bool { … }`
+    MIR changes with no claim: `k::fmt::tests::builds_b` (src/fmt.rs:31): no template: test, bench, or example code (the intent crate links the libraries only, design 78)
+    MIR changes with no claim: `k::m::B::has_sub` (src/m.rs:31): a type of the signature changes (the type of `self` changes: `k::m::B`: `subsec: Option < t :: Nanos >` → `subsec: Option < i32 >`): `#[same(k::m::B::has_sub)] fn has_sub(this_before: &before::k::m::B, this_after: &after::k::m::B) -> b… (173 characters more; `semilla expand --step 0` shows the full line) …sub_change() -> bool { … }` or `#[different(k::m::B::has_sub)] fn has_sub_different() -> bool { … }`
+    MIR changes with no claim: `k::m::Pair` (src/m.rs:19): the full compare: `#[same(k::m::Pair)] fn pair_same() {}`; a difference: `#[change(k::m::Pair)] fn pair_change() -> bool { … }` or `#[different(k::m::Pair)] fn pair_different() -> bool { … }`
+    MIR changes with no claim: `k::m::direct` (src/m.rs:36): a type of the signature changes (the type `B` changes: `k::m::B`: `subsec: Option < t :: Nanos >` → `subsec: Option < i32 >`): `#[same(k::m::direct)] fn direct(b_before: &before::k::m::B, b_after: &after::k::m::B) -> bool { !(same(b_before… (150 characters more; `semilla expand --step 0` shows the full line) …n direct_change() -> bool { … }` or `#[different(k::m::direct)] fn direct_different() -> bool { … }`
+    MIR changes with no claim: `k::m::field_of_field` (src/m.rs:61): the full compare: `#[same(k::m::field_of_field)] fn field_of_field_same() {}`; a difference: `#[change(k::m::field_of_field)] fn field_of_field_change(o_before: &before::k::m::Outer, o_after: &after::k::m::Outer) -> bool { … }` or `#[different(k::m::field_of_field)] fn field_of_field_different() -> bool { … }`
+    MIR changes with no claim: `k::m::tuple` (src/m.rs:49): a type of the signature changes (the type `Pair` changes: `k::m::Pair`: `0: Option < t :: Nanos >` → `0: Option < i32 >`): `#[same(k::m::tuple)] fn tuple(p_before: &before::k::m::Pair, p_after: &after::k::m::Pair) -> bool { !(same(p_before,… (143 characters more; `semilla expand --step 0` shows the full line) …] fn tuple_change() -> bool { … }` or `#[different(k::m::tuple)] fn tuple_different() -> bool { … }`
+    MIR changes with no claim: `k::m::variant` (src/m.rs:54): a type of the signature changes (the type `Ev` changes: `k::m::Ev`: `enum Ev { }` → `enum Ev { }`): `#[same(k::m::variant)] fn variant(e_before: &before::k::m::Ev, e_after: &after::k::m::Ev) -> bool { !(same(e_before, e_after)) || after::… (106 characters more; `semilla expand --step 0` shows the full line) …ariant_change() -> bool { … }` or `#[different(k::m::variant)] fn variant_different() -> bool { … }`
+    MIR changes with no claim: `<k::t::Ri32<MIN, MAX> as core::convert::From<i32>>::from` (no place): no result of the equivalence check; the full compare: `#[same(<k::t::Ri32<MIN, MAX> as core::convert::From<i32>>::from)] fn from_same() {}`; a difference: `#[change(<k::t::Ri32<MIN, MAX> as core::convert::From<i32>>::from)] fn from_change() -> bool { … }` or `#[different(<k::t::Ri32<MIN, MAX> as core::convert::From<i32>>::from)] fn from_different() -> bool { … }`
+  changed lines: 6; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 6; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 6 (2 statements); no proposal: 0 (0 hunks); changed nodes: 3 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 13 in the section of R92.4-1
+  real edits:
+  item `k::m::B.subsec`:
+  ◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies; 2 nodes): type `Option<t::Nanos>` → `Option<i32>` in 2 places: `k::m::B.subsec`, `k::m::Ev::A.s` (the public API can change: a different crate can use the item) [declaration · code different]
+      proposed by Semilla, not confirmed by the agent: a new shape of the data: a field, a variant, or the members of a type change; Semilla does not derive the relation of the old and the new values; to confirm it: `s.changed("k::m::B.subsec", ""); s.changed("k::m::Ev::A", "");`
+      affected bodies: k::fmt::Formatter::fmt_subsec, k::fmt::Holder::via_ref, k::fmt::tests::builds_b, k::m::B::has_sub, k::m::direct, k::m::field_of_field, k::m::variant
+      through: `k::m::B` (6 bodies), `k::m::B.subsec` (6 bodies), `k::m::Ev` (1 body), and 6 more
+      graph: no graph change of its own
+      ! public API: the compare does not cover the code of a different crate
+  item `k::m::Pair`:
+  ◆ f2 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): the tuple fields of `k::m::Pair` changed: `(Option < t :: Nanos >, u8)` → `(Option < i32 >, u8)` (the public API can change: a different crate can use the item) [declaration · code different]
+      proposed by Semilla, not confirmed by the agent: a new shape of the data: a field, a variant, or the members of a type change; Semilla does not derive the relation of the old and the new values; to confirm it: `s.changed("k::m::Pair", "");`
+      affected bodies: k::m::Pair, k::m::tuple
+      through: `k::m::Pair` (1 body), `k::m::Pair.0` (1 body), `k::m::tuple` (1 body)
+      graph: no graph change of its own
+      ! public API: the compare does not cover the code of a different crate
+  compiled code that changes with no edit:
+  body `k::fmt::Formatter::<'a, 'b, L>::fmt_subsec` (src/fmt.rs:20): graph: 1 changed call target (`Option::<Ri32<0, 999999999>>::ok_or::<E>` → `Option::<i32>::ok_or::<E>`), 1 changed `try` point (`self.tm.subsec.ok_or(E::NeedsTime)?`) (no entry: no changed node, R98.4-1)
+      control flow: ~ call `Option::<Ri32<0, 999999999>>::ok_or::<E>` → `Option::<i32>::ok_or::<E>` (src/fmt.rs:-21, src/fmt.rs:21)
+      control flow: ~ try `self.tm.subsec.ok_or(E::NeedsTime)?` (src/fmt.rs:-21, src/fmt.rs:21): callees −`<Result<Ri32<0, 999999999>, E> as Try>::branch` +`<Result<i32, E> as Try>::branch`
+  body `k::fmt::Holder::<'a>::via_ref` (src/fmt.rs:8): graph: 1 changed call target (`Option::<Ri32<0, 999999999>>::ok_or::<E>` → `Option::<i32>::ok_or::<E>`), 1 changed `try` point (`self.tm.subsec.ok_or(E::NeedsTime)?`) (no entry: no changed node, R98.4-1)
+      control flow: ~ call `Option::<Ri32<0, 999999999>>::ok_or::<E>` → `Option::<i32>::ok_or::<E>` (src/fmt.rs:-9, src/fmt.rs:9)
+      control flow: ~ try `self.tm.subsec.ok_or(E::NeedsTime)?` (src/fmt.rs:-9, src/fmt.rs:9): callees −`<Result<Ri32<0, 999999999>, E> as Try>::branch` +`<Result<i32, E> as Try>::branch`
+  body `k::fmt::tests::builds_b` (src/fmt.rs:31): graph: 1 changed call target (`<i32 as Into<Ri32<0, 999999999>>>::into` → `<i32 as Into<i32>>::into`) (no entry: no changed node, R98.4-1); the compiled code of the body is in the list of f1
+      control flow: ~ call `<i32 as Into<Ri32<0, 999999999>>>::into` → `<i32 as Into<i32>>::into` (src/fmt.rs:-32, src/fmt.rs:32)
+  body `k::m::B::has_sub` (src/m.rs:31): graph: 1 changed call target (`Option::<Ri32<0, 999999999>>::is_some` → `Option::<i32>::is_some`) (no entry: no changed node, R98.4-1); the compiled code of the body is in the list of f1
+      control flow: ~ call `Option::<Ri32<0, 999999999>>::is_some` → `Option::<i32>::is_some` (src/m.rs:-32, src/m.rs:32)
+  body `k::m::direct` (src/m.rs:36): graph: 1 changed call target (`Option::<Ri32<0, 999999999>>::ok_or::<E>` → `Option::<i32>::ok_or::<E>`), 1 changed `try` point (`b.subsec.ok_or(E::NeedsTime)?`) (no entry: no changed node, R98.4-1); the compiled code of the body is in the list of f1
+      control flow: ~ call `Option::<Ri32<0, 999999999>>::ok_or::<E>` → `Option::<i32>::ok_or::<E>` (src/m.rs:-37, src/m.rs:37)
+      control flow: ~ try `b.subsec.ok_or(E::NeedsTime)?` (src/m.rs:-37, src/m.rs:37): callees −`<Result<Ri32<0, 999999999>, E> as Try>::branch` +`<Result<i32, E> as Try>::branch`
+  body `k::m::field_of_field` (src/m.rs:61): graph: 1 changed call target (`Option::<Ri32<0, 999999999>>::ok_or::<E>` → `Option::<i32>::ok_or::<E>`), 1 changed `try` point (`o.inner.subsec.ok_or(E::NeedsTime)?`) (no entry: no changed node, R98.4-1); the compiled code of the body is in the list of f1
+      control flow: ~ call `Option::<Ri32<0, 999999999>>::ok_or::<E>` → `Option::<i32>::ok_or::<E>` (src/m.rs:-62, src/m.rs:62)
+      control flow: ~ try `o.inner.subsec.ok_or(E::NeedsTime)?` (src/m.rs:-62, src/m.rs:62): callees −`<Result<Ri32<0, 999999999>, E> as Try>::branch` +`<Result<i32, E> as Try>::branch`
+  body `k::m::tuple` (src/m.rs:49): graph: 1 changed call target (`Option::<Ri32<0, 999999999>>::ok_or::<E>` → `Option::<i32>::ok_or::<E>`), 1 changed `try` point (`p.0.ok_or(E::NeedsTime)?`) (no entry: no changed node, R98.4-1); the compiled code of the body is in the list of f2
+      control flow: ~ call `Option::<Ri32<0, 999999999>>::ok_or::<E>` → `Option::<i32>::ok_or::<E>` (src/m.rs:-50, src/m.rs:50)
+      control flow: ~ try `p.0.ok_or(E::NeedsTime)?` (src/m.rs:-50, src/m.rs:50): callees −`<Result<Ri32<0, 999999999>, E> as Try>::branch` +`<Result<i32, E> as Try>::branch`
+  body `k::m::variant` (src/m.rs:54): graph: 1 changed call target (`Option::<Ri32<0, 999999999>>::is_some` → `Option::<i32>::is_some`) (no entry: no changed node, R98.4-1); the compiled code of the body is in the list of f1
+      control flow: ~ call `Option::<Ri32<0, 999999999>>::is_some` → `Option::<i32>::is_some` (src/m.rs:-56, src/m.rs:56)
+  cover: each of the 6 changed line(s) is in a fact
+  map check: 9 compiled difference(s): 0 direct, 9 indirect, 0 with no cause in the source; 0 mismatch(es)
+    indirect: `k::fmt::Formatter::<'a, 'b, L>::fmt_subsec` (src/fmt.rs:20): possible cause f1 (the body names a changed symbol)
+    indirect: `k::fmt::Holder::<'a>::via_ref` (src/fmt.rs:8): possible cause f1 (the body names a changed symbol)
+    indirect: `k::fmt::tests::builds_b` (src/fmt.rs:31): possible cause f1 (the body names a changed symbol)
+    … 6 more indirect (semilla expand --step 0)
+  control flow: 10 bodies
+    k::fmt::Formatter::<'a, 'b, L>::fmt_subsec (src/fmt.rs:20): same structure: 1 changed call target, 1 changed `try` point; no edit in the body; MIR changes
+    k::fmt::Holder::<'a>::via_ref (src/fmt.rs:8): same structure: 1 changed call target, 1 changed `try` point; no edit in the body; MIR changes
+    k::fmt::tests::builds_b (src/fmt.rs:31): same structure: 1 changed call target; no edit in the body; MIR changes
+    k::m::B::has_sub (src/m.rs:31): same structure: 1 changed call target; no edit in the body; MIR changes
+    k::m::Pair (src/m.rs:19): same graph; no edit in the body; MIR changes
+    k::m::direct (src/m.rs:36): same structure: 1 changed call target, 1 changed `try` point; no edit in the body; MIR changes
+    k::m::field_of_field (src/m.rs:61): same structure: 1 changed call target, 1 changed `try` point; no edit in the body; MIR changes
+    k::m::tuple (src/m.rs:49): same structure: 1 changed call target, 1 changed `try` point; no edit in the body; MIR changes
+    k::m::variant (src/m.rs:54): same structure: 1 changed call target; no edit in the body; MIR changes
+    <k::t::Ri32<MIN, MAX> as core::convert::From<i32>>::from (no place): − instance <k::t::Ri32<0, 999999999> as core::convert::From<i32>>::from
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+remaining diff: 0 hunk(s), 0 of 6 changed line(s) with no proposal; 6 proposed by Semilla (2 statements)
+=== positions
+◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies; 2 nodes): type `Option<t::Nanos>` → `Option<i32>` in 2 places: `k::m::B.subsec`, `k::m::Ev::A.s` (the public API can change: a different crate can use the item) [declaration · code different]
+    lines: src/m.rs:11, src/m.rs:22, src/m.rs:-11, src/m.rs:-22
+◆ f2 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): the tuple fields of `k::m::Pair` changed: `(Option < t :: Nanos >, u8)` → `(Option < i32 >, u8)` (the public API can change: a different crate can use the item) [declaration · code different]
+    lines: src/m.rs:19, src/m.rs:-19

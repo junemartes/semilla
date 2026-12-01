@@ -421,6 +421,8 @@ fn nested_graphs(old: Option<&NestedSide>, new: Option<&NestedSide>) -> Vec<Grap
                 new,
                 consts: Vec::new(),
                 statics: Vec::new(),
+                layouts: Vec::new(),
+                glue: Vec::new(),
             });
         }
     }

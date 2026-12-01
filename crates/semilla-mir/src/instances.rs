@@ -16,7 +16,7 @@ use rustc_public::mir::{Body, CastKind, PointerCoercion, Rvalue, StatementKind, 
 use rustc_public::ty::{RigidTy, TyKind};
 
 #[path = "instances/library.rs"]
-mod library;
+pub(crate) mod library;
 
 pub(crate) use library::Bounds;
 
@@ -48,12 +48,16 @@ fn std_crate(name: &str) -> bool {
 pub(crate) struct RootInstances {
     pub(crate) inst: Vec<InstanceRecord>,
     pub(crate) lib: Vec<String>,
+    /// [R128-9] The layouts of the types of the workspace that the body reads through code from
+    /// outside the workspace.
+    pub(crate) layouts: Vec<library::LayoutUse>,
 }
 
 /// The walk of the instances of one root body.
 struct InstanceWalk {
     found: Vec<InstanceRecord>,
     lib: std::collections::BTreeSet<String>,
+    layouts: std::collections::BTreeSet<library::LayoutUse>,
     todo: Vec<(Body, usize, Option<Instance>)>,
 }
 
@@ -63,6 +67,7 @@ impl RootInstances {
         let mut walk = InstanceWalk {
             found: Vec::new(),
             lib: std::collections::BTreeSet::new(),
+            layouts: std::collections::BTreeSet::new(),
             todo: vec![(body.clone(), 0, Instance::try_from(item).ok())],
         };
         while let Some((current, depth, instance)) = walk.todo.pop() {
@@ -73,6 +78,7 @@ impl RootInstances {
         RootInstances {
             inst: walk.found,
             lib: walk.lib.into_iter().collect(),
+            layouts: walk.layouts.into_iter().collect(),
         }
     }
 }
@@ -138,12 +144,16 @@ impl InstanceWalk {
     /// [R128-6] The bodies of the workspace that the code from outside the workspace runs for
     /// one body of the walk: through each call, function pointer, vtable, and drop of the body
     /// (`library.rs`). A reached instance of a generic body is an instance of the walk too.
+    /// [R128-9] The layouts that the body and that code read go to the record.
     fn library(&mut self, instance: Option<Instance>, depth: usize) {
         let Some(instance) = instance else { return };
-        let (own, outside) = library::Found::uses(instance);
-        let found: Vec<library::Found> = outside.into_iter().filter_map(library::Found::of).collect();
+        let uses = library::Found::uses(instance);
+        let found: Vec<library::Found> = uses.outside.into_iter().filter_map(library::Found::of).collect();
         self.lib.extend(found.iter().flat_map(|one| one.open.iter().cloned()));
-        own.into_iter()
+        self.layouts.extend(uses.layouts);
+        self.layouts.extend(found.iter().flat_map(|one| one.layouts.iter().cloned()));
+        uses.own
+            .into_iter()
             .chain(found.into_iter().flat_map(|one| one.reached))
             .for_each(|one| self.reached(one, depth));
     }

@@ -190,6 +190,12 @@ impl BodyPass<'_, '_> {
         // R73.2-1: the statics with interior mutability that the body reads with a changed
         // initial value.
         let statics = distinct(&body.graphs, |pair| &pair.statics);
+        // [R128-9] The layouts that the body reads with a changed digest: its result can change
+        // with an equal MIR text, as for a changed constant.
+        let layouts = distinct(&body.graphs, |pair| &pair.layouts);
+        // [R128-10] A changed drop glue that the graph does not show (a `Vec<T>` of a changed
+        // type of the workspace) changes the code that the body runs with an equal text.
+        let glue = distinct(&body.graphs, |pair| &pair.glue);
         // A body with no edit and the same graph needs no line (design 60, B6), except a body
         // that reads a changed constant: its result can change (R64.5-1), or a static whose
         // initial value changes (R73.2-1).
@@ -197,7 +203,12 @@ impl BodyPass<'_, '_> {
         // 98): a body whose MIR is not equal keeps its line and its check (the equal-MIR check of
         // design 84 and the coverage of the changed bodies read the line).
         let mir_changes = !matches!(&body.status, crate::BodyStatus::Equal { .. });
-        let only_statics = !edit && consts.is_empty() && outcomes.iter().all(|known| known.rank == FlowResult::Same) && !mir_changes;
+        let only_statics = !edit
+            && consts.is_empty()
+            && layouts.is_empty()
+            && glue.is_empty()
+            && outcomes.iter().all(|known| known.rank == FlowResult::Same)
+            && !mir_changes;
         if only_statics && statics.is_empty() {
             return None;
         }
@@ -216,7 +227,10 @@ impl BodyPass<'_, '_> {
                 pairs.push((pair.config.clone(), a.clone(), b.clone()));
             }
         }
-        let equal = matches!(&body.status, crate::BodyStatus::Equal { level, .. } if level == "n0") && consts.is_empty();
+        let equal = matches!(&body.status, crate::BodyStatus::Equal { level, .. } if level == "n0")
+            && consts.is_empty()
+            && layouts.is_empty()
+            && glue.is_empty();
         let first = outcomes[0].configs.first().and_then(|config| firsts.get(config)).cloned();
         let level = match &body.status {
             crate::BodyStatus::Equal { level, .. } => Some(level.clone()),
@@ -224,7 +238,13 @@ impl BodyPass<'_, '_> {
         };
         // A body with no edit that has its line only for its changed MIR (no changed constant, no
         // changed static, the same graph).
-        let kept = !edit && mir_changes && consts.is_empty() && statics.is_empty() && outcomes.iter().all(|known| known.rank == FlowResult::Same);
+        let kept = !edit
+            && mir_changes
+            && consts.is_empty()
+            && statics.is_empty()
+            && layouts.is_empty()
+            && glue.is_empty()
+            && outcomes.iter().all(|known| known.rank == FlowResult::Same);
         Some(BodyResult {
             level,
             aligned: !body.tables.is_empty(),
@@ -241,6 +261,8 @@ impl BodyPass<'_, '_> {
             outcomes,
             consts,
             statics,
+            layouts,
+            glue,
             first,
         })
     }
@@ -364,7 +386,10 @@ impl<'r> StepLines<'r> {
                 self.full_step
             );
         }
-        if !result.edit && (first.rank != FlowResult::Same || result.kept) {
+        // [R128-9] [R128-10] A body with no edit whose line comes from a changed layout or a
+        // changed drop glue that the graph does not show says so too.
+        let hidden = !result.layouts.is_empty() || !result.glue.is_empty();
+        if !result.edit && (first.rank != FlowResult::Same || result.kept || hidden) {
             match &result.renamed {
                 Some(entry) => {
                     let _ = write!(line, "; the only edit of the body is a renamed path of {entry} (R124-9)");
@@ -374,6 +399,14 @@ impl<'r> StepLines<'r> {
         }
         if !result.edit && !result.consts.is_empty() {
             const_words(result, &mut line);
+        }
+        if !result.edit && !result.layouts.is_empty() {
+            let list: Vec<String> = result
+                .layouts
+                .iter()
+                .map(|(ty, old, new)| format!("`{ty}` ({})", layout_pair(old, new)))
+                .collect();
+            let _ = write!(line, "; reads a changed layout: {}", list.join(", "));
         }
         if !result.statics.is_empty() {
             let shown = semilla_core::text::without_unique;
@@ -413,6 +446,18 @@ impl<'r> StepLines<'r> {
             );
         }
         details
+    }
+}
+
+/// [R128-9] The text of a changed layout: the size and the alignment before and after; the
+/// digest of the other parts (the offsets of the fields, the variants, the discriminant values)
+/// shows only as words.
+fn layout_pair(old: &str, new: &str) -> String {
+    let short = |digest: &str| digest.split(" parts ").next().unwrap_or(digest).to_string();
+    if short(old) == short(new) {
+        format!("{}; other offsets, variants, or discriminant values", short(new))
+    } else {
+        format!("{} → {}", short(old), short(new))
     }
 }
 

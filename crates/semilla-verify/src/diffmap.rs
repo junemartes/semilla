@@ -32,6 +32,9 @@ pub(crate) use control::{CONTROL_WORDS, RULE_CONTROL};
 pub(crate) use member::Members;
 
 pub const RULE_SAME: &str = "R90.2-1";
+
+/// [R90.2-1] The check words of an entry whose nodes each align with an equal MIR element.
+pub(crate) const SAME_WORDS: &str = "equal MIR";
 pub const RULE_REPLACE: &str = "R90.2-2";
 pub const RULE_ADD: &str = "R90.2-3";
 pub const RULE_TYPE: &str = "R90.2-4";
@@ -322,7 +325,7 @@ pub fn node_kind(edit: &Edit, mir: Option<&NodeMir>, fact: Option<&Fact>, trees:
         }
         // [R90.2-1] Each element of the node aligns with an equal element.
         if mir.equal {
-            return NodeKind::new(EntryKind::SameCode, false, RULE_SAME, "equal MIR".into());
+            return NodeKind::new(EntryKind::SameCode, false, RULE_SAME, SAME_WORDS.into());
         }
     }
     // [R90.2-6] No MIR element: the matcher of today.
