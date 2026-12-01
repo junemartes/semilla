@@ -221,7 +221,12 @@ impl Graph {
             for (name, list) in &side.records {
                 for record in list {
                     let caller = sources.node(&map(name), record);
-                    for callee in &record.callees {
+                    // [R128-1] A call into another crate of the workspace has a record of the
+                    // side; a call with no record is no body of the workspace.
+                    let calls = super::refs::calls(record)
+                        .into_iter()
+                        .filter(|callee| side.records.contains_key(callee) || record.callees.iter().any(|own| own == callee));
+                    for callee in calls {
                         for node in sources.callee(side, callee, &map(callee), &record.target) {
                             graph.add(node, caller.clone());
                         }
@@ -299,8 +304,14 @@ fn start_set(old: &EquivSide, new: &EquivSide, renames: &[(String, String)], ren
     for (name, list) in &new.records {
         let old_list = old.records.get(rename_back(name, renames).as_str());
         let values = |list: &Vec<&semilla_normal::BodyRecord>| list.iter().map(|record| record.cv.clone()).collect::<BTreeSet<_>>();
+        // [R128-2] A body whose drop glue changes runs other code with an equal text.
+        let glue = |list: &Vec<&semilla_normal::BodyRecord>, map: Rename<'_>| {
+            list.iter()
+                .map(|record| super::refs::glue_key(record, |text| map.apply(text)))
+                .collect::<BTreeSet<_>>()
+        };
         if let Some(old_list) = old_list
-            && values(old_list) != values(list)
+            && (values(old_list) != values(list) || glue(old_list, rename) != glue(list, Rename::IDENTITY))
         {
             start.insert(name.to_string());
         }

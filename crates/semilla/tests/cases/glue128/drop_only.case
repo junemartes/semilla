@@ -1,0 +1,50 @@
+note: design 128 (R128-1, R128-2, R128-3): a struct gets a field with a destructor; a body that only drops a value of the struct has an equal MIR text and a changed drop glue, so it is a compiled difference (not "equivalent (proved by equal MIR)"), indirect with the entry of the field as its cause
+=== both Cargo.toml
+[package]
+name = "k"
+version = "0.1.0"
+edition = "2021"
+=== old src/lib.rs
+pub struct Request {
+    pub id: u32,
+    pub name: String,
+}
+
+pub fn consume(request: Request) -> u32 {
+    request.id
+}
+=== new src/lib.rs
+pub struct Request {
+    pub id: u32,
+    pub name: String,
+    pub tags: Vec<String>,
+}
+
+pub fn consume(request: Request) -> u32 {
+    request.id
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
+    MIR changes with no claim: `k::consume` (src/lib.rs:7): the same MIR text; a changed drop glue: `k::Request`; a type of the signature changes (the type `Request` changes: `k::Request`: + `tags: Vec < String >`): `#[same(k::consume)] fn consume(request_before: before::k::Request, request_after: a… (185 characters more; `semilla expand --step 0` shows the full line) …n consume_change() -> bool { … }` or `#[different(k::consume)] fn consume_different() -> bool { … }`
+  changed lines: 1; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 1; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 1 (1 statement); no proposal: 0 (0 hunks); changed nodes: 2 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 1 in the section of R92.4-1
+  real edits:
+  item `k::Request.tags`:
+  ◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies; 2 nodes): field `k::Request.tags` added: `Vec < String >` (the public API can change: a different crate can use the item) [added · no code]
+      proposed by Semilla, not confirmed by the agent: a new shape of the data: a field, a variant, or the members of a type change; Semilla does not derive the relation of the old and the new values; to confirm it: `s.added("k::Request.tags", "");`
+      ! public API: the compare does not cover the code of a different crate
+  cover: each of the 1 changed line(s) is in a fact
+  map check: 1 compiled difference(s): 0 direct, 1 indirect, 0 with no cause in the source; 0 mismatch(es)
+    indirect: `k::consume` (src/lib.rs:7): possible cause f1 (the drop glue of a type that it drops changes)
+  control flow: 1 body
+    k::consume (src/lib.rs:7): same structure: 1 changed `drop` point; no edit in the body; MIR changes (the same MIR text; a changed drop glue: `k::Request`)
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+remaining diff: 0 hunk(s), 0 of 1 changed line(s) with no proposal; 1 proposed by Semilla (1 statement)
+=== positions
+◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies; 2 nodes): field `k::Request.tags` added: `Vec < String >` (the public API can change: a different crate can use the item) [added · no code]
+    lines: src/lib.rs:4

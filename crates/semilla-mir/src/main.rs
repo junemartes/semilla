@@ -226,6 +226,9 @@ struct BodyRecord {
     /// For the `drop` method of a `Drop` impl: the type. At n0 only.
     #[serde(skip_serializing_if = "Option::is_none")]
     drop_of: Option<String>,
+    /// [R128-2] The drop glue of each type of the workspace that the body can drop. At n0 only.
+    #[serde(rename = "gl", skip_serializing_if = "Vec::is_empty")]
+    glue: Vec<graph::glue::GlueUse>,
     /// The types in the parameters of a function (see `reach::note_inputs`). At n0 only.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     param_types: Vec<DropType>,
@@ -1147,6 +1150,7 @@ fn failed_record(name: String, level: Level, target: &str) -> BodyRecord {
         drop_calls: Vec::new(),
         impl_of: Vec::new(),
         drop_of: None,
+        glue: Vec::new(),
         live_callees: None,
         sure_callees: None,
         sure_ends: None,
@@ -1571,6 +1575,7 @@ fn record(
         drop_calls: Vec::new(),
         impl_of: Vec::new(),
         drop_of: None,
+        glue: Vec::new(),
         live_callees: None,
         sure_callees: None,
         sure_ends: None,
@@ -1626,6 +1631,7 @@ fn add_reach(record: &mut BodyRecord, item: CrateItem, body: &Body) {
     record.const_types = refs(found.consts);
     record.drop_types = found.drops.into_iter().map(|(path, krate)| DropType { path, krate }).collect();
     record.drop_calls = found.drop_calls.into_iter().map(|(path, call)| DropCall { path, call }).collect();
+    record.glue = found.glue;
     match guarded(|| reach::impl_header(item.def_id())) {
         Some((impl_of, drop_of)) => {
             record.impl_of = impl_of;

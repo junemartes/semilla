@@ -20,6 +20,7 @@ fn record(name: &str, level: &str, text: &str, callees: &[&str]) -> BodyRecord {
         drop_calls: Vec::new(),
         impl_of: Vec::new(),
         drop_of: None,
+        glue: Vec::new(),
         live_callees: None,
         value: false,
         sure_callees: None,

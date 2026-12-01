@@ -1,0 +1,45 @@
+note: design 128, control: a body that moves a value out has no `drop` of it; a changed glue of its type gives it no line
+=== both Cargo.toml
+[package]
+name = "k"
+version = "0.1.0"
+edition = "2021"
+=== old src/lib.rs
+pub struct Request {
+    pub id: u32,
+    pub name: String,
+}
+
+pub fn pass(request: Request) -> Request {
+    request
+}
+=== new src/lib.rs
+pub struct Request {
+    pub id: u32,
+    pub name: String,
+    pub tags: Vec<String>,
+}
+
+pub fn pass(request: Request) -> Request {
+    request
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  changed lines: 1; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 1; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 1 (1 statement); no proposal: 0 (0 hunks); changed nodes: 2 in 1 entries, 1 real edits, 0 not mapped
+  real edits:
+  item `k::Request.tags`:
+  ◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies; 2 nodes): field `k::Request.tags` added: `Vec < String >` (the public API can change: a different crate can use the item) [added · no code]
+      proposed by Semilla, not confirmed by the agent: a new shape of the data: a field, a variant, or the members of a type change; Semilla does not derive the relation of the old and the new values; to confirm it: `s.added("k::Request.tags", "");`
+      ! public API: the compare does not cover the code of a different crate
+  cover: each of the 1 changed line(s) is in a fact
+  map check: 0 compiled difference(s): 0 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+remaining diff: 0 hunk(s), 0 of 1 changed line(s) with no proposal; 1 proposed by Semilla (1 statement)
+=== positions
+◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies; 2 nodes): field `k::Request.tags` added: `Vec < String >` (the public API can change: a different crate can use the item) [added · no code]
+    lines: src/lib.rs:4

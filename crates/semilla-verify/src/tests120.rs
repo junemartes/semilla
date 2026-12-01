@@ -268,10 +268,10 @@ fn an_added_or_a_removed_member_is_a_cause_only_of_a_body_that_names_the_member(
 
 #[test]
 fn the_names_of_an_equal_mir_verdict_are_the_changed_callees_or_the_changed_constants() {
-    use crate::equiv::{CHANGED_CALLEE, CHANGED_CONSTANT, Verdict, verdict_names};
-    let callee = Verdict::MirChanges(format!("{CHANGED_CALLEE}`depot::cap`, `depot::cap::{{closure#0}}`"));
+    use crate::equiv::{CHANGED_CALLEE, CHANGED_CONSTANT, SAME_TEXT, Verdict, verdict_names};
+    let callee = Verdict::MirChanges(format!("{SAME_TEXT}{CHANGED_CALLEE}`depot::cap`, `depot::cap::{{closure#0}}`"));
     assert_eq!(verdict_names(&callee, CHANGED_CALLEE), ["depot::cap", "depot::cap::{closure#0}"]);
-    let constant = Verdict::MirChanges(format!("{CHANGED_CONSTANT}`shop::NAMES`"));
+    let constant = Verdict::MirChanges(format!("{SAME_TEXT}{CHANGED_CONSTANT}`shop::NAMES`"));
     assert_eq!(verdict_names(&constant, CHANGED_CONSTANT), ["shop::NAMES"]);
     // Negative: the other words, a changed MIR text, and a proof give no name.
     assert_eq!(verdict_names(&constant, CHANGED_CALLEE), Vec::<String>::new());

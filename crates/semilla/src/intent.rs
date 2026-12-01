@@ -632,11 +632,14 @@ impl NormalOracle {
                 return self.related_mir(at, compiled, (&old_item, &new_item), &changed, reads, items);
             }
             let rename_text = |text: &str| semilla_normal::paths::rename(text, renames);
-            let equal_proof = rename_text(&a.text) == b.text
-                && !a
-                    .callees
-                    .iter()
-                    .any(|callee| changed.contains(&rename_text(callee)) || changed.contains(callee));
+            // [R128-1] An equal text is a proof only when no definition that it names by
+            // reference changes.
+            let scope = super::refs::ReferenceScope {
+                changed: &changed,
+                trait_methods: &BTreeMap::new(),
+                rename: &rename_text,
+            };
+            let equal_proof = rename_text(&a.text) == b.text && scope.changed_of(a, b).is_empty();
             let budget = Some(claim_budget());
             let pair = super::PairCheck {
                 solver,

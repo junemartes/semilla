@@ -41,7 +41,7 @@ use rustc_span::{ExpnKind, Span};
 
 mod arms;
 mod build;
-mod glue;
+pub(crate) mod glue;
 mod raw;
 use arms::arm_roles;
 use build::build_with;
