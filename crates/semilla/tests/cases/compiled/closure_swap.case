@@ -27,24 +27,24 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     MIR changes with no claim: `shop::both` (src/lib.rs:1): the full compare: `#[same(shop::both)] fn both_same() {}`; a difference: `#[change(shop::both)] fn both_change(v: &[u32]) -> bool { … }` or `#[different(shop::both)] fn both_different() -> bool { … }`
     MIR changes with no claim: `shop::both::{closure#0} |x| x.wrapping_mul(2)` (src/lib.rs:2): the same MIR text; a changed callee: `shop::both::{closure#0}`, `shop::both::{closure#1}`; the template of `shop::both` covers its item `shop::both`
     MIR changes with no claim: `shop::both::{closure#1} |x| x.wrapping_add(1)` (src/lib.rs:3): the same MIR text; a changed callee: `shop::both::{closure#0}`, `shop::both::{closure#1}`; the template of `shop::both` covers its item `shop::both`
-  changed lines: 2; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 4 in entries (4 implicit), 0 in the section of R92.4-1
+  changed lines: 2; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 8 in entries (8 implicit), 0 in the section of R92.4-1
   real edits:
   item `shop::both`:
   ◆ f1 replace (Semilla; R90.2-2, 3 changed MIR elements): moved statement `let a: u32 = v.iter().map(|x| x.wrapping_add(1)).sum();` from `shop::both/S0` to `shop::both/S1` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 4 changed call targets (implicit)); to confirm it: `s.changed(after::shop::both, "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 8 arrow(s) change (graph: +4 arrows (implicit), −4 arrows (implicit)); to confirm it: `s.changed(after::shop::both, "");`
       affected bodies: shop::both
-      graph: same structure: 4 changed call targets (implicit)
-      control flow: ~ call `<Iter<'_, u32> as Iterator>::map::<u32, {closure#1}> (trait default)` → `<Iter<'_, u32> as Iterator>::map::<u32, {closure#0}> (trait default)` (src/lib.rs:-2, src/lib.rs:2)
-      control flow: ~ call `<Map<Iter<'_, u32>, {closure#1}> as Iterator>::sum::<u32> (trait default)` → `<Map<Iter<'_, u32>, {closure#0}> as Iterator>::sum::<u32> (trait default)` (src/lib.rs:-2, src/lib.rs:2)
-      control flow: ~ call `<Iter<'_, u32> as Iterator>::map::<u32, {closure#0}> (trait default)` → `<Iter<'_, u32> as Iterator>::map::<u32, {closure#1}> (trait default)` (src/lib.rs:-3, src/lib.rs:3)
-      control flow: … 1 more (semilla expand --step 0)
+      graph: +4 arrows (implicit), −4 arrows (implicit)
+      control flow: + arrow call `slice::<impl [u32]>::iter` (src/lib.rs:2) → call `<Iter<'_, u32> as Iterator>::map::<u32, {closure#0}> (trait default)` (src/lib.rs:2) (return)
+      control flow: + arrow call `<Map<Iter<'_, u32>, {closure#0}> as Iterator>::sum::<u32> (trait default)` (src/lib.rs:2) → call `slice::<impl [u32]>::iter` (src/lib.rs:3) (return)
+      control flow: + arrow call `slice::<impl [u32]>::iter` (src/lib.rs:3) → call `<Iter<'_, u32> as Iterator>::map::<u32, {closure#1}> (trait default)` (src/lib.rs:3) (return)
+      control flow: … 5 more (semilla expand --step 0)
       equivalence: `shop::both`: MIR changes
       equivalence: `shop::both::{closure#0} |x| x.wrapping_mul(2)`: MIR changes: the same MIR text; a changed callee: `shop::both::{closure#0}`, `shop::both::{closure#1}`
       equivalence: `shop::both::{closure#1} |x| x.wrapping_add(1)`: MIR changes: the same MIR text; a changed callee: `shop::both::{closure#0}`, `shop::both::{closure#1}`
   cover: each of the 2 changed line(s) is in a fact
   map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   control flow: 3 bodies
-    shop::both (src/lib.rs:1): same structure: 4 changed call targets; MIR changes
+    shop::both (src/lib.rs:1): graph changes: +4 arrows, −4 arrows; MIR changes
     shop::both::{closure#0} |x| x.wrapping_mul(2) (src/lib.rs:2): same graph (the edit keeps the control flow); MIR changes (the same MIR text; a changed callee: `shop::both::{closure#0}`, `shop::both::{closure#1}`)
     shop::both::{closure#1} |x| x.wrapping_add(1) (src/lib.rs:3): same graph (the edit keeps the control flow); MIR changes (the same MIR text; a changed callee: `shop::both::{closure#0}`, `shop::both::{closure#1}`)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`

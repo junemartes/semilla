@@ -38,12 +38,12 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
     changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
       MIR changes with no claim: `shop::f` (src/lib.rs:1): the full compare: `#[same(shop::f)] fn f_same() {}`; a difference: `#[change(shop::f)] fn f_change(x: u32) -> bool { … }` or `#[different(shop::f)] fn f_different() -> bool { … }`
-  changed lines: 2; stated: 2 (form: 2, sentence only: 0; 1 statement); for Semilla: 0; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 11 in entries (6 implicit), 0 in the section of R92.4-1
+  changed lines: 2; stated: 2 (form: 2, sentence only: 0; 1 statement); for Semilla: 0; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 8 in entries (6 implicit), 0 in the section of R92.4-1
   what each statement proves:
   s.rewritten at .semilla/intent/step.rs:3 (group `step`, a1): the form holds; only it explains 2 changed line(s): src/lib.rs:2, src/lib.rs:-2
   check: the closure pair fits 1 site(s) by the syntax, each with one binding (R110.1-1): `shop::f` (src/lib.rs:-2) in the expanded code of 1 call(s): src/lib.rs:2 (R119-6); case table: 2 removed, 2 new
   judgment: not decided: no compiled form of the fact: no site: no changed body of the scope has the old closure body with a binding whose new code is the new closure body (R97.5-1)
-  causes: hidden effects: −1 overflow check (implicit), −1 panic (implicit), +1 arrow (implicit), −3 arrows (implicit); control flow: +1 panic (`assert!(x << 1 > 0)`), −1 panic (`assert!(x * 2 > 0)`), 1 changed condition (`x * 2 > 0` → `x << 1 > 0`), +1 arrow, −1 arrow; 0 indirect difference(s) name it as a possible cause
+  causes: hidden effects: −1 overflow check (implicit), −1 panic (implicit), +1 arrow (implicit), −3 arrows (implicit); control flow: 1 changed condition (`x * 2 > 0` → `x << 1 > 0`), 1 changed panic call (`assert!(x * 2 > 0)` → `assert!(x << 1 > 0)`); 0 indirect difference(s) name it as a possible cause
   no proposal: 0 of 2 changed line(s) after the file
   real edits:
   item `shop::f`:
@@ -54,17 +54,17 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       case 3 (`assert Lt(const i32 = 1 as u32 (IntToInt), const u32 = 32), overflow Shl(x, const i32 = 1)` is `fails`): new (after: a panic (`assert Lt(const i32 = 1 as u32 (IntToInt), const u32 = 32), overflow Shl(x, const i32 = 1)`))
       case 4 (`assert Lt(const i32 = 1 as u32 (IntToInt), const u32 = 32), overflow Shl(x, const i32 = 1)` is `holds`): new (after: returns `Shl(x, const i32 = 1)`)
       affected bodies: shop::f
-      graph: +1 panic (`assert!(x << 1 > 0)`), −1 overflow check (implicit), −2 panics (1 implicit), 1 changed condition (`x * 2 > 0` → `x << 1 > 0`), +2 arrows (1 implicit), −4 arrows (3 implicit); see the case table
-      control flow: + panic `assert!(x << 1 > 0)` (src/lib.rs:2)
+      graph: −1 overflow check (implicit), −1 panic (implicit), 1 changed condition (`x * 2 > 0` → `x << 1 > 0`), 1 changed panic call (`assert!(x * 2 > 0)` → `assert!(x << 1 > 0)`), +1 arrow (implicit), −3 arrows (implicit); see the case table
       control flow: − check `overflow: x * 2` (src/lib.rs:-2): ok → branch `x * 2 > 0`, fail → panic `overflow`
       control flow: − panic `overflow` (src/lib.rs:-2)
-      control flow: … 6 more (semilla expand --step 0)
+      control flow: ~ branch `x * 2 > 0` → `x << 1 > 0` (src/lib.rs:-2, src/lib.rs:2)
+      control flow: … 3 more (semilla expand --step 0)
       equivalence: MIR changes
       expansion: `assert!(x << 1 > 0)` at `shop::f/S0` (src/lib.rs:2): expansion changed: change condition `x * 2` → `x << 1` at `expansion/S0/cond/operand/lhs` [semantics]; changed literal `"assertion failed: x * 2 > 0"` → `"assertion failed: x << 1 > 0"` at `expansion/S0/then/tail/args[0]` [semantics]
   cover: each of the 2 changed line(s) is in a fact
   map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   control flow: 1 body
-    shop::f (src/lib.rs:1): graph changes: +1 panic, −1 check, −2 panics, 1 changed condition, +2 arrows, −4 arrows; MIR changes
+    shop::f (src/lib.rs:1): graph changes: −1 check, −1 panic, 1 changed condition, 1 changed panic call, +1 arrow, −3 arrows; MIR changes
   expansions: 1 changed
     `assert!(x << 1 > 0)` at `shop::f/S0` (src/lib.rs:2): expansion changed: `macro assert` (crate core): change condition `x * 2` → `x << 1` at `expansion/S0/cond/operand/lhs` [semantics]; changed literal `"assertion failed: x * 2 > 0"` → `"assertion failed: x << 1 > 0"` at `expansion/S0/then/tail/args[0]` [semantics]; the input of the call changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`

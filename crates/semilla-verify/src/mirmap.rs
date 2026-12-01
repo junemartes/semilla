@@ -491,6 +491,14 @@ impl<'a> MirMap<'a> {
         self.owner(side, &node).or_else(|| self.inner(side, &node).first().copied())
     }
 
+    /// [R125-6] The edits of pass A around the node of a place on one side: the smallest edit
+    /// whose node holds it (`None` for a node in no changed node), and the edits whose nodes are
+    /// inside it. `None` for a place with no node.
+    pub(crate) fn edits_at(&mut self, side: usize, place: &MirPlace) -> Option<(Option<usize>, Vec<usize>)> {
+        let node = self.node(side, place)?;
+        Some((self.owner(side, &node), self.inner(side, &node)))
+    }
+
     /// The smallest edit whose node contains a node on one side.
     fn owner(&self, side: usize, node: &Mapped) -> Option<usize> {
         self.owner_place(side, node).map(|place| place.edit)

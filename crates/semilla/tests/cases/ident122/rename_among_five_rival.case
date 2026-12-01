@@ -100,7 +100,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     MIR changes with no claim: `k::tests::parses_digits_with_spaces` (src/lib.rs:10): no template: test, bench, or example code (the intent crate links the libraries only, design 78)
     MIR changes with no claim: `k::tests::rejects_other_letters` (src/lib.rs:33): no template: test, bench, or example code (the intent crate links the libraries only, design 78)
     MIR changes with no claim: `k::tests::rejects_text_with_letters` (src/lib.rs:16): no template: test, bench, or example code (the intent crate links the libraries only, design 78)
-  changed lines: 27; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 27; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 17 (7 statements); no proposal: 10 (1 hunk); expanded code: 0 consequence(s), 10 open difference(s), 2 copied edit(s) (R119-10); changed nodes: 10 in 12 entries, 10 real edits, 0 not mapped; control-flow changes: 73 in entries (30 implicit), 0 in the section of R92.4-1
+  changed lines: 27; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 27; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 17 (7 statements); no proposal: 10 (1 hunk); expanded code: 0 consequence(s), 10 open difference(s), 2 copied edit(s) (R119-10); changed nodes: 10 in 12 entries, 10 real edits, 0 not mapped; control-flow changes: 71 in entries (28 implicit), 0 in the section of R92.4-1
   real edits:
   item `k::tests::new_overflow_case`:
   ◆ f10 add (Semilla; R90.2-3, a body of the new MIR only): added `k::tests::new_overflow_case` [added · code different]
@@ -147,11 +147,10 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       note: the item that `#[test]` makes next to its item follows it (1 item, 2 bodies; R112.1-4)
   item `k::tests::parses_digits_with_spaces`:
   ◆ f6 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `"42"` → `" 42 "` at `k::tests::parses_digits_with_spaces/S0/args[0]/args[0]` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed condition (`assert_eq!(parse("42"), Some(42))` → `assert_eq!(parse(" 42 "), Some(42))`, implicit), 1 changed panic call (`assert_eq!(parse("42"), Some(42))` → `assert_eq!(parse(" 42 "), Some(42))`, implicit)); to confirm it: `s.changed("k::tests::parses_digits_with_spaces", ""); s.changed("k::tests::parses_plain_digits", "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed condition (`assert_eq!(parse("42"), Some(42))` → `assert_eq!(parse(" 42 "), Some(42))`, implicit)); to confirm it: `s.changed("k::tests::parses_digits_with_spaces", ""); s.changed("k::tests::parses_plain_digits", "");`
       affected bodies: k::tests::parses_digits_with_spaces (with 1 other edit of this body)
-      graph: same structure: 1 changed condition (`assert_eq!(parse("42"), Some(42))` → `assert_eq!(parse(" 42 "), Some(42))`, implicit), 1 changed panic call (`assert_eq!(parse("42"), Some(42))` → `assert_eq!(parse(" 42 "), Some(42))`, implicit)
+      graph: same structure: 1 changed condition (`assert_eq!(parse("42"), Some(42))` → `assert_eq!(parse(" 42 "), Some(42))`, implicit)
       control flow: ~ branch `assert_eq!(parse("42"), Some(42))` → `assert_eq!(parse(" 42 "), Some(42))` (src/lib.rs:-11, src/lib.rs:11)
-      control flow: ~ panic `assert_eq!(parse("42"), Some(42))` → `assert_eq!(parse(" 42 "), Some(42))` (src/lib.rs:-11, src/lib.rs:11)
       equivalence: MIR changes alone; the body: MIR changes
       expansion: `assert_eq!(parse(" 42 "), Some(42))` at `k::tests::parses_digits_with_spaces/S0` (src/lib.rs:11): expansion changed: changed literal `"42"` → `" 42 "` at `expansion/S0/body/S0/scrutinee/elems[0]/operand/args[0]` [semantics]
       expanded code: open: it comes from f12, f6, f7, and no fact explains f12, f6, f7: `parses_plain_digits … parses_plain_digits` → `rejects_other_letters … rejects_other_letters` in the code of the compiler pass `test harness` (a pass has no call site in the source) (R119-10)
@@ -159,11 +158,10 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       expanded code: open: it comes from f6, f7, and no fact explains f6, f7: (no node) → `pub static parses_digits_with_spaces :` in the expanded code of `test!` at src/lib.rs:9 (R119-10)
       note: the item that `#[test]` makes next to its item follows it (1 item, 1 body; R112.1-4)
   ◆ f7 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `"7"` → `"\t7\n"` at `k::tests::parses_digits_with_spaces/S1/args[0]/args[0]` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed condition (`assert_eq!(parse("7"), Some(7))` → `assert_eq!(parse("\t7\n"), Some(7))`, implicit), 1 changed panic call (`assert_eq!(parse("7"), Some(7))` → `assert_eq!(parse("\t7\n"), Some(7))`, implicit)); to confirm it: `s.changed("k::tests::parses_digits_with_spaces", ""); s.changed("k::tests::parses_plain_digits", "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed condition (`assert_eq!(parse("7"), Some(7))` → `assert_eq!(parse("\t7\n"), Some(7))`, implicit)); to confirm it: `s.changed("k::tests::parses_digits_with_spaces", ""); s.changed("k::tests::parses_plain_digits", "");`
       affected bodies: k::tests::parses_digits_with_spaces (with 1 other edit of this body)
-      graph: same structure: 1 changed condition (`assert_eq!(parse("7"), Some(7))` → `assert_eq!(parse("\t7\n"), Some(7))`, implicit), 1 changed panic call (`assert_eq!(parse("7"), Some(7))` → `assert_eq!(parse("\t7\n"), Some(7))`, implicit)
+      graph: same structure: 1 changed condition (`assert_eq!(parse("7"), Some(7))` → `assert_eq!(parse("\t7\n"), Some(7))`, implicit)
       control flow: ~ branch `assert_eq!(parse("7"), Some(7))` → `assert_eq!(parse("\t7\n"), Some(7))` (src/lib.rs:-12, src/lib.rs:12)
-      control flow: ~ panic `assert_eq!(parse("7"), Some(7))` → `assert_eq!(parse("\t7\n"), Some(7))` (src/lib.rs:-12, src/lib.rs:12)
       equivalence: MIR changes alone; the body: MIR changes
       expansion: `assert_eq!(parse("\t7\n"), Some(7))` at `k::tests::parses_digits_with_spaces/S1` (src/lib.rs:12): expansion changed: changed literal `"7"` → `"\t7\n"` at `expansion/S0/body/S0/scrutinee/elems[0]/operand/args[0]` [semantics]
       note: the item that `#[test]` makes next to its item follows it (1 item, 1 body; R112.1-4)
@@ -244,7 +242,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     k::tests::old_empty_case (src/lib.rs:23): graph removed: 6 points, 5 arrows
     k::tests::old_sign_case (src/lib.rs:33): graph removed: 6 points, 5 arrows
     k::tests::old_space_case (src/lib.rs:28): graph removed: 6 points, 5 arrows
-    k::tests::parses_digits_with_spaces (src/lib.rs:10): same structure: 2 changed conditions, 2 changed panic calls; MIR changes
+    k::tests::parses_digits_with_spaces (src/lib.rs:10): same structure: 2 changed conditions; MIR changes
     k::tests::rejects_other_letters (src/lib.rs:33): graph added: 7 points, 6 arrows
     k::tests::rejects_text_with_letters (src/lib.rs:16): same structure: 1 changed panic call; MIR changes
   expansions: 5 changed, 6 added, 6 removed

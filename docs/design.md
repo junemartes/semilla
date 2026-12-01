@@ -15323,6 +15323,67 @@ Outside readers audited the output of six real pull requests a second time. No c
 **What is left.** The second part of point 4 (no case shows it), point 5 (no case shows it), the derived body of R124-9, and the limits above.
 
 
+## 125. The call graph changes that are missing or mislabeled: drops, panic locations, pairs of graph points (second audit round, group E)
+
+Outside readers audited the output of six real pull requests a second time. They listed the call changes blind from the source, then compared. No reported call change was false. But 4 of the 8 missed implicit call changes were drops, and some labels and pairs were wrong.
+
+**The two defects.**
+
+- D1: drops that the MIR has are in no line. The driver made each `Drop` terminator a point (R100.6-1), but a terminator with the span of a desugaring joined the point of its construct (R60.2-2). The drops of a `for` loop (the loop variable at the end of each pass, the loop iterator after the loop and on each exit) have the span of the `for` desugaring, so they were parts of the `for` point and no drop line came or went with the loop. A changed drop glue (a struct with a new field that has a destructor) changes no MIR text of a body that drops the struct: the `drop` terminator calls the new glue.
+- D2: the graph diff pairs two points that pass A does not pair. The alignment of the MIR elements (R98.1-1) can pair the `?` of one `match` arm with the `?` of a different arm, a call with a call of a different statement, or the drop of one variable with the drop of a different variable. And a panic call whose only difference is the text of its macro call (a compared value of `assert_eq!` changes, or the call moves) was a "changed panic call".
+
+**Which drops the graph records.** The MIR of the driver is after the drop elaboration. Each `Drop` terminator that is left runs the drop glue of a value whose type needs a drop (`Ty::needs_drop`, a fact of the compiler). A value with no drop glue (an integer, a reference, a slice iterator) has no `Drop` terminator, so it has no drop point. Before this design, a `Drop` terminator with the span of a desugaring (`for`, `?`, `.await`) was a part of the construct point and had no point of its own; a coroutine body (the MIR before the drop elaboration, R76.2-1) has no drop point, and keeps that rule.
+
+1. [R125-1] **A drop is never a part of a construct** (`semilla-mir/src/graph/raw.rs`). A `Drop` terminator with the span of a desugaring stays a point of its own. A `for` loop that goes away gives a removed drop of the loop variable and of the loop iterator, on each path that the MIR has (the end of a pass, the exit of a `?`, the end of the loop). Tests: `graph125/loop_gone` (positive), `graph125/loop_kept_control` (negative: a loop that stays keeps its drops), the test `each_construct_gives_its_points_and_its_arrows_and_two_runs_give_the_same_graph` (`f_for_drop`, and the negative `f_for`).
+2. [R125-2] **The drop of the iterator of a new `for`.** By R125-1, a new `for` over an iterator with drop glue gives a new drop point (`iter: Zip<IterMut<'_, usize>, IntoIter<usize>>`). Tests: `graph125/zip_loop_new` (positive), `graph125/slice_loop_new_control` (negative: a slice iterator has no drop glue).
+3. [R125-3] **A drop point lists the parts of the drop glue of a type of the workspace** (`semilla-mir/src/graph/glue.rs`). The parts are the `Drop` impl of the type (if it has one) and each field whose type needs a drop, with its path and its type (`name: alloc::string::String`); a field whose type is of the workspace has its own parts (`inner.name: …`). The parts are the callees of the drop point, so a new part is a changed drop point: `depot::consume (src/lib.rs:13): same structure: 1 changed `drop` point; no edit in the body`, and the line of the point: `~ drop `request: depot::Request` (…): callees +`params: core::option::Option<…>``. A type is of the workspace when the span of its definition is in a file of the workspace (the rule of `foreign_macro`). Tests: `graph125/glue_field` (positive), `graph125/glue_plain_field_control` (negative: a new `u64` field needs no drop).
+4. [R125-4] **A drop pairs with a drop of the same value.** The anchor of a drop point for R125-6 is the declaration of the local that it drops (the table of the locals of the body pair), not the end of the scope. So the drop of a removed variable never pairs with the drop of a different variable at the same `}`. The defect of the audit (`−1 drop alliteration` with `~ drop names → alliteration`) does not show in a small case: `graph125/drop_label` and `graph125/drop_label_kept_control` give the right label on the base and after this design.
+5. [R125-5] **A panic call whose only difference is its text is no changed panic call** (`flow/reasons.rs`, `AnchorSides::place_only`). A pair of two panic points with the same mark and the same callees, whose MIR elements of the block of each panic call (the message, the arguments, the call) each have an equal partner, is not a changed point. The panic location (file, line, column) is no operand of the MIR: the compiler adds it at the call (`#[track_caller]`), so it is a position, as the line of a test descriptor is. One rule holds for a body with text edits and for a body that only moves. A changed message (`"five"` → `"five and one"`) or a changed argument of the panic call is a changed MIR element, so it stays a changed panic call. The branch of `assert_eq!` keeps its text rule (a changed condition). Tests: `graph125/panic_moves` (positive: the assert with new compared values and the assert that moves give no changed panic call; negative: the assert with a new message gives one), the unit test `a_panic_call_whose_only_difference_is_its_text_is_no_changed_panic_call`.
+6. [R125-6] **A pair of two graph points needs a reason from pass A** (`flow/reasons.rs`, `flowalign::align_with`, `MirMap::edits_at`). A pair of the alignment of two points with two texts stays a pair only if one edit of pass A holds the anchor of the old point and the anchor of the new point, or no edit holds either one, or one edit is inside the node of each anchor (a changed operand of a check). Else the two points are a removed point and an added point. Then two points with no pair, of one kind and one key (the last name of the callee of a call, the kind of a check), pair when they have such a reason and each one is the only such partner of the other. A point with no node in the tree keeps the pair of the alignment. Tests: `graph125/match_arms_pair` (positive: the `?` of the removed `Reset` arm and the `?` of a new statement of a different arm are a removed and an added point; negative: the `?` whose operand changes in its own statement stays a changed point), the unit test `a_pair_of_two_texts_with_no_reason_is_a_removed_point_and_an_added_point`.
+
+**What a step prints.** Before: `graph: −1 for (`names`), 1 changed `try` point (`write(out, &name)?` → `write(out, &buf)?`, implicit), −6 arrows` and `+2 drops (buf)`. After: `graph: −1 for (`names`), −4 drops, −1 try (`write(out, &name)?`, implicit), −10 arrows (3 implicit)`, and the lines `− drop `iter: alloc::boxed::Box<dyn …>``, `− drop `name: alloc::string::String``. Before: `~ try `write!(f, "reset")?` → `f.write_str(s.as_ref())?``. After: `−1 try (`write!(f, "reset")?`)` and `+1 try (`f.write_str(s.as_ref())?`)`.
+
+**The cases.** The new group `graph125` (10 cases): `loop_gone`, `loop_kept_control`, `zip_loop_new`, `slice_loop_new_control`, `glue_field`, `glue_plain_field_control`, `drop_label`, `drop_label_kept_control`, `panic_moves`, `match_arms_pair`, and the control parts in them. The MIR facts of the lines: `drop(_14)` (the loop variable `name`) and `drop(_6)` (the loop iterator `iter`) on the normal path and on the exit of the `?`; `drop(_8)` of the `Zip` iterator after the loop; the block of `assert_failed::<u32, u32>` with equal elements, and `Arguments::from_str(const "five and one")` with a changed constant.
+
+**The results.** The write run of the full case set has no problem. The re-pair of R125-6 came after it: a run in normal mode found 14 more cases with a new expected text (each one a pair by a reason, read in full), and a local write run of those cases wrote them. The final run in normal mode on the final tree passes (1225 cases; the known list of property 20 keeps its 20 cases). The expected texts of 50 old cases change, by kind:
+
+- R125-5 (the cases `macro119/*`, `ident122/rename_*`, `front112/*`, `cover/assert_args`, `cover/target_name_item`, `compiled/expand_std_record`, `agent1/ren_plus_edit`, `twin121/*`, `r71/g7_test_moves_with_body_edit`, `macro118/assert_eq_argument`): an `assert_eq!` whose compared values change has no changed panic call; its changed condition stays.
+- R125-6, no reason (the cases `compiled/expect_format`, `macro119/call_added_unchanged_macro`, `map101/call_other_bound`, `map95/const_parameter_other_value`, `map95/closure_by_move`, `r72/g2_call_replaced_by_other_macro`, `kinds123/attribute_body_edit_control`, `map98/no_table`, `cover/fn_moved_body_new`, `map100/extract_with_edit`, `map94/extract_operand_change`, `map94/statement_extract_fails`, …): a pair of a deleted statement and an added statement is a removed point and an added point (`~ call `String::new` → `must_use::<String>`` becomes `−1 call`, `+2 calls`).
+- R125-6, a pair by a reason (the cases `r77/field_type_cause`, `compiled/instance_alias`, `compiled/closure_before`, `compiled/closure_swap`, `map98/closure_shift`, `map103/unit_result_core_module`, `map100/no_drop_glue`, `fit116/macro_site`, `map95/region_reorder_passes_edit`, `names70/*`, `r68/u10_move_with_change_and_row_in_place`): a removed and an added point of one callee name in one changed node are one changed point (`+2 calls, −2 calls` becomes `3 changed call targets` for `Vec<u8>` → `Vec<u16>`); the extract and inline cases of `map94` and `map106p4` explain 12 graph changes, not 20.
+- R125-1 (the case `ident122/unrelated_removed_added`): the removed test has a drop of its array iterator (`−1 drop (`iter: core::array::iter::IntoIter<(u32, u32), 2>`)`).
+
+No guarantee comes in or goes away, and no `equivalence:` line changes. Each changed line was read against the code of its case.
+
+**The measure** (7 training pull requests with their intent files; `hashbrown` stops at a false statement of its intent file in the base and after, so it has no stored step; the counts are the lines of `semilla expand --step 0`, added / removed / changed):
+
+| kind | base | after |
+|---|---|---|
+| call | +2434 −282 ~87 | +2420 −268 ~95 |
+| drop | +117 −6 ~4 | +119 −6 ~4 |
+| check | +133 −20 ~2 | +133 −20 ~2 |
+| panic | +285 −37 ~11 | +285 −37 ~11 |
+| try | +2 −0 ~0 | +2 −0 ~0 |
+| arrow | +4141 −584 | +4118 −559 |
+
+The two new drops (`bitflags`) are the drop of the iterator of a `for` over a generic `T::IntoIter` in two `Extend` impls of the macro (R125-2). The changed calls: 8 more pairs by a reason (`RefMut::reserve_entries` → `IndexMapCore::reserve_entries` at 3 sites, `<(I, usize) as Clone>::clone` → `<Bits<I> as Clone>::clone`), and 4 pairs of two different statements go away (`mem::replace::<V>` → `OccupiedEntry::insert`). The output of the steps is 0.2 % smaller (1,844,891 → 1,841,870 bytes).
+
+**The mutations** (5 of 5 found): R125-1 off (a drop joins its construct again) fails `graph125/zip_loop_new`; R125-3 off (no glue parts) fails `graph125/glue_field`; R125-5 off fails `graph125/panic_moves`; R125-6 off (each pair has a reason) fails `graph125/match_arms_pair`; the re-pair off fails `names70/alias_like_cfg_struct`.
+
+**Decided by Claude.**
+
+- R125-1 keeps the drop points of a coroutine body out (R100.6-1): its MIR is before the drop elaboration.
+- R125-3 lists the parts one level deep for a type from outside the workspace (one part), and through each type of the workspace. A list of the whole glue of a type of a dependency adds lines to each drop, and the step does not change that glue.
+- R125-5 reads only the panic points; the branch of an `assert_eq!` keeps its text rule.
+- R125-6 checks only a pair with two texts: a pair with equal texts gives no changed line. A point with no node keeps the pair of the alignment.
+- The re-pair of R125-6 needs one key (the kind, and the last name of a callee) and one only candidate on each side.
+
+**Limits.**
+
+- The audit form of point 4 does not show in a small case; R125-4 is the rule for it, with no case that fails on the base.
+- R125-3 does not follow a field whose type is from another crate of the workspace (a path dependency) through its fields: it is one part. The class of a body whose only change is the drop glue stays `equivalent (proved by equal MIR)` (a different work).
+- R125-6 follows pass A: when pass A deletes a statement and adds a new one (`here!()` → `here!() * 2`), the checks of the two statements are a removed and an added point.
+- Two drops of one local in the same edit with two texts (a changed type) pair: the anchor is the declaration.
+
 ## 126. The intent crate of a workspace with a proc macro crate, and a statement below a module with several definitions
 
 Two runs on real pull requests showed two defects. This section changes the second build of the old tree (R78.1-2), the open folders of the intent crate, the front end record (one optional field), and the text of the messages of a statement. It changes no fact of Semilla, no compare result, and no result of a statement.

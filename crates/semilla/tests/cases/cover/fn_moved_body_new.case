@@ -56,7 +56,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
   changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
     MIR changes with no claim: `depot::probe` (src/lib.rs:4): the full compare: `#[same(depot::probe)] fn probe_same() {}`; a difference: `#[change(depot::probe)] fn probe_change() -> bool { … }` or `#[different(depot::probe)] fn probe_different() -> bool { … }`
-  changed lines: 23; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 23; guaranteed by Semilla: 1 (1 entry); proposed by Semilla: 22 (6 statements); no proposal: 0 (0 hunks); changed nodes: 8 in 10 entries, 7 real edits, 0 not mapped; control-flow changes: 23 in entries (5 implicit), 0 in the section of R92.4-1
+  changed lines: 23; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 23; guaranteed by Semilla: 1 (1 entry); proposed by Semilla: 22 (6 statements); no proposal: 0 (0 hunks); changed nodes: 8 in 10 entries, 7 real edits, 0 not mapped; control-flow changes: 24 in entries (5 implicit), 0 in the section of R92.4-1
   real edits:
   item `depot::probe`:
   ◆ f1 replace (Semilla; R90.2-2, 4 changed MIR elements; the compiled code of this entry and of f4, f6, f8 shares a changed MIR element (R106.12-1)): moved statement `result.dirs.push(dir)` from `depot::probe/S1/body/S2` to `depot::probe/S2/body/S1/then/S0` (a pair by similarity (0.89)) [semantics · code different]
@@ -90,19 +90,19 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       equivalence: no result alone (the body has 5 edits; the edit adds or removes a node); the body: MIR changes
       comment above the removed code at old line 12, removed in this step: see f2
   ◆ f6 replace (Semilla; R90.2-2, 3 changed MIR elements; the compiled code of this entry and of f1, f4, f8 shares a changed MIR element (R106.12-1)): added `if` `if d > 1 { result.dirs.push(d); }` (each inner statement is a moved statement of the body) at `depot::probe/S2/body/S1` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed condition (`dir == *name` → `d > 1`)); to confirm it: `s.changed(after::depot::probe, "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 1 point(s) come in (graph: +1 branch (`d > 1`), +2 arrows); to confirm it: `s.changed(after::depot::probe, "");`
       affected bodies: depot::probe (with 6 other edits of this body)
-      graph: same structure: 1 changed condition (`dir == *name` → `d > 1`)
-      control flow: ~ branch `dir == *name` → `d > 1` (src/lib.rs:-14, src/lib.rs:12)
+      graph: +1 branch (`d > 1`), +2 arrows
+      control flow: + branch `d > 1` (src/lib.rs:12): false → for `dirs()`, true → call `Vec::<u32>::push`
       equivalence: no result alone (the body has 5 edits; the edit adds or removes a node); the body: MIR changes
   ◆ f7 delete (Semilla; R90.2-3, 4 removed MIR elements; the compiled code of this entry and of f5 shares a changed MIR element (R106.12-1)): deleted statement `for name in names.iter() { if dir == *name { result.file = Some(dir); } }` at `depot::probe/S1/body/S1` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: removed code with no partner: a part of `depot::probe`; Semilla found no partner; to confirm it: `s.changed(after::depot::probe, "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: the removed statement takes `−1 branch (`dir == *name`)`; to confirm it: `s.changed(after::depot::probe, "");`
       affected bodies: depot::probe (with 6 other edits of this body)
-      graph: −1 call (`slice::<impl [u32]>::iter`), −1 for (`names.iter()`), +2 arrows, −6 arrows
+      graph: −1 call (`slice::<impl [u32]>::iter`), −1 for (`names.iter()`), −1 branch (`dir == *name`), −6 arrows
       control flow: − call `slice::<impl [u32]>::iter` (src/lib.rs:-13): return → for `names.iter()`
       control flow: − for `names.iter()` (src/lib.rs:-13): done → call `Vec::<u32>::push`, next → branch `dir == *name`
-      control flow: + arrow branch `d > 1` (src/lib.rs:12) → for `dirs()` (src/lib.rs:10) (false)
-      control flow: … 4 more (semilla expand --step 0)
+      control flow: − branch `dir == *name` (src/lib.rs:-14): false → for `names.iter()`, true → for `names.iter()`
+      control flow: … 1 more (semilla expand --step 0)
       equivalence: no result alone (the body has 5 edits; the edit adds or removes a node); the body: MIR changes
   ◆ f8 replace (Semilla; R90.2-2, 4 changed MIR elements; the compiled code of this entry and of f1, f4, f6 shares a changed MIR element (R106.12-1)): changed path `dir` → `d` at `depot::probe/S2/body/S1/then/S0/args[0]` [semantics · code different]
       proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.changed(after::depot::probe, "");`
@@ -127,7 +127,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   cover: each of the 23 changed line(s) is in a fact
   map check: 1 compiled difference(s): 1 direct (1 with an indirect part: f9), 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   control flow: 1 body
-    depot::probe (src/lib.rs:4): graph changes: +1 branch, +1 call, +1 check, +1 panic, −1 call, −1 for, 1 changed condition, +9 arrows, −7 arrows; MIR changes
+    depot::probe (src/lib.rs:4): graph changes: +2 branches, +1 call, +1 check, +1 panic, −1 branch, −1 call, −1 for, +9 arrows, −7 arrows; MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
   comments: 1 comment(s) of the changed items have no edit in this step
 

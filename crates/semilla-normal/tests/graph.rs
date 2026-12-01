@@ -177,6 +177,9 @@ pub fn f_unreachable(x: u32) -> u32 { if x > 1 { unreachable!() } x }
 pub fn f_expect(o: Option<u32>) -> u32 { o.expect("none") }
 pub fn f_format(x: u32) -> String { format!("{x}") }
 pub fn f_sum(v: &[u32]) -> u32 { v.iter().map(|x| x ^ 1).sum() }
+pub struct Owned { pub name: String, pub id: u32 }
+pub fn f_glue(o: Owned) -> u32 { o.id }
+pub fn f_for_drop(v: Vec<String>) -> usize { let mut n = 0; for s in v { n ^= s.len(); } n }
 "#;
 
 /// The expected graph of each body.
@@ -361,6 +364,7 @@ fn each_construct_gives_its_points_and_its_arrows_and_two_runs_give_the_same_gra
         assert_eq!((generic.n.drops, generic.n.unwind, generic.n.cleanup), (1, 3, 2), "{generic:?}");
         assert_eq!(generic.p.iter().filter(|point| point.k == "drop").count(), 1, "{generic:?}");
         assert_eq!(graph("probe::f_if").n, semilla_normal::graph::GraphCounts::default());
+        drop_points(&graph);
         // R76.2-1 (before batch 12b, R60.2-5: only the entry): the body of a coroutine has the
         // graph of its MIR before the coroutine transform. R76.2-2: the `.await` is one point
         // `await` (its two expansions, the expression and the keyword, are one construct), with
@@ -418,4 +422,34 @@ fn each_construct_gives_its_points_and_its_arrows_and_two_runs_give_the_same_gra
     );
     assert_eq!(coroutine(&after), coroutine(&texts[1]));
     let _ = std::fs::remove_dir_all(&scratch);
+}
+
+/// R125-1: a drop in a `for` loop (the loop variable, the loop iterator) is a point of its own,
+/// not a part of the `for` point. The negative case: a loop over a slice iterator has no drop
+/// glue, so it has no drop point. R125-3: the drop of a value of a type of the workspace has the
+/// parts of its drop glue (each field that needs a drop). The negative case: a type from outside
+/// the workspace (`String`) has no parts.
+fn drop_points(graph: &impl Fn(&str) -> std::sync::Arc<semilla_normal::graph::RecordGraph>) {
+    let drops = |name: &str| -> Vec<(String, Vec<String>)> {
+        graph(name)
+            .p
+            .iter()
+            .filter(|point| point.k == "drop")
+            .map(|point| (point.t.clone(), point.x.clone()))
+            .collect()
+    };
+    let looped = drops("probe::f_for_drop");
+    assert!(looped.iter().any(|(text, _)| text == "s: alloc::string::String"), "{looped:?}");
+    assert!(
+        looped
+            .iter()
+            .any(|(text, _)| text == "iter: alloc::vec::into_iter::IntoIter<alloc::string::String>"),
+        "{looped:?}"
+    );
+    assert_eq!(drops("probe::f_for"), Vec::new());
+    assert_eq!(
+        drops("probe::f_glue"),
+        vec![("o: probe::Owned".to_string(), vec!["name: alloc::string::String".to_string()])]
+    );
+    assert!(looped.iter().all(|(_, parts)| parts.is_empty()), "{looped:?}");
 }

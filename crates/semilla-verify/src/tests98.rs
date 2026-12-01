@@ -107,7 +107,7 @@ fn an_equal_mir_pairs_by_the_index_and_no_table_pairs_the_entries_only() {
         level: "n0".into(),
         proof: Vec::new(),
     };
-    let (found, _, cause) = graph_diff(&old, &new, &[], &equal);
+    let (found, _, cause) = graph_diff(&old, &new, &[], &equal, None);
     assert_eq!(
         (found.changed.clone(), found.result(), cause),
         (vec![(1, 1)], FlowResult::SameStructure, None)
@@ -124,9 +124,9 @@ fn an_equal_mir_pairs_by_the_index_and_no_table_pairs_the_entries_only() {
     assert_eq!(entries_only(&old, &other), vec![(0, 0)]);
     // A changed body with no table and one structure pairs by the index too; with two
     // structures, only the entries pair, and the cause says so.
-    let (found, _, cause) = graph_diff(&old, &new, &[], &BodyStatus::Different { cfg_changed: false });
+    let (found, _, cause) = graph_diff(&old, &new, &[], &BodyStatus::Different { cfg_changed: false }, None);
     assert_eq!((found.result(), cause), (FlowResult::SameStructure, None));
-    let (found, _, cause) = graph_diff(&old, &other, &[], &BodyStatus::Different { cfg_changed: false });
+    let (found, _, cause) = graph_diff(&old, &other, &[], &BodyStatus::Different { cfg_changed: false }, None);
     assert_eq!(found.result(), FlowResult::Changes);
     assert!(cause.is_some_and(|cause| cause.contains("no element table, and the two graphs have two structures (R98.1-2)")));
     // Two tables (two configurations with two texts): the table that fits the two graphs.
@@ -151,6 +151,7 @@ fn an_equal_mir_pairs_by_the_index_and_no_table_pairs_the_entries_only() {
         &body(),
         &[std::sync::Arc::new(poor), std::sync::Arc::new(fits)],
         &BodyStatus::Different { cfg_changed: false },
+        None,
     );
     assert_eq!((found.pairs.len(), found.result(), cause), (5, FlowResult::Same, None));
 }
@@ -175,10 +176,10 @@ fn a_changed_text_is_a_changed_point_also_with_equal_elements() {
     // The elements of the branch are equal (a renamed local, or a changed operand value that an
     // element with no point computes): the changed text is a changed point; a same-code entry
     // explains it (R98.6-1).
-    let (found, ..) = graph_diff(&old, &new, &[std::sync::Arc::new(table.clone())], &status);
+    let (found, ..) = graph_diff(&old, &new, &[std::sync::Arc::new(table.clone())], &status, None);
     assert_eq!((found.changed.clone(), found.result()), (vec![(1, 1)], FlowResult::SameStructure));
     // The negative case: an equal text with equal elements is no change.
-    let (found, ..) = graph_diff(&old, &body(), &[std::sync::Arc::new(table)], &status);
+    let (found, ..) = graph_diff(&old, &body(), &[std::sync::Arc::new(table)], &status, None);
     assert_eq!((found.changed.clone(), found.result()), (Vec::new(), FlowResult::Same));
 }
 

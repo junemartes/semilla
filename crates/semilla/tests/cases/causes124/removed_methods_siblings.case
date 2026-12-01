@@ -100,7 +100,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     MIR changes with no claim: `k::a` (src/lib.rs:25): the full compare: `#[same(k::a)] fn a_same() {}`; a difference: `#[change(k::a)] fn a_change(s_before: &before::k::Sq, s_after: &after::k::Sq) -> bool { … }` or `#[different(k::a)] fn a_different() -> bool { … }`
     MIR changes with no claim: `k::b` (src/lib.rs:29): the full compare: `#[same(k::b)] fn b_same() {}`; a difference: `#[change(k::b)] fn b_change(s_before: &before::k::Sq, s_after: &after::k::Sq) -> bool { … }` or `#[different(k::b)] fn b_different() -> bool { … }`
     MIR changes with no claim: `k::c` (src/lib.rs:33): the full compare: `#[same(k::c)] fn c_same() {}`; a difference: `#[change(k::c)] fn c_change(s_before: &before::k::Sq, s_after: &after::k::Sq) -> bool { … }` or `#[different(k::c)] fn c_different() -> bool { … }`
-  changed lines: 18; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 18; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 18 (10 statements); no proposal: 0 (0 hunks); changed nodes: 10 in 16 entries, 9 real edits, 0 not mapped; control-flow changes: 33 in entries (10 implicit), 3 in the section of R92.4-1
+  changed lines: 18; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 18; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 18 (10 statements); no proposal: 0 (0 hunks); changed nodes: 10 in 16 entries, 9 real edits, 0 not mapped; control-flow changes: 47 in entries (26 implicit), 3 in the section of R92.4-1
   real edits:
   item `k::<Sq as Shape>::area`:
   ◆ f4 delete (Semilla; R90.2-3, a body of the old MIR only): `k::<Sq as Shape>::area` is removed: the impl now uses the default body of `k::Shape::area` (a trait of another crate: Semilla does not show its default body); the removed body: `fn area(&self) -> u32 { self.0 * self.0 }` [semantics · code different]
@@ -128,10 +128,10 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       proposed by Semilla, not confirmed by the agent: removed code with no partner: the entries f10 name it; Semilla found no partner; to confirm it: `s.changed("k::Sq::area", "");`
       affected bodies: k::Sq::area, k::a
       through: `k::Sq::area` (1 body)
-      graph: −2 calls, 1 changed check (`overflow: self.side() * self.side()` → `overflow: self.0 * self.0`, implicit), +1 arrow, −3 arrows
+      graph: −2 calls, −1 overflow check (implicit), −1 panic (implicit), −5 arrows (2 implicit)
       control flow: − call `<Self as Shape>::side` (src/lib.rs:-4): return → call `<Self as Shape>::side`
       control flow: − call `<Self as Shape>::side` (src/lib.rs:-4): return → check `overflow: self.side() * self.side()`
-      control flow: ~ check `overflow: self.side() * self.side()` → `overflow: self.0 * self.0` (src/lib.rs:-4, src/lib.rs:15)
+      control flow: − check `overflow: self.side() * self.side()` (src/lib.rs:-4): ok → return, fail → panic `overflow`
       control flow: … 2 more (semilla expand --step 0)
       equivalence: no result alone (the body has 2 edits; an edit of the fact adds or removes a node); the body: MIR changes (the same line for f8 to f12)
       ! public API: the compare does not cover the code of a different crate
@@ -139,7 +139,10 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       proposed by Semilla, not confirmed by the agent: added code with no partner: the entries f7 name it; Semilla found no partner; to confirm it: `s.added(after::k::Sq::area, "");`
       affected bodies: k::Sq::area, k::a, k::b, k::c
       through: `k::Sq` (3 bodies), `k::Sq::area` (1 body)
-      graph: no graph change of its own
+      graph: +1 overflow check (implicit), +1 panic (implicit), +3 arrows (implicit)
+      control flow: + check `overflow: self.0 * self.0` (src/lib.rs:15): ok → return, fail → panic `overflow`
+      control flow: + panic `overflow` (src/lib.rs:15)
+      control flow: + arrow entry (src/lib.rs:14) → check `overflow: self.0 * self.0` (src/lib.rs:15)
       equivalence: the same line as f7
       ! public API: the compare does not cover the code of a different crate
   item `k::Sq::half`:
@@ -165,10 +168,10 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       proposed by Semilla, not confirmed by the agent: removed code with no partner: the entries f12 name it; Semilla found no partner; to confirm it: `s.changed("k::Sq::round", "");`
       affected bodies: k::Sq::round, k::b
       through: `k::Sq::round` (1 body)
-      graph: −1 call (`<Self as Shape>::side`), 1 changed check (`overflow: self.side() * 4` → `overflow: self.0 * 4`, implicit), +1 arrow, −2 arrows
+      graph: −1 call (`<Self as Shape>::side`), −1 overflow check (implicit), −1 panic (implicit), −4 arrows (2 implicit)
       control flow: − call `<Self as Shape>::side` (src/lib.rs:-7): return → check `overflow: self.side() * 4`
-      control flow: ~ check `overflow: self.side() * 4` → `overflow: self.0 * 4` (src/lib.rs:-7, src/lib.rs:18)
-      control flow: + arrow entry (src/lib.rs:17) → check `overflow: self.0 * 4` (src/lib.rs:18)
+      control flow: − check `overflow: self.side() * 4` (src/lib.rs:-7): ok → return, fail → panic `overflow`
+      control flow: − panic `overflow` (src/lib.rs:-7)
       control flow: … 1 more (semilla expand --step 0)
       equivalence: the same line as f7
       ! public API: the compare does not cover the code of a different crate
@@ -176,7 +179,10 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       proposed by Semilla, not confirmed by the agent: added code with no partner: the entries f9 name it; Semilla found no partner; to confirm it: `s.added(after::k::Sq::round, "");`
       affected bodies: k::Sq::round, k::a, k::b, k::c
       through: `k::Sq` (3 bodies), `k::Sq::round` (1 body)
-      graph: no graph change of its own
+      graph: +1 overflow check (implicit), +1 panic (implicit), +3 arrows (implicit)
+      control flow: + check `overflow: self.0 * 4` (src/lib.rs:18): ok → return, fail → panic `overflow`
+      control flow: + panic `overflow` (src/lib.rs:18)
+      control flow: + arrow entry (src/lib.rs:17) → check `overflow: self.0 * 4` (src/lib.rs:18)
       equivalence: the same line as f7
       ! public API: the compare does not cover the code of a different crate
   compiled code that changes with no edit:
@@ -220,9 +226,9 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     <k::Sq as k::Shape>::area (src/lib.rs:20): graph removed: 4 points, 3 arrows
     <k::Sq as k::Shape>::half (src/lib.rs:26): graph removed: 2 points, 1 arrow
     <k::Sq as k::Shape>::round (src/lib.rs:23): graph removed: 4 points, 3 arrows
-    k::Sq::area (src/lib.rs:14): graph changes: −2 calls, 1 changed check, +1 arrow, −3 arrows; MIR changes
+    k::Sq::area (src/lib.rs:14): graph changes: +1 check, +1 panic, −2 calls, −1 check, −1 panic, +3 arrows, −5 arrows; MIR changes
     k::Sq::half (src/lib.rs:20): graph changes: −1 call, +1 arrow, −2 arrows; MIR changes
-    k::Sq::round (src/lib.rs:17): graph changes: −1 call, 1 changed check, +1 arrow, −2 arrows; MIR changes
+    k::Sq::round (src/lib.rs:17): graph changes: +1 check, +1 panic, −1 call, −1 check, −1 panic, +3 arrows, −4 arrows; MIR changes
     k::a (src/lib.rs:25): same structure: 1 changed call target; no edit in the body; MIR changes
     k::b (src/lib.rs:29): same structure: 1 changed call target; no edit in the body; MIR changes
     k::c (src/lib.rs:33): same structure: 1 changed call target; no edit in the body; MIR changes

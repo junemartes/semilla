@@ -58,7 +58,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
   changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
     MIR changes with no claim: `k::tests::sum_of_two` (src/lib.rs:10): no template: test, bench, or example code (the intent crate links the libraries only, design 78)
-  changed lines: 6; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 6; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 6 (3 statements); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 4 open difference(s), 1 copied edit(s) (R119-10); changed nodes: 2 in 3 entries, 2 real edits, 0 not mapped; control-flow changes: 2 in entries (2 implicit), 0 in the section of R92.4-1
+  changed lines: 6; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 6; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 6 (3 statements); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 4 open difference(s), 1 copied edit(s) (R119-10); changed nodes: 2 in 3 entries, 2 real edits, 0 not mapped; control-flow changes: 1 in entries (1 implicit), 0 in the section of R92.4-1
   real edits:
   item `k::tests::sum_of_two`:
   ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `3` → `4` at `k::tests::sum_of_two/S0/init/args[1]` [semantics · code different]
@@ -72,11 +72,10 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       expanded code: … 1 more (semilla expand --macros --step 0)
       note: the item that `#[test]` makes next to its item follows it (1 item, 1 body; R112.1-4)
   ◆ f3 replace (Semilla; R90.2-2, 2 changed MIR elements): changed literal `5` → `6` at `k::tests::sum_of_two/S1/args[1]` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed condition (`assert_eq!(x, 5)` → `assert_eq!(x, 6)`, implicit), 1 changed panic call (`assert_eq!(x, 5)` → `assert_eq!(x, 6)`, implicit)); to confirm it: `s.changed("k::tests::sum_of_two", ""); s.changed("k::tests::adds_two", "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed condition (`assert_eq!(x, 5)` → `assert_eq!(x, 6)`, implicit)); to confirm it: `s.changed("k::tests::sum_of_two", ""); s.changed("k::tests::adds_two", "");`
       affected bodies: k::tests::sum_of_two (with 1 other edit of this body)
-      graph: same structure: 1 changed condition (`assert_eq!(x, 5)` → `assert_eq!(x, 6)`, implicit), 1 changed panic call (`assert_eq!(x, 5)` → `assert_eq!(x, 6)`, implicit)
+      graph: same structure: 1 changed condition (`assert_eq!(x, 5)` → `assert_eq!(x, 6)`, implicit)
       control flow: ~ branch `assert_eq!(x, 5)` → `assert_eq!(x, 6)` (src/lib.rs:-12, src/lib.rs:12)
-      control flow: ~ panic `assert_eq!(x, 5)` → `assert_eq!(x, 6)` (src/lib.rs:-12, src/lib.rs:12)
       equivalence: MIR changes alone; the body: MIR changes
       expansion: `assert_eq!(x, 6)` at `k::tests::sum_of_two/S1` (src/lib.rs:12): expansion changed: changed literal `5` → `6` at `expansion/S0/body/S0/scrutinee/elems[1]/operand` [semantics]
       note: the item that `#[test]` makes next to its item follows it (1 item, 1 body; R112.1-4)
@@ -88,7 +87,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   cover: each of the 6 changed line(s) is in a fact
   map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   control flow: 1 body
-    k::tests::sum_of_two (src/lib.rs:10): same structure: 1 changed condition, 1 changed panic call; MIR changes
+    k::tests::sum_of_two (src/lib.rs:10): same structure: 1 changed condition; MIR changes
   expansions: 2 changed, 3 equal
     `#[test]` at `k::tests::sum_of_two` (src/lib.rs:9): expansion changed: `attribute macro test` (crate core): changed code `adds_two"]\n#[doc(hidden)]\npub static adds_two: test::TestDescAndFn =\n test::TestDescAndFn {\n desc: test::TestDesc {\n name: test::StaticTestName("tests::adds_two"),\n ignore: f… (889 characters more; `semilla expand --step 0` shows the full line) …ff)] ||\n test::assert_test_result(sum_of_two·1())),\n };\n\n&sum_of_two`; the input of the call changes
     `assert_eq!(x, 6)` at `k::tests::sum_of_two/S1` (src/lib.rs:12): expansion changed: `macro assert_eq` (crate core): changed literal `5` → `6` at `expansion/S0/body/S0/scrutinee/elems[1]/operand` [semantics]; the input of the call changes; the two calls are a pair by similarity (0.86)
