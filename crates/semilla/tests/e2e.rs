@@ -1056,7 +1056,8 @@ fn equal_code_under_a_chosen_pair_and_a_doc_test_are_proposals() {
     );
     let doc = entry("doc test of `shop_core::double` changed [docs · no compare]");
     assert!(
-        doc.starts_with("      proposed by Semilla, not confirmed by the agent: syntax only (docs), and Semilla did not compare its compiled code"),
+        // [R123-14] A doc test is compiled code of a test target: the entry is no "syntax only".
+        doc.starts_with("      proposed by Semilla, not confirmed by the agent: an edit with no compare of its compiled code"),
         "{out}"
     );
     // Negative: no line is guaranteed, and no line says "equal code" as a guarantee.
@@ -3911,8 +3912,8 @@ fn a_doc_test_is_code() {
     // Semilla does not compile a doc test, so that fact has no compare.
     let out = run(repo, &["step", "rename total"], 0);
     assert!(
-        out.contains("doc test of `shop_core::cart::Cart::sum_below` added (block attributes: `no_run`) [docs · no compare]")
-            && out.contains("no compare: Semilla does not compile a doc test"),
+        out.contains("doc test of `shop_core::cart::Cart::sum_below` added (rustdoc: `no_run`) [docs · no compare]")
+            && out.contains("no compare: the build check of the step does not compile doc tests (`cargo test --doc` compiles them)"),
         "{out}"
     );
     assert!(
@@ -9641,7 +9642,8 @@ fn a_doc_test_fence_change_gives_no_indirect_fact() {
     write(repo, "crates/shop-core/src/unit.rs", &unit.replace("```rust", "```text"));
     let (code, out) = run_env(repo, &["step", "make the example a text block"], &[]);
     assert_eq!(code, 0, "{out}");
-    assert!(out.contains("doc test of `shop_core::unit::one` changed"), "{out}");
+    // [R123-13] Rustdoc lists no doc test for a `text` block: the doc test goes away.
+    assert!(out.contains("doc test of `shop_core::unit::one` removed"), "{out}");
     assert!(!out.contains("indirect change") && !out.contains("needs a reason"), "{out}");
     // An edit of the code of the same item gives a fact with the compare result.
     write(

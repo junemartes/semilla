@@ -30,7 +30,14 @@ use arms::{ArmSide, child_path, pair_gaps};
 /// True for a doc line (`///`, `//!`, or a `#[doc]` attribute). A plain `//` comment is not one.
 #[must_use]
 pub fn is_doc_line(line: &str) -> bool {
-    line.starts_with("///") || line.starts_with("//!") || (crate::doc::code_part(line).0.len() == 1 && line.starts_with('#'))
+    line.starts_with("///") || line.starts_with("//!") || is_doc_attribute(line)
+}
+
+/// True for a doc attribute in its token form (`#[doc = …]`, `#![doc = …]`): a doc text that the
+/// parser does not give as a doc comment.
+fn is_doc_attribute(line: &str) -> bool {
+    let compact: String = line.chars().filter(|c| !c.is_whitespace()).collect();
+    compact.starts_with("#[doc=") || compact.starts_with("#![doc=")
 }
 
 /// The kind of an edit.
@@ -99,6 +106,10 @@ pub struct Edit {
     /// inlined variable.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub refactor: Option<Refactor>,
+    /// [R123-13] The doc tests of a doc edit by the record of rustdoc: `None` for each other
+    /// edit and for a change of the doc text only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub doc_tests: Option<crate::doc::DocTests>,
 }
 
 /// [R93.1-1] The read form of an [`Edit`] (the stored form of a step result, design 93.1): the
@@ -122,6 +133,8 @@ struct EditRead {
     line: usize,
     note: Option<String>,
     refactor: Option<Refactor>,
+    #[serde(default)]
+    doc_tests: Option<crate::doc::DocTests>,
 }
 
 impl<'de> serde::Deserialize<'de> for Edit {
@@ -151,6 +164,7 @@ impl From<EditRead> for Edit {
             line: read.line,
             note: read.note,
             refactor: read.refactor,
+            doc_tests: read.doc_tests,
         }
     }
 }
@@ -258,6 +272,7 @@ impl Edit {
             line: 0,
             note: None,
             refactor: None,
+            doc_tests: None,
         }
     }
 
@@ -551,6 +566,15 @@ pub fn diff_maps(before: &Workspace, after: &Workspace, renames: &Renames) -> (V
     use_edits(before, after, renames, &skip, &mut edits);
     inner_attr_edits(before, after, renames, &skip, &mut edits);
     edits.extend(file_edits(before, after));
+    // [R123-13] The doc tests of each doc edit, from the doc test records of the two trees.
+    edits.iter_mut().filter(|edit| edit.kind == EditKind::Docs).for_each(|edit| {
+        let (old, new) = (edit.before.as_ref().map(|a| a.item.clone()), edit.after.as_ref().map(|a| a.item.clone()));
+        let (old, new) = (old.or_else(|| new.clone()).unwrap_or_default(), new.unwrap_or_default());
+        let file = edit.file.as_deref().unwrap_or("");
+        let inner = |side: &Workspace, path: &str| side.inner_attrs.get(path).is_some_and(|(at, _)| at == file);
+        let inner = inner(after, &new) || inner(before, &old);
+        edit.doc_tests = crate::doc::DocTests::of(before, &old, after, &new, inner);
+    });
     (edits, maps)
 }
 
@@ -663,7 +687,7 @@ fn inner_attr_edits(before: &Workspace, after: &Workspace, renames: &Renames, sk
         }
         // The inner doc lines (`//!`, or a doc attribute) are a doc edit. Each other inner
         // attribute is an attribute edit.
-        let is_doc = |attr: &String| attr.starts_with("//!") || crate::doc::code_part(attr).0.len() == 1 && attr.starts_with('#');
+        let is_doc = |attr: &String| attr.starts_with("//!") || is_doc_attribute(attr);
         for docs in [true, false] {
             let texts = |entry: Option<&(String, Vec<String>)>| {
                 entry.map_or_default(|(_, attrs)| attrs.iter().filter(|attr| is_doc(attr) == docs).cloned().collect::<Vec<_>>().join("\n"))
@@ -816,6 +840,7 @@ fn item_edit(kind: EditKind, before: Option<&Item>, after: Option<&Item>) -> Edi
         line: any.line_start,
         note: None,
         refactor: None,
+        doc_tests: None,
     }
 }
 
@@ -860,6 +885,7 @@ fn part_edit(before: &Item, after: &Item, kind: EditKind, view: View, old: Strin
         line: after.line_start,
         note: None,
         refactor: None,
+        doc_tests: None,
     }
 }
 
@@ -1107,6 +1133,7 @@ fn signature_parts(before: &Item, after: &Item, old: &Node, new: &Node, renames:
         line: new_node.or(old_node).map_or(after.line_start, |n| n.start.0),
         note: None,
         refactor: None,
+        doc_tests: None,
     };
     let mut edits = Vec::new();
     for role in ["qualifiers", "generics", "where"] {
@@ -1644,6 +1671,7 @@ impl Context<'_> {
             line,
             note: None,
             refactor: None,
+            doc_tests: None,
         });
         // Two equal source texts keep the fact of a statement that only gets or loses its `;`.
         if let (Some((old, _)), Some((new, _)), Some(edit)) = (before, after, self.edits.last_mut())

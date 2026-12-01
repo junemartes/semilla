@@ -116,6 +116,8 @@ pub struct ExpansionUnit {
     pub front: Option<std::sync::Arc<semilla_core::front::Record>>,
     /// [R118-1] The index file of the macro record of the unit (design 117), or `None`.
     pub macros: Option<PathBuf>,
+    /// [R123-12] The doc test record of rustdoc for a library unit, or `None`.
+    pub doc_tests: Option<std::sync::Arc<semilla_core::doctests::Record>>,
 }
 
 impl ExpansionUnit {
@@ -133,6 +135,19 @@ impl ExpansionUnit {
         } else {
             FrontState::Index(FrontIndex::of_units(records))
         }
+    }
+
+    /// [R123-12] The doc test record of the units of one version: the doc tests of each library
+    /// unit. A unit of a binary or of a test has no doc test (`cargo test --doc` tests the
+    /// library of a package only).
+    #[must_use]
+    pub fn doc_test_state(units: &[ExpansionUnit]) -> semilla_core::doctests::DocTestState {
+        semilla_core::doctests::DocTestState::of_units(
+            units
+                .iter()
+                .filter(|unit| unit.target.split('.').nth(1).is_some_and(|kind| !matches!(kind, "bin" | "test")))
+                .map(|unit| unit.doc_tests.as_deref()),
+        )
     }
 
     /// [R70.1-1] True when a unit of one version has a name record.
@@ -1740,6 +1755,7 @@ mod tests {
             names: None,
             front: None,
             macros: None,
+            doc_tests: None,
         }
     }
 
@@ -2007,6 +2023,7 @@ mod tests {
             names: None,
             front: None,
             macros: None,
+            doc_tests: None,
         }]
     }
 

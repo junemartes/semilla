@@ -85,32 +85,33 @@ fn param_parts(text: &str) -> Option<(&str, &str)> {
     Some((name.trim(), ty.trim()))
 }
 
-/// The doc test change of a doc edit (brief 5h, B1), or `None` for a change of the text only. A
-/// doc comment with a code block is a test that `cargo test` runs: it is code, not a doc text.
-pub(crate) fn doc_test_change(edit: &Edit) -> Option<semilla_syntax::doc::DocTestChange> {
-    if edit.kind != EditKind::Docs {
-        return None;
-    }
-    semilla_syntax::doc::doc_test_change(edit.text_before.as_deref().unwrap_or(""), edit.text_after.as_deref().unwrap_or(""))
+/// [R123-14] The cause of the result `no compare` of a doc test entry: the record of rustdoc
+/// gives the code text of each doc test, and no build of the step compiles it.
+pub(crate) const DOC_TEST_COMPARE: &str = "the build check of the step does not compile doc tests (`cargo test --doc` compiles them)";
+
+/// [R123-13] The doc tests of a doc edit by the doc test record of rustdoc, or `None` for a
+/// change of the text only. A doc test is code that `cargo test --doc` compiles and runs, not a
+/// doc text.
+pub(crate) fn doc_test_change(edit: &Edit) -> Option<&semilla_syntax::doc::DocTests> {
+    edit.doc_tests.as_ref().filter(|_| edit.kind == EditKind::Docs)
 }
 
-/// The fact text and the content (a diff of the full doc lines) of a doc test change.
+/// The fact text and the content (a diff of the full doc lines) of a doc test change. The
+/// attributes of each changed doc test come from the record (R123-14).
 pub(crate) fn doc_test_fact(item: &str, edit: &Edit) -> Option<(String, String)> {
-    let change = doc_test_change(edit)?;
-    let attributes = if change.attributes.is_empty() {
-        String::new()
-    } else {
-        format!(
-            " (block attributes: {})",
-            change.attributes.iter().map(|a| format!("`{a}`")).collect::<Vec<_>>().join(", ")
-        )
+    use semilla_syntax::doc::DocTests;
+    let description = match doc_test_change(edit)? {
+        DocTests::Change { what, attributes } if attributes.is_empty() => format!("doc test of `{item}` {}", what.word()),
+        DocTests::Change { what, attributes } => format!(
+            "doc test of `{item}` {} (rustdoc: {})",
+            what.word(),
+            attributes.iter().map(|a| format!("`{a}`")).collect::<Vec<_>>().join(", ")
+        ),
+        DocTests::Waits(cause) => format!("doc comment of `{item}` changed; {cause}"),
     };
     let side = |text: &Option<String>| text.clone().filter(|text| !text.is_empty());
     let (old, new) = (side(&edit.text_before), side(&edit.text_after));
-    Some((
-        format!("doc test of `{item}` {}{attributes}", change.what),
-        crate::files::content_change(old.as_deref(), new.as_deref(), None, None),
-    ))
+    Some((description, crate::files::content_change(old.as_deref(), new.as_deref(), None, None)))
 }
 
 /// True if the edit is one side of a parameter rename (B5): a removed and an added parameter of

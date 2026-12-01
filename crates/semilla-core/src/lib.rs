@@ -11,6 +11,7 @@ pub mod anchor;
 pub mod budget;
 pub mod causes;
 pub mod claim;
+pub mod doctests;
 pub mod explain;
 pub mod front;
 pub mod frontnames;

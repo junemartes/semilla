@@ -588,6 +588,8 @@ mod tests {
     fn the_stored_form_of_a_workspace_is_the_workspace() {
         let (_dir, workspace) = sample();
         assert!(!workspace.items.is_empty() && !workspace.editions.is_empty());
+        // The record of rustdoc is no part of the stored form: the verifier sets it in each check.
+        workspace.doc_tests.set(None);
         let again = decode(&encode(&workspace)).unwrap();
         assert_eq!(format!("{workspace:?}"), format!("{again:?}"));
         assert_eq!(serde_json::to_string(&workspace).unwrap(), serde_json::to_string(&again).unwrap());

@@ -903,6 +903,13 @@ pub trait BodyOracle {
         Some([0, 1].map(|side| expand::ExpansionUnit::front_state(&units[side])))
     }
 
+    /// [R123-12] The doc test records of the two trees of the step: the records of the library
+    /// units of the expansion records. `None`: no data (an oracle of a test, a virtual crate).
+    fn doc_tests(&self, step: &Step) -> Option<[semilla_core::doctests::DocTestState; 2]> {
+        let units = self.expansions(step)?;
+        Some([0, 1].map(|side| expand::ExpansionUnit::doc_test_state(&units[side])))
+    }
+
     fn names(&self, step: &Step) -> NameState {
         let Some(units) = self.expansions(step) else {
             return NameState::None;
@@ -1184,6 +1191,12 @@ pub fn verify_step_with(input: &StepInput, bodies: &impl BodyOracle, exprs: &imp
     if let Some([old, new]) = bodies.front(input.step) {
         input.before.front.set(Some(std::sync::Arc::new(old)));
         input.after.front.set(Some(std::sync::Arc::new(new)));
+    }
+    // [R123-12] The doc test records of the two trees: the syntax diff takes the doc tests of a
+    // doc comment from them.
+    if let Some([old, new]) = bodies.doc_tests(input.step) {
+        input.before.doc_tests.set(Some(std::sync::Arc::new(old)));
+        input.after.doc_tests.set(Some(std::sync::Arc::new(new)));
     }
     let (mut outcome, again) = verify_step_records(input, bodies, exprs, derive_edits, &guessed, true);
     // [R106.2-3] A false statement covers no place: when a stated pair of types that took the
@@ -3081,7 +3094,7 @@ impl CompareInputs<'_> {
     /// Sets the compare result of each fact (design 35, "Decided by Claude").
     ///
     /// 1. A fact with the result `not checked` keeps it.
-    /// 2. A doc test: `no compare`. Semilla does not compile a doc test.
+    /// 2. A doc test: `no compare`. The build check of the step does not compile a doc test.
     /// 3. A failed build: `no compare`, with the cause.
     /// 4. Phase 1 has no MIR: `pending`. A doc text, a comment, and a format change of a manifest
     ///    have no code: `no code`.
@@ -3172,7 +3185,7 @@ impl CompareInputs<'_> {
                     .is_some_and(|why| why.starts_with(facts::DOC_TEST_SPOTLIGHT));
             if doc_test {
                 fact.compare = Compare::NoCompare;
-                note(fact, format!("{} Semilla does not compile a doc test", uncompiled::NO_COMPARE));
+                note(fact, format!("{} {}", uncompiled::NO_COMPARE, facts::DOC_TEST_COMPARE));
                 continue;
             }
             if !body_index.available {
@@ -3217,7 +3230,11 @@ impl CompareInputs<'_> {
                 };
                 ws.items.values().filter(inside).map(|inner| inner.path.clone()).collect()
             };
-            let inactive = fact.at.as_ref().filter(|_| !no_code).and_then(|at| {
+            // [R123-15] Rustdoc does not document code that no checked configuration compiles: the
+            // doc text of such a function has no doc test record, so it has no compare too. A plain
+            // comment, and a doc text of an item that holds such a function, keep `no code`.
+            let own_doc = fact.is_doc();
+            let inactive = fact.at.as_ref().filter(|_| !no_code || own_doc).and_then(|at| {
                 let mut found = functions(after, &at.item);
                 // A function with a new name or a new module has its body at the new path.
                 found.extend(
@@ -3225,7 +3242,9 @@ impl CompareInputs<'_> {
                         .into_iter()
                         .map(|function| renames.items.get(&function).cloned().unwrap_or(function)),
                 );
-                found.into_iter().find(|function| !body_index.has_body(function))
+                found
+                    .into_iter()
+                    .find(|function| !body_index.has_body(function) && (!own_doc || *function == at.item))
             });
             if let Some(item) = inactive {
                 if matches!(fact.category, Category::Added | Category::Removed) && twin_compiled(&item) {

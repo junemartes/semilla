@@ -1017,7 +1017,8 @@ impl NormalOracle {
             // [R118-1] The two files of the macro record go with it too, by content.
             let index = semilla_normal::macros_file(file);
             let code = index.replace(".macros.json", ".macros.nodes");
-            for name in [front, index, code] {
+            // [R123-12] The doc test record of a library goes with it too.
+            for name in [front, index, code, semilla_normal::doctests_file(file)] {
                 if records.join(&name).is_file() {
                     store.put_file(&cache, &name, &records.join(&name))?;
                 }

@@ -8069,7 +8069,9 @@ fn a_macro_import_of_a_different_target_does_not_stop_a_rename() {
 
 /// The files of a small crate with the module `date` (batch 5x, part B).
 fn move_files<'a>(lib: &'a str, date: &'a str, calendar: Option<&'a str>) -> Vec<(&'a str, &'a str)> {
-    let mut files = vec![("Cargo.toml", MANIFEST), ("src/lib.rs", lib), ("src/date.rs", date)];
+    // [R123-12] A doc text that a module includes has a doc test: rustdoc lists it.
+    let readme = ("README.md", "```\nassert!(true);\n```\n");
+    let mut files = vec![("Cargo.toml", MANIFEST), ("src/lib.rs", lib), ("src/date.rs", date), readme];
     files.extend(calendar.map(|text| ("src/calendar.rs", text)));
     files
 }
@@ -8331,9 +8333,11 @@ fn a_plain_doc_comment_does_not_stop_the_proof_of_a_rename() {
         ("#[doc = include_str!(\"../README.md\")]\n", false, "doc test of `demo::piece` added"),
     ] {
         let after = after.replace("/// The item.\n", doc);
+        // [R123-12] The included doc text has a doc test: rustdoc lists it.
+        let readme = ("README.md", "```\nassert!(true);\n```\n");
         let report = run_derived_files(
-            &[("Cargo.toml", MANIFEST), ("src/lib.rs", LIB)],
-            &[("Cargo.toml", MANIFEST), ("src/lib.rs", &after)],
+            &[("Cargo.toml", MANIFEST), ("src/lib.rs", LIB), readme],
+            &[("Cargo.toml", MANIFEST), ("src/lib.rs", &after), readme],
             &bodies,
         );
         assert!(
@@ -8341,8 +8345,8 @@ fn a_plain_doc_comment_does_not_stop_the_proof_of_a_rename() {
             "{doc}: {report:#?}"
         );
         let report = run_claim_facts(
-            &[("Cargo.toml", MANIFEST), ("src/lib.rs", LIB)],
-            &[("Cargo.toml", MANIFEST), ("src/lib.rs", &after)],
+            &[("Cargo.toml", MANIFEST), ("src/lib.rs", LIB), readme],
+            &[("Cargo.toml", MANIFEST), ("src/lib.rs", &after), readme],
             claims(),
             &bodies,
         );
@@ -8731,7 +8735,10 @@ fn a_doc_test_attribute_needs_a_reason() {
         if new.contains("doc(test(") {
             assert_eq!(
                 (fact.compare, fact.note.as_deref()),
-                (Compare::NoCompare, Some("no compare: Semilla does not compile a doc test")),
+                (
+                    Compare::NoCompare,
+                    Some("no compare: the build check of the step does not compile doc tests (`cargo test --doc` compiles them)")
+                ),
                 "{new}: {fact:#?}"
             );
             assert!(
@@ -8745,13 +8752,19 @@ fn a_doc_test_attribute_needs_a_reason() {
     }
 }
 
-/// A `doc` attribute with a macro can bring doc tests: the fact is a doc test fact with no compare.
+/// A `doc` attribute with a macro can bring doc tests: rustdoc lists the doc test of the included
+/// text (R123-12), and the fact is a doc test fact with no compare.
 #[test]
 fn a_doc_attribute_with_a_macro_is_a_doc_test_fact() {
     let base = "#![doc(html_root_url = \"https://docs.rs/demo/1\")]\npub fn f() -> u32 {\n    1\n}\n";
-    let report = run_derived(
-        base,
-        &format!("#![doc = include_str!(\"../README.md\")]\n{base}"),
+    let readme = ("README.md", "```\nassert_eq!(demo::f(), 1);\n```\n");
+    let report = run_derived_files(
+        &[("Cargo.toml", MANIFEST), ("src/lib.rs", base), readme],
+        &[
+            ("Cargo.toml", MANIFEST),
+            ("src/lib.rs", &format!("#![doc = include_str!(\"../README.md\")]\n{base}")),
+            readme,
+        ],
         &[("demo::f", equal("n0"))],
     );
     assert_eq!(descriptions(&report), ["doc test of `demo` added"], "{report:#?}");
@@ -16629,7 +16642,7 @@ fn a_doc_change_shows_its_text_and_names_the_code_of_a_doc_test() {
         ["docs | doc test of `demo::f` changed | src/lib.rs:4, src/lib.rs:7, src/lib.rs:-4, src/lib.rs:-7"]
     );
     let text = text_of(&report);
-    assert!(text.contains("a code block of the docs is the code of a doc test"), "{text}");
+    assert!(text.contains("changed doc lines (`-` old, `+` new):"), "{text}");
     assert!(
         text.contains("- /// assert_eq!(demo::f(1), 2);") && text.contains("+ /// assert_eq!(demo::f(2), 3);"),
         "{text}"
@@ -16646,7 +16659,7 @@ fn a_doc_change_shows_its_text_and_names_the_code_of_a_doc_test() {
         "{facts:#?}"
     );
     let text = text_of(&report);
-    assert!(!text.contains("the code of a doc test"), "{text}");
+    assert!(!text.contains("changed doc lines"), "{text}");
     assert!(text.contains("does not check the value."), "{text}");
 }
 
@@ -18429,9 +18442,11 @@ fn place_facts(before: &[(&str, &str)], after: &[(&str, &str)]) -> Vec<String> {
 /// `place_facts` with the record of the compiler for each tree: each item is public, but for the
 /// items `gone` after the step.
 fn place_facts_without(before: &[(&str, &str)], after: &[(&str, &str)], gone: &[&str]) -> Vec<String> {
-    let mut old = vec![("Cargo.toml", MANIFEST)];
+    // The edition 2018 or later: `use core::…` compiles, so rustdoc gives the doc test record.
+    let manifest = "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2021\"\n";
+    let mut old = vec![("Cargo.toml", manifest)];
     old.extend(before.iter().copied());
-    let mut new = vec![("Cargo.toml", MANIFEST)];
+    let mut new = vec![("Cargo.toml", manifest)];
     new.extend(after.iter().copied());
     let ((_d1, old), (_d2, new)) = (load_files(&old), load_files(&new));
     let after = crate::records::testing::Compiled {

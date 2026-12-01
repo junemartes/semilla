@@ -1730,6 +1730,18 @@ fn check_signature(context: &Context<'_, impl ExprOracle + ?Sized>, claim: &Clai
         return Outcome::new(ClaimStatus::Empty);
     }
     // A doc test is code (brief 5h, B1): `edit-doc` explains a change of the doc text only.
+    // [R123-13] With no doc test record, the claim waits for the record.
+    let waits = explains
+        .iter()
+        .find_map(|&index| match crate::facts::doc_test_change(&context.edits[index]) {
+            Some(semilla_syntax::doc::DocTests::Waits(cause)) => Some(cause.clone()),
+            _ => None,
+        });
+    if let Some(cause) = waits {
+        return Outcome::new(ClaimStatus::Pending {
+            reason: format!("the doc change of `{}` can change a doc test: {cause}", at.item),
+        });
+    }
     if explains
         .iter()
         .any(|&index| crate::facts::doc_test_change(&context.edits[index]).is_some())
