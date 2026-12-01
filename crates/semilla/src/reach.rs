@@ -56,6 +56,10 @@ pub(crate) struct ConfigReach {
     /// For each body of the start set: the reached bodies that are not equivalent, through a
     /// chain of such bodies.
     pub from: BTreeMap<String, BTreeSet<String>>,
+    /// [R128-4] For each body of the closure that is not in the start set: the callee through
+    /// which the reverse walk reached it first (one step to the start set), by the names of the
+    /// two bodies.
+    pub toward: BTreeMap<String, String>,
 }
 
 /// The trait method path of an impl method record: `<shop::Food as shop::Tax>::rate` with
@@ -399,16 +403,17 @@ pub(super) fn closure_config(old: &EquivSide, new: &EquivSide, renames: &[(Strin
     let mut seen: BTreeSet<String> = start.clone();
     let mut queue: std::collections::VecDeque<String> = start.into_iter().collect();
     let mut complete = true;
+    let mut toward: BTreeMap<String, String> = BTreeMap::new();
     while let Some(name) = queue.pop_front() {
         if seen.len() > MAX_CLOSURE {
             complete = false;
             break;
         }
-        for caller in graph.callers_of(&name) {
-            if seen.insert(caller.clone()) {
-                queue.push_back(caller);
-            }
+        let new: Vec<String> = graph.callers_of(&name).into_iter().filter(|caller| seen.insert(caller.clone())).collect();
+        for caller in &new {
+            toward.entry(name_of(caller).to_string()).or_insert_with(|| name_of(&name).to_string());
         }
+        queue.extend(new);
     }
     let mut names: BTreeSet<String> = BTreeSet::new();
     if complete {
@@ -427,6 +432,7 @@ pub(super) fn closure_config(old: &EquivSide, new: &EquivSide, renames: &[(Strin
     ConfigReach {
         must_inline: Arc::new(names),
         trait_methods: graph.trait_of.clone(),
+        toward,
         ..ConfigReach::default()
     }
 }

@@ -1,0 +1,68 @@
+note: design 128 (R128-5): the impl of a trait constant for `W<T>` reads `T::ONE` of the same trait, a cycle of the digest of the constant; the step changes only `other`; before, the digest stopped at the limit of its depth with a value that is never equal, and `<W<T> as One>::ONE` was a mismatch of the map check
+=== both Cargo.toml
+[package]
+name = "k"
+version = "0.1.0"
+edition = "2021"
+=== old src/lib.rs
+pub trait One {
+    const ONE: Self;
+}
+
+impl One for u32 {
+    const ONE: u32 = 1;
+}
+
+pub struct W<T>(pub T);
+
+impl<T: One> One for W<T> {
+    const ONE: Self = W(T::ONE);
+}
+
+pub fn other(x: u32) -> u32 {
+    x.wrapping_add(1)
+}
+=== new src/lib.rs
+pub trait One {
+    const ONE: Self;
+}
+
+impl One for u32 {
+    const ONE: u32 = 1;
+}
+
+pub struct W<T>(pub T);
+
+impl<T: One> One for W<T> {
+    const ONE: Self = W(T::ONE);
+}
+
+pub fn other(x: u32) -> u32 {
+    x.wrapping_add(2)
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
+    MIR changes with no claim: `k::other` (src/lib.rs:15): the full compare: `#[same(k::other)] fn other_same() {}`; a difference: `#[change(k::other)] fn other_change(x: u32) -> bool { … }` or `#[different(k::other)] fn other_different() -> bool { … }`
+  changed lines: 2; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
+  real edits:
+  item `k::other`:
+  ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `1` → `2` at `k::other/tail/args[0]` [semantics · code different]
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.changed(after::k::other, "");`
+      affected bodies: k::other
+      graph: same graph (the edit keeps the control flow)
+      equivalence: MIR changes
+  cover: each of the 2 changed line(s) is in a fact
+  map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  control flow: 1 body
+    k::other (src/lib.rs:15): same graph (the edit keeps the control flow); MIR changes
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 2 proposed by Semilla (1 statement)
+=== positions
+◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `1` → `2` at `k::other/tail/args[0]` [semantics · code different]
+    lines: src/lib.rs:16, src/lib.rs:-16

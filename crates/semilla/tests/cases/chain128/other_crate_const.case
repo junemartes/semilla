@@ -1,0 +1,90 @@
+note: design 128, a mechanism that does not show (128.3): a body of crate `b` reads an associated constant of a trait of crate `a` (`one`, `zero`; the generic `one_of` and `zero_of`, whose constant the compiler does not evaluate) (a default value, and a value of an impl of crate `b`); the step changes only a function of crate `a` that no constant reads; control: `width` of crate `b` reads a constant of its own crate (no body has a line)
+=== both Cargo.toml
+[workspace]
+members = ["a", "b"]
+resolver = "2"
+=== both a/Cargo.toml
+[package]
+name = "a"
+version = "0.1.0"
+edition = "2021"
+=== old a/src/lib.rs
+pub trait Unit {
+    const ONE: u32 = 1;
+    const ZERO: u32;
+}
+
+pub fn scale(x: u32) -> u32 {
+    x.wrapping_mul(2)
+}
+=== new a/src/lib.rs
+pub trait Unit {
+    const ONE: u32 = 1;
+    const ZERO: u32;
+}
+
+pub fn scale(x: u32) -> u32 {
+    x.wrapping_mul(3)
+}
+=== both b/Cargo.toml
+[package]
+name = "b"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+a = { path = "../a" }
+=== both b/src/lib.rs
+pub struct Thing;
+
+impl a::Unit for Thing {
+    const ZERO: u32 = 0;
+}
+
+pub const WIDTH: u32 = 8;
+
+pub fn one() -> u32 {
+    <Thing as a::Unit>::ONE
+}
+
+pub fn zero() -> u32 {
+    <Thing as a::Unit>::ZERO
+}
+
+pub fn one_of<T: a::Unit>() -> u32 {
+    T::ONE
+}
+
+pub fn zero_of<T: a::Unit>() -> u32 {
+    T::ZERO
+}
+
+pub fn width() -> u32 {
+    WIDTH
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
+    MIR changes with no claim: `a::scale` (a/src/lib.rs:6): the full compare: `#[same(a::scale)] fn scale_same() {}`; a difference: `#[change(a::scale)] fn scale_change(x: u32) -> bool { … }` or `#[different(a::scale)] fn scale_different() -> bool { … }`
+  changed lines: 2; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
+  real edits:
+  item `a::scale`:
+  ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `2` → `3` at `a::scale/tail/args[0]` [semantics · code different]
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.changed(after::a::scale, "");`
+      affected bodies: a::scale
+      graph: same graph (the edit keeps the control flow)
+      equivalence: MIR changes
+  cover: each of the 2 changed line(s) is in a fact
+  map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  control flow: 1 body
+    a::scale (a/src/lib.rs:6): same graph (the edit keeps the control flow); MIR changes
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 2 proposed by Semilla (1 statement)
+=== positions
+◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `2` → `3` at `a::scale/tail/args[0]` [semantics · code different]
+    lines: a/src/lib.rs:7, a/src/lib.rs:-7

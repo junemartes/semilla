@@ -397,6 +397,8 @@ thread_local! {
     static DEPTH: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     /// The digest of each constant (the def and the promoted index), for the run of the driver.
     static DIGESTS: std::cell::RefCell<std::collections::HashMap<ConstKey, Vec<(String, String)>>> = std::cell::RefCell::new(std::collections::HashMap::new());
+    /// [R128-5] The constants whose digest is open on the stack of the nested digests.
+    static OPEN: std::cell::RefCell<std::collections::HashSet<ConstKey>> = std::cell::RefCell::new(std::collections::HashSet::new());
 }
 
 /// A short hash of a text.
@@ -455,8 +457,23 @@ pub(crate) fn definition_digest(def: rustc_public::DefId, promoted: Option<u32>)
         if let Some(found) = DIGESTS.with(|memo| memo.borrow().get(&(def, promoted)).cloned()) {
             return found;
         }
+        // [R128-5] A cycle of trait constants (the impl for `Wrapping<T>` reads `T::ONE` of the
+        // same trait): the digest of a constant that is open on the stack is a reference to it.
+        // The open digest has each entry of the constant, so the reference loses no change.
+        if !OPEN.with(|open| open.borrow_mut().insert((def, promoted))) {
+            return vec![("a cycle".into(), tcx.def_path_str(def))];
+        }
         let found = digest_of(tcx, def, promoted);
-        DIGESTS.with(|memo| memo.borrow_mut().insert((def, promoted), found.clone()));
+        // A nested digest can hold a reference to an open constant, so only the digest of a
+        // root (no other constant open) goes to the memo.
+        let root = OPEN.with(|open| {
+            let mut open = open.borrow_mut();
+            open.remove(&(def, promoted));
+            open.is_empty()
+        });
+        if root {
+            DIGESTS.with(|memo| memo.borrow_mut().insert((def, promoted), found.clone()));
+        }
         found
     })
 }

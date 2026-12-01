@@ -17,6 +17,9 @@ use crate::flow::BodyChanges;
 #[path = "causes_fields.rs"]
 mod fields;
 
+#[path = "causes_chain.rs"]
+mod chain;
+
 /// The name of the phase in the timing of a step.
 pub(crate) const PHASE: &str = "the causes of the compiled differences (design 106.22)";
 
@@ -334,7 +337,7 @@ impl Causes<'_> {
                     .filter(|fact| cause(fact) && key.listed(fact.affected.iter()))
                     .map(|fact| fact.id.clone())
                     .collect(),
-                "an affected body of the entry",
+                chain::FALLBACK,
             );
         }
         (found.causes, found.by)
@@ -406,18 +409,10 @@ impl Causes<'_> {
         );
         // The call graph of the compiler gives the changed callee; the entries with an edit in the
         // callee are the causes, not each entry that lists the callee.
-        let inlined = self.verdict_names(name, crate::equiv::CHANGED_CALLEE);
-        let callees: BTreeSet<&str> = self
-            .flow
-            .reached
-            .iter()
-            .filter(|reached| reached.name == name)
-            .filter_map(|reached| reached.chain.rsplit(" → ").next())
-            .chain(inlined.iter().map(String::as_str))
-            .collect();
+        let callees = self.callees(name);
         add(
             callees
-                .into_iter()
+                .iter()
                 .map(|callee| Key {
                     name: callee,
                     item: self.index.item_of_name(callee),
@@ -445,6 +440,35 @@ impl Causes<'_> {
                 .collect(),
             "the drop glue of a type that it drops changes",
         );
+    }
+
+    /// The changed callees of a body: the end of each chain of the closure of the changed bodies
+    /// (R84.1-2), and each changed callee of its equal-MIR verdict.
+    fn callees(&self, name: &str) -> BTreeSet<String> {
+        self.flow
+            .reached
+            .iter()
+            .filter(|reached| reached.name == name)
+            .filter_map(|reached| reached.chain.rsplit(" → ").next())
+            .map(str::to_string)
+            .chain(self.verdict_names(name, crate::equiv::CHANGED_CALLEE))
+            .collect()
+    }
+
+    /// [R128-4] The changed definitions that a body names by reference: its changed callees, the
+    /// constants of its equal-MIR verdict, and the changed body at the end of the way of each
+    /// changed callee that is no changed body of its own.
+    fn links(&self, name: &str) -> Vec<chain::Link> {
+        let named = self
+            .callees(name)
+            .into_iter()
+            .chain(self.verdict_names(name, crate::equiv::CHANGED_CONSTANT))
+            .map(|name| chain::Link::named(&name));
+        let ways = self
+            .verdict_names(name, crate::equiv::CHANGED_CHAIN)
+            .into_iter()
+            .filter_map(|way| chain::Link::of_way(&way));
+        named.chain(ways).collect()
     }
 
     /// [R120.2-1] The items that the changed MIR elements of a body name on each side: the item of
@@ -657,6 +681,11 @@ pub(crate) fn apply(input: &crate::StepInput, outcome: &mut crate::StepOutcome) 
         .filter(|body| compiled_change(body, &outcome.bodies, &outcome.verdicts))
         .map(|body| causes.difference(body))
         .collect();
+    // [R128-4] The chain: each body that is not direct gets the causes of the changed
+    // definitions that it names, through their own chains.
+    let links: BTreeMap<String, Vec<chain::Link>> = differences.iter().map(|found| (found.body.clone(), causes.links(&found.body))).collect();
+    let chain = chain::Chain::new(&differences, &links);
+    let differences: Vec<CompiledDifference> = differences.iter().map(|found| chain.apply(found)).collect();
     let compiled = CompiledCauses {
         differences,
         ..CompiledCauses::default()

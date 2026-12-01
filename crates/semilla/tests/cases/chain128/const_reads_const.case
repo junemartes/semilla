@@ -1,0 +1,64 @@
+note: design 128 (R128-4), a control: a chain through a constant that reads a constant (the symbol links of design 44 give it already): `LIMIT` reads the changed `BASE`, and `check` reads `LIMIT`; the cause of `check` is the edit of `BASE` through `LIMIT`; control: `base` reads `BASE` and keeps its line
+=== both Cargo.toml
+[package]
+name = "k"
+version = "0.1.0"
+edition = "2021"
+=== old src/lib.rs
+pub const BASE: u32 = 2;
+
+pub const LIMIT: u32 = BASE * 10;
+
+pub fn check(x: u32) -> bool {
+    x < LIMIT
+}
+
+pub fn base(x: u32) -> bool {
+    x < BASE
+}
+=== new src/lib.rs
+pub const BASE: u32 = 3;
+
+pub const LIMIT: u32 = BASE * 10;
+
+pub fn check(x: u32) -> bool {
+    x < LIMIT
+}
+
+pub fn base(x: u32) -> bool {
+    x < BASE
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  changed bodies: 0 equal MIR, 0 explained by claims, 3 MIR changes with no claim
+    MIR changes with no claim: `k::LIMIT` (src/lib.rs:3): the full compare: `#[same(k::LIMIT)] fn limit_same() {}`; a difference: `#[change(k::LIMIT)] fn limit_change() -> bool { … }` or `#[different(k::LIMIT)] fn limit_different() -> bool { … }`
+    MIR changes with no claim: `k::base` (src/lib.rs:9): the full compare: `#[same(k::base)] fn base_same() {}`; a difference: `#[change(k::base)] fn base_change(x: u32) -> bool { … }` or `#[different(k::base)] fn base_different() -> bool { … }`
+    MIR changes with no claim: `k::check` (src/lib.rs:5): the full compare: `#[same(k::check)] fn check_same() {}`; a difference: `#[change(k::check)] fn check_change(x: u32) -> bool { … }` or `#[different(k::check)] fn check_different() -> bool { … }`
+  changed lines: 2; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
+  real edits:
+  item `k::BASE`:
+  ◆ f1 replace (Semilla; R120.7-1, a changed declaration with the same type by the compiler; the uses with a MIR change are its bodies): value of `k::BASE` changed: 2 → 3 (the public API can change: a different crate can use the item) [semantics · code different]
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.changed(after::k::BASE, "");`
+      affected bodies: k::LIMIT, k::base, k::check
+      through: `k::BASE` (2 bodies), `k::LIMIT` (1 body)
+      graph: same graph (the edit keeps the control flow)
+      ! public API: the compare does not cover the code of a different crate
+  cover: each of the 2 changed line(s) is in a fact
+  map check: 3 compiled difference(s): 0 direct, 3 indirect, 0 with no cause in the source; 0 mismatch(es)
+    indirect: `k::LIMIT` (src/lib.rs:3): possible cause f1 (the body names a changed symbol)
+    indirect: `k::base` (src/lib.rs:9): possible cause f1 (the body names a changed symbol)
+    indirect: `k::check` (src/lib.rs:5): possible cause f1 (the body names a changed symbol)
+  control flow: 3 bodies
+    k::LIMIT (src/lib.rs:3): same graph; reads a changed constant: `k::BASE` (2 → 3); MIR changes
+    k::base (src/lib.rs:9): same graph; reads a changed constant: `k::BASE` (2 → 3); MIR changes
+    k::check (src/lib.rs:5): same graph; reads a changed constant: `k::LIMIT` (20 → 30); MIR changes
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 2 proposed by Semilla (1 statement)
+=== positions
+◆ f1 replace (Semilla; R120.7-1, a changed declaration with the same type by the compiler; the uses with a MIR change are its bodies): value of `k::BASE` changed: 2 → 3 (the public API can change: a different crate can use the item) [semantics · code different]
+    lines: src/lib.rs:1, src/lib.rs:-1
