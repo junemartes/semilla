@@ -15494,3 +15494,81 @@ Two runs on real pull requests showed two defects. This section changes the seco
 **The results.** The write run of the full case set (1223 cases): the expected texts of 11 old cases change, by kind. A message with a path of the item tree through a module with two definitions gets the path of the source and the note of R126-2 (`twin121/added_below_twin`, `rewritten_below_twin`, `one_bad_statement`, `one_bad_statement_pair`, `broken_use_line`). The facade of the old version compiles in a workspace where a changed member depends on another member (before: `E0463` or `E0460` for `depot`): the line "no template: … the compile of the facade `before` failed" gives the template or the error S0112 of a proc macro crate, and a proposal names its item with the facade (`compiled/expand_context_proc_changed`, `expand_context_proc_span`, `expand_pair_other_package`, `expand_default/order_changed_code`, `r72/g2_attr_macro_after_derive`). A changed path dependency outside the workspace is a renamed crate of the second build now, so the template of its caller comes in (`r73/vendor_macro_compiled`; before: "no template: error[S0112]: the scope path `after::shop::price` names no item of the version"). No count line changes, no guarantee comes in, and the known list of property 20 does not change. The measure on the 7 training pull requests with their intent files: each count line and each statement line is equal before and after (none of the 7 has a second build with a dependency of a renamed member, or a module with more than one definition).
 
 **Limits.** A renamed crate of the registry is one more compile in the second build when the step changes a member that depends on it (the second build compiled it before too, in its own target folder). The places of the nodes keep the numbers of the item tree. The note names the definition by the record of one version; a statement that names the module in the two versions with two different compiled definitions gets one note for each.
+
+## 127. The speed of a step: the places of the source files in the compare of the expanded code
+
+Date: 2026-12-01. The target of the user: a cached step answers in a couple of seconds. About 80
+changes merged after the last full speed measure (design 99) with no speed check. This section
+measures two release binaries on the 7 training pull requests, finds each part that grew, and
+corrects the largest one by a mechanism.
+
+**The measure.** Two binaries: the main of the last measure and the main at the start of this
+work. For each pull request with its intent file: the cold step, the warm step (median of 3),
+step N+1 after an unused local (median of 3), and the fast step cold and warm (the time to the
+answer and to the end of phase 2). The runs alternate the binaries, on 4 pinned CPUs, with the
+timing lines on.
+
+**The parts that grew, largest first** (the main at the start; one run each).
+
+1. The compare of the expanded code (design 118, 119) in pass A: hashbrown 19.9 s, winnow
+   17.5 s, num-traits 6.6 s, itertools 3.4 s, uuid 0.9 s, indexmap 0.7 s, bitflags 0.1 s. It
+   runs 1 time in a cold step, 1 time in a fast step with stored records, and 1 time in the
+   worker of phase 2; 0 times in a warm step (the step result comes from the store). The "29 runs
+   of the AST map" of num-traits are 28 checks of the virtual crates of the expansion compare
+   (design 63, a few ms each) and 1 run with the compare.
+2. Inside the compare, the key of each call (R119-2) is superlinear: for each call, the
+   innermost item that holds the call scans each item of the tree, and the byte range of each
+   item scans the file text from its start. hashbrown: 19.1 s of 20.1 s. The range of each edit
+   of the diff of the virtual crates scans the virtual file (6 MB for one unit of num-traits):
+   0.6 s.
+3. The core check of a step: uuid 0.8 -> 6.7 s (6 runs), winnow 5.3 -> 11.7 s (12 runs),
+   indexmap 1.4 -> 2.6 s. Not analysed in this section.
+4. The rest of the compare for a large expansion (num-traits: virtual crates of 2 MB and 6 MB):
+   the load of the virtual crates 1.9 s, the syntax diff 0.8 s, the classes of the differences
+   0.6 s.
+
+**The rule.**
+
+1. [R127-1] **The places of the source files, one time for each side.** The compare of the
+   expanded code makes one index of each source file of a side: the start of each line, and the
+   byte range of each item of the file in the order of the item tree. The key of each call (the
+   innermost item that holds the call, and the line and column of the call) and the byte range of
+   each edit of the diff of the virtual crates read the index. The innermost item is the first of
+   the smallest that holds the range, in the order of the item tree, as before; the line, the
+   column, and the offset have the same values as the scan of the text. The timing lines count the
+   line indexes and the item ranges (`[timing] count of the places of the source files (N item
+   ranges, M line indexes)`). The output of a step does not change.
+
+**The guard.** The test `the_compare_of_expanded_code_computes_each_item_range_one_time_and_a_stored_step_runs_no_compare`
+(`pipeline96.rs`): a crate with one macro and four calls, and a step that changes the macro body.
+The cold step runs 1 compare, 50 line indexes, and 64 item ranges; the same step again runs 0
+compares, 0 line indexes, and 0 item ranges. The counts do not depend on the clock. Mutations:
+the innermost item by a scan of the item tree gives 146 line indexes (the test fails); the line and
+column of a call by a scan of the text gives 82 (the test fails); the range of an edit of the
+virtual diff by a scan of the text gives the same counts for this crate (each edit of its diff
+has a node path, so no item range): the test does not catch it.
+
+**The measure after the rule** (the main at the start / this change, in turn; seconds, median
+of 3 where the kind has 3 runs; the load average 1.6 to 14.4):
+
+| pull request | fast warm: answer | fast warm: end of phase 2 | step N+1 | cold |
+|---|---|---|---|---|
+| hashbrown | 21.8 / 4.8 | 21.9 / 4.8 | 25.6 / 6.0 | 35.6 / 16.0 |
+| num-traits | 7.7 / 5.5 | 15.3 / 10.8 | 24.9 / 22.2 | 46.4 / 43.0 |
+| winnow | 29.0 / 27.8 | 49.6 / 39.3 | 26.7 / 24.2 | 112.7 / 104.4 |
+| itertools | 11.6 / 10.7 | 15.3 / 12.2 | 10.4 / 9.0 | 47.8 / 45.3 |
+
+The warm step does not change (0.4 to 2.0 s): it runs no compare. bitflags, indexmap, and uuid
+change by less than the noise of the measure.
+
+**Limits and what is left.**
+
+- The fast step does not answer in a couple of seconds on any of the 7 pull requests (4.8 to
+  27.8 s): it is not a cached step for the store of the step results. The warm step answers in
+  2 s or less on each of the 7.
+- The compare still runs 1 time in the fast step and 1 time in the worker of the same step: its
+  result is not in the store. The mechanism for the next step: the parse of the virtual crates in
+  the store of the syntax data by content (R91.2-1), or the compare result in the store by the key
+  of its inputs (the two macro records, the two trees, the renames, the format version).
+- A large expansion stays slow in a cold step (num-traits: about 4.5 s for 8 MB of virtual text).
+- The growth of the core check of a step (3 above) is not corrected.

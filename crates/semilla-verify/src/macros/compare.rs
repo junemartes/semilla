@@ -17,7 +17,7 @@ use semilla_syntax::marked::Marked;
 use semilla_syntax::{Edit, Workspace};
 
 use super::class::{At, Changed, Difference, NodeSet};
-use super::{Call, CallPairs, CallResult, Lines, Side};
+use super::{Call, CallPairs, CallResult, FileIndex, Lines, Side};
 
 /// One region in a virtual file: the call pair, the region, its plain text, and its offset.
 pub(super) struct Placed {
@@ -291,13 +291,14 @@ impl<'s, 'a> Compare<'s, 'a> {
             return (None, BTreeMap::new());
         };
         let trees = [&old, &new];
+        let index = trees.map(FileIndex::of_tree);
         let edits = semilla_syntax::diff(&old, &new, &semilla_syntax::Renames::default());
         let mut out: BTreeMap<usize, Vec<([NodeSet; 2], Edit)>> = BTreeMap::new();
         edits
             .iter()
             .filter(|edit| edit.view != semilla_core::View::File)
             .filter_map(|edit| {
-                let ranges = [0, 1].map(|side| Lines::edit(trees[side], edit, side).map(|(_, range)| range));
+                let ranges = [0, 1].map(|side| FileIndex::edit(&index[side], trees[side], edit, side).map(|(_, range)| range));
                 let pair = ranges
                     .iter()
                     .enumerate()
