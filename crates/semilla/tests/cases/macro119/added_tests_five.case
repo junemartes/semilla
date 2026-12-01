@@ -112,7 +112,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       MIR changes with no claim: `probe::tests::quotient_is_one` (src/lib.rs:35): no template: test, bench, or example code (the intent crate links the libraries only, design 78)
       MIR changes with no claim: `probe::tests::rest_is_zero` (src/lib.rs:42): no template: test, bench, or example code (the intent crate links the libraries only, design 78)
       MIR changes with no claim: `probe::tests::sum_is_four` (src/lib.rs:16): no template: test, bench, or example code (the intent crate links the libraries only, design 78)
-  changed lines: 34; stated: 25 (form: 25, sentence only: 0; 5 statements); for Semilla: 9; guaranteed by Semilla: 9 (2 entries); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); expanded code: 6 consequence(s), 0 open difference(s) (R119-10); changed nodes: 8 in 7 entries, 5 real edits, 0 not mapped; control-flow changes: 83 in entries (38 implicit), 0 in the section of R92.4-1
+  changed lines: 34; stated: 25 (form: 25, sentence only: 0; 5 statements); for Semilla: 9; guaranteed by Semilla: 9 (2 entries); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); expanded code: 1 consequence(s), 0 open difference(s) (R119-10); changed nodes: 8 in 7 entries, 5 real edits, 0 not mapped; control-flow changes: 83 in entries (38 implicit), 0 in the section of R92.4-1
   what each statement proves:
   s.added at .semilla/intent/step.rs:3 (group `step`, a1): the form holds; only it explains 4 changed line(s): src/lib.rs:15, src/lib.rs:16, src/lib.rs:17, src/lib.rs:18
   check: the step adds `probe::tests::sum_is_four` (R105.3-8, R119-11)
@@ -143,8 +143,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       graph: +1 body, +4 calls, +1 overflow check (implicit), +2 branches (implicit), +3 panics (1 implicit), +1 return, +11 arrows (6 implicit)
       control flow: + graph of `probe::tests::difference_is_zero`: 12 points, 11 arrows (semilla expand --step 0)
       expansion: `#[test]` at `probe::tests::difference_is_zero` (src/lib.rs:28): expansion added: makes `probe::tests::test`, `probe::tests::difference_is_zero`
-      expanded code: consequence: follows from f3, f4, f5, f6, f7 (the definition of each macro on its chain is equal): `[ & two_is_two   ]` → `[ & difference_is_zero   ,` in the expanded code of `test harness!` at  (R119-10)
-      expanded code: consequence: follows from f3 (the definition of each macro on its chain is equal): (no node) → `extern crate test ;` in the expanded code of `test!` at src/lib.rs:28; pass B for `probe::tests::difference_is_zero`: the body is in one version only (R119-10)
+      expanded code: consequence: follows from f3, f4, f5, f6, f7 (the definition of each macro on its chain is equal): `[ & two_is_two   ]` → `[ & difference_is_zero   ,` in the code of the compiler pass `test harness` (a pass has no call site in the source) (R119-10)
       note: the item that `#[test]` makes next to its item follows it (1 item, 2 bodies; R112.1-4)
   item `probe::tests::product_is_four`:
   ◆ f4 add (a2; R90.2-3, a body of the new MIR only): added `probe::tests::product_is_four` [added · code different]
@@ -153,7 +152,6 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       graph: +1 body, +2 calls, +1 overflow check (implicit), +1 branch (`assert_eq!(two() * two(), 4)`, implicit), +2 panics (1 implicit), +1 return, +7 arrows (4 implicit)
       control flow: + graph of `probe::tests::product_is_four`: 8 points, 7 arrows (semilla expand --step 0)
       expansion: `#[test]` at `probe::tests::product_is_four` (src/lib.rs:22): expansion added: makes `probe::tests::test`, `probe::tests::product_is_four`
-      expanded code: consequence: follows from f4 (the definition of each macro on its chain is equal): (no node) → `extern crate test ;` in the expanded code of `test!` at src/lib.rs:22; pass B for `probe::tests::product_is_four`: the body is in one version only (R119-10)
       note: the item that `#[test]` makes next to its item follows it (1 item, 2 bodies; R112.1-4)
   item `probe::tests::quotient_is_one`:
   ◆ f5 add (a4; R90.2-3, a body of the new MIR only): added `probe::tests::quotient_is_one` [added · code different]
@@ -162,7 +160,6 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       graph: +1 body, +2 calls, +1 division by zero check (implicit), +1 branch (`assert_eq!(two() / two(), 1)`, implicit), +2 panics (1 implicit), +1 return, +7 arrows (4 implicit)
       control flow: + graph of `probe::tests::quotient_is_one`: 8 points, 7 arrows (semilla expand --step 0)
       expansion: `#[test]` at `probe::tests::quotient_is_one` (src/lib.rs:34): expansion added: makes `probe::tests::test`, `probe::tests::quotient_is_one`
-      expanded code: consequence: follows from f5 (the definition of each macro on its chain is equal): (no node) → `extern crate test ;` in the expanded code of `test!` at src/lib.rs:34; pass B for `probe::tests::quotient_is_one`: the body is in one version only (R119-10)
       note: the item that `#[test]` makes next to its item follows it (1 item, 2 bodies; R112.1-4)
   item `probe::tests::rest_is_zero`:
   ◆ f6 add (a5; R90.2-3, a body of the new MIR only): added `probe::tests::rest_is_zero` [added · code different]
@@ -171,7 +168,6 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       graph: +1 body, +2 calls, +1 remainder by zero check (implicit), +1 branch (`assert_eq!(two() % two(), 0)`, implicit), +2 panics (1 implicit), +1 return, +7 arrows (4 implicit)
       control flow: + graph of `probe::tests::rest_is_zero`: 8 points, 7 arrows (semilla expand --step 0)
       expansion: `#[test]` at `probe::tests::rest_is_zero` (src/lib.rs:41): expansion added: makes `probe::tests::test`, `probe::tests::rest_is_zero`
-      expanded code: consequence: follows from f6 (the definition of each macro on its chain is equal): (no node) → `extern crate test ;` in the expanded code of `test!` at src/lib.rs:41; pass B for `probe::tests::rest_is_zero`: the body is in one version only (R119-10)
       note: the item that `#[test]` makes next to its item follows it (1 item, 2 bodies; R112.1-4)
   item `probe::tests::sum_is_four`:
   ◆ f7 add (a1; R90.2-3, a body of the new MIR only): added `probe::tests::sum_is_four` [added · code different]
@@ -180,7 +176,6 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       graph: +1 body, +2 calls, +1 overflow check (implicit), +1 branch (`assert_eq!(two() + two(), 4)`, implicit), +2 panics (1 implicit), +1 return, +7 arrows (4 implicit)
       control flow: + graph of `probe::tests::sum_is_four`: 8 points, 7 arrows (semilla expand --step 0)
       expansion: `#[test]` at `probe::tests::sum_is_four` (src/lib.rs:15): expansion added: makes `probe::tests::test`, `probe::tests::sum_is_four`
-      expanded code: consequence: follows from f7 (the definition of each macro on its chain is equal): (no node) → `extern crate test ;` in the expanded code of `test!` at src/lib.rs:15; pass B for `probe::tests::sum_is_four`: the body is in one version only (R119-10)
       note: the item that `#[test]` makes next to its item follows it (1 item, 2 bodies; R112.1-4)
   syntax only:
   item `probe::tests::use#0`:

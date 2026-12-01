@@ -77,7 +77,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     depot::list::RAW (src/list/mod.rs:9): same graph; no edit in the body; MIR changes; the expansion of `include_bytes!("raw.bin")` changes (semilla expand src/list/mod.rs:9 --step 0)
   expansions: 1 changed
     `include_bytes!("raw.bin")` at `depot::list::RAW` (src/list/mod.rs:9): expansion changed: `macro include_bytes` (crate core): changed literal `b"abc"` → `b"xyz"` at `expansion` [semantics]; the input of the call changes; the code of the call reads `src/list/raw.bin`, which the step changes
-  expanded code with no entry: open: no source edit: the call moves from src/list.rs:9 to src/list/mod.rs:9, and code that the compiler makes at a call can hold the place of the call (R119-13; chain: include_bytes! (crate `core`)): `b"abc"` → `b"xyz"` in the expanded code of `include_bytes!` at src/list/mod.rs:9 (R119-10)
+  expanded code with no entry: open: no source edit: the step changes `src/list/raw.bin`, a file that is no Rust source and that the build can read (R119-13; chain: include_bytes! (crate `core`)): `b"abc"` → `b"xyz"` in the expanded code of `include_bytes!` at src/list/mod.rs:9 (R119-10)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
   comments: 1 comment(s) of the changed items have no edit in this step
 

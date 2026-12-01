@@ -94,7 +94,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       graph: no graph change of its own
       equivalence: MIR changes alone; the body: MIR changes
       expansion: `format!("{} thing", value)` at `probe::tests::two_is_two/S1/init` (src/lib.rs:10): expansion changed: changed literal `"{0} items"` → `"{0} thing"` at `expansion/args[0]/body/tail/args[0]/args[0]` [semantics]
-      expanded code: open: it comes from f1, f2, and only a sentence states f1, f2 (Semilla does not check a sentence): `format_args!("{0} items",` → `format_args!("{0} thing",` in the expanded code of `test!` at src/lib.rs:7 (R119-10)
+      expanded code: open: it comes from f1, and only a sentence states f1 (Semilla does not check a sentence): `format_args!("{0} items",` → `format_args!("{0} thing",` in the expanded code of `test!` at src/lib.rs:7 (R119-10)
   ◆ f2 replace (a1, i1; R90.2-2, 4 changed MIR elements): changed expression `text.len()` → `text.len() + 0` at `probe::tests::two_is_two/S2/args[0]` [semantics · code different]
       stated by a1, not checked (a sentence on a scope); confirms the proposal of Semilla: a new shape of the control flow: 2 point(s) come in (graph: +1 overflow check (implicit), +1 panic (implicit), 1 changed condition (`assert_eq!(text.len(), 7)` → `assert_eq!(text.len() + 0, 7)`, implicit), 1 changed panic call (`assert_eq!(text.len(), 7)` → `assert_eq!(text.len() + 0, 7)`, implicit), +3 arrows (implicit), −1 arrow (implicit))
       affected bodies: probe::tests::two_is_two (with 1 other edit of this body)

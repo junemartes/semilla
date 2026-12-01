@@ -31,13 +31,12 @@ accepted: step 0 "the change" stored in group G1 "the change"
 build check: passes (the build of the compiled check)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed lines: 5; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 5; guaranteed by Semilla: 4 (2 entries); proposed by Semilla: 1 (1 statement); no proposal: 0 (0 hunks); expanded code: 2 consequence(s), 1 open difference(s) (R119-10); changed nodes: 3 in 3 entries, 0 real edits, 0 not mapped
+  changed lines: 5; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 5; guaranteed by Semilla: 4 (2 entries); proposed by Semilla: 1 (1 statement); no proposal: 0 (0 hunks); expanded code: 2 consequence(s), 0 open difference(s) (R119-10); changed nodes: 3 in 3 entries, 0 real edits, 0 not mapped
   syntax only:
   item `depot::a::table!#0`:
   ◆ f3 add, syntax only (Semilla; R92.3-1, no MIR element and no partner; no item of the other tree names it (the name record)): added macro call `table!(Z = 9,)` (makes: `pub const Z`) [added · no code]
       proposed by Semilla, not confirmed by the agent: syntax only: no MIR element (added); Semilla found no partner; to confirm it: `s.added("depot::a::table!#0", "");`
       expansion: `table!(Z = 9,)` at `depot::a::table!#0` (src/lib.rs:5): expansion added: makes `depot::a::Z`
-      expanded code: open: it comes from f3, and no fact explains f3: (no node) → `pub const Z : u32  =  9 ;` in the expanded code of `table!` at src/lib.rs:5 (R119-10)
   item `depot::a::table!#1`:
   ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): changed macro call `table!(A = 1,)` → `table!(A = 5,)` (makes: `pub const A`) [declaration · code equal]
       guaranteed by Semilla: syntax only: no MIR element (declaration)

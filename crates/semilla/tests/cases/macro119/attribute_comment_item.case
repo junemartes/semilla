@@ -59,7 +59,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: ~ panic `assert!(value > 1)` → `assert!(value > 2)` (src/lib.rs:-3, src/lib.rs:4)
       equivalence: MIR changes alone; the body: MIR changes
       expansion: `assert!(value > 2)` at `probe::check/S0` (src/lib.rs:4): expansion changed: change condition `1` → `2` at `expansion/S0/cond/operand/rhs` [semantics]; changed literal `"assertion failed: value > 1"` → `"assertion failed: value > 2"` at `expansion/S0/then/tail/args[0]` [semantics]
-      expanded code: open: it comes from f2 or from the move of the call from src/lib.rs:3 to src/lib.rs:4 (the macro makes the node), and only a sentence states f2 (Semilla does not check a sentence): `"assertion failed: value > 1"` → `"assertion failed: value > 2"` in the expanded code of `assert!` at src/lib.rs:4 (R119-10)
+      expanded code: open: it comes from f2, and only a sentence states f2 (Semilla does not check a sentence): `"assertion failed: value > 1"` → `"assertion failed: value > 2"` in the expanded code of `assert!` at src/lib.rs:4 (R119-10)
       comment above `probe::check`, no edit in this step (src/lib.rs:1): `// The check of a value.`
       note: Semilla does not check that a comment agrees with the code. A comment with no edit can be out of date.
   syntax only:

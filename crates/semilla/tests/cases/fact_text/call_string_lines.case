@@ -42,7 +42,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): changed macro call `table!( A = "one\n// two\n#[three]\nfour", )` → `table!( A = "one\n// 2\n#[three]\nfour", )` (makes: `pub const A`) [declaration · code equal]
       guaranteed by Semilla: syntax only: no MIR element (declaration)
       expansion: `table!( A = "one // 2 #[three] four", )` at `depot::table!#0` (src/lib.rs:5): expansion changed: value of `depot::A` changed: "one\n// two\n#[three]\nfour" → "one\n// 2\n#[three]\nfour" (the public API can change: a different crate can use the item) [semantics]
-      expanded code: consequence: follows from f1 (the definition of each macro on its chain is equal): `pub const A : &str  =` → `pub const A : &str  =` in the expanded code of `table!` at src/lib.rs:5; pass B for `depot::table!#0`: no compiled compare of the body (R119-10)
+      expanded code: consequence: follows from f1 (the definition of each macro on its chain is equal): `pub const A : &str  = … // two` → `pub const A : &str  = … // 2` in the expanded code of `table!` at src/lib.rs:5; pass B for `depot::table!#0`: no compiled compare of the body (R119-10)
   cover: each of the 2 changed line(s) is in a fact
   map check: 0 compiled difference(s): 0 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   expansions: 1 changed

@@ -14935,6 +14935,129 @@ line of the outer node, so a difference deep in a node can show as `X → X`. (4
 the plan are open: the punctuation of a member list, a removed field with a line of the struct,
 the expanded code of an added item, the measure, and the three data of the driver.
 
+### 119.18 The member list, the code of an added item, the input of a made node, and the move as a cause (R119-27 to R119-32)
+
+1. [R119-27] **The member list of an item is a part of the member that changes the list.** (a) An
+   edit of the head of a struct or a variant whose tokens without the field list are equal on the
+   two sides (the parser library gives the node; only the delimiters of the list change: a unit
+   variant `Other` that gets a field, `Other` → `Other( )`) joins the entry of the member edits
+   of that item (`diffmap/member.rs`, `Members::list_sites`, with the join of R106.18-1). (b) In
+   the check of an `added` or a `removed` statement (R119-11), a changed line of the member list
+   edit of the item (its own lines: the delimiters, the head line that the new member changes)
+   is a line of the member, when each edit of the entry is a member or a member list edit
+   (`remaining.rs`, `member_lists`). A use of the member in another node stays an entry of its
+   own (R119-15).
+2. [R119-28] **A line with no edit goes only to the entries with an edit in its item.** R119-18
+   gives such a line to the entries with an edit in the innermost item of the line; now the other
+   entries of the same fact of the positions pass lose it. Before, a split (R119-15, R120.5-1)
+   left the lines of the uses (a function that moves next to the struct) in the entry of the
+   member. And on the side with no node of the item (the old side of an added member) a line of
+   the entry must hold no token (R119-21).
+3. [R119-29] **The expanded code of a call in an added or a removed item is a part of the entry
+   of the item.** A call of one version only whose range is in the range of an edit of pass A of
+   the kind `ItemAdded` (or `ItemRemoved`) gets no line, as the source text of the item is in the
+   entry. The stored report counts them (`in_items`); the count line does not show them (with
+   the text, the count line of the step of pull request size of the test `large` has 526
+   characters, above the 500 of design 38.5). A difference with a changed definition on its
+   chain stays a line (the safe side).
+4. [R119-30] **The input of a made node is the input of the macro that makes it.** For each node
+   of a difference that is no copy, the record gives the expansion of its context (else of its
+   region) and its chain. The input is the call site (and for an attribute or a derive, its item)
+   of the innermost expansion of that chain whose call site is in a file of the tree and that is
+   no compiler pass. An outer expansion (the item of `#[test]`) gives a source only to the nodes
+   that it makes itself. `Difference::made_at`; the old field of the inputs of each expansion of
+   the chain is no longer read by the lines (the class of `semilla expand --macros` keeps it).
+5. [R119-31] **The move of a call is a cause only when a number can hold the place.** The brief
+   said that the printed text is equal when only the place differs. The record shows that this is
+   not so for `#[test]`: the descriptor prints `start_line : 15usize` → `17usize`. The rule from
+   the data: the two printed texts have the same tokens (the lexer of the parser library), except
+   number literals at the same index (a line, a column). Then the move is a possible cause (R119-22
+   and R119-13); else the difference comes from an edit (a message string, a derive output with
+   other fields). Decided by Claude: an index-wise compare, not a token diff (the diff table of a
+   large derive output is too large).
+6. [R119-32] **Two forms of a line.** The code of a line is the first line of each side after the
+   lines that the two sides share at the start and at the end, with no indentation (`(no line)`:
+   the other side adds lines there). A call of the kind `pass` reads `in the code of the compiler
+   pass `test harness` (a pass has no call site in the source)` (before: `test harness!` at an
+   empty place).
+
+**The cases** (`macro119/`, each with an intent file; what the base gave, then the result):
+
+| Case | Base | Result |
+|---|---|---|
+| `variant_tuple_field_added` | `Other(u8)` → `Other(u8, char)`: one entry, 5 consequences (no defect) | as base |
+| `variant_unit_gets_field` | `Other` → `Other(char)`: a second entry `Other` → `Other( )`, 7 open lines | one entry, 7 consequences |
+| `variant_field_control` | a struct variant gets a named field: the old line of the variant makes the entry a proposal, 5 open | the form holds, 5 consequences |
+| `field_removed_struct_moves` | a removed field, the struct moves below a function: the entry holds 5 lines of the function and the `}` of the struct; a proposal, 2 open | the form holds, 2 consequences |
+| `field_removed_struct_stays` | control: 2 consequences | as base |
+| `added_item_macro_calls`, `removed_item_macro_calls` | 2 consequence lines of `debug_assert!` code in the new (old) function | no line (the stored count gives 2) |
+| `added_call_in_kept_item` | control: a new call in a kept function: 1 open line | as base |
+| `inner_made_node_sources` | the `format_args!` node under `#[test]` names f1, f2, f3 | it names f3 (the message) |
+| `inner_made_node_message_only` | control | as base |
+
+`attribute_comment_item` (a message string of a moving `assert!`: the move goes from the line),
+`test_body_moves` (the descriptor keeps the move: only numbers differ) test R119-31.
+
+**The changed expected texts** (one write run of the full set, 1165 cases, then the 78 changed
+cases again after two fixes of R119-32 and of the count line; each kind read): 78 case files
+(9 new). 143 lines of expanded code go and 93 come: the code text of R119-32 (the first line that
+differs after the first line of the node, no indentation: no line reads `X → X` now); 10 lines of a
+compiler pass (R119-32); the move goes from 7 lines whose text differs in more than numbers (a
+message string, a derive output; R119-31) and stays in 14 lines of a `#[test]` descriptor; 9 lines
+of the code of an added test or method go (R119-29); the source list of 2 lines under `#[test]`
+gets shorter (R119-30); 2 cases of a unit variant that gets a field have one entry less (R119-27).
+The 6 lines with a changed definition stay. No guarantee comes in, no count of the count line
+changes except the part of the expanded code and 2 counts of entries, and no changed line of the
+git diff goes away. Property 23, part 4, found 3 lines in the write run (a line of a multi-line
+string under a made node showed only the line of the literal); the first line of the node before
+the line that differs corrects them. The known list of property 20 does not change (20 of 20).
+
+**The lines of expanded code of the case set by cause** (before the write run, with the new
+cases → after): 292 → 257 lines; consequences 67 → 60; a changed definition 65 → 65; from an edit
+that no fact explains (or only a sentence) 132 → 104; no source edit 42 → 42; a line that names
+the move 32 → 25.
+
+**The measure** (the two training pull requests with the intent copies with member statements;
+before: the binary of the base, after: this change; debug build):
+
+| Pull request | Statements whose form holds (entries) | Consequences | Open lines | In added items | Entries | Output lines | Step |
+|---|---|---|---|---|---|---|---|
+| uuid (545 changed lines) | 2 → 3 | 0 → 6 | 7 → 1 | 0 | 98 → 97 | 657 → 651 | 60 s → 65 s |
+| indexmap (529 changed lines) | 7 → 8 | 0 → 0 | 12 → 3 | 0 → 9 | 185 → 185 | 2201 → 2191 | 85 s → 72 s |
+
+uuid: the entry of `ErrorKind::ParseOther` is one entry, stated by `added` (R119-27), and its 6
+derive differences are consequences (`Self ::ParseOther` → `Self ::ParseOther ( __self_0 )`
+under `Clone`, `Debug`, `PartialEq`, `Eq`, `Hash`); the entry of the removed field `expecting` is
+stated now (R119-28: before, it held lines of the visitor impl and the `}` of the struct). The one
+open line is a removed `write!` in the `Display` impl that only a sentence states: true. indexmap:
+the 9 lines of `debug_assert!` and `assert!` calls in added and removed methods go (R119-29); the
+3 open lines are true (the `panic!` of a new `match` in `swap_indices` that Semilla proposes, a
+new `debug_assert_eq!` in a kept function that only a sentence states, and a moved `#[test]` whose descriptor differs only in `start_line`). Each of
+the 6 consequences and 4 open lines was read against the code: each is true and names the right
+entry. indexmap has no consequence: its member statements state methods and fields with no
+derive.
+
+**Mutations** (each one on its case, each fails it): no join of the delimiters
+(`variant_unit_gets_field`); no member list lines (`variant_field_control`); no loss of a line
+by R119-28 (`field_removed_struct_moves`); no rule of R119-29 (`added_item_macro_calls`); the
+outermost expansion in place of the innermost (`inner_made_node_sources`); the move with no number
+check (`attribute_comment_item`); no shared first lines (`field_removed_struct_stays`).
+
+**Decided by Claude.** (1) R119-31 compares the tokens index by index, not by a token diff. (2)
+R119-29 has no text in the count line (design 38.5). (3) R119-27 reads the delimiters only of a
+struct or a variant head (the field list); the `;` of a unit struct that gets a record field list
+is outside the list, so that edit stays an entry of its own (a limit). (4) The brief example of
+point 1a (`Other(u8)` → `Other(u8, char)`) had no defect; the defect is a unit variant that gets
+a field, and a struct variant with the new field on the line of the old one.
+
+**Limits.** (1) The record has no datum that a node holds a place: R119-31 decides by number
+literals, so a made number that an edit changes in a moving call still names the move too. (2)
+The `;` of a unit struct (above). (3) A line of expanded code in an added item is counted only in
+the stored report. (4) The three data of the driver (`ExpnData::parent_module`,
+`ExpnData::edition`, `ParseSess::env_depinfo`) are not recorded: point 7 is not done. (5) A new
+statement of a format string in a macro call (`s.rewritten` of the literal) is "not checked" (the
+pieces of `format_args!` are made nodes with no copy, R119-6).
+
 ## 120. Batch 17c, parts 4 and 5: the possible causes of an indirect difference
 
 Outside readers audited the output of real pull requests. In two audits, 4 of 10 and 12 of 12 sampled indirect lines named a cause that is not a cause. This section changes only the possible causes of the class "indirect" of R106.22-1. It changes no class, no entry, no owner, no compare result, and no judgment.

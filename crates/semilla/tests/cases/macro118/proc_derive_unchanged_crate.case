@@ -108,7 +108,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       expansion: derived `pm::Named` of `probe (bin "probe")::Label`: expansion changed: moved `probe::Tagged::name` → `probe::Label::name` [move]; changed literal `"Tagged"` → `"Label"` at `probe::Label::name/tail` [semantics]; removed `probe::impl Tagged` with: `fn name` [removed]; added `probe::impl Label` with: `fn name` [added]
       expansion: `println!("{}", Label::name())` at `probe (bin "probe")::main/S0` (probe/src/main.rs:5): expansion changed: changed path `Tagged::name` → `Label::name` at `expansion/S0/body/S0/args[0]/args[1]/callee` [semantics]
       expanded code: open: it comes from f1, and no fact explains f1: `pub fn name () -> &'static  str   {` → (no node) in the expanded code of `derive!` at probe/src/main.rs:1 (R119-10)
-      expanded code: open: it comes from f1, and no fact explains f1: `impl Tagged  { ` → (no node) in the expanded code of `derive!` at probe/src/main.rs:1 (R119-10)
+      expanded code: open: it comes from f1, and no fact explains f1: `impl Tagged  {` → (no node) in the expanded code of `derive!` at probe/src/main.rs:1 (R119-10)
       expanded code: open: it comes from f1, and no fact explains f1: (no node) → `pub fn name () -> &'static  str   {` in the expanded code of `derive!` at probe/src/main.rs:1 (R119-10)
       expanded code: … 1 more (semilla expand --macros --step 0)
       note: 1 site(s) by name (the syntax tree does not give the type of the receiver or the target of the path)

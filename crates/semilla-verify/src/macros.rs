@@ -75,6 +75,8 @@ type CallPairs = Vec<[Option<usize>; 2]>;
 pub struct CallResult {
     /// The macro name of the call.
     pub name: String,
+    /// The kind of the expansion of the call (`bang`, `attr`, `derive`, `pass`, …).
+    pub kind: String,
     /// The place of the call in each version (`FILE:LINE`).
     pub places: [Option<String>; 2],
     pub differences: Vec<Difference>,
