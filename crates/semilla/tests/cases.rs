@@ -517,8 +517,17 @@ impl Run {
         text
     }
 
+    /// The final text of the run. [R106.30-1] The map of pass A that `--early-map` prints on the
+    /// error output before the build is not final, so no property reads it.
     fn all(&self) -> String {
-        format!("{}{}", self.stdout, self.stderr)
+        let early = self
+            .stderr
+            .split_once("pass A: the map;")
+            .and_then(|(before, rest)| Some((before, rest.split_once("pass A: end of the map\n")?.1)));
+        match early {
+            Some((before, after)) => format!("{}{before}{after}", self.stdout),
+            None => format!("{}{}", self.stdout, self.stderr),
+        }
     }
 }
 

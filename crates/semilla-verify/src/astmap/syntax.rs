@@ -159,6 +159,16 @@ impl<'a> SyntaxClaims<'a> {
         }
     }
 
+    /// [R112.2-1] The note of a fact that names an item of the two trees by a written path (a
+    /// `change` fact): the item of a path is a fact of the compiler, so the fact needs the front
+    /// end record of each version. `None`: each version has its record.
+    pub(crate) fn record_wait(&self) -> Option<String> {
+        (0..2).find_map(|side| match self.trees[side].front.get().as_deref() {
+            Some(FrontState::Index(_)) => None,
+            state => self.record_note(state, side, ""),
+        })
+    }
+
     /// The text of a written path with no facade of a version (also inside a qualified path
     /// `<before::T as before::Tr>::m`): a scope with one facade names its item in each version.
     fn plain_text(side: usize, path: &str) -> String {

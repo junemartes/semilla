@@ -267,6 +267,15 @@ impl<'a> Code<'a> {
         )
     }
 
+    /// [R112.2-1] The cause when this version has no record of the compiler yet. `None`: the
+    /// fit reads the records of the version.
+    pub(in crate::astmap) fn waits(&self) -> Option<String> {
+        match self.records() {
+            Records::Waits(cause) => Some(cause),
+            Records::Index(..) => None,
+        }
+    }
+
     fn records(&self) -> Records<'_> {
         let version = crate::astmap::version_words(self.side);
         let waits = || {
@@ -468,6 +477,7 @@ impl Matcher<'_> {
         match pat.kind() {
             SyntaxKind::PATH => self.path(pat, code, binds),
             SyntaxKind::IDENT_PAT => self.ident_pat(pat, code, binds),
+            SyntaxKind::NAME_REF => self.name_ref(pat, code, binds),
             // [R116-5] The inside of a macro call is a token tree: it fits only an equal tree.
             SyntaxKind::TOKEN_TREE => compare_text(pat) == compare_text(code),
             _ => self.all(&elements(pat), &elements(code), binds),
@@ -532,6 +542,19 @@ impl Matcher<'_> {
             ),
             _ => false,
         }
+    }
+
+    /// [R116-4] A method name or a field name of the code fits a name of the closure with an
+    /// equal text (row S7) only when the record of the compiler gives the meaning of the name of
+    /// the code. The type check gives that meaning, so before the record the name waits for the
+    /// front end: no text compare answers in place of the compiler.
+    fn name_ref(&self, pat: &SyntaxNode, code: &SyntaxNode, binds: &mut Binds) -> bool {
+        let text = compare_text(code);
+        compare_text(pat) == text
+            && match self.code.resolved(self.item, code.text_range()) {
+                Named::Waits(cause) => self.note(binds, WAITING, format!("the fit needs the meaning of the name `{text}`{cause}")),
+                Named::Def(_) | Named::Local | Named::Unknown => true,
+            }
     }
 
     /// A note of the diagnosis: in the diagnosis the node fits, with the note; else it does not.

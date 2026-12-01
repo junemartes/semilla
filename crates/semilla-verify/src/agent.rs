@@ -401,6 +401,12 @@ pub fn check_form(facts: &semilla_core::AgentFacts) -> Result<(), String> {
     Ok(())
 }
 
+/// True for a loose path of a file (`.rs`, `.toml`, or a path with `/`): a file of the tree,
+/// not a name of the compiler.
+fn names_file(name: &str) -> bool {
+    name.as_bytes().ends_with(b".rs") || name.as_bytes().ends_with(b".toml") || name.contains('/')
+}
+
 /// The form of a path for a loose compare: no `crate::` at the start, and one space for each
 /// run of white space.
 fn plain(path: &str) -> String {
@@ -919,7 +925,7 @@ impl<'a> Check<'a> {
         }
         let file = name.strip_prefix("./").unwrap_or(&name);
         // A loose file path: the last parts of one file path of the two trees.
-        let files: BTreeSet<&String> = if name.as_bytes().ends_with(b".rs") || name.as_bytes().ends_with(b".toml") || name.contains('/') {
+        let files: BTreeSet<&String> = if names_file(&name) {
             self.before
                 .files
                 .keys()
@@ -1141,6 +1147,12 @@ impl<'a> Check<'a> {
     /// alone, or it is a stated pair that passes the check of the rename rule (design 54.11).
     fn identity(&self, option: usize, category: Category, old: &str, new: &str, result: &mut AgentFact) -> Vec<usize> {
         let word = if category == Category::Rename { "rename" } else { "move" };
+        // [R112.2-1] The items of the two paths are facts of the compiler: before the front end
+        // record of a version, the fact waits.
+        if let Some(note) = crate::astmap::SyntaxClaims::new([self.before, self.after]).record_wait() {
+            result.result = format!("not placed: `{old}` → `{new}` has no item of the compiler yet{note}");
+            return Vec::new();
+        }
         let parent = |path: &str| path.rsplit_once("::").map_or_default(|(module, _)| module.to_string());
         // The items that the two paths name, part by part (design 54.10).
         let (olds, news) = (self.old_paths().find(old), self.new_paths().find(new));
@@ -1445,6 +1457,49 @@ impl<'a> Check<'a> {
         }
     }
 
+    /// [R112.2-1] The result of a `change` fact whose written path waits: the item of a path
+    /// is a fact of the compiler, so before the front end record of a version no path of the
+    /// item tree answers. `None`: each version has its record, or each item is a file.
+    fn change_wait(&self, items: &[String]) -> Option<String> {
+        let resolver = crate::astmap::SyntaxClaims::new([self.before, self.after]);
+        let (query, note) = items
+            .iter()
+            .filter(|query| !names_file(&plain(query)))
+            .find_map(|query| Some((query, resolver.record_wait()?)))?;
+        Some(format!("not placed: `{}` has no item of the compiler yet{note}", plain(query)))
+    }
+
+    /// The notes of an item of a `change` fact whose edits all keep the behavior (`units`: the
+    /// units of the item): no edit, or the edits and the rename sites that Semilla sees.
+    fn kept_notes(&self, target: &Target, units: &[usize], result: &mut AgentFact) {
+        let mut facts: Vec<usize> = units.iter().map(|&unit| self.units[unit].fact).collect();
+        facts.dedup();
+        let sites: usize = target
+            .old
+            .iter()
+            .filter_map(|old| self.renames.sites.as_ref().and_then(|sites| sites.get(old)))
+            .map(std::collections::BTreeMap::len)
+            .sum();
+        if facts.is_empty() && sites == 0 {
+            result.notes.push(format!("Semilla sees no edit in `{}`", target.name));
+            return;
+        }
+        result
+            .notes
+            .push(format!("Semilla sees only edits that keep the behavior in `{}`:", target.name));
+        if sites > 0 {
+            result.notes.push(format!(
+                "    {sites} site(s) of a rename (the name changes, the item that the name gives does not)"
+            ));
+        }
+        for fact in facts.iter().take(6) {
+            result.notes.push(format!("    {}", self.fact_text(*fact)));
+        }
+        if facts.len() > 6 {
+            result.notes.push(format!("    and {} more fact(s)", facts.len() - 6));
+        }
+    }
+
     /// The check of a `change` fact (design 54.2): the tag must agree with the edit that
     /// Semilla sees in each item.
     fn change(&self, items: &[String], result: &mut AgentFact) -> Vec<usize> {
@@ -1453,6 +1508,10 @@ impl<'a> Check<'a> {
         // The marks of the paths: items that a path cannot tell apart (design 54.19), and a
         // file that Semilla does not parse (design 54.20).
         let mut marks: Vec<String> = Vec::new();
+        if let Some(wait) = self.change_wait(items) {
+            result.result = wait;
+            return Vec::new();
+        }
         for query in items {
             let target = match self.resolve(query) {
                 Ok(target) => target,
@@ -1505,32 +1564,7 @@ impl<'a> Check<'a> {
                     result.places.push(target.name.clone());
                 }
             } else {
-                let mut facts: Vec<usize> = units.iter().map(|&unit| self.units[unit].fact).collect();
-                facts.dedup();
-                let sites: usize = target
-                    .old
-                    .iter()
-                    .filter_map(|old| self.renames.sites.as_ref().and_then(|sites| sites.get(old)))
-                    .map(std::collections::BTreeMap::len)
-                    .sum();
-                if facts.is_empty() && sites == 0 {
-                    result.notes.push(format!("Semilla sees no edit in `{}`", target.name));
-                } else {
-                    result
-                        .notes
-                        .push(format!("Semilla sees only edits that keep the behavior in `{}`:", target.name));
-                    if sites > 0 {
-                        result.notes.push(format!(
-                            "    {sites} site(s) of a rename (the name changes, the item that the name gives does not)"
-                        ));
-                    }
-                    for fact in facts.iter().take(6) {
-                        result.notes.push(format!("    {}", self.fact_text(*fact)));
-                    }
-                    if facts.len() > 6 {
-                        result.notes.push(format!("    and {} more fact(s)", facts.len() - 6));
-                    }
-                }
+                self.kept_notes(&target, &units, result);
             }
         }
         result.holds = held == items.len();

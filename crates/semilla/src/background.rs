@@ -462,10 +462,21 @@ fn state_of(queued: impl FnOnce() -> bool, ready: impl FnOnce() -> bool, older: 
 /// Waits until a key is ready, at most `timeout`. Runs the worker in this process when no worker
 /// runs.
 pub(crate) fn wait(app: &mut App, key: &str, hash: &str, timeout: std::time::Duration) -> Result<State> {
+    wait_until(app, key, hash, timeout, |_| false)
+}
+
+/// [`wait`] that also ends when `stop` is true. `stop` runs before each look at the queue.
+pub(crate) fn wait_until(
+    app: &mut App,
+    key: &str,
+    hash: &str,
+    timeout: std::time::Duration,
+    mut stop: impl FnMut(&mut App) -> bool,
+) -> Result<State> {
     let started = std::time::Instant::now();
     loop {
         let current = state(app, key, hash);
-        if current != State::Queued || started.elapsed() > timeout {
+        if current != State::Queued || started.elapsed() > timeout || stop(app) {
             return Ok(current);
         }
         if !run_worker(app, false)? {
