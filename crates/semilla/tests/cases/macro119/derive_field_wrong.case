@@ -69,7 +69,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: − arrow entry (src/lib.rs:-1) → return (src/lib.rs:-1)
   cover: each of the 1 changed line(s) is in a fact
   map check: 2 compiled difference(s): 0 direct, 2 indirect, 0 with no cause in the source; 0 mismatch(es)
-    indirect: `<probe::Point as core::clone::Clone>::clone` (src/lib.rs:1): possible cause f1 (the body names a changed symbol; the code of a changed macro definition; the expansion of a macro call)
+    indirect: `<probe::Point as core::clone::Clone>::clone` (src/lib.rs:1): possible cause f1 (the body names a changed symbol; the input of the macro call changes; the expansion of a macro call)
     indirect: `<probe::Point as core::cmp::PartialEq>::eq` (src/lib.rs:1): possible cause f1 (the body names a changed symbol; the expansion of a macro call)
   control flow: 2 bodies
     <probe::Point as core::clone::Clone>::clone (src/lib.rs:1): graph changes: +1 call, +2 arrows, −1 arrow; no edit in the body; MIR changes; the expansion of derive `Clone` changes (semilla expand src/lib.rs:1 --step 0)

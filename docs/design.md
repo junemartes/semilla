@@ -14845,6 +14845,96 @@ is not in the record: the expansion data of the compiler has the parent module
 session has each environment variable that `env!` and `option_env!` read
 (`ParseSess::env_depinfo`); the driver does not record them yet.
 
+### 119.17 The source of a line of expanded code (R119-21 to R119-26)
+
+Outside readers checked 62 lines of expanded code on six real pull requests: 18 named a wrong or a
+doubtful source. The claim about the macro definition was true each time. The rules below take
+the source of a line from the data of the record and of pass A.
+
+1. [R119-21] **A line with no token does not take the statement away.** An `added` or a
+   `removed` statement whose form holds states its entry when each changed line of the entry is
+   a line of the node of its item (R119-11). A line of the entry outside the node that holds no
+   token of the parser library (a blank line, a comment between two items) is no part of an edit:
+   it does not count (`remaining.rs`, `layout_only`). So the entry, the list of the statements,
+   and the summary say the same thing. Before, a blank line that the line diff gives to the
+   entry next to it made the entry a proposal of Semilla, while the list of the statements said
+   that the form holds.
+2. [R119-22] **The sources of a difference are each possible cause that the record has.** A
+   node that copies a source token (the relation `a`, equal tokens) comes from the entry of that
+   token. A node that the macro makes (no copy: a node of the definition, a node at the call
+   site, a node with no source span; `Difference::made`) can come from each entry with a changed
+   token in the input of an expansion of its chain, and from the move of the call when its place
+   differs in the two versions. The line names each one: `consequence: follows from f6, f7 (or
+   from the move of the call from A to B: the macro makes the node; …)` or `open: it comes from
+   f6, f7 or from the move of the call from A to B (the macro makes the node), and …`. A
+   consequence needs each named entry explained; the move is no edit of the user and needs no
+   fact. A difference with only copies names only the entries of the copied tokens (before, it
+   also named each entry in the input of an outer expansion, such as the item of `#[test]`).
+3. [R119-23] **An entry with no token in the input of the call is never a source.** (a) An
+   input counts only through a changed range that holds a token of the parser library that is
+   not trivia: a comment edit has no token (`Edits::tokens`). (b) A pass of the compiler over the
+   syntax tree (the kind `pass` of the record, such as the test harness) has no call that the
+   source writes, so it has no input: its nodes come from the inner expansions of its chain
+   (`Difference::inputs`). Before, the call site of the harness was the item list of the test
+   module, so each comment, attribute, and `use` edit of the module was a source of the list of
+   the tests. (c) The node of an item edit is the innermost node whose code range
+   (`rs::code_range`) is the range of the item (`Part::node`): the parser puts a comment above an
+   item into the item node, and before, such an item had no node, so an attribute edit had the
+   whole item as its range and was a source of each call in the item.
+4. [R119-24] **A copy of a renamed name comes from the entry of the rename.** The record gives
+   the definition of each name of the expanded code (R119-9). A copied name that no edit of the
+   step holds, whose definition is a renamed item of the step or a member of it (the path of a
+   variant), comes from the entry of that rename: the entry of kind `rename` with a changed line in
+   the node of the item (not the line of the public API of the pair). The pairs of the calls follow
+   the renames (R119-2, R119-12); the cause follows the same data. Before, the entries whose lines
+   hold the copy were its source (the entries of the other edits on that line).
+5. [R119-25] **The words for a sentence.** An entry that only a sentence states gives `only a
+   sentence states fN (Semilla does not check a sentence)`, not `no fact explains fN`.
+6. [R119-26] **The input of a macro call in the reason of an indirect line.** The dependence of
+   design 120 by the token places of a point from a macro expansion (R100.7-1) is "the code of a
+   changed macro definition" only when the tokens are in the node of a macro definition of the
+   tree; else the tokens are in the input of the call (the struct of a derive), and the words are
+   "the input of the macro call changes" (`causes.rs`).
+
+Decided by Claude: the kind `pass` is a class of the compiler (`ExpnKind::AstPass`), not a macro
+name. A made node of a moving call names the move also when its text does not hold a place (a
+string that `assert!` makes from its input): the record has no data that tells which made node
+holds the place.
+
+**The cases** (`macro119/`, each with an intent file; what the base gave, then the result):
+
+| Case | Base | Result |
+|---|---|---|
+| `added_tests_five` | 2 of 5 `added` entries "proposed by Semilla", the summary says "sentence", the harness line names the comment entry | each entry "the form holds"; the summary has no sentence line; the harness line names the five entries only |
+| `added_tests_one` | the blank line above the test makes the entry a proposal | the form holds |
+| `test_body_moves` | `open: it comes from f6, f7, and no fact explains f6, f7` for the moved `#[test]` | the line names f6, f7 and the move; the comment in the body, the attribute, and the `use` line are not named |
+| `test_body_moves_stated` | (new) | `consequence: follows from f6, f7 (or from the move of the call …)` |
+| `test_body_no_move` | control: no move | no line names a move |
+| `attribute_comment_item` | the attribute entry is a source of the `assert!` copy (two entries: a line) | one entry: the copy is a repeat (R119-17) |
+| `rename_in_assert` | `open: it comes from f2, f3 …: OldError ::Empty → NewError ::Empty` | the copy comes from the rename entry f1: a repeat, no line |
+
+**The changed expected texts** (one write run of the full set after the cases above; each line
+read): 23 case files, 29 lines. 15 lines of R119-25 (`only a sentence states fN`); 7 lines of
+R119-22 (a made node of a moving call: `table!`, `here!`, `depot::here!`, `println!`, `test!`); 2
+lines of the harness (R119-23: the entry of a comment or a `use` line goes from the list); 2
+entries of an added item with their count lines and sentence lines (R119-21: "the form holds" in
+place of "stated, not checked"). Before that run, the reason of 11 indirect lines of a derive in
+`macro119/` (R119-26). No guarantee comes in, no changed line of the git diff
+goes away, and the count of the consequences does not change.
+
+**Mutations** (each one on its cases): no layout rule fails `added_tests_five` and
+`added_tests_one`; `made` always false fails `test_body_moves` and `test_body_moves_stated`; the
+inputs by the changed ranges with no token rule fails the two; an input for a pass fails
+`added_tests_five`; the node by its full text range fails `attribute_comment_item`; no rename
+entry fails `rename_in_assert`; no sentence words fails `test_body_repeat`.
+
+**Limits.** (1) The input of an outer expansion counts for a node that an inner macro makes (the
+`format_args!` node under `#[test]` names each entry of the test body). (2) A made node of a
+moving call names the move also when its text holds no place. (3) The text of a line is the first
+line of the outer node, so a difference deep in a node can show as `X → X`. (4) Points 7 to 10 of
+the plan are open: the punctuation of a member list, a removed field with a line of the struct,
+the expanded code of an added item, the measure, and the three data of the driver.
+
 ## 120. Batch 17c, parts 4 and 5: the possible causes of an indirect difference
 
 Outside readers audited the output of real pull requests. In two audits, 4 of 10 and 12 of 12 sampled indirect lines named a cause that is not a cause. This section changes only the possible causes of the class "indirect" of R106.22-1. It changes no class, no entry, no owner, no compare result, and no judgment.

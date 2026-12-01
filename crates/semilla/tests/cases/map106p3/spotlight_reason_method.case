@@ -44,7 +44,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): changed macro call `table!( A = 1, B = 2, )` → `table!( A = 1, #[cfg(windows)] B = 2, )` (made: `pub const A`, `pub const B`; makes: `pub const A`) [declaration · no compare]
       stated by the reason of the agent: Semilla does not check it (a spotlight with the reason "B exists only on Windows." (R106.4-3))
       expansion: `table!( A = 1, #[cfg(windows)] B = 2, )` at `depot::table!#0` (src/lib.rs:2): expansion changed: removed `depot::B` (the public API changes: a different crate can no longer use the item) [removed]
-      expanded code: open: it comes from f1, and no fact explains f1: `pub const B : u32  =  2 ;` → (no node) in the expanded code of `table!` at src/lib.rs:2 (R119-10)
+      expanded code: open: it comes from f1, and only a sentence states f1 (Semilla does not check a sentence): `pub const B : u32  =  2 ;` → (no node) in the expanded code of `table!` at src/lib.rs:2 (R119-10)
       note: no compare: no checked configuration compiles `depot::table!#0`
       spotlight: inactive code: Semilla cannot see if a checked configuration compiles the changed code (the input of `table!` at src/lib.rs:2 has a `cfg` condition), so Semilla did not compare the edit; reason: "B exists only on Windows."
   cover: each of the 1 changed line(s) is in a fact

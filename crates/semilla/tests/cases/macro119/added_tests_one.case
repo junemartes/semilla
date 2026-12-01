@@ -1,0 +1,94 @@
+note: the control of `added_tests_five`: one test function with `assert_eq!` comes at the end of a test module with no comment; the `added` statement states its entry
+option: --intent
+option: .semilla/intent/step.rs
+=== both Cargo.toml
+[package]
+name = "probe"
+version = "0.1.0"
+edition = "2021"
+=== old src/lib.rs
+pub fn two() -> u32 {
+    2
+}
+
+#[cfg(test)]
+mod tests {
+    use super::two;
+
+    #[test]
+    fn two_is_two() {
+        assert_eq!(two(), 2);
+    }
+}
+=== new src/lib.rs
+pub fn two() -> u32 {
+    2
+}
+
+#[cfg(test)]
+mod tests {
+    use super::two;
+
+    #[test]
+    fn two_is_two() {
+        assert_eq!(two(), 2);
+    }
+
+    #[test]
+    fn sum_is_four() {
+        assert_eq!(two() + two(), 4);
+    }
+}
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.rs
+/// The step.
+fn step(s: &mut Step) {
+    s.added("probe::tests::sum_is_four", "A test of the sum.");
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
+  ✓ a1 change: `probe::tests::sum_is_four` "A test of the sum." (holds: no reject)
+      places: probe::tests::sum_is_four
+      note: Semilla shows `probe::tests::sum_is_four` as added: the fact covers no existing code
+  intent (1 claim(s); a claim is a proof only if it is proved):
+  · i1 `#[change(probe::tests::sum_is_four)] fn step__added_1()` (.semilla/intent/step.rs:3) (reason = "A test of the sum."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of its scope that nothing else explains (design 102)
+  semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
+    changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
+      MIR changes with no claim: `probe::tests::sum_is_four` (src/lib.rs:15): no template: test, bench, or example code (the intent crate links the libraries only, design 78)
+  changed lines: 5; stated: 5 (form: 5, sentence only: 0; 1 statement); for Semilla: 0; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); expanded code: 2 consequence(s), 0 open difference(s) (R119-10); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 15 in entries (7 implicit), 0 in the section of R92.4-1
+  what each statement proves:
+  s.added at .semilla/intent/step.rs:3 (group `step`, a1): the form holds; only it explains 5 changed line(s): src/lib.rs:13, src/lib.rs:14, src/lib.rs:15, src/lib.rs:16, src/lib.rs:17
+  check: the step adds `probe::tests::sum_is_four` (R105.3-8, R119-11)
+  judgment: not decided: new code with no old partner
+  causes: hidden effects: +1 overflow check (implicit), +1 branch (`assert_eq!(two() + two(), 4)`, implicit), +1 panic (implicit), +4 arrows (implicit); control flow: +1 body, +2 calls, +1 panic (`assert_eq!(two() + two(), 4)`), +1 return, +3 arrows; 0 indirect difference(s) name it as a possible cause
+  no proposal: 0 of 5 changed line(s) after the file
+  real edits:
+  item `probe::tests::sum_is_four`:
+  ◆ f1 add (a1; R90.2-3, a body of the new MIR only): added `probe::tests::sum_is_four` [added · code different]
+      stated by a1: the form holds (s.added: the step adds `probe::tests::sum_is_four` (R105.3-8, R119-11))
+      affected bodies: probe::tests::sum_is_four
+      graph: +1 body, +2 calls, +1 overflow check (implicit), +1 branch (`assert_eq!(two() + two(), 4)`, implicit), +2 panics (1 implicit), +1 return, +7 arrows (4 implicit)
+      control flow: + graph of `probe::tests::sum_is_four`: 8 points, 7 arrows (semilla expand --step 0)
+      expansion: `#[test]` at `probe::tests::sum_is_four` (src/lib.rs:14): expansion added: makes `probe::tests::test`, `probe::tests::sum_is_four`
+      expanded code: consequence: follows from f1 (the definition of each macro on its chain is equal): `[ & two_is_two   ]` → `[ & sum_is_four   ,` in the expanded code of `test harness!` at  (R119-10)
+      expanded code: consequence: follows from f1 (the definition of each macro on its chain is equal): (no node) → `extern crate test ;` in the expanded code of `test!` at src/lib.rs:14; pass B for `probe::tests::sum_is_four`: the body is in one version only (R119-10)
+      note: the item that `#[test]` makes next to its item follows it (1 item, 2 bodies; R112.1-4)
+  cover: each of the 5 changed line(s) is in a fact
+  map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  control flow: 1 body
+    probe::tests::sum_is_four (src/lib.rs:15): graph added: 8 points, 7 arrows
+  expansions: 2 added, 2 equal
+    `#[test]` at `probe::tests::sum_is_four` (src/lib.rs:14): expansion added: `attribute macro test` (crate core): makes `probe::tests::test`, `probe::tests::sum_is_four`; the step adds the call or its input
+    `assert_eq!(two() + two(), 4)` at `probe::tests::sum_is_four/S0` (src/lib.rs:16): expansion added: `macro assert_eq` (crate core): 11 line(s) of code; the step adds the call or its input
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+remaining diff: 0 hunk(s), 0 of 5 changed line(s) with no proposal; 0 proposed by Semilla (0 statements)
+=== positions
+◆ f1 add (a1; R90.2-3, a body of the new MIR only): added `probe::tests::sum_is_four` [added · code different]
+    lines: src/lib.rs:13-17

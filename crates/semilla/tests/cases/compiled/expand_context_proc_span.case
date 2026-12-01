@@ -73,7 +73,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       graph: same graph (the edit keeps the control flow)
       equivalence: MIR changes
       expansion: `depot::here!(3)` at `shop::two/tail` (shop/src/lib.rs:8): expansion changed: changed literal `2` → `3` at `expansion/elems[0]` [semantics]; changed literal `6u32` → `8u32` at `expansion/elems[1]` [semantics]
-      expanded code: open: it comes from f1, and no fact explains f1: `6u32` → `8u32` in the expanded code of `depot::here!` at shop/src/lib.rs:8 (R119-10)
+      expanded code: open: it comes from f1 or from the move of the call from shop/src/lib.rs:6 to shop/src/lib.rs:8 (the macro makes the node), and no fact explains f1: `6u32` → `8u32` in the expanded code of `depot::here!` at shop/src/lib.rs:8 (R119-10)
   compiled code that changes with no edit:
   item `shop::one`:
   ◆ f2 replace (Semilla; R92.4-1, no node and no changed line of its own): the compiled code of `shop::one` changes with no edit at its place: `depot::here!(1)` [indirect · code different]

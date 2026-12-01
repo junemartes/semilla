@@ -41,16 +41,18 @@ impl Part<'_> {
         self.trees[side].items.get(&Self::anchor(self.edit, side)?.item)
     }
 
-    /// The node of the parser library with the byte range of the item.
+    /// The node of the parser library with the byte range of the item. [R119-23] The range of an
+    /// item is the range of its code (`rs::code_range`): a leading comment is a part of the node
+    /// and not of the range, so the node is the innermost one whose code has the range.
     fn node(&self, file: &str, (start, end): (usize, usize)) -> Option<SyntaxNode> {
         let text = self.trees[self.side].rust_files.get(file)?;
         let (source, _) = rs::parse_checked(text, Edition::CURRENT);
         let range = TextRange::new(TextSize::try_from(start).ok()?, TextSize::try_from(end).ok()?);
-        match source.syntax().covering_element(range) {
+        let covering = match source.syntax().covering_element(range) {
             SyntaxElement::Node(node) => Some(node),
             SyntaxElement::Token(token) => token.parent(),
-        }
-        .filter(|node| node.text_range() == range)
+        }?;
+        covering.ancestors().find(|node| rs::code_range(node) == (start..end))
     }
 
     /// The byte ranges of the changed part of the item.

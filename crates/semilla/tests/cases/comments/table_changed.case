@@ -73,7 +73,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: ~ construct `{}` (src/lib.rs:-10, src/lib.rs:11): callees −`Arguments::<'_>::new::<4, 1>` +`Arguments::<'_>::new::<7, 2>`
       equivalence: MIR changes
       expansion: `println!("{} {}", x, x)` at `shop::e/S0` (src/lib.rs:11): expansion changed: replace macro input `format_args!("{0}\n", x)` → `format_args!("{0} {1}\n", x, x)` at `expansion/S0/body/S0/args[0]` [macro]
-      expanded code: open: it comes from f6, and no fact explains f6: `format_args!("{0}\n",` → `format_args!("{0} {1}\n",` in the expanded code of `println!` at src/lib.rs:11 (R119-10)
+      expanded code: open: it comes from f6 or from the move of the call from src/lib.rs:10 to src/lib.rs:11 (the macro makes the node), and no fact explains f6: `format_args!("{0}\n",` → `format_args!("{0} {1}\n",` in the expanded code of `println!` at src/lib.rs:11 (R119-10)
       docs of `shop::e`, no edit in this step (src/lib.rs:10): `/// E: prints one value.`
   syntax only:
   item `shop::a`:

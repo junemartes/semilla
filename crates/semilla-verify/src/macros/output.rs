@@ -42,6 +42,9 @@ struct Edits<'a> {
     outcome: &'a crate::StepOutcome,
     /// The file and the changed ranges of each edit on each side.
     ranges: Vec<Ranges>,
+    /// [R119-23] The changed ranges of each edit that hold a token of the parser library that is
+    /// not trivia: a comment is no token of the input of a call.
+    tokens: Vec<Ranges>,
 }
 
 /// The place of a difference in the output: the entry (its index in the facts), or the step.
@@ -53,13 +56,71 @@ impl<'a> Edits<'a> {
             .edits
             .iter()
             .map(|edit| [0, 1].map(|side| super::ranges::Part { trees, edit, side }.ranges()))
+            .collect::<Vec<Ranges>>();
+        let mut files: BTreeMap<(usize, String), Vec<(usize, usize)>> = BTreeMap::new();
+        let tokens = ranges
+            .iter()
+            .map(|edit| {
+                [0, 1].map(|side| {
+                    let (file, list) = edit[side].as_ref()?;
+                    let found = files.entry((side, file.clone())).or_insert_with(|| Self::token_ranges(trees[side], file));
+                    let kept = list
+                        .iter()
+                        .copied()
+                        .filter(|(from, to)| {
+                            found
+                                .get(found.partition_point(|token| token.1 <= *from))
+                                .is_some_and(|token| token.0 < *to)
+                        })
+                        .collect();
+                    Some((file.clone(), kept))
+                })
+            })
             .collect();
-        Edits { trees, outcome, ranges }
+        Edits {
+            trees,
+            outcome,
+            ranges,
+            tokens,
+        }
     }
 
-    /// The edits whose changed ranges hold a source or an input of a difference.
+    /// [R119-23] The byte range of each token of a file that is not trivia, in the order of the
+    /// file.
+    fn token_ranges(tree: &Workspace, file: &str) -> Vec<(usize, usize)> {
+        use semilla_syntax::rs::{self, AstNode, Edition, SyntaxElement};
+        let Some(text) = tree.rust_files.get(file) else {
+            return Vec::new();
+        };
+        rs::parse_checked(text, Edition::CURRENT)
+            .0
+            .syntax()
+            .descendants_with_tokens()
+            .filter_map(SyntaxElement::into_token)
+            .filter(|token| !token.kind().is_trivia())
+            .map(|token| (usize::from(token.text_range().start()), usize::from(token.text_range().end())))
+            .collect()
+    }
+
+    /// [R119-22] The edits that a difference comes from: the edits whose changed ranges hold a
+    /// source of it (a copy of a changed token, a node of a changed token of a definition). A
+    /// difference with a node that the macro makes also comes from each edit with a changed
+    /// token in the input of an expansion of its chain (R119-23: a comment is no token).
     fn sources(&self, difference: &Difference) -> BTreeSet<usize> {
-        self.touched(difference.sources.iter().chain(&difference.input_at))
+        let mut found = self.touched(false, difference.sources.iter());
+        if difference.made {
+            found.extend(self.touched(true, difference.input_at.iter()));
+        }
+        found
+    }
+
+    /// [R119-22] The move of a call, for a difference with a node that the macro makes: code
+    /// that the compiler makes at a call can hold the place of the call.
+    fn moved(call: &CallResult, difference: &Difference) -> Option<String> {
+        match &call.places {
+            [Some(old), Some(new)] if difference.made && old != new => Some(format!("the move of the call from {old} to {new}")),
+            _ => None,
+        }
     }
 
     /// [R119-17] The entries of the edits whose changed ranges hold a node of the difference
@@ -67,15 +128,72 @@ impl<'a> Edits<'a> {
     /// With no such edit (a name that only a pair of items changes), the entries whose lines
     /// hold a node of the difference (R119-12).
     fn copied(&self, difference: &Difference) -> BTreeSet<usize> {
-        let touched = self.touched(difference.sources.iter());
-        if touched.is_empty() {
+        let touched = self.touched(false, difference.sources.iter());
+        let renamed = self.renamed(difference);
+        if touched.is_empty() && renamed.is_empty() {
             return self.holding(difference.sources.iter());
         }
-        touched.into_iter().filter_map(|edit| self.entry(edit)).collect()
+        touched.into_iter().filter_map(|edit| self.entry(edit)).chain(renamed).collect()
     }
 
-    /// The edits whose changed ranges hold one of the source ranges.
-    fn touched<'s>(&self, all: impl Iterator<Item = &'s Source>) -> BTreeSet<usize> {
+    /// [R119-24] The entries of the renames of the step whose item is the definition of a copied
+    /// name that no edit of the step holds: the renames change the name, so the copy comes from
+    /// the entry of the rename (as the pairs of the calls follow the renames, R119-12). The
+    /// resolver gives the definition (R119-9); a path of a variant or a member of the renamed
+    /// item names it too. With no such entry, the entries by the lines hold the copy (R119-12).
+    fn renamed(&self, difference: &Difference) -> BTreeSet<usize> {
+        let renames = &self.outcome.renames.items;
+        let free: Vec<&Source> = difference
+            .sources
+            .iter()
+            .filter(|source| self.touched(false, std::iter::once(*source)).is_empty())
+            .collect();
+        let items: BTreeSet<(&str, &str)> = free
+            .iter()
+            .filter_map(|source| Some((source.side, source.target.as_deref()?)))
+            .flat_map(|(side, target)| {
+                renames
+                    .iter()
+                    .filter(move |(old, new)| {
+                        let path = if side == 0 { old.as_str() } else { new.as_str() };
+                        target == path || target.strip_prefix(path).is_some_and(|rest| rest.starts_with("::"))
+                    })
+                    .map(|(old, new)| (old.as_str(), new.as_str()))
+            })
+            .collect();
+        self.outcome
+            .report
+            .facts
+            .iter()
+            .enumerate()
+            .filter(|(_, fact)| {
+                fact.kind == Some(semilla_core::EntryKind::Rename)
+                    && fact
+                        .at
+                        .as_ref()
+                        .is_some_and(|at| items.iter().any(|(old, new)| at.item == *old || at.item == *new) && self.declares(fact, &at.item))
+            })
+            .map(|(index, _)| index)
+            .collect()
+    }
+
+    /// [R119-24] True when an entry has a changed line in the node of its item (the version
+    /// that has the path of the item): the entry of the rename itself, not a line of the public
+    /// API of the pair.
+    fn declares(&self, fact: &semilla_core::Fact, item: &str) -> bool {
+        (0..2).any(|side| {
+            self.trees[side].items.get(item).is_some_and(|node| {
+                fact.positions.iter().any(|position| {
+                    position.old == (side == 0) && position.file == node.file && position.start <= node.line_end && node.line_start <= position.end
+                })
+            })
+        })
+    }
+
+    /// The edits whose changed ranges hold one of the source ranges: with `tokens`, only the
+    /// changed ranges that hold a token (R119-23).
+    fn touched<'s>(&self, tokens: bool, all: impl Iterator<Item = &'s Source>) -> BTreeSet<usize> {
+        let ranges = if tokens { &self.tokens } else { &self.ranges };
         let touches = |edit: &Ranges, source: &Source| {
             edit[source.side].as_ref().is_some_and(|(file, list)| {
                 *file == source.file
@@ -85,7 +203,7 @@ impl<'a> Edits<'a> {
             })
         };
         let all: Vec<&Source> = all.collect();
-        self.ranges
+        ranges
             .iter()
             .enumerate()
             .filter(|(_, edit)| all.iter().any(|source| touches(edit, source)))
@@ -97,7 +215,8 @@ impl<'a> Edits<'a> {
     /// a difference that no edit of pass A holds: a pair of items (a rename, a move) has an
     /// entry and its lines, and no edit at a name that only the pair changes.
     fn held(&self, difference: &Difference) -> BTreeSet<usize> {
-        self.holding(difference.sources.iter().chain(&difference.input_at))
+        let inputs = if difference.made { difference.input_at.as_slice() } else { &[] };
+        self.holding(difference.sources.iter().chain(inputs))
     }
 
     /// The entries whose changed lines hold one of the source ranges.
@@ -169,6 +288,32 @@ impl<'a> Edits<'a> {
             State::Derived | State::Follows => true,
             State::Remaining | State::Proposed => false,
         })
+    }
+
+    /// [R119-25] True when a sentence of the agent states an entry: Semilla does not check a
+    /// sentence, so it explains no difference of expanded code.
+    fn sentence(&self, fact: usize) -> bool {
+        self.outcome.report.facts[fact]
+            .state
+            .as_ref()
+            .is_some_and(|state| !state.sentence.is_empty() || (state.state == State::Form && state.by == semilla_core::explain::REASON_SOURCE))
+    }
+
+    /// [R119-25] Why the entries of a difference explain nothing: no fact explains an entry, or
+    /// only a sentence states it.
+    fn why_open(&self, unexplained: &[usize]) -> String {
+        let (said, none): (Vec<usize>, Vec<usize>) = unexplained.iter().partition(|fact| self.sentence(**fact));
+        let mut out = Vec::new();
+        if !none.is_empty() {
+            out.push(format!("no fact explains {}", self.ids(none.into_iter())));
+        }
+        if !said.is_empty() {
+            out.push(format!(
+                "only a sentence states {} (Semilla does not check a sentence)",
+                self.ids(said.into_iter())
+            ));
+        }
+        out.join("; ")
     }
 
     fn entry(&self, edit: usize) -> Option<usize> {
@@ -326,10 +471,11 @@ pub(crate) fn apply(input: &crate::StepInput, outcome: &mut crate::StepOutcome) 
         }
         // The entries of the source edits; with no source edit, the entries whose lines hold a
         // source (R119-12). An edit with no entry is never explained.
-        let entries: BTreeSet<usize> = if sources.is_empty() {
+        let renamed = edits.renamed(difference);
+        let entries: BTreeSet<usize> = if sources.is_empty() && renamed.is_empty() {
             edits.held(difference)
         } else {
-            sources.iter().filter_map(|edit| edits.entry(*edit)).collect()
+            sources.iter().filter_map(|edit| edits.entry(*edit)).chain(renamed).collect()
         };
         let lost = sources.iter().any(|edit| edits.entry(*edit).is_none());
         // [R119-17] Each node copies a changed source token of one entry, with no changed
@@ -343,6 +489,15 @@ pub(crate) fn apply(input: &crate::StepInput, outcome: &mut crate::StepOutcome) 
         let unexplained: Vec<usize> = entries.iter().copied().filter(|fact| !edits.stated(*fact)).collect();
         let at = unexplained.first().or(entries.first()).copied();
         let what = words(call, difference);
+        // [R119-22] A node that the macro makes can also come from the move of its call: the
+        // line names it, and the move is no edit, so it needs no fact.
+        let moved = Edits::moved(call, difference);
+        let or_moved = moved
+            .as_ref()
+            .map_or_default(|text| format!(" or from {text} (the macro makes the node)"));
+        let also_moved = moved
+            .as_ref()
+            .map_or_default(|text| format!("or from {text}: the macro makes the node; "));
         let line = if !difference.definitions.is_empty() {
             counts.open += 1;
             format!(
@@ -359,7 +514,7 @@ pub(crate) fn apply(input: &crate::StepInput, outcome: &mut crate::StepOutcome) 
         } else if unexplained.is_empty() && !lost {
             counts.consequences += 1;
             format!(
-                "consequence: follows from {} (the definition of each macro on its chain is equal): {what}{} ({RULE})",
+                "consequence: follows from {} ({also_moved}the definition of each macro on its chain is equal): {what}{} ({RULE})",
                 edits.ids(entries.iter().copied()),
                 edits.body(call)
             )
@@ -369,9 +524,9 @@ pub(crate) fn apply(input: &crate::StepInput, outcome: &mut crate::StepOutcome) 
         } else {
             counts.open += 1;
             format!(
-                "open: it comes from {}, and no fact explains {}: {what} ({RULE})",
+                "open: it comes from {}{or_moved}, and {}: {what} ({RULE})",
                 edits.ids(entries.iter().copied()),
-                edits.ids(unexplained.iter().copied())
+                edits.why_open(&unexplained)
             )
         };
         let place = call.places[1].clone().or_else(|| call.places[0].clone()).unwrap_or_default();

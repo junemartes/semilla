@@ -44,8 +44,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
     changed bodies: 0 equal MIR, 0 explained by claims, 0 MIR changes with no claim, 1 with a claim that is checked later
       with a claim that is checked later: `shop::extra` (src/lib.rs:5): claim i2 (`#[new]`): the check of `#[new]` comes in batch 13d
-  changed lines: 6; stated: 6 (form: 2, sentence only: 4; 2 statements); for Semilla: 0; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); changed nodes: 1 in 3 entries, 1 real edits, 0 not mapped; control-flow changes: 7 in entries (4 implicit), 0 in the section of R92.4-1
-  i2 `#[new(shop::extra)] fn names__added_2()` (claimed): stated, not checked; only it explains 4 changed lines
+  changed lines: 6; stated: 6 (form: 6, sentence only: 0; 2 statements); for Semilla: 0; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); changed nodes: 1 in 3 entries, 1 real edits, 0 not mapped; control-flow changes: 7 in entries (4 implicit), 0 in the section of R92.4-1
   what each statement proves:
   s.became at .semilla/intent/step.rs:3 (group `names`, a1): the form holds; only it explains 2 changed line(s): src/lib.rs:1, src/lib.rs:-1
   check: Semilla derives the rename from the syntax tree
@@ -59,7 +58,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::extra`:
   ◆ f2 add (i2; R90.2-3, a body of the new MIR only): added `shop::extra` (the public API changes: a different crate can now use the item) [added · code different]
-      stated by i2, not checked (a sentence on a scope); confirms the proposal of Semilla: added code with no partner: the item `shop::extra`; Semilla found no partner
+      stated by i2: the form holds (s.added: the step adds `shop::extra` (R110.1-4))
       affected bodies: shop::extra
       graph: +1 body, +1 overflow check (implicit), +1 return, +1 panic (implicit), +3 arrows (2 implicit)
       control flow: + graph of `shop::extra`: 4 points, 3 arrows (semilla expand --step 0)
