@@ -202,9 +202,12 @@ fn a_step_with_no_claim_gives_equal_mir_or_mir_changes_and_starts_no_solver() {
     assert!(body_line(&text, "shop::half").ends_with("; MIR changes"), "{text}");
     assert!(body_line(&text, "shop::tier").ends_with("; MIR changes"), "{text}");
     // [R84.1-2] The text of `top` is equal, but its callee `mid` calls the changed `base`: the
-    // closure of the changed bodies has `mid`, so the equal text is no proof.
+    // closure of the changed bodies has `mid`, so the equal text is no proof. [R128-4] The verdict
+    // gives the way of `mid` to the changed `base`.
     assert!(
-        body_line(&text, "shop::top").contains("MIR changes (the same MIR text; a changed callee: `shop::mid`)"),
+        body_line(&text, "shop::top").contains(
+            "MIR changes (the same MIR text; a changed callee: `shop::mid`; the way of a changed callee to a changed body: `shop::mid → shop::base`)"
+        ),
         "{text}"
     );
     // [R84.2-3] No result of the solver for a body with no claim.

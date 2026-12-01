@@ -30,6 +30,9 @@ pub(crate) struct Referenced {
     callees: Vec<String>,
     glue: Vec<String>,
     constants: Vec<String>,
+    /// [R128-4] The way of each changed callee that is not itself a changed body of the start
+    /// set to such a body (`k::b → k::c`).
+    chains: Vec<String>,
 }
 
 impl<F: Fn(&str) -> String> ReferenceScope<'_, F> {
@@ -42,6 +45,7 @@ impl<F: Fn(&str) -> String> ReferenceScope<'_, F> {
                 .into_iter()
                 .map(|(path, _, _)| path)
                 .collect(),
+            chains: Vec::new(),
         }
     }
 
@@ -143,6 +147,25 @@ pub(crate) fn glue_key(record: &semilla_normal::BodyRecord, map: impl Fn(&str) -
 }
 
 impl Referenced {
+    /// [R128-4] Adds the way of each changed callee to a changed body of the start set: the
+    /// reverse walk of the closure (R84.1-2) gives each body the callee through which it reached
+    /// the body first. A callee of the start set has no way. A visited set ends a cycle.
+    pub(crate) fn with_chains(mut self, toward: &BTreeMap<String, String>) -> Referenced {
+        self.chains = self
+            .callees
+            .iter()
+            .filter(|callee| toward.contains_key(*callee))
+            .map(|callee| {
+                let mut seen: BTreeSet<&str> = BTreeSet::new();
+                let way: Vec<&str> = std::iter::successors(Some(callee.as_str()), |last| toward.get(*last).map(String::as_str))
+                    .take_while(|name| seen.insert(name))
+                    .collect();
+                way.join(" → ")
+            })
+            .collect();
+        self
+    }
+
     /// True when no definition that the records name changes.
     pub(crate) fn is_empty(&self) -> bool {
         self.callees.is_empty() && self.glue.is_empty() && self.constants.is_empty()
@@ -160,6 +183,7 @@ impl Referenced {
             (equiv::CHANGED_CALLEE, &self.callees),
             (equiv::CHANGED_GLUE, &self.glue),
             (equiv::CHANGED_CONSTANT, &self.constants),
+            (equiv::CHANGED_CHAIN, &self.chains),
         ]
         .into_iter()
         .filter(|(_, list)| !list.is_empty())

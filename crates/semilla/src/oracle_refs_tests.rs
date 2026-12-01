@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use semilla_verify::equiv::{CHANGED_CALLEE, CHANGED_GLUE, Verdict, verdict_names};
+use semilla_verify::equiv::{CHANGED_CALLEE, CHANGED_CHAIN, CHANGED_GLUE, Verdict, verdict_names};
 
 use super::ReferenceScope;
 
@@ -87,4 +87,23 @@ fn the_names_of_a_verdict_with_two_kinds_are_the_names_of_each_kind() {
     let verdict = Verdict::MirChanges(text);
     assert_eq!(verdict_names(&verdict, CHANGED_CALLEE), ["k::f::<[u8; 4]>", "k::g"]);
     assert_eq!(verdict_names(&verdict, CHANGED_GLUE), ["k::Opts"]);
+}
+
+/// [R128-4] A changed callee that is no changed body of the start set gets its way to one: the
+/// first callee of each body of the closure, to the end, and a cycle ends. Negative: a callee of
+/// the start set has no way.
+#[test]
+fn a_changed_callee_of_the_closure_names_its_way_to_a_changed_body() {
+    let externals = serde_json::json!([{ "path": "k::b", "badges": [] }, { "path": "k::c", "badges": [] }]);
+    let old = record(&externals, &serde_json::json!([]));
+    let changed: BTreeSet<String> = ["k::b", "k::c", "k::q"].map(str::to_string).into();
+    let scope = ReferenceScope {
+        changed: &changed,
+        trait_methods: &BTreeMap::new(),
+        rename: &str::to_string,
+    };
+    let toward: BTreeMap<String, String> = [("k::b", "k::q"), ("k::q", "k::b")].map(|(a, b)| (a.to_string(), b.to_string())).into();
+    let verdict = scope.changed_of(&old, &old).with_chains(&toward).verdict();
+    assert_eq!(verdict_names(&verdict, CHANGED_CALLEE), ["k::b", "k::c"]);
+    assert_eq!(verdict_names(&verdict, CHANGED_CHAIN), ["k::b → k::q"]);
 }

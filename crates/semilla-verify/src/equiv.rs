@@ -462,6 +462,10 @@ pub const CHANGED_GLUE: &str = "a changed drop glue: ";
 /// constant paths follows.
 pub const CHANGED_CONSTANT: &str = "a constant that it names changes or has no value to compare: ";
 
+/// [R128-4] The words of the way of a changed callee to a changed body of the start set of the
+/// closure (R84.1-2); a list of quoted ways (`k::b → k::c`) follows.
+pub const CHANGED_CHAIN: &str = "the way of a changed callee to a changed body: ";
+
 /// [R124-3] The quoted names of the kind `words` (one of [`CHANGED_CALLEE`], [`CHANGED_GLUE`], and
 /// [`CHANGED_CONSTANT`]) in a verdict text that starts with [`SAME_TEXT`]: the names that the
 /// check of the oracle found. A name follows the words of its kind or the ", " after a name of

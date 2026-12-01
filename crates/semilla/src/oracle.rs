@@ -2553,7 +2553,7 @@ fn equal_mir(
         rename: &rename_text,
     };
     let verdict = if semilla_normal::same_after_renames(a, b, if with_renames { renames } else { &[] }) {
-        scope.changed_of(a, b).verdict()
+        scope.changed_of(a, b).with_chains(&closure.toward).verdict()
     } else {
         Verdict::MirChanges(String::new())
     };

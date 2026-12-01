@@ -1,0 +1,83 @@
+note: design 128 (R128-4): a chain of three bodies with the edit only in the last one: `b` calls the changed `c` (its cause is the edit of `c`), and `a` calls `b`, which has no edit; `a` has an edit that keeps its MIR text (a renamed local), so it is in the section "control flow"; the cause of `a` is the edit of `c` through `b`; control: `d` (a renamed local too) calls `c`, which has its own edit: its cause is the edit of `c` (it calls a changed body)
+=== both Cargo.toml
+[package]
+name = "k"
+version = "0.1.0"
+edition = "2021"
+=== old src/lib.rs
+pub fn c(x: u32) -> u32 {
+    x.wrapping_add(1)
+}
+
+pub fn b(x: u32) -> u32 {
+    c(x).wrapping_mul(2)
+}
+
+pub fn a(x: u32) -> u32 {
+    let first = b(x);
+    first.wrapping_add(3)
+}
+
+pub fn d(x: u32) -> u32 {
+    let first = c(x);
+    first.wrapping_sub(4)
+}
+=== new src/lib.rs
+pub fn c(x: u32) -> u32 {
+    x.wrapping_add(2)
+}
+
+pub fn b(x: u32) -> u32 {
+    c(x).wrapping_mul(2)
+}
+
+pub fn a(x: u32) -> u32 {
+    let second = b(x);
+    second.wrapping_add(3)
+}
+
+pub fn d(x: u32) -> u32 {
+    let second = c(x);
+    second.wrapping_sub(4)
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  changed bodies: 0 equal MIR, 0 explained by claims, 3 MIR changes with no claim
+    MIR changes with no claim: `k::a` (src/lib.rs:9): the same MIR text; a changed callee: `k::b`; the way of a changed callee to a changed body: `k::b → k::c`; the full compare: `#[same(k::a)] fn a_same() {}`; a difference: `#[change(k::a)] fn a_change(x: u32) -> bool { … }` or `#[different(k::a)] fn a_different() -> bool { … }`
+    MIR changes with no claim: `k::c` (src/lib.rs:1): the full compare: `#[same(k::c)] fn c_same() {}`; a difference: `#[change(k::c)] fn c_change(x: u32) -> bool { … }` or `#[different(k::c)] fn c_different() -> bool { … }`
+    MIR changes with no claim: `k::d` (src/lib.rs:14): the same MIR text; a changed callee: `k::c`; the full compare: `#[same(k::d)] fn d_same() {}`; a difference: `#[change(k::d)] fn d_change(x: u32) -> bool { … }` or `#[different(k::d)] fn d_different() -> bool { … }`
+  changed lines: 10; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 10; guaranteed by Semilla: 8 (1 entry); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); changed nodes: 5 in 2 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
+  real edits:
+  item `k::c`:
+  ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `1` → `2` at `k::c/tail/args[0]` [semantics · code different]
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.changed(after::k::c, "");`
+      affected bodies: k::c
+      graph: same graph (the edit keeps the control flow)
+      equivalence: MIR changes
+  transformations:
+  item `k::a`:
+  ◆ f1 same code (Semilla; R90.2-1, equal MIR; 4 nodes): 2 bodies: renamed local `first` → `second` [rename · code equal]
+      guaranteed by Semilla: same code
+      in: k::a, k::d
+      equivalence: `k::a`: MIR changes: the same MIR text; a changed callee: `k::b`; the way of a changed callee to a changed body: `k::b → k::c`
+      equivalence: `k::d`: MIR changes: the same MIR text; a changed callee: `k::c`
+  cover: each of the 10 changed line(s) is in a fact
+  map check: 3 compiled difference(s): 1 direct, 2 indirect, 0 with no cause in the source; 0 mismatch(es)
+    indirect: `k::a` (src/lib.rs:9): possible cause f2 (it names a changed definition: `k::b` (a chain of 2 links))
+    indirect: `k::d` (src/lib.rs:14): possible cause f2 (it calls a changed body)
+  control flow: 3 bodies
+    k::a (src/lib.rs:9): same graph (the edit keeps the control flow); MIR changes (the same MIR text; a changed callee: `k::b`; the way of a changed callee to a changed body: `k::b → k::c`)
+    k::c (src/lib.rs:1): same graph (the edit keeps the control flow); MIR changes
+    k::d (src/lib.rs:14): same graph (the edit keeps the control flow); MIR changes (the same MIR text; a changed callee: `k::c`)
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+remaining diff: 0 hunk(s), 0 of 10 changed line(s) with no proposal; 2 proposed by Semilla (1 statement)
+=== positions
+◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `1` → `2` at `k::c/tail/args[0]` [semantics · code different]
+    lines: src/lib.rs:2, src/lib.rs:-2
+◆ f1 same code (Semilla; R90.2-1, equal MIR; 4 nodes): 2 bodies: renamed local `first` → `second` [rename · code equal]
+    lines: src/lib.rs:10-11, src/lib.rs:15-16, src/lib.rs:-10-11, src/lib.rs:-15-16
