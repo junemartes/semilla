@@ -25,6 +25,11 @@
 //!
 //! [R123-3] Code that no checked configuration compiles is never "syntax only": the entry is a
 //! real edit, and its check names the condition and the option that checks it.
+//!
+//! [R128-12] An entry "same code" proves that its edit keeps the MIR text. When a body of the
+//! entry has a MIR change with the same MIR text (a definition that the text names changes),
+//! the check says the two parts: what the entry proves, and that the body changes through a
+//! definition that its text names.
 
 use semilla_core::namerec::{Def, Target};
 use semilla_core::{Category, Compare, EntryKind, Fact, Position};
@@ -46,6 +51,10 @@ const CHANGED_BODY: &str = "MIR changes";
 
 /// [R123-6] The end of the `equivalence:` line of an entry whose body has a MIR change.
 const BODY_CHANGES: &str = "the body: MIR changes";
+
+/// [R128-12] The check words of an entry "same code" whose body changes through a definition
+/// that its text names.
+const KEPT_TEXT: &str = "the edit keeps the MIR text; a body of the entry changes through a definition that its text names (its `equivalence:` line)";
 
 /// [R123-2] The rule of a tag that follows the `equivalence:` line of its entry.
 pub(crate) const RULE_TAG: &str = "R123-2";
@@ -89,6 +98,28 @@ impl OwnCompare<'_> {
             fact.note = Some(fact.note.take().map_or_else(|| note.clone(), |old| format!("{old}; {note}")));
         }
         outcome.report.facts.iter_mut().for_each(Self::inactive);
+        let flow = outcome.report.flow.as_ref();
+        for fact in &mut outcome.report.facts {
+            Self::kept_text(fact, flow);
+        }
+    }
+
+    /// [R128-12] The check of an entry "same code" (R90.2-1) with a body whose MIR text is equal
+    /// and whose named definitions change: the edit keeps the MIR text, and the body changes
+    /// through a definition that its text names.
+    fn kept_text(fact: &mut Fact, flow: Option<&semilla_core::report::FlowReport>) {
+        let words = format!("{CHANGED_BODY}: {}", crate::equiv::SAME_TEXT);
+        let changes = flow
+            .and_then(|flow| flow.equivalence.get(&fact.id))
+            .is_some_and(|lines| lines.iter().any(|line| line.contains(&words)));
+        let head = fact.check.get(..fact.check_head).unwrap_or_default();
+        if fact.kind != Some(EntryKind::SameCode) || !changes || !head.ends_with(super::SAME_WORDS) {
+            return;
+        }
+        let rest = fact.check.get(fact.check_head..).unwrap_or_default().to_string();
+        let head = format!("{}{KEPT_TEXT}", &head[..head.len() - super::SAME_WORDS.len()]);
+        fact.check_head = head.len();
+        fact.check = format!("{head}{rest}");
     }
 
     /// [R123-3] An entry of code that no checked configuration compiles has no mark "syntax

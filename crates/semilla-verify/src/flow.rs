@@ -219,6 +219,13 @@ pub struct GraphPair {
     /// initial value: the path, the old value, and the new value. The check reads such a static
     /// from the world (R64.2), so the list gives a line and an affected body, not a result.
     pub statics: Vec<(String, String, String)>,
+    /// [R128-9] Each type whose layout the two records read through code from outside the
+    /// workspace with a different digest: the type, the old digest, and the new digest.
+    pub layouts: Vec<(String, String, String)>,
+    /// [R128-10] Each type of the workspace whose drop glue the two records list with other
+    /// parts (R128-2): the type, the old parts, and the new parts. The graph lists no part of
+    /// the glue of a type from outside the workspace that holds it (a `Vec<T>`).
+    pub glue: Vec<(String, String, String)>,
 }
 
 /// The result of a body (design 60, B4).
@@ -863,6 +870,10 @@ struct BodyResult {
     /// The statics with interior mutability that the body reads with a changed initial value
     /// (R73.2-1).
     statics: Vec<(String, String, String)>,
+    /// [R128-9] The types whose layout the body reads with a changed digest.
+    layouts: Vec<(String, String, String)>,
+    /// [R128-10] The types whose drop glue the body can run with other parts.
+    glue: Vec<(String, String, String)>,
     /// R71.2-1: the graphs of the first result (its first configuration), for the moves of
     /// the points between the bodies of one item.
     first: Option<FirstGraphs>,

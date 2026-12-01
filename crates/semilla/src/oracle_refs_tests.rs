@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use semilla_verify::equiv::{CHANGED_CALLEE, CHANGED_CHAIN, CHANGED_GLUE, Verdict, verdict_names};
+use semilla_verify::equiv::{CHANGED_CALLEE, CHANGED_CHAIN, CHANGED_GLUE, CHANGED_LAYOUT, Verdict, verdict_names};
 
 use super::ReferenceScope;
 
@@ -119,4 +119,27 @@ fn a_body_that_library_code_runs_for_a_record_is_a_callee() {
     let verdict = changed_of(&changed, &record, &record);
     assert_eq!(verdict_names(&verdict, CHANGED_CALLEE), ["<k::Item as core::clone::Clone>::clone"]);
     assert_eq!(changed_of(&BTreeSet::new(), &record, &record), Verdict::Equivalent("equal MIR".into()));
+}
+
+/// A record of `k::size` with an equal text and the layouts that it reads.
+fn with_layouts(layouts: &serde_json::Value) -> semilla_normal::BodyRecord {
+    let line = serde_json::json!({ "name": "k::size", "level": "n0", "text": "same", "ly": layouts });
+    semilla_normal::parse_records(&line.to_string()).unwrap().remove(0)
+}
+
+/// [R128-9] Two records with equal texts: a layout that the body reads with another digest is a
+/// changed layout, named by the types of the workspace in it. Negative: the same digest is a
+/// proof, and a layout that the other record does not read is a change too.
+#[test]
+fn an_equal_text_with_a_changed_layout_is_no_proof() {
+    let layout = |digest: &str| serde_json::json!([{ "t": "core::option::Option<k::Plain>", "a": ["k::Plain"], "l": digest }]);
+    let old = with_layouts(&layout("size 8 align 4 parts 01"));
+    let new = with_layouts(&layout("size 24 align 8 parts 02"));
+    let none = BTreeSet::new();
+    let verdict = changed_of(&none, &old, &new);
+    assert_eq!(verdict_names(&verdict, CHANGED_LAYOUT), ["k::Plain"]);
+    assert_eq!(verdict_names(&verdict, CHANGED_GLUE), Vec::<String>::new());
+    assert_eq!(changed_of(&none, &old, &old), Verdict::Equivalent("equal MIR".into()));
+    let no_read = with_layouts(&serde_json::json!([]));
+    assert_eq!(verdict_names(&changed_of(&none, &no_read, &new), CHANGED_LAYOUT), ["k::Plain"]);
 }

@@ -416,7 +416,7 @@ fn drop_text(tcx: rustc_middle::ty::TyCtxt<'_>, body: &Body, place: &rustc_publi
 
 /// A type text with no span of a closure or a coroutine type (`{closure@src/lib.rs:3:9: 3:12}`
 /// gives `{closure}`).
-fn no_spans(text: &str) -> String {
+pub(crate) fn no_spans(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut skip = false;
     for c in text.chars() {

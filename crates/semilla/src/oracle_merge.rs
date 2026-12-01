@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use semilla_verify::{BodyComparison, BodyStatus};
 
-use super::{BodyKey, PreparedSets, SetState, changed_consts, combine, graph_pair, mir_diff, target_files};
+use super::{BodyKey, PreparedSets, SetState, changed_consts, changed_glue, changed_layouts, combine, graph_pair, mir_diff, target_files};
 
 /// The byte range of each body by its name and place (design 40.2): the "after" records win.
 pub(super) fn body_ranges(prepared: &PreparedSets) -> BTreeMap<(String, (String, usize)), (usize, usize)> {
@@ -156,6 +156,22 @@ impl Merged {
             let index = *keys.get(key.as_ref()?)?;
             Some(levels.get("n0")?.get(index)?.sv.clone())
         };
+        // [R128-9] The layouts that a record reads through code from outside the workspace.
+        let layouts_of = |levels: &'_ semilla_normal::Levels,
+                          keys: &std::collections::HashMap<(String, String), usize>,
+                          key: &Option<(String, String)>|
+         -> Option<Vec<semilla_normal::LayoutUse>> {
+            let index = *keys.get(key.as_ref()?)?;
+            Some(levels.get("n0")?.get(index)?.layouts.clone())
+        };
+        // [R128-10] The drop glue of the types of the workspace that a record can drop.
+        let glue_of = |levels: &'_ semilla_normal::Levels,
+                       keys: &std::collections::HashMap<(String, String), usize>,
+                       key: &Option<(String, String)>|
+         -> Option<Vec<semilla_normal::GlueUse>> {
+            let index = *keys.get(key.as_ref()?)?;
+            Some(levels.get("n0")?.get(index)?.glue.clone())
+        };
         for comparison in state.comparisons.iter() {
             let key = keys.key(comparison);
             if key.1.is_none() && keys.two_files.contains(&key.0) {
@@ -171,7 +187,15 @@ impl Merged {
                         statics_of(&state.sides.before, &before_keys, &pair.old_key).as_ref(),
                         statics_of(&state.sides.after, &after_keys, &pair.new_key).as_ref(),
                     );
-                    graph_pair(&name, pair, consts, statics)
+                    let layouts = changed_layouts(
+                        layouts_of(&state.sides.before, &before_keys, &pair.old_key).as_ref(),
+                        layouts_of(&state.sides.after, &after_keys, &pair.new_key).as_ref(),
+                    );
+                    let glue = changed_glue(
+                        glue_of(&state.sides.before, &before_keys, &pair.old_key).as_ref(),
+                        glue_of(&state.sides.after, &after_keys, &pair.new_key).as_ref(),
+                    );
+                    graph_pair(&name, pair, consts, statics, layouts, glue)
                 }));
             }
             if !comparison.config.is_empty() {

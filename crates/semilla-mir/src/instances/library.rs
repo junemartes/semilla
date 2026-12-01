@@ -16,9 +16,17 @@
 //! safe set: each closure and each function item of the workspace in the generic arguments of
 //! the instances that it did not read, and each method of each impl of each type of the
 //! workspace in them.
+//!
+//! [R128-9] The walk also gives each layout of a type of the workspace that the code from
+//! outside the workspace reads: a constant of such code that the compiler evaluates with a type
+//! of the workspace in its generic arguments (`<T as SizedTypeProperties>::SIZE` of
+//! `size_of::<T>`, `ALIGN`, `LAYOUT`), and an intrinsic with such a type (`size_of_val`,
+//! `offset_of`, `transmute`, `discriminant_value`). The MIR text of the body names the type, not
+//! its layout, so an equal text is a proof only with an equal layout.
 
 use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap, HashSet};
+use std::hash::{Hash as _, Hasher as _};
 
 use rustc_middle::mir::visit::Visitor;
 use rustc_middle::mir::{self, CastKind, Location, Rvalue, Terminator, TerminatorKind};
@@ -37,6 +45,28 @@ pub(crate) struct Found {
     pub(crate) reached: Vec<rustc_public::mir::mono::Instance>,
     /// The names of the safe set of a walk that stops (see the module).
     pub(crate) open: BTreeSet<String>,
+    /// [R128-9] The layouts of the types of the workspace that the code reads.
+    pub(crate) layouts: BTreeSet<LayoutUse>,
+}
+
+/// [R128-9] The layout of one type that code from outside the workspace reads: the text of the
+/// type, the path of each type of the workspace in it (the definitions that can change it), and
+/// the digest of its layout (the size, the alignment, the offsets of the fields by their names
+/// for a struct, else the shape of the fields and the variants, and the discriminant values of
+/// each enum of the workspace in it).
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Serialize)]
+pub(crate) struct LayoutUse {
+    t: String,
+    a: Vec<String>,
+    l: String,
+}
+
+/// What the MIR of a body of the workspace uses with no call of its own that names it (see
+/// [`Found::uses`]).
+pub(crate) struct BodyUses {
+    pub(crate) own: Vec<rustc_public::mir::mono::Instance>,
+    pub(crate) outside: Vec<rustc_public::mir::mono::Instance>,
+    pub(crate) layouts: BTreeSet<LayoutUse>,
 }
 
 thread_local! {
@@ -50,6 +80,8 @@ struct Walk<'tcx> {
     seen: HashSet<Instance<'tcx>>,
     todo: Vec<Instance<'tcx>>,
     reached: Vec<Instance<'tcx>>,
+    /// [R128-9] The types whose layout the code reads.
+    layouts: Vec<Ty<'tcx>>,
 }
 
 /// The instances that one monomorphized body uses.
@@ -59,6 +91,9 @@ struct Uses<'a, 'tcx> {
     body: &'a mir::Body<'tcx>,
     /// Each used instance, and true for the callee of a call.
     out: Vec<(Instance<'tcx>, bool)>,
+    /// [R128-9] Each type of the workspace in the generic arguments of a constant from outside
+    /// the workspace that the body evaluates.
+    layouts: Vec<Ty<'tcx>>,
 }
 
 impl Found {
@@ -89,15 +124,14 @@ impl Found {
 
     /// The instances that a body of the workspace uses with no call of its own MIR that names
     /// them: each body of the workspace that it uses by a function pointer, a vtable, or a drop
-    /// (the first list), and each instance from outside the workspace that names the workspace
-    /// (the second list).
-    pub(crate) fn uses(
-        instance: rustc_public::mir::mono::Instance,
-    ) -> (Vec<rustc_public::mir::mono::Instance>, Vec<rustc_public::mir::mono::Instance>) {
+    /// (`own`), each instance from outside the workspace that names the workspace (`outside`),
+    /// and [R128-9] the layout of each type of the workspace in a constant from outside the
+    /// workspace that it evaluates (`layouts`).
+    pub(crate) fn uses(instance: rustc_public::mir::mono::Instance) -> BodyUses {
         ty::tls::with(|tcx| {
             let walk = Walk::new(tcx);
             let internal = rustc_internal::internal(tcx, instance);
-            let used = walk.used(internal);
+            let (used, layouts) = walk.used(internal);
             let own = used
                 .iter()
                 .filter(|(used, call)| !call && walk.own_item(*used))
@@ -106,7 +140,11 @@ impl Found {
                 .iter()
                 .filter(|(used, _)| !walk.own_item(*used) && walk.names_workspace(used.args))
                 .map(|(used, _)| rustc_internal::stable(*used));
-            (own.collect(), outside.collect())
+            BodyUses {
+                own: own.collect(),
+                outside: outside.collect(),
+                layouts: layouts.into_iter().filter_map(|ty| walk.layout(ty)).collect(),
+            }
         })
     }
 }
@@ -118,6 +156,7 @@ impl<'tcx> Walk<'tcx> {
             seen: HashSet::new(),
             todo: Vec::new(),
             reached: Vec::new(),
+            layouts: Vec::new(),
         }
     }
 
@@ -158,7 +197,57 @@ impl<'tcx> Walk<'tcx> {
         Found {
             reached: self.reached.iter().map(|instance| rustc_internal::stable(*instance)).collect(),
             open,
+            layouts: self.layouts.iter().filter_map(|ty| self.layout(*ty)).collect(),
         }
+    }
+
+    /// [R128-9] The layout of a type, from the compiler (`layout_of`), with the types of the
+    /// workspace in it. `None` for a type with no layout (a type that is not sized).
+    fn layout(&self, ty: Ty<'tcx>) -> Option<LayoutUse> {
+        let env = TypingEnv::fully_monomorphized();
+        let layout = self.tcx.layout_of(env.as_query_input(ty)).ok()?;
+        let own: Vec<ty::AdtDef<'tcx>> = ty
+            .walk()
+            .filter_map(ty::GenericArg::as_type)
+            .filter_map(Ty::ty_adt_def)
+            .filter(|def| self.own_def(def.did()))
+            .collect();
+        let discriminants: Vec<u128> = own
+            .iter()
+            .filter(|def| def.is_enum())
+            .flat_map(|def| def.discriminants(self.tcx).map(|(_, value)| value.val))
+            .collect();
+        // A struct gives the offset of each field by its name: a new order of the fields in the
+        // source with the same offsets is the same layout.
+        let parts = match ty.kind() {
+            ty::Adt(def, _) if def.is_struct() => {
+                let mut named: Vec<(String, u64)> = def
+                    .non_enum_variant()
+                    .fields
+                    .iter()
+                    .enumerate()
+                    .map(|(index, field)| (field.name.to_string(), layout.fields.offset(index).bytes()))
+                    .collect();
+                named.sort();
+                format!("{named:?}")
+            }
+            _ => format!("{:?} {:?}", layout.fields, layout.variants),
+        };
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        format!("{parts} {discriminants:?}").hash(&mut hasher);
+        let mut paths: Vec<String> = own.iter().map(|def| crate::reach::real_path(self.tcx, def.did())).collect();
+        paths.sort();
+        paths.dedup();
+        Some(LayoutUse {
+            t: crate::graph::no_spans(&format!("{ty}")),
+            a: paths,
+            l: format!(
+                "size {} align {} parts {:016x}",
+                layout.size.bytes(),
+                layout.align.abi.bytes(),
+                hasher.finish()
+            ),
+        })
     }
 
     /// True for an instance of a body of the workspace.
@@ -167,15 +256,19 @@ impl<'tcx> Walk<'tcx> {
     }
 
     /// The instances that the monomorphized body of an instance uses (none for an instance with
-    /// no body: an intrinsic, a virtual call, an item with no MIR).
-    fn used(&self, instance: Instance<'tcx>) -> Vec<(Instance<'tcx>, bool)> {
+    /// no body: an intrinsic, a virtual call, an item with no MIR), and [R128-9] each type whose
+    /// layout it reads: each type of the workspace in the generic arguments of an intrinsic, or
+    /// of a constant from outside the workspace in the body.
+    fn used(&self, instance: Instance<'tcx>) -> (Vec<(Instance<'tcx>, bool)>, Vec<Ty<'tcx>>) {
         let readable = match instance.def {
-            ty::InstanceKind::Item(def) => self.tcx.intrinsic(def).is_none() && self.tcx.is_mir_available(def),
+            ty::InstanceKind::Intrinsic(_) => return (Vec::new(), self.own_types(instance.args)),
+            ty::InstanceKind::Item(def) if self.tcx.intrinsic(def).is_some() => return (Vec::new(), self.own_types(instance.args)),
+            ty::InstanceKind::Item(def) => self.tcx.is_mir_available(def),
             ty::InstanceKind::Shim(_) => true,
             _ => false,
         };
         if !readable {
-            return Vec::new();
+            return (Vec::new(), Vec::new());
         }
         let body = self.tcx.instance_mir(instance.def);
         let mut uses = Uses {
@@ -183,14 +276,30 @@ impl<'tcx> Walk<'tcx> {
             instance,
             body,
             out: Vec::new(),
+            layouts: Vec::new(),
         };
         uses.visit_body(body);
-        uses.out
+        (uses.out, uses.layouts)
+    }
+
+    /// [R128-9] The types in generic arguments that name a definition of the workspace.
+    fn own_types(&self, args: ty::GenericArgsRef<'tcx>) -> Vec<Ty<'tcx>> {
+        args.types()
+            .filter(|ty| ty.walk().filter_map(ty::GenericArg::as_type).any(|inner| self.own_ty(inner)))
+            .collect()
     }
 
     /// Reads the body of one instance from outside the workspace.
     fn read(&mut self, instance: Instance<'tcx>) {
-        self.used(instance).into_iter().for_each(|(used, _)| self.take(used));
+        let (used, layouts) = self.used(instance);
+        for ty in layouts {
+            if !self.layouts.contains(&ty) {
+                self.layouts.push(ty);
+            }
+        }
+        for (used, _) in used {
+            self.take(used);
+        }
     }
 
     /// Sorts one used instance: a body of the workspace is reached; an instance from outside the
@@ -301,6 +410,18 @@ impl<'tcx> Uses<'_, 'tcx> {
 }
 
 impl<'tcx> Visitor<'tcx> for Uses<'_, 'tcx> {
+    fn visit_const_operand(&mut self, constant: &mir::ConstOperand<'tcx>, location: Location) {
+        // [R128-9] A constant from outside the workspace that the compiler evaluates for a type
+        // of the workspace (`<T as SizedTypeProperties>::SIZE`) reads a fact of the type.
+        if let mir::Const::Unevaluated(unevaluated, _) = constant.const_
+            && !crate::config::is_workspace_crate(self.tcx, unevaluated.def.krate)
+        {
+            let walk = Walk::new(self.tcx);
+            self.layouts.extend(walk.own_types(self.mono(unevaluated.args)));
+        }
+        self.super_const_operand(constant, location);
+    }
+
     fn visit_rvalue(&mut self, rvalue: &Rvalue<'tcx>, location: Location) {
         if let Rvalue::Cast(CastKind::PointerCoercion(coercion, _), operand, target) = rvalue {
             let source = operand.ty(self.body, self.tcx);

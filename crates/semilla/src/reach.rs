@@ -314,8 +314,16 @@ fn start_set(old: &EquivSide, new: &EquivSide, renames: &[(String, String)], ren
                 .map(|record| super::refs::glue_key(record, |text| map.apply(text)))
                 .collect::<BTreeSet<_>>()
         };
+        // [R128-9] A body whose read layout changes runs other code with an equal text.
+        let layouts = |list: &Vec<&semilla_normal::BodyRecord>, map: Rename<'_>| {
+            list.iter()
+                .map(|record| super::refs::layout_key(record, |text| map.apply(text)))
+                .collect::<BTreeSet<_>>()
+        };
         if let Some(old_list) = old_list
-            && (values(old_list) != values(list) || glue(old_list, rename) != glue(list, Rename::IDENTITY))
+            && (values(old_list) != values(list)
+                || glue(old_list, rename) != glue(list, Rename::IDENTITY)
+                || layouts(old_list, rename) != layouts(list, Rename::IDENTITY))
         {
             start.insert(name.to_string());
         }

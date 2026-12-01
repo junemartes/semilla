@@ -53,6 +53,7 @@ impl Check {
             sides: [&workspace, &workspace],
             comments: self.comments.clone(),
             verdicts: &self.verdicts,
+            texts_differ: BTreeSet::new(),
         }
         .indirect(&Key {
             name: "depot::use_a",
@@ -60,6 +61,7 @@ impl Check {
             one_side: false,
             uses: self.uses.clone(),
             fields: fields::BodyFields::default(),
+            equal_text: false,
         })
     }
 }

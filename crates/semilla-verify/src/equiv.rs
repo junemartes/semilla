@@ -458,6 +458,11 @@ pub const CHANGED_CALLEE: &str = "a changed callee: ";
 /// the types follows.
 pub const CHANGED_GLUE: &str = "a changed drop glue: ";
 
+/// [R128-9] The words of the changed layouts of an equal-MIR verdict: the layout of a type that
+/// the body reads through code from outside the workspace; a list of quoted paths of the types
+/// of the workspace follows.
+pub const CHANGED_LAYOUT: &str = "a changed layout: ";
+
 /// [R124-3] The words of the changed constants of an equal-MIR verdict (R64.5-2); a list of quoted
 /// constant paths follows.
 pub const CHANGED_CONSTANT: &str = "a constant that it names changes or has no value to compare: ";

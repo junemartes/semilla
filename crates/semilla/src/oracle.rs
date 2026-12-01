@@ -2192,6 +2192,8 @@ fn graph_pair(
     pair: &semilla_normal::graph::GraphPair,
     consts: Vec<(String, String, String)>,
     statics: Vec<(String, String, String)>,
+    layouts: Vec<(String, String, String)>,
+    glue: Vec<(String, String, String)>,
 ) -> semilla_verify::flow::GraphPair {
     use semilla_verify::flow::{FlowSide, GraphPair};
     let side =
@@ -2212,7 +2214,39 @@ fn graph_pair(
         new: side(pair.new_body, &pair.new, &pair.new_key),
         consts,
         statics,
+        layouts,
+        glue,
     }
+}
+
+/// [R128-10] The types whose drop glue two records list with other parts or another drop
+/// function: the type, the old parts, and the new parts. A type that only one record lists is
+/// not in the list (the text or the graph of the body then changes).
+fn changed_glue(old: Option<&Vec<semilla_normal::GlueUse>>, new: Option<&Vec<semilla_normal::GlueUse>>) -> Vec<(String, String, String)> {
+    let (Some(old), Some(new)) = (old, new) else { return Vec::new() };
+    let parts = |glue: &semilla_normal::GlueUse| format!("{}{}", glue.d.as_deref().unwrap_or(""), glue.p.join(", "));
+    let before: BTreeMap<&String, String> = old.iter().map(|glue| (&glue.t, parts(glue))).collect();
+    new.iter()
+        .filter_map(|glue| {
+            let was = before.get(&glue.t)?;
+            let now = parts(glue);
+            (*was != now).then(|| (glue.t.clone(), was.clone(), now))
+        })
+        .collect()
+}
+
+/// [R128-9] The types whose layout two records read with a different digest: the type, the old
+/// digest, and the new digest. A type that only one record reads is not in the list (the text
+/// of the body then changes).
+fn changed_layouts(old: Option<&Vec<semilla_normal::LayoutUse>>, new: Option<&Vec<semilla_normal::LayoutUse>>) -> Vec<(String, String, String)> {
+    let (Some(old), Some(new)) = (old, new) else { return Vec::new() };
+    let before: BTreeMap<&String, &String> = old.iter().map(|layout| (&layout.t, &layout.l)).collect();
+    new.iter()
+        .filter_map(|layout| {
+            let was = before.get(&layout.t)?;
+            (**was != layout.l).then(|| (layout.t.clone(), (*was).clone(), layout.l.clone()))
+        })
+        .collect()
 }
 
 /// The constant items that two records read with a different value (design 64, part D): the
