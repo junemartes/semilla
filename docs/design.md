@@ -15573,6 +15573,96 @@ change by less than the noise of the measure.
 - A large expansion stays slow in a cold step (num-traits: about 4.5 s for 8 MB of virtual text).
 - The growth of the core check of a step (3 above) is not corrected.
 
+### 127.2 The fast step with a warm cache and the step after an edit
+
+**Where the time goes** (the main at the start; the timing lines of one run of each kind).
+
+The fast step with a warm cache (the cache of the full step of the same tree), largest first:
+
+1. The build check of the new tree (R96.8-1): uuid 16.2 s, winnow 27.0 s, itertools 10.4 s,
+   bitflags 7.7 s, indexmap 5.3 s, hashbrown 4.6 s, num-traits 2.8 s. It runs in a thread while
+   the step is checked, and the answer waits for it. The full step of the tree passed the build
+   check by the build of its compiled check, and that pass is not in the cache: the fast step
+   starts `cargo check` in an empty target folder, so cargo checks each dependency again.
+2. The compare of the expanded code in pass A: winnow 8.3 s, num-traits 4.5 s, each other pull
+   request 0.2 s or less. Its result is not in the store.
+3. The rest of the check of the step: 0.3 to 1.9 s.
+
+The step after an edit of one function (warm cache), largest first:
+
+1. The build of the new tree with the driver: num-traits 18.2 s, winnow 10.4 s, uuid 1.6 s. This
+   is the time of the compiler.
+2. The second build of the old tree for the intent check (R78.1-2): uuid 11.9 s, winnow 6.8 s,
+   indexmap 1.8 s, num-traits 1.5 s, itertools 1.2 s. Each old tree had a target folder of its
+   own, so cargo checked each dependency again for each step (uuid: the same 11.9 s as in the
+   cold step). The renamed crates of uuid are the same set in the cold step and in the step after
+   the edit (`uuid` and 10 crates of the registry).
+3. The compare of the expanded code (as above), the write of the new body records (1.6 to
+   2.0 s), and the store of the result of the change set (winnow 1.2 s).
+
+The core check of a cold step (uuid 6 runs, winnow 12 runs): the count is the count of the
+core checks of a step, also the small checks after the check of the step (uuid: 1 large run and
+5 runs of about 1 ms). The large run of uuid grew in "the facts of the core check", with no build
+in it (5.7 s, and 10 s under a load of 30); the timing lines have no part below it. Not corrected.
+
+**The rules.**
+
+1. [R127-2] **A tree that the compiled check of `dev` built starts no `cargo check`.** When the
+   build of the compiled check of a command is the build check (R96.8-1), the command writes a
+   file in the folder `compiled` of the cache (not in the folder of `cargo check`). Its key has the tree and each build setting
+   outside the tree (the outer cargo configuration, the tool chain, and the driver). The build
+   check of a later command on that tree reads the file: the early task of a fast step starts no
+   `cargo check`, and the line is `build check: passes (the build of the compiled check)`, as in
+   the full step. Another tree or other settings give another key, and `cargo check` runs.
+2. [R127-3] **One target folder for each set of renamed crates of the second build.** The second
+   build of the old tree (R78.1-2) builds in a folder below `intent/second-KEY`, where the key has
+   each build setting outside the tree and the configuration. Inside it, the target folder has
+   the hash of the set of renamed crates (R126-1, from the unit graph). Cargo does not see the
+   variable that renames a crate, so a folder never holds the build of two sets. A second build
+   of another old tree with the same set checks only the crates whose files changed. The result
+   of each old tree (its libraries, with a copy of each member) stays in its own folder.
+
+**The guard.**
+
+- `a_fast_step_on_a_tree_that_the_compiled_check_built_starts_no_build_check`
+  (`pipeline96.rs`): a full step, then the same step with `--fast`: no task "the build check",
+  0 cargo commands, the line of the compiled check. A fast step on a new tree runs its own
+  `cargo check`. Mutations: the early task does not read the file (the test fails); the full step
+  does not write the file (the test fails).
+- `the_second_build_gives_the_old_members_a_new_identity_and_shares_an_unchanged_member`
+  (`intent_mir.rs`): a second build with another key and the same renamed crates uses the same
+  target folder (1 folder); a set with one crate less makes a second folder (2 folders).
+  Mutation: one target folder for each set (the test fails).
+
+**The measure after the rules** (the main at the start / this change, in turn; seconds, median
+of 3; a load average of 4 to 39 from other work on the machine, so a difference below about
+30 % is noise):
+
+| pull request | fast warm: answer | step N+1 | warm | cold |
+|---|---|---|---|---|
+| bitflags | 11.9 / 0.5 | 5.5 / 5.4 | 0.6 / 0.7 | 19.4 / 23.1 |
+| hashbrown (rejected) | 6.4 / 6.3 | 7.9 / 7.5 | 0.6 / 1.0 | 19.1 / 19.9 |
+| indexmap | 6.2 / 1.6 | 9.0 / 9.6 | 0.9 / 1.0 | 31.6 / 31.9 |
+| uuid | 16.2 / 1.1 | 16.4 / 4.6 | 1.0 / 1.2 | 61.2 / 54.8 |
+| num-traits | 6.5 / 6.9 | 21.1 / 19.5 | 1.2 / 1.2 | 39.0 / 40.2 |
+| itertools | 15.6 / 3.2 | 19.5 / 20.1 | 2.1 / 1.6 | 78.6 / 101.4 |
+| winnow | 46.6 / 21.3 | 40.4 / 41.3 | 4.0 / 3.9 | 138.1 / 124.0 |
+
+**Limits and what is left.**
+
+- The full step of hashbrown is rejected (its intent file has a statement that is now false), so
+  no compiled pass is in the cache, and its fast step still runs `cargo check`.
+- The fast step of num-traits and winnow waits for the compare of the expanded code (num-traits
+  about 4.5 s, winnow 8 to 11 s under load): its result is not in the store (R127-1, "what is
+  left"). The worker of the fast step runs it again.
+- The second build of the old tree gains only when an earlier second build had the same set of
+  renamed crates. winnow had no second build in its cold step, so its step N+1 still builds each
+  dependency (14 s); its next step gains. The first step of a change set builds each dependency.
+- Step N+1 of num-traits and winnow is mostly the build of the new tree with the driver (18 s and
+  18 s under load): the time of the compiler.
+- The cache keeps one target folder of the second build for each set of renamed crates (before:
+  one for each old tree, uuid 170 MB each). This change adds no clean of these folders.
+
 
 ## 128. An equal MIR text is a proof only with equal referenced definitions: the drop glue, and a callee of another crate of the workspace
 

@@ -294,3 +294,33 @@ fn the_compare_of_expanded_code_computes_each_item_range_one_time_and_a_stored_s
     assert_eq!(count(&err, PLACES, "line indexes"), 0, "{err}");
     assert_eq!(count(&err, PLACES, "item ranges"), 0, "{err}");
 }
+
+/// The name of the counts of the new work of a command in the timing lines.
+const WORK: &str = "the new work of the command";
+
+#[test]
+fn a_fast_step_on_a_tree_that_the_compiled_check_built_starts_no_build_check() {
+    let dir = common::TestDir::new();
+    let repo = repository(dir.path(), OLD, NEW);
+    let (code, out, err) = semilla(&repo, &["step", "add one more"]);
+    assert_eq!(code, Some(0), "{out}\n{err}");
+    assert!(out.contains("build check: passes (the build of the compiled check)"), "{out}");
+    // R127-2: the same tree again with `--fast`: the build of the compiled check of the first
+    // command is the build check, so no `cargo check` starts.
+    let (code, _, _) = semilla(&repo, &["undo"]);
+    assert_eq!(code, Some(0));
+    let (code, out, err) = semilla(&repo, &["step", "add one more", "--fast"]);
+    assert_eq!(code, Some(0), "{out}\n{err}");
+    assert!(out.contains("build check: passes (the build of the compiled check)"), "{out}");
+    assert!(task(&runs(&err), "the build check").is_empty(), "{err}");
+    assert_eq!(count(&err, WORK, "cargo commands run"), 0, "{err}");
+    // A new tree has another key: its fast step runs its own `cargo check`.
+    std::fs::write(repo.join("src/lib.rs"), NEXT).unwrap();
+    let (code, out, err) = semilla(&repo, &["step", "add a local", "--fast"]);
+    assert_eq!(code, Some(0), "{out}\n{err}");
+    assert_eq!(task(&runs(&err), "the build check").len(), 1, "{err}");
+    assert!(
+        out.lines().any(|line| line.starts_with("build check: passes (") && line.ends_with(" s)")),
+        "{out}"
+    );
+}
