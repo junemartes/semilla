@@ -1,0 +1,82 @@
+note: `probe` has `depot` as a dependency and as a build dependency with the feature `gauge`: the build check compiles `depot` in two units (with no feature, and with `gauge` for the build script); `cargo test --doc` has one doc test unit of `depot`, and each unit gets its list, so the changed doc text keeps its guarantee
+=== both Cargo.toml
+[workspace]
+members = ["depot", "probe"]
+resolver = "2"
+=== both depot/Cargo.toml
+[package]
+name = "depot"
+version = "0.1.0"
+edition = "2021"
+
+[features]
+gauge = []
+=== both probe/Cargo.toml
+[package]
+name = "probe"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+depot = { path = "../depot" }
+
+[build-dependencies]
+depot = { path = "../depot", features = ["gauge"] }
+=== both probe/build.rs
+fn main() {
+    println!("cargo:rustc-env=PROBE_LEVEL={}", depot::level(1));
+}
+=== both probe/src/lib.rs
+pub fn read() -> u32 {
+    depot::level(1)
+}
+=== old depot/src/lib.rs
+/// Gives the level.
+///
+/// ```
+/// assert_eq!(depot::level(1), 2);
+/// ```
+pub fn level(n: u32) -> u32 {
+    n + 1
+}
+=== new depot/src/lib.rs
+/// Gives the level of a tank.
+///
+/// ```
+/// assert_eq!(depot::level(1), 2);
+/// ```
+pub fn level(n: u32) -> u32 {
+    n + 1
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  ! build code changed in step 0: depot/src/lib.rs. It runs in the sandbox during each check, and it can change each result from step 0 on. Each result `code equal` and each verified claim that depends on it has the mark (with the build code of step 0).
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  ! build code changed in this step; read this change first
+  ◆ f2 replace (Semilla; R90.3-2, no changed node (the fact of today)): depot/src/lib.rs: changed [build code · no code]
+      proposed by Semilla, not confirmed by the agent: a spotlight: build code: this file is a file of a host package (a proc macro crate, or a crate that a proc macro crate or a build script uses). The compiler runs this code during each build, and it can change the code and the result of the build; to confirm it: `s.reason_for("depot/src/lib.rs:", "");`
+      ! spotlight: build code: this file is a file of a host package (a proc macro crate, or a crate that a proc macro crate or a build script uses). The compiler runs this code during each build, and it can change the code and the result of the build; it needs a reason: --reason 'depot/src/lib.rs:=…'
+      diff:
+        - /// Gives the level.
+        + /// Gives the level of a tank.
+  ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): changed docs `/// Gives the level. /// /// ``` /// assert_eq!(depot::level(1), 2); /// ```` → [1] [docs · no code]
+        [1] /// Gives the level of a tank.
+            ///
+            /// ```
+            /// assert_eq!(depot::level(1), 2);
+            /// ```
+      guaranteed by Semilla: syntax only: no MIR element (docs)
+  changed lines: 2; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 2; guaranteed by Semilla: 2 (1 entry); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); changed nodes: 1 in 2 entries, 1 real edits, 0 not mapped
+  cover: each of the 2 changed line(s) is in a fact
+  map check: 0 compiled difference(s): 0 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 0 proposed by Semilla (0 statements)
+=== positions
+◆ f2 replace (Semilla; R90.3-2, no changed node (the fact of today)): depot/src/lib.rs: changed [build code · no code]
+    no position
+◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): changed docs `/// Gives the level. /// /// ``` /// assert_eq!(depot::level(1), 2); /// ```` → [1] [docs · no code]
+    lines: depot/src/lib.rs:1, depot/src/lib.rs:-1

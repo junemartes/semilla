@@ -1,20 +1,31 @@
 //! [R123-12] The doc test record of a tree: after the check build, rustdoc lists the doc tests of
 //! each library of the workspace, with no build and no run of a doc test.
 //!
-//! The command is `cargo doc --workspace --no-deps --lib` with the configuration of the check
-//! build and the rustdoc flags `-Zunstable-options --output-format=doctest` (cargo adds them to
-//! the rustdoc flags of the tree). Cargo gives rustdoc the features, the `cfg` values, and the
-//! `--extern` flags of each library, as it does for `cargo test --doc`. The command runs in the
-//! sandbox of the check build, in its target folder, with its environment: each unit of the
-//! check is fresh, so cargo compiles no code again. A doc unit has no output file, so cargo
-//! runs rustdoc for each library in each run.
+//! [R123-16] The record of a library is the list of the doc tests that `cargo test --doc` runs
+//! in the checked configuration. Cargo gives the doc test unit of each library and its
+//! features: the unit graph of `cargo test --doc` (with the configuration of the check build;
+//! no build). Cargo resolves the features of a doc test unit with the dev-dependencies, as for
+//! the check build of each target, and `cargo doc` resolves them without the
+//! dev-dependencies. So the doc run selects each library of the unit graph and gives it the
+//! features of its doc test unit: `cargo doc --no-deps --lib -p ID … --no-default-features
+//! --features NAME/FEATURE,…` (the package names come from `cargo metadata`), with the rustdoc
+//! flags `-Zunstable-options --output-format=doctest` (cargo adds them to the rustdoc flags of
+//! the tree). Cargo gives rustdoc the `cfg` values and the `--extern` flags of each library.
+//! The command runs in the sandbox of the check build, in its target folder, with its
+//! environment: each unit of the check is fresh, so cargo compiles no code again. A doc unit has
+//! no output file, so cargo runs rustdoc for each library in each run. Rustdoc sets `cfg(doc)`
+//! and `cfg(doctest)` in this mode as in `cargo test --doc`, and cargo gives rustdoc no flag of
+//! the profile in the two commands, so the profile does not change the list.
 //!
 //! Rustdoc prints one JSON object for each library (`format_version` 2). The file of a doc test
 //! is in the folder of the package of its library, so the record of a library is the object
 //! whose doc tests are in the folder of its package. The record of the library goes next to
-//! the record file of its check unit (`k.lib.1a2b.jsonl` has `k.lib.1a2b.doctests.json`). A
-//! library that rustdoc does not list, or that rustdoc lists with other features than the check
-//! build, gets a gap record with the cause.
+//! the record file of each check unit of the library (`k.lib.1a2b.jsonl` has
+//! `k.lib.1a2b.doctests.json`): `cargo test --doc` has one doc test unit for a library, also
+//! when the check build compiles the library in two units. A unit with no doc test unit in
+//! the unit graph (a binary, or a library with `doctest = false`) gets the empty list: cargo
+//! runs no doc test of it. A library that rustdoc does not list, or that rustdoc lists with
+//! other features than its doc test unit, gets a gap record with the cause.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -101,6 +112,65 @@ impl Libraries {
     }
 }
 
+/// The record of a library with no doc test.
+const EMPTY: &str = r#"{"format_version":2,"doctests":[]}"#;
+
+/// [R123-16] The doc test units of `cargo test --doc` in its unit graph: the package ID, the
+/// target name, and the features of each unit.
+struct TestUnits(Vec<(String, String, Vec<String>)>);
+
+impl TestUnits {
+    /// The units of mode `doctest` in the unit graph (the output of `--unit-graph`).
+    fn of(graph: &str) -> TestUnits {
+        let graph: serde_json::Value = serde_json::from_str(graph).unwrap_or_default();
+        TestUnits(
+            graph["units"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|unit| unit["mode"] == "doctest")
+                .filter_map(|unit| {
+                    let features = unit["features"]
+                        .as_array()?
+                        .iter()
+                        .filter_map(|f| f.as_str().map(str::to_string))
+                        .collect();
+                    Some((
+                        unit["pkg_id"].as_str()?.to_string(),
+                        unit["target"]["name"].as_str()?.to_string(),
+                        features,
+                    ))
+                })
+                .collect(),
+        )
+    }
+
+    /// The doc test unit of a library, by its package and its target name.
+    fn unit(&self, package: &str, target: &str) -> Option<&[String]> {
+        self.0
+            .iter()
+            .find(|(id, name, _)| id == package && name == target)
+            .map(|(_, _, features)| features.as_slice())
+    }
+
+    /// The cargo arguments of the doc run: each package of a unit, and the features of each
+    /// unit with the name of its package (`names`: the package names by package ID).
+    fn doc_args(&self, names: &BTreeMap<String, String>) -> Vec<String> {
+        let features: Vec<String> = self
+            .0
+            .iter()
+            .filter_map(|(id, _, features)| Some((names.get(id)?, features)))
+            .flat_map(|(name, features)| features.iter().map(move |feature| format!("{name}/{feature}")))
+            .collect();
+        let packages = self.0.iter().flat_map(|(id, _, _)| ["-p".to_string(), id.clone()]);
+        let features = (!features.is_empty()).then(|| ["--features".to_string(), features.join(",")]);
+        std::iter::once("--no-default-features".to_string())
+            .chain(packages)
+            .chain(features.into_iter().flatten())
+            .collect()
+    }
+}
+
 /// The doc test run of one tree after its check build.
 pub(super) struct DocRun<'a> {
     pub(super) run: CheckRun<'a>,
@@ -115,15 +185,11 @@ impl DocRun<'_> {
         let workspace = std::fs::canonicalize(self.run.workspace).unwrap_or_else(|_| self.run.workspace.to_path_buf());
         let libraries = Libraries::of(self.check, &workspace, false);
         let started = std::time::Instant::now();
-        let output = self.rustdoc();
-        // [R91.5-1] With the timing lines on, the time of the run of rustdoc.
+        let records = self.records(&libraries, &workspace);
+        // [R91.5-1] With the timing lines on, the time of the commands of the record.
         if std::env::var_os("SEMILLA_TIMING").is_some() {
             eprintln!("timing: the doc test record of rustdoc: {:.2} s", started.elapsed().as_secs_f64());
         }
-        let records = match output {
-            Ok(stdout) => Self::split(&libraries, &Libraries::of(&stdout, &workspace, true), &stdout, &workspace),
-            Err(cause) => libraries.0.keys().map(|key| (key.clone(), Err(cause.clone()))).collect(),
-        };
         libraries.0.iter().try_for_each(|(key, library)| {
             let text = match records.get(key) {
                 Some(Ok(output)) => output.clone(),
@@ -137,9 +203,55 @@ impl DocRun<'_> {
         })
     }
 
+    /// [R123-16] The record of each library of the check: the doc test units of cargo, the
+    /// package names, and the run of rustdoc with the features of each doc test unit.
+    fn records(&self, libraries: &Libraries, workspace: &Path) -> BTreeMap<Key, Result<String, String>> {
+        let mut graph = vec!["test", "--doc", "--workspace", "--unit-graph", "-Zunstable-options"]
+            .into_iter()
+            .map(str::to_string)
+            .collect::<Vec<_>>();
+        graph.extend(self.run.config.cargo_args());
+        let doc = |units: &TestUnits| -> Result<String, String> {
+            if units.0.is_empty() {
+                return Ok(String::new());
+            }
+            let metadata = super::cargo_metadata(self.run.workspace).map_err(|error| format!("{error:#}"))?;
+            let mut args = ["doc", "--no-deps", "--lib", "--message-format=json", "--config", RUSTDOC_FLAGS]
+                .map(str::to_string)
+                .to_vec();
+            args.extend(self.run.config.release.then(|| "--release".to_string()));
+            args.extend(units.doc_args(&super::target_units(&metadata).0));
+            self.cargo(&args, false)
+        };
+        // [R123-18] Code under `cfg(doctest)` can use a dev-dependency, and `cargo doc` gives
+        // rustdoc no dev-dependency: when the doc run fails, `cargo test --doc` lists the doc
+        // tests. It has the dev-dependencies and compiles each unit of the doc tests (the
+        // `rlib` files), and each unit of its messages is a unit of the doc test units.
+        let test_doc = || -> Result<String, String> {
+            let mut args = ["test", "--doc", "--workspace", "--message-format=json", "--config", RUSTDOC_FLAGS]
+                .map(str::to_string)
+                .to_vec();
+            args.extend(self.run.config.cargo_args());
+            self.cargo(&args, true)
+        };
+        let run = self
+            .cargo(&graph, false)
+            .map(|graph| TestUnits::of(&graph))
+            .and_then(|units| match doc(&units) {
+                Ok(stdout) => Ok((units, stdout, true)),
+                Err(cause) => test_doc()
+                    .map(|stdout| (units, stdout, false))
+                    .map_err(|second| format!("{cause}; then {second}")),
+            });
+        match run {
+            Ok((units, stdout, doc)) => Self::split(libraries, &units, &Libraries::of(&stdout, workspace, doc), &stdout, workspace),
+            Err(cause) => libraries.0.keys().map(|key| (key.clone(), Err(cause.clone()))).collect(),
+        }
+    }
+
     /// The output of rustdoc for each library of the check: the JSON object of its doc tests,
-    /// or the cause of a gap.
-    fn split(check: &Libraries, doc: &Libraries, stdout: &str, workspace: &Path) -> BTreeMap<Key, Result<String, String>> {
+    /// or the cause of a gap. A unit with no doc test unit of cargo gets the empty list.
+    fn split(check: &Libraries, units: &TestUnits, doc: &Libraries, stdout: &str, workspace: &Path) -> BTreeMap<Key, Result<String, String>> {
         let outputs: Vec<&str> = stdout.lines().filter(|line| line.starts_with("{\"format_version\"")).collect();
         let first_file = |line: &str| -> Option<PathBuf> {
             let value = serde_json::from_str::<serde_json::Value>(line).ok()?;
@@ -153,47 +265,41 @@ impl DocRun<'_> {
         let listed = outputs.iter().filter(|line| first_file(line).is_some()).count();
         check
             .0
-            .iter()
-            .map(|(key, library)| {
+            .keys()
+            .map(|key| {
                 let documented = doc.0.iter().find(|(found, _)| found.0 == key.0 && found.1 == key.1);
-                let result = match documented {
-                    None => Err("rustdoc did not document the library".to_string()),
-                    Some((_, documented)) if documented.features != library.features => Err(format!(
-                        "rustdoc documented the library with the features [{}], and the check build compiled it with [{}]",
+                let result = match (units.unit(&key.0, &key.1), documented) {
+                    (None, _) => Ok(EMPTY.to_string()),
+                    (Some(_), None) => Err("rustdoc did not document the library".to_string()),
+                    (Some(features), Some((_, documented))) if documented.features != features => Err(format!(
+                        "rustdoc documented the library with the features [{}], and `cargo test --doc` tests it with [{}]",
                         documented.features.join(", "),
-                        library.features.join(", ")
+                        features.join(", ")
                     )),
-                    Some(_) if listed != placed.len() => Err("rustdoc listed a doc test outside the folder of each package".to_string()),
-                    Some((found, _)) => Ok(placed
-                        .get(found)
-                        .map_or_else(|| r#"{"format_version":2,"doctests":[]}"#.to_string(), |line| (*line).to_string())),
+                    (Some(_), Some(_)) if listed != placed.len() => Err("rustdoc listed a doc test outside the folder of each package".to_string()),
+                    (Some(_), Some((found, _))) => Ok(placed.get(found).map_or_else(|| EMPTY.to_string(), |line| (*line).to_string())),
                 };
                 (key.clone(), result)
             })
             .collect()
     }
 
-    /// The messages of the cargo command of the doc tests, or the cause of an error.
-    fn rustdoc(&self) -> Result<String, String> {
+    /// The standard output of a cargo command in the sandbox and the environment of the check
+    /// build, or the cause of an error. With `compile` true the command compiles units that the
+    /// check build does not have (`cargo test --doc`): they get no driver, so they write no
+    /// record into the records folder.
+    fn cargo(&self, args: &[String], compile: bool) -> Result<String, String> {
         let driver = find_driver().map_err(|error| format!("{error:#}"))?;
         let root = toolchain_root().map_err(|error| format!("{error:#}"))?;
         let folders = check_build::Folders::create(self.run.out, self.run.target_dir).map_err(|error| format!("{error:#}"))?;
         let mut command = folders
             .sandbox(self.run.workspace, &root, &driver)
             .map_err(|error| format!("{error:#}"))?;
-        command.args([
-            "doc",
-            "--workspace",
-            "--no-deps",
-            "--lib",
-            "--quiet",
-            "--offline",
-            "--message-format=json",
-            "--config",
-            RUSTDOC_FLAGS,
-        ]);
-        command.args(self.run.config.cargo_args());
+        command.args(args).args(["--quiet", "--offline"]);
         folders.environment(&mut command, self.run, &root, &driver, true);
+        if compile {
+            command.env_remove("RUSTC_WORKSPACE_WRAPPER");
+        }
         let output = crate::sandbox::run_and_stop(&mut command).map_err(|error| format!("cannot run cargo: {error}"))?;
         let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
         if output.status.success() {
@@ -201,7 +307,8 @@ impl DocRun<'_> {
         } else {
             let text = error_text(&stdout, &String::from_utf8_lossy(&output.stderr));
             Err(format!(
-                "`cargo doc` failed: {}",
+                "`cargo {}` failed: {}",
+                args.first().map_or("", String::as_str),
                 text.lines().find(|line| !line.trim().is_empty()).unwrap_or("").trim()
             ))
         }
@@ -219,6 +326,19 @@ mod tests {
         )
     }
 
+    /// The unit graph of `cargo test --doc` with one doc test unit for each pair of a library
+    /// and its features.
+    fn graph(units: &[(&str, &str)]) -> TestUnits {
+        let units: Vec<String> = units
+            .iter()
+            .map(|(name, features)| {
+                format!(r#"{{"pkg_id":"path+file:///w/crates/{name}#0.1.0","target":{{"name":"{name}"}},"mode":"doctest","features":[{features}]}}"#)
+            })
+            .chain([r#"{"pkg_id":"path+file:///w/crates/a#0.1.0","target":{"name":"a"},"mode":"check","features":["y"]}"#.to_string()])
+            .collect();
+        TestUnits::of(&format!(r#"{{"version":1,"units":[{}]}}"#, units.join(",")))
+    }
+
     #[test]
     fn each_library_gets_the_output_of_rustdoc_whose_doc_tests_are_in_its_folder() {
         let workspace = Path::new("/w");
@@ -228,43 +348,71 @@ mod tests {
         ]
         .join("\n");
         let tests = r#"{"format_version":2,"doctests":[{"file":"crates/b/src/lib.rs","line":1}]}"#;
-        let empty = r#"{"format_version":2,"doctests":[]}"#;
-        let doc = [message("a", "", ""), message("b", "", ""), tests.to_string(), empty.to_string()].join("\n");
+        let doc = [message("a", "", ""), message("b", "", ""), tests.to_string(), EMPTY.to_string()].join("\n");
         let check = Libraries::of(&check, workspace, false);
         assert_eq!(
             check.0.values().map(|library| library.records.clone()).collect::<Vec<_>>(),
             [["a.lib.1a2b.jsonl"], ["b.lib.3c4d.jsonl"]]
         );
-        let split = DocRun::split(&check, &Libraries::of(&doc, workspace, true), &doc, workspace);
+        let units = graph(&[("a", ""), ("b", "")]);
+        let split = DocRun::split(&check, &units, &Libraries::of(&doc, workspace, true), &doc, workspace);
         let results: Vec<_> = split.values().cloned().collect();
-        assert_eq!(results, [Ok(empty.to_string()), Ok(tests.to_string())]);
-        // Two units of one library with two feature sets: each one has its record, and the unit
-        // whose features rustdoc did not document gets a gap.
+        assert_eq!(results, [Ok(EMPTY.to_string()), Ok(tests.to_string())]);
+        // Two units of one library with two feature sets: `cargo test --doc` has one doc test
+        // unit for the library, and each check unit gets its list.
         let two = [
             message("b", r#""/t/debug/deps/libb-3c4d.rmeta""#, ""),
             message("b", r#""/t/debug/deps/libb-5e6f.rmeta""#, r#""x""#),
         ]
         .join("\n");
-        let doc = [message("b", "", ""), tests.to_string()].join("\n");
+        let doc = [message("b", "", r#""x""#), tests.to_string()].join("\n");
         let split = DocRun::split(
             &Libraries::of(&two, workspace, false),
+            &graph(&[("b", r#""x""#)]),
             &Libraries::of(&doc, workspace, true),
             &doc,
             workspace,
         );
-        assert_eq!(split.len(), 2);
-        assert_eq!(split.values().filter(|result| result.is_err()).count(), 1);
-        // Negative: a library with other features, and a library that rustdoc does not list,
-        // get a gap.
+        assert_eq!(
+            split.values().cloned().collect::<Vec<_>>(),
+            [Ok(tests.to_string()), Ok(tests.to_string())]
+        );
+        // A library with no doc test unit (`doctest = false`) gets the empty list.
+        let split = DocRun::split(&check, &graph(&[("b", "")]), &Libraries::of(&doc, workspace, true), &doc, workspace);
+        assert_eq!(split.values().next(), Some(&Ok(EMPTY.to_string())));
+        // Negative: a library with other features than its doc test unit, and a library that
+        // rustdoc does not list, get a gap.
         let doc = [message("b", "", r#""x""#), tests.to_string()].join("\n");
-        let split = DocRun::split(&check, &Libraries::of(&doc, workspace, true), &doc, workspace);
+        let split = DocRun::split(&check, &units, &Libraries::of(&doc, workspace, true), &doc, workspace);
         let results: Vec<_> = split.values().cloned().collect();
         assert_eq!(
             results,
             [
                 Err("rustdoc did not document the library".to_string()),
-                Err("rustdoc documented the library with the features [x], and the check build compiled it with []".to_string())
+                Err("rustdoc documented the library with the features [x], and `cargo test --doc` tests it with []".to_string())
             ]
         );
+    }
+
+    #[test]
+    fn the_doc_run_gives_each_library_the_features_of_its_doc_test_unit() {
+        let names: BTreeMap<String, String> = [("a", "tank"), ("b", "probe")]
+            .map(|(id, name)| (format!("path+file:///w/crates/{id}#0.1.0"), name.to_string()))
+            .into();
+        let args = graph(&[("a", r#""default","gauge""#), ("b", "")]).doc_args(&names);
+        assert_eq!(
+            args,
+            [
+                "--no-default-features",
+                "-p",
+                "path+file:///w/crates/a#0.1.0",
+                "-p",
+                "path+file:///w/crates/b#0.1.0",
+                "--features",
+                "tank/default,tank/gauge"
+            ]
+        );
+        // Negative: no feature gives no `--features` argument.
+        assert!(!graph(&[("b", "")]).doc_args(&names).contains(&"--features".to_string()));
     }
 }

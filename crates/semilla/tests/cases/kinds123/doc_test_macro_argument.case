@@ -1,0 +1,44 @@
+note: a macro passes a doc text to an item as `#[doc = $text]`: rustdoc gives the doc test the line of the call and the name of the made item (`src/lib.rs - Tank (line 7)`); known defect (design 123.3, part 4b): the entry says "syntax only" and the expansion line says that there is no record, but the record lists the changed doc test of the made item
+=== both Cargo.toml
+[package]
+name = "depot"
+version = "0.1.0"
+edition = "2021"
+=== old src/lib.rs
+macro_rules! documented {
+    ($name:ident, $text:expr) => {
+        #[doc = $text]
+        pub struct $name;
+    };
+}
+documented!(Tank, "```\nlet _ = depot::Tank;\n```");
+=== new src/lib.rs
+macro_rules! documented {
+    ($name:ident, $text:expr) => {
+        #[doc = $text]
+        pub struct $name;
+    };
+}
+documented!(Tank, "```\nlet _tank = depot::Tank;\n```");
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  changed lines: 2; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 2; guaranteed by Semilla: 2 (1 entry); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 0 real edits, 0 not mapped
+  syntax only:
+  item `depot::documented!#0`:
+  ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): changed macro call `documented!(Tank, "```\nlet _ = depot::Tank;\n```")` → `documented!(Tank, "```\nlet _tank = depot::Tank;\n```")` (makes: `pub struct Tank`) [declaration · code equal]
+      guaranteed by Semilla: syntax only: no MIR element (declaration)
+      expansion: `documented!(Tank, "```\nlet _tank = depot::Tank;\n```")` at `depot::documented!#0` (src/lib.rs:7): expansion changed: doc comment of `depot::Tank` changed; the code has no doc test record of rustdoc (a check with no build of the tree) [docs]
+  cover: each of the 2 changed line(s) is in a fact
+  map check: 0 compiled difference(s): 0 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  expansions: 1 changed
+    `documented!(Tank, "```\nlet _tank = depot::Tank;\n```")` at `depot::documented!#0` (src/lib.rs:7): expansion changed: `macro_rules! documented` (src/lib.rs:1): doc comment of `depot::Tank` changed; the code has no doc test record of rustdoc (a check with no build of the tree) [docs]; the input of the call changes
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 0 proposed by Semilla (0 statements)
+=== positions
+◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): changed macro call `documented!(Tank, "```\nlet _ = depot::Tank;\n```")` → `documented!(Tank, "```\nlet _tank = depot::Tank;\n```")` (makes: `pub struct Tank`) [declaration · code equal]
+    lines: src/lib.rs:7, src/lib.rs:-7
