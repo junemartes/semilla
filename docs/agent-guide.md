@@ -368,13 +368,21 @@ fn clamp_first(s: &mut Step) {
         |x: u32| after::shop::double(after::shop::clamp(x)),
         "A large input gives the total of 200.",
     );
-    // A sentence on an item: Semilla does not check it.
-    s.changed(after::shop::pick, "`pick` uses `unwrap_or`.");
+    // Each edit is a form: a text is a reason, never a statement of Rust code.
+    s.rewritten_in(
+        after::shop::pick,
+        |o: Option<u32>| match o {
+            Some(v) => v,
+            None => 0,
+        },
+        |o: Option<u32>| o.unwrap_or(0),
+        "`pick` uses `unwrap_or`.",
+    );
 }
 
-/// The proposal of Semilla for `LIMIT`, confirmed with a reason.
+/// The new value of `LIMIT`: the language has no form for it yet, so the agent proposes one.
 fn limit(s: &mut Step) {
-    s.changed(after::shop::LIMIT, "The new limit is 20.");
+    s.new_construct("shop::LIMIT", "the new value of a constant: `10` becomes `20`", "The new limit is 20.");
 }
 ```
 
@@ -382,7 +390,8 @@ fn limit(s: &mut Step) {
 
 <!-- guide-test: output second -->
 ```text
-  changed lines: 9; stated: 9 (form: 2, sentence only: 7; 3 statements); for Semilla: 0; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); changed nodes: 4 in 4 entries, 4 real edits, 0 not mapped; control-flow changes: 11 in entries (0 implicit), 0 in the section of R92.4-1
+  changed lines: 9; stated: 7 (form: 7, sentence only: 0; 3 statements); no form (a new construct is proposed by the agent): 2; for Semilla: 0; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); changed nodes: 4 in 3 entries, 3 real edits, 0 not mapped; control-flow changes: 11 in entries (0 implicit), 0 in the section of R92.4-1
+  a3 new construct on `shop::LIMIT`: no form states its 2 changed lines; Semilla does not check them (R130-4); the construct: the new value of a constant: `10` becomes `20`
 remaining diff: 0 hunk(s), 0 of 9 changed line(s) with no proposal; 0 proposed by Semilla (0 statements)
 ```
 

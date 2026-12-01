@@ -1,7 +1,7 @@
 note: design 107 (R107.1-2): with no option the checked configuration does not have the feature: each path to the code behind it is an error of rustc with a note that names the option
 option: --intent
 option: .semilla/intent/step.rs
-must_match: s\.changed at \.semilla/intent/step\.rs:3 \(group `extra`, a1\): stated
+must_match: s\.changed at \.semilla/intent/step\.rs:3 \(group `extra`, a1\): note
 must_match: note: no checked configuration of the step compiles this item \(the feature `extra`\); `--features extra` on `semilla step` checks it
 === both Cargo.toml
 [package]
@@ -96,7 +96,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   ✗ a2 same: rewrite `fn extra__rewritten_in_2` (the closure form, .semilla/intent/step.rs) (not placed: the item tree of the two versions has no single item for the scope `after::shop::extra::web` (R110.2-2); the compiler did not see the code: a false `cfg` removes `extra` in each checked configuration of the new version: `cfg(feature = "extra")` (R112.2-2))
   ✗ a3 same: relation `fn extra__reshaped_3` (the pair of types, .semilla/intent/step.rs) (not placed: the item tree resolves no old type and new type of `fn extra__reshaped_3` (R110.1-3))
   intent (1 claim(s), 2 hint(s); a claim is a proof only if it is proved):
-  · i1 `#[change(shop::extra::run)] fn extra__changed_1()` (.semilla/intent/step.rs:3) (reason = "The run counts one more."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of its scope that nothing else explains (design 102)
+  · i1 `#[change(shop::extra::run)] fn extra__changed_1()` (.semilla/intent/step.rs:3) (reason = "The run counts one more."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of a file that is not Rust code in its scope that nothing else explains, and on Rust code it is a note that covers no line (R130-1)
   ✗ i2 `#[rewrite(shop::extra::web)] fn extra__rewritten_in_2()` (.semilla/intent/step.rs:4): false: the check of `--same 'rewrite fn extra__rewritten_in_2 in .semilla/intent/step.rs'` fails (fact a2 of the agent: not placed: the item tree of the two versions has no single item for the scope `after::shop::extra::web` (R110.2-2); the compiler did not see the code: a false `cfg` removes `extra` in each checked configuration of the new version: `cfg(feature = "extra")` (R112.2-2))
       the input is an exact input of the two versions: correct the claim or the code
   ✗ i3 `#[relation()] fn extra__reshaped_3(old: (u32, usize))` (.semilla/intent/step.rs:5): false: the pair of types is false (fact a3 of the agent: not placed: the item tree resolves no old type and new type of `fn extra__reshaped_3` (R110.1-3))
@@ -105,8 +105,8 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     ✗ false: i2 `#[rewrite(shop::extra::web)] fn extra__rewritten_in_2()`: the check of `--same 'rewrite fn extra__rewritten_in_2 in .semilla/intent/step.rs'` fails (fact a2 of the agent: not placed: the item tree of the two versions has no single item for the scope `after::shop::extra::web` (R110.2-2); the compiler did not see the code: a false `cfg` removes `extra` in each checked configuration of the new version: `cfg(feature = "extra")` (R112.2-2))
     ✗ false: i3 `#[relation()] fn extra__reshaped_3(old: (u32, usize))`: the pair of types is false (fact a3 of the agent: not placed: the item tree resolves no old type and new type of `fn extra__reshaped_3` (R110.1-3))
     changed bodies: no changed body
-  changed lines: 12; stated: 2 (form: 0, sentence only: 2; 3 statements, 2 explain no line); for Semilla: 10; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 10 (5 statements); no proposal: 0 (0 hunks); changed nodes: 8 in 6 entries, 6 real edits, 0 not mapped
-  a1 sentence on `shop::extra::run`: stated, not checked; only it explains 2 changed lines
+  changed lines: 12; stated: 0 (form: 0, sentence only: 0; 3 statements, 3 explain no line); for Semilla: 12; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 12 (6 statements); no proposal: 0 (0 hunks); changed nodes: 8 in 6 entries, 6 real edits, 0 not mapped
+  a1 note on `shop::extra::run`: a text states no line of Rust code (R130-1); it shows next to the entries of its place
   the errors of the intent files (the compiler; each statement at an error is false):
   > error[E0433]: cannot find `extra` in `shop`
   >  --> .semilla/intent/step.rs:3:28
@@ -177,9 +177,8 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   >   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
   >   = note: `semilla intent explain S0112`
   what each statement proves:
-  s.changed at .semilla/intent/step.rs:3 (group `extra`, a1): stated; only it explains 2 changed line(s): src/lib.rs:27, src/lib.rs:-25
-  check: a sentence (the behavior of existing code can change in each item)
-  judgment: not decided: no compiled form of the fact: the compiler gives an error at this statement: error[E0433]: cannot find `extra` in `shop`
+  s.changed at .semilla/intent/step.rs:3 (group `extra`, a1): note; only it explains 0 changed line(s)
+  check: a note on the place (the behavior of existing code can change in each item): a text states no line of Rust code (R130-1); state each edit of the place with its form, or with `s.new_construct` when no form exists
   causes: no control-flow change; 0 indirect difference(s) name it as a possible cause
   s.rewritten_in at .semilla/intent/step.rs:4 (group `extra`, a2): not placed; only it explains 0 changed line(s)
   cause: the item tree of the two versions has no single item for the scope `after::shop::extra::web` (R110.2-2); the compiler did not see the code: a false `cfg` removes `extra` in each checked configuration of the new version: `cfg(feature = "extra")` (R112.2-2)
@@ -199,7 +198,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       ! spotlight: the same text as f6; it needs a reason: --reason 'shop::extra::offset/sig/param[b]=…'
   item `shop::extra::run`:
   ◆ f3 replace (a1; R123-3, no checked configuration compiles the changed code (`#[cfg(feature = "extra")]` at src/lib.rs:5; `--features extra` checks it), so Semilla did not compare the edit): changed expression `offset(&b)` → `offset(&b) + 1` at `shop::extra::run/tail` [semantics · no compare]
-      stated by a1, not checked (a sentence on a scope); confirms the proposal of Semilla: a spotlight: inactive code: no checked configuration compiles the changed code (`#[cfg(feature = "extra")]` at src/lib.rs:5; `--features extra` checks it), so Semilla did not compare the edit
+      proposed by Semilla, not confirmed by the agent: a spotlight: inactive code: no checked configuration compiles the changed code (`#[cfg(feature = "extra")]` at src/lib.rs:5; `--features extra` checks it), so Semilla did not compare the edit; to confirm it: `s.reason_for("kind:inactive-code", "");`; a note of a1: a text states no line of Rust code (R130-1)
       note: no compare: no checked configuration compiles `shop::extra::run`
       ! spotlight: the same text as f6; it needs a reason: --reason 'shop::extra::run/tail=…'
   item `shop::extra::start`:

@@ -71,7 +71,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     MIR changes with no claim: `depot::a` (src/lib.rs:8): the full compare: `#[same(depot::a)] fn a_same() {}`; a difference: `#[change(depot::a)] fn a_change(c_before: &before::depot::Cart, c_after: &after::depot::Cart) -> bool { … }` or `#[different(depot::a)] fn a_different() -> bool { … }`
     MIR changes with no claim: `depot::b` (src/lib.rs:9): the full compare: `#[same(depot::b)] fn b_same() {}`; a difference: `#[change(depot::b)] fn b_change(c_before: &before::depot::Cart, c_after: &after::depot::Cart) -> bool { … }` or `#[different(depot::b)] fn b_different() -> bool { … }`
     MIR changes with no claim: `depot::limit` (src/lib.rs:13): the full compare: `#[same(depot::limit)] fn limit_same() {}`; a difference: `#[change(depot::limit)] fn limit_change() -> bool { … }` or `#[different(depot::limit)] fn limit_different() -> bool { … }`
-  changed lines: 8; stated: 2 (form: 0, sentence only: 2; 1 statement); for Semilla: 6; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 6 (2 statements); no proposal: 0 (0 hunks); changed nodes: 4 in 3 entries, 3 real edits, 0 not mapped; control-flow changes: 10 in entries (2 implicit), 0 in the section of R92.4-1
+  changed lines: 8; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 8; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 8 (3 statements); no proposal: 0 (0 hunks); changed nodes: 4 in 3 entries, 3 real edits, 0 not mapped; control-flow changes: 10 in entries (2 implicit), 0 in the section of R92.4-1
   real edits:
   item `depot::a`:
   ◆ f1 replace (Semilla; R97.7-1, the same edit at 2 sites: the old and the new MIR are equal after a rename of the locals: `depot::a` (src/lib.rs:8), `depot::b` (src/lib.rs:9); 2 nodes): 2 site(s): changed expression `c.total` → `c.total()` [semantics · code different]
@@ -88,7 +88,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       equivalence: `depot::b`: MIR changes
   item `depot::far`:
   ◆ f2 replace (Semilla; R123-3, no checked configuration compiles the changed code (`#[cfg(windows)]` at src/lib.rs:1; not on this target), so Semilla did not compare the edit): changed literal `1` → `2` at `depot::far/tail` [semantics · no compare]
-      stated by the reason of the agent: Semilla does not check it (a spotlight with the reason "a function of the windows build only" (R106.4-3))
+      proposed by Semilla, not confirmed by the agent: a spotlight: inactive code: no checked configuration compiles the changed code (`#[cfg(windows)]` at src/lib.rs:1; not on this target), so Semilla did not compare the edit; to confirm it: `s.changed("depot::far", "");`; a note of the reason of the agent: a text states no line of Rust code (R130-1)
       note: no compare: no checked configuration compiles `depot::far`
       spotlight: inactive code: no checked configuration compiles the changed code (`#[cfg(windows)]` at src/lib.rs:1; not on this target), so Semilla did not compare the edit; reason (key `depot::far`): "a function of the windows build only"
   item `depot::limit`:
@@ -106,7 +106,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
   ! spotlight: inactive code: depot::far/tail (no checked configuration compiles `depot::far`)
 
-remaining diff: 0 hunk(s), 0 of 8 changed line(s) with no proposal; 6 proposed by Semilla (2 statements)
+remaining diff: 0 hunk(s), 0 of 8 changed line(s) with no proposal; 8 proposed by Semilla (3 statements)
 === positions
 ◆ f1 replace (Semilla; R97.7-1, the same edit at 2 sites: the old and the new MIR are equal after a rename of the locals: `depot::a` (src/lib.rs:8), `depot::b` (src/lib.rs:9); 2 nodes): 2 site(s): changed expression `c.total` → `c.total()` [semantics · code different]
     lines: src/lib.rs:8-9, src/lib.rs:-8-9

@@ -87,15 +87,14 @@ fn the_remaining_diff_of_a_stored_step_with_a_new_intent_file_and_no_new_build()
     let text = run(&repo, &["remaining"], 0);
     assert!(text.contains("proposed by Semilla: 7 (3 statements); no proposal: 0 (0 hunks)"), "{text}");
     assert!(text.trim_end().ends_with(proposed), "{text}");
-    // A new intent file: the sentence confirms the proposals of `pick`, and nothing is stored.
+    // A new intent file, and nothing is stored. [R130-1] The sentence on `pick` is a note: a text
+    // states no line of Rust code, so the proposals of `pick` stay proposals.
     let checked = run(&repo, &["remaining", "--intent", ".semilla/intent/step.rs"], 0);
-    assert!(checked.contains("sentence only: 5"), "{checked}");
     assert!(
-        checked
-            .trim_end()
-            .ends_with("remaining diff: 0 hunk(s), 0 of 7 changed line(s) with no proposal; 2 proposed by Semilla (1 statement)"),
+        checked.contains("sentence only: 0") && checked.contains("a1 note on `shop::pick`: a text states no line of Rust code (R130-1)"),
         "{checked}"
     );
+    assert!(checked.trim_end().ends_with(proposed), "{checked}");
     let again = run(&repo, &["remaining"], 0);
     assert!(again.trim_end().ends_with(proposed), "{again}");
     // The JSON has the same data: each line in one group.

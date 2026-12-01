@@ -1,0 +1,85 @@
+note: R130-1, R130-2: a text on a file that is not Rust code states the lines of the file (`sentence only`); the same text on a Rust file is a note that states no line
+option: --intent
+option: .semilla/intent/step.rs
+must_match: s\.changed at \.semilla/intent/step\.rs:3 \(group `docs`, a1\): stated; only it explains 2 changed line
+must_match: s\.changed at \.semilla/intent/step\.rs:4 \(group `docs`, a2\): note; only it explains 0 changed line
+must_match: stated: 2 \(form: 0, sentence only: 2;
+must_match: a2 note on `src/lib.rs`: a text states no line of Rust code \(R130-1\)
+=== both Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+=== both .gitignore
+/.semilla/
+=== old README.md
+The limit is 10.
+=== new README.md
+The limit is 20.
+=== old src/lib.rs
+pub fn limit(x: u32) -> u32 {
+    x.min(10)
+}
+=== new src/lib.rs
+pub fn limit(x: u32) -> u32 {
+    x.min(20)
+}
+=== new .semilla/intent/step.rs
+/// The guide and the code give the new limit.
+fn docs(s: &mut Step) {
+    s.changed("README.md", "The guide names the new limit.");
+    s.changed("src/lib.rs", "The code has the new limit.");
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
+  ✓ a1 change: `README.md` "The guide names the new limit." (holds: the behavior of existing code can change in each item; covers 1 fact(s) in 1 item(s) with 2 changed line(s))
+      places: README.md
+      entries, in the list below: f1
+  ✓ a2 change: `src/lib.rs` "The code has the new limit." (holds: the behavior of existing code can change in each item; covers 1 fact(s) in 1 item(s) with 2 changed line(s))
+      places: shop::limit/tail/args[0]
+      entries, in the list below: f2
+  intent (2 claim(s); a claim is a proof only if it is proved):
+  · i1 `#[change(README.md)] fn docs__changed_1()` (.semilla/intent/step.rs:3) (reason = "The guide names the new limit."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of a file that is not Rust code in its scope that nothing else explains, and on Rust code it is a note that covers no line (R130-1)
+  · i2 `#[change(src/lib.rs)] fn docs__changed_2()` (.semilla/intent/step.rs:4) (reason = "The code has the new limit."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of a file that is not Rust code in its scope that nothing else explains, and on Rust code it is a note that covers no line (R130-1)
+  semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
+    changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
+      MIR changes with no claim: `shop::limit` (src/lib.rs:1): the full compare: `#[same(shop::limit)] fn limit_same() {}`; a difference: `#[change(shop::limit)] fn limit_change(x: u32) -> bool { … }` or `#[different(shop::limit)] fn limit_different() -> bool { … }`
+  changed lines: 4; stated: 2 (form: 0, sentence only: 2; 2 statements, 1 explain no line); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); changed nodes: 1 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
+  a1 sentence on `README.md`: stated, not checked; only it explains 2 changed lines
+  a2 note on `src/lib.rs`: a text states no line of Rust code (R130-1); it shows next to the entries of its place
+  what each statement proves:
+  s.changed at .semilla/intent/step.rs:3 (group `docs`, a1): stated; only it explains 2 changed line(s): README.md:1, README.md:-1
+  check: a text on a file that is not Rust code (the behavior of existing code can change in each item)
+  judgment: not decided: a text has no form check
+  causes: no control-flow change; 0 indirect difference(s) name it as a possible cause
+  s.changed at .semilla/intent/step.rs:4 (group `docs`, a2): note; only it explains 0 changed line(s)
+  check: a note on the place (the behavior of existing code can change in each item): a text states no line of Rust code (R130-1); state each edit of the place with its form, or with `s.new_construct` when no form exists
+  causes: no control-flow change; 0 indirect difference(s) name it as a possible cause
+  no proposal: 0 of 4 changed line(s) after the file
+  real edits:
+  file `README.md`:
+  ◆ f1 replace (a1; R90.3-2, a file edit (no tree)): README.md: changed [file · no code]
+      stated by a1, not checked (a sentence on a scope); confirms the proposal of Semilla: a self-contained edit with no change of the compiled code
+  item `shop::limit`:
+  ◆ f2 replace (a2; R90.2-2, 1 changed MIR element): changed literal `10` → `20` at `shop::limit/tail/args[0]` [semantics · code different]
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.changed(after::shop::limit, "");`; a note of a2: a text states no line of Rust code (R130-1)
+      affected bodies: shop::limit
+      graph: same graph (the edit keeps the control flow)
+      equivalence: MIR changes
+  cover: each of the 4 changed line(s) is in a fact
+  map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  control flow: 1 body
+    shop::limit (src/lib.rs:1): same graph (the edit keeps the control flow); MIR changes
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no proposal; 2 proposed by Semilla (1 statement)
+=== positions
+◆ f1 replace (a1; R90.3-2, a file edit (no tree)): README.md: changed [file · no code]
+    lines: README.md:1, README.md:-1
+◆ f2 replace (a2; R90.2-2, 1 changed MIR element): changed literal `10` → `20` at `shop::limit/tail/args[0]` [semantics · code different]
+    lines: src/lib.rs:2, src/lib.rs:-2

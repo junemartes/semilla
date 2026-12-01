@@ -61,6 +61,8 @@ pub struct Call {
     /// [R105.6-2] The errors of the form of this call (the call has no attribute statement): the
     /// statement is false with this cause, never dropped.
     pub error: Option<String>,
+    /// [R130-4] The construct that `new_construct` proposes (empty for each other method).
+    pub construct: String,
 }
 
 impl Call {
@@ -815,6 +817,13 @@ mod doc_tests {
             "added",
             "removed",
             "reason_for",
+            "new_construct",
+            "dependency_added",
+            "dependency_removed",
+            "dependency_changed",
+            "feature_added",
+            "feature_removed",
+            "feature_changed",
         ];
         for method in methods {
             let start = text.find(&format!("## `s.{method}`")).unwrap_or_else(|| panic!("no part for `{method}`"));

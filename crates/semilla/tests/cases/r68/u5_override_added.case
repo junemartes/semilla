@@ -46,12 +46,12 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       entries, in the list below: f1
   changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
     MIR changes with no claim: `<shop::Dog as shop::Speak>::name` (src/lib.rs:10): an added body: `#[new(<shop::Dog as shop::Speak>::name)] fn name_new() -> bool { … }`
-  changed lines: 6; stated: 3 (form: 0, sentence only: 3; 1 statement); for Semilla: 3; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 3 (1 statement); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 3 in entries (0 implicit), 0 in the section of R92.4-1
-  a1 sentence on `shop::<Dog as Speak>::name`: stated, not checked; only it explains 3 changed lines
+  changed lines: 6; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 6; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 6 (1 statement); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 3 in entries (0 implicit), 0 in the section of R92.4-1
+  a1 note on `shop::<Dog as Speak>::name`: a text states no line of Rust code (R130-1); it shows next to the entries of its place
   real edits:
   item `shop::<Dog as Speak>::name`:
   ◆ f1 add (a1; R90.2-3, a body of the new MIR only): `shop::<Dog as Speak>::name` now overrides the default body of `shop::Speak::name`: `fn name(&self) -> u32 { 1 }` → `fn name(&self) -> u32 { 2 }` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `shop::<Dog as Speak>::name`; Semilla found no partner; to confirm it: `s.added("shop::<Dog as Speak>::name", "");`
+      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `shop::<Dog as Speak>::name`; Semilla found no partner; to confirm it: `s.added("shop::<Dog as Speak>::name", "");`; a note of a1: a text states no line of Rust code (R130-1)
       affected bodies: shop::<Dog as Speak>::name
       graph: +1 body, +1 return, +1 arrow
       control flow: + graph of `<shop::Dog as shop::Speak>::name`: 2 points, 1 arrow (semilla expand --step 0)
@@ -61,7 +61,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     <shop::Dog as shop::Speak>::name (src/lib.rs:10): graph added: 2 points, 1 arrow
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 6 changed line(s) with no proposal; 3 proposed by Semilla (1 statement)
+remaining diff: 0 hunk(s), 0 of 6 changed line(s) with no proposal; 6 proposed by Semilla (1 statement)
 === positions
 ◆ f1 add (a1; R90.2-3, a body of the new MIR only): `shop::<Dog as Speak>::name` now overrides the default body of `shop::Speak::name`: `fn name(&self) -> u32 { 1 }` → `fn name(&self) -> u32 { 2 }` [semantics · code different]
     lines: src/lib.rs:9-13, src/lib.rs:-9

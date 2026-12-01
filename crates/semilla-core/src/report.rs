@@ -332,6 +332,12 @@ pub struct MethodStatement {
     /// hidden effects first) and the count of the indirect differences that name it.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub causes: String,
+    /// [R130-3] The lines of the manifest facts that a statement of a manifest fact states.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub lines: Vec<Position>,
+    /// [R130-4] The construct that a statement `new_construct` proposes for the language.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub construct: String,
 }
 
 impl MethodStatement {

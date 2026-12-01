@@ -19,7 +19,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use semilla_core::explain::{EntryState, Explained, Group, RemainingHunk, Sentence, State};
+use semilla_core::explain::{Cover, EntryState, Explained, Group, RemainingHunk, Sentence, State};
 use semilla_core::{AstState, Category, Compare, EntryKind, Fact, IntentResult, Position, StepReport};
 use semilla_syntax::{ItemKind, Workspace};
 
@@ -211,6 +211,19 @@ pub(crate) fn apply(input: &StepInput, outcome: &mut StepOutcome) {
             state.sentence.clone_from(sentence);
         }
     }
+    // [R130-1] A text on Rust code is a note: it shows next to each entry of its place.
+    let sentences = &outcome.report.sentences;
+    outcome
+        .report
+        .facts
+        .iter_mut()
+        .filter_map(|fact| {
+            let note = sentences
+                .iter()
+                .find(|sentence| sentence.cover == Cover::Text && fact.positions.iter().any(|position| sentence.notes(position)))?;
+            Some((fact.state.as_mut()?, note.id.clone()))
+        })
+        .for_each(|(state, note)| state.note = note);
 }
 
 /// A tie of the step (from its notes, design 92, 94, 97): the items of the tie, and one line for
@@ -916,6 +929,18 @@ fn states(trees: [&Workspace; 2], outcome: &mut StepOutcome, method: Option<bool
                     let why = fact.spotlight_why.clone().unwrap_or_else(|| "a spotlight".into());
                     state = proposal(format!("a spotlight: {why}"), String::new());
                 }
+                // [R130-1] A reason is a text: on Rust code it is a note, and the spotlight stays a
+                // proposal.
+                Some(_)
+                    if fact
+                        .positions
+                        .iter()
+                        .any(|position| trees.iter().any(|tree| tree.is_rust_file(&position.file))) =>
+                {
+                    let why = fact.spotlight_why.clone().unwrap_or_else(|| "a spotlight".into());
+                    state = proposal(format!("a spotlight: {why}"), String::new());
+                    state.note = semilla_core::explain::REASON_SOURCE.into();
+                }
                 Some(reason) => {
                     state = EntryState {
                         state: State::Form,
@@ -1362,86 +1387,43 @@ pub(crate) fn method_sentence(target: &str, checked: bool, after: &Workspace) ->
 /// [R102.6-1] The sentences of the step: each `change` fact of the agent that holds (an option
 /// `--change`, or `#[change(SCOPE, reason = "…")]` of an intent file), and each claim that is
 /// not proved (its anchors). The lines of a scope: each item of the scope and its members (a type
-/// with its impl blocks), each file of the scope in full.
+/// with its impl blocks), each file of the scope in full. [R130-1] A text covers only the lines
+/// of a file that is not Rust code; its other lines are its note. [R130-3] A fact of a manifest
+/// that holds covers the lines of the fact. [R130-4] A new construct keeps its full scope.
 fn sentences(trees: [&Workspace; 2], report: &StepReport) -> Vec<Sentence> {
+    let facts: Vec<Position> = crate::manifest::facts(trees).into_iter().flat_map(|fact| fact.lines).collect();
     let mut out = Vec::new();
     for agent in report.agent_facts.iter().filter(|agent| agent.kind == "change" && agent.holds) {
-        let mut lines: Vec<Position> = Vec::new();
-        for (side, tree) in trees.iter().enumerate() {
-            let old = side == 0;
-            let mut roots: Vec<&semilla_syntax::Item> = agent.scope_items.iter().filter_map(|path| tree.items.get(path)).collect();
-            // A type with its members: its impl blocks and their items in its module.
-            let mut more: Vec<&semilla_syntax::Item> = Vec::new();
-            for root in roots
-                .iter()
-                .filter(|root| matches!(root.kind, ItemKind::Struct | ItemKind::Enum | ItemKind::Type))
-            {
-                let Some((module, name)) = root.path.rsplit_once("::") else { continue };
-                let heads = [
-                    format!("{module}::impl {name}"),
-                    format!("{module}::impl <{name} as "),
-                    format!("{module}::<{name} as "),
-                    format!("{module}::{name}::"),
-                ];
-                more.extend(
-                    tree.items
-                        .values()
-                        .filter(|item| heads.iter().any(|head| item.path == *head || item.path.starts_with(head.as_str()))),
-                );
-                // [R106.7-1] A type covers each impl block of the type in its crate (`type_blocks`).
-                more.extend(type_blocks(tree, root).into_iter().filter_map(|path| tree.items.get(&path)));
+        // Two calls on one place (two facts of one manifest) are one fact of the agent: its lines
+        // are the lines of each call.
+        let calls: Vec<&semilla_core::report::MethodStatement> = report
+            .method_calls
+            .iter()
+            .filter(|call| !call.id.is_empty() && call.id == agent.id)
+            .collect();
+        let form: Vec<Position> = calls.iter().flat_map(|call| call.lines.iter().cloned()).collect();
+        let lines = scope_lines(trees, agent);
+        let (cover, lines, notes, text) = match calls.iter().find(|call| !call.construct.is_empty()) {
+            Some(call) => (Cover::Construct, lines, Vec::new(), call.construct.clone()),
+            None if !form.is_empty() => (Cover::Form, Position::normal(form), Vec::new(), agent.sentences.join("; ")),
+            None => {
+                let (text, notes) = split_text(trees, lines, &facts);
+                (Cover::Text, text, notes, agent.sentences.join("; "))
             }
-            roots.extend(more);
-            for item in roots {
-                lines.push(Position {
-                    file: item.file.clone(),
-                    old,
-                    start: item.line_start,
-                    end: item.line_end,
-                });
-                // A module with a file: the full file.
-                if item.kind == ItemKind::Mod
-                    && let Some(file) = tree.module_files.get(&item.path)
-                {
-                    let count = tree.rust_files.get(file).map_or(0, |text| text.lines().count());
-                    lines.push(Position {
-                        file: file.clone(),
-                        old,
-                        start: 1,
-                        end: count.max(1),
-                    });
-                }
-            }
-            for file in &agent.scope_files {
-                let text = tree.rust_files.get(file).or_else(|| tree.other_files.get(file));
-                if let Some(text) = text {
-                    lines.push(Position {
-                        file: file.clone(),
-                        old,
-                        start: 1,
-                        end: text.lines().count().max(1),
-                    });
-                } else if tree.files.contains_key(file) {
-                    // A file with no text (a binary file): its changed lines are in no hunk.
-                    lines.push(Position {
-                        file: file.clone(),
-                        old,
-                        start: 1,
-                        end: 1,
-                    });
-                }
-            }
-        }
+        };
         out.push(Sentence {
             id: agent.id.clone(),
             scope: agent.text.replace('`', ""),
-            text: agent.sentences.join("; "),
-            lines: Position::normal(lines),
+            text,
+            lines,
             items: agent.scope_roots.clone(),
+            cover,
+            notes,
         });
     }
     // A claim that is not proved: stated, not checked. Its scope is the positions of the entries
-    // whose nodes its anchors map.
+    // whose nodes its anchors map. [R130-1] A claim that is not proved states no line of Rust
+    // code: its lines are its note.
     for claim in report
         .intent_claims
         .iter()
@@ -1457,18 +1439,119 @@ fn sentences(trees: [&Workspace; 2], report: &StepReport) -> Vec<Sentence> {
         let mapped: Vec<&Fact> = report.facts.iter().filter(|fact| entries.contains(fact.id.as_str())).collect();
         let lines: Vec<Position> = mapped.iter().flat_map(|fact| fact.positions.iter().cloned()).collect();
         if !lines.is_empty() {
+            let (lines, notes) = split_text(trees, lines, &facts);
             out.push(Sentence {
                 id: claim.id.clone(),
                 scope: claim.text.clone(),
                 text: format!("a claim that is {}", claim.result.word()),
-                lines: Position::normal(lines),
+                lines,
                 // [R122-2] The scope of a claim is the entries that its anchors map: it names
                 // the items of their sites.
                 items: mapped.iter().flat_map(|fact| fact.site_items()).map(str::to_string).collect(),
+                cover: Cover::Text,
+                notes,
             });
         }
     }
     out
+}
+
+/// [R130-1] The lines of a text scope that the text covers (a file that is not Rust code, and in
+/// a manifest not a line of a dependency or a feature: R130-3), and the lines of its note (each
+/// other line). A file is Rust code when a tree names it so: its name, a target or a module of
+/// cargo, or a file of Rust code that the loader does not parse.
+fn split_text(trees: [&Workspace; 2], lines: Vec<Position>, facts: &[Position]) -> (Vec<Position>, Vec<Position>) {
+    let rust = |file: &str| trees.iter().any(|tree| tree.is_rust_file(file));
+    let (code, other): (Vec<Position>, Vec<Position>) = lines.into_iter().partition(|range| rust(&range.file));
+    let fact_lines = |range: &Position| facts.iter().any(|fact| fact.file == range.file && fact.old == range.old);
+    let (plain, manifest): (Vec<Position>, Vec<Position>) = other.into_iter().partition(|range| !fact_lines(range));
+    let (in_fact, free): (Vec<Position>, Vec<Position>) = manifest
+        .iter()
+        .flat_map(|range| {
+            (range.start..=range.end).map(|line| Position {
+                file: range.file.clone(),
+                old: range.old,
+                start: line,
+                end: line,
+            })
+        })
+        .partition(|line| facts.iter().any(|fact| fact.contains(line)));
+    (
+        Position::normal(plain.into_iter().chain(free).collect()),
+        Position::normal(code.into_iter().chain(in_fact).collect()),
+    )
+}
+
+/// [R102.6-1] The lines of the scope of a sentence in the two trees: each item of the scope and
+/// its members (a type with its impl blocks), each file of the scope in full.
+fn scope_lines(trees: [&Workspace; 2], agent: &semilla_core::report::AgentFact) -> Vec<Position> {
+    let mut lines: Vec<Position> = Vec::new();
+    for (side, tree) in trees.iter().enumerate() {
+        let old = side == 0;
+        let mut roots: Vec<&semilla_syntax::Item> = agent.scope_items.iter().filter_map(|path| tree.items.get(path)).collect();
+        // A type with its members: its impl blocks and their items in its module.
+        let mut more: Vec<&semilla_syntax::Item> = Vec::new();
+        for root in roots
+            .iter()
+            .filter(|root| matches!(root.kind, ItemKind::Struct | ItemKind::Enum | ItemKind::Type))
+        {
+            let Some((module, name)) = root.path.rsplit_once("::") else { continue };
+            let heads = [
+                format!("{module}::impl {name}"),
+                format!("{module}::impl <{name} as "),
+                format!("{module}::<{name} as "),
+                format!("{module}::{name}::"),
+            ];
+            more.extend(
+                tree.items
+                    .values()
+                    .filter(|item| heads.iter().any(|head| item.path == *head || item.path.starts_with(head.as_str()))),
+            );
+            // [R106.7-1] A type covers each impl block of the type in its crate (`type_blocks`).
+            more.extend(type_blocks(tree, root).into_iter().filter_map(|path| tree.items.get(&path)));
+        }
+        roots.extend(more);
+        for item in roots {
+            lines.push(Position {
+                file: item.file.clone(),
+                old,
+                start: item.line_start,
+                end: item.line_end,
+            });
+            // A module with a file: the full file.
+            if item.kind == ItemKind::Mod
+                && let Some(file) = tree.module_files.get(&item.path)
+            {
+                let count = tree.rust_files.get(file).map_or(0, |text| text.lines().count());
+                lines.push(Position {
+                    file: file.clone(),
+                    old,
+                    start: 1,
+                    end: count.max(1),
+                });
+            }
+        }
+        for file in &agent.scope_files {
+            let text = tree.rust_files.get(file).or_else(|| tree.other_files.get(file));
+            if let Some(text) = text {
+                lines.push(Position {
+                    file: file.clone(),
+                    old,
+                    start: 1,
+                    end: text.lines().count().max(1),
+                });
+            } else if tree.files.contains_key(file) {
+                // A file with no text (a binary file): its changed lines are in no hunk.
+                lines.push(Position {
+                    file: file.clone(),
+                    old,
+                    start: 1,
+                    end: 1,
+                });
+            }
+        }
+    }
+    Position::normal(lines)
 }
 
 /// One line of the walk of a file: the old line, the new line, or a line of the two trees.

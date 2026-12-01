@@ -43,21 +43,21 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       places: Cargo.toml
       entries, in the list below: f1
   intent (1 claim(s); a claim is a proof only if it is proved):
-  · i1 `#[change(Cargo.toml)] fn cleanup__removed_1()` (.semilla/intent/step.rs:3) (reason = "No code reads the feature."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of its scope that nothing else explains (design 102)
+  · i1 `#[change(Cargo.toml)] fn cleanup__removed_1()` (.semilla/intent/step.rs:3) (reason = "No code reads the feature."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of a file that is not Rust code in its scope that nothing else explains, and on Rust code it is a note that covers no line (R130-1)
   semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
     changed bodies: no changed body
-  changed lines: 3; stated: 3 (form: 0, sentence only: 3; 1 statement); for Semilla: 0; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); changed nodes: 0 in 1 entries, 1 real edits, 0 not mapped
-  a1 sentence on `Cargo.toml`: stated, not checked; only it explains 3 changed lines
+  changed lines: 3; stated: 2 (form: 0, sentence only: 2; 1 statement); for Semilla: 1; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 1 (1 statement); no proposal: 0 (0 hunks); changed nodes: 0 in 1 entries, 1 real edits, 0 not mapped
+  a1 sentence on `Cargo.toml`: stated, not checked; only it explains 2 changed lines
   what each statement proves:
-  s.removed at .semilla/intent/step.rs:3 (group `cleanup`, a1): stated; only it explains 3 changed line(s): Cargo.toml:-5, Cargo.toml:-6, Cargo.toml:-7
-  check: a sentence (the behavior of existing code can change in each item)
-  judgment: not decided: a sentence has no form check
+  s.removed at .semilla/intent/step.rs:3 (group `cleanup`, a1): stated; only it explains 2 changed line(s): Cargo.toml:-5, Cargo.toml:-6
+  check: a text on a file that is not Rust code (the behavior of existing code can change in each item)
+  judgment: not decided: a text has no form check
   causes: no control-flow change; 0 indirect difference(s) name it as a possible cause
   no proposal: 0 of 3 changed line(s) after the file
   real edits:
   file `Cargo.toml`:
   ◆ f1 replace (a1; R90.3-2, a file edit (no tree)): Cargo.toml: features.extra removed ([]) [manifest · no compare]
-      stated by a1, not checked (a sentence on a scope); confirms the proposal of Semilla: a spotlight: a build setting (profile, patch, features, lints, or a target table)
+      proposed by Semilla, not confirmed by the agent: a spotlight: a build setting (profile, patch, features, lints, or a target table); to confirm it: `s.reason_for("Cargo.toml:features.extra", "");`; a note of a1: a text states no line of Rust code (R130-1)
       note: no compare: no checked configuration uses the feature `extra`; `--all-features` checks it
       ! spotlight: a build setting (profile, patch, features, lints, or a target table); it needs a reason: --reason 'Cargo.toml:features.extra=…'
   cover: each of the 3 changed line(s) is in a fact
@@ -65,7 +65,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
   ! spotlight: features: Cargo.toml (the key of the reason: `Cargo.toml:features.extra`)
 
-remaining diff: 0 hunk(s), 0 of 3 changed line(s) with no proposal; 0 proposed by Semilla (0 statements)
+remaining diff: 0 hunk(s), 0 of 3 changed line(s) with no proposal; 1 proposed by Semilla (1 statement)
 === positions
 ◆ f1 replace (a1; R90.3-2, a file edit (no tree)): Cargo.toml: features.extra removed ([]) [manifest · no compare]
     lines: Cargo.toml:-5-7

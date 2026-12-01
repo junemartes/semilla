@@ -100,8 +100,8 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       places: shop::impl Cart
       note: Semilla shows `shop::impl Cart` as removed: the fact covers no existing code
   intent (2 claim(s); a claim is a proof only if it is proved):
-  · i1 `#[change(shop::impl <Cart as Basket>)] fn basket__added_1()` (.semilla/intent/step.rs:3) (reason = "The cart is a basket, with tax and price."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of its scope that nothing else explains (design 102)
-  · i2 `#[change(shop::impl Cart)] fn basket__removed_2()` (.semilla/intent/step.rs:4) (reason = "The methods go to the trait."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of its scope that nothing else explains (design 102)
+  · i1 `#[change(shop::impl <Cart as Basket>)] fn basket__added_1()` (.semilla/intent/step.rs:3) (reason = "The cart is a basket, with tax and price."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of a file that is not Rust code in its scope that nothing else explains, and on Rust code it is a note that covers no line (R130-1)
+  · i2 `#[change(shop::impl Cart)] fn basket__removed_2()` (.semilla/intent/step.rs:4) (reason = "The methods go to the trait."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of a file that is not Rust code in its scope that nothing else explains, and on Rust code it is a note that covers no line (R130-1)
   semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
     changed bodies: 0 equal MIR, 0 explained by claims, 10 MIR changes with no claim
       MIR changes with no claim: `<shop::Cart as shop::Basket>::count` (src/lib.rs:26): an added body: `#[new(<shop::Cart as shop::Basket>::count)] fn count_new() -> bool { … }`
@@ -128,28 +128,28 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::Cart::count`:
   ◆ f2 delete (Semilla; R90.2-3, a body of the old MIR only): removed `shop::Cart::count` (the public API changes: a different crate can no longer use the item) [removed · code different]
-      proposed by Semilla, not confirmed by the agent: removed code with no partner: the item `shop::Cart::count`; Semilla found no partner; to confirm it: `s.removed(before::shop::Cart::count, "");`
+      proposed by Semilla, not confirmed by the agent: removed code with no partner: the item `shop::Cart::count`; Semilla found no partner; to confirm it: `s.removed(before::shop::Cart::count, "");`; a note of a2: a text states no line of Rust code (R130-1)
       affected bodies: shop::Cart::count
       graph: −1 body, −1 call (`Vec::<u32>::len`), −1 return, −2 arrows
       control flow: − graph of `shop::Cart::count`: 3 points, 2 arrows (semilla expand --step 0)
       ! public API: the compare does not cover the code of a different crate
   item `shop::Cart::first`:
   ◆ f3 delete (Semilla; R90.2-3, a body of the old MIR only): removed `shop::Cart::first` (the public API changes: a different crate can no longer use the item) [removed · code different]
-      proposed by Semilla, not confirmed by the agent: removed code with no partner: the item `shop::Cart::first`; Semilla found no partner; to confirm it: `s.removed(before::shop::Cart::first, "");`
+      proposed by Semilla, not confirmed by the agent: removed code with no partner: the item `shop::Cart::first`; Semilla found no partner; to confirm it: `s.removed(before::shop::Cart::first, "");`; a note of a2: a text states no line of Rust code (R130-1)
       affected bodies: shop::Cart::first
       graph: −1 body, −4 calls, −1 return, −5 arrows
       control flow: − graph of `shop::Cart::first`: 6 points, 5 arrows (semilla expand --step 0)
       ! public API: the compare does not cover the code of a different crate
   item `shop::Cart::last`:
   ◆ f4 delete (Semilla; R90.2-3, a body of the old MIR only): removed `shop::Cart::last` (the public API changes: a different crate can no longer use the item) [removed · code different]
-      proposed by Semilla, not confirmed by the agent: removed code with no partner: the item `shop::Cart::last`; Semilla found no partner; to confirm it: `s.removed(before::shop::Cart::last, "");`
+      proposed by Semilla, not confirmed by the agent: removed code with no partner: the item `shop::Cart::last`; Semilla found no partner; to confirm it: `s.removed(before::shop::Cart::last, "");`; a note of a2: a text states no line of Rust code (R130-1)
       affected bodies: shop::Cart::last
       graph: −1 body, −4 calls, −1 return, −5 arrows
       control flow: − graph of `shop::Cart::last`: 6 points, 5 arrows (semilla expand --step 0)
       ! public API: the compare does not cover the code of a different crate
   item `shop::Cart::total`:
   ◆ f5 delete (Semilla; R90.2-3, a body of the old MIR only): removed `shop::Cart::total` (the public API changes: a different crate can no longer use the item) [removed · code different]
-      proposed by Semilla, not confirmed by the agent: removed code with no partner: the item `shop::Cart::total`; Semilla found no partner; to confirm it: `s.removed(before::shop::Cart::total, "");`
+      proposed by Semilla, not confirmed by the agent: removed code with no partner: the item `shop::Cart::total`; Semilla found no partner; to confirm it: `s.removed(before::shop::Cart::total, "");`; a note of a2: a text states no line of Rust code (R130-1)
       affected bodies: shop::Cart::total
       graph: −2 bodys, −5 calls, −2 returns, −7 arrows
       control flow: − graph of `shop::Cart::total`: 6 points, 5 arrows (semilla expand --step 0)
@@ -157,7 +157,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       ! public API: the compare does not cover the code of a different crate
   item `shop::impl <Cart as Basket>`:
   ◆ f1 add (a1; R90.2-3, a body of the new MIR only; 5 nodes): trait impl `<Cart as Basket>` added with: `fn total`, `fn count`, `fn first`, `fn last` (the public API can change: a different crate can use the item) [added · code different]
-      stated by a1: the form holds (s.added: the step adds `shop::impl <Cart as Basket>` (R105.3-8, R119-11))
+      stated by a1: the form holds (s.added: the step adds `shop::impl <Cart as Basket>` (R105.3-8, R119-11)); a note of a1: a text states no line of Rust code (R130-1)
       affected bodies: shop::<Cart as Basket>::count, shop::<Cart as Basket>::first, shop::<Cart as Basket>::last, shop::<Cart as Basket>::total
       graph: +5 bodys, +17 calls, +2 branches, +5 returns, +1 overflow check (implicit), +1 panic (implicit), +28 arrows (2 implicit)
       control flow: + graph of `<shop::Cart as shop::Basket>::count`: 5 points, 5 arrows (semilla expand --step 0)
@@ -168,7 +168,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       ! public API: the compare does not cover the code of a different crate
   item `shop::impl Cart`:
   ◆ f6 delete (a2; R90.2-3, a body of the old MIR only): removed `shop::impl Cart` with: `fn total`, `fn count`, `fn first`, `fn last` [removed · code different]
-      stated by a2: the form holds (s.removed: the step removes `shop::impl Cart` (R105.3-8, R119-11))
+      stated by a2: the form holds (s.removed: the step removes `shop::impl Cart` (R105.3-8, R119-11)); a note of a2: a text states no line of Rust code (R130-1)
       affected bodies: shop::Cart::count, shop::Cart::first, shop::Cart::last, shop::Cart::total
       graph: no graph change of its own
   syntax only:

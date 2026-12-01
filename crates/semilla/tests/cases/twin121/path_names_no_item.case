@@ -44,13 +44,13 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   ✗ a2 change: `probe::four` "A path that no version has." (false: the tag `change` does not agree with the edit that Semilla sees)
       `probe::four` names no item, no module, and no file of the old tree or the new tree
   intent (2 claim(s); a claim is a proof only if it is proved):
-  · i1 `#[change(probe::three)] fn step__changed_1()` (.semilla/intent/step.rs:3) (reason = "Three is four now."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of its scope that nothing else explains (design 102)
-  · i2 `#[change(probe::four)] fn step__changed_2()` (.semilla/intent/step.rs:4) (reason = "A path that no version has."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of its scope that nothing else explains (design 102)
+  · i1 `#[change(probe::three)] fn step__changed_1()` (.semilla/intent/step.rs:3) (reason = "Three is four now."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of a file that is not Rust code in its scope that nothing else explains, and on Rust code it is a note that covers no line (R130-1)
+  · i2 `#[change(probe::four)] fn step__changed_2()` (.semilla/intent/step.rs:4) (reason = "A path that no version has."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of a file that is not Rust code in its scope that nothing else explains, and on Rust code it is a note that covers no line (R130-1)
   semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
     changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
       MIR changes with no claim: `probe::three` (src/lib.rs:5): the full compare: `#[same(probe::three)] fn three_same() {}`; a difference: `#[change(probe::three)] fn three_change() -> bool { … }` or `#[different(probe::three)] fn three_different() -> bool { … }`
-  changed lines: 2; stated: 2 (form: 0, sentence only: 2; 2 statements, 1 explain no line); for Semilla: 0; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
-  a1 sentence on `probe::three`: stated, not checked; only it explains 2 changed lines
+  changed lines: 2; stated: 0 (form: 0, sentence only: 0; 2 statements, 2 explain no line); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
+  a1 note on `probe::three`: a text states no line of Rust code (R130-1); it shows next to the entries of its place
   the errors of the intent files (the compiler; each statement at an error is false):
   > error[E0425]: cannot find value `four` in crate `after::probe`
   >  --> .semilla/intent/step.rs:4:29
@@ -64,9 +64,8 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   >   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
   >   = note: `semilla intent explain S0112`
   what each statement proves:
-  s.changed at .semilla/intent/step.rs:3 (group `step`, a1): stated; only it explains 2 changed line(s): src/lib.rs:6, src/lib.rs:-6
-  check: a sentence (the behavior of existing code can change in each item)
-  judgment: not decided: a sentence has no form check
+  s.changed at .semilla/intent/step.rs:3 (group `step`, a1): note; only it explains 0 changed line(s)
+  check: a note on the place (the behavior of existing code can change in each item): a text states no line of Rust code (R130-1); state each edit of the place with its form, or with `s.new_construct` when no form exists
   causes: no control-flow change; 0 indirect difference(s) name it as a possible cause
   s.changed at .semilla/intent/step.rs:4 (group `step`, a2): false; only it explains 0 changed line(s)
   cause: the tag `change` does not agree with the edit that Semilla sees; `probe::four` names no item, no module, and no file of the old tree or the new tree
@@ -74,7 +73,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `probe::three`:
   ◆ f1 replace (a1, i1; R90.2-2, 1 changed MIR element): changed literal `3` → `4` at `probe::three/tail` [semantics · code different]
-      stated by a1, not checked (a sentence on a scope); confirms the proposal of Semilla: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow))
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.changed(after::probe::three, "");`; a note of a1: a text states no line of Rust code (R130-1)
       affected bodies: probe::three
       graph: same graph (the edit keeps the control flow)
       equivalence: MIR changes

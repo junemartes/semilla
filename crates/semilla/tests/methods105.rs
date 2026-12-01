@@ -162,7 +162,8 @@ fn a_method_file_and_the_attribute_file_of_the_same_meaning_give_the_same_entrie
     let judgments = |text: &str| proves(text).into_iter().filter(|line| line.starts_with("judgment:")).collect::<Vec<_>>();
     assert_eq!(results(&first), results(&second), "--- methods\n{first}\n--- attributes\n{second}");
     assert_eq!(judgments(&first), judgments(&second));
-    assert!(judgments(&first).len() == 3, "{first}");
+    // [R130-1] The sentence on `pick` is a note: it has no judgment.
+    assert!(judgments(&first).len() == 2, "{first}");
     // Negative: a method file with another meaning (a sentence on `total` in place of the pair of
     // code) gives other entries.
     let (code, _) = run(&repo, &["undo"]);

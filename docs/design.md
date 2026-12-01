@@ -16186,3 +16186,95 @@ The statement `clone_from_unwrap` of hashbrown holds with 1 site: `<RawTable as 
 - The nearest text compares tokens, not nodes: it can name a token that the fit of the nodes accepts (for example a path with another text and one definition when a record is missing). A literal through a `let` names the changed literal, not the use of the name (`fit129/nearest_place`: "the closure has `>` where the code has `10`").
 - The fit on the expanded code of a macro (R119-5) uses the second reading too, but its place text has no note of R129-1.
 - The candidates of the nearest text are the changed nodes and the nodes that hold them, not the nodes inside them: when the node of the edit holds more code than the site, the words can name the code around the site (`map101/if_err_to_call`: "the closure ends where the code has `}`").
+
+## 130. Forms only, part 1: a text states no line of Rust code
+
+Date: 2026-12-01. The decision of the user (2026-11-30): "Let's replace the sentences by forms and have all the forms checkable against the syntax tree", and: "In the intent file we should be able to check all the statements against the syntax tree". About a file that is not Rust code: "We can detect which files are not rust code and authorize statements only for them for now. I would advise to use facts for dependencies though since we can easily parse cargo files and check the diff". About a change that no form can state: "The implementor should propose a new construct. This should be a special enum/method in the intent language for now".
+
+### 130.1 The statements of the language and the kinds of edit (before this section)
+
+The case counts are the case files (of 1,346) whose intent file or options use the statement.
+
+| Statement | The check on the syntax trees | The lines that it can make "stated" | Cases |
+|---|---|---|---|
+| `s.intent` | none | none (the result `shown`) | 43 |
+| `s.changed(PLACE)`, `--change`, `#[change(P, reason = …)]` with no body | the place is in a tree and has an edit | each changed line of the scope (a sentence) | 57, 42, 4 |
+| `s.became` of two paths, `#[rename]`, `#[moved]`, `--same 'rename …'`, `--same 'move …'` | the pair check of the item trees | the pair and its uses | 14, 3, 6, in 53 |
+| `s.became` with a string | none (a sentence on the two things) | the scope (a sentence) | in 14 |
+| `s.moved_code`, `#[extract]`, `#[inlined]` | the site of moved code | the nodes of the site | 15, 8, 1 |
+| `s.rewritten`, `s.rewritten_in`, `#[rewrite]` (closure form) | the fit of the closures | the nodes of the sites | 64, 35, 57 |
+| `s.reshaped`, `#[relation]` | the item tree resolves the types; a related node | the nodes of the site | 8, 23 |
+| `s.added`, `#[new]`, `s.removed` (a path or an item string) | in one tree only | the item | 34, 1, 8 |
+| `s.added`, `s.removed` of `"Cargo.toml: KEY"` | the key is in one tree only | the full manifest (a sentence) | in 34, 8 |
+| `s.reason_for`, `--reason` | none (a note for a key that no spotlight has) | the lines of the spotlight (a sentence) | 1, 2 |
+| `#[same]`, `#[different]`, `#[change]` with a body, a property claim, `--claim` | the compiled code, not the syntax | the lines of a claim that is not proved (a sentence) | 9, 0, 0, 0, 2 |
+
+| Kind of edit | The form that states it today |
+|---|---|
+| an edit inside a body (a pair of code) | `rewritten`, `rewritten_in` |
+| a full new item; a removed item | `added`; `removed` |
+| a rename, a move | `became` |
+| code that moves between bodies | `moved_code` |
+| a type pair | `reshaped` |
+| a parameter added or removed | `added`, `removed` of `"f/sig/param[k]"` (R119-19) |
+| a parameter type, a return type, a generic bound, a lifetime | no form |
+| an attribute | no form (a spotlight; its reason is a text) |
+| a visibility | no form |
+| a `use` line | no form (Semilla derives its kind, R123-7) |
+| a constant value | no form (`rewritten_in` on a constant finds no site: checked with the guide example) |
+| a type alias | no form |
+| a field added or removed; a field type | `added`, `removed`; `reshaped` of the owner type |
+| a variant added or removed | `added`, `removed` |
+| a trait method added; a default body | `added`; `rewritten_in` |
+| an impl block added or removed; an impl head | `added`, `removed` (a string); no form |
+| a `macro_rules!` definition added or removed; changed rules | `added`, `removed` (`"m!"`); no form |
+| the input of a macro call | no form |
+| a doc comment, a comment | no statement when Semilla guarantees "syntax only"; else no form |
+| a file that is not Rust code | a text (`changed("FILE")`), `added`, `removed` of the file |
+| a manifest | the key check of `added`, `removed` (a sentence on the file); 130.3 adds the dependency and feature facts |
+
+### 130.2 A text states no line of Rust code (R130-1)
+
+[R130-1] **A line of a Rust file is "stated" only by a statement whose form Semilla checks on the syntax trees for that line.** A statement with a text only (`s.changed`, `--change`, `#[change(P, reason = …)]` with no body, `s.reason_for` and `--reason`, a claim that is not proved) covers no line of Rust code: on Rust code it is a NOTE of the agent. A note keeps its check (the place has an edit, else false), shows the result `note`, shows next to each entry of its place (`…; a note of a2: a text states no line of Rust code (R130-1)`), covers no line, and changes no count of "stated". The lines stay what Semilla makes of them (guaranteed, proposed, or no proposal). A text on a file that is not Rust code states the lines of that file: the result `stated`, the count `sentence only`. A reason of a spotlight on Rust code is a note too, and the spotlight stays a proposal. Data: a file is Rust code when a tree says so (`Workspace::is_rust_file`: the name `.rs`, a file that the loader parsed from the targets of cargo metadata, or a code file that the loader does not parse: a build script, an example, a bench, a file that `include!` reads). Tests: the unit test `a_text_covers_no_line_of_rust_code_and_a_construct_and_a_manifest_form_have_their_groups`, the integration tests `remaining.rs` (the sentence on `pick` is a note, the 7 lines stay proposed) and `e2e.rs` (a reason on a file that `include!` reads is a note).
+
+**The choice of point 2 (Decided by Claude): the statement stays as a note; it is not removed.** The reasons:
+
+1. An intent file of today keeps a result for each of its statements (the rule of design 110: one old statement changes no other statement). With (a), each intent file with `changed` (57 cases, two of the seven training files for most lines) gets an error for each such statement.
+2. A text on a file that is not Rust code stays a statement (130.3), and a new construct (130.4) has the same check of a place: the method stays in the language for them.
+3. The text of the agent stays visible to the reviewer next to the entries of its place; it does not hide an edit, because it states nothing.
+4. Part 2 (the step as data) changes the syntax of a step: it can remove the method then.
+
+The words "sentence only" stay in the count line (Decided by Claude): such lines still exist (a text on a file that is not Rust code). A new name of the group changes each of the 1,346 case files and the case sets of the other work.
+
+`s.intent` is the description of the step: it covers nothing (checked: its result is `shown`, and the count of statements does not count it).
+
+### 130.3 Files that are not Rust code, and the facts of a manifest (R130-2, R130-3)
+
+[R130-2] **A text statement is allowed only for a file that is not Rust code, and it covers the lines of that file.** The same statement on a Rust file is a note (R130-1) with the cause in its check: "a note on the place (…): a text states no line of Rust code (R130-1); state each edit of the place with its form, or with `s.new_construct` when no form exists".
+
+[R130-3] **A Cargo manifest is no free text: each dependency and each feature that the step adds, removes, or changes is a fact that Semilla checks on the two parsed manifests.** The forms: `s.dependency_added(NAME, why)`, `s.dependency_removed`, `s.dependency_changed`, `s.feature_added`, `s.feature_removed`, `s.feature_changed`. NAME is the key (`"serde"`), or `"PATH/Cargo.toml: serde"` for one manifest. A dependency is one name of one manifest over each kind (normal, dev, build) and each target (`[target.X.dependencies]`); its values are each key of its entry (version, features, `optional`, `default-features`, a source), each with its kind and target, so a new kind or target is a changed value. A feature is one key of `[features]` with its list. The check: the manifests of the two trees give the facts (module `manifest`: `toml` with the spans of the parser); the statement holds when a fact of its name has its change, else it is false with the fact of the same name ("the dependency `rand` is added in `Cargo.toml` (not removed) (R130-3)") or "no manifest of the step has a added dependency `serde`". A form that holds states the lines of its facts in the two texts (the span of each value; a table with a header has the lines of the table): the result `the form holds`, the check `the dependency `log` is changed in `Cargo.toml` (kind normal: optional true → false)`, the judgment `not decided: a fact of the manifests has no compiled code`. A text on a manifest covers only the lines of the manifest that no dependency and no feature has (a profile, a lint, the package data). Tests: the unit tests `the_facts_of_two_manifests_name_each_added_removed_and_changed_dependency_and_feature` and `a_statement_of_a_manifest_fact_holds_only_for_its_change` (positive and negative).
+
+The other parts of cargo: a target (`[lib]`, `[[bin]]`, `[[test]]`) has its fact in cargo metadata (the targets of design 115), with no form in this part; a profile has no fact of cargo metadata (a text on the manifest states it); the lock file has the package changes of `files::key_changes` (a text on `Cargo.lock` states it: the file is not Rust code). The facts come from the parsed manifests and not from cargo metadata: the record of a tree does not keep the dependency list of cargo metadata (a limit).
+
+### 130.4 A change that no form can state (R130-4)
+
+[R130-4] **`s.new_construct(PLACE, WHAT, why)` marks the place of a change that no form can state and proposes the construct that the language needs.** Semilla checks that the place has an edit (the check of a place of R130-1; else false). Its lines are never stated and never checked: the count line has the group `no form (a new construct is proposed by the agent): C` after the stated part (only when C > 0; T = S + C + R), and the step lists each proposal: `a1 new construct on `shop::total`: no form states its N changed lines; Semilla does not check them (R130-4); the construct: WHAT`. The result is `new construct`; it never rejects a step. A Semilla entry (a guarantee) keeps its lines: the construct takes only the lines that a form, a text, or a guarantee does not take. Tests: the unit test of R130-1 (the group and its line, positive and negative).
+
+### 130.5 What a step prints
+
+- The count line: `stated: S (form: F, sentence only: Q; N statements)`, where Q counts only lines of files that are not Rust code; then `; no form (a new construct is proposed by the agent): C` when C > 0; then `for Semilla: R`. T = S + C + R.
+- The block of each statement: the result `note` (a text on Rust code), `stated` (a text on a file that is not Rust code), `new construct` (R130-4), `the form holds` or `false` (a manifest fact, R130-3).
+- The list of the texts: `aN note on `PLACE`: a text states no line of Rust code (R130-1); it shows next to the entries of its place`, and `aN new construct on `PLACE`: …; the construct: WHAT`.
+- Below each entry of the place of a note: `…; a note of aN: a text states no line of Rust code (R130-1)` (also below a guarantee or a form: the note changes no state).
+- The claim line of `#[change(P, reason = …)]` says that the sentence explains only lines of a file that is not Rust code.
+
+### 130.6 The cases
+
+The group `forms130/`: `text_on_file_not_rust` (R130-1, R130-2: a text on `README.md` states 2 lines; the same text on `src/lib.rs` is a note), `manifest_facts` (R130-3, positive: a path dependency and a feature), `manifest_fact_false` (R130-3, negative: a wrong change is false and rejects the step), `new_construct` (R130-4). The cases of the sentence rule (design 102, 106, 107, 122) keep their mechanism and test the new rule: their `must_match` lines name the note (21 cases: `front112/early_name_waits`, `ident122/sentence_on_site_function`, `ident122/statement_on_block_moved_bodies`, `ident122/statement_on_method_moved_bodies`, `macro119/call_added_unchanged_macro`, `map102/module_sentence_narrower_wins`, `map102/sentence_explains_no_line`, `map105/changed_one_edit`, `map105/explains_lines`, `map105/feature_item_not_built`, `map106p3/scope_function_not_type`, `map106p3/scope_trait_default`, `map106p3/scope_type_impl_other_module`, `map106p3/sentence_on_guarantee`, `map106p3/spotlight_reason_method`, `map106p4/statement_by_item_tree`, `map106p4/statement_cfg_waits`, `map107/count_line`, `map107/feature_forms`, `map107/feature_forms_not_built`, `map107/statement_numbers`). No case is removed. The guarantees of the case set are the same before and after: 268 entry lines "guaranteed by Semilla", a sum of 823 in the count lines, 242 files with a guarantee. Each of the 79 changed count lines keeps its total, its guarantees, and its form count; its sentence lines move to "proposed by Semilla"; no line moves to "no proposal".
+
+### 130.7 What is not built in this part, the gaps, and the limits
+
+- **Point 5 is not built.** A proposal of Semilla for an edit inside a body still prints `s.changed(…)`, which is a note now: it confirms nothing. The plan: a closure template (R97.8-1, with the MIR types of the free locals and the gate of R87.1-1) for each real edit inside a body with a table, printed in the method form `s.rewritten_in(after::SCOPE, |…| OLD, |…| NEW, "")`, and a property of the case runner that pastes each printed form and requires "the form holds".
+- **The measure of the seven training pull requests is not done.**
+- **The gaps (no form):** a parameter type, a return type, a generic bound, a lifetime, an attribute, a visibility, a `use` line, a constant value (`rewritten_in` on a constant finds no site), a type alias, an impl head, the rules of a `macro_rules!`, the input of a macro call, a doc comment or a comment that Semilla does not guarantee, a target, a profile. Each one has `s.new_construct` until its form exists.
+- **Limits.** The facts of a manifest come from the two parsed manifests, not from cargo metadata (the record of a tree keeps no dependency list). A dependency of a workspace table (`[workspace.dependencies]`) and a renamed dependency (`package = …`) have no own fact (a renamed one is the key that the manifest writes). The place of a manifest form is `Cargo.toml` or the file before `: `: a form on a member manifest needs the path. A line of a manifest that no value span has (a table header `[dependencies]`, a blank line) is no line of a fact. A text on a manifest covers only the lines of no fact. A note shows below each entry whose lines meet its scope, also below a guarantee.

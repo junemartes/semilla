@@ -121,8 +121,8 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       places: probe (bin "probe")::main/S1/args[2]
       entries, in the list below: f3
   intent (2 claim(s); a claim is a proof only if it is proved):
-  · i1 `#[change(probe::Point.y)] fn step__added_1()` (.semilla/intent/step.rs:3) (reason = "The point gets the field `y`."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of its scope that nothing else explains (design 102)
-  · i2 `#[change(probe (bin "probe")::main)] fn step__changed_2()` (.semilla/intent/step.rs:4) (reason = "The sum reads the new field."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of its scope that nothing else explains (design 102)
+  · i1 `#[change(probe::Point.y)] fn step__added_1()` (.semilla/intent/step.rs:3) (reason = "The point gets the field `y`."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of a file that is not Rust code in its scope that nothing else explains, and on Rust code it is a note that covers no line (R130-1)
+  · i2 `#[change(probe (bin "probe")::main)] fn step__changed_2()` (.semilla/intent/step.rs:4) (reason = "The sum reads the new field."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of a file that is not Rust code in its scope that nothing else explains, and on Rust code it is a note that covers no line (R130-1)
   semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
     changed bodies: 2 equal MIR, 0 explained by claims, 3 MIR changes with no claim
       MIR changes with no claim: `pm::count` (pm/src/lib.rs:4): no template: error[S0112]: the scope path `before::pm::count` names no item of the version
@@ -130,8 +130,8 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       MIR changes with no claim: `probe::main` (probe/src/main.rs:7): no template: the item is in a binary target, and the intent crate links the libraries only (design 78)
       equal MIR: `pm::count::{closure#0} |tree| match tree { TokenTree::Ident(wo…` (pm/src/lib.rs:7)
       equal MIR: `pm::count::{closure#1} |word| *word != "struct"` (pm/src/lib.rs:13)
-  changed lines: 7; stated: 5 (form: 1, sentence only: 4; 2 statements); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 3 open difference(s), 1 copied edit(s) (R119-10); changed nodes: 5 in 5 entries, 5 real edits, 0 not mapped; control-flow changes: 7 in entries (7 implicit), 6 in the section of R92.4-1
-  a2 sentence on `probe (bin "probe")::main`: stated, not checked; only it explains 4 changed lines
+  changed lines: 7; stated: 1 (form: 1, sentence only: 0; 2 statements, 1 explain no line); for Semilla: 6; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 6 (3 statements); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 3 open difference(s), 1 copied edit(s) (R119-10); changed nodes: 5 in 5 entries, 5 real edits, 0 not mapped; control-flow changes: 7 in entries (7 implicit), 6 in the section of R92.4-1
+  a2 note on `probe (bin "probe")::main`: a text states no line of Rust code (R130-1); it shows next to the entries of its place
   the errors of the intent files (the compiler; each statement at an error is false):
   > error[E0433]: cannot find `probe` in `after`
   >  --> .semilla/intent/step.rs:3:25
@@ -148,15 +148,14 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   check: the step adds `probe (bin "probe")::Point.y` (R105.3-8, R119-11)
   judgment: not decided: no compiled form of the fact: the compiler gives an error at this statement: error[E0433]: cannot find `probe` in `after`
   causes: hidden effects: +1 overflow check (implicit), +3 arrows (implicit), −1 arrow (implicit); 1 indirect difference(s) name it as a possible cause
-  s.changed at .semilla/intent/step.rs:4 (group `step`, a2): stated; only it explains 4 changed line(s): probe/src/main.rs:8, probe/src/main.rs:9, probe/src/main.rs:-7, probe/src/main.rs:-8
-  check: a sentence (the behavior of existing code can change in each item)
-  judgment: not decided: no compiled form of the fact: the compiler gives an error at this statement: error[E0433]: cannot find `probe` in `after`
+  s.changed at .semilla/intent/step.rs:4 (group `step`, a2): note; only it explains 0 changed line(s)
+  check: a note on the place (the behavior of existing code can change in each item): a text states no line of Rust code (R130-1); state each edit of the place with its form, or with `s.new_construct` when no form exists
   causes: hidden effects: +1 panic (implicit); 0 indirect difference(s) name it as a possible cause
   no proposal: 0 of 7 changed line(s) after the file
   real edits:
   item `probe (bin "probe")::Point.y`:
   ◆ f1 type change (a1; R90.2-4, a changed declaration; the uses with a MIR change are its bodies; 2 nodes): field `probe (bin "probe")::Point.y` added: `i32` [added · code different]
-      stated by a1: the form holds (s.added: the step adds `probe (bin "probe")::Point.y` (R105.3-8, R119-11))
+      stated by a1: the form holds (s.added: the step adds `probe (bin "probe")::Point.y` (R105.3-8, R119-11)); a note of a1: a text states no line of Rust code (R130-1)
       affected bodies: probe::Point::count
       through: `probe (bin "probe")::Point` (2 bodies)
       graph: +1 overflow check (implicit), +3 arrows (implicit), −1 arrow (implicit)
@@ -168,14 +167,14 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       expanded code: open: a changed definition on its chain (`pm::Count`: proc macro crate `pm`: the step changes `pm/src/lib.rs`): (no node) → `2  +  0` in the expanded code of `derive!` at probe/src/main.rs:1; a proposal, not a guarantee (R119-10)
   item `probe (bin "probe")::main`:
   ◆ f3 replace (a2; R90.2-2, 4 changed MIR elements): changed expression `p.x` → `p.x + p.y` at `probe (bin "probe")::main/S1/args[2]` [semantics · code different]
-      stated by a2, not checked (a sentence on a scope); confirms the proposal of Semilla: a new shape of the control flow: 1 point(s) come in (graph: +1 panic (implicit))
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 1 point(s) come in (graph: +1 panic (implicit)); to confirm it: `s.changed("probe (bin \"probe\")::main", "");`; a note of a2: a text states no line of Rust code (R130-1)
       affected bodies: probe (bin "probe")::main
       graph: +1 panic (implicit)
       control flow: + panic `overflow` (probe/src/main.rs:9)
       equivalence: not checked alone (the variant with only this edit does not compile); the body: MIR changes
       expansion: `println!("{} {}", Point::count(), p.x + p.y)` at `probe (bin "probe")::main/S1` (probe/src/main.rs:9): expansion changed: changed expression `p.x` → `p.x + p.y` at `expansion/S0/body/S0/args[0]/args[2]` [semantics]
   ◆ f5 replace (Semilla; R90.2-2, 1 changed MIR element): changed expression `probe (bin "probe")::main/S0/init`: `Point { x : 1 }` → `Point { x : 1 , y : 2 }` [added · code different]
-      stated by a2, not checked (a sentence on a scope); confirms the proposal of Semilla: no graph data: Semilla is not sure that the edit keeps the shape of the control flow
+      proposed by Semilla, not confirmed by the agent: no graph data: Semilla is not sure that the edit keeps the shape of the control flow; to confirm it: `s.changed("probe (bin \"probe\")::main", "");`; a note of a2: a text states no line of Rust code (R130-1)
       affected bodies: probe (bin "probe")::main
   compiled code that changes with no edit:
   body `probe::Point::count` (probe/src/main.rs:1): graph: +1 overflow check (implicit), +1 panic (implicit), +3 arrows (implicit), −1 arrow (implicit) (no entry: no changed node, R98.4-1); the compiled code of the body is in the list of f1
@@ -197,7 +196,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     `println!("{} {}", Point::count(), p.x + p.y)` at `probe (bin "probe")::main/S1` (probe/src/main.rs:9): expansion changed: `macro println` (crate std): changed expression `p.x` → `p.x + p.y` at `expansion/S0/body/S0/args[0]/args[2]` [semantics]; the input of the call changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 7 changed line(s) with no proposal; 2 proposed by Semilla (1 statement)
+remaining diff: 0 hunk(s), 0 of 7 changed line(s) with no proposal; 6 proposed by Semilla (3 statements)
 === positions
 ◆ f4 replace (Semilla; R90.3-2, no changed node (the fact of today)): pm/src/lib.rs: changed [build code · no code]
     no position

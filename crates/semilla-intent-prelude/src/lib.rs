@@ -7,6 +7,12 @@
 //! Semilla reads the calls from the compiled file and checks each statement against the diff;
 //! it never runs the file.
 //!
+//! **The rule (R130-1).** Each statement is a form that Semilla checks on the syntax trees of the
+//! two versions. A text is a reason, never a statement of Rust code: the last argument `why` of
+//! each form is the reason, and a text alone states only the lines of a file that is not Rust
+//! code. For an edit that no form can state, write [`Step::new_construct`]: it proposes the form
+//! that the language needs.
+//!
 //! # How to write an intent file
 //!
 //! 1. Put the file outside the production code, for example `.semilla/intent/step.rs`.
@@ -20,8 +26,9 @@
 //!    statement for each hunk of the remaining diff that is part of your intent, and run again.
 //! 5. Read each proposal of Semilla (`proposed by Semilla, not confirmed by the agent: …; to
 //!    confirm it: STATEMENT`). A proposal is a guess: a pair by similarity, an added or a removed
-//!    item, an edit inside a body, a spotlight. Copy its statement into your file and write the
-//!    reason to confirm it. To refuse a pair, run `semilla pair refuse OLD NEW --reason '…'` or
+//!    item, an edit inside a body, a spotlight. Its statement is the form of the edit (for an
+//!    edit inside a body, the pair of code with the old code and the new code). Copy it into your
+//!    file, check that it says what you intend, and write the reason. To refuse a pair, run `semilla pair refuse OLD NEW --reason '…'` or
 //!    state the correct pair. A spotlight needs [`Step::reason_for`].
 //! 6. Stop when the last line is `remaining diff: 0 hunk(s), 0 of T changed line(s) with no
 //!    proposal; 0 proposed by Semilla (0 statements)`.
@@ -130,7 +137,7 @@
 //!   s.became at .semilla/intent/step.rs:18 (group `names`, a2): false; only it explains 0 changed line(s)
 //!     cause: Semilla derives no rename `shop::sum` → `shop::summe` from the syntax tree
 //! no proposal: 0 of 9 changed line(s) before the file, 0 after it
-//! step 0: changed lines: 9; stated: 7 (form: 2, sentence only: 5; 2 statements); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks)
+//! step 0: changed lines: 9; stated: 2 (form: 2, sentence only: 0; 2 statements); for Semilla: 7; guaranteed by Semilla: 5 (2 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks)
 //! ```
 //!
 //! - The first line: the statement (`s.METHOD` and its group, or the attribute as the file
@@ -139,9 +146,11 @@
 //!   statement in the files (`a1` is the first statement that is not the intent), the same in
 //!   each part of the output and in each run of the same file.
 //! - The result of the form check: `the form holds` (the sites fit, the pair holds, the thing is
-//!   present); `stated` (a sentence: Semilla has no form check for it); `false` (the form does
-//!   not hold: no site, not a pair, not present); `not checked` (the file has a compiler error
-//!   that does not touch this statement, and Semilla has no data for it); `shown` (the intent).
+//!   present); `stated` (a text on a file that is not Rust code: Semilla has no form check for
+//!   it); `note` (a text on Rust code: it covers no line, R130-1); `new construct` (R130-4: the
+//!   lines have no form and no check); `false` (the form does not hold: no site, not a pair, not
+//!   present); `not checked` (the file has a compiler error that does not touch this statement,
+//!   and Semilla has no data for it); `shown` (the intent).
 //!   A `false` statement rejects the step. Semilla never drops a statement with no message.
 //! - `judgment:` is what Semilla derives about the behavior, only from its checks:
 //!   `equal code` (the compiled code was compared and is equal under the maps: each case is
@@ -158,9 +167,12 @@
 //!   tree; each place of the old tree has the `-` sign). A statement that explains 0 lines is not
 //!   an error: Semilla derives those lines alone. The count line counts each statement of the
 //!   file and says how many explain no line.
-//! - The hints of the remaining diff and of the step are calls of this form
-//!   (`s.changed(after::shop::total, "…");`, or a string for a thing that has no simple path):
-//!   copy one into a group and write the reason in place of `…`.
+//! - The hints of the remaining diff and of the step are calls of a form (for example
+//!   `s.rewritten_in(after::shop::total, |x: u32| x + 1, |x: u32| x + 2, "");`): copy one into a
+//!   group, check it, and write the reason.
+//! - The count line: `sentence only` counts the lines of files that are not Rust code that a text
+//!   states; the part `no form (a new construct is proposed by the agent): C` counts the lines of
+//!   each [`Step::new_construct`]. These lines are neither stated by a form nor for Semilla.
 //! - After a compiler error, the output prints each message of rustc (the code, the place in
 //!   your file, the text, the help) above the blocks.
 //! - The last lines: the remaining diff before and after the file, and the count line.
@@ -294,16 +306,22 @@ pub fn old<T>(value: T) -> T {
 ///
 /// Which method to use:
 ///
+/// Each statement is a form that Semilla checks on the syntax trees; a text is a reason, never a
+/// statement of Rust code (R130-1).
+///
 /// | Your change | The method |
 /// |---|---|
 /// | the intent of the whole step | [`Step::intent`] |
-/// | an item changes in its place | [`Step::changed`] |
+/// | an edit inside a body (also a default body of a trait method) | [`Step::rewritten_in`], [`Step::rewritten`] |
 /// | an item has a new name or a new place (or the two) | [`Step::became`] |
 /// | code moves between functions (an extract, an inline, a split, a merge) | [`Step::moved_code`] |
-/// | one conversion of code at one or more places | [`Step::rewritten`], [`Step::rewritten_in`] |
-/// | a type becomes another type | [`Step::reshaped`] |
-/// | an item, a test, a file, or a manifest key is new | [`Step::added`] |
-/// | an item, a test, a file, or a manifest key is gone | [`Step::removed`] |
+/// | a type becomes another type; a field has a new type | [`Step::reshaped`] |
+/// | an item, a field, a variant, a parameter, a trait method, an impl block, a `macro_rules!`, a test, or a file is new | [`Step::added`] |
+/// | the same things are gone | [`Step::removed`] |
+/// | a dependency of a manifest is new, gone, or changed | [`Step::dependency_added`], [`Step::dependency_removed`], [`Step::dependency_changed`] |
+/// | a feature of a manifest is new, gone, or changed | [`Step::feature_added`], [`Step::feature_removed`], [`Step::feature_changed`] |
+/// | a file that is not Rust code changes | [`Step::changed`] with the file |
+/// | a change that no form can state: a parameter type, a return type, a bound, a lifetime, a constant value, an attribute, a visibility, a `use` line, a type alias, an impl head, the rules of a `macro_rules!`, the input of a macro call | [`Step::new_construct`] |
 ///
 /// Semilla guarantees only same code of an item of the two trees, a syntax-only edit with a
 /// compare (layout, comments), and a line that follows another entry. Each other entry is a
@@ -335,50 +353,30 @@ impl Step {
         let _ = text;
     }
 
-    /// The item `item` changes in its place: the same path in the two trees.
+    /// A text on a place: it states the lines of a file that is not Rust code.
     ///
-    /// **What it means.** Each edit inside the item that no other statement covers is a part of
-    /// this statement. Use it for an edit that Semilla does not derive alone (a new shape of the
-    /// control flow, a body that it pairs with low confidence), or to give the reason of an edit.
-    /// You do not type the code again: for one edit, this statement is complete. Use
-    /// [`Step::rewritten_in`] only to select one of several edits of one item.
+    /// **What it means.** The file `item` changes, and `why` says how. A text is a reason, never a
+    /// statement of Rust code (R130-1): on Rust code (a path, an item, a module, a Rust file) the
+    /// statement is a note. A note shows next to the entries of its place, covers no line, and
+    /// changes no count of "stated": state each edit of the place with its form, or with
+    /// [`Step::new_construct`] when no form exists. A Cargo manifest is no free text: state a
+    /// dependency or a feature with its form ([`Step::dependency_added`], [`Step::feature_added`]).
     ///
-    /// **What Semilla checks.** The item is present in the two trees, and it has an edit that can
-    /// change the behavior (else `false`). The statement is a sentence on the item: the result is
-    /// `stated`.
+    /// **What Semilla checks.** The place is present in a tree and has an edit (else `false`). On a
+    /// file that is not Rust code the result is `stated`; on Rust code it is `note`. A file is
+    /// Rust code when a tree says so: its name ends with `.rs`, a target or a module of cargo
+    /// reaches it, or it is Rust code that the loader does not parse (a build script, an example).
     ///
-    /// **What the output shows.** The lines of the item that only this statement explains, the
-    /// result, and the judgment `not decided: a sentence has no form check`.
-    ///
-    /// `item` is a path (`after::shop::total`), a type or a field as a closure
-    /// (`|c: &after::shop::Cart| c.count`; a field statement covers its type), or a string for a
-    /// thing that Rust cannot name (`"shop::util"`, `"src/util.rs"`).
-    ///
-    /// **What a scope covers** (design 106, R106.7-1; one rule for each statement and each way to
-    /// name the scope). A function covers its body. A type (a struct, an enum, a type alias)
-    /// covers its declaration and each impl block of the type in its crate, also in another
-    /// module and also when the declaration has no edit. A trait covers its declaration and its
-    /// default methods. A module covers its items and its file. An impl block (a string:
-    /// `"shop::b::impl crate::a::Core"`) and a field (a closure) are scopes of their own.
+    /// **What the output shows.** The lines of the file that only this statement explains (in the
+    /// count line: `sentence only`), the result, and the judgment `not decided: a text has no form
+    /// check`; for a note, the line `a note of aN` below each entry of its place.
     ///
     /// ```
     /// # extern crate semilla_intent_prelude as semilla_intent;
     /// # use semilla_intent::prelude::*;
-    /// # mod after { pub mod shop { pub struct Core { pub n: u32 } } }
-    /// /// The getter of `Core` adds one: the sentence on the type covers its impl blocks.
-    /// fn core(s: &mut Step) {
-    ///     s.changed("shop::Core", "The value of `get` is one more.");
-    /// }
-    /// # fn main() {}
-    /// ```
-    ///
-    /// ```
-    /// # extern crate semilla_intent_prelude as semilla_intent;
-    /// # use semilla_intent::prelude::*;
-    /// # mod after { pub mod shop { pub fn total(x: u32) -> u32 { x.min(100) } } }
-    /// /// The total has a limit.
-    /// fn limit(s: &mut Step) {
-    ///     s.changed(after::shop::total, "The total clamps its input to 100.");
+    /// /// The guide names the new limit.
+    /// fn guide(s: &mut Step) {
+    ///     s.changed("README.md", "The guide gives the limit of 100.");
     /// }
     /// # fn main() {}
     /// ```
@@ -409,8 +407,8 @@ impl Step {
     /// old name is now a use of the new name, or a `use` line or a path changes only its name).
     /// Else the statement is `false` with the cause "no reference follows the move, and the
     /// declarations are not similar. A stated move needs one of the two". A function that becomes
-    /// a method with a new body is often no pair: state its new body with [`Step::changed`] on
-    /// the old and the new item.
+    /// a method with a new body is often no pair: state its new body with [`Step::rewritten_in`]
+    /// and the two items with [`Step::added`] and [`Step::removed`].
     ///
     /// Use it only where Semilla does not find the pair alone: a tie (the remaining diff lists
     /// each candidate), or a pair with low confidence.
@@ -456,7 +454,7 @@ impl Step {
     /// bodies when each inner function goes in at its calls. A body that only calls through
     /// another path (for example `x.inner().f()` that becomes `x.f()`) has no equal element: the
     /// statement is `false` with the cause "the map check finds no moved code: no element of … is
-    /// equal under the maps". State such a change with [`Step::rewritten`] or [`Step::changed`].
+    /// equal under the maps". State such a change with [`Step::rewritten`] or [`Step::rewritten_in`].
     ///
     /// Semilla finds most extracts and inlines alone. Use this statement for a tie, or to give
     /// the reason.
@@ -610,7 +608,6 @@ impl Step {
     ///         |a: u32, b: u32| a.saturating_add(b),
     ///         "A sum that overflows gives `u32::MAX`, not a small value.",
     ///     );
-    ///     s.changed(after::shop::fast::sum, "The sum saturates.");
     /// }
     /// # fn main() {}
     /// ```
@@ -780,9 +777,11 @@ impl Step {
     ///
     /// **What Semilla checks.** Nothing of the reason: it is the text for the reviewer, the same
     /// as the option `--reason 'KEY=WHY'`. A key that no spotlight of the step has gets a note.
+    /// A reason is a text (R130-1): it states only the lines of a file that is not Rust code. On
+    /// Rust code it is a note, and the spotlight stays a proposal of Semilla.
     ///
-    /// **What the output shows.** The spotlight with the reason, and its lines in the group
-    /// "stated".
+    /// **What the output shows.** The spotlight with the reason; its lines of a file that is not
+    /// Rust code in the group "stated" (`sentence only`).
     ///
     /// ```
     /// # extern crate semilla_intent_prelude as semilla_intent;
@@ -795,6 +794,178 @@ impl Step {
     /// ```
     pub fn reason_for(&mut self, key: &str, why: &str) {
         let _ = (key, why);
+    }
+
+    /// A change that no form can state: the writer marks the place and proposes the construct
+    /// that the language needs (R130-4).
+    ///
+    /// **What it means.** The place `item` has an edit that no method of this list can state (for
+    /// example a new bound, a new attribute, a new visibility). `what` says what the new form must
+    /// be able to say. The proposals are the input for the next forms of the language.
+    ///
+    /// **What Semilla checks.** The place is present in a tree and has an edit (else `false`).
+    /// Semilla never states and never checks its lines, and it never rejects a step for it.
+    ///
+    /// **What the output shows.** The result `new construct`; its lines in the group `no form (a
+    /// new construct is proposed by the agent): C` of the count line (not "stated", not "for
+    /// Semilla"); and the line `aN new construct on PLACE: …; the construct: WHAT`.
+    ///
+    /// ```
+    /// # extern crate semilla_intent_prelude as semilla_intent;
+    /// # use semilla_intent::prelude::*;
+    /// # mod after { pub mod shop { pub fn total<T: Clone>(x: T) -> T { x } } }
+    /// /// The total needs a clone of its input.
+    /// fn bound(s: &mut Step) {
+    ///     s.new_construct(
+    ///         "shop::total",
+    ///         "a new bound of a generic parameter: `T: Clone` on `shop::total`",
+    ///         "The total keeps a copy of its input.",
+    ///     );
+    /// }
+    /// # fn main() {}
+    /// ```
+    pub fn new_construct<Item>(&mut self, item: Item, what: &str, why: &str) {
+        let _ = (item, what, why);
+    }
+
+    /// The dependency `name` is new in a manifest of the step (R130-3).
+    ///
+    /// **What it means.** A dependency (of each kind: normal, dev, build, and of each target) that
+    /// the old manifest does not have. `name` is the key of the dependency (`"serde"`), or the
+    /// manifest and the key for one manifest of a workspace (`"crates/shop/Cargo.toml: serde"`).
+    ///
+    /// **What Semilla checks.** The facts of the two parsed manifests: the dependency is in the new
+    /// manifest and not in the old one. Else the statement is `false`, with the fact of the same
+    /// name (for example "the dependency `serde` is changed in `Cargo.toml` (not added)").
+    ///
+    /// **What the output shows.** The fact, the result, and the lines of the dependency as lines
+    /// stated by a form.
+    ///
+    /// ```
+    /// # extern crate semilla_intent_prelude as semilla_intent;
+    /// # use semilla_intent::prelude::*;
+    /// /// The cart is a JSON text now.
+    /// fn json(s: &mut Step) {
+    ///     s.dependency_added("serde_json", "The cart writes JSON.");
+    /// }
+    /// # fn main() {}
+    /// ```
+    pub fn dependency_added(&mut self, name: &str, why: &str) {
+        let _ = (name, why);
+    }
+
+    /// The dependency `name` is gone from a manifest of the step (R130-3).
+    ///
+    /// **What it means.** A dependency that the new manifest does not have.
+    ///
+    /// **What Semilla checks.** The dependency is in the old manifest and not in the new one; else
+    /// `false`, with the fact of the same name.
+    ///
+    /// **What the output shows.** The fact, the result, and the lines of the dependency.
+    ///
+    /// ```
+    /// # extern crate semilla_intent_prelude as semilla_intent;
+    /// # use semilla_intent::prelude::*;
+    /// /// No code uses colors.
+    /// fn cleanup(s: &mut Step) {
+    ///     s.dependency_removed("colors", "No code uses this dependency.");
+    /// }
+    /// # fn main() {}
+    /// ```
+    pub fn dependency_removed(&mut self, name: &str, why: &str) {
+        let _ = (name, why);
+    }
+
+    /// The dependency `name` changes in a manifest of the step (R130-3).
+    ///
+    /// **What it means.** A dependency of the two manifests with another value: the version, the
+    /// features, `optional`, `default-features`, the source, the kind (normal, dev, build), or the
+    /// target.
+    ///
+    /// **What Semilla checks.** The two parsed manifests have the dependency with different values;
+    /// else `false`. The check gives each changed value (`kind normal: version "1" → "2"`).
+    ///
+    /// **What the output shows.** The fact with its changed values, the result, and the lines of
+    /// the dependency in the two manifests.
+    ///
+    /// ```
+    /// # extern crate semilla_intent_prelude as semilla_intent;
+    /// # use semilla_intent::prelude::*;
+    /// /// The new log version has the macro `log_enabled`.
+    /// fn log(s: &mut Step) {
+    ///     s.dependency_changed("log", "The code uses `log_enabled`.");
+    /// }
+    /// # fn main() {}
+    /// ```
+    pub fn dependency_changed(&mut self, name: &str, why: &str) {
+        let _ = (name, why);
+    }
+
+    /// The feature `name` is new in the `[features]` table of a manifest of the step (R130-3).
+    ///
+    /// **What it means.** A feature that the old manifest does not have.
+    ///
+    /// **What Semilla checks.** The feature is in the new manifest and not in the old one; else
+    /// `false`, with the fact of the same name.
+    ///
+    /// **What the output shows.** The fact, the result, and the lines of the feature.
+    ///
+    /// ```
+    /// # extern crate semilla_intent_prelude as semilla_intent;
+    /// # use semilla_intent::prelude::*;
+    /// /// The fast path is optional.
+    /// fn fast(s: &mut Step) {
+    ///     s.feature_added("fast", "The fast sum builds only with this feature.");
+    /// }
+    /// # fn main() {}
+    /// ```
+    pub fn feature_added(&mut self, name: &str, why: &str) {
+        let _ = (name, why);
+    }
+
+    /// The feature `name` is gone from the `[features]` table of a manifest of the step (R130-3).
+    ///
+    /// **What it means.** A feature that the new manifest does not have.
+    ///
+    /// **What Semilla checks.** The feature is in the old manifest and not in the new one; else
+    /// `false`, with the fact of the same name.
+    ///
+    /// **What the output shows.** The fact, the result, and the lines of the feature.
+    ///
+    /// ```
+    /// # extern crate semilla_intent_prelude as semilla_intent;
+    /// # use semilla_intent::prelude::*;
+    /// /// The slow path goes.
+    /// fn slow(s: &mut Step) {
+    ///     s.feature_removed("slow", "No build uses it.");
+    /// }
+    /// # fn main() {}
+    /// ```
+    pub fn feature_removed(&mut self, name: &str, why: &str) {
+        let _ = (name, why);
+    }
+
+    /// The feature `name` has another list in the `[features]` table of a manifest (R130-3).
+    ///
+    /// **What it means.** A feature of the two manifests that turns on another list of features
+    /// and optional dependencies.
+    ///
+    /// **What Semilla checks.** The two parsed manifests have the feature with different lists;
+    /// else `false`. The check gives the two lists.
+    ///
+    /// **What the output shows.** The fact, the result, and the lines of the feature.
+    ///
+    /// ```
+    /// # extern crate semilla_intent_prelude as semilla_intent;
+    /// # use semilla_intent::prelude::*;
+    /// /// The fast path logs.
+    /// fn fast(s: &mut Step) {
+    ///     s.feature_changed("fast", "The feature turns on `log`.");
+    /// }
+    /// # fn main() {}
+    /// ```
+    pub fn feature_changed(&mut self, name: &str, why: &str) {
+        let _ = (name, why);
     }
 }
 

@@ -858,7 +858,7 @@ pub(crate) fn apply(input: &StepInput, bodies: &impl BodyOracle, outcome: &mut S
                         }
                         // [R102.6-1] A sentence on a scope: stated, not checked (design 102).
                         ClaimKind::Change if is_sentence(claim) => {
-                            line(claim.kind.name(), claim.text(), &claim.place, IntentResult::Stated, "a sentence on a scope: Semilla does not check it; it explains each changed line of its scope that nothing else explains (design 102)".into(), options);
+                            line(claim.kind.name(), claim.text(), &claim.place, IntentResult::Stated, "a sentence on a scope: Semilla does not check it; it explains each changed line of a file that is not Rust code in its scope that nothing else explains, and on Rust code it is a note that covers no line (R130-1)".into(), options);
                         }
                         ClaimKind::Same | ClaimKind::Change | ClaimKind::Different => {
                             let at = asked.iter().position(|query| query.id == id);

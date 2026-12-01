@@ -40,22 +40,21 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       places: shop::total/S0, shop::total/S1, shop::total/tail/args[0]
       entries, in the list below: f1, f2, f3
   intent (1 claim(s); a claim is a proof only if it is proved):
-  · i1 `#[change(shop::total)] fn rules__changed_1()` (.semilla/intent/step.rs:3) (reason = "A limit, a panic for 7, and a new factor."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of its scope that nothing else explains (design 102)
+  · i1 `#[change(shop::total)] fn rules__changed_1()` (.semilla/intent/step.rs:3) (reason = "A limit, a panic for 7, and a new factor."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of a file that is not Rust code in its scope that nothing else explains, and on Rust code it is a note that covers no line (R130-1)
   semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
     changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
       MIR changes with no claim: `shop::total` (src/lib.rs:1): the full compare: `#[same(shop::total)] fn total_same() {}`; a difference: `#[change(shop::total)] fn total_change(x: u32) -> bool { … }` or `#[different(shop::total)] fn total_different() -> bool { … }`
-  changed lines: 8; stated: 8 (form: 0, sentence only: 8; 1 statement); for Semilla: 0; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 1 open difference(s) (R119-10); changed nodes: 3 in 3 entries, 3 real edits, 0 not mapped; control-flow changes: 9 in entries (1 implicit), 0 in the section of R92.4-1
-  a1 sentence on `shop::total`: stated, not checked; only it explains 8 changed lines
+  changed lines: 8; stated: 0 (form: 0, sentence only: 0; 1 statement, 1 explain no line); for Semilla: 8; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 8 (3 statements); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 1 open difference(s) (R119-10); changed nodes: 3 in 3 entries, 3 real edits, 0 not mapped; control-flow changes: 9 in entries (1 implicit), 0 in the section of R92.4-1
+  a1 note on `shop::total`: a text states no line of Rust code (R130-1); it shows next to the entries of its place
   what each statement proves:
-  s.changed at .semilla/intent/step.rs:3 (group `rules`, a1): stated; only it explains 8 changed line(s): src/lib.rs:2, src/lib.rs:3, src/lib.rs:4, src/lib.rs:5, src/lib.rs:6, src/lib.rs:7, and 2 more
-  check: a sentence (the behavior of existing code can change in each item)
-  judgment: not decided: a sentence has no form check
+  s.changed at .semilla/intent/step.rs:3 (group `rules`, a1): note; only it explains 0 changed line(s)
+  check: a note on the place (the behavior of existing code can change in each item): a text states no line of Rust code (R130-1); state each edit of the place with its form, or with `s.new_construct` when no form exists
   causes: hidden effects: +1 panic (`panic!("seven")`, implicit); control flow: +1 branch (`x > 100`), +3 arrows, −1 arrow, +1 branch (`x == 7`), +2 arrows; 0 indirect difference(s) name it as a possible cause
   no proposal: 0 of 8 changed line(s) after the file
   real edits:
   item `shop::total`:
   ◆ f1 add (a1, i1; R90.2-3, 4 new MIR elements): added early exit `if x > 100 { return 200; }` at `shop::total/S0` [semantics · code different]
-      stated by a1, not checked (a sentence on a scope); confirms the proposal of Semilla: a new shape of the control flow: the added statement brings `+1 branch (`x > 100`)`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: the added statement brings `+1 branch (`x > 100`)`; to confirm it: `s.changed(after::shop::total, "");`; a note of a1: a text states no line of Rust code (R130-1)
       affected bodies: shop::total (with 2 other edits of this body)
       graph: +1 branch (`x > 100`), +3 arrows, −1 arrow
       control flow: + branch `x > 100` (src/lib.rs:2): false → branch `x == 7`, true → return
@@ -63,15 +62,15 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: − arrow entry (src/lib.rs:-1) → call `num::<impl u32>::wrapping_mul` (src/lib.rs:-2)
       equivalence: no result alone (the body has 2 edits; the edit adds or removes a node); the body: MIR changes
   ◆ f2 add (a1, i1; R90.2-3, 5 new MIR elements): added `if` `if x == 7 { panic!("seven"); }` at `shop::total/S1` [semantics · code different]
-      stated by a1, not checked (a sentence on a scope); confirms the proposal of Semilla: a new shape of the control flow: the added statement brings `+1 branch (`x == 7`)`, `+1 panic (`panic!("seven")``
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: the added statement brings `+1 branch (`x == 7`)`, `+1 panic (`panic!("seven")``; to confirm it: `s.changed(after::shop::total, "");`; a note of a1: a text states no line of Rust code (R130-1)
       affected bodies: shop::total (with 2 other edits of this body)
       graph: +1 branch (`x == 7`), +1 panic (`panic!("seven")`, implicit), +2 arrows
       control flow: + branch `x == 7` (src/lib.rs:5): false → call `num::<impl u32>::wrapping_mul`, true → panic `panic!("seven")`
       control flow: + panic `panic!("seven")` (src/lib.rs:6)
       equivalence: no result alone (the body has 2 edits; the edit adds or removes a node); the body: MIR changes
-      expanded code: open: it comes from f2, and only a sentence states f2 (Semilla does not check a sentence): (no node) → `{` in the expanded code of `panic!` at src/lib.rs:6 (R119-10)
+      expanded code: open: it comes from f2, and no fact explains f2: (no node) → `{` in the expanded code of `panic!` at src/lib.rs:6 (R119-10)
   ◆ f3 replace (a1, i1; R90.2-2, 1 changed MIR element): changed literal `2` → `3` at `shop::total/tail/args[0]` [semantics · code different]
-      stated by a1, not checked (a sentence on a scope); confirms the proposal of Semilla: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own)
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.changed(after::shop::total, "");`; a note of a1: a text states no line of Rust code (R130-1)
       affected bodies: shop::total (with 2 other edits of this body)
       graph: no graph change of its own
       equivalence: MIR changes alone; the body: MIR changes
@@ -83,7 +82,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     `panic!("seven")` at `shop::total/S1/then/S0` (src/lib.rs:6): expansion added: `macro panic` (crate std): 1 line(s) of code; the step adds the call or its input
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 8 changed line(s) with no proposal; 0 proposed by Semilla (0 statements)
+remaining diff: 0 hunk(s), 0 of 8 changed line(s) with no proposal; 8 proposed by Semilla (3 statements)
 === positions
 ◆ f1 add (a1, i1; R90.2-3, 4 new MIR elements): added early exit `if x > 100 { return 200; }` at `shop::total/S0` [semantics · code different]
     lines: src/lib.rs:2-4
