@@ -50,6 +50,9 @@ pub(crate) struct Reach {
     pub callees: BTreeSet<String>,
     /// The code that the driver cannot examine.
     pub gaps: Vec<String>,
+    /// [R128-2] The drop glue of each type of the workspace that the body drops or gives to
+    /// generic code.
+    pub glue: Vec<crate::graph::glue::GlueUse>,
 }
 
 /// The path of an item of a different crate, with the name of that crate first (batch 5y, C4).
@@ -540,6 +543,7 @@ pub(crate) fn body_reach(owner: rustc_public::DefId, body: &Body) -> Reach {
             seen: HashSet::new(),
             seen_real: HashSet::new(),
             real_drops: BTreeSet::new(),
+            glue: crate::graph::glue::GlueFound::default(),
         };
         for block in &body.blocks {
             scan.note_block(block);
@@ -560,6 +564,8 @@ struct BodyScan<'a, 'tcx> {
     seen_real: HashSet<Ty<'tcx>>,
     /// The def paths of the types that the body drops itself.
     real_drops: BTreeSet<String>,
+    /// [R128-2] The types of the workspace whose glue the body can run.
+    glue: crate::graph::glue::GlueFound<'tcx>,
 }
 
 impl BodyScan<'_, '_> {
@@ -602,10 +608,12 @@ impl BodyScan<'_, '_> {
         }
         let site = if def_id.is_local() { Site::LocalCall } else { Site::ExternCall };
         let before = reach.drops.clone();
+        let glue = crate::graph::glue::Glue { tcx, typing: self.typing };
         for inner in args.skip_binder().types() {
             note_types(tcx, inner, site, reach);
             // Generic code can drop a value of each type that it knows.
             note_drops(tcx, self.typing, inner, reach, &mut self.seen);
+            glue.record(inner, &mut self.glue);
         }
         // D9: the cause of these types is this call. It is not a drop in the body.
         let new: Vec<String> = reach.drops.difference(&before).map(|(path, _)| path.clone()).collect();
@@ -622,13 +630,13 @@ impl BodyScan<'_, '_> {
         // The drops of the body itself have their own list of seen types: a type
         // that a call gave before is a real drop here.
         let mut real = Reach::default();
-        note_drops(
-            self.tcx,
-            self.typing,
-            rustc_internal::internal(self.tcx, ty),
-            &mut real,
-            &mut self.seen_real,
-        );
+        let ty = rustc_internal::internal(self.tcx, ty);
+        note_drops(self.tcx, self.typing, ty, &mut real, &mut self.seen_real);
+        crate::graph::glue::Glue {
+            tcx: self.tcx,
+            typing: self.typing,
+        }
+        .record(ty, &mut self.glue);
         self.real_drops.extend(real.drops.iter().map(|(path, _)| path.clone()));
         self.reach.drops.extend(real.drops);
         for gap in real.gaps {
@@ -641,6 +649,7 @@ impl BodyScan<'_, '_> {
     fn finish(mut self) -> Reach {
         let real_drops = &self.real_drops;
         self.reach.drop_calls.retain(|path, _| !real_drops.contains(path));
+        self.reach.glue = self.glue.into_list();
         self.reach
     }
 }

@@ -446,20 +446,41 @@ fn instance_callers(map: &mut crate::mirmap::MirMap<'_>, outcome: &crate::StepOu
         .collect()
 }
 
-/// [R124-3] The words of an equal-MIR verdict whose MIR texts are equal and whose inlined callee
-/// changes (R84.1-2); a list of quoted body names follows.
-pub const CHANGED_CALLEE: &str = "the same MIR text; a changed callee: ";
+/// [R128-1] The first words of an equal-MIR verdict whose MIR texts are equal and whose named
+/// definitions change; the words of each kind that changes follow, joined by "; ".
+pub const SAME_TEXT: &str = "the same MIR text; ";
 
-/// [R124-3] The words of an equal-MIR verdict whose MIR texts are equal and whose named constant
-/// changes its value (R64.5-2); a list of quoted constant paths follows.
-pub const CHANGED_CONSTANT: &str = "the same MIR text; a constant that it names changes or has no value to compare: ";
+/// [R124-3] The words of the changed callees of an equal-MIR verdict (R84.1-2); a list of quoted
+/// body names follows.
+pub const CHANGED_CALLEE: &str = "a changed callee: ";
 
-/// [R124-3] The quoted names of a verdict text that starts with `words` (one of
-/// [`CHANGED_CALLEE`] and [`CHANGED_CONSTANT`]): the names that the check of the oracle found.
+/// [R128-2] The words of the changed drop glue of an equal-MIR verdict; a list of quoted paths of
+/// the types follows.
+pub const CHANGED_GLUE: &str = "a changed drop glue: ";
+
+/// [R124-3] The words of the changed constants of an equal-MIR verdict (R64.5-2); a list of quoted
+/// constant paths follows.
+pub const CHANGED_CONSTANT: &str = "a constant that it names changes or has no value to compare: ";
+
+/// [R124-3] The quoted names of the kind `words` (one of [`CHANGED_CALLEE`], [`CHANGED_GLUE`], and
+/// [`CHANGED_CONSTANT`]) in a verdict text that starts with [`SAME_TEXT`]: the names that the
+/// check of the oracle found. A name follows the words of its kind or the ", " after a name of
+/// that kind.
+#[must_use]
 pub fn verdict_names(verdict: &Verdict, words: &str) -> Vec<String> {
     let Verdict::MirChanges(text) = verdict else { return Vec::new() };
-    let Some(list) = text.strip_prefix(words) else { return Vec::new() };
-    list.split('`').skip(1).step_by(2).map(str::to_string).collect()
+    let Some(list) = text.strip_prefix(SAME_TEXT) else { return Vec::new() };
+    let mut inside = false;
+    list.split('`')
+        .enumerate()
+        .filter_map(|(at, piece)| {
+            if at % 2 == 0 {
+                inside = piece.ends_with(words) || (inside && piece == ", ");
+                return None;
+            }
+            inside.then(|| piece.to_string())
+        })
+        .collect()
 }
 
 /// The most characters of the source text of a cause.

@@ -25,6 +25,9 @@ mod predict;
 #[path = "oracle_pair.rs"]
 mod pair;
 
+#[path = "oracle_refs.rs"]
+pub(crate) mod refs;
+
 #[path = "oracle_checked.rs"]
 mod checked;
 
@@ -2522,42 +2525,6 @@ pub(crate) fn changed_names(old: &EquivSide, new: &EquivSide, renames: &[(String
     changed
 }
 
-/// The changed callees of a pair of records (design 61.10, defect 1): each callee of the two
-/// bodies that is in the set to inline, also through an instance and through the trait method
-/// of a changed impl method.
-fn changed_callees(
-    a: &semilla_normal::BodyRecord,
-    b: &semilla_normal::BodyRecord,
-    changed: &std::collections::BTreeSet<String>,
-    trait_methods: &BTreeMap<String, String>,
-    rename: &impl Fn(&str) -> String,
-) -> Vec<String> {
-    let mut found: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
-    let mut note = |callee: String| {
-        if changed.contains(&callee) {
-            found.insert(callee.clone());
-        }
-        for (method, of) in trait_methods {
-            if *of == callee && changed.contains(method) {
-                found.insert(method.clone());
-            }
-        }
-    };
-    for (record, old) in [(a, true), (b, false)] {
-        let map = |text: &str| if old { rename(text) } else { text.to_string() };
-        for callee in &record.callees {
-            note(map(callee));
-        }
-        for instance in &record.inst {
-            note(map(&instance.g));
-            for (_, resolved) in &instance.c {
-                note(map(resolved));
-            }
-        }
-    }
-    found.into_iter().collect()
-}
-
 /// [R84.1-1] The equal-MIR check of one query (design 84): the two records are equal if the N0
 /// texts are equal after the rename map of the step, no callee is in the closure of the changed
 /// bodies (R84.1-2), and each constant that the texts name by its path has the same values
@@ -2580,21 +2547,15 @@ fn equal_mir(
             text.to_string()
         }
     };
-    let callees = changed_callees(a, b, &closure.must_inline, &closure.trait_methods, &rename_text);
-    let consts = changed_consts(Some(&a.cv), Some(&b.cv));
-    let quoted = |list: Vec<String>| list.iter().map(|name| format!("`{name}`")).collect::<Vec<_>>().join(", ");
-    let verdict = if !semilla_normal::same_after_renames(a, b, if with_renames { renames } else { &[] }) {
-        Verdict::MirChanges(String::new())
-    } else if !callees.is_empty() {
-        Verdict::MirChanges(format!("{}{}", semilla_verify::equiv::CHANGED_CALLEE, quoted(callees)))
-    } else if !consts.is_empty() {
-        Verdict::MirChanges(format!(
-            "{}{}",
-            semilla_verify::equiv::CHANGED_CONSTANT,
-            quoted(consts.into_iter().map(|(path, _, _)| path).collect())
-        ))
+    let scope = refs::ReferenceScope {
+        changed: &closure.must_inline,
+        trait_methods: &closure.trait_methods,
+        rename: &rename_text,
+    };
+    let verdict = if semilla_normal::same_after_renames(a, b, if with_renames { renames } else { &[] }) {
+        scope.changed_of(a, b).verdict()
     } else {
-        Verdict::Equivalent("equal MIR".into())
+        Verdict::MirChanges(String::new())
     };
     Some(Answer {
         verdict,
@@ -2640,9 +2601,15 @@ impl PairCheck<'_> {
         } else {
             forms::Rename::Same
         };
-        // An equal text is a proof only if each constant item that the two texts name by its
-        // path has the same values (design 64, part D, R64.5-2).
-        if equal_proof && rename.text(&a.text) == b.text && changed_consts(Some(&a.cv), Some(&b.cv)).is_empty() {
+        // An equal text is a proof only if each definition that the two texts name by reference
+        // is equal (R128-1): the callees that the caller checks, and the drop glue and the
+        // constant values (design 64, part D, R64.5-2) that this check reads.
+        let refs = refs::ReferenceScope {
+            changed: &std::collections::BTreeSet::new(),
+            trait_methods: &BTreeMap::new(),
+            rename: &|text: &str| rename.text(text),
+        };
+        if equal_proof && rename.text(&a.text) == b.text && refs.changed_of(a, b).is_empty() {
             return pair::answer(Verdict::Equivalent("equal MIR".into()));
         }
         // [R66.10-5] The budget stops only the costly part: the compare of two equal MIR texts

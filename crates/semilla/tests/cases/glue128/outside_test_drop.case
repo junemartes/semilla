@@ -1,0 +1,70 @@
+note: design 128 (R128-1, R128-2): a body of an integration test target drops a value whose glue changes and calls a changed function of the library (another crate of the workspace); before, it was "equivalent (proved by equal MIR)"
+=== both Cargo.toml
+[package]
+name = "k"
+version = "0.1.0"
+edition = "2021"
+=== old src/lib.rs
+pub struct Opts {
+    pub width: u32,
+    pub name: String,
+}
+
+impl Opts {
+    pub fn new(width: u32) -> Opts {
+        Opts { width, name: String::new() }
+    }
+}
+=== new src/lib.rs
+pub struct Opts {
+    pub width: u32,
+    pub name: String,
+    pub label: Option<String>,
+}
+
+impl Opts {
+    pub fn new(width: u32) -> Opts {
+        Opts { width, name: String::new(), label: None }
+    }
+}
+=== both tests/outside.rs
+#[test]
+fn outside_one() {
+    let opts = k::Opts::new(7);
+    assert_eq!(opts.width, 7);
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
+    MIR changes with no claim: `k::Opts::new` (src/lib.rs:8): a type of the signature changes (the type `Opts` changes: `k::Opts`: + `label: Option < String >`): `#[same(k::Opts::new)] fn new(width: u32) -> bool { let old = before::k::Opts::new(width); let new = after::k::Opts::new(width); true }`; a difference: `#[change(k::Opts::new)] fn new_change() -> bool { … }` or `#[different(k::Opts::new)] fn new_different() -> bool { … }`
+    MIR changes with no claim: `outside::outside_one` (tests/outside.rs:2): the same MIR text; a changed callee: `k::Opts::new`; a changed drop glue: `k::Opts`; no template: test, bench, or example code (the intent crate links the libraries only, design 78)
+  changed lines: 3; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 3; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 3 (2 statements); no proposal: 0 (0 hunks); changed nodes: 3 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 1 in the section of R92.4-1
+  real edits:
+  item `k::Opts.label`:
+  ◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies; 2 nodes): field `k::Opts.label` added: `Option < String >` (the public API can change: a different crate can use the item) [added · code different]
+      proposed by Semilla, not confirmed by the agent: a new shape of the data: a field, a variant, or the members of a type change; Semilla does not derive the relation of the old and the new values; to confirm it: `s.added("k::Opts.label", "");`
+      equivalence: MIR changes
+      ! public API: the compare does not cover the code of a different crate
+  item `k::Opts::new`:
+  ◆ f2 replace (Semilla; R90.2-2, 2 changed MIR elements): changed statement `k::Opts::new/tail`: `Opts { width , name : String :: new () }` → `Opts { width , name : String :: new () , label : None }` [added · code different]
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.changed("k::Opts::new", "");`
+      affected bodies: k::Opts::new
+      graph: same graph (the edit keeps the control flow)
+  cover: each of the 3 changed line(s) is in a fact
+  map check: 2 compiled difference(s): 1 direct, 1 indirect, 0 with no cause in the source; 0 mismatch(es)
+    indirect: `outside::outside_one` (tests/outside.rs:2): possible cause f2, f1 (it calls a changed body; the drop glue of a type that it drops changes)
+  control flow: 2 bodies
+    k::Opts::new (src/lib.rs:8): same graph (the edit keeps the control flow); MIR changes
+    outside::outside_one (tests/outside.rs:2): same structure: 1 changed `drop` point; no edit in the body; MIR changes (the same MIR text; a changed callee: `k::Opts::new`; a changed drop glue: `k::Opts`)
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+remaining diff: 0 hunk(s), 0 of 3 changed line(s) with no proposal; 3 proposed by Semilla (2 statements)
+=== positions
+◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies; 2 nodes): field `k::Opts.label` added: `Option < String >` (the public API can change: a different crate can use the item) [added · code different]
+    lines: src/lib.rs:4
+◆ f2 replace (Semilla; R90.2-2, 2 changed MIR elements): changed statement `k::Opts::new/tail`: `Opts { width , name : String :: new () }` → `Opts { width , name : String :: new () , label : None }` [added · code different]
+    lines: src/lib.rs:9, src/lib.rs:-8

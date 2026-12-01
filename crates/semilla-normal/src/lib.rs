@@ -140,6 +140,10 @@ pub struct BodyRecord {
     /// For the `drop` method of a `Drop` impl: the type (only at N0).
     #[serde(default)]
     pub drop_of: Option<String>,
+    /// [R128-2] The drop glue of each type of the workspace that the body drops or gives to
+    /// generic code (only at N0). The MIR text names the type, not its glue.
+    #[serde(rename = "gl", default, skip_serializing_if = "Vec::is_empty")]
+    pub glue: Vec<GlueUse>,
     /// The functions that the body can call from a block that its start block reaches after
     /// the constant conditions fold, through its closures: the def paths (only at N0, not for a
     /// closure).
@@ -277,6 +281,20 @@ pub fn renamed_digest(record: &BodyRecord, renames: &[(String, String)]) -> inde
         Some(facts) if renames.is_empty() || !index::may_rename(&facts.paths, renames) => facts.text,
         _ => index::digest(&paths::rename_cow(&record.text, renames)),
     }
+}
+
+/// [R128-2] The drop glue of one type of the workspace, from the driver: the type, the path of
+/// its definition, the drop function of its `Drop` impl (the name of its body record), and each
+/// field that needs a drop with its type. A field whose type is of the workspace has its own
+/// entry in the list of the body.
+#[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct GlueUse {
+    pub t: String,
+    pub a: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub d: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub p: Vec<String>,
 }
 
 /// One instance of a generic body (design 61, part B).

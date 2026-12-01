@@ -45,9 +45,9 @@ accepted: step 0 "the change" stored in group G1 "the change"
 build check: passes (the build of the compiled check)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed bodies: 1 equal MIR, 0 explained by claims, 1 MIR changes with no claim
+  changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
+    MIR changes with no claim: `depot::consume` (src/lib.rs:13): the same MIR text; a changed drop glue: `depot::Request`; a type of the signature changes (the type `Request` changes: `depot::Request`: + `params: Option < Cow < 'static , str > >`): `#[same(depot::consume)] fn consume(request_before:… (246 characters more; `semilla expand --step 0` shows the full line) …nsume_change() -> bool { … }` or `#[different(depot::consume)] fn consume_different() -> bool { … }`
     MIR changes with no claim: `depot::make` (src/lib.rs:9): a type of the signature changes (the type `Request` changes: `depot::Request`: + `params: Option < Cow < 'static , str > >`): `#[same(depot::make)] fn make(id: u32) -> bool { let old = before::depot::make(id); let new = after::depot::make(id); true }`; a difference: `#[change(depot::make)] fn make_change() -> bool { … }` or `#[different(depot::make)] fn make_different() -> bool { … }`
-    equal MIR: `depot::consume` (src/lib.rs:13)
   changed lines: 3; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 3; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 3 (2 statements); no proposal: 0 (0 hunks); changed nodes: 3 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 1 in the section of R92.4-1
   real edits:
   item `depot::Request.params`:
@@ -61,9 +61,10 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       affected bodies: depot::make
       graph: same graph (the edit keeps the control flow)
   cover: each of the 3 changed line(s) is in a fact
-  map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  map check: 2 compiled difference(s): 1 direct, 1 indirect, 0 with no cause in the source; 0 mismatch(es)
+    indirect: `depot::consume` (src/lib.rs:13): possible cause f1 (the drop glue of a type that it drops changes)
   control flow: 2 bodies
-    depot::consume (src/lib.rs:13): same structure: 1 changed `drop` point; no edit in the body; equivalent (proved by equal MIR)
+    depot::consume (src/lib.rs:13): same structure: 1 changed `drop` point; no edit in the body; MIR changes (the same MIR text; a changed drop glue: `depot::Request`)
     depot::make (src/lib.rs:9): same graph (the edit keeps the control flow); MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 

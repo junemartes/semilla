@@ -420,7 +420,7 @@ impl Causes<'_> {
                 .into_iter()
                 .map(|callee| Key {
                     name: callee,
-                    item: None,
+                    item: self.index.item_of_name(callee),
                     one_side: false,
                     uses: Default::default(),
                     fields: fields::BodyFields::default(),
@@ -429,6 +429,21 @@ impl Causes<'_> {
                 .flat_map(|callee| self.own_entries(&callee))
                 .collect(),
             "it calls a changed body",
+        );
+        // [R128-3] The drop glue of a type changes with the entries that change the type: a
+        // field or a variant (a member changes its parent, rule 3 of design 44), on the side of
+        // either record. The drop function of a `Drop` impl is a callee above. The glue is a body
+        // that the compiler makes and that no compare of an entry sees, so an entry with the
+        // compare "no code" counts here, as on the dependences that read a MIR place (R120.1-2).
+        let glue = self.verdict_names(name, crate::equiv::CHANGED_GLUE);
+        add(
+            self.facts
+                .iter()
+                .zip(&self.changed)
+                .filter(|(fact, changed)| placed(fact) && changed.items.iter().any(|items| glue.iter().any(|ty| items.contains(ty))))
+                .map(|(fact, _)| fact.id.clone())
+                .collect(),
+            "the drop glue of a type that it drops changes",
         );
     }
 
