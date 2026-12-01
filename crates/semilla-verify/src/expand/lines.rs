@@ -468,12 +468,10 @@ impl<'p> Pass<'p> {
                 "; the expansion of {shown_call} changes ({})",
                 semilla_core::budget::expansion_command(place, self.outcome.report.step)
             );
-            for body in self
-                .flow
-                .bodies
-                .iter_mut()
-                .filter(|body| at_call(body) && body.line.contains("no edit in the body") && !body.line.contains("; the expansion of "))
-            {
+            for body in self.flow.bodies.iter_mut().filter(|body| {
+                let no_edit = body.line.contains("no edit in the body") || body.line.contains("(R124-9)");
+                at_call(body) && no_edit && !body.line.contains("; the expansion of ")
+            }) {
                 body.line.push_str(&mark);
             }
         }

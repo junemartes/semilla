@@ -58,7 +58,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   cover: each of the 4 changed line(s) is in a fact
   map check: 0 compiled difference(s): 0 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   control flow: 1 body
-    depot::run (src/lib.rs:9): same structure: 1 changed check; no edit in the body; equivalent (proved by equal MIR)
+    depot::run (src/lib.rs:9): same structure: 1 changed check; the only edit of the body is a renamed path of f1 (R124-9); equivalent (proved by equal MIR)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
   ! spotlight: module of a macro input: `depot::unix` (`src/unix.rs`) has its line `pub mod unix;` in the input of the macro call `depot::pick!#0` (`src/lib.rs:6`); Semilla does not expand the macro, so it does not know if the build has this module
 

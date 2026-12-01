@@ -9,7 +9,10 @@
 //! the function, and no closure of the made item has the name of a closure of the function.
 //!
 //! The compiler gives the origin, with no name list: the span of the made item comes from the
-//! expansion of an attribute macro, and the span of the other item does not.
+//! expansion of an attribute macro, and the span of the other item does not. [R124-5] The other
+//! item can come from the expansion of a different macro kind (a `macro_rules!` call that
+//! writes `#[test] fn $name`): the outer expansion of its span is that macro, not the attribute
+//! macro, so the function and its descriptor are still two items.
 
 use std::collections::HashMap;
 
@@ -30,13 +33,12 @@ pub(crate) struct Rename {
 }
 
 /// One named item of the crate: its module, its name, its kind, and the attribute macro whose
-/// expansion makes its span (`None`: the span is not from an attribute macro).
+/// expansion makes its span (`None`: the outer expansion of the span is not an attribute macro).
 struct Named {
     def: LocalDefId,
     key: (DefId, rustc_span::Symbol),
     kind: DefKind,
     made_by: Option<rustc_span::Symbol>,
-    expanded: bool,
 }
 
 impl Twins {
@@ -57,7 +59,6 @@ impl Twins {
                     key,
                     kind: tcx.def_kind(def),
                     made_by,
-                    expanded: span.from_expansion(),
                 })
             })
             .collect();
@@ -69,7 +70,8 @@ impl Twins {
     }
 
     /// The made items of one group of items with one module and one name: an item from an
-    /// attribute macro whose kind differs from the kind of an item of the source in the group.
+    /// attribute macro whose kind differs from the kind of an item of the group that no attribute
+    /// macro makes (an item of the source, or of the expansion of a `macro_rules!` call).
     fn made_in(group: &[&Named]) -> Vec<(LocalDefId, String)> {
         group
             .iter()
@@ -77,7 +79,7 @@ impl Twins {
                 let name = item.made_by?;
                 group
                     .iter()
-                    .any(|other| !other.expanded && other.kind != item.kind)
+                    .any(|other| other.made_by.is_none() && other.kind != item.kind)
                     .then(|| (item.def, name.to_string()))
             })
             .collect()
@@ -123,7 +125,42 @@ impl Rename {
 
 #[cfg(test)]
 mod tests {
-    use super::Rename;
+    use super::{DefKind, Named, Rename, Twins};
+    use rustc_span::Symbol;
+    use rustc_span::def_id::{CRATE_DEF_ID, DefIndex, LocalDefId};
+
+    /// One item of a group `k::tests::t` with its own def index.
+    fn named(index: u32, kind: DefKind, made_by: Option<&str>) -> Named {
+        Named {
+            def: LocalDefId {
+                local_def_index: DefIndex::from_u32(index),
+            },
+            key: (CRATE_DEF_ID.to_def_id(), Symbol::intern("t")),
+            kind,
+            made_by: made_by.map(Symbol::intern),
+        }
+    }
+
+    #[test]
+    fn a_made_descriptor_is_a_twin_of_a_function_that_no_attribute_macro_makes() {
+        rustc_span::create_default_session_globals_then(|| {
+            let static_kind = DefKind::Static {
+                safety: rustc_hir::Safety::Safe,
+                mutability: rustc_ast::Mutability::Not,
+                nested: false,
+            };
+            // The function of a `#[test]` that a `macro_rules!` call writes: its span is from an
+            // expansion, but not from an attribute macro.
+            let function = named(1, DefKind::Fn, None);
+            let descriptor = named(2, static_kind, Some("test"));
+            let made = Twins::made_in(&[&function, &descriptor]);
+            assert_eq!(made, [(descriptor.def, "test".to_string())]);
+            // Negative: two items of one kind, or an item with no item of a different kind.
+            assert_eq!(Twins::made_in(&[&descriptor]), Vec::<(LocalDefId, String)>::new());
+            let second = named(3, static_kind, None);
+            assert_eq!(Twins::made_in(&[&second, &descriptor]), Vec::<(LocalDefId, String)>::new());
+        });
+    }
 
     /// A record with the name first, as the records of the driver.
     #[derive(serde::Serialize)]

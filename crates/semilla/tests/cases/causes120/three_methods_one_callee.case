@@ -1,4 +1,5 @@
 note: R120.1-1, negative (control): three inherent methods of `Tool` go into a trait impl; the compare pairs the removed and the added bodies of `a`, so `use_a` (no edit, it calls `a`) has equal MIR and no indirect line
+must_match: map check mismatch \(part 1, a defect of Semilla\): the compiled code differs at `depot::use_a` \(src/lib\.rs:25\), and the map has no entry there
 === both Cargo.toml
 [package]
 name = "depot"
@@ -116,7 +117,9 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       proposed by Semilla, not confirmed by the agent: syntax only: no MIR element (added); Semilla found no partner; to confirm it: `s.added(after::depot::Ops, "");`
       ! public API: the compare does not cover the code of a different crate
   cover: each of the 14 changed line(s) is in a fact
-  map check: 6 compiled difference(s): 6 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  map check: 7 compiled difference(s): 6 direct, 0 indirect, 0 with no cause in the source; 1 mismatch(es)
+  the map check finds 1 mismatch(es) (an alarm: the compiled diff does not match the map; the map is not complete, and the step is not rejected):
+  ! map check mismatch (part 1, a defect of Semilla): the compiled code differs at `depot::use_a` (src/lib.rs:25), and the map has no entry there
   control flow: 7 bodies
     <depot::Tool as depot::Ops>::a (src/lib.rs:12): graph added: 2 points, 1 arrow
     <depot::Tool as depot::Ops>::b (src/lib.rs:16): graph added: 4 points, 3 arrows
@@ -127,7 +130,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     depot::use_a (src/lib.rs:25): same structure: 1 changed call target; no edit in the body; MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 14 changed line(s) with no proposal; 14 proposed by Semilla (6 statements)
+remaining diff: 0 hunk(s), 0 of 14 changed line(s) with no proposal; 14 proposed by Semilla (6 statements); the map is not complete: 1 mismatch(es) of the map check
 === positions
 ◆ f2 delete (Semilla; R90.2-3, a body of the old MIR only): removed `depot::Tool::a` (the public API changes: a different crate can no longer use the item) [removed · code different]
     lines: src/lib.rs:-6

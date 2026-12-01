@@ -1330,22 +1330,29 @@ struct Group {
     no_digest: bool,
 }
 
+/// The module of the crate `test` that defines the descriptor types of a `#[test]` function. The
+/// driver prints each path by its definition (R111.8-1), so a descriptor type prints as
+/// `test::types::TestDesc`, not by its re-export `test::TestDesc`.
+pub const TEST_TYPES: &str = "test::types";
+
 /// Normalizes the `TestDesc` const of a `#[test]` function `name`:
 /// - It removes the source position. The position is for the test report only (like a panic
 ///   location, design 18), so it is not behavior.
 /// - It prints the test name (a string) as the def path of the test, so that the rename map of
 ///   a `rename` claim applies to it.
 fn without_test_positions<'a>(text: &'a str, name: &str) -> std::borrow::Cow<'a, str> {
-    if !text.contains("adt test::TestDesc fields {") {
+    let desc = format!("adt {TEST_TYPES}::TestDesc fields {{");
+    let test_name = format!("adt {TEST_TYPES}::TestName ");
+    if !text.contains(&desc) {
         return std::borrow::Cow::Borrowed(text);
     }
     let lines: Vec<String> = text
         .lines()
         .map(|line| {
-            if line.contains("adt test::TestName ") {
+            if line.contains(&test_name) {
                 return test_name_as_path(line, name);
             }
-            if !line.contains("adt test::TestDesc fields {") {
+            if !line.contains(&desc) {
                 return line.to_string();
             }
             mask_positions(line)
@@ -1380,12 +1387,12 @@ fn test_name_as_path(line: &str, name: &str) -> String {
 
 /// Replaces the values of the four position fields of one `TestDesc` line (`start_line`,
 /// `start_col`, `end_line`, `end_col`) with `_`. The driver prints each field with its name
-/// (`test::TestDesc.start_line: const usize = 12`). Each other field (`ignore`, `should_panic`,
+/// (`test::types::TestDesc.start_line: const usize = 12`). Each other field (`ignore`, `should_panic`,
 /// the name) stays.
 fn mask_positions(line: &str) -> String {
     let mut out = line.to_string();
     for field in ["start_line", "start_col", "end_line", "end_col"] {
-        let key = format!("test::TestDesc.{field}: const usize = ");
+        let key = format!("{TEST_TYPES}::TestDesc.{field}: const usize = ");
         let Some(found) = out.find(&key) else { continue };
         let value = found + key.len();
         let digits = out[value..].chars().take_while(char::is_ascii_digit).count();

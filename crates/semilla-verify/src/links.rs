@@ -151,6 +151,21 @@ pub(crate) fn parents(ws: &Workspace, path: &str) -> Vec<String> {
     out
 }
 
+/// The smallest item of one of the kinds whose range holds `item` in its file: the `impl` or the
+/// trait of a member.
+pub(crate) fn enclosing<'w>(ws: &'w Workspace, item: &semilla_syntax::Item, kinds: &[ItemKind]) -> Option<&'w semilla_syntax::Item> {
+    ws.items
+        .values()
+        .filter(|other| {
+            kinds.contains(&other.kind)
+                && other.file == item.file
+                && other.path != item.path
+                && (other.line_start, other.col_start) <= (item.line_start, item.col_start)
+                && (item.line_end, item.col_end) <= (other.line_end, other.col_end)
+        })
+        .min_by_key(|other| other.line_end - other.line_start)
+}
+
 impl<'a> Places<'a> {
     /// The items of the two sides by file, the smallest item first.
     pub(crate) fn new(sides: [&'a Workspace; 2]) -> Places<'a> {
@@ -274,22 +289,10 @@ impl<'a> Links<'a> {
                 // An added or a removed member of an `impl` (rule 3).
                 if matches!(edit.kind, EditKind::ItemAdded | EditKind::ItemRemoved)
                     && let Some(item) = ws.items.get(&anchor.item)
+                    && let Some(container) = enclosing(ws, item, &[ItemKind::Impl])
                 {
-                    let container = ws
-                        .items
-                        .values()
-                        .filter(|other| {
-                            other.kind == ItemKind::Impl
-                                && other.file == item.file
-                                && other.path != item.path
-                                && (other.line_start, other.col_start) <= (item.line_start, item.col_start)
-                                && (item.line_end, item.col_end) <= (other.line_end, other.col_end)
-                        })
-                        .min_by_key(|other| other.line_end - other.line_start);
-                    if let Some(container) = container {
-                        let key = links.key(side, &container.path);
-                        links.changed.entry(key).or_default().edits.insert(index);
-                    }
+                    let key = links.key(side, &container.path);
+                    links.changed.entry(key).or_default().edits.insert(index);
                 }
             }
         }

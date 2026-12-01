@@ -530,7 +530,7 @@ fn an_ignored_test_changes_the_test_descriptor() {
     // T5 (trial 2, A5d): `#[ignore]` sets the `ignore` field of the `TestDesc` const. The const
     // and the test function have one name. The N3 record of the function must not hide the N2
     // record of the const.
-    let desc = |ignore: bool, line: u32| format!("fn _() -> test::TestDescAndFn {{\n{}\n}}", test_desc(ignore, line, ""));
+    let desc = |ignore: bool, line: u32| format!("fn _() -> test::types::TestDescAndFn {{\n{}\n}}", test_desc(ignore, line, ""));
     let body = "fn _() -> () {\n_0 = k::f() -> bb1;\n}";
     let inlined = "fn _() -> () {\n_0 = const ();\n}";
     let side = |ignore: bool, line: u32| {
@@ -548,7 +548,7 @@ fn an_ignored_test_changes_the_test_descriptor() {
     let results = compare(&side(false, 10), &side(false, 11), &no_renames(), &[]);
     assert!(matches!(status_of(&results, "k::tests::t"), BodyStatus::Equal { .. }), "{results:?}");
     // Only the four position fields are masked: another `usize` constant on the line counts.
-    let extra = |n: u32| test_desc(false, 1, &format!(", test::TestDesc.z_extra: const usize = {n}"));
+    let extra = |n: u32| test_desc(false, 1, &format!(", test::types::TestDesc.z_extra: const usize = {n}"));
     let results = compare(
         &levels(vec![record("k::tests::u", "n0", &extra(1), &[])]),
         &levels(vec![record("k::tests::u", "n0", &extra(2), &[])]),
@@ -565,7 +565,7 @@ fn a_renamed_test_has_the_new_name_in_its_descriptor() {
     let hex = |text: &str| crate::hash::hex(text.as_bytes());
     let desc = |name: &str| {
         format!(
-            "fn _() -> test::TestDescAndFn {{\n_1 = adt test::TestName variant test::TestName::StaticTestName fields {{test::TestName::StaticTestName.0: const &str = [0000 @0=memory [{}] align 1 Not] align 8 Mut}};\n{}\n}}",
+            "fn _() -> test::types::TestDescAndFn {{\n_1 = adt test::types::TestName variant test::types::TestName::StaticTestName fields {{test::types::TestName::StaticTestName.0: const &str = [0000 @0=memory [{}] align 1 Not] align 8 Mut}};\n{}\n}}",
             hex(name),
             test_desc(false, 1, "")
         )
@@ -576,14 +576,14 @@ fn a_renamed_test_has_the_new_name_in_its_descriptor() {
     let results = compare(&before, &after, &renames, &[]);
     assert!(matches!(status_of(&results, "k::tests::u"), BodyStatus::Equal { .. }), "{results:?}");
     // Another string in the name is not a path: the line stays.
-    let other = "_1 = adt test::TestName variant test::TestName::StaticTestName fields {test::TestName::StaticTestName.0: x};";
+    let other = "_1 = adt test::types::TestName variant test::types::TestName::StaticTestName fields {test::types::TestName::StaticTestName.0: x};";
     assert_eq!(test_name_as_path(other, "k::t"), other);
 }
 
 /// A `TestDesc` aggregate in the form of the driver (batch 5e: the fields by name, sorted).
 fn test_desc(ignore: bool, line: u32, extra: &str) -> String {
     format!(
-        "_5 = adt test::TestDesc fields {{test::TestDesc.compile_fail: const bool = false, test::TestDesc.end_col: const usize = 29, test::TestDesc.end_line: const usize = {line}, test::TestDesc.ignore: const bool = {ignore}, test::TestDesc.ignore_message: _2, test::TestDesc.name: _1, test::TestDesc.no_run: const bool = false, test::TestDesc.should_panic: _3, test::TestDesc.source_file: const &str = [file], test::TestDesc.start_col: const usize = 8, test::TestDesc.start_line: const usize = {line}, test::TestDesc.test_type: _4{extra}}};"
+        "_5 = adt test::types::TestDesc fields {{test::types::TestDesc.compile_fail: const bool = false, test::types::TestDesc.end_col: const usize = 29, test::types::TestDesc.end_line: const usize = {line}, test::types::TestDesc.ignore: const bool = {ignore}, test::types::TestDesc.ignore_message: _2, test::types::TestDesc.name: _1, test::types::TestDesc.no_run: const bool = false, test::types::TestDesc.should_panic: _3, test::types::TestDesc.source_file: const &str = [file], test::types::TestDesc.start_col: const usize = 8, test::types::TestDesc.start_line: const usize = {line}, test::types::TestDesc.test_type: _4{extra}}};"
     )
 }
 

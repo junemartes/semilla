@@ -149,7 +149,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   cover: each of the 6 changed line(s) is in a fact
   map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   control flow: 2 bodies
-    depot::mode_name (src/lib.rs:23): graph changes: +2 arrows, −2 arrows; no edit in the body; equivalent (proved by equal MIR)
+    depot::mode_name (src/lib.rs:23): graph changes: +2 arrows, −2 arrows; the only edit of the body is a renamed path of f1, f2 (R124-9); equivalent (proved by equal MIR)
     depot::start (src/lib.rs:24): same graph (the edit keeps the control flow); MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 

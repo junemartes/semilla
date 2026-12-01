@@ -1,0 +1,98 @@
+note: R124-5, control (the mechanism did not show): `use std::vec::Vec;` becomes `extern crate alloc; use alloc::{vec, vec::Vec};` (the same type `Vec` by the compiler), and the type `Bag` gets a field; the indirect line of `count` (it names `Vec`) lists only the field entry, not the entry of a `use` line
+=== both Cargo.toml
+[package]
+name = "k"
+version = "0.1.0"
+edition = "2021"
+=== both .gitignore
+/.semilla/
+=== old src/lib.rs
+use std::vec::Vec;
+
+pub struct Bag {
+    pub items: Vec<u32>,
+}
+
+pub fn count(bag: Bag) -> usize {
+    let items: Vec<u32> = bag.items;
+    items.len()
+}
+=== new src/lib.rs
+extern crate alloc;
+use alloc::{vec, vec::Vec};
+
+pub struct Bag {
+    pub items: Vec<u32>,
+    pub name: String,
+}
+
+pub fn count(bag: Bag) -> usize {
+    let items: Vec<u32> = bag.items;
+    items.len()
+}
+
+pub fn one() -> Vec<u32> {
+    vec![1]
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
+    MIR changes with no claim: `k::count` (src/lib.rs:9): a type of the signature changes (the type `Bag` changes: `k::Bag`: + `name: String`): `#[same(k::count)] fn count(bag_before: before::k::Bag, bag_after: after::k::Bag) -> bool { !(same(&bag_before, &bag_after)) || after::k::count(bag_after) == before::k::count(bag_before) }`; a difference: `#[change(k::count)] fn count_change() -> bool { … }` or `#[different(k::count)] fn count_different() -> bool { … }`
+    MIR changes with no claim: `k::one` (src/lib.rs:14): an added body: `#[new(k::one)] fn one_new() -> bool { let new = after::k::one(); true }`
+  changed lines: 8; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 8; guaranteed by Semilla: 1 (1 entry, 1 follow other entries); proposed by Semilla: 7 (4 statements); no proposal: 0 (0 hunks); changed nodes: 6 in 5 entries, 2 real edits, 0 not mapped; control-flow changes: 14 in entries (11 implicit), 4 in the section of R92.4-1
+  real edits:
+  item `k::Bag.name`:
+  ◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies; 2 nodes): field `k::Bag.name` added: `String` (the public API can change: a different crate can use the item) [added · code different]
+      proposed by Semilla, not confirmed by the agent: a new shape of the data: a field, a variant, or the members of a type change; Semilla does not derive the relation of the old and the new values; to confirm it: `s.added("k::Bag.name", "");`
+      affected bodies: k::count
+      through: `k::Bag` (1 body), `k::Bag.name` (1 body), `k::count` (1 body)
+      graph: no graph change of its own
+      ! public API: the compare does not cover the code of a different crate
+  item `k::one`:
+  ◆ f5 add (Semilla; R90.2-3, a body of the new MIR only): added `k::one` (the public API changes: a different crate can now use the item) [added · code different]
+      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `k::one`; Semilla found no partner; to confirm it: `s.added(after::k::one, "");`
+      affected bodies: k::one
+      graph: +1 body, +2 calls (implicit), +1 alignment check (implicit), +1 null pointer check (implicit), +1 panic (`vec![1]`, implicit), +1 return, +7 arrows (6 implicit)
+      control flow: + graph of `k::one`: 7 points, 7 arrows (semilla expand --step 0)
+      ! public API: the compare does not cover the code of a different crate
+  compiled code that changes with no edit:
+  body `k::count` (src/lib.rs:9): graph: +1 drop (`alloc::string::String`), +2 arrows, −1 arrow (no entry: no changed node, R98.4-1); the compiled code of the body is in the list of f1
+      control flow: + drop `alloc::string::String` (src/lib.rs:12): → return
+      control flow: + arrow drop `items: alloc::vec::Vec<u32>` (src/lib.rs:12) → drop `alloc::string::String` (src/lib.rs:12)
+      control flow: − arrow drop `items: alloc::vec::Vec<u32>` (src/lib.rs:-10) → return (src/lib.rs:-10)
+  syntax only:
+  item `k::extern crate alloc`:
+  ◆ f4 add, syntax only (Semilla; R90.2-6, no MIR element; the matcher): added `k::extern crate alloc` [added · no code]
+      proposed by Semilla, not confirmed by the agent: syntax only: no MIR element (added); Semilla found no partner; to confirm it: `s.added("k::extern crate alloc", "");`
+  item `k::use#0`:
+  ◆ f2 delete, syntax only (Semilla; R90.2-6, no MIR element; the matcher): removed `use` line: `use std::vec::Vec;` in `k` [import · code equal]
+      follows the uses of its names: a `use` line that changes only because other entries add or remove the uses of its names (a new form of the `use` lines: each name of the line stays imported in its module)
+  ◆ f3 add, syntax only (Semilla; R92.3-1, no MIR element and no partner; reached from `k::Bag.items`, `k::count` (the name record)): added `use` line: `use alloc::{vec, vec::Vec};` in `k` [import · no compare]
+      proposed by Semilla, not confirmed by the agent: a changed `use` line, and the compiled code of `k::count` that reads it changes (R111.2-2): a name can resolve to another item; to confirm it: `s.added("k::use#0", "");`
+      note: no compare: the entry has no MIR element of its own (R123-1); the compiled code of `k::count` that reads it changes
+  cover: each of the 8 changed line(s) is in a fact
+  map check: 2 compiled difference(s): 1 direct, 1 indirect, 0 with no cause in the source; 0 mismatch(es)
+    indirect: `k::count` (src/lib.rs:9): possible cause f1 (the body names a changed symbol)
+  control flow: 2 bodies
+    k::count (src/lib.rs:9): graph changes: +1 drop, +2 arrows, −1 arrow; no edit in the body; MIR changes
+    k::one (src/lib.rs:14): graph added: 7 points, 7 arrows
+  expansions: 1 added
+    `vec![1]` at `k::one/tail` (src/lib.rs:15): expansion added: `macro vec` (crate alloc): 2 line(s) of code; the step adds the call or its input
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+remaining diff: 0 hunk(s), 0 of 8 changed line(s) with no proposal; 7 proposed by Semilla (4 statements)
+=== positions
+◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies; 2 nodes): field `k::Bag.name` added: `String` (the public API can change: a different crate can use the item) [added · code different]
+    lines: src/lib.rs:6
+◆ f5 add (Semilla; R90.2-3, a body of the new MIR only): added `k::one` (the public API changes: a different crate can now use the item) [added · code different]
+    lines: src/lib.rs:13-16
+◆ f4 add, syntax only (Semilla; R90.2-6, no MIR element; the matcher): added `k::extern crate alloc` [added · no code]
+    lines: src/lib.rs:1
+◆ f2 delete, syntax only (Semilla; R90.2-6, no MIR element; the matcher): removed `use` line: `use std::vec::Vec;` in `k` [import · code equal]
+    lines: src/lib.rs:-1
+◆ f3 add, syntax only (Semilla; R92.3-1, no MIR element and no partner; reached from `k::Bag.items`, `k::count` (the name record)): added `use` line: `use alloc::{vec, vec::Vec};` in `k` [import · no compare]
+    lines: src/lib.rs:2

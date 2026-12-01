@@ -2585,10 +2585,11 @@ fn equal_mir(
     let verdict = if !semilla_normal::same_after_renames(a, b, if with_renames { renames } else { &[] }) {
         Verdict::MirChanges(String::new())
     } else if !callees.is_empty() {
-        Verdict::MirChanges(format!("the same MIR text; a changed callee: {}", quoted(callees)))
+        Verdict::MirChanges(format!("{}{}", semilla_verify::equiv::CHANGED_CALLEE, quoted(callees)))
     } else if !consts.is_empty() {
         Verdict::MirChanges(format!(
-            "the same MIR text; a constant that it names changes or has no value to compare: {}",
+            "{}{}",
+            semilla_verify::equiv::CHANGED_CONSTANT,
             quoted(consts.into_iter().map(|(path, _, _)| path).collect())
         ))
     } else {
@@ -3214,7 +3215,7 @@ impl BodyOracle for NormalOracle {
     }
 
     fn tests(&self, step: &Step) -> Result<Option<[std::collections::BTreeSet<String>; 2]>> {
-        // A `#[test]` function has a constant with its name and the type `test::TestDescAndFn`
+        // A `#[test]` function has a constant with its name and the type `test::types::TestDescAndFn`
         // (batch 6a, B2). The N0 records of each checked configuration have it.
         let mut sides = [std::collections::BTreeSet::new(), std::collections::BTreeSet::new()];
         for config in self.checked(step)? {
@@ -3225,7 +3226,11 @@ impl BodyOracle for NormalOracle {
                         .get("n0")
                         .into_iter()
                         .flatten()
-                        .filter(|record| record.text.starts_with("fn _() -> test::TestDescAndFn"))
+                        .filter(|record| {
+                            record
+                                .text
+                                .starts_with(&format!("fn _() -> {}::TestDescAndFn", semilla_normal::TEST_TYPES))
+                        })
                         .map(|record| record.name.clone()),
                 );
             }

@@ -131,8 +131,8 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   control flow: 5 bodies
     depot::a (src/lib.rs:6): graph changes: explained by f3 (5 graph changes); MIR changes
     depot::b (src/lib.rs:7): graph changes: explained by f3 (5 graph changes); MIR changes
-    depot::tests::t_limit (src/lib.rs:19): same structure: 1 changed condition, 1 changed panic call; no edit in the body; equivalent (proved by equal MIR); the expansion of `assert_eq!(cap(), 10)` changes (semilla expand src/lib.rs:19 --step 0)
-    depot::uses_limit (src/lib.rs:12): same structure: 1 changed check; no edit in the body; equivalent (proved by equal MIR)
+    depot::tests::t_limit (src/lib.rs:19): same structure: 1 changed condition, 1 changed panic call; the only edit of the body is a renamed path of f2 (R124-9); equivalent (proved by equal MIR); the expansion of `assert_eq!(cap(), 10)` changes (semilla expand src/lib.rs:19 --step 0)
+    depot::uses_limit (src/lib.rs:12): same structure: 1 changed check; the only edit of the body is a renamed path of f2 (R124-9); equivalent (proved by equal MIR)
     depot::wrap (src/lib.rs:9): graph changes: +1 check, +1 panic, +3 arrows, −1 arrow; MIR changes
   expansions: 1 changed, 1 equal
     `assert_eq!(cap(), 10)` at `depot::tests::t_limit/S0` (src/lib.rs:19): expansion changed: `macro assert_eq` (crate core): changed path `limit` → `cap` at `expansion/S0/body/S0/scrutinee/elems[0]/operand/callee` [semantics]; the input of the call changes

@@ -77,9 +77,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: + call `double` (tests/suite/beta.rs:3): return → branch `assert_eq!(shop::double(3), 6)`
       control flow: + branch `assert_eq!(shop::double(3), 6)` (tests/suite/beta.rs:3): false → panic `assert_eq!(shop::double(3), 6)`, true → return
   cover: each of the 4 changed line(s) is in a fact
-  map check: 2 compiled difference(s): 0 direct, 2 indirect, 0 with no cause in the source; 0 mismatch(es)
-    indirect: `suite::beta::four` (tests/suite/beta.rs:2): possible cause f1, f2 (the entry adds or removes the body)
-    indirect: `suite::beta::six` (tests/suite/beta.rs:2): possible cause f1, f3 (the entry adds or removes the body)
+  map check: 2 compiled difference(s): 2 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   control flow: 2 bodies
     suite::beta::four (tests/suite/beta.rs:2): graph removed: 5 points, 4 arrows; no edit in the body
     suite::beta::six (tests/suite/beta.rs:2): graph added: 5 points, 4 arrows; no edit in the body

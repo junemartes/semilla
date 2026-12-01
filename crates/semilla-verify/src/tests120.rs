@@ -1,5 +1,7 @@
 //! The unit tests of the causes of the compiled differences (design 106.22 and 120).
 
+use std::collections::BTreeMap;
+
 use super::*;
 
 /// An entry that lists `depot::use_a` among its affected bodies, with a compare and the
@@ -25,6 +27,10 @@ struct Check {
     changed: Vec<Changed>,
     pairs: Vec<crate::typepair::Checked>,
     uses: [BTreeSet<String>; 2],
+    /// [R124-1] The entries whose edits are each a plain comment.
+    comments: BTreeSet<String>,
+    /// [R124-3] The verdicts of the equal-MIR check.
+    verdicts: std::collections::BTreeMap<String, Vec<(String, crate::equiv::Verdict)>>,
 }
 
 impl Check {
@@ -45,6 +51,8 @@ impl Check {
             places: crate::links::Places::new([&workspace, &workspace]),
             pairs: &self.pairs,
             sides: [&workspace, &workspace],
+            comments: self.comments.clone(),
+            verdicts: &self.verdicts,
         }
         .indirect(&Key {
             name: "depot::use_a",
@@ -62,6 +70,8 @@ fn changed(edits: [usize; 1], old: Option<&str>, new: Option<&str>) -> Changed {
         edits: edits.into_iter().collect(),
         items: [old, new].map(|item| item.map(str::to_string).into_iter().collect()),
         fields: fields::FieldChange::default(),
+        comment: false,
+        members: false,
     }
 }
 
@@ -164,4 +174,110 @@ fn the_item_that_defines_a_body_is_each_prefix_of_its_path_or_of_its_self_type()
     assert_eq!(parents("main"), Vec::<String>::new());
     assert!(within("shop::f::{closure#0}", "shop::f"));
     assert!(!within("shop::fx", "shop::f"));
+}
+
+#[test]
+fn an_entry_whose_edits_are_each_a_plain_comment_is_no_cause_on_any_dependence() {
+    use semilla_core::Compare;
+    // The comment entry `f2` has a compare with compiled code and a symbol link to the body (a
+    // comment inside a struct whose derived code changes): it is still no cause.
+    let mut check = Check {
+        facts: vec![
+            entry("f1", Compare::CodeDifferent, &["depot::Pt"]),
+            entry("f2", Compare::CodeDifferent, &["depot::Pt"]),
+        ],
+        comments: std::iter::once("f2".to_string()).collect(),
+        ..Check::default()
+    };
+    assert_eq!(check.run(), (vec!["f1".to_string()], vec!["the body names a changed symbol"]));
+    // Negative: an entry with an edit that is not a comment stays a cause.
+    check.comments.clear();
+    assert_eq!(
+        check.run(),
+        (vec!["f1".to_string(), "f2".to_string()], vec!["the body names a changed symbol"])
+    );
+}
+
+#[test]
+fn a_body_with_equal_mir_text_and_a_changed_verdict_is_a_compiled_difference() {
+    use crate::equiv::Verdict;
+    let body = |status: crate::BodyStatus| crate::BodyComparison {
+        name: "depot::name".into(),
+        span: None,
+        status,
+        config: Vec::new(),
+        differs_in: Vec::new(),
+        equal_in: Vec::new(),
+        stopped: Vec::new(),
+        range: None,
+        elements: None,
+        graphs: Vec::new(),
+    };
+    let equal = body(crate::BodyStatus::Equal {
+        level: "n0".into(),
+        proof: Vec::new(),
+    });
+    let verdict = |verdict: Verdict| -> BTreeMap<String, Vec<(String, Verdict)>> {
+        std::iter::once(("depot::name".to_string(), vec![("dev".to_string(), verdict)])).collect()
+    };
+    let one = std::slice::from_ref(&equal);
+    // The body reads a static with a new value: the text is equal, and the check finds a change.
+    assert!(compiled_change(&equal, one, &verdict(Verdict::MirChanges("a constant".into()))));
+    let different = body(crate::BodyStatus::Different { cfg_changed: false });
+    assert!(compiled_change(&different, std::slice::from_ref(&different), &BTreeMap::new()));
+    // Negative: an equal text with no verdict, or with an equal verdict, is no difference.
+    assert!(!compiled_change(&equal, one, &BTreeMap::new()));
+    assert!(!compiled_change(&equal, one, &verdict(Verdict::Equivalent("equal MIR".into()))));
+    // Negative: two bodies of two targets with one name: the verdict is not known to be of this one.
+    let two = [equal.clone(), equal.clone()];
+    assert!(!compiled_change(&equal, &two, &verdict(Verdict::MirChanges("a constant".into()))));
+}
+
+#[test]
+fn an_added_or_a_removed_member_is_a_cause_only_of_a_body_that_names_the_member() {
+    use semilla_core::Compare;
+    // The three entries remove three methods of one `impl`; each links the body through the
+    // `impl`. The body calls only `area`.
+    let member = |edit: usize, item: &str| Changed {
+        members: true,
+        ..changed([edit], Some(item), None)
+    };
+    let mut check = Check {
+        facts: vec![
+            entry("f1", Compare::CodeDifferent, &["<depot::Sq as depot::Shape>"]),
+            entry("f2", Compare::CodeDifferent, &["<depot::Sq as depot::Shape>"]),
+        ],
+        changed: vec![member(0, "depot::<Sq as Shape>::area"), member(1, "depot::<Sq as Shape>::half")],
+        uses: [
+            ["depot::<Sq as Shape>", "depot::<Sq as Shape>::area"]
+                .into_iter()
+                .map(str::to_string)
+                .collect(),
+            BTreeSet::new(),
+        ],
+        ..Check::default()
+    };
+    assert_eq!(check.run(), (vec!["f1".to_string()], vec!["the body names a changed symbol"]));
+    // Negative: an entry with an edit that is not a member keeps the link of the `impl`.
+    check.changed[1].members = false;
+    assert_eq!(
+        check.run(),
+        (vec!["f1".to_string(), "f2".to_string()], vec!["the body names a changed symbol"])
+    );
+}
+
+#[test]
+fn the_names_of_an_equal_mir_verdict_are_the_changed_callees_or_the_changed_constants() {
+    use crate::equiv::{CHANGED_CALLEE, CHANGED_CONSTANT, Verdict, verdict_names};
+    let callee = Verdict::MirChanges(format!("{CHANGED_CALLEE}`depot::cap`, `depot::cap::{{closure#0}}`"));
+    assert_eq!(verdict_names(&callee, CHANGED_CALLEE), ["depot::cap", "depot::cap::{closure#0}"]);
+    let constant = Verdict::MirChanges(format!("{CHANGED_CONSTANT}`shop::NAMES`"));
+    assert_eq!(verdict_names(&constant, CHANGED_CONSTANT), ["shop::NAMES"]);
+    // Negative: the other words, a changed MIR text, and a proof give no name.
+    assert_eq!(verdict_names(&constant, CHANGED_CALLEE), Vec::<String>::new());
+    assert_eq!(verdict_names(&Verdict::MirChanges(String::new()), CHANGED_CALLEE), Vec::<String>::new());
+    assert_eq!(
+        verdict_names(&Verdict::Equivalent("equal MIR".into()), CHANGED_CALLEE),
+        Vec::<String>::new()
+    );
 }

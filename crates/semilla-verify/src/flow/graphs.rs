@@ -45,7 +45,9 @@ pub(super) fn apply_graphs(input: &crate::StepInput, outcome: &mut crate::StepOu
                 pass.add_outcome(found, &pair.config);
             }
         }
-        if let Some(result) = pass.into_result(item, old_item, edit) {
+        let renamed = old_item.as_deref().and_then(|old| rename_entry(outcome, old));
+        if let Some(mut result) = pass.into_result(item, old_item, edit) {
+            result.renamed = renamed;
             results.push(result);
         }
     }
@@ -231,6 +233,7 @@ impl BodyPass<'_, '_> {
             shown: body.shown.clone(),
             place: body.place.clone(),
             edit,
+            renamed: None,
             outcomes,
             consts,
             statics,
@@ -240,6 +243,29 @@ impl BodyPass<'_, '_> {
 }
 
 /// An outcome with no points, no elements, and no chart.
+/// [R124-9] The entry of the rename whose site is in the body of the old item `old`: the site
+/// table of the rename map has a place of the body, and the count of the sites of the body
+/// that follow the rename names the renamed item (design 54.17). The entry is the pair entry
+/// of the renamed item.
+fn rename_entry(outcome: &crate::StepOutcome, old: &str) -> Option<String> {
+    let renames = &outcome.renames;
+    renames.sites.as_ref()?.get(old).filter(|sites| !sites.is_empty())?;
+    let items: Vec<&String> = renames
+        .followed
+        .iter()
+        .filter(|(_, items)| items.get(old).is_some_and(|count| *count > 0))
+        .map(|(item, _)| item)
+        .collect();
+    let ids: Vec<&str> = outcome
+        .report
+        .facts
+        .iter()
+        .filter(|fact| fact.part == "identity" && fact.at.as_ref().is_some_and(|at| items.contains(&&at.item)))
+        .map(|fact| fact.id.as_str())
+        .collect();
+    (!ids.is_empty()).then(|| ids.join(", "))
+}
+
 fn plain(word: &str, summary: String, rank: FlowResult) -> Outcome {
     Outcome {
         points: [0, 0],
@@ -335,7 +361,12 @@ impl<'r> StepLines<'r> {
             );
         }
         if !result.edit && (first.rank != FlowResult::Same || result.kept) {
-            line.push_str("; no edit in the body");
+            match &result.renamed {
+                Some(entry) => {
+                    let _ = write!(line, "; the only edit of the body is a renamed path of {entry} (R124-9)");
+                }
+                None => line.push_str("; no edit in the body"),
+            }
         }
         if !result.edit && !result.consts.is_empty() {
             const_words(result, &mut line);

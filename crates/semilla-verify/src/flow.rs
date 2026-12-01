@@ -852,6 +852,9 @@ struct BodyResult {
     shown: String,
     place: String,
     edit: bool,
+    /// [R124-9] The entry of a rename whose site is in the body (the site table of the rename
+    /// map): with no other edit in the body, the rename is its only edit.
+    renamed: Option<String>,
     /// The distinct outcomes, the worst first.
     outcomes: Vec<Outcome>,
     /// The constants that the body reads with a changed value (design 64, part D).
@@ -1151,7 +1154,7 @@ pub(crate) fn apply(input: &crate::StepInput, oracle: &(impl crate::BodyOracle +
     // The changed instances of the generic bodies (design 61, part B).
     let renames: BTreeMap<String, String> = outcome.renames.items.iter().map(|(old, new)| (old.clone(), new.clone())).collect();
     let lines = oracle.instances(input.step, &renames);
-    crate::equiv::instance_lines(outcome, &lines);
+    crate::equiv::instance_lines(input, outcome, &lines);
 }
 
 /// [R98.1-1] The diff of the two graphs of a body (design 98), the places of the MIR elements of

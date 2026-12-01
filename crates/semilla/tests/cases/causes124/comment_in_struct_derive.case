@@ -1,0 +1,73 @@
+note: R124-1, positive: the struct `Pt` with `#[derive(PartialEq)]` gets a new field and, by a second edit, a comment line inside its braces; the comment entry has no compiled code, so it is never a possible cause of the derived `eq`
+=== both Cargo.toml
+[package]
+name = "k"
+version = "0.1.0"
+edition = "2021"
+=== both .gitignore
+/.semilla/
+=== old src/lib.rs
+#[derive(PartialEq)]
+pub struct Pt {
+    pub x: u32,
+    pub y: u32,
+}
+
+pub fn same(a: &Pt, b: &Pt) -> bool {
+    a == b
+}
+=== new src/lib.rs
+#[derive(PartialEq)]
+pub struct Pt {
+    // The first axis.
+    pub x: u32,
+    pub y: u32,
+    pub z: u32,
+}
+
+pub fn same(a: &Pt, b: &Pt) -> bool {
+    a == b
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
+    MIR changes with no claim: `<k::Pt as core::cmp::PartialEq>::eq` (src/lib.rs:1): the full compare: `#[same(<k::Pt as core::cmp::PartialEq>::eq)] fn eq_same() {}`; a difference: `#[change(<k::Pt as core::cmp::PartialEq>::eq)] fn eq_change() -> bool { … }` or `#[different(<k::Pt as core::cmp::PartialEq>::eq)] fn eq_different() -> bool { … }`
+  changed lines: 2; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 1 open difference(s) (R119-10); changed nodes: 3 in 2 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 5 in the section of R92.4-1
+  real edits:
+  item `k::Pt.z`:
+  ◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies; 2 nodes): field `k::Pt.z` added: `u32` (the public API can change: a different crate can use the item) [added · code different]
+      proposed by Semilla, not confirmed by the agent: a new shape of the data: a field, a variant, or the members of a type change; Semilla does not derive the relation of the old and the new values; to confirm it: `s.changed("k::Pt", ""); s.changed("k::Pt.z", "");`
+      affected bodies: <k::Pt as core::cmp::PartialEq>::eq
+      through: `k::Pt` (1 body)
+      graph: no graph change of its own
+      expansion: derived `PartialEq` of `k::Pt`: expansion changed: added operand `&& self.z == other.z` at `k::<Pt as ::core::cmp::PartialEq>::eq/tail` [semantics] (also the change of f2)
+      expanded code: open: it comes from f1, and no fact explains f1: `self  .x … self  .y   ==` → `self  .x … self  .y` in the expanded code of `derive!` at src/lib.rs:1 (R119-10)
+      ! public API: the compare does not cover the code of a different crate
+  compiled code that changes with no edit:
+  body `<k::Pt as core::cmp::PartialEq>::eq` (src/lib.rs:1): graph: +1 branch (`PartialEq: pub y: u32`), +3 arrows, −1 arrow (no entry: no changed node, R98.4-1); the compiled code of the body is in the list of f1
+      control flow: + branch `PartialEq: pub y: u32` (src/lib.rs:1): false → return, true → return
+      control flow: + arrow branch `PartialEq: pub x: u32` (src/lib.rs:1) → branch `PartialEq: pub y: u32` (src/lib.rs:1) (true)
+      control flow: − arrow branch `PartialEq: pub x: u32` (src/lib.rs:-1) → return (src/lib.rs:-1) (true)
+  syntax only:
+  item `k::Pt`:
+  ◆ f2 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): added comment `// The first axis.` [docs · no code]
+      guaranteed by Semilla: syntax only: no MIR element (docs)
+  cover: each of the 2 changed line(s) is in a fact
+  map check: 1 compiled difference(s): 0 direct, 1 indirect, 0 with no cause in the source; 0 mismatch(es)
+    indirect: `<k::Pt as core::cmp::PartialEq>::eq` (src/lib.rs:1): possible cause f1 (the body names a changed symbol; the expansion of a macro call)
+  control flow: 1 body
+    <k::Pt as core::cmp::PartialEq>::eq (src/lib.rs:1): graph changes: +1 branch, +3 arrows, −1 arrow; no edit in the body; MIR changes; the expansion of derive `PartialEq` changes (semilla expand src/lib.rs:1 --step 0)
+  expansions: 1 changed
+    derive `PartialEq` at `k::Pt` (src/lib.rs:1): expansion changed: `derive PartialEq` (crate core): added operand `&& self.z == other.z` at `k::<Pt as ::core::cmp::PartialEq>::eq/tail` [semantics]; the input of the call changes
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 2 proposed by Semilla (1 statement)
+=== positions
+◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies; 2 nodes): field `k::Pt.z` added: `u32` (the public API can change: a different crate can use the item) [added · code different]
+    lines: src/lib.rs:3, src/lib.rs:6
+◆ f2 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): added comment `// The first axis.` [docs · no code]
+    lines: src/lib.rs:3

@@ -46,7 +46,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       equivalence: `shop::sum`: MIR changes: the same MIR text; a changed callee: `shop::sum::{closure#0}`
       equivalence: `shop::sum::{closure#0} { fetch(fetch(a).await).await + 1 }`: MIR changes
   cover: each of the 2 changed line(s) is in a fact
-  map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  map check: 2 compiled difference(s): 2 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   control flow: 2 bodies
     shop::sum (src/lib.rs:5): same graph; MIR changes (the same MIR text; a changed callee: `shop::sum::{closure#0}`)
     shop::sum::{closure#0} { fetch(fetch(a).await).await + 1 } (src/lib.rs:5): graph changes: +1 await, +1 call, 1 changed check, +3 arrows, −1 arrow; MIR changes

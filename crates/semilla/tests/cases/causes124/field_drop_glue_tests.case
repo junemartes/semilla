@@ -1,0 +1,153 @@
+note: R124-3, positive: the struct `Opts` (with a destructor) gets a new field on a new line, so each test below it moves one line; the descriptor of each test that a macro makes had the line of the test in its compiled code (the driver prints the type `test::types::TestDesc` by its definition, and the mask of the test positions read `test::TestDesc`), so the two tests were map check mismatches with no class; the position of a test is no behavior, so only `Opts::new` differs
+=== both Cargo.toml
+[package]
+name = "k"
+version = "0.1.0"
+edition = "2021"
+=== both .gitignore
+/.semilla/
+=== old src/lib.rs
+use std::borrow::Cow;
+
+pub struct Opts {
+    pub width: u32,
+    pub name: Cow<'static, str>,
+}
+
+impl Opts {
+    pub fn new(width: u32) -> Opts {
+        Opts { width, name: Cow::Borrowed("x") }
+    }
+}
+
+pub fn wide(width: u32) -> bool {
+    let opts = Opts::new(width);
+    opts.width > 8
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    macro_rules! width_test {
+        ($name:ident, $w:expr) => {
+            #[test]
+            fn $name() {
+                let opts = Opts::new($w);
+                assert_eq!(opts.width, $w);
+            }
+        };
+    }
+
+    width_test!(by_macro_one, 5);
+    width_test!(by_macro_two, 6);
+
+    #[test]
+    fn plain_one() {
+        let opts = Opts::new(3);
+        assert_eq!(opts.width, 3);
+    }
+
+    #[test]
+    fn plain_two() {
+        let opts = Opts::new(4);
+        let moved = opts;
+        assert!(moved.width > 1);
+    }
+}
+=== new src/lib.rs
+use std::borrow::Cow;
+
+pub struct Opts {
+    pub width: u32,
+    pub name: Cow<'static, str>,
+    pub label: Option<Cow<'static, str>>,
+}
+
+impl Opts {
+    pub fn new(width: u32) -> Opts {
+        Opts { width, name: Cow::Borrowed("x"), label: None }
+    }
+}
+
+pub fn wide(width: u32) -> bool {
+    let opts = Opts::new(width);
+    opts.width > 8
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    macro_rules! width_test {
+        ($name:ident, $w:expr) => {
+            #[test]
+            fn $name() {
+                let opts = Opts::new($w);
+                assert_eq!(opts.width, $w);
+            }
+        };
+    }
+
+    width_test!(by_macro_one, 5);
+    width_test!(by_macro_two, 6);
+
+    #[test]
+    fn plain_one() {
+        let opts = Opts::new(3);
+        assert_eq!(opts.width, 3);
+    }
+
+    #[test]
+    fn plain_two() {
+        let opts = Opts::new(4);
+        let moved = opts;
+        assert!(moved.width > 1);
+    }
+}
+=== both tests/outside.rs
+use k::Opts;
+
+#[test]
+fn outside_one() {
+    let opts = Opts::new(7);
+    assert_eq!(opts.width, 7);
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
+    MIR changes with no claim: `k::Opts::new` (src/lib.rs:10): a type of the signature changes (the type `Opts` changes: `k::Opts`: + `label: Option < Cow < 'static , str > >`): `#[same(k::Opts::new)] fn new(width: u32) -> bool { let old = before::k::Opts::new(width); let new = after::k::Opts::new(width); true }`; a difference: `#[change(k::Opts::new)] fn new_change() -> bool { … }` or `#[different(k::Opts::new)] fn new_different() -> bool { … }`
+  changed lines: 3; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 3; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 3 (2 statements); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 4 open difference(s) (R119-10); changed nodes: 3 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
+  real edits:
+  item `k::Opts.label`:
+  ◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies; 2 nodes): field `k::Opts.label` added: `Option < Cow < 'static , str > >` (the public API can change: a different crate can use the item) [added · code different]
+      proposed by Semilla, not confirmed by the agent: a new shape of the data: a field, a variant, or the members of a type change; Semilla does not derive the relation of the old and the new values; to confirm it: `s.added("k::Opts.label", "");`
+      equivalence: MIR changes
+      ! public API: the compare does not cover the code of a different crate
+  item `k::Opts::new`:
+  ◆ f2 replace (Semilla; R90.2-2, 2 changed MIR elements): changed statement `k::Opts::new/tail`: `Opts { width , name : Cow :: Borrowed ("x") }` → `Opts { width , name : Cow :: Borrowed ("x") , label : None }` [added · code different]
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.changed("k::Opts::new", "");`
+      affected bodies: k::Opts::new
+      graph: same graph (the edit keeps the control flow)
+  cover: each of the 3 changed line(s) is in a fact
+  map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  control flow: 1 body
+    k::Opts::new (src/lib.rs:10): same graph (the edit keeps the control flow); MIR changes
+  expansions: 2 changed, 6 equal
+    2 calls: expansion changed: `attribute macro test` (crate core): only the context of the call changes: a value that the macro makes at the call (`#[test]`); the context of the call changes: `k::tests::plain_one`, `k::tests::plain_two` (semilla expand --step 0)
+  expanded code with no entry: open: no source edit: the call moves from src/lib.rs:36 to src/lib.rs:37, and code that the compiler makes at a call can hold the place of the call (R119-13; chain: #[test] (crate `core`)): `pub static plain_one : test ::TestDescAndFn  = … start_line :  37usize ,` → `pub static plain_one : test ::TestDescAndFn  = … start_line :  38usize ,` in the expanded code of `test!` at src/lib.rs:37 (R119-10)
+  expanded code with no entry: open: no source edit: the call moves from src/lib.rs:42 to src/lib.rs:43, and code that the compiler makes at a call can hold the place of the call (R119-13; chain: #[test] (crate `core`)): `pub static plain_two : test ::TestDescAndFn  = … start_line :  43usize ,` → `pub static plain_two : test ::TestDescAndFn  = … start_line :  44usize ,` in the expanded code of `test!` at src/lib.rs:43 (R119-10)
+  expanded code with no entry: open: no source edit: the call moves from src/lib.rs:33 to src/lib.rs:34, and code that the compiler makes at a call can hold the place of the call (R119-13; chain: width_test! (src/lib.rs:24) < #[test] (crate `core`)): `pub static by_macro_one : test ::TestDescAndFn  = … start_line :  33usize ,` → `pub static by_macro_one : test ::TestDescAndFn  = … start_line :  34usize ,` in the expanded code of `width_test!` at src/lib.rs:34 (R119-10)
+  expanded code with no entry: … 1 more (semilla expand --macros --step 0)
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+remaining diff: 0 hunk(s), 0 of 3 changed line(s) with no proposal; 3 proposed by Semilla (2 statements)
+=== positions
+◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies; 2 nodes): field `k::Opts.label` added: `Option < Cow < 'static , str > >` (the public API can change: a different crate can use the item) [added · code different]
+    lines: src/lib.rs:6
+◆ f2 replace (Semilla; R90.2-2, 2 changed MIR elements): changed statement `k::Opts::new/tail`: `Opts { width , name : Cow :: Borrowed ("x") }` → `Opts { width , name : Cow :: Borrowed ("x") , label : None }` [added · code different]
+    lines: src/lib.rs:11, src/lib.rs:-10

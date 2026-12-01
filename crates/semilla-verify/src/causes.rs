@@ -6,7 +6,7 @@
 //! the symbol links, the expansions of the macro calls, the reverse call graph). It searches
 //! for no new cause, and it changes no entry, no owner, and no line of the remaining diff.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use semilla_core::Fact;
 use semilla_core::causes::{CauseClass, CompiledCauses, CompiledDifference};
@@ -43,6 +43,10 @@ struct Causes<'a> {
     pairs: &'a [crate::typepair::Checked],
     /// The two sides of the step.
     sides: [&'a semilla_syntax::Workspace; 2],
+    /// [R124-1] The ids of the entries whose edits are each a plain comment.
+    comments: BTreeSet<String>,
+    /// [R124-3] The verdicts of the equal-MIR check of each body, by the name of the body.
+    verdicts: &'a BTreeMap<String, Vec<(String, crate::equiv::Verdict)>>,
 }
 
 /// [R120.2-1] The edits of one entry and the items that they change on each side: the item of
@@ -55,6 +59,12 @@ struct Changed {
     items: [BTreeSet<String>; 2],
     /// [R120.8-1] The fields that the entry changes.
     fields: fields::FieldChange,
+    /// [R124-1] True if each edit of the entry is a plain comment: a plain comment is no token
+    /// of the compiler, so no compiled code and no macro input holds it.
+    comment: bool,
+    /// [R124-4] True if each edit of the entry that can change a definition adds or removes a
+    /// member of an `impl` or a trait (the entry is no pair of the step).
+    members: bool,
 }
 
 impl Changed {
@@ -90,18 +100,52 @@ impl Changed {
                     crate::links::parents(sides[side], &anchor.item)
                         .into_iter()
                         .chain(std::iter::once(anchor.item.clone()))
+                        .chain(assoc_type_container(sides[side], &anchor.item))
                 })
                 .chain(pair[side].clone())
                 .collect()
         });
         let fields = fields::FieldChange::of(counted(), sides, old.is_some());
-        Changed { edits, items, fields }
+        let members = old.is_none()
+            && counted().next().is_some()
+            && counted().all(|edit| {
+                let added = matches!(edit.kind, semilla_syntax::EditKind::ItemAdded | semilla_syntax::EditKind::ItemRemoved);
+                let member = [&edit.before, &edit.after].into_iter().zip(sides).any(|(anchor, ws)| {
+                    anchor.as_ref().and_then(|anchor| ws.items.get(&anchor.item)).is_some_and(|item| {
+                        crate::links::enclosing(ws, item, &[semilla_syntax::ItemKind::Impl, semilla_syntax::ItemKind::Trait]).is_some()
+                    })
+                });
+                added && member
+            });
+        let comment = !edits.is_empty()
+            && edits.iter().all(|edit| {
+                outcome
+                    .edits
+                    .get(*edit)
+                    .is_some_and(|edit| edit.kind == semilla_syntax::EditKind::Comment)
+            });
+        Changed {
+            edits,
+            items,
+            fields,
+            comment,
+            members,
+        }
     }
 
     /// True if the entry changes an item that a body uses on one of the two sides.
     fn used_by(&self, key: &Key) -> bool {
         self.items.iter().zip(&key.uses).any(|(items, uses)| !items.is_disjoint(uses))
     }
+}
+
+/// [R124-8] The `impl` or the trait that holds an associated type. The compiler normalizes
+/// `Self::Item` in each body of the `impl` to the type of the member, so a changed associated
+/// type changes its container for the bodies inside it. The container of a member is the
+/// smallest `impl` or trait whose range holds it (rule 3 of design 44).
+fn assoc_type_container(ws: &semilla_syntax::Workspace, path: &str) -> Option<String> {
+    let item = ws.items.get(path).filter(|item| item.kind == semilla_syntax::ItemKind::Type)?;
+    crate::links::enclosing(ws, item, &[semilla_syntax::ItemKind::Impl, semilla_syntax::ItemKind::Trait]).map(|container| container.path.clone())
 }
 
 /// True when `name` is `body` or a nested body of it (`f::{closure#0}` is a part of `f`).
@@ -159,16 +203,19 @@ fn parents(name: &str) -> Vec<String> {
 }
 
 /// The possible causes of one indirect difference and the words of their dependences.
-#[derive(Default)]
-struct Found {
+struct Found<'s> {
     causes: Vec<String>,
     by: Vec<&'static str>,
+    /// [R124-1] The entries that are never a cause: each edit of the entry is a plain comment.
+    comments: &'s BTreeSet<String>,
 }
 
-impl Found {
+impl Found<'_> {
     /// [R120.1-1] Adds the entries of one dependence. Each entry is in the list one time (two
-    /// macro calls or two callees of one body can name one entry).
+    /// macro calls or two callees of one body can name one entry). [R124-1] An entry whose
+    /// edits are each a plain comment is no cause on any dependence.
     fn add(&mut self, ids: Vec<String>, words: &'static str) {
+        let ids: Vec<String> = ids.into_iter().filter(|id| !self.comments.contains(id)).collect();
         if ids.is_empty() {
             return;
         }
@@ -204,11 +251,19 @@ impl Causes<'_> {
     }
 
     /// True if an entry names a body through a changed symbol: a symbol link of the entry
-    /// (design 44), or an item that it changes on the side of the body (R120.2-1). [R120.8-1] For
+    /// (design 44), or an item that it changes on the side of the body (R120.2-1). [R124-4] For
+    /// an entry that only adds or removes members, the body must name a member item. [R120.8-1] For
     /// an entry that changes only fields, a link through the type or through a function (whose
     /// signature names the type) counts only when the fields can change the compiled code of the
     /// body; a link through a constant or a static (rustc evaluates it) always counts.
     fn names(&self, fact: &Fact, changed: &Changed, key: &Key) -> bool {
+        // [R124-4] An added or a removed member changes its `impl` for the symbol links (rule 3
+        // of design 44), and a call names the `impl` that it resolves through. So the link of
+        // the `impl` names each member of it. The body uses the member only when it names the
+        // member item itself.
+        if changed.members {
+            return changed.used_by(key);
+        }
         let links: Vec<&String> = fact
             .through
             .iter()
@@ -261,9 +316,14 @@ impl Causes<'_> {
     /// the body among their affected bodies (the widest dependence) count only when no other
     /// dependence names an entry. Each entry shows one time.
     fn indirect(&self, key: &Key) -> (Vec<String>, Vec<&'static str>) {
-        let mut found = Found::default();
+        let mut found = Found {
+            causes: Vec::new(),
+            by: Vec::new(),
+            comments: &self.comments,
+        };
         self.used(key, &mut found);
-        // An added or a removed body: the entries that list it add or remove it.
+        // A body of one side that only entries "syntax only" list (R124-2): the macro call adds
+        // or removes it.
         if key.one_side {
             found.add(self.own_entries(key), "the entry adds or removes the body");
         }
@@ -346,12 +406,14 @@ impl Causes<'_> {
         );
         // The call graph of the compiler gives the changed callee; the entries with an edit in the
         // callee are the causes, not each entry that lists the callee.
+        let inlined = self.verdict_names(name, crate::equiv::CHANGED_CALLEE);
         let callees: BTreeSet<&str> = self
             .flow
             .reached
             .iter()
             .filter(|reached| reached.name == name)
             .filter_map(|reached| reached.chain.rsplit(" → ").next())
+            .chain(inlined.iter().map(String::as_str))
             .collect();
         add(
             callees
@@ -391,13 +453,43 @@ impl Causes<'_> {
         uses
     }
 
+    /// [R124-3] The names that the equal-MIR check of a body finds in one configuration or more:
+    /// the changed callees that it inlines, or the constants with a new value.
+    fn verdict_names(&self, body: &str, words: &str) -> Vec<String> {
+        let names: BTreeSet<String> = self
+            .verdicts
+            .get(body)
+            .into_iter()
+            .flatten()
+            .flat_map(|(_, verdict)| crate::equiv::verdict_names(verdict, words))
+            .collect();
+        names.into_iter().collect()
+    }
+
     /// The class of one compared body that is not equal.
     fn difference(&self, body: &crate::BodyComparison) -> CompiledDifference {
+        let item = self.index.item_of(body);
+        let mut uses = self.uses(body);
+        // [R124-8] A nested body (a closure) is a part of the function of its source item: it
+        // uses the `impl` or the trait that holds that function, as the function does.
+        for (side, uses) in uses.iter_mut().enumerate() {
+            let held = item.as_ref().and_then(|item| self.sides[side].items.get(item));
+            let container = held
+                .and_then(|held| crate::links::enclosing(self.sides[side], held, &[semilla_syntax::ItemKind::Impl, semilla_syntax::ItemKind::Trait]));
+            uses.extend(container.map(|container| container.path.clone()));
+        }
+        // [R124-3] A body with an equal MIR text uses each constant whose new value its
+        // equal-MIR check finds, on each side.
+        let equal_text = matches!(body.status, crate::BodyStatus::Equal { .. });
+        let constants = self.verdict_names(&body.name, crate::equiv::CHANGED_CONSTANT);
+        for uses in &mut uses {
+            uses.extend(constants.iter().cloned());
+        }
         let key = Key {
             name: &body.name,
-            item: self.index.item_of(body),
+            item,
             one_side: matches!(body.status, crate::BodyStatus::BeforeOnly | crate::BodyStatus::AfterOnly),
-            uses: self.uses(body),
+            uses,
             fields: fields::BodyFields::of(body.elements.as_ref(), &self.places, self.sides),
         };
         let place = body
@@ -409,7 +501,13 @@ impl Causes<'_> {
             place,
             ..CompiledDifference::default()
         };
-        if self.edit(&key) {
+        // [R124-3] An edit in a body with an equal MIR text changes none of its own code: the
+        // change comes from a callee or a constant, so the class is not direct. A nested body of
+        // the body (its closure, its coroutine) is a part of it: when each changed callee is one,
+        // an edit in the body is its direct cause.
+        let inlined = self.verdict_names(&body.name, crate::equiv::CHANGED_CALLEE);
+        let nested = !inlined.is_empty() && inlined.iter().all(|callee| within(callee, &body.name));
+        if (!equal_text || nested) && self.edit(&key) {
             // The entries of a direct difference are the entries of its edits; the map check
             // reads them (each one "syntax only" is a mismatch of part 2).
             found.causes = self
@@ -424,6 +522,17 @@ impl Causes<'_> {
                 .filter(|fact| fact.section() == Some(1) && key.listed(fact.affected.iter()))
                 .map(|fact| fact.id.clone())
                 .collect();
+            return found;
+        }
+        // [R124-2] A body of one side is added or removed with its item: it is a direct part of
+        // each entry that lists it (the entry that adds or removes the item). An entry "syntax
+        // only" (a macro call, R92.3-1) has no code of its own: a body that only such entries
+        // list comes from the expansion, and the dependences below give its causes (the code of
+        // a changed macro definition, the macro call).
+        let own = self.own_entries(&key);
+        let code = self.facts.iter().any(|fact| own.contains(&fact.id) && !fact.syntax_only);
+        if key.one_side && code {
+            found.causes = own;
             return found;
         }
         let (causes, by) = self.indirect(&key);
@@ -506,6 +615,13 @@ pub(crate) fn apply(input: &crate::StepInput, outcome: &mut crate::StepOutcome) 
         .iter()
         .map(|body| holders.ids(body.elements.iter().flat_map(|element| element.anchor.elements.iter())))
         .collect();
+    let changed: Vec<Changed> = (0..facts.len()).map(|at| Changed::of(at, outcome, [input.before, input.after])).collect();
+    let comments = facts
+        .iter()
+        .zip(&changed)
+        .filter(|(_, changed)| changed.comment)
+        .map(|(fact, _)| fact.id.clone())
+        .collect();
     let causes = Causes {
         facts,
         flow,
@@ -513,26 +629,42 @@ pub(crate) fn apply(input: &crate::StepInput, outcome: &mut crate::StepOutcome) 
         by_macro,
         by_element,
         index: crate::checks::BodyIndex::new(&outcome.bodies, input.after, input.before),
-        changed: (0..facts.len()).map(|at| Changed::of(at, outcome, [input.before, input.after])).collect(),
+        changed,
         places: crate::links::Places::new([input.before, input.after]),
         pairs: &outcome.transforms.types,
         sides: [input.before, input.after],
+        comments,
+        verdicts: &outcome.verdicts,
     };
     let differences: Vec<CompiledDifference> = outcome
         .bodies
         .iter()
-        .filter(|body| !matches!(body.status, crate::BodyStatus::Equal { .. }))
+        .filter(|body| compiled_change(body, &outcome.bodies, &outcome.verdicts))
         .map(|body| causes.difference(body))
         .collect();
     let compiled = CompiledCauses {
         differences,
         ..CompiledCauses::default()
     };
+    let one_side: BTreeSet<&str> = outcome
+        .bodies
+        .iter()
+        .filter(|body| matches!(body.status, crate::BodyStatus::BeforeOnly | crate::BodyStatus::AfterOnly))
+        .map(|body| body.name.as_str())
+        .collect();
     let parts: Vec<String> = outcome
         .report
         .method_calls
         .iter()
-        .map(|statement| statement_causes(facts, flow, &compiled, &statement.id))
+        .map(|statement| {
+            Statement {
+                facts,
+                flow,
+                compiled: &compiled,
+                one_side: &one_side,
+            }
+            .causes(&statement.id)
+        })
         .collect();
     for (statement, part) in outcome.report.method_calls.iter_mut().zip(parts) {
         statement.causes = part;
@@ -540,39 +672,104 @@ pub(crate) fn apply(input: &crate::StepInput, outcome: &mut crate::StepOutcome) 
     outcome.report.compiled = Some(compiled);
 }
 
-/// [R106.22-2] The part "what it causes" of one statement: the hidden graph changes of its
-/// entries, then the other graph changes, then the count of the indirect differences that name
-/// one of its entries. A statement with no entry has no part.
-fn statement_causes(facts: &[Fact], flow: &FlowReport, compiled: &CompiledCauses, id: &str) -> String {
-    let entries: Vec<&str> = facts
-        .iter()
-        .filter(|fact| !id.is_empty() && fact.source.iter().any(|source| source == id))
-        .map(|fact| fact.id.as_str())
-        .collect();
-    if entries.is_empty() {
-        return String::new();
+/// [R124-3] True if the compiled code of a body differs: its MIR is not equal, or its MIR text is
+/// equal and the equal-MIR check of a configuration finds a change (a constant or a static that
+/// it reads has a new value, a changed callee that the check inlines, R84.1-1). The section
+/// "control flow" shows such a body with "MIR changes", so it is a compiled difference too. The
+/// verdicts have the name of a body as their key: when two bodies of two targets have one name,
+/// the verdict is not known to be of this body, and only a MIR that is not equal counts.
+fn compiled_change(
+    body: &crate::BodyComparison,
+    bodies: &[crate::BodyComparison],
+    verdicts: &BTreeMap<String, Vec<(String, crate::equiv::Verdict)>>,
+) -> bool {
+    let one_name = bodies.iter().filter(|other| other.name == body.name).count() == 1;
+    !matches!(body.status, crate::BodyStatus::Equal { .. })
+        || (one_name
+            && verdicts
+                .get(&body.name)
+                .is_some_and(|list| list.iter().any(|(_, verdict)| matches!(verdict, crate::equiv::Verdict::MirChanges(_)))))
+}
+
+/// The data of the part "what it causes" of the statements of a step.
+struct Statement<'a> {
+    facts: &'a [Fact],
+    flow: &'a FlowReport,
+    compiled: &'a CompiledCauses,
+    /// The names of the bodies that only one version has.
+    one_side: &'a BTreeSet<&'a str>,
+}
+
+impl Statement<'_> {
+    /// [R106.22-2] The part "what it causes" of one statement: the hidden graph changes of its
+    /// entries, then the other graph changes, then the graph changes of the bodies that its
+    /// entries add or remove (R124-6), then the count of the indirect differences that name one
+    /// of its entries. A statement with no entry has no part.
+    fn causes(&self, id: &str) -> String {
+        let entries: Vec<&str> = self
+            .facts
+            .iter()
+            .filter(|fact| !id.is_empty() && fact.source.iter().any(|source| source == id))
+            .map(|fact| fact.id.as_str())
+            .collect();
+        if entries.is_empty() {
+            return String::new();
+        }
+        let graphs: Vec<&semilla_core::report::EntryGraph> = entries.iter().filter_map(|entry| self.flow.entries.get(*entry)).collect();
+        let join = |pick: fn(&semilla_core::report::EntryGraph) -> &String| -> String {
+            let all: Vec<&str> = graphs.iter().map(|graph| pick(graph).as_str()).filter(|text| !text.is_empty()).collect();
+            all.join(", ")
+        };
+        let (hidden, shown) = (join(|graph| &graph.hidden), join(|graph| &graph.shown));
+        let mut parts: Vec<String> = Vec::new();
+        if !hidden.is_empty() {
+            parts.push(format!("hidden effects: {hidden}"));
+        }
+        if !shown.is_empty() {
+            parts.push(format!("control flow: {shown}"));
+        }
+        parts.extend(self.added_or_removed(&entries));
+        if parts.is_empty() {
+            parts.push("no control-flow change".into());
+        }
+        parts.push(format!(
+            "{} indirect difference(s) name it as a possible cause",
+            self.compiled.naming(&entries)
+        ));
+        parts.join("; ")
     }
-    let graphs: Vec<&semilla_core::report::EntryGraph> = entries.iter().filter_map(|entry| flow.entries.get(*entry)).collect();
-    let join = |pick: fn(&semilla_core::report::EntryGraph) -> &String| -> String {
-        let all: Vec<&str> = graphs.iter().map(|graph| pick(graph).as_str()).filter(|text| !text.is_empty()).collect();
-        all.join(", ")
-    };
-    let (hidden, shown) = (join(|graph| &graph.hidden), join(|graph| &graph.shown));
-    let mut parts: Vec<String> = Vec::new();
-    if !hidden.is_empty() {
-        parts.push(format!("hidden effects: {hidden}"));
+
+    /// [R124-6] The graph changes of the bodies that the entries of a statement add or remove,
+    /// when the changes go to a different entry. A body that only one version has is a direct
+    /// part of each entry that lists it (R124-2), so its graph is an effect of the statement too.
+    /// The entries are the other causes of the compiled differences of such bodies.
+    fn added_or_removed(&self, entries: &[&str]) -> Option<String> {
+        let others: BTreeSet<&str> = self
+            .compiled
+            .differences
+            .iter()
+            .filter(|found| self.one_side.contains(found.body.as_str()) && found.causes.iter().any(|cause| entries.contains(&cause.as_str())))
+            .flat_map(|found| found.causes.iter().map(String::as_str))
+            .filter(|cause| !entries.contains(cause))
+            .collect();
+        let graphs: Vec<(&str, &str)> = self
+            .facts
+            .iter()
+            .filter(|fact| others.contains(fact.id.as_str()))
+            .filter_map(|fact| self.flow.entries.get(&fact.id).map(|graph| (fact.id.as_str(), graph.summary.as_str())))
+            .filter(|(_, summary)| !summary.is_empty())
+            .collect();
+        if graphs.is_empty() {
+            return None;
+        }
+        let ids: Vec<&str> = graphs.iter().map(|(id, _)| *id).collect();
+        let summaries: Vec<&str> = graphs.iter().map(|(_, summary)| *summary).collect();
+        Some(format!(
+            "the bodies that its entries add or remove, in {}: {}",
+            ids.join(", "),
+            summaries.join(", ")
+        ))
     }
-    if !shown.is_empty() {
-        parts.push(format!("control flow: {shown}"));
-    }
-    if parts.is_empty() {
-        parts.push("no control-flow change".into());
-    }
-    parts.push(format!(
-        "{} indirect difference(s) name it as a possible cause",
-        compiled.naming(&entries)
-    ));
-    parts.join("; ")
 }
 
 #[cfg(test)]

@@ -6,6 +6,7 @@ must_match: shop::price \(src/lib\.rs:\d+\): same graph; reads a changed constan
 must_not_match: changed constant: `shop::Big
 must_not_match: definition not known
 must_not_match: unknown_digest
+must_match: map check mismatch \(part 1, a defect of Semilla\): the compiled code differs at `shop::far` \(src/lib\.rs:69\), and the map has no entry there
 === both Cargo.toml
 [package]
 name = "shop"
@@ -186,14 +187,16 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       graph: same graph (the edit keeps the control flow)
       ! public API: the compare does not cover the code of a different crate
   cover: each of the 2 changed line(s) is in a fact
-  map check: 1 compiled difference(s): 0 direct, 1 indirect, 0 with no cause in the source; 0 mismatch(es)
+  map check: 2 compiled difference(s): 0 direct, 1 indirect, 0 with no cause in the source; 1 mismatch(es)
     indirect: `shop::price` (src/lib.rs:75): possible cause f1 (the body names a changed symbol)
+  the map check finds 1 mismatch(es) (an alarm: the compiled diff does not match the map; the map is not complete, and the step is not rejected):
+  ! map check mismatch (part 1, a defect of Semilla): the compiled code differs at `shop::far` (src/lib.rs:69), and the map has no entry there
   control flow: 2 bodies
     shop::far (src/lib.rs:69): same graph; reads a constant that the check cannot compare: `shop::Big::<T>::FAR` (the limit of the digest); MIR changes (the same MIR text; a constant that it names changes or has no value to compare: `shop::Big::<T>::FAR`)
     shop::price (src/lib.rs:75): same graph; reads a changed constant: `shop::RATE` (7 → 6); MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 2 proposed by Semilla (1 statement)
+remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 2 proposed by Semilla (1 statement); the map is not complete: 1 mismatch(es) of the map check
 === positions
 ◆ f1 replace (Semilla; R120.7-1, a changed declaration with the same type by the compiler; the uses with a MIR change are its bodies): value of `shop::RATE` changed: 7 → 6 (the public API can change: a different crate can use the item) [semantics · code different]
     lines: src/lib.rs:73, src/lib.rs:-73
