@@ -13,10 +13,11 @@ use semilla_core::front::{FrontIndex, FrontState, Lookup};
 use semilla_core::frontnames::{Early, EarlyNames};
 use semilla_core::namerec::{NameIndex, Target};
 use semilla_syntax::Workspace;
-use semilla_syntax::rs::{self, AstNode, NodeOrToken, SyntaxElement, SyntaxKind, SyntaxNode, T, TextRange, TextSize, ast};
+use semilla_syntax::rs::{self, AstNode, NodeOrToken, SyntaxElement, SyntaxKind, SyntaxNode, TextRange, TextSize, ast};
 use semilla_syntax::tt::compare_text;
 
 use super::Binds;
+use super::near::meaning;
 use crate::astmap::syntax::{RULE_FRONT, WAITS};
 use crate::macros::{Made, Names};
 
@@ -40,6 +41,9 @@ pub(in crate::astmap) struct Pattern {
     parts: Vec<SyntaxNode>,
     holes: BTreeSet<String>,
     locals: BTreeSet<String>,
+    /// [R129-1] The pattern of the statements inside an `unsafe` block that is the whole body
+    /// of the closure: the block gives the closure the unsafe context of its site.
+    pub(super) context: Option<Box<Pattern>>,
 }
 
 impl Pattern {
@@ -48,7 +52,8 @@ impl Pattern {
     /// expression of the parser.
     pub(in crate::astmap) fn closure(params: &[String], body: &str) -> Option<Pattern> {
         let holes = params.iter().filter_map(|param| Self::param_name(param)).collect();
-        Some(Self::new(rs::parse_expr(body)?.syntax(), holes))
+        let body = rs::parse_expr(body)?;
+        Some(Self::new(body.syntax(), holes).in_context(body.syntax()))
     }
 
     /// The pattern of the body of a function of a version, with each parameter as a hole.
@@ -71,6 +76,10 @@ impl Pattern {
             Some(block) if block.modifier().is_none() && block.label().is_none() => block.stmt_list().map_or_default(|list| rs::statements(&list)),
             _ => vec![body.clone()],
         };
+        Self::of_parts(parts, holes)
+    }
+
+    pub(super) fn of_parts(parts: Vec<SyntaxNode>, holes: BTreeSet<String>) -> Pattern {
         let locals = parts
             .iter()
             .flat_map(SyntaxNode::descendants)
@@ -78,7 +87,16 @@ impl Pattern {
             .filter_map(|pat| Some(pat.name()?.text().to_string()))
             .filter(|name| !holes.contains(name))
             .collect();
-        Pattern { parts, holes, locals }
+        Pattern {
+            parts,
+            holes,
+            locals,
+            context: None,
+        }
+    }
+
+    pub(super) fn parts(&self) -> &[SyntaxNode] {
+        &self.parts
     }
 
     /// [R110.3-1] The hole of the text of a parameter pattern.
@@ -108,7 +126,7 @@ impl Pattern {
     }
 
     /// The name of a hole when the node is a path of one segment that names a hole.
-    fn hole(&self, node: &SyntaxNode) -> Option<String> {
+    pub(super) fn hole(&self, node: &SyntaxNode) -> Option<String> {
         let path = match node.kind() {
             SyntaxKind::PATH_EXPR => ast::PathExpr::cast(node.clone())?.path()?,
             SyntaxKind::PATH_TYPE => ast::PathType::cast(node.clone())?.path()?,
@@ -143,7 +161,7 @@ impl Found {
 }
 
 /// What a name means, by the record of the compiler.
-enum Named {
+pub(super) enum Named {
     Def(Definition),
     Local,
     /// The record of the version is not there: the cause, as the end of a sentence.
@@ -153,8 +171,8 @@ enum Named {
 
 /// A definition: its def path, and its place in the source (the file, the line of its start,
 /// and its name) when the record has one.
-struct Definition {
-    path: String,
+pub(super) struct Definition {
+    pub(super) path: String,
     place: Option<(String, usize, String)>,
 }
 
@@ -184,7 +202,7 @@ enum Meanings<'a> {
 /// One version for the fit: its tree, its files parsed at the first use, and its records.
 pub(in crate::astmap) struct Code<'a> {
     pub(in crate::astmap) tree: &'a Workspace,
-    side: usize,
+    pub(super) side: usize,
     files: BTreeMap<&'a str, OnceCell<Option<SyntaxNode>>>,
     front: Option<Arc<FrontState>>,
     names: Option<Arc<NameIndex>>,
@@ -296,7 +314,7 @@ impl<'a> Code<'a> {
 
     /// [R116-3] The definition that a path of a closure names in this version (the path with no
     /// facade and no generic arguments), by the front end record.
-    fn written(&self, plain: &str) -> Named {
+    pub(super) fn written(&self, plain: &str) -> Named {
         match self.records() {
             Records::Index(front, _) => match front.resolve(plain) {
                 Lookup::Item(item) => Named::Def(Definition {
@@ -317,7 +335,7 @@ impl<'a> Code<'a> {
 
     /// [R116-3] What a name of the code means (the name at `range` in the file of `item`), by the
     /// name record.
-    fn resolved(&self, item: &str, range: TextRange) -> Named {
+    pub(super) fn resolved(&self, item: &str, range: TextRange) -> Named {
         match self.records() {
             Records::Index(_, names) => {
                 let own = (usize::from(range.start()), usize::from(range.end()));
@@ -624,9 +642,7 @@ fn bind(binds: &mut Binds, name: String, value: &str) -> bool {
 /// trivia and no separator. The parser gives each element of a list and each statement as a
 /// node of its own, so a `,` or a `;` holds no fact that the nodes do not have.
 fn elements(node: &SyntaxNode) -> Vec<SyntaxElement> {
-    node.children_with_tokens()
-        .filter(|element| !element.kind().is_trivia() && !matches!(element.kind(), T![,] | T![;]))
-        .collect()
+    node.children_with_tokens().filter(|element| meaning(element.kind())).collect()
 }
 
 #[cfg(test)]

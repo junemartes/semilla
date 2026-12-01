@@ -1,0 +1,326 @@
+note: negative: each control closure of a site at an argument of a call (in a larger `unsafe` block, in an `unsafe fn`, with an own `unsafe` block) has another literal than the code, so each statement is false, and the cause names the nearest place and the token that differs
+option: --intent
+option: .semilla/intent/step.rs
+exit: 1
+must_match: the closure has `3` where the code has `1`
+must_not_match: the form holds
+=== both Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+=== both .gitignore
+/.semilla/
+=== old src/lib.rs
+/// # Safety
+/// The pointer is valid.
+pub unsafe fn read(p: *const u32, k: u32) -> u32 {
+    *p + k
+}
+
+pub fn check(p: *const u32, k: u32) -> u32 {
+    p as usize as u32 + k
+}
+
+pub fn keep(v: u32) -> u32 {
+    v
+}
+
+pub fn arg_block_both(p: *const u32) -> u32 {
+    unsafe {
+        keep(read(p, 1))
+    }
+}
+
+pub fn arg_block_old(p: *const u32) -> u32 {
+    unsafe {
+        keep(read(p, 1))
+    }
+}
+
+pub fn arg_block_new(p: *const u32) -> u32 {
+    unsafe {
+        keep(check(p, 1))
+    }
+}
+
+pub unsafe fn arg_ufn_both(p: *const u32) -> u32 {
+    keep(read(p, 1))
+}
+
+pub unsafe fn arg_ufn_old(p: *const u32) -> u32 {
+    keep(read(p, 1))
+}
+
+pub unsafe fn arg_ufn_new(p: *const u32) -> u32 {
+    keep(check(p, 1))
+}
+
+pub fn arg_own_both(p: *const u32) -> u32 {
+    keep(unsafe { read(p, 1) })
+}
+
+pub fn arg_own_old(p: *const u32) -> u32 {
+    keep(unsafe { read(p, 1) })
+}
+
+pub fn arg_own_new(p: *const u32) -> u32 {
+    keep(unsafe { check(p, 1) })
+}
+=== new src/lib.rs
+/// # Safety
+/// The pointer is valid.
+pub unsafe fn read(p: *const u32, k: u32) -> u32 {
+    *p + k
+}
+
+pub fn check(p: *const u32, k: u32) -> u32 {
+    p as usize as u32 + k
+}
+
+pub fn keep(v: u32) -> u32 {
+    v
+}
+
+pub fn arg_block_both(p: *const u32) -> u32 {
+    unsafe {
+        keep(read(p, 2))
+    }
+}
+
+pub fn arg_block_old(p: *const u32) -> u32 {
+    unsafe {
+        keep(check(p, 1))
+    }
+}
+
+pub fn arg_block_new(p: *const u32) -> u32 {
+    unsafe {
+        keep(read(p, 1))
+    }
+}
+
+pub unsafe fn arg_ufn_both(p: *const u32) -> u32 {
+    keep(read(p, 2))
+}
+
+pub unsafe fn arg_ufn_old(p: *const u32) -> u32 {
+    keep(check(p, 1))
+}
+
+pub unsafe fn arg_ufn_new(p: *const u32) -> u32 {
+    keep(read(p, 1))
+}
+
+pub fn arg_own_both(p: *const u32) -> u32 {
+    keep(unsafe { read(p, 2) })
+}
+
+pub fn arg_own_old(p: *const u32) -> u32 {
+    keep(unsafe { check(p, 1) })
+}
+
+pub fn arg_own_new(p: *const u32) -> u32 {
+    keep(unsafe { read(p, 1) })
+}
+=== new .semilla/intent/step.rs
+/// The site `arg_block_both`.
+fn arg_block_both(s: &mut Step) {
+    s.rewritten_in(after::shop::arg_block_both, |p: *const u32| unsafe { before::shop::read(p, 3) }, |p: *const u32| unsafe { after::shop::read(p, 2) }, "The call changes.");
+}
+
+/// The site `arg_block_old`.
+fn arg_block_old(s: &mut Step) {
+    s.rewritten_in(after::shop::arg_block_old, |p: *const u32| unsafe { before::shop::read(p, 3) }, |p: *const u32| after::shop::check(p, 1), "The call changes.");
+}
+
+/// The site `arg_block_new`.
+fn arg_block_new(s: &mut Step) {
+    s.rewritten_in(after::shop::arg_block_new, |p: *const u32| before::shop::check(p, 1), |p: *const u32| unsafe { after::shop::read(p, 3) }, "The call changes.");
+}
+
+/// The site `arg_ufn_both`.
+fn arg_ufn_both(s: &mut Step) {
+    s.rewritten_in(after::shop::arg_ufn_both, |p: *const u32| unsafe { before::shop::read(p, 3) }, |p: *const u32| unsafe { after::shop::read(p, 2) }, "The call changes.");
+}
+
+/// The site `arg_ufn_old`.
+fn arg_ufn_old(s: &mut Step) {
+    s.rewritten_in(after::shop::arg_ufn_old, |p: *const u32| unsafe { before::shop::read(p, 3) }, |p: *const u32| after::shop::check(p, 1), "The call changes.");
+}
+
+/// The site `arg_ufn_new`.
+fn arg_ufn_new(s: &mut Step) {
+    s.rewritten_in(after::shop::arg_ufn_new, |p: *const u32| before::shop::check(p, 1), |p: *const u32| unsafe { after::shop::read(p, 3) }, "The call changes.");
+}
+
+/// The site `arg_own_both`.
+fn arg_own_both(s: &mut Step) {
+    s.rewritten_in(after::shop::arg_own_both, |p: *const u32| unsafe { before::shop::read(p, 3) }, |p: *const u32| unsafe { after::shop::read(p, 2) }, "The call changes.");
+}
+
+/// The site `arg_own_old`.
+fn arg_own_old(s: &mut Step) {
+    s.rewritten_in(after::shop::arg_own_old, |p: *const u32| unsafe { before::shop::read(p, 3) }, |p: *const u32| after::shop::check(p, 1), "The call changes.");
+}
+
+/// The site `arg_own_new`.
+fn arg_own_new(s: &mut Step) {
+    s.rewritten_in(after::shop::arg_own_new, |p: *const u32| before::shop::check(p, 1), |p: *const u32| unsafe { after::shop::read(p, 3) }, "The call changes.");
+}
+=== expected
+exit: 1
+rejected: step 0 "the change" is not stored
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  ✗ fact a1 of the agent is false: `--same 'rewrite fn arg_block_both__rewritten_in_1 in .semilla/intent/step.rs'`
+  ✗ fact a2 of the agent is false: `--same 'rewrite fn arg_block_old__rewritten_in_1 in .semilla/intent/step.rs'`
+  ✗ fact a3 of the agent is false: `--same 'rewrite fn arg_block_new__rewritten_in_1 in .semilla/intent/step.rs'`
+  ✗ fact a4 of the agent is false: `--same 'rewrite fn arg_ufn_both__rewritten_in_1 in .semilla/intent/step.rs'`
+  ✗ fact a5 of the agent is false: `--same 'rewrite fn arg_ufn_old__rewritten_in_1 in .semilla/intent/step.rs'`
+  ✗ fact a6 of the agent is false: `--same 'rewrite fn arg_ufn_new__rewritten_in_1 in .semilla/intent/step.rs'`
+  ✗ fact a7 of the agent is false: `--same 'rewrite fn arg_own_both__rewritten_in_1 in .semilla/intent/step.rs'`
+  ✗ fact a8 of the agent is false: `--same 'rewrite fn arg_own_old__rewritten_in_1 in .semilla/intent/step.rs'`
+  ✗ fact a9 of the agent is false: `--same 'rewrite fn arg_own_new__rewritten_in_1 in .semilla/intent/step.rs'`
+  ✗ the intent claim i1 `#[rewrite(shop::arg_block_both)] fn arg_block_both__rewritten_in_1()` (.semilla/intent/step.rs:3): false: the check of `--same 'rewrite fn arg_block_both__rewritten_in_1 in .semilla/intent/step.rs'` fails (fact a1 of the agent: false: no site by the syntax (R110.1-1): the new closure fits `shop::arg_block_both` (src/lib.rs:17), and the old code at this place does not fit the old closure: `shop::arg_block_both` (src/lib.rs:-17): the closure has `3` where the code has `1` (R129-2))
+  ✗ the intent claim i2 `#[rewrite(shop::arg_block_old)] fn arg_block_old__rewritten_in_1()` (.semilla/intent/step.rs:8): false: the check of `--same 'rewrite fn arg_block_old__rewritten_in_1 in .semilla/intent/step.rs'` fails (fact a2 of the agent: false: no site by the syntax (R110.1-1): the new closure fits `shop::arg_block_old` (src/lib.rs:23), and the old code at this place does not fit the old closure: `shop::arg_block_old` (src/lib.rs:-23): the closure has `3` where the code has `1` (R129-2))
+  ✗ the intent claim i3 `#[rewrite(shop::arg_block_new)] fn arg_block_new__rewritten_in_1()` (.semilla/intent/step.rs:13): false: the check of `--same 'rewrite fn arg_block_new__rewritten_in_1 in .semilla/intent/step.rs'` fails (fact a3 of the agent: false: no site by the syntax (R110.1-1): the old closure fits `shop::arg_block_new` (src/lib.rs:-29), and the new code at this place does not fit the new closure: `shop::arg_block_new` (src/lib.rs:29): the closure has `3` where the code has `1` (R129-2))
+  ✗ the intent claim i4 `#[rewrite(shop::arg_ufn_both)] fn arg_ufn_both__rewritten_in_1()` (.semilla/intent/step.rs:18): false: the check of `--same 'rewrite fn arg_ufn_both__rewritten_in_1 in .semilla/intent/step.rs'` fails (fact a4 of the agent: false: no site by the syntax (R110.1-1): the new closure fits `shop::arg_ufn_both` (src/lib.rs:34), and the old code at this place does not fit the old closure: `shop::arg_ufn_both` (src/lib.rs:-34): the closure has `3` where the code has `1` (R129-2))
+  ✗ the intent claim i5 `#[rewrite(shop::arg_ufn_old)] fn arg_ufn_old__rewritten_in_1()` (.semilla/intent/step.rs:23): false: the check of `--same 'rewrite fn arg_ufn_old__rewritten_in_1 in .semilla/intent/step.rs'` fails (fact a5 of the agent: false: no site by the syntax (R110.1-1): the new closure fits `shop::arg_ufn_old` (src/lib.rs:38), and the old code at this place does not fit the old closure: `shop::arg_ufn_old` (src/lib.rs:-38): the closure has `3` where the code has `1` (R129-2))
+  ✗ the intent claim i6 `#[rewrite(shop::arg_ufn_new)] fn arg_ufn_new__rewritten_in_1()` (.semilla/intent/step.rs:28): false: the check of `--same 'rewrite fn arg_ufn_new__rewritten_in_1 in .semilla/intent/step.rs'` fails (fact a6 of the agent: false: no site by the syntax (R110.1-1): the old closure fits `shop::arg_ufn_new` (src/lib.rs:-42), and the new code at this place does not fit the new closure: `shop::arg_ufn_new` (src/lib.rs:42): the closure has `3` where the code has `1` (R129-2))
+  ✗ the intent claim i7 `#[rewrite(shop::arg_own_both)] fn arg_own_both__rewritten_in_1()` (.semilla/intent/step.rs:33): false: the check of `--same 'rewrite fn arg_own_both__rewritten_in_1 in .semilla/intent/step.rs'` fails (fact a7 of the agent: false: no site by the syntax (R110.1-1): the new closure fits `shop::arg_own_both` (src/lib.rs:46), and the old code at this place does not fit the old closure: `shop::arg_own_both` (src/lib.rs:-46): the closure has `3` where the code has `1` (R129-2))
+  ✗ the intent claim i8 `#[rewrite(shop::arg_own_old)] fn arg_own_old__rewritten_in_1()` (.semilla/intent/step.rs:38): false: the check of `--same 'rewrite fn arg_own_old__rewritten_in_1 in .semilla/intent/step.rs'` fails (fact a8 of the agent: false: no site by the syntax (R110.1-1): the new closure fits `shop::arg_own_old` (src/lib.rs:50), and the old code at this place does not fit the old closure: `shop::arg_own_old` (src/lib.rs:-50): the closure has `3` where the code has `1` (R129-2))
+  ✗ the intent claim i9 `#[rewrite(shop::arg_own_new)] fn arg_own_new__rewritten_in_1()` (.semilla/intent/step.rs:43): false: the check of `--same 'rewrite fn arg_own_new__rewritten_in_1 in .semilla/intent/step.rs'` fails (fact a9 of the agent: false: no site by the syntax (R110.1-1): the old closure fits `shop::arg_own_new` (src/lib.rs:-54), and the new code at this place does not fit the new closure: `shop::arg_own_new` (src/lib.rs:54): the closure has `3` where the code has `1` (R129-2))
+
+  facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
+  ✗ a1 same: rewrite `fn arg_block_both__rewritten_in_1` (the closure form, .semilla/intent/step.rs) (false: no site by the syntax (R110.1-1): the new closure fits `shop::arg_block_both` (src/lib.rs:17), and the old code at this place does not fit the old closure: `shop::arg_block_both` (src/lib.rs:-17): the closure has `3` where the code has `1` (R129-2))
+  ✗ a2 same: rewrite `fn arg_block_old__rewritten_in_1` (the closure form, .semilla/intent/step.rs) (false: no site by the syntax (R110.1-1): the new closure fits `shop::arg_block_old` (src/lib.rs:23), and the old code at this place does not fit the old closure: `shop::arg_block_old` (src/lib.rs:-23): the closure has `3` where the code has `1` (R129-2))
+  ✗ a3 same: rewrite `fn arg_block_new__rewritten_in_1` (the closure form, .semilla/intent/step.rs) (false: no site by the syntax (R110.1-1): the old closure fits `shop::arg_block_new` (src/lib.rs:-29), and the new code at this place does not fit the new closure: `shop::arg_block_new` (src/lib.rs:29): the closure has `3` where the code has `1` (R129-2))
+  ✗ a4 same: rewrite `fn arg_ufn_both__rewritten_in_1` (the closure form, .semilla/intent/step.rs) (false: no site by the syntax (R110.1-1): the new closure fits `shop::arg_ufn_both` (src/lib.rs:34), and the old code at this place does not fit the old closure: `shop::arg_ufn_both` (src/lib.rs:-34): the closure has `3` where the code has `1` (R129-2))
+  ✗ a5 same: rewrite `fn arg_ufn_old__rewritten_in_1` (the closure form, .semilla/intent/step.rs) (false: no site by the syntax (R110.1-1): the new closure fits `shop::arg_ufn_old` (src/lib.rs:38), and the old code at this place does not fit the old closure: `shop::arg_ufn_old` (src/lib.rs:-38): the closure has `3` where the code has `1` (R129-2))
+  ✗ a6 same: rewrite `fn arg_ufn_new__rewritten_in_1` (the closure form, .semilla/intent/step.rs) (false: no site by the syntax (R110.1-1): the old closure fits `shop::arg_ufn_new` (src/lib.rs:-42), and the new code at this place does not fit the new closure: `shop::arg_ufn_new` (src/lib.rs:42): the closure has `3` where the code has `1` (R129-2))
+  ✗ a7 same: rewrite `fn arg_own_both__rewritten_in_1` (the closure form, .semilla/intent/step.rs) (false: no site by the syntax (R110.1-1): the new closure fits `shop::arg_own_both` (src/lib.rs:46), and the old code at this place does not fit the old closure: `shop::arg_own_both` (src/lib.rs:-46): the closure has `3` where the code has `1` (R129-2))
+  ✗ a8 same: rewrite `fn arg_own_old__rewritten_in_1` (the closure form, .semilla/intent/step.rs) (false: no site by the syntax (R110.1-1): the new closure fits `shop::arg_own_old` (src/lib.rs:50), and the old code at this place does not fit the old closure: `shop::arg_own_old` (src/lib.rs:-50): the closure has `3` where the code has `1` (R129-2))
+  ✗ a9 same: rewrite `fn arg_own_new__rewritten_in_1` (the closure form, .semilla/intent/step.rs) (false: no site by the syntax (R110.1-1): the old closure fits `shop::arg_own_new` (src/lib.rs:-54), and the new code at this place does not fit the new closure: `shop::arg_own_new` (src/lib.rs:54): the closure has `3` where the code has `1` (R129-2))
+  intent (0 claim(s), 9 hint(s); a claim is a proof only if it is proved):
+  ✗ i1 `#[rewrite(shop::arg_block_both)] fn arg_block_both__rewritten_in_1()` (.semilla/intent/step.rs:3): false: the check of `--same 'rewrite fn arg_block_both__rewritten_in_1 in .semilla/intent/step.rs'` fails (fact a1 of the agent: false: no site by the syntax (R110.1-1): the new closure fits `shop::arg_block_both` (src/lib.rs:17), and the old code at this place does not fit the old closure: `shop::arg_block_both` (src/lib.rs:-17): the closure has `3` where the code has `1` (R129-2))
+      the input is an exact input of the two versions: correct the claim or the code
+  ✗ i2 `#[rewrite(shop::arg_block_old)] fn arg_block_old__rewritten_in_1()` (.semilla/intent/step.rs:8): false: the check of `--same 'rewrite fn arg_block_old__rewritten_in_1 in .semilla/intent/step.rs'` fails (fact a2 of the agent: false: no site by the syntax (R110.1-1): the new closure fits `shop::arg_block_old` (src/lib.rs:23), and the old code at this place does not fit the old closure: `shop::arg_block_old` (src/lib.rs:-23): the closure has `3` where the code has `1` (R129-2))
+      the input is an exact input of the two versions: correct the claim or the code
+  ✗ i3 `#[rewrite(shop::arg_block_new)] fn arg_block_new__rewritten_in_1()` (.semilla/intent/step.rs:13): false: the check of `--same 'rewrite fn arg_block_new__rewritten_in_1 in .semilla/intent/step.rs'` fails (fact a3 of the agent: false: no site by the syntax (R110.1-1): the old closure fits `shop::arg_block_new` (src/lib.rs:-29), and the new code at this place does not fit the new closure: `shop::arg_block_new` (src/lib.rs:29): the closure has `3` where the code has `1` (R129-2))
+      the input is an exact input of the two versions: correct the claim or the code
+  ✗ i4 `#[rewrite(shop::arg_ufn_both)] fn arg_ufn_both__rewritten_in_1()` (.semilla/intent/step.rs:18): false: the check of `--same 'rewrite fn arg_ufn_both__rewritten_in_1 in .semilla/intent/step.rs'` fails (fact a4 of the agent: false: no site by the syntax (R110.1-1): the new closure fits `shop::arg_ufn_both` (src/lib.rs:34), and the old code at this place does not fit the old closure: `shop::arg_ufn_both` (src/lib.rs:-34): the closure has `3` where the code has `1` (R129-2))
+      the input is an exact input of the two versions: correct the claim or the code
+  ✗ i5 `#[rewrite(shop::arg_ufn_old)] fn arg_ufn_old__rewritten_in_1()` (.semilla/intent/step.rs:23): false: the check of `--same 'rewrite fn arg_ufn_old__rewritten_in_1 in .semilla/intent/step.rs'` fails (fact a5 of the agent: false: no site by the syntax (R110.1-1): the new closure fits `shop::arg_ufn_old` (src/lib.rs:38), and the old code at this place does not fit the old closure: `shop::arg_ufn_old` (src/lib.rs:-38): the closure has `3` where the code has `1` (R129-2))
+      the input is an exact input of the two versions: correct the claim or the code
+  ✗ i6 `#[rewrite(shop::arg_ufn_new)] fn arg_ufn_new__rewritten_in_1()` (.semilla/intent/step.rs:28): false: the check of `--same 'rewrite fn arg_ufn_new__rewritten_in_1 in .semilla/intent/step.rs'` fails (fact a6 of the agent: false: no site by the syntax (R110.1-1): the old closure fits `shop::arg_ufn_new` (src/lib.rs:-42), and the new code at this place does not fit the new closure: `shop::arg_ufn_new` (src/lib.rs:42): the closure has `3` where the code has `1` (R129-2))
+      the input is an exact input of the two versions: correct the claim or the code
+  ✗ i7 `#[rewrite(shop::arg_own_both)] fn arg_own_both__rewritten_in_1()` (.semilla/intent/step.rs:33): false: the check of `--same 'rewrite fn arg_own_both__rewritten_in_1 in .semilla/intent/step.rs'` fails (fact a7 of the agent: false: no site by the syntax (R110.1-1): the new closure fits `shop::arg_own_both` (src/lib.rs:46), and the old code at this place does not fit the old closure: `shop::arg_own_both` (src/lib.rs:-46): the closure has `3` where the code has `1` (R129-2))
+      the input is an exact input of the two versions: correct the claim or the code
+  ✗ i8 `#[rewrite(shop::arg_own_old)] fn arg_own_old__rewritten_in_1()` (.semilla/intent/step.rs:38): false: the check of `--same 'rewrite fn arg_own_old__rewritten_in_1 in .semilla/intent/step.rs'` fails (fact a8 of the agent: false: no site by the syntax (R110.1-1): the new closure fits `shop::arg_own_old` (src/lib.rs:50), and the old code at this place does not fit the old closure: `shop::arg_own_old` (src/lib.rs:-50): the closure has `3` where the code has `1` (R129-2))
+      the input is an exact input of the two versions: correct the claim or the code
+  ✗ i9 `#[rewrite(shop::arg_own_new)] fn arg_own_new__rewritten_in_1()` (.semilla/intent/step.rs:43): false: the check of `--same 'rewrite fn arg_own_new__rewritten_in_1 in .semilla/intent/step.rs'` fails (fact a9 of the agent: false: no site by the syntax (R110.1-1): the old closure fits `shop::arg_own_new` (src/lib.rs:-54), and the new code at this place does not fit the new closure: `shop::arg_own_new` (src/lib.rs:54): the closure has `3` where the code has `1` (R129-2))
+      the input is an exact input of the two versions: correct the claim or the code
+  semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
+    ✗ false: i1 `#[rewrite(shop::arg_block_both)] fn arg_block_both__rewritten_in_1()`: the check of `--same 'rewrite fn arg_block_both__rewritten_in_1 in .semilla/intent/step.rs'` fails (fact a1 of the agent: false: no site by the syntax (R110.1-1): the new closure fits `shop::arg_block_both` (src/lib.rs:17), and the old code at this place does not fit the old closure: `shop::arg_block_both` (src/lib.rs:-17): the closure has `3` where the code has `1` (R129-2))
+    ✗ false: i2 `#[rewrite(shop::arg_block_old)] fn arg_block_old__rewritten_in_1()`: the check of `--same 'rewrite fn arg_block_old__rewritten_in_1 in .semilla/intent/step.rs'` fails (fact a2 of the agent: false: no site by the syntax (R110.1-1): the new closure fits `shop::arg_block_old` (src/lib.rs:23), and the old code at this place does not fit the old closure: `shop::arg_block_old` (src/lib.rs:-23): the closure has `3` where the code has `1` (R129-2))
+    ✗ false: i3 `#[rewrite(shop::arg_block_new)] fn arg_block_new__rewritten_in_1()`: the check of `--same 'rewrite fn arg_block_new__rewritten_in_1 in .semilla/intent/step.rs'` fails (fact a3 of the agent: false: no site by the syntax (R110.1-1): the old closure fits `shop::arg_block_new` (src/lib.rs:-29), and the new code at this place does not fit the new closure: `shop::arg_block_new` (src/lib.rs:29): the closure has `3` where the code has `1` (R129-2))
+    ✗ false: i4 `#[rewrite(shop::arg_ufn_both)] fn arg_ufn_both__rewritten_in_1()`: the check of `--same 'rewrite fn arg_ufn_both__rewritten_in_1 in .semilla/intent/step.rs'` fails (fact a4 of the agent: false: no site by the syntax (R110.1-1): the new closure fits `shop::arg_ufn_both` (src/lib.rs:34), and the old code at this place does not fit the old closure: `shop::arg_ufn_both` (src/lib.rs:-34): the closure has `3` where the code has `1` (R129-2))
+    ✗ false: i5 `#[rewrite(shop::arg_ufn_old)] fn arg_ufn_old__rewritten_in_1()`: the check of `--same 'rewrite fn arg_ufn_old__rewritten_in_1 in .semilla/intent/step.rs'` fails (fact a5 of the agent: false: no site by the syntax (R110.1-1): the new closure fits `shop::arg_ufn_old` (src/lib.rs:38), and the old code at this place does not fit the old closure: `shop::arg_ufn_old` (src/lib.rs:-38): the closure has `3` where the code has `1` (R129-2))
+    ✗ false: i6 `#[rewrite(shop::arg_ufn_new)] fn arg_ufn_new__rewritten_in_1()`: the check of `--same 'rewrite fn arg_ufn_new__rewritten_in_1 in .semilla/intent/step.rs'` fails (fact a6 of the agent: false: no site by the syntax (R110.1-1): the old closure fits `shop::arg_ufn_new` (src/lib.rs:-42), and the new code at this place does not fit the new closure: `shop::arg_ufn_new` (src/lib.rs:42): the closure has `3` where the code has `1` (R129-2))
+    ✗ false: i7 `#[rewrite(shop::arg_own_both)] fn arg_own_both__rewritten_in_1()`: the check of `--same 'rewrite fn arg_own_both__rewritten_in_1 in .semilla/intent/step.rs'` fails (fact a7 of the agent: false: no site by the syntax (R110.1-1): the new closure fits `shop::arg_own_both` (src/lib.rs:46), and the old code at this place does not fit the old closure: `shop::arg_own_both` (src/lib.rs:-46): the closure has `3` where the code has `1` (R129-2))
+    ✗ false: i8 `#[rewrite(shop::arg_own_old)] fn arg_own_old__rewritten_in_1()`: the check of `--same 'rewrite fn arg_own_old__rewritten_in_1 in .semilla/intent/step.rs'` fails (fact a8 of the agent: false: no site by the syntax (R110.1-1): the new closure fits `shop::arg_own_old` (src/lib.rs:50), and the old code at this place does not fit the old closure: `shop::arg_own_old` (src/lib.rs:-50): the closure has `3` where the code has `1` (R129-2))
+    ✗ false: i9 `#[rewrite(shop::arg_own_new)] fn arg_own_new__rewritten_in_1()`: the check of `--same 'rewrite fn arg_own_new__rewritten_in_1 in .semilla/intent/step.rs'` fails (fact a9 of the agent: false: no site by the syntax (R110.1-1): the old closure fits `shop::arg_own_new` (src/lib.rs:-54), and the new code at this place does not fit the new closure: `shop::arg_own_new` (src/lib.rs:54): the closure has `3` where the code has `1` (R129-2))
+    changed bodies: 0 equal MIR, 0 explained by claims, 9 MIR changes with no claim
+      MIR changes with no claim: `shop::arg_block_both` (src/lib.rs:15): the full compare: `#[same(shop::arg_block_both)] fn arg_block_both_same() {}`; a difference: `#[change(shop::arg_block_both)] fn arg_block_both_change() -> bool { … }` or `#[different(shop::arg_block_both)] fn arg_block_both_different() -> bool { … }`
+      MIR changes with no claim: `shop::arg_block_new` (src/lib.rs:27): the full compare: `#[same(shop::arg_block_new)] fn arg_block_new_same() {}`; a difference: `#[change(shop::arg_block_new)] fn arg_block_new_change() -> bool { … }` or `#[different(shop::arg_block_new)] fn arg_block_new_different() -> bool { … }`
+      MIR changes with no claim: `shop::arg_block_old` (src/lib.rs:21): the full compare: `#[same(shop::arg_block_old)] fn arg_block_old_same() {}`; a difference: `#[change(shop::arg_block_old)] fn arg_block_old_change() -> bool { … }` or `#[different(shop::arg_block_old)] fn arg_block_old_different() -> bool { … }`
+      MIR changes with no claim: `shop::arg_own_both` (src/lib.rs:45): the full compare: `#[same(shop::arg_own_both)] fn arg_own_both_same() {}`; a difference: `#[change(shop::arg_own_both)] fn arg_own_both_change() -> bool { … }` or `#[different(shop::arg_own_both)] fn arg_own_both_different() -> bool { … }`
+      MIR changes with no claim: `shop::arg_own_new` (src/lib.rs:53): the full compare: `#[same(shop::arg_own_new)] fn arg_own_new_same() {}`; a difference: `#[change(shop::arg_own_new)] fn arg_own_new_change() -> bool { … }` or `#[different(shop::arg_own_new)] fn arg_own_new_different() -> bool { … }`
+      MIR changes with no claim: `shop::arg_own_old` (src/lib.rs:49): the full compare: `#[same(shop::arg_own_old)] fn arg_own_old_same() {}`; a difference: `#[change(shop::arg_own_old)] fn arg_own_old_change() -> bool { … }` or `#[different(shop::arg_own_old)] fn arg_own_old_different() -> bool { … }`
+      MIR changes with no claim: `shop::arg_ufn_both` (src/lib.rs:33): the full compare: `#[same(shop::arg_ufn_both)] fn arg_ufn_both_same() {}`; a difference: `#[change(shop::arg_ufn_both)] fn arg_ufn_both_change() -> bool { … }` or `#[different(shop::arg_ufn_both)] fn arg_ufn_both_different() -> bool { … }`
+      MIR changes with no claim: `shop::arg_ufn_new` (src/lib.rs:41): the full compare: `#[same(shop::arg_ufn_new)] fn arg_ufn_new_same() {}`; a difference: `#[change(shop::arg_ufn_new)] fn arg_ufn_new_change() -> bool { … }` or `#[different(shop::arg_ufn_new)] fn arg_ufn_new_different() -> bool { … }`
+      MIR changes with no claim: `shop::arg_ufn_old` (src/lib.rs:37): the full compare: `#[same(shop::arg_ufn_old)] fn arg_ufn_old_same() {}`; a difference: `#[change(shop::arg_ufn_old)] fn arg_ufn_old_change() -> bool { … }` or `#[different(shop::arg_ufn_old)] fn arg_ufn_old_different() -> bool { … }`
+  changed lines: 18; stated: 0 (form: 0, sentence only: 0; 9 statements, 9 explain no line); for Semilla: 18; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 18 (3 statements); no proposal: 0 (0 hunks); changed nodes: 9 in 3 entries, 3 real edits, 0 not mapped; control-flow changes: 6 in entries (0 implicit), 0 in the section of R92.4-1
+  what each statement proves:
+  s.rewritten_in at .semilla/intent/step.rs:3 (group `arg_block_both`, a1): false; only it explains 0 changed line(s)
+  cause: no site by the syntax (R110.1-1): the new closure fits `shop::arg_block_both` (src/lib.rs:17), and the old code at this place does not fit the old closure: `shop::arg_block_both` (src/lib.rs:-17): the closure has `3` where the code has `1` (R129-2)
+  s.rewritten_in at .semilla/intent/step.rs:8 (group `arg_block_old`, a2): false; only it explains 0 changed line(s)
+  cause: no site by the syntax (R110.1-1): the new closure fits `shop::arg_block_old` (src/lib.rs:23), and the old code at this place does not fit the old closure: `shop::arg_block_old` (src/lib.rs:-23): the closure has `3` where the code has `1` (R129-2)
+  s.rewritten_in at .semilla/intent/step.rs:13 (group `arg_block_new`, a3): false; only it explains 0 changed line(s)
+  cause: no site by the syntax (R110.1-1): the old closure fits `shop::arg_block_new` (src/lib.rs:-29), and the new code at this place does not fit the new closure: `shop::arg_block_new` (src/lib.rs:29): the closure has `3` where the code has `1` (R129-2)
+  s.rewritten_in at .semilla/intent/step.rs:18 (group `arg_ufn_both`, a4): false; only it explains 0 changed line(s)
+  cause: no site by the syntax (R110.1-1): the new closure fits `shop::arg_ufn_both` (src/lib.rs:34), and the old code at this place does not fit the old closure: `shop::arg_ufn_both` (src/lib.rs:-34): the closure has `3` where the code has `1` (R129-2)
+  s.rewritten_in at .semilla/intent/step.rs:23 (group `arg_ufn_old`, a5): false; only it explains 0 changed line(s)
+  cause: no site by the syntax (R110.1-1): the new closure fits `shop::arg_ufn_old` (src/lib.rs:38), and the old code at this place does not fit the old closure: `shop::arg_ufn_old` (src/lib.rs:-38): the closure has `3` where the code has `1` (R129-2)
+  s.rewritten_in at .semilla/intent/step.rs:28 (group `arg_ufn_new`, a6): false; only it explains 0 changed line(s)
+  cause: no site by the syntax (R110.1-1): the old closure fits `shop::arg_ufn_new` (src/lib.rs:-42), and the new code at this place does not fit the new closure: `shop::arg_ufn_new` (src/lib.rs:42): the closure has `3` where the code has `1` (R129-2)
+  s.rewritten_in at .semilla/intent/step.rs:33 (group `arg_own_both`, a7): false; only it explains 0 changed line(s)
+  cause: no site by the syntax (R110.1-1): the new closure fits `shop::arg_own_both` (src/lib.rs:46), and the old code at this place does not fit the old closure: `shop::arg_own_both` (src/lib.rs:-46): the closure has `3` where the code has `1` (R129-2)
+  s.rewritten_in at .semilla/intent/step.rs:38 (group `arg_own_old`, a8): false; only it explains 0 changed line(s)
+  cause: no site by the syntax (R110.1-1): the new closure fits `shop::arg_own_old` (src/lib.rs:50), and the old code at this place does not fit the old closure: `shop::arg_own_old` (src/lib.rs:-50): the closure has `3` where the code has `1` (R129-2)
+  s.rewritten_in at .semilla/intent/step.rs:43 (group `arg_own_new`, a9): false; only it explains 0 changed line(s)
+  cause: no site by the syntax (R110.1-1): the old closure fits `shop::arg_own_new` (src/lib.rs:-54), and the new code at this place does not fit the new closure: `shop::arg_own_new` (src/lib.rs:54): the closure has `3` where the code has `1` (R129-2)
+  no proposal: 0 of 18 changed line(s) after the file
+  real edits:
+  item `shop::arg_block_both`:
+  ◆ f1 replace (Semilla; R97.7-1, the same edit at 3 sites: the old and the new MIR are equal after a rename of the locals: `shop::arg_block_both` (src/lib.rs:17), `shop::arg_own_both` (src/lib.rs:46), `shop::arg_ufn_both` (src/lib.rs:34); 3 nodes): 3 site(s): changed literal `1` → `2` [semantics · code different]
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.changed(after::shop::arg_block_both, ""); s.changed("shop::arg_ufn_both", ""); s.changed("shop::arg_own_both", "");`
+      no template: error[E0425]: cannot find function `read` in this scope
+      in: shop::arg_block_both, shop::arg_own_both, shop::arg_ufn_both
+      affected bodies: shop::arg_block_both, shop::arg_own_both, shop::arg_ufn_both
+      graph: same graph (the edit keeps the control flow)
+      equivalence: `shop::arg_block_both`: MIR changes
+      equivalence: `shop::arg_own_both`: MIR changes
+      equivalence: `shop::arg_ufn_both`: MIR changes
+      ! unsafe code: the changed body has an `unsafe` block
+  item `shop::arg_block_new`:
+  ◆ f2 replace (Semilla; R97.7-1, the same edit at 3 sites: the old and the new MIR are equal after a rename of the locals: `shop::arg_block_new` (src/lib.rs:29), `shop::arg_own_new` (src/lib.rs:54), `shop::arg_ufn_new` (src/lib.rs:42); 3 nodes): 3 site(s): changed path `check` → `read` [semantics · code different]
+      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 3 changed call targets); to confirm it: `s.changed(after::shop::arg_block_new, ""); s.changed("shop::arg_ufn_new", ""); s.changed("shop::arg_own_new", "");`
+      no template: error[E0425]: cannot find function `read` in this scope
+      in: shop::arg_block_new, shop::arg_own_new, shop::arg_ufn_new
+      affected bodies: shop::arg_block_new, shop::arg_own_new, shop::arg_ufn_new
+      graph: same structure: 3 changed call targets
+      control flow: ~ call `check` → `read` (src/lib.rs:-29, src/lib.rs:29)
+      control flow: ~ call `check` → `read` (src/lib.rs:-54, src/lib.rs:54)
+      control flow: ~ call `check` → `read` (src/lib.rs:-42, src/lib.rs:42)
+      equivalence: `shop::arg_block_new`: MIR changes
+      equivalence: `shop::arg_own_new`: MIR changes
+      equivalence: `shop::arg_ufn_new`: MIR changes
+      ! unsafe code: the changed body has an `unsafe` block
+  item `shop::arg_block_old`:
+  ◆ f3 replace (Semilla; R97.7-1, the same edit at 3 sites: the old and the new MIR are equal after a rename of the locals: `shop::arg_block_old` (src/lib.rs:23), `shop::arg_own_old` (src/lib.rs:50), `shop::arg_ufn_old` (src/lib.rs:38); 3 nodes): 3 site(s): changed path `read` → `check` [semantics · code different]
+      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 3 changed call targets); to confirm it: `s.changed(after::shop::arg_block_old, ""); s.changed("shop::arg_ufn_old", ""); s.changed("shop::arg_own_old", "");`
+      no template: error[E0425]: cannot find function `read` in this scope
+      in: shop::arg_block_old, shop::arg_own_old, shop::arg_ufn_old
+      affected bodies: shop::arg_block_old, shop::arg_own_old, shop::arg_ufn_old
+      graph: same structure: 3 changed call targets
+      control flow: ~ call `read` → `check` (src/lib.rs:-23, src/lib.rs:23)
+      control flow: ~ call `read` → `check` (src/lib.rs:-50, src/lib.rs:50)
+      control flow: ~ call `read` → `check` (src/lib.rs:-38, src/lib.rs:38)
+      equivalence: `shop::arg_block_old`: MIR changes
+      equivalence: `shop::arg_own_old`: MIR changes
+      equivalence: `shop::arg_ufn_old`: MIR changes
+      ! unsafe code: the changed body has an `unsafe` block
+  cover: each of the 18 changed line(s) is in a fact
+  map check: 9 compiled difference(s): 9 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  control flow: 9 bodies
+    shop::arg_block_both (src/lib.rs:15): same graph (the edit keeps the control flow); MIR changes
+    shop::arg_block_new (src/lib.rs:27): same structure: 1 changed call target; MIR changes
+    shop::arg_block_old (src/lib.rs:21): same structure: 1 changed call target; MIR changes
+    shop::arg_own_both (src/lib.rs:45): same graph (the edit keeps the control flow); MIR changes
+    shop::arg_own_new (src/lib.rs:53): same structure: 1 changed call target; MIR changes
+    shop::arg_own_old (src/lib.rs:49): same structure: 1 changed call target; MIR changes
+    shop::arg_ufn_both (src/lib.rs:33): same graph (the edit keeps the control flow); MIR changes
+    shop::arg_ufn_new (src/lib.rs:41): same structure: 1 changed call target; MIR changes
+    shop::arg_ufn_old (src/lib.rs:37): same structure: 1 changed call target; MIR changes
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+  ! spotlight: unsafe code: shop::arg_block_both/S0/body/tail/args[0]/args[1]
+  ! spotlight: unsafe code: shop::arg_block_new/S0/body/tail/args[0]/callee
+  ! spotlight: unsafe code: shop::arg_block_old/S0/body/tail/args[0]/callee
+  ! spotlight: unsafe code: shop::arg_own_both/tail/args[0]/body/tail/args[1]
+  ! spotlight: unsafe code: shop::arg_own_new/tail/args[0]/body/tail/callee
+  ! spotlight: unsafe code: shop::arg_own_old/tail/args[0]/body/tail/callee
+correct the intent file `.semilla/intent/step.rs` (each error and each false statement is above; `semilla intent check .semilla/intent/step.rs` checks the references and the types), then run: semilla step 'the change' --intent '.semilla/intent/step.rs'
+=== positions
+none: the runner has no accepted step for this case

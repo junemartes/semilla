@@ -57,22 +57,22 @@ rejected: step 0 "the change" is not stored
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
   ✗ fact a1 of the agent is false: `--same 'rewrite fn count in .semilla/intent/step.rs'`
-  ✗ the intent claim i1 `#[rewrite()] fn count()` (.semilla/intent/step.rs:7): false: the check of `--same 'rewrite fn count in .semilla/intent/step.rs'` fails (fact a1 of the agent: false: no site by the syntax (R110.1-1): the new closure fits `shop::Cart::total` (src/lib.rs:8), and the old code at this place does not fit the old closure)
+  ✗ the intent claim i1 `#[rewrite()] fn count()` (.semilla/intent/step.rs:7): false: the check of `--same 'rewrite fn count in .semilla/intent/step.rs'` fails (fact a1 of the agent: false: no site by the syntax (R110.1-1): the new closure fits `shop::Cart::total` (src/lib.rs:8), and the old code at this place does not fit the old closure: `shop::Cart::total` (src/lib.rs:-8): the closure has `length` where the code has `self` (R129-2))
 
   facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
-  ✗ a1 same: rewrite `fn count` (the closure form, .semilla/intent/step.rs) (false: no site by the syntax (R110.1-1): the new closure fits `shop::Cart::total` (src/lib.rs:8), and the old code at this place does not fit the old closure)
+  ✗ a1 same: rewrite `fn count` (the closure form, .semilla/intent/step.rs) (false: no site by the syntax (R110.1-1): the new closure fits `shop::Cart::total` (src/lib.rs:8), and the old code at this place does not fit the old closure: `shop::Cart::total` (src/lib.rs:-8): the closure has `length` where the code has `self` (R129-2))
   intent (0 claim(s), 1 hint(s); a claim is a proof only if it is proved):
-  ✗ i1 `#[rewrite()] fn count()` (.semilla/intent/step.rs:7): false: the check of `--same 'rewrite fn count in .semilla/intent/step.rs'` fails (fact a1 of the agent: false: no site by the syntax (R110.1-1): the new closure fits `shop::Cart::total` (src/lib.rs:8), and the old code at this place does not fit the old closure)
+  ✗ i1 `#[rewrite()] fn count()` (.semilla/intent/step.rs:7): false: the check of `--same 'rewrite fn count in .semilla/intent/step.rs'` fails (fact a1 of the agent: false: no site by the syntax (R110.1-1): the new closure fits `shop::Cart::total` (src/lib.rs:8), and the old code at this place does not fit the old closure: `shop::Cart::total` (src/lib.rs:-8): the closure has `length` where the code has `self` (R129-2))
       the input is an exact input of the two versions: correct the claim or the code
   semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
-    ✗ false: i1 `#[rewrite()] fn count()`: the check of `--same 'rewrite fn count in .semilla/intent/step.rs'` fails (fact a1 of the agent: false: no site by the syntax (R110.1-1): the new closure fits `shop::Cart::total` (src/lib.rs:8), and the old code at this place does not fit the old closure)
+    ✗ false: i1 `#[rewrite()] fn count()`: the check of `--same 'rewrite fn count in .semilla/intent/step.rs'` fails (fact a1 of the agent: false: no site by the syntax (R110.1-1): the new closure fits `shop::Cart::total` (src/lib.rs:8), and the old code at this place does not fit the old closure: `shop::Cart::total` (src/lib.rs:-8): the closure has `length` where the code has `self` (R129-2))
     changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
       MIR changes with no claim: `shop::Cart::total` (src/lib.rs:7): the full compare: `#[same(shop::Cart::total)] fn total_same() {}`; a difference: `#[change(shop::Cart::total)] fn total_change(this_before: &before::shop::Cart, this_after: &after::shop::Cart) -> bool { … }` or `#[different(shop::Cart::total)] fn total_different() -> bool { … }`
       MIR changes with no claim: `shop::Cart::twice` (src/lib.rs:11): the full compare: `#[same(shop::Cart::twice)] fn twice_same() {}`; a difference: `#[change(shop::Cart::twice)] fn twice_change(this_before: &before::shop::Cart, this_after: &after::shop::Cart) -> bool { … }` or `#[different(shop::Cart::twice)] fn twice_different() -> bool { … }`
   changed lines: 4; stated: 0 (form: 0, sentence only: 0; 1 statement, 1 explain no line); for Semilla: 4; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 4 (1 statement); no proposal: 0 (0 hunks); changed nodes: 2 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 10 in entries (2 implicit), 0 in the section of R92.4-1
   what each statement proves:
   #[rewrite] fn count at .semilla/intent/step.rs:7 (a1): false; only it explains 0 changed line(s)
-  cause: no site by the syntax (R110.1-1): the new closure fits `shop::Cart::total` (src/lib.rs:8), and the old code at this place does not fit the old closure
+  cause: no site by the syntax (R110.1-1): the new closure fits `shop::Cart::total` (src/lib.rs:8), and the old code at this place does not fit the old closure: `shop::Cart::total` (src/lib.rs:-8): the closure has `length` where the code has `self` (R129-2)
   no proposal: 0 of 4 changed line(s) after the file
   real edits:
   item `shop::Cart::total`:

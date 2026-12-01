@@ -58,16 +58,16 @@ rejected: step 0 "the change" is not stored
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
   ✗ fact a1 of the agent is false: `--same 'rewrite fn tax_name__rewritten_1 in .semilla/intent/step.rs'`
-  ✗ the intent claim i2 `#[rewrite()] fn tax_name__rewritten_1()` (.semilla/intent/step.rs:8): false: the check of `--same 'rewrite fn tax_name__rewritten_1 in .semilla/intent/step.rs'` fails (fact a1 of the agent: false: no site by the syntax (R110.1-1): the old closure fits no changed node of the scope)
+  ✗ the intent claim i2 `#[rewrite()] fn tax_name__rewritten_1()` (.semilla/intent/step.rs:8): false: the check of `--same 'rewrite fn tax_name__rewritten_1 in .semilla/intent/step.rs'` fails (fact a1 of the agent: false: no site by the syntax (R110.1-1): the old closure fits no changed node of the scope; nearest: `shop::tax` (src/lib.rs:-10): the closure has `before::shop::duty` where the code has `x` (R129-2))
 
   facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
-  ✗ a1 same: rewrite `fn tax_name__rewritten_1` (the closure form, .semilla/intent/step.rs) (false: no site by the syntax (R110.1-1): the old closure fits no changed node of the scope)
+  ✗ a1 same: rewrite `fn tax_name__rewritten_1` (the closure form, .semilla/intent/step.rs) (false: no site by the syntax (R110.1-1): the old closure fits no changed node of the scope; nearest: `shop::tax` (src/lib.rs:-10): the closure has `before::shop::duty` where the code has `x` (R129-2))
   intent (1 claim(s), 1 hint(s); a claim is a proof only if it is proved):
   ? i1 `#[new(shop::levy)] fn levy_new__added_1()` (.semilla/intent/step.rs:3) (reason = "A new levy."): claimed: the check of `#[new]` comes in batch 13d
-  ✗ i2 `#[rewrite()] fn tax_name__rewritten_1()` (.semilla/intent/step.rs:8): false: the check of `--same 'rewrite fn tax_name__rewritten_1 in .semilla/intent/step.rs'` fails (fact a1 of the agent: false: no site by the syntax (R110.1-1): the old closure fits no changed node of the scope)
+  ✗ i2 `#[rewrite()] fn tax_name__rewritten_1()` (.semilla/intent/step.rs:8): false: the check of `--same 'rewrite fn tax_name__rewritten_1 in .semilla/intent/step.rs'` fails (fact a1 of the agent: false: no site by the syntax (R110.1-1): the old closure fits no changed node of the scope; nearest: `shop::tax` (src/lib.rs:-10): the closure has `before::shop::duty` where the code has `x` (R129-2))
       the input is an exact input of the two versions: correct the claim or the code
   semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
-    ✗ false: i2 `#[rewrite()] fn tax_name__rewritten_1()`: the check of `--same 'rewrite fn tax_name__rewritten_1 in .semilla/intent/step.rs'` fails (fact a1 of the agent: false: no site by the syntax (R110.1-1): the old closure fits no changed node of the scope)
+    ✗ false: i2 `#[rewrite()] fn tax_name__rewritten_1()`: the check of `--same 'rewrite fn tax_name__rewritten_1 in .semilla/intent/step.rs'` fails (fact a1 of the agent: false: no site by the syntax (R110.1-1): the old closure fits no changed node of the scope; nearest: `shop::tax` (src/lib.rs:-10): the closure has `before::shop::duty` where the code has `x` (R129-2))
     changed bodies: 0 equal MIR, 0 explained by claims, 4 MIR changes with no claim, 1 with a claim that is checked later
       MIR changes with no claim: `shop::Bits` (src/lib.rs:1): no template: error[S0112]: the scope path `before::shop::Bits` names no item of the version; candidates: `before::shop::std`
       with a claim that is checked later: `shop::levy` (src/lib.rs:15): claim i1 (`#[new]`): the check of `#[new]` comes in batch 13d
@@ -93,7 +93,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   judgment: not decided: new code with no old partner
   causes: control flow: +1 body, +1 return, +1 arrow; 0 indirect difference(s) name it as a possible cause
   s.rewritten at .semilla/intent/step.rs:8 (group `tax_name`, a1): false; only it explains 0 changed line(s)
-  cause: no site by the syntax (R110.1-1): the old closure fits no changed node of the scope
+  cause: no site by the syntax (R110.1-1): the old closure fits no changed node of the scope; nearest: `shop::tax` (src/lib.rs:-10): the closure has `before::shop::duty` where the code has `x` (R129-2)
   no proposal: 0 of 14 changed line(s) after the file
   real edits:
   item `shop::Bits`:
