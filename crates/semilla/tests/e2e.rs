@@ -10996,7 +10996,11 @@ fn an_order_or_a_path_is_no_change_of_a_definition() {
         &[(forms_file, &forms.replace("T: Clone + Default", "T: Default + Clone"))],
         "bounds order",
     );
-    assert!(fact_line(&out, "order only").ends_with("code equal]"), "{out}");
+    // The record of the compiler gives one head for the two orders of the bounds.
+    assert!(
+        fact_line(&out, "one head by the record of the compiler").ends_with("code equal]"),
+        "{out}"
+    );
     // A new order of the members of an impl.
     let reordered = forms.replace(
         "    pub fn new() -> P {\n        P { x: P::X }\n    }\n\n    pub const X: u32 = 1;\n",
