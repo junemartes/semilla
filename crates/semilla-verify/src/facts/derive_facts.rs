@@ -293,6 +293,9 @@ impl Derive<'_, '_> {
                     ),
                 ))
             }
+            // [R123-20] An attribute edit that changes a doc test of the item by the record of
+            // rustdoc gets the fact of a doc test (the general pass).
+            EditKind::Attrs if crate::facts::doc_test_change(edit).is_some() => None,
             EditKind::Attrs => Some(((anchor.item.clone(), "attribute".into()), attribute_description(&anchor.item, edit))),
             EditKind::Members => members_fact(edit, anchor, renames, keys),
             EditKind::Signature => {

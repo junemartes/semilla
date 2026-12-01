@@ -1,0 +1,40 @@
+note: a `cfg_attr(…, doc = …)` attribute gives the doc text of an item, and its code block changes: the record lists the changed doc test of the item (at the line of the attribute), so the attribute edit is a doc test change; before, the entry was "syntax only" with the spotlight of a `cfg` attribute
+=== both Cargo.toml
+[package]
+name = "depot"
+version = "0.1.0"
+edition = "2021"
+=== old src/lib.rs
+#[cfg_attr(all(), doc = "```\nlet _ = depot::level(1);\n```")]
+pub fn level(n: u32) -> u32 {
+    n + 1
+}
+=== new src/lib.rs
+#[cfg_attr(all(), doc = "```\nlet _ = depot::level(2);\n```")]
+pub fn level(n: u32) -> u32 {
+    n + 1
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  changed lines: 2; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped
+  real edits:
+  item `depot::level`:
+  ◆ f1 replace (Semilla; R90.2-6, no MIR element; the matcher): doc test of `depot::level` changed [docs · no compare]
+      proposed by Semilla, not confirmed by the agent: an edit with no compare of its compiled code: Semilla does not say that the compiled code is equal; the note gives the cause; to confirm it: `s.changed("depot::level", "");`
+      note: no compare: the build check of the step does not compile doc tests (`cargo test --doc` compiles them)
+      changed doc lines (`-` old, `+` new):
+        - # [cfg_attr (all () , doc = "```\nlet _ = depot::level(1);\n```")]
+        + # [cfg_attr (all () , doc = "```\nlet _ = depot::level(2);\n```")]
+  cover: each of the 2 changed line(s) is in a fact
+  map check: 0 compiled difference(s): 0 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+  ! spotlight: cfg attribute: depot::level
+
+remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 2 proposed by Semilla (1 statement)
+=== positions
+◆ f1 replace (Semilla; R90.2-6, no MIR element; the matcher): doc test of `depot::level` changed [docs · no compare]
+    lines: src/lib.rs:1, src/lib.rs:-1

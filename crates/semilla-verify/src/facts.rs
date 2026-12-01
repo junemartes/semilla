@@ -93,14 +93,23 @@ pub(crate) const DOC_TEST_COMPARE: &str = "the build check of the step does not 
 /// change of the text only. A doc test is code that `cargo test --doc` compiles and runs, not a
 /// doc text.
 pub(crate) fn doc_test_change(edit: &Edit) -> Option<&semilla_syntax::doc::DocTests> {
-    edit.doc_tests.as_ref().filter(|_| edit.kind == EditKind::Docs)
+    edit.doc_tests.as_ref().filter(|_| matches!(edit.kind, EditKind::Docs | EditKind::Attrs))
 }
 
 /// The fact text and the content (a diff of the full doc lines) of a doc test change. The
 /// attributes of each changed doc test come from the record (R123-14).
 pub(crate) fn doc_test_fact(item: &str, edit: &Edit) -> Option<(String, String)> {
+    let description = doc_test_text(item, doc_test_change(edit)?);
+    let side = |text: &Option<String>| text.clone().filter(|text| !text.is_empty());
+    let (old, new) = (side(&edit.text_before), side(&edit.text_after));
+    Some((description, crate::files::content_change(old.as_deref(), new.as_deref(), None, None)))
+}
+
+/// [R123-14] The text of the doc tests of the doc text of `item`: what changes, with the
+/// attributes of rustdoc, or the cause when a tree has no record.
+pub(crate) fn doc_test_text(item: &str, tests: &semilla_syntax::doc::DocTests) -> String {
     use semilla_syntax::doc::DocTests;
-    let description = match doc_test_change(edit)? {
+    match tests {
         DocTests::Change { what, attributes } if attributes.is_empty() => format!("doc test of `{item}` {}", what.word()),
         DocTests::Change { what, attributes } => format!(
             "doc test of `{item}` {} (rustdoc: {})",
@@ -108,10 +117,7 @@ pub(crate) fn doc_test_fact(item: &str, edit: &Edit) -> Option<(String, String)>
             attributes.iter().map(|a| format!("`{a}`")).collect::<Vec<_>>().join(", ")
         ),
         DocTests::Waits(cause) => format!("doc comment of `{item}` changed; {cause}"),
-    };
-    let side = |text: &Option<String>| text.clone().filter(|text| !text.is_empty());
-    let (old, new) = (side(&edit.text_before), side(&edit.text_after));
-    Some((description, crate::files::content_change(old.as_deref(), new.as_deref(), None, None)))
+    }
 }
 
 /// True if the edit is one side of a parameter rename (B5): a removed and an added parameter of

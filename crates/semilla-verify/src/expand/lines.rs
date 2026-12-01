@@ -3,21 +3,20 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use semilla_core::Category;
 use semilla_core::matcher::Key;
 use semilla_core::report::{ExpansionSite, Fact, FlowBody, FlowReport};
 
 use super::{
-    Chain, DIFF_LIMIT, Expansion, ExpansionUnit, LARGE_EXPANSION, NO_CHANGED_INPUT, NO_PLACE, NOT_KNOWN_RESULT, Site, chain_inputs, changed_text,
-    context_only, cut_diff, definition_text, dependency_change, inner_call, input_facts, large_text, line_diff, lock_fact_names, lock_identities,
-    macro_text, made_text, moves_with_call, not_known, shown,
+    Chain, DIFF_LIMIT, ExpandedFact, Expansion, ExpansionUnit, LARGE_EXPANSION, NO_CHANGED_INPUT, NO_PLACE, NOT_KNOWN_RESULT, Site, chain_inputs,
+    changed_text, context_only, cut_diff, definition_text, dependency_change, inner_call, input_facts, large_text, line_diff, lock_fact_names,
+    lock_identities, macro_text, made_text, moves_with_call, not_known, shown,
 };
 use crate::inputs::{self, State};
 use crate::{StepInput, StepOutcome};
 
 /// The facts of the compare of each pair of expansions, or the cause. The key is the module and the text of each side: the module gives the answers of the made
 /// items (R114-5).
-type ExpansionFacts = BTreeMap<[(String, String); 2], Result<Vec<(String, Category)>, String>>;
+type ExpansionFacts = BTreeMap<[(String, String); 2], Result<Vec<ExpandedFact>, String>>;
 
 /// The places that stay for each pair of a call and a definition.
 pub(super) type StayPlaces = BTreeMap<(String, String), BTreeSet<(String, usize, usize)>>;
@@ -53,8 +52,9 @@ impl Owned {
     }
 }
 
-/// The result line and the facts of one call site.
-type SiteResult = (&'static str, Vec<String>);
+/// The result line and the facts of one call site, and true when a doc test of a made item
+/// changes (R123-19).
+type SiteResult = (&'static str, Vec<String>, bool);
 
 /// The state of one pass over the call sites of a step. The flow report goes back into the
 /// outcome at the end of the pass (`Pass::finish`).
@@ -115,12 +115,7 @@ impl<'p> Pass<'p> {
 
     /// Adds the line of one call site: its owners, its cause, the line under the first owner
     /// fact, and the marks of the bodies at the call.
-    pub(super) fn site(
-        &mut self,
-        sites: &[Site],
-        site: &Site,
-        compare: &impl Fn(&Expansion, &Expansion, &str) -> Result<Vec<(String, Category)>, String>,
-    ) {
+    pub(super) fn site(&mut self, sites: &[Site], site: &Site, compare: &impl Fn(&Expansion, &Expansion, &str) -> Result<Vec<ExpandedFact>, String>) {
         let any = site.new.or(site.old).expect("a site has a side");
         // R73.2-1: the definitions of the chain as inputs, for a changed call.
         let chain = if site.old.is_some() && site.new.is_some() {
@@ -129,7 +124,7 @@ impl<'p> Pass<'p> {
             Chain::default()
         };
         let moved = self.moved(site, &chain);
-        let Some((result, facts)) = self.result(site, moved.as_ref(), compare) else {
+        let Some((result, facts, doc_test)) = self.result(site, moved.as_ref(), compare) else {
             return;
         };
         let at_side = usize::from(site.new.is_some());
@@ -170,6 +165,9 @@ impl<'p> Pass<'p> {
             &semilla_core::budget::expansion_command(&place, self.outcome.report.step),
         );
         let owner_ids: Vec<String> = owners.iter().map(|index| self.outcome.report.facts[*index].id.clone()).collect();
+        if doc_test {
+            self.outcome.doc_test_owners(&owners);
+        }
         self.fact_line(any, [&at, &place, &shown_call], result, &summary, &owner_ids);
         let bodies = self.body_lines(site, any, &place, &shown_call, result);
         self.flow.expansions.push(ExpansionSite {
@@ -221,7 +219,7 @@ impl<'p> Pass<'p> {
         &mut self,
         site: &Site,
         moved: Option<&String>,
-        compare: &impl Fn(&Expansion, &Expansion, &str) -> Result<Vec<(String, Category)>, String>,
+        compare: &impl Fn(&Expansion, &Expansion, &str) -> Result<Vec<ExpandedFact>, String>,
     ) -> Option<SiteResult> {
         Some(match (site.old, site.new) {
             // R66.11-1: a text with a part that the driver cannot print is never equal to another
@@ -233,33 +231,38 @@ impl<'p> Pass<'p> {
                         causes.push(cause);
                     }
                 }
-                (NOT_KNOWN_RESULT, causes.iter().map(|cause| format!("not known: {cause}")).collect())
+                (
+                    NOT_KNOWN_RESULT,
+                    causes.iter().map(|cause| format!("not known: {cause}")).collect(),
+                    false,
+                )
             }
             (Some(old), Some(new)) => {
                 if let Some(moved) = moved.cloned() {
-                    ("expansion changed", vec![moved])
+                    ("expansion changed", vec![moved], false)
                 } else if old.text.len().max(new.text.len()) > LARGE_EXPANSION {
                     // A large text gets no compare: the line gives the changed lines, the sizes,
                     // and the command that prints the full text (R71.1-1).
-                    ("expansion changed", vec![large_text(old, new, self.outcome.report.step)])
+                    ("expansion changed", vec![large_text(old, new, self.outcome.report.step)], false)
                 } else {
                     let found = self
                         .cache
                         .entry([(old.module.clone(), old.text.clone()), (new.module.clone(), new.text.clone())])
                         .or_insert_with(|| compare(old, new, &site.crate_name));
+                    let doc_test = found.as_ref().is_ok_and(|list| list.iter().any(|(.., doc_test)| *doc_test));
                     let facts: Vec<String> = match found {
                         Ok(list) if list.is_empty() => vec!["no fact: the two texts differ only in the layout".to_string()],
                         // R63.9-8: a fact of the whole virtual file (`src/lib.rs: changed`) names
                         // a file that the author does not have: the line gives the changed text.
-                        Ok(list) if list.iter().all(|(text, _)| text.starts_with("src/lib.rs:")) => vec![changed_text(&old.text, &new.text)],
-                        Ok(list) => list.iter().map(|(text, category)| format!("{text} [{}]", category.name())).collect(),
+                        Ok(list) if list.iter().all(|(text, ..)| text.starts_with("src/lib.rs:")) => vec![changed_text(&old.text, &new.text)],
+                        Ok(list) => list.iter().map(|(text, category, _)| format!("{text} [{}]", category.name())).collect(),
                         Err(error) => vec![format!("not compared: {error}"), changed_text(&old.text, &new.text)],
                     };
-                    ("expansion changed", facts)
+                    ("expansion changed", facts, doc_test)
                 }
             }
-            (None, Some(new)) => ("expansion added", vec![made_text("makes", new)]),
-            (Some(old), None) => ("expansion removed", vec![made_text("made", old)]),
+            (None, Some(new)) => ("expansion added", vec![made_text("makes", new)], false),
+            (Some(old), None) => ("expansion removed", vec![made_text("made", old)], false),
             (None, None) => return None,
         })
     }

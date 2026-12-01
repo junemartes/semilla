@@ -145,6 +145,10 @@ pub enum DocTestState {
     Waits,
     /// Rustdoc gives no list for a library of the tree: the cause.
     Gap(String),
+    /// [R123-19] The doc tests of the items that one macro call makes, for the compare of its
+    /// expanded code: rustdoc gives such a doc test the file of the call, the line of the call
+    /// plus the line in the doc text, and the path of the made item.
+    Made(Vec<DocTest>),
 }
 
 impl DocTestState {
@@ -165,11 +169,29 @@ impl DocTestState {
             .map_or_else(|state| state, |tests| DocTestState::Index(tests.into_iter().collect()))
     }
 
-    /// The cause of a state with no list, for the words of an entry. `None` for an index.
+    /// [R123-19] The state of the code of one macro call in a tree: the doc tests of the record
+    /// in the file of the call at the line of the call or below it. A call with no place in a
+    /// file (a call inside an expanded text) takes each doc test of the tree. A state with no
+    /// list keeps its cause.
+    #[must_use]
+    pub fn of_call(&self, file: &str, line: usize) -> DocTestState {
+        match self {
+            DocTestState::Index(tests) | DocTestState::Made(tests) => DocTestState::Made(
+                tests
+                    .iter()
+                    .filter(|test| file.is_empty() || (test.file == file && test.line >= line))
+                    .cloned()
+                    .collect(),
+            ),
+            other => other.clone(),
+        }
+    }
+
+    /// The cause of a state with no list, for the words of an entry. `None` for a list.
     #[must_use]
     pub fn cause(&self) -> Option<String> {
         match self {
-            DocTestState::Index(_) => None,
+            DocTestState::Index(_) | DocTestState::Made(_) => None,
             DocTestState::Waits => Some("the doc tests wait for the doc test record of rustdoc (the build check of the tree did not run yet)".into()),
             DocTestState::Gap(cause) => Some(format!("rustdoc has no doc test record for the tree: {cause}")),
         }

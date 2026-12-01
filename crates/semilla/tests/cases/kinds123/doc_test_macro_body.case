@@ -1,4 +1,4 @@
-note: a doc comment in the body of a `macro_rules!` definition makes a doc test of the item of each call: rustdoc gives it the line of the call plus the line in the doc text, and the name of the made item (`src/lib.rs - level (line 15)`); known defect (design 123.3, part 4b): the entry says "syntax only" and the expansion line says that there is no record, but the record lists the changed doc test of the made item
+note: a doc comment in the body of a `macro_rules!` definition makes a doc test of the item of each call: rustdoc gives it the line of the call plus the line in the doc text, and the name of the made item (`src/lib.rs - level (line 15)`); the code block changes, so the record of the made item `level` differs: the entry of the macro is not "syntax only", its expansion line names the changed doc test, and its note names `cargo test --doc`
 === both Cargo.toml
 [package]
 name = "depot"
@@ -38,21 +38,22 @@ accepted: step 0 "the change" stored in group G1 "the change"
 build check: passes (the build of the compiled check)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed lines: 2; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 2; guaranteed by Semilla: 2 (1 entry); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 0 real edits, 0 not mapped
-  syntax only:
+  changed lines: 2; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped
+  real edits:
   item `depot::gauge!`:
-  ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): changed macro `gauge`: [1] → [2] [declaration · code equal]
+  ◆ f1 replace (Semilla; R90.2-6, no MIR element; the matcher): changed macro `gauge`: [1] → [2] [declaration · no compare]
         [1] macro_rules! gauge { () => { /// Gives the level. /// /// ``` /// assert_eq!(depot::level(1), 2); /// ``` pub fn level(n: u32) -> u32 { n + 1 } }; }
         [2] macro_rules! gauge { () => { /// Gives the level. /// /// ``` /// assert_eq!(depot::level(2), 3); /// ``` pub fn level(n: u32) -> u32 { n + 1 } }; }
-      guaranteed by Semilla: syntax only: no MIR element (declaration)
-      expansion: `gauge!()` at `depot::gauge!#0` (src/lib.rs:13): expansion changed: doc comment of `depot::level` changed; the code has no doc test record of rustdoc (a check with no build of the tree) [docs]
+      proposed by Semilla, not confirmed by the agent: an edit with no compare of its compiled code: Semilla does not say that the compiled code is equal; the note gives the cause; to confirm it: `s.changed("depot::gauge!", "");`
+      expansion: `gauge!()` at `depot::gauge!#0` (src/lib.rs:13): expansion changed: doc test of `depot::level` changed [docs]
+      note: no compare: the build check of the step does not compile doc tests (`cargo test --doc` compiles them)
   cover: each of the 2 changed line(s) is in a fact
   map check: 0 compiled difference(s): 0 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   expansions: 1 changed
-    `gauge!()` at `depot::gauge!#0` (src/lib.rs:13): expansion changed: `macro_rules! gauge` (src/lib.rs:1): doc comment of `depot::level` changed; the code has no doc test record of rustdoc (a check with no build of the tree) [docs]; from `macro_rules! gauge` (src/lib.rs:1)
+    `gauge!()` at `depot::gauge!#0` (src/lib.rs:13): expansion changed: `macro_rules! gauge` (src/lib.rs:1): doc test of `depot::level` changed [docs]; from `macro_rules! gauge` (src/lib.rs:1)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 0 proposed by Semilla (0 statements)
+remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 2 proposed by Semilla (1 statement)
 === positions
-◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): changed macro `gauge`: [1] → [2] [declaration · code equal]
+◆ f1 replace (Semilla; R90.2-6, no MIR element; the matcher): changed macro `gauge`: [1] → [2] [declaration · no compare]
     lines: src/lib.rs:6, src/lib.rs:-6

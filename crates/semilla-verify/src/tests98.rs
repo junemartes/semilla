@@ -385,6 +385,7 @@ fn verify_empty() -> StepOutcome {
         sentence_templates: BTreeMap::default(),
         edit_lines: crate::remaining::EditLines::default(),
         pair_gates: Vec::new(),
+        doc_test_facts: std::collections::BTreeSet::new(),
     }
 }
 

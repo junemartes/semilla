@@ -26,6 +26,7 @@ use semilla_core::matcher::{Key, Ladder, Thing};
 
 use crate::{ExprOracle, NoOracle, StepInput, StepOutcome};
 
+mod docs;
 mod lines;
 
 /// One macro call and its expanded code, in the form of the driver (R63.1-1).
@@ -414,19 +415,38 @@ impl MadePublic {
     }
 }
 
+/// What the compare of two expansions takes from one tree of the step: the answers of the
+/// made items (R114-5) and the doc test record of rustdoc (R123-19).
+#[derive(Default)]
+pub struct Side {
+    pub public: MadePublic,
+    pub doc_tests: Option<std::sync::Arc<semilla_core::doctests::DocTestState>>,
+}
+
+impl Side {
+    /// [R123-19] Gives the virtual crate of the code of one call the doc tests of the call: the
+    /// doc tests of the record at the place of the call. The place of a call inside an
+    /// expanded text is in a macro definition, not at the line of rustdoc: such a call takes
+    /// each doc test of the tree. With no record the virtual crate keeps its state.
+    fn give_doc_tests(&self, ws: &Workspace, expansion: &Expansion) {
+        let file = if expansion.outer.is_some() { "" } else { expansion.file.as_str() };
+        if let Some(state) = &self.doc_tests {
+            ws.doc_tests.set(Some(std::sync::Arc::new(state.of_call(file, expansion.line))));
+        }
+    }
+}
+
+/// One fact of the compare of two expansions: the text, the category, and true for a changed
+/// doc test of a made item (R123-19).
+pub type ExpandedFact = (String, Category, bool);
+
 /// The facts of the normal compare of two expansions (R63.2-1): each fact text with its
 /// category, in the order of the facts. The text names the function of the virtual file
 /// `expansion`, not a path of the virtual crate.
 ///
 /// # Errors
 /// Returns the cause when an expansion does not parse.
-pub fn compare(
-    old: &Expansion,
-    new: &Expansion,
-    crate_name: &str,
-    exprs: &impl ExprOracle,
-    public: &[MadePublic; 2],
-) -> Result<Vec<(String, Category)>, String> {
+pub fn compare(old: &Expansion, new: &Expansion, crate_name: &str, exprs: &impl ExprOracle, sides: &[Side; 2]) -> Result<Vec<ExpandedFact>, String> {
     static NEXT: AtomicUsize = AtomicUsize::new(0);
     let root = std::env::temp_dir().join(format!(
         "semilla-expansion-{}-{}",
@@ -453,8 +473,10 @@ pub fn compare(
     };
     let before = load(&write("old", old).map_err(|error| error.to_string())?)?;
     let after = load(&write("new", new).map_err(|error| error.to_string())?)?;
-    public[0].give(&before, name);
-    public[1].give(&after, name);
+    sides[0].public.give(&before, name);
+    sides[1].public.give(&after, name);
+    sides[0].give_doc_tests(&before, old);
+    sides[1].give_doc_tests(&after, new);
     let step = Step {
         index: 0,
         intent: "expansion".into(),
@@ -497,7 +519,7 @@ pub fn compare(
         text = text
             .replace(&format!("`{function}/"), "`expansion/")
             .replace(&format!("`{function}`"), "`expansion`");
-        out.push((one_line(&text), fact.category));
+        out.push((one_line(&text), fact.category, fact.part == "doc test"));
     }
     Ok(out)
 }
@@ -1025,10 +1047,20 @@ pub(crate) fn apply(input: &StepInput, bodies: &impl crate::BodyOracle, exprs: &
         .collect();
     pass.flow.expansions_equal = equal.len();
     let made = bodies.made(input.step).ok().flatten();
-    let public = made
+    let [answers_before, answers_after] = made
         .as_ref()
         .map_or_else(Default::default, |[old, new]| [MadePublic::new(old), MadePublic::new(new)]);
-    let compare = |old: &Expansion, new: &Expansion, crate_name: &str| compare(old, new, crate_name, exprs, &public);
+    let trees = [
+        Side {
+            public: answers_before,
+            doc_tests: input.before.doc_tests.get(),
+        },
+        Side {
+            public: answers_after,
+            doc_tests: input.after.doc_tests.get(),
+        },
+    ];
+    let compare = |old: &Expansion, new: &Expansion, crate_name: &str| compare(old, new, crate_name, exprs, &trees);
     for site in &sites {
         pass.site(&sites, site, &compare);
     }
@@ -1036,6 +1068,9 @@ pub(crate) fn apply(input: &StepInput, bodies: &impl crate::BodyOracle, exprs: &
     pass.stay_lines(&stay);
     pass.proof_lines(new_units, &equal);
     pass.finish();
+    if let Some(included) = docs::Included::new(input, &sites) {
+        included.apply(outcome);
+    }
 }
 
 /// R65.9-1: the spotlight of a member order change of a type with a derive or an attribute
@@ -1717,7 +1752,7 @@ mod tests {
             let got: Vec<String> = compare(&expansion(form, old), &expansion(form, new), "shop", &NoOracle, &Default::default())
                 .unwrap()
                 .into_iter()
-                .map(|(text, category)| format!("{text} [{}]", category.name()))
+                .map(|(text, category, _)| format!("{text} [{}]", category.name()))
                 .collect();
             assert!(got.iter().any(|fact| fact.contains(want)), "{want}: {got:?}");
             // The same rule gives the same fact text for the code of a function.
@@ -2284,20 +2319,26 @@ mod tests {
             }],
             ..Default::default()
         };
-        let sides = |module: &str, public: bool| [MadePublic::new(&made(module, public, "1")), MadePublic::new(&made(module, public, "2"))];
-        let note = |module: &str, sides: [MadePublic; 2]| {
+        let side = |public: MadePublic| Side { public, doc_tests: None };
+        let sides = |module: &str, public: bool| {
+            [
+                side(MadePublic::new(&made(module, public, "1"))),
+                side(MadePublic::new(&made(module, public, "2"))),
+            ]
+        };
+        let note = |module: &str, sides: [Side; 2]| {
             let mut old = expansion("items", "pub const A: u32 = 1;");
             let mut new = expansion("items", "pub const A: u32 = 2;");
             old.module = module.into();
             new.module = module.into();
             let facts = compare(&old, &new, "shop", &NoOracle, &sides).unwrap();
-            facts.iter().any(|(text, _)| text.contains("(the public API can change"))
+            facts.iter().any(|(text, ..)| text.contains("(the public API can change"))
         };
         assert!(note("", sides("", true)));
         assert!(note("inner", sides("inner", true)));
         assert!(!note("inner", sides("inner", false)));
         assert!(!note("", sides("inner", true)));
-        assert!(!note("", [MadePublic::default(), MadePublic::default()]));
+        assert!(!note("", Default::default()));
     }
 
     // rule+ R71.1-1

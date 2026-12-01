@@ -1,0 +1,56 @@
+note: a doc comment on a `pub use` re-export has a code block, and the code changes: rustdoc lists the doc test of the re-export with the name that the re-export gives (`src/lib.rs - level (line 10)`), at the line of the doc text of the `use` item; before, the entry was "syntax only (docs)" with a guarantee
+=== both Cargo.toml
+[package]
+name = "depot"
+version = "0.1.0"
+edition = "2021"
+=== old src/lib.rs
+mod inner {
+    pub fn level(n: u32) -> u32 {
+        n + 1
+    }
+}
+
+/// Gives the level.
+///
+/// ```
+/// let _ = depot::level(1);
+/// ```
+pub use inner::level;
+=== new src/lib.rs
+mod inner {
+    pub fn level(n: u32) -> u32 {
+        n + 1
+    }
+}
+
+/// Gives the level.
+///
+/// ```
+/// let _ = depot::level(2);
+/// ```
+pub use inner::level;
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  changed lines: 2; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped
+  real edits:
+  item `depot::use#0`:
+  ◆ f1 replace (Semilla; R90.2-6, no MIR element; the matcher): doc test of `depot::use#0` changed [docs · no compare]
+      proposed by Semilla, not confirmed by the agent: an edit with no compare of its compiled code: Semilla does not say that the compiled code is equal; the note gives the cause; to confirm it: `s.changed("depot::use#0", "");`
+      note: no compare: the build check of the step does not compile doc tests (`cargo test --doc` compiles them)
+      changed doc lines (`-` old, `+` new):
+        @@ line 4 @@
+        - /// let _ = depot::level(1);
+        + /// let _ = depot::level(2);
+  cover: each of the 2 changed line(s) is in a fact
+  map check: 0 compiled difference(s): 0 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 2 proposed by Semilla (1 statement)
+=== positions
+◆ f1 replace (Semilla; R90.2-6, no MIR element; the matcher): doc test of `depot::use#0` changed [docs · no compare]
+    lines: src/lib.rs:10, src/lib.rs:-10

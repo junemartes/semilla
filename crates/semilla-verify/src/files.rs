@@ -432,6 +432,10 @@ fn doc_include(before: &Workspace, after: &Workspace, file: &str) -> bool {
     })
 }
 
+/// The spotlight of a file that a doc attribute includes, when the doc test record does not
+/// decide (R123-21).
+pub(crate) const DOC_INCLUDE: &str = "a doc attribute includes this file (`#[doc = include_str!(…)]`): its doc tests run in `cargo test`";
+
 /// The spotlight text of a file mode change.
 const MODE_WHY: &str = "a file mode (a tool can run or skip a file by its mode)";
 
@@ -654,7 +658,7 @@ pub(crate) fn file_spotlight(
     } else if !is_inert_file(file) {
         Some("a file that is not on the allow list of files that no tool reads to build or to test (docs, license texts, images)".to_string())
     } else if doc_include() {
-        Some("a doc attribute includes this file (`#[doc = include_str!(…)]`): its doc tests run in `cargo test`".to_string())
+        Some(DOC_INCLUDE.to_string())
     } else {
         None
     };

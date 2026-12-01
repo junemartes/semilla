@@ -1,4 +1,4 @@
-note: an item under `#[cfg(doctest)]` holds the text of `README.md` as its doc: the build check does not compile the item, and rustdoc lists its doc tests (rustdoc sets `cfg(doctest)` in its list of doc tests, as `cargo test --doc` does); limit: the file entry keeps its spotlight and reads no record
+note: an item under `#[cfg(doctest)]` holds the text of `README.md` as its doc: the build check does not compile the item, and rustdoc lists its doc tests (rustdoc sets `cfg(doctest)` in its list of doc tests, as `cargo test --doc` does); limit: the expansion record has no call that reads the file, so the file entry keeps its spotlight
 === both Cargo.toml
 [package]
 name = "depot"

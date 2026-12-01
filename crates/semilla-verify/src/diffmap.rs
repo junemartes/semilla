@@ -1158,6 +1158,7 @@ pub(crate) fn entries(outcome: &mut StepOutcome, trees: [&Workspace; 2]) {
                 .map(move |body| (body.name.clone(), ty.clone(), id.clone()))
         })
         .collect();
+    let doc_test_facts = outcome.doc_test_facts.clone();
     for (fact_index, fact) in outcome.report.facts.iter_mut().enumerate() {
         let nodes = &held[fact_index];
         fact.nodes = nodes.iter().map(|(number, ..)| *number).collect();
@@ -1197,7 +1198,9 @@ pub(crate) fn entries(outcome: &mut StepOutcome, trees: [&Workspace; 2]) {
         };
         fact.kind = Some(kind);
         // [R123-14] A doc test is compiled code of a test target: its entry is never "syntax only".
-        fact.syntax_only = syntax_only && fact.part != "doc test";
+        // [R123-19] So is the entry of a fact that owns the code of a macro call with a changed doc
+        // test of a made item.
+        fact.syntax_only = syntax_only && fact.part != "doc test" && !doc_test_facts.contains(&fact.id);
         fact.check = check;
         fact.check_head = start;
         // [R94.3-2] [R94.4-3] A transformation whose parts depend on each other.

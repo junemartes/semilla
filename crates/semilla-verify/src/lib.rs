@@ -1126,6 +1126,11 @@ pub struct StepOutcome {
     /// new path, and the text of the change. Data of the check only.
     #[serde(skip)]
     pub pair_gates: Vec<(String, String, String)>,
+    /// [R123-19] The identities of the facts that own the code of a macro call with a changed
+    /// doc test of a made item: the entry of such a fact is never "syntax only". Data of the
+    /// check only.
+    #[serde(skip)]
+    pub doc_test_facts: BTreeSet<String>,
 }
 
 impl StepOutcome {
@@ -1134,6 +1139,32 @@ impl StepOutcome {
     #[must_use]
     pub fn storable(&self) -> bool {
         self.intent_answers.is_none() && self.templates.asks.is_empty() && self.templates.offers.is_empty()
+    }
+
+    /// [R123-19] The owner facts of the code of a macro call whose doc test of a made item
+    /// changes by the doc test record of rustdoc. A doc test is compiled code of a test target
+    /// (R123-14): each such fact has no compare, the note names `cargo test --doc`, and its entry
+    /// is never "syntax only".
+    pub(crate) fn doc_test_owners(&mut self, owners: &[usize]) {
+        let text = format!("{} {}", uncompiled::NO_COMPARE, facts::DOC_TEST_COMPARE);
+        let note = |old: Option<String>| match old {
+            Some(old) if old.contains(&text) => old,
+            Some(old) => format!("{old}; {text}"),
+            None => text.clone(),
+        };
+        let ids: Vec<String> = self
+            .report
+            .facts
+            .iter_mut()
+            .enumerate()
+            .filter(|(index, _)| owners.contains(index))
+            .map(|(_, fact)| {
+                fact.compare = Compare::NoCompare;
+                fact.note = Some(note(fact.note.take()));
+                fact.id.clone()
+            })
+            .collect();
+        self.doc_test_facts.extend(ids);
     }
 }
 
@@ -3076,6 +3107,7 @@ pub(crate) fn verify_core<'a, B: BodyOracle, E: ExprOracle>(
         sentence_templates: BTreeMap::new(),
         edit_lines: crate::remaining::EditLines::default(),
         pair_gates: Vec::new(),
+        doc_test_facts: BTreeSet::new(),
     }
 }
 
@@ -4953,6 +4985,7 @@ pub fn verify_changeset_shared(
                     sentence_templates: BTreeMap::new(),
                     edit_lines: crate::remaining::EditLines::default(),
                     pair_gates: Vec::new(),
+                    doc_test_facts: BTreeSet::new(),
                 });
             }
         }
