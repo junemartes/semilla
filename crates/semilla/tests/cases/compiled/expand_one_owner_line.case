@@ -77,7 +77,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   ◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies; 2 nodes): type `u32` → `u64` in 2 places: parameter `v` of `shop::<Meters as From>::from`, `shop::Meters.0` (the public API can change: a different crate can use the item) [declaration · code different]
       proposed by Semilla, not confirmed by the agent: a changed declaration; each use whose only change is the counterpart follows it; 2 line(s) follow it: src/lib.rs:1, src/lib.rs:-1; to confirm it: `s.changed("shop::Meters", ""); s.changed("shop::<Meters as From>::from", "");`
       affected bodies: shop::<Meters as From>::from, shop::Meters, shop::one, shop::two
-      through: `shop::<Meters as From>::from` (1 body)
+      through: `<shop::Meters as core::convert::From<u32>>` (1 body), `<shop::Meters as core::convert::From<u64>>` (1 body), `shop::<Meters as From>::from` (1 body), and 2 more
       graph: no graph change of its own
       ! public API: the compare does not cover the code of a different crate
       note: the item that `#[test]` makes next to its item follows it (2 items, 2 bodies; R112.1-4)
