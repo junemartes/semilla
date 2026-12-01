@@ -649,6 +649,15 @@ pub struct ItemFacts {
 }
 
 /// The access to the normal forms. The real one runs the MIR driver on both snapshots.
+/// The parts of the facts of the core check in the timing lines.
+const CORE_DERIVE: &str = "the facts of the core check: the derived facts";
+const CORE_MADE: &str = "the facts of the core check: the made bodies";
+const CORE_LINKS: &str = "the facts of the core check: the links of the changed expansions";
+const CORE_OWNERS: &str = "the facts of the core check: the owners of the bodies";
+const CORE_CLAIMS: &str = "the facts of the core check: the checks of the claims";
+const CORE_MIR_FACTS: &str = "the facts of the core check: the MIR facts of the bodies";
+const CORE_IDENTITY: &str = "the facts of the core check: the identity of the step";
+
 /// [R89.1-1] The kind of an entry of a [`PhaseStore`] (design 89).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PhaseKind {
@@ -2202,7 +2211,7 @@ pub(crate) fn verify_core<'a, B: BodyOracle, E: ExprOracle>(
     let mut owners: Vec<Option<usize>> = vec![None; edits.len()];
     let mut results = Vec::new();
     for (index, claim) in step.claims.iter().enumerate() {
-        let outcome = checks::check(&context, claim);
+        let outcome = semilla_core::timing::phase(CORE_CLAIMS, || checks::check(&context, claim));
         for &edit in &outcome.explains {
             if owners[edit].is_none() {
                 owners[edit] = Some(index);
@@ -2214,17 +2223,19 @@ pub(crate) fn verify_core<'a, B: BodyOracle, E: ExprOracle>(
     // An identity step (design 22.4): a step with a `rename` or a `move-item` claim must be neutral.
     let mut identity_derived: BTreeSet<String> = BTreeSet::new();
     let mut identity_reason = None;
-    let identity_status = IdentityInputs {
-        step,
-        results: &results,
-        edits: &edits,
-        bodies: &bodies,
-        body_index: &body_index,
-        renames: &renames,
-        before: input.before,
-        after: input.after,
-    }
-    .identity_step(&mut owners, &mut identity_derived, derived_identity.then_some(&mut identity_reason));
+    let identity_status = semilla_core::timing::phase(CORE_IDENTITY, || {
+        IdentityInputs {
+            step,
+            results: &results,
+            edits: &edits,
+            bodies: &bodies,
+            body_index: &body_index,
+            renames: &renames,
+            before: input.before,
+            after: input.after,
+        }
+        .identity_step(&mut owners, &mut identity_derived, derived_identity.then_some(&mut identity_reason))
+    });
 
     for (claim, outcome) in &results {
         let mut status = outcome.status.clone();
@@ -2281,23 +2292,25 @@ pub(crate) fn verify_core<'a, B: BodyOracle, E: ExprOracle>(
     // The MIR callee lists are the evidence for the call sites and the affected bodies (F1, F5).
     let mut call_facts = facts.clone();
     if call_facts.is_none() && body_index.available {
-        match oracle.facts(step) {
+        match semilla_core::timing::phase(CORE_MIR_FACTS, || oracle.facts(step)) {
             Ok(Some(found)) => call_facts = Some(item_facts(&found, input.after)),
             Ok(None) => {}
             Err(error) => report.errors.push(format!("the MIR facts failed: {error:#}")),
         }
     }
-    let derived = facts::derive(&facts::DeriveInput {
-        step,
-        edits: &edits,
-        owners: &owners,
-        before: input.before,
-        after: input.after,
-        bodies: &bodies,
-        body_index: &body_index,
-        callees: call_facts.as_ref(),
-        renames: &renames,
-        syntax_sites: derive_edits,
+    let derived = semilla_core::timing::phase(CORE_DERIVE, || {
+        facts::derive(&facts::DeriveInput {
+            step,
+            edits: &edits,
+            owners: &owners,
+            before: input.before,
+            after: input.after,
+            bodies: &bodies,
+            body_index: &body_index,
+            callees: call_facts.as_ref(),
+            renames: &renames,
+            syntax_sites: derive_edits,
+        })
     });
     report.facts = derived.facts;
     // [R107.2-1] A `.rs` file that a compiled unit reads is a file of that unit (the compiler).
@@ -2512,7 +2525,9 @@ pub(crate) fn verify_core<'a, B: BodyOracle, E: ExprOracle>(
     } else {
         None
     };
-    let made_outcome = made::apply(step, &edits, &fact_of, input.before, input.after, made.as_ref(), &mut report);
+    let made_outcome = semilla_core::timing::phase(CORE_MADE, || {
+        made::apply(step, &edits, &fact_of, input.before, input.after, made.as_ref(), &mut report)
+    });
     // The definitions of the two sides, for the symbol links (design 44).
     let defs = if body_index.available {
         oracle.defs(step).unwrap_or_default()
@@ -2520,7 +2535,7 @@ pub(crate) fn verify_core<'a, B: BodyOracle, E: ExprOracle>(
         Default::default()
     };
     // The changed expansions of the compiled mode (R63.9-5).
-    let expansion_links = expand::links(step, [input.before, input.after], oracle, &renames.items);
+    let expansion_links = semilla_core::timing::phase(CORE_LINKS, || expand::links(step, [input.before, input.after], oracle, &renames.items));
     let owner_input = owners::Input {
         expansions: &expansion_links,
         defs: &defs,
@@ -2544,7 +2559,7 @@ pub(crate) fn verify_core<'a, B: BodyOracle, E: ExprOracle>(
         callees: call_facts.as_ref(),
         maps: &body_maps,
     };
-    owners::assign(&owner_input, &mut report);
+    semilla_core::timing::phase(CORE_OWNERS, || owners::assign(&owner_input, &mut report));
     owners::source_files(&owner_input, &mut report);
     files::compiled_files(&mut report.facts, input.before, input.after, &unit_files);
     // A file that a crate reads at build time is a build input, also when its name is on the file

@@ -730,28 +730,36 @@ impl Callbacks {
         open::print_links(tcx);
         // The list is large, and Semilla reads it only from the N0 records.
         if self.level == Level::N0 {
-            self.made = parts::timed(parts::Part::Unit, || guarded(|| made::collect(tcx)));
+            self.made = parts::timed(parts::Part::Unit, || {
+                parts::timed(parts::Part::UnitMade, || guarded(|| made::collect(tcx)))
+            });
         }
         if self.level == Level::N0 {
             self.expansions = parts::timed(parts::Part::Unit, || {
-                guarded(|| rustc_middle::ty::print::with_no_trimmed_paths!(expand::collect(tcx)))
+                parts::timed(parts::Part::UnitExpansions, || {
+                    guarded(|| rustc_middle::ty::print::with_no_trimmed_paths!(expand::collect(tcx)))
+                })
             });
         }
         // [R112.1-1] The front end record, before the analysis: also a build that fails later
         // has it.
         if let (Output::File(unit), Some(made)) = (&self.output, &self.made) {
             let calls = self.expansions.as_deref().unwrap_or_default();
-            parts::timed(parts::Part::Unit, || front::Front { tcx, made, calls }.write(unit));
+            parts::timed(parts::Part::Unit, || {
+                parts::timed(parts::Part::UnitFront, || front::Front { tcx, made, calls }.write(unit));
+            });
         }
         // [R117.1-1] The expanded code of each macro call with the origin of each node.
         if let (Output::File(unit), Level::N0) = (&self.output, self.level) {
-            parts::timed(parts::Part::Unit, || origin::Origins { tcx }.write(unit));
+            parts::timed(parts::Part::Unit, || {
+                parts::timed(parts::Part::UnitOrigins, || origin::Origins { tcx }.write(unit));
+            });
         }
         Compilation::Continue
     }
 
     fn after_analysis_work(&mut self, tcx: TyCtxt<'_>) -> Compilation {
-        if let Err(error) = parts::timed(parts::Part::Unit, || traits::write(tcx)) {
+        if let Err(error) = parts::timed(parts::Part::Unit, || parts::timed(parts::Part::UnitTraits, || traits::write(tcx))) {
             self.error = Some(format!("cannot write the trait table: {error}"));
             return Compilation::Stop;
         }
@@ -776,22 +784,23 @@ impl Callbacks {
         // The first line is the record of the compile unit (batch 5t, part A).
         let mut text = String::new();
         let unit = parts::timed(parts::Part::Unit, || {
-            let mut unit = UnitLine {
-                unit: unit_record(tcx, &target),
-            };
-            unit.unit.made = self.made.take().and_then(|items| guarded(|| made::finish(tcx, items)));
-            unit.unit.expansions = self.expansions.take();
-            // R70.1-1: the name record, at the levels of the expansion records.
-            if level == Level::N0 {
-                unit.unit.names = guarded(|| names::collect(tcx));
-            }
-            if level == Level::N0 {
-                unit.unit.defs =
-                    rustc_middle::ty::print::with_resolve_crate_name!(rustc_middle::ty::print::with_no_trimmed_paths!(guarded(|| symbols::defs(
-                        tcx
-                    ))));
-            }
-            unit
+            parts::timed(parts::Part::UnitLine, || {
+                let mut unit = UnitLine {
+                    unit: unit_record(tcx, &target),
+                };
+                unit.unit.made = self.made.take().and_then(|items| guarded(|| made::finish(tcx, items)));
+                unit.unit.expansions = self.expansions.take();
+                // R70.1-1: the name record, at the levels of the expansion records.
+                if level == Level::N0 {
+                    unit.unit.names = guarded(|| names::collect(tcx));
+                }
+                if level == Level::N0 {
+                    unit.unit.defs = rustc_middle::ty::print::with_resolve_crate_name!(rustc_middle::ty::print::with_no_trimmed_paths!(guarded(
+                        || symbols::defs(tcx)
+                    )));
+                }
+                unit
+            })
         });
         parts::timed(parts::Part::Json, || {
             text.push_str(&serde_json::to_string(&unit).expect("a unit record is valid JSON"));

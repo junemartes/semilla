@@ -324,3 +324,53 @@ fn a_fast_step_on_a_tree_that_the_compiled_check_built_starts_no_build_check() {
         "{out}"
     );
 }
+
+/// The sum of the counts of a part of the driver (R93.5-1) over the builds of a command.
+fn driver_part(stderr: &str, part: &str) -> u64 {
+    let mark = format!(", {part} ");
+    stderr
+        .lines()
+        .filter(|line| line.starts_with("[timing] the parts of the driver of "))
+        .filter_map(|line| {
+            let rest = &line[line.find(&mark)? + mark.len()..];
+            let open = rest.find('(')?;
+            rest[open + 1..].split(' ').next()?.parse::<u64>().ok()
+        })
+        .sum()
+}
+
+#[test]
+fn the_key_of_a_body_computes_the_place_of_each_span_one_time_in_a_compile() {
+    let dir = common::TestDir::new();
+    let repo = repository(dir.path(), &macro_crate(1), &macro_crate(2));
+    let (code, out, err) = semilla(&repo, &["step", "change the macro"]);
+    assert_eq!(code, Some(0), "{out}\n{err}");
+    // R127-4: the four bodies of the macro share the spans of the macro definition. The driver
+    // computes the place of each span one time in a compile, not one time for each body.
+    // Two trees of 14 bodies each: 28 keys and 92 places of spans (46 in each compile).
+    assert_eq!((driver_part(&err, "key"), driver_part(&err, "key.span")), (28, 92), "{err}");
+    // A step after an edit of one body: one compile of 14 keys and 46 places; the driver prints
+    // 3 bodies, and 8 bodies are pointers to their stored records.
+    std::fs::write(repo.join("src/lib.rs"), macro_crate(2).replace("a + 1", "a + 3")).unwrap();
+    let (code, out, err) = semilla(&repo, &["step", "add two"]);
+    assert_eq!(code, Some(0), "{out}\n{err}");
+    let counts = (driver_part(&err, "key"), driver_part(&err, "key.span"), driver_part(&err, "text"));
+    assert_eq!(counts, (14, 46, 3), "{err}");
+    assert_eq!(driver_part(&err, "pointers"), 8, "{err}");
+}
+
+#[test]
+fn a_fast_step_on_the_tree_of_a_rejected_step_whose_build_passes_starts_no_build_check() {
+    let dir = common::TestDir::new();
+    let repo = repository(dir.path(), OLD, NEW);
+    // R127-5: a false statement rejects the step; the compiled check of `dev` built the new tree.
+    let (code, out, err) = semilla(&repo, &["step", "add one more", "--same", "rename depot::twice depot::double"]);
+    assert_eq!(code, Some(1), "{out}\n{err}");
+    assert!(out.starts_with("rejected"), "{out}");
+    // The same tree with `--fast`: the build of the compiled check is the build check.
+    let (code, out, err) = semilla(&repo, &["step", "add one more", "--fast"]);
+    assert_eq!(code, Some(0), "{out}\n{err}");
+    assert!(out.contains("build check: passes (the build of the compiled check)"), "{out}");
+    assert!(task(&runs(&err), "the build check").is_empty(), "{err}");
+    assert_eq!(count(&err, WORK, "cargo commands run"), 0, "{err}");
+}

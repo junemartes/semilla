@@ -15680,6 +15680,135 @@ of 3; a load average of 4 to 39 from other work on the machine, so a difference 
   one for each old tree, uuid 170 MB each). This change adds no clean of these folders.
 
 
+### 127.3 The step after an edit: the key of each body, and a rejected step
+
+**Where the time of the build goes** (step N+1: the step after an unused local in the first
+function of the first changed file, with the cache of the cold step; the timing lines of the
+driver, with new parts below `key` and `unit`; sums over the member crates; one run of each).
+
+- Outside the compiler: step N+1 builds in the target folder of step N (one folder for each
+  set of build settings), and the incremental data of rustc is on (one folder for each crate).
+  Cargo compiles the changed member and each member that depends on it (num-traits: 3 units;
+  winnow: 34 units). This is the work of a plain `cargo check` too.
+- Inside the driver (num-traits, load 35; winnow similar), largest first:
+  1. The key of each body (R93.3-1): 13.5 s, of it 11.4 s for the places of the spans of each
+     body (`places_key`). It runs for each body of each compiled crate (6174 bodies), also for
+     a body whose key does not change. Each span of a body from a macro has the chain of its
+     macro calls, and a body of a macro shares the spans of the macro definition with each other
+     body of the macro: the same text was made again for each body.
+  2. The records of the unit: 6.0 s (the expansion of each macro call 2.7 s, the expanded code
+     with its origins 2.0 s, the front end record 0.6 s). They run for the whole crate in each
+     compile.
+  3. The record of each body with a new key (862 bodies: the edit is in a macro): the forms
+     2.7 s, the text 1.6 s, the reach 1.2 s, the elements 1.0 s.
+  4. The names of each body (a part of the key) 0.8 s; the JSON text and the write 0.7 s.
+  5. rustc before the driver (the parse, the expansion, the analysis): 3.0 to 3.4 s.
+- The MIR query of the key costs nothing measurable (`key.query`: 0.00 s for 6442 queries): the
+  compiler has the MIR from its incremental data or from the earlier parts of the driver.
+- After the build: the second build of the old tree (R78.1-2) costs 0.6 to 1.3 s when the cache
+  has a target folder of the same set of renamed crates (R127-3). winnow has no second build in
+  its cold step, so its step N+1 builds each dependency in a new folder: 11.7 s.
+- The lower limit: a plain `cargo check --workspace --all-targets` of the same edit in a warm
+  target folder takes num-traits 4.0 to 4.6 s, winnow 2.0 to 2.8 s, uuid 1.1 to 3.2 s (load 25
+  to 36).
+
+**The rules.**
+
+1. [R127-4] **The place of each span one time in a compile.** The key of a body hashes the
+   place of each span of its MIR (R93.3-1, R99.8-1). The driver computes the place text of a
+   span one time in a compile, and keeps the 128-bit stable hash of the text by the span: the
+   place part of a key is the sorted set of these hashes, not of the texts. A kept text instead
+   of its hash raised the peak memory of the driver by about 500 MB (num-traits). The walk of the
+   `Drop` impls of the drop glue of a type runs one time for each type in a compile. The place
+   of a span is a function of the span and of the tables of the compile, so a key has the same
+   inputs as before. The timing line of the driver counts the computed places (`key.span`).
+2. [R127-5] **A rejected step whose build passes writes the compiled pass.** A full step that
+   the check rejects runs no build check (rule 9), but its compiled check of `dev` built the new
+   tree with no error (a configuration is checked only when it builds). The build does not
+   depend on the statements, so the step writes the file of R127-2: a later fast step of the
+   same tree starts no `cargo check`.
+3. [R127-6] **The key of the compiled pass has the tool chain of the build check.** The file of
+   R127-2 stands for a `cargo check` of the tree, so its key has the key of a stored result of
+   the build check too (the tool chain of the check of the tree: its folder and its compiler
+   binary). A command with another tool chain of the check reads no file and runs its own check;
+   a command that cannot find the tool chain of the check has no file and says that the check
+   cannot run. Before this rule, the key had only the tool chain of the driver.
+
+**New timing lines.** The parts of the driver below `key` (`key.unit`, `key.places`,
+`key.reach`, `key.mir`, `key.query`, `key.span`) and below `unit` (`unit.made`,
+`unit.expansions`, `unit.front`, `unit.origins`, `unit.traits`, `unit.line`); the time of each
+member crate of a build (`the compile of CRATE`); and seven parts of the facts of the core check
+(the checks of the claims, the derived facts, the made bodies, the links of the changed
+expansions, the owners of the bodies), with the MIR facts of the bodies and the identity of the
+step.
+
+**The guard** (`pipeline96.rs`).
+
+- `the_key_of_a_body_computes_the_place_of_each_span_one_time_in_a_compile`: the crate with one
+  macro and four calls. The cold step makes 28 keys and 92 places; the step after an edit of one
+  body makes 14 keys and 46 places, prints 3 bodies, and gives 8 pointers to stored records.
+  Mutation: no memo of the places gives 116 places (the test fails).
+- `a_fast_step_on_the_tree_of_a_rejected_step_whose_build_passes_starts_no_build_check`: a full
+  step with a false statement (exit 1), then the same tree with `--fast`: no task "the build
+  check", 0 cargo commands, the line of the compiled check. Mutation: no write of the file by the
+  rejected step (the test fails). The key of the file is the key of R127-2: a new tree or other
+  settings give a new key (the test of R127-2).
+- `a_step_that_the_syntax_phase_rejects_has_the_result_of_the_build_check` (`e2e.rs`, R53.3-1):
+  a rejected full step (it writes the file by R127-5), then the same tree with a tool chain of
+  the check that does not exist: the build check cannot run. Mutation: the key with no tool
+  chain of the check (the test fails: the step reads the file and says that the check passes).
+- Not found by a test: the walk of the drop glue one time for each type (no count).
+
+**The measure after the rules** (the main at the start / this change, in turn, on 4 pinned
+CPUs; seconds, median of 3 for the warm step, step N+1, and the fast warm step, one run for the
+other kinds; the 1-minute load average 2.8 to 24.9 from other work on the machine, so a
+difference below about 30 % is noise; the binary of the measure has R127-4 and R127-5, not the
+key change of R127-6). hashbrown: the full step is rejected (exit 1) by a statement of its
+intent file that is now false.
+
+| pull request | fast warm: answer | step N+1 | warm | cold |
+|---|---|---|---|---|
+| bitflags | 0.45 / 0.46 | 4.0 / 3.4 | 0.44 / 0.42 | 19.1 / 18.3 |
+| hashbrown (rejected) | 6.9 / 2.6 | 6.8 / 6.3 | 0.93 / 0.45 | 16.6 / 19.4 |
+| indexmap | 1.7 / 2.1 | 8.6 / 7.5 | 0.81 / 0.96 | 39.7 / 35.6 |
+| uuid | 1.5 / 1.3 | 5.6 / 5.0 | 1.25 / 1.22 | 73.7 / 48.2 |
+| num-traits | 5.7 / 7.0 | 18.7 / 14.2 | 2.0 / 0.92 | 47.2 / 45.4 |
+| itertools | 1.6 / 1.6 | 9.2 / 12.9 | 0.96 / 0.94 | 55.7 / 49.1 |
+| winnow | 13.4 / 14.3 | 24.6 / 22.7 | 2.9 / 2.7 | 117.0 / 145.3 |
+
+The timing lines of step N+1 depend less on the load: the key part of the driver (the sum over
+the crates, median of 3) goes down on each of the 7 (bitflags 1.49 -> 0.73 s, hashbrown 0.94 ->
+0.48, indexmap 1.16 -> 0.54, uuid 1.73 -> 0.54, num-traits 6.92 -> 2.45, itertools 2.97 ->
+1.98, winnow 5.80 -> 2.31), and the build of the new tree goes down on 6 of 7 (num-traits 15.1
+-> 10.7 s, winnow 10.4 -> 8.9 s; itertools 5.1 -> 6.1 s under a higher load). The slower runs
+of this change (itertools step N+1, winnow cold) are slower in each part, also in the parts that
+this change does not touch (rustc before the driver, the dependencies): the load. The peak
+memory of a cold step does not change by more than the noise (winnow 2596 / 2466 MB, num-traits
+1221 / 1205 MB).
+
+**Limits and what is left.**
+
+- Step N+1 does not answer in a couple of seconds on any of the 7 (3.4 to 22.7 s). The lower
+  limit of the compiler (a plain `cargo check` of the same edit) is 1 to 4.6 s. What is left:
+  the records of the unit (2.5 to 5.3 s, sums over the crates: the expansion of each macro call
+  and its expanded code, for the whole crate in each compile; the compiler gives no stable key
+  for one expansion, so a record of an unchanged expansion is made again), the place of each
+  distinct span of the key (1.5 to 1.9 s for about 200000 spans), rustc before the driver
+  (1.6 to 6.4 s), and the second build of the old tree (winnow: 6.6 to 8.0 s, the first build of
+  its set of renamed crates; a later step reuses the folder).
+- The fast step with a warm cache answers in 2.6 s or less on 5 of 7. num-traits (7.0 s) and
+  winnow (14.3 s) wait for the compare of the expanded code: its result is not in the store, and
+  the worker runs it again. The result holds the parsed virtual crates (for the fit of a pair of
+  code), so a stored result needs a stored form of them. Not done.
+- The warm step answers in 1.3 s or less on each of the 7.
+- The core check of a cold step (uuid: "the facts of the core check" 6.2 s in one run, load 9)
+  is not in the seven new parts (the MIR facts of the bodies 0.04 s, the derived facts, the made
+  bodies, the links of the changed expansions, the owners of the bodies, the identity of the step,
+  the checks of the claims: 0.01 s or less each). The time is in the later part of the check of
+  the change set (the truths of the configurations, the notes of the other configurations, the
+  check of the owners, the fold of the statements, the spotlight). Not found and not corrected.
+
+
 ## 128. An equal MIR text is a proof only with equal referenced definitions: the drop glue, and a callee of another crate of the workspace
 
 **The defect.** The graph shows a changed drop glue (R125-3): a struct gets a field with a destructor, and each body that drops a value of the struct gets the line "1 changed `drop` point; no edit in the body". The same line ended with "equivalent (proved by equal MIR)", and the count line said "equal MIR" for the body. The MIR text of a body names other code by reference. An equal text proves an equal behavior only when each definition that it names is equal. Semilla had that rule for a callee in the crate of the body ("the same MIR text; a changed callee: X", R84.1-2) and for a constant value (R64.5-2), not for the drop glue. And the entry that changes the glue (the new field) was not a possible cause.

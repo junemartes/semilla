@@ -79,6 +79,12 @@ pub(crate) struct Keys {
     anchors: crate::anchors::Table,
     /// [R99.8-1] The columns of the start and of the end of each item of `anchors`.
     columns: Vec<Vec<(usize, usize)>>,
+    /// The hash of the place of each span (see [`Keys::place`]), one time in a compile: the
+    /// text is a function of the span and of the tables of the compile.
+    spans: std::cell::RefCell<HashMap<rustc_span::Span, Fingerprint>>,
+    /// For each type definition: the `Drop` impls (each impl and its method) that its drop glue
+    /// can run, one time in a compile (see [`Keys::drop_items`]).
+    drops: std::cell::RefCell<HashMap<DefId, std::rc::Rc<[DefId]>>>,
 }
 
 /// The stable hash of a value.
@@ -88,6 +94,14 @@ fn stable<T: StableHash>(tcx: TyCtxt<'_>, value: &T) -> Fingerprint {
         value.stable_hash(&mut hcx, &mut hasher);
         hasher.finish()
     })
+}
+
+/// The stable hash of a text (128 bits).
+fn text_hash(text: &str) -> Fingerprint {
+    let mut hasher = StableHasher::new();
+    hasher.write_u64(text.len() as u64);
+    hasher.write(text.as_bytes());
+    hasher.finish()
 }
 
 /// The bytes of a fingerprint.
@@ -106,8 +120,8 @@ impl Keys {
         let path = std::env::var_os(KNOWN_ENV)?;
         let text = std::fs::read_to_string(path).ok()?;
         let known: HashSet<String> = text.lines().filter(|line| !line.is_empty()).map(str::to_string).collect();
-        let (unit, implementors, workspace) = crate::guarded(|| unit_hash(tcx, level))?;
-        let (anchors, columns) = crate::guarded(|| anchor_table(tcx)).unwrap_or_default();
+        let (unit, implementors, workspace) = crate::parts::timed(crate::parts::Part::KeyUnit, || crate::guarded(|| unit_hash(tcx, level)))?;
+        let (anchors, columns) = crate::parts::timed(crate::parts::Part::KeyUnit, || crate::guarded(|| anchor_table(tcx))).unwrap_or_default();
         ANCHOR_TEXT.with(|text| *text.borrow_mut() = serde_json::to_string(&anchors).ok());
         Some(Keys {
             known,
@@ -120,6 +134,8 @@ impl Keys {
             workspace,
             anchors: crate::anchors::Table::new(anchors),
             columns,
+            spans: std::cell::RefCell::default(),
+            drops: std::cell::RefCell::default(),
         })
     }
 
@@ -141,10 +157,21 @@ impl Keys {
         self.relative(crate::anchors::Kind::Line, file, line)
     }
 
+    /// [R93.3-1, R99.8-1] The hash of the place of a span in a key (see [`Keys::place_text`]),
+    /// one time for each span in a compile.
+    fn place(&self, tcx: TyCtxt<'_>, span: rustc_span::Span) -> Fingerprint {
+        if let Some(found) = self.spans.borrow().get(&span) {
+            return *found;
+        }
+        let found = crate::parts::timed(crate::parts::Part::KeySpan, || text_hash(&self.place_text(tcx, span)));
+        self.spans.borrow_mut().insert(span, found);
+        found
+    }
+
     /// [R93.3-1, R99.8-1] The place of a span in a key: for each span of its chain of macro
     /// calls, the file, the start and the end (as written), the line and the column of each, and
     /// the definition of the macro; each offset and line relative to its item (design 99.8).
-    fn place(&self, tcx: TyCtxt<'_>, span: rustc_span::Span) -> String {
+    fn place_text(&self, tcx: TyCtxt<'_>, span: rustc_span::Span) -> String {
         use crate::anchors::Kind;
         let map = tcx.sess.source_map();
         let mut out = String::new();
@@ -203,6 +230,43 @@ impl Keys {
         )
     }
 
+    /// The `Drop` impls that the drop glue of the type `adt` can run: the drop glue runs the
+    /// `Drop` impl of the type and of the types of its fields, to any depth, and the record names
+    /// the place of each impl and of its method. One walk for each type in a compile.
+    fn drop_items(&self, tcx: TyCtxt<'_>, adt: DefId) -> std::rc::Rc<[DefId]> {
+        if let Some(found) = self.drops.borrow().get(&adt) {
+            return found.clone();
+        }
+        let mut found: Vec<DefId> = Vec::new();
+        let mut todo = vec![adt];
+        let mut seen: HashSet<DefId> = HashSet::new();
+        while let Some(next) = todo.pop() {
+            if !seen.insert(next) || seen.len() > 4096 {
+                continue;
+            }
+            if let Some(destructor) = tcx.adt_destructor(next) {
+                found.push(destructor.did);
+                found.extend(tcx.opt_parent(destructor.did));
+            }
+            for variant in tcx.adt_def(next).variants() {
+                for field in &variant.fields {
+                    todo.extend(
+                        tcx.type_of(field.did)
+                            .skip_binder()
+                            .walk()
+                            .filter_map(|inner| match inner.as_type()?.kind() {
+                                ty::Adt(inner, _) => Some(inner.did()),
+                                _ => None,
+                            }),
+                    );
+                }
+            }
+        }
+        let found: std::rc::Rc<[DefId]> = found.into();
+        self.drops.borrow_mut().insert(adt, found.clone());
+        found
+    }
+
     /// True if the store has a record with this key.
     pub(crate) fn is_known(&self, key: &str) -> bool {
         self.known.contains(key)
@@ -213,12 +277,14 @@ impl Keys {
         if let Some(found) = self.mir.borrow().get(&def) {
             return *found;
         }
-        let found = crate::guarded(|| {
-            if def.is_local() {
-                mir_hash(tcx, def)
-            } else {
-                extern_body(tcx, def, &self.workspace).map(|body| stable(tcx, body))
-            }
+        let found = crate::parts::timed(crate::parts::Part::KeyMir, || {
+            crate::guarded(|| {
+                if def.is_local() {
+                    mir_hash(tcx, def)
+                } else {
+                    extern_body(tcx, def, &self.workspace).map(|body| stable(tcx, body))
+                }
+            })
         })
         .flatten();
         self.mir.borrow_mut().insert(def, found);
@@ -240,7 +306,9 @@ impl Keys {
     /// callee that the compiler resolves (from the mentions).
     pub(crate) fn places(&self, tcx: TyCtxt<'_>, def: DefId) -> Option<String> {
         let mentions = self.mentions(tcx, def);
-        places_key(self, tcx, def, &mentions, &|item| self.item(tcx, item).3)
+        crate::parts::timed(crate::parts::Part::KeyPlaces, || {
+            places_key(self, tcx, def, &mentions, &|item| self.item(tcx, item).3)
+        })
     }
 
     /// [R93.3-1] The hash of the items that `def` reaches (itself too), to any depth: for each
@@ -252,7 +320,7 @@ impl Keys {
         if let Some(found) = self.reach.borrow().get(&(def, generic_places)) {
             return *found;
         }
-        walk::ReachWalk::new(self, tcx, generic_places).run(def);
+        crate::parts::timed(crate::parts::Part::KeyReach, || walk::ReachWalk::new(self, tcx, generic_places).run(def));
         self.reach.borrow().get(&(def, generic_places)).copied().unwrap_or(Fingerprint::ZERO)
     }
 
@@ -263,10 +331,10 @@ impl Keys {
         }
         // [R99.8-1] The head of the definition (the place of a closure name), and for a local
         // definition its full range (the symbol table of a record, `symbols.rs`).
-        let mut place = self.place(tcx, tcx.def_span(def));
+        let mut place = self.place_text(tcx, tcx.def_span(def));
         if let Some(local) = def.as_local() {
             place.push_str("full ");
-            place.push_str(&self.place(tcx, tcx.source_span(local).source_callsite()));
+            place.push_str(&self.place_text(tcx, tcx.source_span(local).source_callsite()));
         }
         let found = (
             tcx.def_path_hash(def).0,
@@ -321,7 +389,7 @@ pub(crate) fn mir_hash(tcx: TyCtxt<'_>, def: DefId) -> Option<Fingerprint> {
         hasher.write(format!("{:?}", tcx.trivial_const(def)).as_bytes());
         return Some(hasher.finish());
     }
-    let body = body_of(tcx, def)?;
+    let body = crate::parts::timed(crate::parts::Part::KeyQuery, || body_of(tcx, def))?;
     // The promoted constants of a body are bodies of their own: their MIR is a part of the
     // hash of the body.
     let mut hasher = StableHasher::new();
@@ -476,18 +544,18 @@ fn places_key<'tcx, P: Fn(DefId) -> std::rc::Rc<str>>(keys: &Keys, tcx: TyCtxt<'
     spans.extend(body.local_decls.iter().map(|decl| decl.source_info.span));
     spans.extend(body.var_debug_info.iter().map(|info| info.source_info.span));
     spans.extend(body.user_type_annotations.iter().map(|annotation| annotation.span));
-    let mut places: BTreeSet<String> = spans.into_iter().map(|span| keys.place(tcx, span)).collect();
+    let mut places: BTreeSet<Fingerprint> = spans.into_iter().map(|span| keys.place(tcx, span)).collect();
     // [R99.8-1] The lines of the span of the record, in the file of the span as the record
     // names it.
     let lo = map.lookup_char_pos(body.span.lo());
     let hi = map.lookup_char_pos(body.span.hi());
     let file = table_name(&lo.file);
-    places.insert(format!(
+    places.insert(text_hash(&format!(
         "lines {} {} {}",
         keys.relative_line(&file, crate::cast::count_i64(lo.line)),
         lo.col.0,
         keys.relative_line(&file, crate::cast::count_i64(hi.line))
-    ));
+    )));
     // The definitions that the MIR names (the resolved callees come from the mentions of the
     // key, [`Keys::places`]).
     let mut named: HashSet<DefId> = HashSet::new();
@@ -497,33 +565,7 @@ fn places_key<'tcx, P: Fn(DefId) -> std::rc::Rc<str>>(keys: &Keys, tcx: TyCtxt<'
             match ty.kind() {
                 ty::Adt(adt, _) => {
                     named.insert(adt.did());
-                    // The drop glue of the type runs the `Drop` impl of the type and of the types
-                    // of its fields, to any depth: the record names the place of each impl and of
-                    // its method.
-                    let mut todo = vec![adt.did()];
-                    let mut seen: HashSet<DefId> = HashSet::new();
-                    while let Some(next) = todo.pop() {
-                        if !seen.insert(next) || seen.len() > 4096 {
-                            continue;
-                        }
-                        if let Some(destructor) = tcx.adt_destructor(next) {
-                            named.insert(destructor.did);
-                            if let Some(parent) = tcx.opt_parent(destructor.did) {
-                                named.insert(parent);
-                            }
-                        }
-                        for variant in tcx.adt_def(next).variants() {
-                            for field in &variant.fields {
-                                for inner in tcx.type_of(field.did).skip_binder().walk() {
-                                    if let Some(inner) = inner.as_type()
-                                        && let ty::Adt(inner, _) = inner.kind()
-                                    {
-                                        todo.push(inner.did());
-                                    }
-                                }
-                            }
-                        }
-                    }
+                    named.extend(keys.drop_items(tcx, adt.did()).iter().copied());
                     for variant in adt.variants() {
                         named.insert(variant.def_id);
                         named.extend(variant.fields.iter().map(|field| field.did));
@@ -550,9 +592,15 @@ fn places_key<'tcx, P: Fn(DefId) -> std::rc::Rc<str>>(keys: &Keys, tcx: TyCtxt<'
         }
     }
     for item in named.into_iter().chain(extra.iter().copied()) {
-        places.insert(format!("def {:?} {}", tcx.def_path_hash(item).0, place(item)));
+        places.insert(text_hash(&format!("def {:?} {}", tcx.def_path_hash(item).0, place(item))));
     }
-    Some(places.into_iter().collect::<Vec<_>>().join("\n"))
+    // The set of the hashes of the places: each place text gives a hash of 128 bits.
+    let mut out = String::with_capacity(places.len() * 33);
+    for place in places {
+        out.push_str(&crate::cast::hex(&bytes(place)));
+        out.push('\n');
+    }
+    Some(out)
 }
 
 /// The hash of the unit (see the module text), and the local implementors of each trait item.
