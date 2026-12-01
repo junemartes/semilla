@@ -401,8 +401,8 @@ impl Printer {
     /// same code. Two values with the same mark have the same computation.
     ///
     /// The mark stays different from each other text if the printer cannot see the computation:
-    /// no origin for the span, two different origins at one span, or a promoted body that the
-    /// printer cannot print.
+    /// no origin for the span, or an origin that the printer cannot print (a hidden origin, a
+    /// promoted body that the printer cannot print).
     fn origin_mark(&mut self, span: rustc_public::ty::Span) -> String {
         use crate::config::Origin;
         let origins = rustc_middle::ty::tls::with(|tcx| crate::config::span_origins(rustc_internal::internal(tcx, span)));
@@ -421,9 +421,17 @@ impl Printer {
                 texts.push(text);
             }
         }
-        match texts.as_slice() {
-            [Some(text)] if !text.contains("unknown_") => format!(" @{text}"),
-            _ => format!(" @{}", unique("config_value")),
+        // [R128-7] Two origins or more at one span (a call in a `macro_rules!` body that one
+        // macro call repeats): the mark is the sorted set of the origins. The text of the value
+        // shows the value of this site, and the mark shows each computation that can give it, so
+        // two versions with the same set of origins and the same value have the same mark.
+        let mut known: Vec<String> = texts.into_iter().collect::<Option<Vec<String>>>().unwrap_or_default();
+        known.sort();
+        match known.as_slice() {
+            [] => format!(" @{}", unique("config_value")),
+            list if list.iter().any(|text| text.contains("unknown_")) => format!(" @{}", unique("config_value")),
+            [text] => format!(" @{text}"),
+            list => format!(" @{{{}}}", list.join(" | ")),
         }
     }
 

@@ -107,3 +107,16 @@ fn a_changed_callee_of_the_closure_names_its_way_to_a_changed_body() {
     assert_eq!(verdict_names(&verdict, CHANGED_CALLEE), ["k::b", "k::c"]);
     assert_eq!(verdict_names(&verdict, CHANGED_CHAIN), ["k::b → k::q"]);
 }
+
+/// [R128-6] A body of the workspace that library code runs for a record (`lib`) is a callee of
+/// the record: a changed one makes an equal text no proof. Negative: a `lib` body that is not in
+/// the set of the changed bodies.
+#[test]
+fn a_body_that_library_code_runs_for_a_record_is_a_callee() {
+    let line = serde_json::json!({ "name": "k::copy", "level": "n0", "text": "same", "lib": ["<k::Item as core::clone::Clone>::clone"] });
+    let record = semilla_normal::parse_records(&line.to_string()).unwrap().remove(0);
+    let changed: BTreeSet<String> = ["<k::Item as core::clone::Clone>::clone".to_string()].into();
+    let verdict = changed_of(&changed, &record, &record);
+    assert_eq!(verdict_names(&verdict, CHANGED_CALLEE), ["<k::Item as core::clone::Clone>::clone"]);
+    assert_eq!(changed_of(&BTreeSet::new(), &record, &record), Verdict::Equivalent("equal MIR".into()));
+}

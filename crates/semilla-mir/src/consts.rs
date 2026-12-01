@@ -527,14 +527,21 @@ impl<'tcx> Digest<'tcx> {
         {
             self.note_impls(item, trait_id, &name);
         }
-        if !item.is_local() {
+        // [R128-8] An item of another crate of the workspace gives its own MIR or value, as an
+        // item of the local crate: the hash of its crate changes with each edit of that crate.
+        let workspace = item.is_local() || crate::config::is_workspace_crate(tcx, item.krate);
+        if !workspace {
             // The hash of another crate comes from its metadata, so the compiler has it.
             self.found.push((name, format!("crate {}", tcx.crate_hash(item.krate))));
             return;
         }
         // An item with no body (a trait constant with no default value): its impls give the
         // value.
-        if tcx.hir_maybe_body_owned_by(item.expect_local()).is_none() {
+        let has_body = match item.as_local() {
+            Some(local) => tcx.hir_maybe_body_owned_by(local).is_some(),
+            None => tcx.opt_associated_item(item).is_none_or(|assoc| assoc.defaultness(tcx).has_value()),
+        };
+        if !has_body {
             self.found.push((name, "no body".into()));
             return;
         }
@@ -557,7 +564,15 @@ impl<'tcx> Digest<'tcx> {
                 return;
             }
             let crate_item = rustc_public::CrateItem(rustc_public::rustc_internal::stable(item));
-            if crate_item.has_body() { crate_item.body() } else { None }
+            let constant = matches!(tcx.def_kind(item), DefKind::Const | DefKind::AssocConst | DefKind::AnonConst);
+            if crate_item.has_body() {
+                crate_item.body()
+            } else if constant && !item.is_local() {
+                // The metadata of another crate has the MIR of a constant for its evaluation.
+                Some(rustc_public::rustc_internal::stable(tcx.mir_for_ctfe(item)))
+            } else {
+                None
+            }
         };
         let Some(body) = body else {
             self.found.push((name, not_known("an item of the crate with no MIR")));
@@ -658,7 +673,7 @@ impl<'tcx> Digest<'tcx> {
             for part in ty.walk() {
                 let Some(part) = part.as_type() else { continue };
                 if let rustc_middle::ty::Adt(adt, _) = part.kind()
-                    && adt.did().is_local()
+                    && crate::config::is_workspace_crate(tcx, adt.did().krate)
                     && self.adts.insert(adt.did())
                 {
                     let fields: Vec<String> = adt

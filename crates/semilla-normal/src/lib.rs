@@ -140,6 +140,10 @@ pub struct BodyRecord {
     /// For the `drop` method of a `Drop` impl: the type (only at N0).
     #[serde(default)]
     pub drop_of: Option<String>,
+    /// [R128-6] For a method of a trait impl: the trait method that it implements, by its name in
+    /// a call (only at N0). A fact of the compiler.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tm: Option<String>,
     /// [R128-2] The drop glue of each type of the workspace that the body drops or gives to
     /// generic code (only at N0). The MIR text names the type, not its glue.
     #[serde(rename = "gl", default, skip_serializing_if = "Vec::is_empty")]
@@ -219,6 +223,12 @@ pub struct BodyRecord {
     /// The instances of the generic bodies that this body makes (design 61, part B; only at N0).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub inst: Vec<InstanceUse>,
+    /// [R128-6] The bodies of the workspace that code from outside the workspace runs for this
+    /// body: through a call of a library function, a function pointer, a vtable, or a drop (the
+    /// instances that the compiler resolves). For a generic body: the trait methods of the
+    /// bounds of each type parameter that it gives to such code. At n0 only.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub lib: Vec<String>,
     /// The conversions to `dyn Trait` in the body: the trait and the source type (design 61,
     /// B3; only at N0).
     #[serde(rename = "dyn", default, skip_serializing_if = "Vec::is_empty")]

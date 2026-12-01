@@ -226,6 +226,10 @@ struct BodyRecord {
     /// For the `drop` method of a `Drop` impl: the type. At n0 only.
     #[serde(skip_serializing_if = "Option::is_none")]
     drop_of: Option<String>,
+    /// [R128-6] For a method of a trait impl: the trait method that it implements, by its name
+    /// in a call. At n0 only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tm: Option<String>,
     /// [R128-2] The drop glue of each type of the workspace that the body can drop. At n0 only.
     #[serde(rename = "gl", skip_serializing_if = "Vec::is_empty")]
     glue: Vec<graph::glue::GlueUse>,
@@ -287,6 +291,12 @@ struct BodyRecord {
     /// only, for a body with no generic parameter.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     inst: Vec<instances::InstanceRecord>,
+    /// [R128-6] The bodies of the workspace that code from outside the workspace runs for this
+    /// body: through a call of a library function, a function pointer, a vtable, or a drop (the
+    /// instances that the compiler resolves). For a generic body: the trait methods of the
+    /// bounds of each type parameter that it gives to such code. At n0 only.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    lib: Vec<String>,
     /// The conversions to `dyn Trait` in the body: the trait and the source type (design 61, B3).
     #[serde(rename = "dyn", skip_serializing_if = "Vec::is_empty")]
     dyn_casts: Vec<(String, String)>,
@@ -1030,8 +1040,12 @@ fn add_forms(found: &mut BodyRecord, item: CrateItem, body: &Body) {
     found.q = serde_json::to_string(&form).ok();
     found.cv = guarded(|| ir::const_values(item)).unwrap_or_default();
     found.sv = guarded(|| ir::static_initials(item)).unwrap_or_default();
-    if !item.requires_monomorphization() {
-        found.inst = guarded(|| instances::of(body)).unwrap_or_default();
+    if item.requires_monomorphization() {
+        found.lib = guarded(|| instances::Bounds::methods(item, body)).unwrap_or_default();
+    } else {
+        let walk = guarded(|| instances::RootInstances::of(item, body)).unwrap_or_default();
+        found.inst = walk.inst;
+        found.lib = walk.lib;
     }
     found.dyn_casts = guarded(|| instances::dyn_casts(body)).unwrap_or_default();
 }
@@ -1150,6 +1164,7 @@ fn failed_record(name: String, level: Level, target: &str) -> BodyRecord {
         drop_calls: Vec::new(),
         impl_of: Vec::new(),
         drop_of: None,
+        tm: None,
         glue: Vec::new(),
         live_callees: None,
         sure_callees: None,
@@ -1167,6 +1182,7 @@ fn failed_record(name: String, level: Level, target: &str) -> BodyRecord {
         cv: Vec::new(),
         sv: Vec::new(),
         inst: Vec::new(),
+        lib: Vec::new(),
         dyn_casts: Vec::new(),
         callee_texts: Vec::new(),
         def_paths: Vec::new(),
@@ -1575,6 +1591,7 @@ fn record(
         drop_calls: Vec::new(),
         impl_of: Vec::new(),
         drop_of: None,
+        tm: None,
         glue: Vec::new(),
         live_callees: None,
         sure_callees: None,
@@ -1592,6 +1609,7 @@ fn record(
         cv: Vec::new(),
         sv: Vec::new(),
         inst: Vec::new(),
+        lib: Vec::new(),
         dyn_casts: Vec::new(),
         callee_texts: Vec::new(),
         def_paths: Vec::new(),
@@ -1639,6 +1657,7 @@ fn add_reach(record: &mut BodyRecord, item: CrateItem, body: &Body) {
         }
         None => record.indirect.push("the driver failed to read the impl of a body".into()),
     }
+    record.tm = guarded(|| reach::trait_item(item.def_id())).flatten();
 }
 
 /// True if a type or its arguments contain a type parameter, a `const` parameter, or an alias (a

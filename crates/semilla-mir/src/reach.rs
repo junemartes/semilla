@@ -704,6 +704,19 @@ pub(crate) fn impl_header(owner: rustc_public::DefId) -> (Vec<String>, Option<St
     })
 }
 
+/// [R128-6] The trait item that a method of a trait impl implements, by the name that a call of
+/// the trait method has in a record (`k::Shape::area`, `core::fmt::Display::fmt`). A fact of the
+/// compiler (`trait_item_of`); `None` for a method of an inherent impl or of a trait.
+pub(crate) fn trait_item(owner: rustc_public::DefId) -> Option<String> {
+    let item = ty::tls::with(|tcx| {
+        let def_id = rustc_internal::internal(tcx, owner);
+        tcx.trait_item_of(def_id)
+            .filter(|_| tcx.trait_impl_of_assoc(def_id).is_some())
+            .map(rustc_internal::stable)
+    })?;
+    Some(item.name())
+}
+
 /// The crate and the def path of a function of another crate.
 pub(crate) fn origin(def_id: DefId) -> (String, String) {
     ty::tls::with(|tcx| (crate_name(tcx, def_id), real_path(tcx, def_id)))

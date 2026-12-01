@@ -1,0 +1,109 @@
+note: design 128 (R128-6): `Iterator::sum` of the standard library calls the `next` of `Counter`; control: `direct` calls `next` itself
+=== both Cargo.toml
+[package]
+name = "k"
+version = "0.1.0"
+edition = "2021"
+=== old src/lib.rs
+pub fn side(x: u32) -> u32 {
+    x.wrapping_add(1)
+}
+
+pub struct Counter(pub u32);
+
+impl Iterator for Counter {
+    type Item = u32;
+    fn next(&mut self) -> Option<u32> {
+        self.0 = self.0.wrapping_sub(1);
+        (self.0 > 0).then(|| side(self.0))
+    }
+}
+
+pub fn report(start: u32) -> u32 {
+    let first = Counter(start);
+    first.fold(0, u32::wrapping_add)
+}
+
+pub fn direct(start: u32) -> Option<u32> {
+    let mut first = Counter(start);
+    first.next()
+}
+
+pub fn plain(x: u32) -> u32 {
+    let first = side(x);
+    first
+}
+=== new src/lib.rs
+pub fn side(x: u32) -> u32 {
+    x.wrapping_add(2)
+}
+
+pub struct Counter(pub u32);
+
+impl Iterator for Counter {
+    type Item = u32;
+    fn next(&mut self) -> Option<u32> {
+        self.0 = self.0.wrapping_sub(1);
+        (self.0 > 0).then(|| side(self.0))
+    }
+}
+
+pub fn report(start: u32) -> u32 {
+    let second = Counter(start);
+    second.fold(0, u32::wrapping_add)
+}
+
+pub fn direct(start: u32) -> Option<u32> {
+    let mut second = Counter(start);
+    second.next()
+}
+
+pub fn plain(x: u32) -> u32 {
+    let second = side(x);
+    second
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  changed bodies: 0 equal MIR, 0 explained by claims, 4 MIR changes with no claim
+    MIR changes with no claim: `k::direct` (src/lib.rs:20): the same MIR text; a changed callee: `<k::Counter as core::iter::traits::iterator::Iterator>::next`; the way of a changed callee to a changed body: `<k::Counter as core::iter::traits::iterator::Iterator>::next → <k::Counter as core::iter::t… (162 characters more; `semilla expand --step 0` shows the full line) …t_change(start: u32) -> bool { … }` or `#[different(k::direct)] fn direct_different() -> bool { … }`
+    MIR changes with no claim: `k::plain` (src/lib.rs:25): the same MIR text; a changed callee: `k::side`; the full compare: `#[same(k::plain)] fn plain_same() {}`; a difference: `#[change(k::plain)] fn plain_change(x: u32) -> bool { … }` or `#[different(k::plain)] fn plain_different() -> bool { … }`
+    MIR changes with no claim: `k::report` (src/lib.rs:15): the same MIR text; a changed callee: `<k::Counter as core::iter::traits::iterator::Iterator>::next`; the way of a changed callee to a changed body: `<k::Counter as core::iter::traits::iterator::Iterator>::next → <k::Counter as core::iter::t… (162 characters more; `semilla expand --step 0` shows the full line) …t_change(start: u32) -> bool { … }` or `#[different(k::report)] fn report_different() -> bool { … }`
+    MIR changes with no claim: `k::side` (src/lib.rs:1): the full compare: `#[same(k::side)] fn side_same() {}`; a difference: `#[change(k::side)] fn side_change(x: u32) -> bool { … }` or `#[different(k::side)] fn side_different() -> bool { … }`
+  changed lines: 14; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 14; guaranteed by Semilla: 12 (1 entry); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); changed nodes: 7 in 2 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
+  real edits:
+  item `k::side`:
+  ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `1` → `2` at `k::side/tail/args[0]` [semantics · code different]
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.changed(after::k::side, "");`
+      affected bodies: k::side
+      graph: same graph (the edit keeps the control flow)
+      equivalence: MIR changes
+  transformations:
+  item `k::direct`:
+  ◆ f1 same code (Semilla; R90.2-1, equal MIR; 6 nodes): 3 bodies: renamed local `first` → `second` [rename · code equal]
+      guaranteed by Semilla: same code
+      in: k::direct, k::plain, k::report
+      equivalence: `k::direct`: MIR changes: the same MIR text; a changed callee: `<k::Counter as core::iter::traits::iterator::Iterator>::next`; the way of a changed callee to a changed body: `<k::Counter as core::iter::traits::iterator::Iterator>::next → <k::Counter as core::iter::traits::iterator::Iterator>::next::{closure#0} → k::side`
+      equivalence: `k::plain`: MIR changes: the same MIR text; a changed callee: `k::side`
+      equivalence: `k::report`: MIR changes: the same MIR text; a changed callee: `<k::Counter as core::iter::traits::iterator::Iterator>::next`; the way of a changed callee to a changed body: `<k::Counter as core::iter::traits::iterator::Iterator>::next → <k::Counter as core::iter::traits::iterator::Iterator>::next::{closure#0} → k::side`
+  cover: each of the 14 changed line(s) is in a fact
+  map check: 4 compiled difference(s): 1 direct, 3 indirect, 0 with no cause in the source; 0 mismatch(es)
+    indirect: `k::direct` (src/lib.rs:20): possible cause f2 (it names a changed definition: `<k::Counter as core::iter::traits::iterator::Iterator>::next` (a chain of 3 links))
+    indirect: `k::plain` (src/lib.rs:25): possible cause f2 (it calls a changed body)
+    indirect: `k::report` (src/lib.rs:15): possible cause f2 (it names a changed definition: `<k::Counter as core::iter::traits::iterator::Iterator>::next` (a chain of 3 links))
+  control flow: 4 bodies
+    k::direct (src/lib.rs:20): same graph (the edit keeps the control flow); MIR changes (the same MIR text; a changed callee: `<k::Counter as core::iter::traits::iterator::Iterator>::next`; the way of a changed callee to a changed body: `<k::Counter as core::iter::traits::iterator::Iterator>::next → <k::Counter as core::iter::traits::iterator::Iterator>::next::{closure#0} → k::side`)
+    k::plain (src/lib.rs:25): same graph (the edit keeps the control flow); MIR changes (the same MIR text; a changed callee: `k::side`)
+    k::report (src/lib.rs:15): same graph (the edit keeps the control flow); MIR changes (the same MIR text; a changed callee: `<k::Counter as core::iter::traits::iterator::Iterator>::next`; the way of a changed callee to a changed body: `<k::Counter as core::iter::traits::iterator::Iterator>::next → <k::Counter as core::iter::traits::iterator::Iterator>::next::{closure#0} → k::side`)
+    k::side (src/lib.rs:1): same graph (the edit keeps the control flow); MIR changes
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+remaining diff: 0 hunk(s), 0 of 14 changed line(s) with no proposal; 2 proposed by Semilla (1 statement)
+=== positions
+◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `1` → `2` at `k::side/tail/args[0]` [semantics · code different]
+    lines: src/lib.rs:2, src/lib.rs:-2
+◆ f1 same code (Semilla; R90.2-1, equal MIR; 6 nodes): 3 bodies: renamed local `first` → `second` [rename · code equal]
+    lines: src/lib.rs:16-17, src/lib.rs:21-22, src/lib.rs:26-27, src/lib.rs:-16-17, src/lib.rs:-21-22, src/lib.rs:-26-27
