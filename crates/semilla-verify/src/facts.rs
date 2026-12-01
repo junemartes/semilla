@@ -109,13 +109,19 @@ pub(crate) fn doc_test_fact(item: &str, edit: &Edit) -> Option<(String, String)>
 /// attributes of rustdoc, or the cause when a tree has no record.
 pub(crate) fn doc_test_text(item: &str, tests: &semilla_syntax::doc::DocTests) -> String {
     use semilla_syntax::doc::DocTests;
+    let quoted = |words: &[String]| words.iter().map(|a| format!("`{a}`")).collect::<Vec<_>>().join(", ");
     match tests {
-        DocTests::Change { what, attributes } if attributes.is_empty() => format!("doc test of `{item}` {}", what.word()),
-        DocTests::Change { what, attributes } => format!(
-            "doc test of `{item}` {} (rustdoc: {})",
-            what.word(),
-            attributes.iter().map(|a| format!("`{a}`")).collect::<Vec<_>>().join(", ")
-        ),
+        DocTests::Change { what, attributes, unjoined } => {
+            let attributes = (!attributes.is_empty()).then(|| format!(" (rustdoc: {})", quoted(attributes)));
+            // [R123-22] The name of rustdoc of a changed doc test that no item joins.
+            let unjoined = (!unjoined.is_empty()).then(|| format!(" (rustdoc names it {}; no item joins the name)", quoted(unjoined)));
+            format!(
+                "doc test of `{item}` {}{}{}",
+                what.word(),
+                attributes.unwrap_or_default(),
+                unjoined.unwrap_or_default()
+            )
+        }
         DocTests::Waits(cause) => format!("doc comment of `{item}` changed; {cause}"),
     }
 }
