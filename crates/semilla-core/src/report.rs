@@ -1695,6 +1695,11 @@ pub struct ExpandedCounts {
     /// entry: the entry shows the edit, so they get no line.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub repeats: usize,
+    /// [R119-29] The differences of a macro call in an item that the step adds or removes: the
+    /// entry of the item shows its code, so they get no line. The count line does not show
+    /// them: the line of a step of pull request size has no room (design 38.5).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub in_items: usize,
 }
 
 impl ExpandedCounts {

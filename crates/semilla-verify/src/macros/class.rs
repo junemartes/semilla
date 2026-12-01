@@ -75,8 +75,10 @@ pub struct Difference {
     pub definitions: Vec<String>,
     /// Each changed source range of the input of an expansion of the chain.
     pub inputs: Vec<String>,
-    /// [R119-10] The changed source ranges of the input of an expansion of the chain.
-    pub(crate) input_at: Vec<Source>,
+    /// [R119-30] The changed source ranges of the input of the macro that makes each node of
+    /// the difference that is no copy: an outer expansion of the chain is no input of such a
+    /// node.
+    pub(crate) made_at: Vec<Source>,
     pub class: Class,
     /// [R119-5] The source range of each node that comes from the source: a copy of a source
     /// range (the relation `a`), or a node of a macro definition (the relation `d`).
@@ -388,6 +390,57 @@ impl Context<'_, '_> {
             .collect()
     }
 
+    /// [R119-30] The changed source ranges of the input of the macro that makes each node of a
+    /// side that is no copy (the relation `a` with equal tokens): the innermost expansion of the
+    /// chain of the node (the expansion of its context, else of its region) whose call site is
+    /// in a file of the tree. A pass of the compiler has no input (R119-23), and a call site in
+    /// the definition of an outer macro is no source text.
+    fn made_inputs(&self, side: usize) -> Vec<Source> {
+        let found = &self.sides[side];
+        let made: BTreeSet<usize> = self.nodes[side]
+            .iter()
+            .filter_map(|(region, marks)| Some((region, marks, self.files[side].placed.iter().find(|placed| placed.region == *region)?)))
+            .flat_map(|(region, marks, placed)| {
+                let own = found.record.index.r[*region].x;
+                marks.iter().filter_map(move |mark| {
+                    let row = mark.checked_sub(placed.first).and_then(|at| placed.rows.get(at));
+                    let copy = row.is_some_and(|row| {
+                        placed
+                            .marked
+                            .node_text(*mark)
+                            .is_some_and(|text| row.relation() == "a" && self.copy_of(side, row, text))
+                    });
+                    (!copy).then(|| row.and_then(semilla_core::macros::Row::context).unwrap_or(own))
+                })
+            })
+            .collect();
+        made.into_iter()
+            .filter_map(|expansion| {
+                found.record.chain(expansion).into_iter().rev().find(|at| {
+                    found.record.expansion(*at).is_some_and(|inner| {
+                        inner.k != "pass"
+                            && inner
+                                .c
+                                .and_then(|place| found.record.file(place))
+                                .is_some_and(|file| found.tree.rust_files.contains_key(file))
+                    })
+                })
+            })
+            .collect::<BTreeSet<usize>>()
+            .into_iter()
+            .flat_map(|expansion| Difference::input_ranges(self, side, expansion))
+            .collect()
+    }
+
+    /// True for a node of the relation `a` whose tokens are the tokens of the source at its place.
+    fn copy_of(&self, side: usize, row: &semilla_core::macros::Row, text: &str) -> bool {
+        let found = &self.sides[side];
+        row.place()
+            .and_then(|place| Some((found.record.file(place)?, place)))
+            .and_then(|(file, place)| found.tree.rust_files.get(file)?.get(place.1..place.2))
+            .is_some_and(|source| semilla_syntax::marked::same_tokens(text, source))
+    }
+
     /// The expansions of the chains of the nodes of a side, from the outside to the inside.
     fn chain(&self, side: usize) -> Vec<usize> {
         let record = &self.sides[side].record;
@@ -434,7 +487,7 @@ impl Difference {
             chain,
             definitions,
             inputs,
-            input_at,
+            made_at: [0, 1].into_iter().flat_map(|side| context.made_inputs(side)).collect(),
             class,
             sources: [0, 1].into_iter().flat_map(|side| context.sources(side)).collect(),
             reads: [0, 1].into_iter().flat_map(|side| context.reads(side)).collect(),
@@ -443,6 +496,31 @@ impl Difference {
             at: None,
             call: 0,
         }
+    }
+
+    /// [R119-31] True when the printed texts of the two sides have the same tokens (the lexer of
+    /// the parser library) except number literals at the same index: a place that the compiler
+    /// writes into the code (a line, a column) prints as a number, so the move of the call can
+    /// explain the difference. Equal texts give true. Each other changed token comes from an
+    /// edit.
+    pub(crate) fn numbers_only(&self) -> bool {
+        use semilla_syntax::rs::{self, AstNode, Edition, SyntaxElement, SyntaxKind};
+        let tokens = |text: &str| -> Vec<(SyntaxKind, String)> {
+            rs::parse_checked(text, Edition::CURRENT)
+                .0
+                .syntax()
+                .descendants_with_tokens()
+                .filter_map(SyntaxElement::into_token)
+                .filter(|token| !token.kind().is_trivia())
+                .map(|token| (token.kind(), token.text().to_string()))
+                .collect()
+        };
+        let [old, new] = [0, 1].map(|side| tokens(&self.texts[side]));
+        old.len() == new.len()
+            && old
+                .iter()
+                .zip(&new)
+                .all(|(one, other)| one == other || (one.0 == SyntaxKind::INT_NUMBER && other.0 == SyntaxKind::INT_NUMBER))
     }
 
     /// The side that has a chain (the new version first), with its record.
@@ -520,24 +598,35 @@ impl Difference {
                 let found = &context.sides[side];
                 chains[side]
                     .iter()
-                    .filter_map(|expansion| found.record.expansion(*expansion))
-                    .filter(|expansion| expansion.k != "pass")
-                    .filter_map(|expansion| Some((expansion, expansion.c?)))
-                    .filter_map(|(expansion, place)| Some((expansion, found.record.file(place)?, place)))
-                    .flat_map(|(expansion, file, place)| {
-                        let item = matches!(expansion.k.as_str(), "attr" | "derive")
-                            .then(|| found.item(file, place.1, place.2).and_then(|item| Lines::item(found.tree, item)))
-                            .flatten();
-                        [Some((place.1, place.2)), item].into_iter().flatten().map(move |range| (file, range))
-                    })
-                    .filter(|(file, range)| context.changed.overlaps(side, file, *range))
-                    .map(|(file, range)| Source {
-                        side,
-                        file: file.to_string(),
-                        range,
-                        target: None,
-                    })
+                    .filter(|expansion| found.record.expansion(**expansion).is_some_and(|inner| inner.k != "pass"))
+                    .flat_map(|expansion| Self::input_ranges(context, side, *expansion))
                     .collect::<Vec<_>>()
+            })
+            .collect()
+    }
+
+    /// The changed source ranges of the input of one expansion of a side: the call site, and for
+    /// an attribute or a derive the item of pass A that holds the call site.
+    fn input_ranges(context: &Context<'_, '_>, side: usize, expansion: usize) -> Vec<Source> {
+        let found = &context.sides[side];
+        let Some((expansion, place)) = found.record.expansion(expansion).and_then(|inner| Some((inner, inner.c?))) else {
+            return Vec::new();
+        };
+        let Some(file) = found.record.file(place) else {
+            return Vec::new();
+        };
+        let item = matches!(expansion.k.as_str(), "attr" | "derive")
+            .then(|| found.item(file, place.1, place.2).and_then(|item| Lines::item(found.tree, item)))
+            .flatten();
+        [Some((place.1, place.2)), item]
+            .into_iter()
+            .flatten()
+            .filter(|range| context.changed.overlaps(side, file, *range))
+            .map(|range| Source {
+                side,
+                file: file.to_string(),
+                range,
+                target: None,
             })
             .collect()
     }

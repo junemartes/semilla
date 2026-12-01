@@ -113,7 +113,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     MIR changes with no claim: `<depot::Other as depot::Draw<depot::Small>>::sample::{constant#0} { assert!(true); }` (src/lib.rs:35): the template of `<depot::Other as depot::Draw<depot::Small>>::sample` covers its item `depot::<Other as Draw>::sample`
     MIR changes with no claim: `<depot::Source as depot::Draw<depot::Small>>::sample` (src/lib.rs:13): the full compare: `#[same(<depot::Source as depot::Draw<depot::Small>>::sample)] fn sample_same() {}`; a difference: `#[change(<depot::Source as depot::Draw<depot::Small>>::sample)] fn sample_change() -> bool { … }` or `#[different(<depot::Source as depot::Draw<depot::Small>>::sample)] fn sample_different() -> bool { … }`
     MIR changes with no claim: `<depot::Source as depot::Draw<depot::Small>>::sample::{constant#0} { assert!(true); }` (src/lib.rs:14): the template of `<depot::Source as depot::Draw<depot::Small>>::sample` covers its item `depot::<Source as Draw>::sample`
-  changed lines: 27; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 27; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 27 (3 statements); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 2 open difference(s) (R119-10); changed nodes: 4 in 3 entries, 3 real edits, 0 not mapped; control-flow changes: 15 in entries (0 implicit), 0 in the section of R92.4-1
+  changed lines: 27; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 27; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 27 (3 statements); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 1 open difference(s) (R119-10); changed nodes: 4 in 3 entries, 3 real edits, 0 not mapped; control-flow changes: 15 in entries (0 implicit), 0 in the section of R92.4-1
   real edits:
   item `depot::<Source as Draw>::sample`:
   ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): deleted statement `check(seed)` at `depot::<Source as Draw>::sample/S0` [semantics · code different]
@@ -139,7 +139,6 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       graph: +2 bodys, +1 call (`Small::new`), +2 returns, +3 arrows
       control flow: + graph of `<depot::Other as depot::Draw<depot::Small>>::sample`: 3 points, 2 arrows (semilla expand --step 0)
       control flow: + graph of `<depot::Other as depot::Draw<depot::Small>>::sample::{constant#0} { assert!(true); }`: 2 points, 1 arrow (semilla expand --step 0)
-      expanded code: open: it comes from f1, and no fact explains f1: (no node) → `if  ! true    {` in the expanded code of `assert!` at src/lib.rs:36 (R119-10)
       ! public API: the compare does not cover the code of a different crate
   cover: each of the 27 changed line(s) is in a fact
   map check: 4 compiled difference(s): 4 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)

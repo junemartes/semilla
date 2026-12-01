@@ -47,7 +47,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     changed bodies: 0 equal MIR, 0 explained by claims, 0 MIR changes with no claim, 2 with a claim that is checked later
       with a claim that is checked later: `shop::tax` (src/lib.rs:3): claim i1 (`#[new]`): the check of `#[new]` comes in batch 13d
       with a claim that is checked later: `shop::tax::{closure#0}` (src/lib.rs:10): claim i1 (`#[new]`): the check of `#[new]` comes in batch 13d
-  changed lines: 1; stated: 1 (form: 1, sentence only: 0; 1 statement); for Semilla: 0; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); expanded code: 1 consequence(s), 0 open difference(s) (R119-10); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 8 in the section of R92.4-1
+  changed lines: 1; stated: 1 (form: 1, sentence only: 0; 1 statement); for Semilla: 0; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 8 in the section of R92.4-1
   what each statement proves:
   s.added at .semilla/intent/step.rs:3 (group `tax_new`, i1): the form holds; only it explains 1 changed line(s): src/lib.rs:10
   check: the step adds `shop::make!#1` (R110.1-4)
@@ -61,7 +61,6 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       affected bodies: shop::tax, shop::tax::{closure#0}
       graph: no graph change of its own
       expansion: `make!(tax, |x: u32| x / 5)` at `shop::make!#1` (src/lib.rs:10): expansion added: makes `shop::tax`
-      expanded code: consequence: follows from f1 (the definition of each macro on its chain is equal): (no node) → `pub fn tax ( x  : u32 )` in the expanded code of `make!` at src/lib.rs:10; pass B for `shop::make!#1`: no compiled compare of the body (R119-10)
   compiled code that changes with no edit:
   body `shop::tax` (src/lib.rs:3): graph: +1 body, +1 call (`$body`), +1 return, +2 arrows (no entry: no changed node, R98.4-1); the compiled code of the body is in the list of f1
       control flow: + entry (src/lib.rs:10): → call `$body` [closure]

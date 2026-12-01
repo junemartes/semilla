@@ -1,0 +1,73 @@
+note: a removed function with two `debug_assert` calls, stated by `removed`: the expanded code of the calls is a part of the entry that removes the function; no line of expanded code
+must_match: \(group `step`, a1\): the form holds
+option: --intent
+option: .semilla/intent/step.rs
+=== both Cargo.toml
+[package]
+name = "probe"
+version = "0.1.0"
+edition = "2021"
+=== old src/lib.rs
+pub fn sum(a: u32, b: u32) -> u32 {
+    a + b
+}
+
+pub fn check(a: u32, b: u32) -> u32 {
+    debug_assert_eq!(a, b, "the two values differ");
+    debug_assert!(a > 0);
+    a
+}
+=== new src/lib.rs
+pub fn sum(a: u32, b: u32) -> u32 {
+    a + b
+}
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.rs
+/// The step.
+fn step(s: &mut Step) {
+    s.removed("probe::check", "The step removes the check of two values.");
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
+  ✓ a1 change: `probe::check` "The step removes the check of two values." (holds: no reject)
+      places: probe::check
+      note: Semilla shows `probe::check` as removed: the fact covers no existing code
+  intent (1 claim(s); a claim is a proof only if it is proved):
+  · i1 `#[change(probe::check)] fn step__removed_1()` (.semilla/intent/step.rs:3) (reason = "The step removes the check of two values."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of its scope that nothing else explains (design 102)
+  semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
+    changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
+      MIR changes with no claim: `probe::check` (src/lib.rs:5): a removed body: `#[removed(probe::check)] fn check_removed(a: u32, b: u32) -> bool { let old = before::probe::check(a, b); true }`
+  changed lines: 6; stated: 6 (form: 6, sentence only: 0; 1 statement); for Semilla: 0; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 17 in entries (9 implicit), 0 in the section of R92.4-1
+  what each statement proves:
+  s.removed at .semilla/intent/step.rs:3 (group `step`, a1): the form holds; only it explains 6 changed line(s): src/lib.rs:-4, src/lib.rs:-5, src/lib.rs:-6, src/lib.rs:-7, src/lib.rs:-8, src/lib.rs:-9
+  check: the step removes `probe::check` (R105.3-8, R119-11)
+  judgment: not decided: removed code with no new partner
+  causes: hidden effects: −3 branches (implicit), −6 arrows (implicit); control flow: −1 body, −1 return, −1 branch (`a > 0`), −2 panics, −3 arrows; 0 indirect difference(s) name it as a possible cause
+  no proposal: 0 of 6 changed line(s) after the file
+  real edits:
+  item `probe::check`:
+  ◆ f1 delete (a1; R90.2-3, a body of the old MIR only): removed `probe::check` (the public API changes: a different crate can no longer use the item) [removed · code different]
+      stated by a1: the form holds (s.removed: the step removes `probe::check` (R105.3-8, R119-11))
+      affected bodies: probe::check
+      graph: −1 body, −4 branches (3 implicit), −1 return, −2 panics, −9 arrows (6 implicit)
+      control flow: − graph of `probe::check`: 8 points, 9 arrows (semilla expand --step 0)
+      ! public API: the compare does not cover the code of a different crate
+  cover: each of the 6 changed line(s) is in a fact
+  map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  control flow: 1 body
+    probe::check (src/lib.rs:5): graph removed: 8 points, 9 arrows
+  expansions: 2 removed
+    `debug_assert_eq!(a, b, "the two values differ")` at `probe::check/S0` (src/lib.rs:-6): expansion removed: `macro debug_assert_eq` (crate core): 14 line(s) of code; the step removes the call or its input
+    `debug_assert!(a > 0)` at `probe::check/S1` (src/lib.rs:-7): expansion removed: `macro debug_assert` (crate core): 3 line(s) of code; the step removes the call or its input
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+remaining diff: 0 hunk(s), 0 of 6 changed line(s) with no proposal; 0 proposed by Semilla (0 statements)
+=== positions
+◆ f1 delete (a1; R90.2-3, a body of the old MIR only): removed `probe::check` (the public API changes: a different crate can no longer use the item) [removed · code different]
+    lines: src/lib.rs:-4-9

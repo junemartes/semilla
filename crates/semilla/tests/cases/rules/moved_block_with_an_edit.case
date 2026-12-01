@@ -110,7 +110,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     depot::state::Mode::rank (src/lib.rs:23): same graph (the edit keeps the control flow); MIR changes
   expansions: 1 changed, 2 equal
     `#[test]` at `depot::tests::t_limit` (src/lib.rs:18): expansion changed: `attribute macro test` (crate core): only the context of the call changes: a value that the macro makes at the call (`#[test]`); the context of the call changes
-  expanded code with no entry: open: no source edit: the call moves from src/lib.rs:19 to src/lib.rs:18, and code that the compiler makes at a call can hold the place of the call (R119-13; chain: #[test] (crate `core`)): `pub static t_limit : test ::TestDescAndFn  =` → `pub static t_limit : test ::TestDescAndFn  =` in the expanded code of `test!` at src/lib.rs:18 (R119-10)
+  expanded code with no entry: open: no source edit: the call moves from src/lib.rs:19 to src/lib.rs:18, and code that the compiler makes at a call can hold the place of the call (R119-13; chain: #[test] (crate `core`)): `pub static t_limit : test ::TestDescAndFn  = … start_line :  19usize ,` → `pub static t_limit : test ::TestDescAndFn  = … start_line :  18usize ,` in the expanded code of `test!` at src/lib.rs:18 (R119-10)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 remaining diff: 0 hunk(s), 0 of 8 changed line(s) with no proposal; 8 proposed by Semilla (4 statements)

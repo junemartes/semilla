@@ -59,14 +59,18 @@ pub struct EditLines {
 /// [R102.2-1] Each fact gets the changed lines of its edits after the splits and the merges of
 /// the map (designs 92, 94, 97, 101): a part of a fact that a split moves keeps its lines. A line
 /// of a fact of the positions pass that no edit has goes to each fact that has one of its edits
-/// (a line of two entries is explained only when each is explained).
-fn edit_positions(outcome: &mut StepOutcome, trees: [&Workspace; 2]) {
+/// (a line of two entries is explained only when each is explained). [R119-18] [R119-28] When
+/// some of these facts have an edit in the item that holds the line, the line goes to them only:
+/// a fact that a split left with the line and with no edit in that item loses it.
+/// The result: the lines of the member list of each entry of a member (R119-27).
+fn edit_positions(outcome: &mut StepOutcome, trees: [&Workspace; 2]) -> BTreeMap<usize, Vec<Position>> {
     let data = std::mem::take(&mut outcome.edit_lines);
     if data.facts.is_empty() {
-        return;
+        return BTreeMap::new();
     }
     let count = outcome.report.facts.len();
     let mut extra: Vec<Vec<Position>> = vec![Vec::new(); count];
+    let mut gone: Vec<Vec<Position>> = vec![Vec::new(); count];
     for (edit, lines) in &data.lines {
         if let Some(fact) = outcome.fact_of.get(*edit).copied().flatten().filter(|fact| *fact < count) {
             extra[fact].extend(lines.iter().cloned());
@@ -112,21 +116,72 @@ fn edit_positions(outcome: &mut StepOutcome, trees: [&Workspace; 2]) {
             let found: Vec<usize> = now.iter().copied().filter(held).collect();
             if found.is_empty() { now.clone() } else { found }
         };
-        rest.iter()
-            .flat_map(|line| near(line).into_iter().map(move |fact| (fact, line.clone())))
-            .for_each(|(fact, line)| extra[fact].push(line));
-    }
-    for (fact, lines) in outcome.report.facts.iter_mut().zip(extra) {
-        if !lines.is_empty() {
-            fact.positions = Position::normal(fact.positions.iter().cloned().chain(lines).collect());
+        for line in &rest {
+            let found = near(line);
+            now.iter()
+                .filter(|fact| !found.contains(fact))
+                .for_each(|fact| gone[*fact].push(line.clone()));
+            for fact in found {
+                extra[fact].push(line.clone());
+            }
         }
     }
+    let lists = member_lists(outcome, trees, &data);
+    for ((fact, lines), gone) in outcome.report.facts.iter_mut().zip(extra).zip(gone) {
+        if lines.is_empty() && gone.is_empty() {
+            continue;
+        }
+        let kept = fact.positions.iter().flat_map(|range| {
+            (range.start..=range.end).map(move |line| Position {
+                file: range.file.clone(),
+                old: range.old,
+                start: line,
+                end: line,
+            })
+        });
+        fact.positions = Position::normal(kept.filter(|line| !gone.contains(line)).chain(lines).collect());
+    }
+    lists
+}
+
+/// [R119-27] The changed lines of the member list of each entry whose edits are each a member
+/// (an added or a removed field, variant, or parameter) or the member list of its item (the
+/// edit of the list, or of its delimiters): such a line is a part of the member.
+fn member_lists(outcome: &StepOutcome, trees: [&Workspace; 2], data: &EditLines) -> BTreeMap<usize, Vec<Position>> {
+    let mut edits: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+    outcome
+        .fact_of
+        .iter()
+        .enumerate()
+        .filter_map(|(edit, fact)| Some(((*fact)?, edit)))
+        .for_each(|(fact, edit)| edits.entry(fact).or_default().push(edit));
+    let list = |edit: &usize| crate::diffmap::Members::list_edit(trees, &outcome.edits[*edit]);
+    edits
+        .into_iter()
+        .filter(|(_, held)| {
+            held.iter().any(list)
+                && held
+                    .iter()
+                    .all(|edit| list(edit) || crate::diffmap::Members::member_edit(trees, &outcome.edits[*edit]))
+        })
+        .map(|(fact, held)| {
+            (
+                fact,
+                held.iter()
+                    .filter(|edit| list(edit))
+                    .filter_map(|edit| data.lines.get(edit))
+                    .flatten()
+                    .cloned()
+                    .collect(),
+            )
+        })
+        .collect()
 }
 
 pub(crate) fn apply(input: &StepInput, outcome: &mut StepOutcome) {
     let trees = [input.before, input.after];
-    edit_positions(outcome, trees);
-    states(trees, outcome, Some(method_hints(input.step)));
+    let lists = edit_positions(outcome, trees);
+    states(trees, outcome, Some(method_hints(input.step)), &lists);
     outcome.report.sentences = sentences(trees, &outcome.report);
     let explained = semilla_core::explain::explain(&outcome.report);
     outcome.report.remaining = hunks(trees, &outcome.report, &explained);
@@ -485,17 +540,25 @@ fn innermost<'w>(tree: &'w Workspace, file: &str, line: usize) -> Option<&'w sem
 /// in another node (a struct literal that sets a new field) is an edit that it does not state.
 /// [R119-21] A line of the entry outside the node that holds no token of the parser library (a
 /// blank line, a comment between two items) is no part of an edit: it does not take the
-/// statement away.
-fn form_source(fact: &Fact, report: &StepReport, trees: [&Workspace; 2]) -> Option<(String, String, State)> {
+/// statement away. [R119-27] A line of the member list of the item of the member (`list`: its
+/// delimiters, the head line that the new member changes) is a part of the member.
+fn form_source(fact: &Fact, report: &StepReport, trees: [&Workspace; 2], list: &[Position]) -> Option<(String, String, State)> {
     let inside = item_of(fact).is_some_and(|item| {
         fact.positions.iter().all(|position| {
             let tree = trees[usize::from(!position.old)];
-            tree.items.get(item).is_some_and(|node| {
-                let outside: Vec<usize> = (position.start..=position.end)
-                    .filter(|line| !(node.line_start..=node.line_end).contains(line))
-                    .collect();
-                node.file == position.file && (outside.is_empty() || layout_only(tree, &position.file, &outside))
-            })
+            let of_list = |line: &usize| {
+                list.iter()
+                    .any(|range| range.file == position.file && range.old == position.old && (range.start..=range.end).contains(line))
+            };
+            let lines = (position.start..=position.end).filter(|line| !of_list(line)).collect::<Vec<usize>>();
+            // [R119-21] On the side with no node of the item (the old side of an added member),
+            // each line of the entry must hold no token.
+            let node = tree.items.get(item).filter(|node| node.file == position.file);
+            let outside: Vec<usize> = lines
+                .into_iter()
+                .filter(|line| node.is_none_or(|node| !(node.line_start..=node.line_end).contains(line)))
+                .collect();
+            outside.is_empty() || layout_only(tree, &position.file, &outside)
         })
     });
     let one_side = |id: &str| {
@@ -530,7 +593,7 @@ fn form_source(fact: &Fact, report: &StepReport, trees: [&Workspace; 2]) -> Opti
 }
 
 /// [R102.3-1] [R102.4-1] [R102.5-1] The state of each entry of the step.
-fn states(trees: [&Workspace; 2], outcome: &mut StepOutcome, method: Option<bool>) {
+fn states(trees: [&Workspace; 2], outcome: &mut StepOutcome, method: Option<bool>, lists: &BTreeMap<usize, Vec<Position>>) {
     // [R106.5-1] A printed statement has the form of the hints (R107.4-1); a step with only
     // options gets the method form.
     let method_form = method != Some(false);
@@ -616,7 +679,7 @@ fn states(trees: [&Workspace; 2], outcome: &mut StepOutcome, method: Option<bool
         };
         let item = item_of(fact).map(str::to_string);
         let tie = item.as_ref().and_then(|item| ties.iter().find(|tie| tie.items.contains(item)));
-        let mut state = if let Some((id, why, form)) = form_source(fact, &outcome.report, trees) {
+        let mut state = if let Some((id, why, form)) = form_source(fact, &outcome.report, trees, lists.get(&index).map_or(&[], Vec::as_slice)) {
             EntryState {
                 state: form,
                 by: id,
@@ -1701,7 +1764,7 @@ mod tests {
             ],
             flow,
         );
-        states(trees, &mut found, None);
+        states(trees, &mut found, None, &BTreeMap::new());
         // R102.4-1 (positive): "not mapped" is remaining; (negative): "same code" is derived.
         assert_eq!(state_of(&found, "f1").state, State::Remaining);
         assert!(state_of(&found, "f1").why.starts_with("not mapped"));
@@ -1753,7 +1816,7 @@ mod tests {
             ],
             flow,
         );
-        states(trees, &mut found, None);
+        states(trees, &mut found, None, &BTreeMap::new());
         assert_eq!(state_of(&found, "f1").state, State::Proposed);
         assert!(
             state_of(&found, "f1")

@@ -36,13 +36,12 @@ accepted: step 0 "the change" stored in group G1 "the change"
 build check: passes (the build of the compiled check)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed lines: 7; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 7; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 7 (1 statement); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 1 open difference(s) (R119-10); changed nodes: 1 in 1 entries, 0 real edits, 0 not mapped
+  changed lines: 7; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 7; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 7 (1 statement); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 0 real edits, 0 not mapped
   syntax only:
   item `depot::table!#1`:
   ◆ f1 add, syntax only (Semilla; R92.3-1, no MIR element and no partner; no item of the other tree names it (the name record)): added macro call `table!( #[cfg(unix)] B = 2, )` (makes: `pub const B`) [added · no compare]
       proposed by Semilla, not confirmed by the agent: a spotlight: a new item with an attribute that can change the behavior: `cfg` on `depot::table!#1`; inactive code: Semilla cannot see if a checked configuration compiles the changed code (the input of `table!` at src/lib.rs:10 has a `cfg` condition), so Semilla did not compare the edit; to confirm it: `s.reason_for("depot::table!#1", "");`
       expansion: `table!( // a comment #[cfg(unix)] B = 2, )` at `depot::table!#1` (src/lib.rs:10): expansion added: makes `depot::B`
-      expanded code: open: it comes from f1, and no fact explains f1: (no node) → `pub const B : u32  =  2 ;` in the expanded code of `table!` at src/lib.rs:10 (R119-10)
       note: no compare: no checked configuration compiles `depot::table!#1`
       ! spotlight: a new item with an attribute that can change the behavior: `cfg` on `depot::table!#1`; inactive code: Semilla cannot see if a checked configuration compiles the changed code (the input of `table!` at src/lib.rs:10 has a `cfg` condition), so Semilla did not compare the edit; it needs a reason: --reason 'depot::table!#1=…'
   cover: each of the 7 changed line(s) is in a fact

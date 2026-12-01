@@ -63,7 +63,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     MIR changes with no claim: `depot::tests::t_fresh` (src/lib.rs:20): no template: test, bench, or example code (the intent crate links the libraries only, design 78)
     MIR changes with no claim: `depot::tests::t_limit` (src/lib.rs:19): no template: test, bench, or example code (the intent crate links the libraries only, design 78)
     MIR changes with no claim: `depot::wrap2` (src/lib.rs:9): the signature changes (`fn wrap2 (x : u32) -> u32` → `fn wrap2 (x : u32 , _y : u32) -> u32`): `#[same(depot::wrap2)] fn wrap2(x: u32, _y: u32) -> bool { after::depot::wrap2(x, _y) == before::depot::wrap2(x) }`; a difference: `#[change(depot::wrap2)] fn wrap2_change() -> bool { … }` or `#[different(depot::wrap2)] fn wrap2_different() -> bool { … }`
-  changed lines: 9; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 9; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 9 (6 statements); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 4 open difference(s) (R119-10); changed nodes: 6 in 6 entries, 5 real edits, 0 not mapped; control-flow changes: 14 in entries (3 implicit), 0 in the section of R92.4-1
+  changed lines: 9; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 9; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 9 (6 statements); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 3 open difference(s) (R119-10); changed nodes: 6 in 6 entries, 5 real edits, 0 not mapped; control-flow changes: 14 in entries (3 implicit), 0 in the section of R92.4-1
   real edits:
   item `depot::Cart::count`:
   ◆ f2 delete (Semilla; R90.2-3, a body of the old MIR only): removed `depot::Cart::count` (the public API changes: a different crate can no longer use the item) [removed · code different]
@@ -85,7 +85,6 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       graph: +1 body, +1 branch (`assert_eq!(FRESH, 7)`, implicit), +1 panic (`assert_eq!(FRESH, 7)`), +1 return, +3 arrows (2 implicit)
       control flow: + graph of `depot::tests::t_fresh`: 4 points, 3 arrows (semilla expand --step 0)
       expansion: `#[test]` at `depot::tests::t_fresh` (src/lib.rs:20): expansion added: makes `depot::tests::test`, `depot::tests::t_fresh`
-      expanded code: open: it comes from f6, and no fact explains f6: (no node) → `extern crate test ;` in the expanded code of `test!` at src/lib.rs:20 (R119-10)
       note: the item that `#[test]` makes next to its item follows it (1 item, 2 bodies; R112.1-4)
   item `depot::tests::t_limit`:
   ◆ f4 replace (Semilla; R90.2-2, 7 changed MIR elements): changed macro: `assert_eq!(limit(), 10);` → `assert!(limit() > 9);` at `depot::tests::t_limit/S0` [semantics · code different]
@@ -96,9 +95,9 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: ~ panic `assert_eq!(limit(), 10)` → `assert!(limit() > 9)` (src/lib.rs:-19, src/lib.rs:19)
       equivalence: MIR changes
       expansion: `assert!(limit() > 9)` at `depot::tests::t_limit/S0` (src/lib.rs:19): expansion changed: deleted statement `{ match (&limit(), &10) { (left_val, right_val) => { if !(*left_val == *right_val) { let kind = ::core::panicking::AssertKind::Eq; ::core::panicking::assert_failed(kind, &*lef… (113 characters more; `semilla expand f4 --step 0` shows the full line) …() > 9) { ::core::panicking::panic("assertion failed: limit() > 9") }` at `expansion/S0` [semantics]
-      expanded code: open: it comes from f4, f6, and no fact explains f4, f6: `[ & t_limit   ]` → `[ & t_fresh   ,` in the expanded code of `test harness!` at  (R119-10)
+      expanded code: open: it comes from f4, f6, and no fact explains f4, f6: `[ & t_limit   ]` → `[ & t_fresh   ,` in the code of the compiler pass `test harness` (a pass has no call site in the source) (R119-10)
       expanded code: open: it comes from f4, and no fact explains f4: `{` → (no node) in the expanded code of `test!` at src/lib.rs:19 (R119-10)
-      expanded code: open: it comes from f4, and no fact explains f4: (no node) → `if  !(   limit  () ` in the expanded code of `test!` at src/lib.rs:19 (R119-10)
+      expanded code: open: it comes from f4, and no fact explains f4: (no node) → `if  !(   limit  ()` in the expanded code of `test!` at src/lib.rs:19 (R119-10)
   item `depot::wrap2`:
   ◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): parameter of `depot::wrap2` added: `_y: u32` (the public API can change: a different crate can use the item) [declaration · code different]
       proposed by Semilla, not confirmed by the agent: a changed declaration; the entry has no line of a use; to confirm it: `s.added("depot::wrap2/sig/param[_y]", "");`

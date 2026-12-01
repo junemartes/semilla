@@ -1,0 +1,87 @@
+note: control of `inner_made_node_sources`: only the message of the `assert!` changes; the node that `format_args!` makes comes from the entry of the message
+option: --intent
+option: .semilla/intent/step.rs
+=== both Cargo.toml
+[package]
+name = "probe"
+version = "0.1.0"
+edition = "2021"
+=== old src/lib.rs
+pub fn limit() -> u32 {
+    10
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn first() {
+        let low = 1;
+        let high = 3;
+        assert!(low < high, "the values are {} and {}", low, high);
+    }
+}
+=== new src/lib.rs
+pub fn limit() -> u32 {
+    10
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn first() {
+        let low = 1;
+        let high = 3;
+        assert!(low < high, "the numbers are {} and {}", low, high);
+    }
+}
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.rs
+/// The step.
+fn step(s: &mut Step) {
+    s.changed("probe::tests::first", "The message names numbers.");
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
+  ✓ a1 change: `probe::tests::first` "The message names numbers." (holds: the behavior of existing code can change in each item; covers 1 fact(s) in 1 item(s) with 2 changed line(s))
+      places: probe::tests::first/S2/args[1]
+      entries, in the list below: f1
+  intent (1 claim(s); a claim is a proof only if it is proved):
+  · i1 `#[change(probe::tests::first)] fn step__changed_1()` (.semilla/intent/step.rs:3) (reason = "The message names numbers."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of its scope that nothing else explains (design 102)
+  semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
+    changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
+      MIR changes with no claim: `probe::tests::first` (src/lib.rs:8): no template: test, bench, or example code (the intent crate links the libraries only, design 78)
+  changed lines: 2; stated: 2 (form: 0, sentence only: 2; 1 statement); for Semilla: 0; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 1 open difference(s) (R119-10); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
+  a1 sentence on `probe::tests::first`: stated, not checked; only it explains 2 changed lines
+  what each statement proves:
+  s.changed at .semilla/intent/step.rs:3 (group `step`, a1): stated; only it explains 2 changed line(s): src/lib.rs:11, src/lib.rs:-11
+  check: a sentence (the behavior of existing code can change in each item)
+  judgment: not decided: a sentence has no form check
+  causes: no control-flow change; 0 indirect difference(s) name it as a possible cause
+  no proposal: 0 of 2 changed line(s) after the file
+  real edits:
+  item `probe::tests::first`:
+  ◆ f1 replace (a1; R90.2-2, 4 changed MIR elements): changed literal `"the values are {} and {}"` → `"the numbers are {} and {}"` at `probe::tests::first/S2/args[1]` [semantics · code different]
+      stated by a1, not checked (a sentence on a scope); confirms the proposal of Semilla: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow))
+      affected bodies: probe::tests::first
+      graph: same graph (the edit keeps the control flow)
+      equivalence: MIR changes
+      expansion: `assert!(low < high, "the numbers are {} and {}", low, high)` at `probe::tests::first/S2` (src/lib.rs:11): expansion changed: changed literal `"the values are {0} and {1}"` → `"the numbers are {0} and {1}"` at `expansion/S0/then/S0/body/S0/args[0]/args[0]` [semantics]
+      expanded code: open: it comes from f1, and only a sentence states f1 (Semilla does not check a sentence): `format_args!("the values are {0} and {1}",` → `format_args!("the numbers are {0} and {1}",` in the expanded code of `test!` at src/lib.rs:7 (R119-10)
+  cover: each of the 2 changed line(s) is in a fact
+  map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  control flow: 1 body
+    probe::tests::first (src/lib.rs:8): same graph (the edit keeps the control flow); MIR changes
+  expansions: 1 changed, 1 equal
+    `assert!(low < high, "the numbers are {} and {}", low, high)` at `probe::tests::first/S2` (src/lib.rs:11): expansion changed: `macro assert` (crate core): changed literal `"the values are {0} and {1}"` → `"the numbers are {0} and {1}"` at `expansion/S0/then/S0/body/S0/args[0]/args[0]` [semantics]; the input of the call changes
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 0 proposed by Semilla (0 statements)
+=== positions
+◆ f1 replace (a1; R90.2-2, 4 changed MIR elements): changed literal `"the values are {} and {}"` → `"the numbers are {} and {}"` at `probe::tests::first/S2/args[1]` [semantics · code different]
+    lines: src/lib.rs:11, src/lib.rs:-11

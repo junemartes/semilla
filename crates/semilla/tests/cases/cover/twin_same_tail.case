@@ -138,7 +138,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     MIR changes with no claim: `<depot::Source as depot::Draw<depot::Small>>::sample::{constant#0} { assert!(true); }` (src/lib.rs:14): the template of `<depot::Source as depot::Draw<depot::Small>>::sample` covers its item `depot::<Source as Draw>::sample`
     MIR changes with no claim: `<depot::Third as depot::Draw<depot::Small>>::sample` (src/lib.rs:57): an added body: `#[new(<depot::Third as depot::Draw<depot::Small>>::sample)] fn sample_new_2() -> bool { … }`
     MIR changes with no claim: `<depot::Third as depot::Draw<depot::Small>>::sample::{constant#0} { assert!(true); }` (src/lib.rs:58): the template of `<depot::Third as depot::Draw<depot::Small>>::sample` covers its item `depot::<Third as Draw>::sample`
-  changed lines: 50; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 50; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 50 (4 statements); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 3 open difference(s) (R119-10); changed nodes: 6 in 4 entries, 4 real edits, 0 not mapped; control-flow changes: 23 in entries (0 implicit), 0 in the section of R92.4-1
+  changed lines: 50; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 50; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 50 (4 statements); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 1 open difference(s) (R119-10); changed nodes: 6 in 4 entries, 4 real edits, 0 not mapped; control-flow changes: 23 in entries (0 implicit), 0 in the section of R92.4-1
   real edits:
   item `depot::<Source as Draw>::sample`:
   ◆ f3 replace (Semilla; R90.2-2, 1 changed MIR element): deleted statement `check(seed)` at `depot::<Source as Draw>::sample/S0` [semantics · code different]
@@ -164,7 +164,6 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       graph: +2 bodys, +1 call (`Small::new`), +2 returns, +3 arrows
       control flow: + graph of `<depot::Other as depot::Draw<depot::Small>>::sample`: 3 points, 2 arrows (semilla expand --step 0)
       control flow: + graph of `<depot::Other as depot::Draw<depot::Small>>::sample::{constant#0} { assert!(true); }`: 2 points, 1 arrow (semilla expand --step 0)
-      expanded code: open: it comes from f1, and no fact explains f1: (no node) → `if  ! true    {` in the expanded code of `assert!` at src/lib.rs:36 (R119-10)
       ! public API: the compare does not cover the code of a different crate
       ! spotlight: inactive code: no checked configuration compiles the changed code (`#[cfg(target_pointer_width = "32")]` at src/lib.rs:41; not on this target); no checked configuration compiles the changed code (`#[cfg(not(any(target_pointer_width = "32", target_pointer_width = "64")))]` at src/lib.rs:45; not on this target), so Semilla did not compare the edit; it needs a reason: --reason 'depot::impl <Other as Draw>=…'
   item `depot::impl <Third as Draw>`:
@@ -174,7 +173,6 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       graph: +2 bodys, +1 call (`Small::new`), +2 returns, +3 arrows
       control flow: + graph of `<depot::Third as depot::Draw<depot::Small>>::sample`: 3 points, 2 arrows (semilla expand --step 0)
       control flow: + graph of `<depot::Third as depot::Draw<depot::Small>>::sample::{constant#0} { assert!(true); }`: 2 points, 1 arrow (semilla expand --step 0)
-      expanded code: open: it comes from f2, and no fact explains f2: (no node) → `if  ! true    {` in the expanded code of `assert!` at src/lib.rs:59 (R119-10)
       ! public API: the compare does not cover the code of a different crate
   cover: each of the 50 changed line(s) is in a fact
   map check: 6 compiled difference(s): 6 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)

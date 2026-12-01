@@ -313,8 +313,11 @@ impl<'s, 'a> Compare<'s, 'a> {
     /// The result of one call pair: its name, its places, and its differences with their data.
     fn result(&self, pair: [Option<usize>; 2], files: &[Virtual; 2], nodes: Vec<([NodeSet; 2], Option<At>)>) -> CallResult {
         let calls = [0, 1].map(|side| pair[side].map(|index| &self.sides[side].calls[index]));
-        let name = (0..2)
-            .find_map(|side| Some(self.sides[side].record.expansion(calls[side]?.top)?.n.clone()))
+        let (name, kind) = (0..2)
+            .find_map(|side| {
+                let expansion = self.sides[side].record.expansion(calls[side]?.top)?;
+                Some((expansion.n.clone(), expansion.k.clone()))
+            })
             .unwrap_or_default();
         let places = [0, 1].map(|side| calls[side].and_then(|call| self.sides[side].place_text(call)));
         let differences = nodes
@@ -333,6 +336,7 @@ impl<'s, 'a> Compare<'s, 'a> {
         let ranges = [0, 1].map(|side| calls[side].and_then(|call| call.place.clone()));
         CallResult {
             name,
+            kind,
             places,
             differences,
             ranges,

@@ -25,7 +25,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): changed macro call `s!("a\n#[b]\n")` → `s!("a\n#[c]\n")` (makes: `pub const S`) [declaration · code equal]
       guaranteed by Semilla: syntax only: no MIR element (declaration)
       expansion: `s!("a #[c] ")` at `depot::s!#0` (src/lib.rs:2): expansion changed: value of `depot::S` changed: "a\n#[b]\n" → "a\n#[c]\n" (the public API can change: a different crate can use the item) [semantics]
-      expanded code: consequence: follows from f1 (the definition of each macro on its chain is equal): `pub const S : &str  =  "a` → `pub const S : &str  =  "a` in the expanded code of `s!` at src/lib.rs:2; pass B for `depot::s!#0`: no compiled compare of the body (R119-10)
+      expanded code: consequence: follows from f1 (the definition of each macro on its chain is equal): `pub const S : &str  =  "a … #[b]` → `pub const S : &str  =  "a … #[c]` in the expanded code of `s!` at src/lib.rs:2; pass B for `depot::s!#0`: no compiled compare of the body (R119-10)
   cover: each of the 2 changed line(s) is in a fact
   map check: 0 compiled difference(s): 0 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   expansions: 1 changed

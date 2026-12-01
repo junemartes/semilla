@@ -52,7 +52,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       expansion: derived `PartialEq` of `depot::Pair`: expansion changed: changed expression `self.a` → `self.b` at `depot::<Pair as ::core::cmp::PartialEq>::eq/tail/lhs/lhs` [semantics]; changed expression `other.a` → `other.b` at `depot::<Pair as ::core::cmp::PartialEq>::eq/tail/lhs/rhs` [semantic… (132 characters more; `semilla expand f1 --step 0` shows the full line) …sion `other.b` → `other.a` at `depot::<Pair as ::core::cmp::PartialEq>::eq/tail/rhs/rhs` [semantics]
       expansion: derived `Eq` of `depot::Pair`: expansion changed: moved statement `let _: ::core::cmp::AssertParamIsEq<u32>;` from `depot::<Pair as ::core::cmp::Eq>::assert_fields_are_eq/S0` to `depot::<Pair as ::core::cmp::Eq>::assert_fields_are_eq/S1` [semantics]
       expansion: … 1 more (semilla expand --step 0)
-      expanded code: open: it comes from f1, and no fact explains f1: `_ … core … cmp … AssertParamIsEq … u32` → `_ … core … cmp … AssertParamIsEq … u32` in the expanded code of `derive!` at src/lib.rs:1 (R119-10)
+      expanded code: open: it comes from f1, and no fact explains f1: `_ … core … cmp … AssertParamIsEq … u32 … (no line)` → `_ … core … cmp … AssertParamIsEq … u32 … (no line)` in the expanded code of `derive!` at src/lib.rs:1 (R119-10)
       expanded code: open: it comes from f1, and no fact explains f1: `self  .a` → `self  .b` in the expanded code of `derive!` at src/lib.rs:1 (R119-10)
       expanded code: open: it comes from f1, and no fact explains f1: `other  .a` → `other  .b` in the expanded code of `derive!` at src/lib.rs:1 (R119-10)
       expanded code: … 4 more (semilla expand --macros --step 0)

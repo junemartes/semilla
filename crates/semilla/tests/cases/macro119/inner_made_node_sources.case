@@ -1,0 +1,111 @@
+note: a test body with three edits: two values, stated by two pairs, and the message of an `assert!`, not stated; the node that `format_args!` makes from the message comes only from the entry of the message (the input of the macro that makes the node), not from the entries of the two values in the input of `#[test]`
+option: --intent
+option: .semilla/intent/step.rs
+=== both Cargo.toml
+[package]
+name = "probe"
+version = "0.1.0"
+edition = "2021"
+=== old src/lib.rs
+pub fn limit() -> u32 {
+    10
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn first() {
+        let low = 1;
+        let high = 3;
+        assert!(low < high, "the values are {} and {}", low, high);
+    }
+}
+=== new src/lib.rs
+pub fn limit() -> u32 {
+    10
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn first() {
+        let low = 2;
+        let high = 4;
+        assert!(low < high, "the numbers are {} and {}", low, high);
+    }
+}
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.rs
+/// The step.
+fn step(s: &mut Step) {
+    s.rewritten(|| 1, || 2, "The low value is 2.");
+    s.rewritten(|| 3, || 4, "The high value is 4.");
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
+  ✓ a1 same: rewrite `fn step__rewritten_1` (the closure form, .semilla/intent/step.rs) (holds: the closure pair fits 1 site(s) by the syntax, each with one binding (R110.1-1): `probe::tests::first` (src/lib.rs:-9))
+      places: probe::tests::first/S0/init
+      entries, in the list below: f1
+  ✓ a2 same: rewrite `fn step__rewritten_2` (the closure form, .semilla/intent/step.rs) (holds: the closure pair fits 1 site(s) by the syntax, each with one binding (R110.1-1): `probe::tests::first` (src/lib.rs:-10))
+      places: probe::tests::first/S1/init
+      entries, in the list below: f2
+  intent (0 claim(s), 2 hint(s); a claim is a proof only if it is proved):
+  · i1 `#[rewrite()] fn step__rewritten_1()` (.semilla/intent/step.rs:3): hint: the check of `--same 'rewrite fn step__rewritten_1 in .semilla/intent/step.rs'` holds (fact a1 of the agent: holds: the closure pair fits 1 site(s) by the syntax, each with one binding (R110.1-1): `probe::tests::first` (src/lib.rs:-9)); a hint pairs the old and the new code and explains no body: a claim states the behavior
+  · i2 `#[rewrite()] fn step__rewritten_2()` (.semilla/intent/step.rs:4): hint: the check of `--same 'rewrite fn step__rewritten_2 in .semilla/intent/step.rs'` holds (fact a2 of the agent: holds: the closure pair fits 1 site(s) by the syntax, each with one binding (R110.1-1): `probe::tests::first` (src/lib.rs:-10)); a hint pairs the old and the new code and explains no body: a claim states the behavior
+  semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
+    changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
+      MIR changes with no claim: `probe::tests::first` (src/lib.rs:8): no template: test, bench, or example code (the intent crate links the libraries only, design 78)
+  changed lines: 6; stated: 4 (form: 4, sentence only: 0; 2 statements); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 1 open difference(s) (R119-10); changed nodes: 3 in 3 entries, 3 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
+  what each statement proves:
+  s.rewritten at .semilla/intent/step.rs:3 (group `step`, a1): the form holds; only it explains 2 changed line(s): src/lib.rs:9, src/lib.rs:-9
+  check: the closure pair fits 1 site(s) by the syntax, each with one binding (R110.1-1): `probe::tests::first` (src/lib.rs:-9); case table: 1 changed
+  judgment: different: f1: case 1 (each input): changed (the result: `const i32 = 1` → `const i32 = 2`)
+  causes: no control-flow change; 0 indirect difference(s) name it as a possible cause
+  s.rewritten at .semilla/intent/step.rs:4 (group `step`, a2): the form holds; only it explains 2 changed line(s): src/lib.rs:10, src/lib.rs:-10
+  check: the closure pair fits 1 site(s) by the syntax, each with one binding (R110.1-1): `probe::tests::first` (src/lib.rs:-10); case table: 1 changed
+  judgment: different: f2: case 1 (each input): changed (the result: `const i32 = 3` → `const i32 = 4`)
+  causes: no control-flow change; 0 indirect difference(s) name it as a possible cause
+  no proposal: 0 of 6 changed line(s) after the file
+  real edits:
+  item `probe::tests::first`:
+  ◆ f1 replace (a1; R97.3-1, the form of `fn step__rewritten_1` holds at 1 site(s): `probe::tests::first` (src/lib.rs:9); 1 case(s): 1 changed (form); a real edit that the statement states (statement 1)): changed literal `1` → `2` at `probe::tests::first/S0/init` [semantics · code different]
+      stated by a1: the form holds (`--same 'rewrite `fn step__rewritten_1` (the closure form, .semilla/intent/step.rs)'`)
+      case 1 (each input): changed (the result: `const i32 = 1` → `const i32 = 2`)
+      affected bodies: probe::tests::first (with 2 other edits of this body)
+      graph: same graph (the edit keeps the control flow)
+      equivalence: MIR changes alone; the body: MIR changes
+  ◆ f2 replace (a2; R97.3-1, the form of `fn step__rewritten_2` holds at 1 site(s): `probe::tests::first` (src/lib.rs:10); 1 case(s): 1 changed (form); a real edit that the statement states (statement 2)): changed literal `3` → `4` at `probe::tests::first/S1/init` [semantics · code different]
+      stated by a2: the form holds (`--same 'rewrite `fn step__rewritten_2` (the closure form, .semilla/intent/step.rs)'`)
+      case 1 (each input): changed (the result: `const i32 = 3` → `const i32 = 4`)
+      affected bodies: probe::tests::first (with 2 other edits of this body)
+      graph: same graph (the edit keeps the control flow)
+      equivalence: MIR changes alone; the body: MIR changes
+  ◆ f3 replace (Semilla; R90.2-2, 4 changed MIR elements): changed literal `"the values are {} and {}"` → `"the numbers are {} and {}"` at `probe::tests::first/S2/args[1]` [semantics · code different]
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.changed("probe::tests::first", "");`
+      affected bodies: probe::tests::first (with 2 other edits of this body)
+      graph: same graph (the edit keeps the control flow)
+      equivalence: MIR changes alone; the body: MIR changes
+      expansion: `assert!(low < high, "the numbers are {} and {}", low, high)` at `probe::tests::first/S2` (src/lib.rs:11): expansion changed: changed literal `"the values are {0} and {1}"` → `"the numbers are {0} and {1}"` at `expansion/S0/then/S0/body/S0/args[0]/args[0]` [semantics]
+      expanded code: open: it comes from f3, and no fact explains f3: `format_args!("the values are {0} and {1}",` → `format_args!("the numbers are {0} and {1}",` in the expanded code of `test!` at src/lib.rs:7 (R119-10)
+  cover: each of the 6 changed line(s) is in a fact
+  map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  control flow: 1 body
+    probe::tests::first (src/lib.rs:8): same graph (the edit keeps the control flow); MIR changes
+  expansions: 1 changed, 1 equal
+    `assert!(low < high, "the numbers are {} and {}", low, high)` at `probe::tests::first/S2` (src/lib.rs:11): expansion changed: `macro assert` (crate core): changed literal `"the values are {0} and {1}"` → `"the numbers are {0} and {1}"` at `expansion/S0/then/S0/body/S0/args[0]/args[0]` [semantics]; the input of the call changes
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+remaining diff: 0 hunk(s), 0 of 6 changed line(s) with no proposal; 2 proposed by Semilla (1 statement)
+=== positions
+◆ f1 replace (a1; R97.3-1, the form of `fn step__rewritten_1` holds at 1 site(s): `probe::tests::first` (src/lib.rs:9); 1 case(s): 1 changed (form); a real edit that the statement states (statement 1)): changed literal `1` → `2` at `probe::tests::first/S0/init` [semantics · code different]
+    lines: src/lib.rs:9, src/lib.rs:-9
+◆ f2 replace (a2; R97.3-1, the form of `fn step__rewritten_2` holds at 1 site(s): `probe::tests::first` (src/lib.rs:10); 1 case(s): 1 changed (form); a real edit that the statement states (statement 2)): changed literal `3` → `4` at `probe::tests::first/S1/init` [semantics · code different]
+    lines: src/lib.rs:10, src/lib.rs:-10
+◆ f3 replace (Semilla; R90.2-2, 4 changed MIR elements): changed literal `"the values are {} and {}"` → `"the numbers are {} and {}"` at `probe::tests::first/S2/args[1]` [semantics · code different]
+    lines: src/lib.rs:11, src/lib.rs:-11

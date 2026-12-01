@@ -22,7 +22,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use semilla_core::explain::State;
-use semilla_syntax::Workspace;
+use semilla_syntax::{EditKind, Workspace};
 
 use super::class::Source;
 use super::{CallResult, Difference, Lines};
@@ -105,20 +105,24 @@ impl<'a> Edits<'a> {
     /// [R119-22] The edits that a difference comes from: the edits whose changed ranges hold a
     /// source of it (a copy of a changed token, a node of a changed token of a definition). A
     /// difference with a node that the macro makes also comes from each edit with a changed
-    /// token in the input of an expansion of its chain (R119-23: a comment is no token).
+    /// token in the input of the macro that makes the node (R119-30; R119-23: a comment is no
+    /// token).
     fn sources(&self, difference: &Difference) -> BTreeSet<usize> {
         let mut found = self.touched(false, difference.sources.iter());
         if difference.made {
-            found.extend(self.touched(true, difference.input_at.iter()));
+            found.extend(self.touched(true, difference.made_at.iter()));
         }
         found
     }
 
     /// [R119-22] The move of a call, for a difference with a node that the macro makes: code
-    /// that the compiler makes at a call can hold the place of the call.
+    /// that the compiler makes at a call can hold the place of the call. [R119-31] Only when each
+    /// token that differs in the printed texts is a number literal: else an edit makes it.
     fn moved(call: &CallResult, difference: &Difference) -> Option<String> {
         match &call.places {
-            [Some(old), Some(new)] if difference.made && old != new => Some(format!("the move of the call from {old} to {new}")),
+            [Some(old), Some(new)] if difference.made && old != new && difference.numbers_only() => {
+                Some(format!("the move of the call from {old} to {new}"))
+            }
             _ => None,
         }
     }
@@ -215,7 +219,7 @@ impl<'a> Edits<'a> {
     /// a difference that no edit of pass A holds: a pair of items (a rename, a move) has an
     /// entry and its lines, and no edit at a name that only the pair changes.
     fn held(&self, difference: &Difference) -> BTreeSet<usize> {
-        let inputs = if difference.made { difference.input_at.as_slice() } else { &[] };
+        let inputs = if difference.made { difference.made_at.as_slice() } else { &[] };
         self.holding(difference.sources.iter().chain(inputs))
     }
 
@@ -245,7 +249,7 @@ impl<'a> Edits<'a> {
     /// [R119-13] The cause of a difference that no edit of pass A and no entry holds, from the
     /// data of the record and the files of the step: a file that is no Rust source and that the
     /// expansion reads changes; the call moves (code that the compiler makes at a call can hold
-    /// the place of the call); the step changes a file that is no Rust source (a manifest, a lock file: the build reads it).
+    /// the place of the call; R119-31: each changed token is a number); the step changes a file that is no Rust source (a manifest, a lock file: the build reads it).
     /// Else the text says which data the record does not have.
     fn cause(&self, call: &CallResult, difference: &Difference) -> String {
         let changed =
@@ -256,6 +260,7 @@ impl<'a> Edits<'a> {
         }
         if let [Some(old), Some(new)] = &call.places
             && old != new
+            && difference.numbers_only()
         {
             return format!("the call moves from {old} to {new}, and code that the compiler makes at a call can hold the place of the call");
         }
@@ -274,6 +279,26 @@ impl<'a> Edits<'a> {
                 list.join(", ")
             )
         }
+    }
+
+    /// [R119-29] True for a call of one version only whose range is in the node of an item that
+    /// the step adds or removes (an edit of pass A of the kind `ItemAdded` or `ItemRemoved`).
+    fn in_item(&self, call: &CallResult) -> bool {
+        let side = match &call.ranges {
+            [None, Some(_)] => 1,
+            [Some(_), None] => 0,
+            _ => return false,
+        };
+        let Some((file, start, end)) = call.ranges[side].as_ref() else {
+            return false;
+        };
+        let kind = if side == 1 { EditKind::ItemAdded } else { EditKind::ItemRemoved };
+        self.outcome.edits.iter().zip(&self.ranges).any(|(edit, ranges)| {
+            edit.kind == kind
+                && ranges[side]
+                    .as_ref()
+                    .is_some_and(|(at, list)| at == file && list.iter().any(|(from, to)| from <= start && end <= to))
+        })
     }
 
     /// True when the entry of an edit is stated by a fact that holds, or Semilla guarantees it.
@@ -435,16 +460,36 @@ fn joined(list: &[(String, String)]) -> Vec<String> {
         .collect()
 }
 
-/// The words of a difference: its code, its call, and the mark of its place.
+/// The words of a difference: its code, its call, and the mark of its place. [R119-32] The code
+/// is the first line of each side after the lines that the two sides share at the start and at
+/// the end (`(no line)`: the other side adds lines there; `(no node)`: the side has no node),
+/// after the first line of the node when the two differ. A
+/// pass of the compiler over the syntax tree has no call site in the source, so the line names
+/// the pass and says so.
 fn words(call: &CallResult, difference: &Difference) -> String {
+    let lines = difference.texts.each_ref().map(|text| text.lines().map(str::trim).collect::<Vec<&str>>());
+    let start = lines[0].iter().zip(&lines[1]).take_while(|(old, new)| old == new).count();
+    let rest = lines.each_ref().map(|list| &list[start.min(list.len())..]);
+    let end = rest[0].iter().rev().zip(rest[1].iter().rev()).take_while(|(old, new)| old == new).count();
+    // After the first line of the node, the line that differs: the node of the difference
+    // stays known.
+    let head = |side: usize| if start == 0 { String::new() } else { format!("{} … ", lines[side][0]) };
     let text = |side: usize| {
-        let first = difference.texts[side].lines().next().unwrap_or_default();
-        if first.is_empty() {
-            "(no node)".to_string()
-        } else {
-            format!("`{first}`")
+        let middle = &rest[side][..rest[side].len() - end];
+        match (middle.first(), lines[side].is_empty()) {
+            (_, true) => "(no node)".to_string(),
+            (Some(line), false) => format!("`{}{line}`", head(side)),
+            (None, false) => format!("`{}(no line)`", head(side)),
         }
     };
+    if call.kind == "pass" {
+        return format!(
+            "{} → {} in the code of the compiler pass `{}` (a pass has no call site in the source){PLACE}",
+            text(0),
+            text(1),
+            call.name
+        );
+    }
     format!("{} → {} in the expanded code of `{}!` at {PLACE}", text(0), text(1), call.name)
 }
 
@@ -477,6 +522,12 @@ pub(crate) fn apply(input: &crate::StepInput, outcome: &mut crate::StepOutcome) 
         } else {
             sources.iter().filter_map(|edit| edits.entry(*edit)).chain(renamed).collect()
         };
+        // [R119-29] The code of a call in an item that the step adds or removes is a part of the
+        // entry of the item, as its source text is: no line, with no changed definition.
+        if difference.definitions.is_empty() && edits.in_item(call) {
+            counts.in_items += 1;
+            continue;
+        }
         let lost = sources.iter().any(|edit| edits.entry(*edit).is_none());
         // [R119-17] Each node copies a changed source token of one entry, with no changed
         // definition on the chain: the difference is the edit of that entry, seen through the
