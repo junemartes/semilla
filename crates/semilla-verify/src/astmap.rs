@@ -47,6 +47,9 @@ pub struct CompiledClaims {
     /// [R103.7-2] The count of the fields of each variant of the enums of the closures of
     /// `rewrites`, by the printed path of the variant: only the case table reads them.
     pub variant_fields: BTreeMap<String, usize>,
+    /// [R121-5] The statements with an error (R121-3), by the path of the file and the name of
+    /// the function: the compiled check has no form of them.
+    pub alone: BTreeSet<(String, String)>,
 }
 
 /// [R79.2-1] What one function of the intent crate calls and reads in each version, also through
@@ -60,6 +63,56 @@ pub struct ClaimCalls {
     /// facade and no generic arguments), the variant (empty for a struct), and the field (empty
     /// for a read of the variant only).
     pub fields: [BTreeSet<(String, String, String)>; 2],
+}
+
+impl CompiledClaims {
+    /// [R121-5] The data of pass A for each statement with an error (R121-3): its function and
+    /// each scope link that no other statement has come from the syntax with the records of
+    /// the compiler, and it has no compiled form. So the statement places the same nodes with
+    /// and with no pass B (R106.11-1), and with each compile of the intent crate.
+    pub(crate) fn with_pass_a(mut self, files: &[semilla_core::IntentFile], syntax: &CompiledClaims) -> CompiledClaims {
+        let heads: Vec<(bool, Vec<String>)> = files
+            .iter()
+            .flat_map(|file| {
+                semilla_intent::heads::check(&file.path, &file.text)
+                    .0
+                    .into_iter()
+                    .map(|head| {
+                        let key = (file.path.clone(), head.function.clone());
+                        let links = head
+                            .scope
+                            .iter()
+                            .enumerate()
+                            .flat_map(|(k, scope)| semilla_intent::heads::head_links(&head, k, scope))
+                            .collect();
+                        (self.alone.contains(&key), links)
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+        let kept: BTreeSet<&String> = heads.iter().filter(|(alone, _)| !alone).flat_map(|(_, links)| links).collect();
+        let links: BTreeSet<&String> = heads
+            .iter()
+            .filter(|(alone, _)| *alone)
+            .flat_map(|(_, links)| links)
+            .filter(|link| !kept.contains(link))
+            .collect();
+        for link in links {
+            match syntax.links.get(link) {
+                Some(item) => self.links.insert(link.clone(), item.clone()),
+                None => self.links.remove(link),
+            };
+        }
+        for key in &self.alone {
+            match syntax.functions.get(key) {
+                Some(calls) => self.functions.insert(key.clone(), calls.clone()),
+                None => self.functions.remove(key),
+            };
+            self.rewrites.remove(key);
+            self.conversions.remove(key);
+        }
+        self
+    }
 }
 
 /// The prefix of the facade crate of a version (design 78): 0 is the old tree, 1 the new tree.
@@ -203,6 +256,7 @@ pub(crate) fn apply(input: &StepInput, bodies: &impl BodyOracle, outcome: &mut S
                 let resolver = syntax::SyntaxClaims::new([input.before, input.after]);
                 map.notes.extend(resolver.off_notes(&input.step.agent.intent));
                 let syntax = resolver.claims(&input.step.agent.intent);
+                let data = data.with_pass_a(&input.step.agent.intent, &syntax);
                 closures = data.rewrites.clone();
                 callees = data.callees.clone();
                 variant_fields = data.variant_fields.clone();
@@ -1730,6 +1784,33 @@ fn side_text(edit: &Edit, side: usize, trees: [&Workspace; 2]) -> String {
 /// an item.
 pub(crate) fn test_code(tree: &Workspace, item: &str) -> bool {
     crate::records::test_target_code(tree, item)
+}
+
+/// [R121-5] The cause of a statement about test, bench, or example code: the compiler has the
+/// item, and the facade of the intent crate has none.
+pub(crate) const FACADE_LIMIT: &str = "the statement names test, bench, or example code: the record of the compiler has the item, and the intent crate links the libraries only (design 78)";
+
+/// [R121-5] True if each path of a statement names an item of its version by the record of the
+/// compiler, and each such item is test, bench, or example code: the facade of the intent crate
+/// has no such item (design 78), so an error of rustc at the path is no error of the writer.
+pub(crate) fn facade_limit(input: &StepInput, items: &[String]) -> bool {
+    let resolver = SyntaxClaims::new([input.before, input.after]);
+    let trees = [input.before, input.after];
+    let paths: Vec<(usize, &str)> = items
+        .iter()
+        .map(|item| item.trim())
+        .filter_map(|item| {
+            if item.starts_with(facade(1)) {
+                Some((1, item))
+            } else {
+                item.starts_with(facade(0)).then_some((0, item))
+            }
+        })
+        .collect();
+    !paths.is_empty()
+        && paths
+            .iter()
+            .all(|(side, path)| resolver.found(*side, path).is_some_and(|item| test_code(trees[*side], &item)))
 }
 
 /// [R79.1-1] The one map entry of one changed node.

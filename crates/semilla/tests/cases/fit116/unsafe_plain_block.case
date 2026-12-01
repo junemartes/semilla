@@ -60,7 +60,6 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       the input is an exact input of the two versions: correct the claim or the code
   semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
     ✗ false: i1 `#[rewrite()] fn step__rewritten_1()`: the check of `--same 'rewrite fn step__rewritten_1 in .semilla/intent/step.rs'` fails (fact a1 of the agent: false: no site by the syntax (R110.1-1): the new closure fits `shop::f` (src/lib.rs:12), and the old code at this place does not fit the old closure)
-      note: the claims give no anchor: the intent crate has 1 error(s) of rustc and 0 error(s) of Semilla (`semilla intent check` shows them)
     changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
       MIR changes with no claim: `shop::f` (src/lib.rs:11): the full compare: `#[same(shop::f)] fn f_same() {}`; a difference: `#[change(shop::f)] fn f_change(p: &u32) -> bool { … }` or `#[different(shop::f)] fn f_different() -> bool { … }`
   changed lines: 2; stated: 0 (form: 0, sentence only: 0; 1 statement, 1 explain no line); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 1 in entries (0 implicit), 0 in the section of R92.4-1

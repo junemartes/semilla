@@ -51,7 +51,6 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   intent (0 claim(s), 1 hint(s); a claim is a proof only if it is proved):
   · i1 `#[rewrite(shop::tests::helper)] fn helper_two__rewritten_in_1()` (.semilla/intent/step.rs:3): hint: the check of `--same 'rewrite fn helper_two__rewritten_in_1 in .semilla/intent/step.rs'` holds (fact a1 of the agent: holds: the closure pair fits 1 site(s) by the syntax, each with one binding (R110.1-1): `shop::tests::helper` (src/lib.rs:-8)); a hint pairs the old and the new code and explains no body: a claim states the behavior
   semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
-      note: the claims give no anchor: the intent crate has 1 error(s) of rustc and 1 error(s) of Semilla (`semilla intent check` shows them)
     changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
       MIR changes with no claim: `shop::tests::helper` (src/lib.rs:7): no template: test, bench, or example code (the intent crate links the libraries only, design 78)
   changed lines: 2; stated: 2 (form: 2, sentence only: 0; 1 statement); for Semilla: 0; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 1 in entries (1 implicit), 0 in the section of R92.4-1
@@ -75,7 +74,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   what each statement proves:
   s.rewritten_in at .semilla/intent/step.rs:3 (group `helper_two`, a1): the form holds; only it explains 2 changed line(s): src/lib.rs:8, src/lib.rs:-8
   check: the closure pair fits 1 site(s) by the syntax, each with one binding (R110.1-1): `shop::tests::helper` (src/lib.rs:-8)
-  judgment: not decided: no compiled form of the fact: the compiler gives an error at this statement: error[E0433]: cannot find `tests` in `shop`
+  judgment: not decided: no compiled form of the fact: the statement names test, bench, or example code: the record of the compiler has the item, and the intent crate links the libraries only (design 78)
   causes: hidden effects: 1 changed check (`overflow: super::base() + 1` → `overflow: super::base() + 2`, implicit); 0 indirect difference(s) name it as a possible cause
   no proposal: 0 of 2 changed line(s) after the file
   real edits:

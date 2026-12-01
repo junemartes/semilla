@@ -837,6 +837,23 @@ fn fact_text(head: &str) -> String {
     let rest = rest.split_once(' ').map_or(rest, |(_, rest)| rest);
     // [R90.5-2] The mark "not stated" depends on the statements of the agent.
     let rest = rest.strip_suffix(" · not stated").unwrap_or(rest);
+    // The source of the fact is in parentheses, and its text can have ": " too: the text of the
+    // fact starts after the parenthesis that closes it.
+    let close = rest.find(" (").map(|open| {
+        rest.char_indices()
+            .skip_while(|(at, _)| *at <= open)
+            .scan(0i32, |depth, (at, c)| {
+                *depth += match c {
+                    '(' => 1,
+                    ')' => -1,
+                    _ => 0,
+                };
+                Some((at, *depth))
+            })
+            .find(|(_, depth)| *depth == 0)
+            .map(|(at, _)| at + 1)
+    });
+    let rest = close.flatten().map_or(rest, |at| &rest[at..]);
     rest.split_once(": ").map_or(rest, |(_, text)| text).to_string()
 }
 

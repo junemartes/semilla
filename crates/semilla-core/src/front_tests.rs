@@ -95,3 +95,27 @@ fn a_path_that_the_tables_do_not_have_gives_the_condition_or_the_nearest_names()
     // trait `Display` is not the trait of the impl of `&T`, also with the same last name.
     assert!(matches!(index.resolve("<&T as k::inner::Display>::fmt"), Lookup::Missing(_)));
 }
+
+/// The record of a unit with two definitions of the module `word`: the unit compiles one, and a
+/// false `cfg` removes the other one.
+const TWINS: &str = r#"{"front":{"v":1,"items":[
+ {"p":"k::word","k":"module","s":["src/lib.rs",9,0]},
+ {"p":"k::word::fwd","k":"function","s":["src/lib.rs",10,4]}],
+ "names":[{"m":"k","n":"word","s":"t","p":"k::word","w":"d"},{"m":"k::word","n":"fwd","s":"v","p":"k::word::fwd","w":"d"}],
+ "f":["src/lib.rs"],"off":[{"m":"k","n":"word","r":[0,0,26],"c":"feature = \"tables\""}]}}"#;
+
+#[test]
+fn a_name_below_a_module_with_a_second_definition_under_a_false_cfg_gives_the_condition() {
+    let records: Vec<Record> = [LIBRARY, TEST_UNIT, TWINS].iter().filter_map(|text| Record::parse(text)).collect();
+    let index = FrontIndex::new(&records);
+    // The definition that the unit compiles names its item.
+    assert_eq!(path(&index.resolve("k::word::fwd")), "k::word::fwd");
+    // A name that only the other definition can have: the condition of that definition.
+    let Lookup::Off(off) = index.resolve("k::word::slow") else {
+        panic!("the name can be in the code that a false `cfg` removes")
+    };
+    assert_eq!((off.name.as_str(), off.cfg.as_str()), ("word", "feature = \"tables\""));
+    // The negative case: a module that one unit removes and another unit compiles is one
+    // definition, so a name that it does not have is missing.
+    assert!(matches!(index.resolve("k::tests::nope"), Lookup::Missing(_)));
+}

@@ -847,3 +847,19 @@ fn path_list(value: &str) -> Vec<String> {
 fn text_size(offset: usize) -> ra_ap_syntax::TextSize {
     ra_ap_syntax::TextSize::try_from(offset).expect("a parsed text is shorter than 4 GiB")
 }
+
+#[cfg(test)]
+mod tests121 {
+    use super::*;
+
+    #[test]
+    fn an_item_with_a_parse_error_does_not_stop_the_items_after_it() {
+        let text = "use semilla_intent::prelude::*;\n\n#[change(after::shop::a, reason = \"x\")]\nfn a_change() {}\n\n#[change(after::shop::word#0::b, reason = \"y\")]\nfn b_change() {}\n\n#[change(after::shop::c, reason = \"z\")]\nfn c_change() {}\n";
+        let (heads, findings) = check("f.rs", text);
+        let functions: Vec<&str> = heads.iter().map(|head| head.function.as_str()).collect();
+        assert_eq!(functions, ["a_change", "c_change"], "{findings:?}");
+        // The negative case: with no error, each item has its head.
+        let clean = text.replace("word#0::", "");
+        assert_eq!(check("f.rs", &clean).0.len(), 3);
+    }
+}

@@ -46,7 +46,6 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   intent (0 claim(s), 1 hint(s); a claim is a proof only if it is proved):
   · i1 `#[relation()] fn bits__reshaped_1(old: (u32, u32))` (.semilla/intent/step.rs:3): hint: the pair of types holds (fact a1 of the agent: holds: the item tree resolves the two types of `fn bits__reshaped_1`, and the syntax relates 4 node(s) to them (R106.20-1, R110.1-3)); the form check reads the field table and the code that follows; it proves nothing alone
   semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
-      note: the claims give no anchor: the intent crate has 1 error(s) of rustc and 0 error(s) of Semilla (`semilla intent check` shows them)
     changed bodies: 0 equal MIR, 0 explained by claims, 3 MIR changes with no claim
       MIR changes with no claim: `shop::Bits` (src/lib.rs:1): no template: error[S0112]: the scope path `before::shop::Bits` names no item of the version; candidates: `before::shop::std`
       MIR changes with no claim: `shop::offset` (src/lib.rs:7): the signature changes (`fn offset (b : & (u32 , usize)) -> usize` → `fn offset (b : & Bits) -> usize`): a difference: `#[change(shop::offset)] fn offset_change() -> bool { … }` or `#[different(shop::offset)] fn offset_different() -> bool { … }`

@@ -101,7 +101,9 @@ impl<'a> SyntaxClaims<'a> {
     pub(crate) fn nearest(&self, path: &str) -> String {
         let plain = crate::rewrites::strip_facade(path.trim());
         let states = [0, 1].map(|side| self.trees[side].front.get());
-        if let Some(note) = [0, 1].iter().find_map(|side| Self::record_note(states[*side].as_deref(), *side, &plain)) {
+        // [R121-2] The version of the path first: its note names that version.
+        let order = if path.trim().starts_with(facade(1)) { [1, 0] } else { [0, 1] };
+        if let Some(note) = order.iter().find_map(|side| Self::record_note(states[*side].as_deref(), *side, &plain)) {
             return note;
         }
         let found: Vec<String> = [0, 1]

@@ -1,0 +1,143 @@
+note: R121-2: each statement names an item that no version has: each statement has its error
+option: --intent
+option: .semilla/intent/step.rs
+=== both Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+
+[features]
+tables = []
+=== both .gitignore
+/.semilla/
+=== old src/lib.rs
+#[cfg(feature = "tables")]
+pub mod word {
+    pub fn fwd(x: u32) -> u32 {
+        let y = x.wrapping_mul(2);
+        y ^ 1
+    }
+}
+
+#[cfg(not(feature = "tables"))]
+pub mod word {
+    pub fn fwd(x: u32) -> u32 {
+        let y = x.wrapping_mul(3).wrapping_add(7);
+        y.rotate_left(5) ^ x
+    }
+}
+=== new src/lib.rs
+#[cfg(feature = "tables")]
+pub mod word {
+    pub fn fwd(x: u32) -> u32 {
+        let y = x.wrapping_mul(2);
+        y ^ 1
+    }
+}
+
+#[cfg(not(feature = "tables"))]
+pub mod word {
+    pub fn fwd(x: u32) -> u32 {
+        let y = helper(x);
+        y.rotate_left(5) ^ x
+    }
+
+    pub fn helper(x: u32) -> u32 {
+        x.wrapping_mul(3).wrapping_add(7)
+    }
+}
+=== new .semilla/intent/step.rs
+/// Wrong paths.
+fn wrong(s: &mut Step) {
+    s.added(after::shop::word::helpr, "A wrong name.");
+    s.changed(after::shop::word::gone, "A path that no version has.");
+}
+=== expected
+exit: 1
+rejected: step 0 "the change" is not stored
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  ! features that no checked configuration enables: `shop/tables` (`--features tables` checks it); no result covers the code or the dependencies that they enable
+  ✗ fact a1 of the agent is false: `--change 'shop::word::gone=A path that no version has.'`
+  ✗ the intent claim i1 `#[new(shop::word::helpr)] fn wrong__added_1()` (.semilla/intent/step.rs:3) (reason = "A wrong name."): false: not placed: `shop::word::helpr` has no item of the compiler; the compiler did not see the code: a false `cfg` removes `word` in each checked configuration of the new version: `cfg(feature = "tables")` (R112.2-2) (R105.3-8)
+
+  facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
+  ✗ a1 change: `shop::word::gone` "A path that no version has." (false: the tag `change` does not agree with the edit that Semilla sees)
+      `shop::word::gone` names no item, no module, and no file of the old tree or the new tree
+  intent (2 claim(s); a claim is a proof only if it is proved):
+  ✗ i1 `#[new(shop::word::helpr)] fn wrong__added_1()` (.semilla/intent/step.rs:3) (reason = "A wrong name."): false: not placed: `shop::word::helpr` has no item of the compiler; the compiler did not see the code: a false `cfg` removes `word` in each checked configuration of the new version: `cfg(feature = "tables")` (R112.2-2) (R105.3-8)
+      the input is an exact input of the two versions: correct the claim or the code
+  · i2 `#[change(shop::word::gone)] fn wrong__changed_2()` (.semilla/intent/step.rs:4) (reason = "A path that no version has."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of its scope that nothing else explains (design 102)
+  semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
+    ✗ false: i1 `#[new(shop::word::helpr)] fn wrong__added_1()`: not placed: `shop::word::helpr` has no item of the compiler; the compiler did not see the code: a false `cfg` removes `word` in each checked configuration of the new version: `cfg(feature = "tables")` (R112.2-2) (R105.3-8)
+    changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
+      MIR changes with no claim: `shop::word::fwd` (src/lib.rs:11): the full compare: `#[same(shop::word::fwd)] fn fwd_same() {}`; a difference: `#[change(shop::word::fwd)] fn fwd_change(x: u32) -> bool { … }` or `#[different(shop::word::fwd)] fn fwd_different() -> bool { … }`
+      MIR changes with no claim: `shop::word::helper` (src/lib.rs:16): an added body: `#[new(shop::word::helper)] fn helper_new(x: u32) -> bool { let new = after::shop::word::helper(x); true }`
+  changed lines: 6; stated: 0 (form: 0, sentence only: 0; 2 statements, 2 explain no line); for Semilla: 6; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 6 (2 statements); no proposal: 0 (0 hunks); changed nodes: 2 in 2 entries, 1 real edits, 0 not mapped; control-flow changes: 15 in entries (0 implicit, 8 explained by the check of a transformation), 0 in the section of R92.4-1
+  the errors of the intent files (the compiler; each statement at an error is false):
+  > error[E0425]: cannot find value `helpr` in module `after::shop::word`
+  >   --> .semilla/intent/step.rs:3:32
+  >    |
+  >  3 |     s.added(after::shop::word::helpr, "A wrong name.");
+  >    |                                ^^^^^ not found in `after::shop::word`
+  >    |
+  > note: similarly named function `helper` defined here
+  >   --> src/lib.rs:16:5
+  >    |
+  > 16 |     pub fn helper(x: u32) -> u32 {
+  >    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  > help: a function with a similar name exists
+  >    |
+  >  3 |     s.added(after::shop::word::helper, "A wrong name.");
+  >    |                                    +
+  > error[E0425]: cannot find value `gone` in module `after::shop::word`
+  >  --> .semilla/intent/step.rs:4:34
+  >   |
+  > 4 |     s.changed(after::shop::word::gone, "A path that no version has.");
+  >   |                                  ^^^^ not found in `after::shop::word`
+  > error[S0112]: the scope path `after::shop::word::helpr` names no item of the version; candidates: `after::shop::word::helper` (in `s.added`)
+  >  --> .semilla/intent/step.rs:3:5
+  >   |
+  > 3 |     s.added(after::shop::word::helpr, "A wrong name.");
+  >   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  >   = note: `semilla intent explain S0112`
+  > error[S0112]: the scope path `after::shop::word::gone` names no item of the version (in `s.changed`)
+  >  --> .semilla/intent/step.rs:4:5
+  >   |
+  > 4 |     s.changed(after::shop::word::gone, "A path that no version has.");
+  >   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  >   = note: `semilla intent explain S0112`
+  what each statement proves:
+  s.added at .semilla/intent/step.rs:3 (group `wrong`, i1): not placed; only it explains 0 changed line(s)
+  cause: not placed: `shop::word::helpr` has no item of the compiler; the compiler did not see the code: a false `cfg` removes `word` in each checked configuration of the new version: `cfg(feature = "tables")` (R112.2-2)
+  s.changed at .semilla/intent/step.rs:4 (group `wrong`, a1): false; only it explains 0 changed line(s)
+  cause: the tag `change` does not agree with the edit that Semilla sees; `shop::word::gone` names no item, no module, and no file of the old tree or the new tree
+  no proposal: 0 of 6 changed line(s) after the file
+  real edits:
+  item `shop::word#1::helper`:
+  ◆ f2 add (Semilla; R90.2-3, a body of the new MIR only): added `shop::word#1::helper` (the public API changes: a different crate can now use the item) [added · code different]
+      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `shop::word#1::helper`; Semilla found no partner; to confirm it: `s.added("shop::word#1::helper", "");`
+      affected bodies: shop::word#1::helper
+      graph: +1 body, +2 calls, +1 return, +3 arrows
+      control flow: + graph of `shop::word::helper`: 4 points, 3 arrows (semilla expand --step 0)
+      ! public API: the compare does not cover the code of a different crate
+  transformations:
+  item `shop::word#1::fwd`:
+  ◆ f1 extract (Semilla; R94.1-1, the MIR of `shop::word::helper` put in at the call is the MIR of the old code (2 element place(s) explained)): changed expression `x.wrapping_mul(3).wrapping_add(7)` → `helper(x)` at `shop::word#1::fwd/S0/init` [semantics · code different]
+      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.changed("shop::word#1::fwd", "");`
+      affected bodies: shop::word#1::fwd
+      graph: no change after the check: the check of the extract explains 8 graph change(s)
+      equivalence: MIR changes
+  cover: each of the 6 changed line(s) is in a fact
+  map check: 2 compiled difference(s): 2 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  control flow: 2 bodies
+    shop::word::fwd (src/lib.rs:11): graph changes: explained by f1 (8 graph changes); MIR changes
+    shop::word::helper (src/lib.rs:16): graph added: 4 points, 3 arrows
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+  note: the scope `after::shop::word::gone` of a statement names an item that a false `cfg` removes in each checked configuration of the new version: `cfg(feature = "tables")` (R112.2-2); the statement is a fact of the source, and the compiled code has no form of it
+  note: the scope `after::shop::word::helpr` of a statement names an item that a false `cfg` removes in each checked configuration of the new version: `cfg(feature = "tables")` (R112.2-2); the statement is a fact of the source, and the compiled code has no form of it
+  note: the statement i1 `#[new(after::shop::word::helpr)] fn wrong__added_1` maps no node: no item of the scope is in the trees of the step
+correct the intent file `.semilla/intent/step.rs` (each error and each false statement is above; `semilla intent check .semilla/intent/step.rs` checks the references and the types), then run: semilla step 'the change' --intent '.semilla/intent/step.rs'
+=== positions
+none: the runner has no accepted step for this case

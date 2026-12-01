@@ -73,7 +73,6 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       the input is an exact input of the two versions: correct the claim or the code
   semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
     ✗ false: i1 `#[relation()] fn bits(old: (u32, usize), more: u8)`: the pair of types is false (fact a1 of the agent: false: error[S0115]: the pair of types `fn bits` has 2 parameter(s): it has one, the old value (`old: before::TYPE`))
-      note: the claims give no anchor: the intent crate has 0 error(s) of rustc and 1 error(s) of Semilla (`semilla intent check` shows them)
     changed bodies: 0 equal MIR, 0 explained by claims, 5 MIR changes with no claim
       MIR changes with no claim: `bits::Bits` (src/lib.rs:1): no template: error[S0112]: the scope path `before::bits::Bits` names no item of the version; candidates: `before::bits::std`
       MIR changes with no claim: `bits::advance` (src/lib.rs:11): the signature changes (`fn advance (b : & mut (u32 , usize) , by : usize)` → `fn advance (b : & mut Bits , by : usize)`): a difference: `#[change(bits::advance)] fn advance_change() -> bool { … }` or `#[different(bits::advance)] fn advance_different() -> bool { … }`

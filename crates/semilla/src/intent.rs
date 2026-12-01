@@ -195,6 +195,7 @@ impl NormalOracle {
                 );
             }
         };
+        let mut early: Vec<Option<Answer>> = vec![None; queries.len()];
         if let Some(check) = &mir {
             let mut errors: Vec<(Option<String>, String)> = check
                 .compiled
@@ -221,52 +222,60 @@ impl NormalOracle {
                     format!("{}:{}:{}: [{}] {}", f.file, f.line, f.column, f.code, f.message),
                 )
             }));
+            // [R121-3] An error at a statement with an error is an error of that statement only:
+            // each other claim gets its check.
+            let file_error = check.file_errors() != (0, 0);
             if !errors.is_empty() {
                 // Each error goes to the claim whose function has its line (the last claim that
                 // starts at or before it); each other claim gets the place of the first error.
                 let line_of = |text: &str| text.split(':').nth(1).and_then(|line| line.parse::<usize>().ok()).unwrap_or(0);
                 let start = |query: &Query| query.claim.place.line.min(query.claim.func.place.line);
-                return Some(
-                    queries
-                        .iter()
-                        .map(|query| {
-                            let next = queries
-                                .iter()
-                                .filter(|other| other.file.path == query.file.path && start(other) > start(query))
-                                .map(start)
-                                .min()
-                                .unwrap_or(usize::MAX);
-                            let own: Vec<String> = errors
-                                .iter()
-                                .filter(|(file, text)| {
-                                    file.as_deref()
-                                        .is_none_or(|file| file == query.file.path && (start(query)..next).contains(&line_of(text)))
-                                })
-                                .map(|(_, text)| text.clone())
-                                .collect();
-                            let own = if own.is_empty() {
-                                vec![format!(
-                                    "not checked: the intent crate has an error at {} (rustc checks each claim of the crate together)",
-                                    errors[0].1.split(": ").next().unwrap_or("")
-                                )]
-                            } else {
-                                own
-                            };
-                            Answer {
-                                result: Some(IntentResult::Error),
-                                errors: own,
-                                ..Default::default()
-                            }
+                early = queries
+                    .iter()
+                    .map(|query| {
+                        let next = queries
+                            .iter()
+                            .filter(|other| other.file.path == query.file.path && start(other) > start(query))
+                            .map(start)
+                            .min()
+                            .unwrap_or(usize::MAX);
+                        let own: Vec<String> = errors
+                            .iter()
+                            .filter(|(file, text)| {
+                                file.as_deref()
+                                    .is_none_or(|file| file == query.file.path && (start(query)..next).contains(&line_of(text)))
+                            })
+                            .map(|(_, text)| text.clone())
+                            .collect();
+                        if own.is_empty() && !file_error {
+                            return None;
+                        }
+                        let own = if own.is_empty() {
+                            vec![format!(
+                                "not checked: the intent crate has an error at {} (rustc checks each claim of the crate together)",
+                                errors[0].1.split(": ").next().unwrap_or("")
+                            )]
+                        } else {
+                            own
+                        };
+                        Some(Answer {
+                            result: Some(IntentResult::Error),
+                            errors: own,
+                            ..Default::default()
                         })
-                        .collect(),
-                );
+                    })
+                    .collect();
             }
         }
         // [R80.1-1] The relations of the intent files: each claim check uses them where the
         // types of the two versions differ.
         let relations = mir.as_ref().map_or_default(|check| relations_of(&check.compiled, &sources));
         let mut answers = Vec::new();
-        for query in queries {
+        for (query, early) in queries.iter().zip(early) {
+            if let Some(answer) = early {
+                answers.push(answer);
+                continue;
+            }
             let mut results: Vec<(String, One)> = Vec::new();
             let mut skipped = Vec::new();
             for config in &checked {
@@ -1612,12 +1621,13 @@ fn join(results: &[(String, One)], skipped: &[String], query: &Query) -> Answer 
 /// of each scope path (the links of rustc), and for each function of the intent crate the
 /// definitions of each version that it calls or names and the fields that it reads, also
 /// through its closures and the functions of the intent crate that it calls. An error of rustc
-/// or of Semilla gives no data: the claims are errors.
+/// or of Semilla of the file gives no data: the claims are errors. [R121-3] An error at a
+/// statement is an error of that statement only: the data come from the compile without it.
 pub(crate) fn compiled_claims(
     check: &crate::intentcrate::Check,
     sources: &[semilla_normal::intent::Source],
 ) -> std::result::Result<semilla_verify::astmap::CompiledClaims, String> {
-    let (rustc, semilla) = check.errors();
+    let (rustc, semilla) = check.file_errors();
     if rustc > 0 || semilla > 0 {
         return Err(format!(
             "the intent crate has {rustc} error(s) of rustc and {semilla} error(s) of Semilla (`semilla intent check` shows them)"
@@ -1626,6 +1636,7 @@ pub(crate) fn compiled_claims(
     let compiled = &check.compiled;
     let mut out = semilla_verify::astmap::CompiledClaims {
         links: compiled.links.iter().map(|link| (link.path.clone(), link.resolved.clone())).collect(),
+        alone: check.alone_functions(sources),
         ..Default::default()
     };
     let forms: BTreeMap<&str, Arc<semilla_smt::mir::Ir>> = compiled

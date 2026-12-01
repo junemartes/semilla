@@ -124,7 +124,6 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   · i1 `#[change(probe::Point.y)] fn step__added_1()` (.semilla/intent/step.rs:3) (reason = "The point gets the field `y`."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of its scope that nothing else explains (design 102)
   · i2 `#[change(probe (bin "probe")::main)] fn step__changed_2()` (.semilla/intent/step.rs:4) (reason = "The sum reads the new field."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of its scope that nothing else explains (design 102)
   semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
-      note: the claims give no anchor: the intent crate has 2 error(s) of rustc and 0 error(s) of Semilla (`semilla intent check` shows them)
     changed bodies: 2 equal MIR, 0 explained by claims, 3 MIR changes with no claim
       MIR changes with no claim: `pm::count` (pm/src/lib.rs:4): no template: error[S0112]: the scope path `before::pm::count` names no item of the version
       MIR changes with no claim: `probe::Point::count` (probe/src/main.rs:1): no template: `probe::Point::count` is no item of the syntax tree, and the name record has 3 definitions with its plain name
@@ -197,7 +196,6 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     derive `pm::Count` at `probe (bin "probe")::Point` (probe/src/main.rs:1): expansion changed: `derive pm::Count` (pm/src/lib.rs:4): deleted statement `1` at `probe::Point::count/tail` [semantics]; added statement `2 + 0` at `probe::Point::count/tail` [semantics]; from `proc macro pm::Count` (pm/src/lib.rs:4); the input of the call changes
     `println!("{} {}", Point::count(), p.x + p.y)` at `probe (bin "probe")::main/S1` (probe/src/main.rs:9): expansion changed: `macro println` (crate std): changed expression `p.x` → `p.x + p.y` at `expansion/S0/body/S0/args[0]/args[2]` [semantics]; the input of the call changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
-  note: the scope `after::probe (bin "probe")::main` of a statement waits for the compiled check (R106.15-1): the item tree of pass A gives no single item of the source for it (a name through a macro, a `cfg` condition, a trait method, or a path of its body that the tree does not resolve)
 
 remaining diff: 0 hunk(s), 0 of 7 changed line(s) with no proposal; 2 proposed by Semilla (1 statement)
 === positions
