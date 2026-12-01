@@ -713,7 +713,11 @@ fn local_part_now(tcx: TyCtxt<'_>) -> (Fingerprint, HashMap<DefId, Vec<DefId>>) 
                     }
                 }
             }
-            DefKind::TyAlias | DefKind::Const | DefKind::AssocConst | DefKind::Static { .. } => add(stable(tcx, &tcx.type_of(def).skip_binder())),
+            // A nested static has no declaration and no type of its own: the compiler makes it
+            // for memory that the value of a static points to. It is a part of that value.
+            DefKind::TyAlias | DefKind::Const | DefKind::AssocConst | DefKind::Static { nested: false, .. } => {
+                add(stable(tcx, &tcx.type_of(def).skip_binder()));
+            }
             DefKind::AssocTy if tcx.defaultness(def).has_value() => add(stable(tcx, &tcx.type_of(def).skip_binder())),
             DefKind::Fn | DefKind::AssocFn => add(stable(tcx, &tcx.fn_sig(def).skip_binder())),
             // The value of a constant or a static is a part of the key of each body that names
