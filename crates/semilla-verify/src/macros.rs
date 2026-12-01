@@ -36,6 +36,10 @@ use crate::expand::ExpansionUnit;
 /// The name of the phase of the compare in the timing of a run.
 pub(crate) const PHASE: &str = "the compare of the expanded code";
 
+/// [R127-1] The name of the counts of the places of the source files in the timing of a run: the
+/// line indexes and the item ranges that the compare of the expanded code computes.
+pub(crate) const PLACES: &str = "the places of the source files";
+
 /// The two versions of a step: the units of each version, its source tree, and the renames of
 /// the step (the item paths of pass A).
 pub struct Versions<'a> {
@@ -65,6 +69,81 @@ struct Side<'a> {
     record: MacroRecord,
     tree: &'a Workspace,
     calls: Vec<Call>,
+    /// [R127-1] The place index of each source file of the tree.
+    files: BTreeMap<&'a str, FileIndex<'a>>,
+}
+
+/// [R127-1] The places of one source file, computed one time for each side: the start of each
+/// line, and the byte range of each item of the file in the order of the item tree. The key of
+/// each call and the range of each edit of the compare read them, so they do not scan the text
+/// or the item tree. The count of the line indexes is in the timing lines.
+struct FileIndex<'a> {
+    text: &'a str,
+    starts: Vec<usize>,
+    items: Vec<(usize, usize, &'a semilla_syntax::Item)>,
+}
+
+impl<'a> FileIndex<'a> {
+    /// The index of each source file of the tree.
+    fn of_tree(tree: &'a Workspace) -> BTreeMap<&'a str, FileIndex<'a>> {
+        let mut index: BTreeMap<&'a str, FileIndex<'a>> = tree.rust_files.iter().map(|(file, text)| (file.as_str(), FileIndex::new(text))).collect();
+        tree.items
+            .values()
+            .for_each(|item| index.get_mut(item.file.as_str()).into_iter().for_each(|found| found.add(item)));
+        index
+    }
+
+    fn new(text: &'a str) -> FileIndex<'a> {
+        semilla_core::timing::count(PLACES, "line indexes", 1);
+        let starts = std::iter::once(0).chain(text.match_indices('\n').map(|(at, _)| at + 1)).collect();
+        FileIndex {
+            text,
+            starts,
+            items: Vec::new(),
+        }
+    }
+
+    fn add(&mut self, item: &'a semilla_syntax::Item) {
+        let range = self.range(item);
+        self.items.push((range.0, range.1, item));
+    }
+
+    /// [R127-1] The byte range of an item of the file. The count of these ranges is in the
+    /// timing lines.
+    fn range(&self, item: &semilla_syntax::Item) -> (usize, usize) {
+        semilla_core::timing::count(PLACES, "item ranges", 1);
+        (self.offset((item.line_start, item.col_start)), self.offset((item.line_end, item.col_end)))
+    }
+
+    /// [`Lines::edit`] with the line starts of each file of the tree.
+    fn edit(index: &BTreeMap<&str, FileIndex<'_>>, tree: &Workspace, edit: &semilla_syntax::Edit, side: usize) -> Option<(String, (usize, usize))> {
+        Lines::edit_by(tree, edit, side, |item| Some(index.get(item.file.as_str())?.range(item)))
+    }
+
+    /// The line (from 1) and the column (in characters, from 0) of a byte offset.
+    fn pos(&self, offset: usize) -> Pos {
+        let end = if self.text.get(..offset).is_some() { offset } else { self.text.len() };
+        let line = self.starts.partition_point(|start| *start <= end);
+        let line_start = self.starts[line - 1];
+        (line, self.text[line_start..end].chars().count())
+    }
+
+    /// The byte offset of a line (from 1) and a column (in characters, from 0).
+    fn offset(&self, (line, column): Pos) -> usize {
+        let start = self.starts.get(line.saturating_sub(1)).copied().unwrap_or(self.text.len());
+        let rest = self.text.get(start..).unwrap_or_default();
+        start + rest.char_indices().nth(column).map_or(rest.len(), |(at, _)| at)
+    }
+
+    /// The innermost item that holds a byte range: the first of the smallest in the order of
+    /// the item tree.
+    fn item(&self, start: usize, end: usize) -> Option<&'a semilla_syntax::Item> {
+        self.items
+            .iter()
+            .filter(|(from, to, _)| *from <= start && end <= *to)
+            .min_by_key(|(from, to, _)| to - from)
+            .map(|(_, _, item)| *item)
+    }
 }
 
 /// The pairs of calls of two units: the index of the call on each side.
@@ -91,34 +170,31 @@ pub(crate) struct Lines;
 impl Lines {
     /// The line (from 1) and the column (in characters, from 0) of a byte offset.
     pub(crate) fn pos(text: &str, offset: usize) -> Pos {
-        let before = text.get(..offset).unwrap_or(text);
-        let line_start = before.rfind('\n').map_or(0, |at| at + 1);
-        (before.matches('\n').count() + 1, before[line_start..].chars().count())
-    }
-
-    /// The byte offset of a line (from 1) and a column (in characters, from 0).
-    pub(crate) fn offset(text: &str, (line, column): Pos) -> usize {
-        let start: usize = text.split_inclusive('\n').take(line.saturating_sub(1)).map(str::len).sum();
-        let rest = text.get(start..).unwrap_or_default();
-        start + rest.char_indices().nth(column).map_or(rest.len(), |(at, _)| at)
+        FileIndex::new(text).pos(offset)
     }
 
     /// The byte range of an item in its file.
     pub(crate) fn item(tree: &Workspace, item: &semilla_syntax::Item) -> Option<(usize, usize)> {
-        let text = tree.rust_files.get(&item.file)?;
-        Some((
-            Self::offset(text, (item.line_start, item.col_start)),
-            Self::offset(text, (item.line_end, item.col_end)),
-        ))
+        Some(FileIndex::new(tree.rust_files.get(&item.file)?).range(item))
     }
 
     /// The file and the byte range of the node of an edit on one side: the node of its anchor,
     /// or its item for an anchor with no path.
     pub(crate) fn edit(tree: &Workspace, edit: &semilla_syntax::Edit, side: usize) -> Option<(String, (usize, usize))> {
+        Self::edit_by(tree, edit, side, |item| Self::item(tree, item))
+    }
+
+    /// [`Lines::edit`] with the byte range of an item from `item_range`.
+    fn edit_by(
+        tree: &Workspace,
+        edit: &semilla_syntax::Edit,
+        side: usize,
+        item_range: impl Fn(&semilla_syntax::Item) -> Option<(usize, usize)>,
+    ) -> Option<(String, (usize, usize))> {
         let anchor = if side == 0 { edit.before.as_ref() } else { edit.after.as_ref() }?;
         let item = tree.items.get(&anchor.item)?;
         let range = if anchor.path.is_empty() {
-            Self::item(tree, item)?
+            item_range(item)?
         } else {
             semilla_syntax::resolve_node(tree, anchor)?.span
         };
@@ -148,7 +224,8 @@ impl<'a> Side<'a> {
                     .filter(|(file, ..)| tree.rust_files.contains_key(file)),
             })
             .collect();
-        Side { record, tree, calls }
+        let files = FileIndex::of_tree(tree);
+        Side { record, tree, calls, files }
     }
 
     /// The expansion of the call in the source of a region.
@@ -158,14 +235,7 @@ impl<'a> Side<'a> {
 
     /// The innermost item of the tree that holds a byte range of a file.
     fn item(&self, file: &str, start: usize, end: usize) -> Option<&'a semilla_syntax::Item> {
-        let tree = self.tree;
-        tree.items
-            .values()
-            .filter(|item| item.file == file)
-            .filter_map(|item| Some((item, Lines::item(tree, item)?)))
-            .filter(|(_, (from, to))| *from <= start && end <= *to)
-            .min_by_key(|(_, (from, to))| to - from)
-            .map(|(item, _)| item)
+        self.files.get(file)?.item(start, end)
     }
 
     /// [R119-2] The key of a call on the side `side`: the item of pass A that holds the call
@@ -179,8 +249,8 @@ impl<'a> Side<'a> {
         let Some(item) = self.item(file, *start, *end) else {
             return (String::new(), None, kind, name);
         };
-        let text = &self.tree.rust_files[file];
-        let (from, to) = (Lines::pos(text, *start), Lines::pos(text, *end));
+        let index = &self.files[file.as_str()];
+        let (from, to) = (index.pos(*start), index.pos(*end));
         let old_path = if side == 0 { item.path.as_str() } else { step.old_path(&item.path) };
         let pair = step.maps.pairs.get(old_path).and_then(|pairs| {
             pairs

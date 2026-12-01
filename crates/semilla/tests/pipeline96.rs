@@ -261,3 +261,36 @@ fn a_rejected_step_stores_no_result_of_its_change_set() {
     assert!(out.starts_with("rejected"), "{out}");
     assert!(task(&runs(&err), "the store of the result of the change set").is_empty(), "{err}");
 }
+
+/// The name of the counts of the places of the source files in the timing lines (R127-1).
+const PLACES: &str = "the places of the source files";
+
+/// A crate with one macro, four calls of it, and one function: the step changes the macro body,
+/// so the expanded code of each call changes.
+fn macro_crate(value: u32) -> String {
+    let calls = ["one", "two", "three", "four"].map(|name| format!("make!({name});\n")).concat();
+    format!(
+        "macro_rules! make {{\n    ($name:ident) => {{\n        pub fn $name() -> u32 {{\n            {value}\n        }}\n    }};\n}}\n\n{calls}\npub fn size(a: u32) -> u32 {{\n    a + 1\n}}\n"
+    )
+}
+
+#[test]
+fn the_compare_of_expanded_code_computes_each_item_range_one_time_and_a_stored_step_runs_no_compare() {
+    let dir = common::TestDir::new();
+    let repo = repository(dir.path(), &macro_crate(1), &macro_crate(2));
+    let (code, out, err) = semilla(&repo, &["step", "change the macro"]);
+    assert_eq!(code, Some(0), "{out}\n{err}");
+    // R127-1: one compare of the expanded code. The line index of each file and the byte range
+    // of each item of each side come one time for each unit, not one time for each call.
+    assert_eq!(count(&err, "the compare of the expanded code", "times"), 1, "{err}");
+    assert_eq!(count(&err, PLACES, "line indexes"), 50, "{err}");
+    assert_eq!(count(&err, PLACES, "item ranges"), 64, "{err}");
+    // The same step again takes its result from the store: no compare and no item range.
+    let (code, _, _) = semilla(&repo, &["undo"]);
+    assert_eq!(code, Some(0));
+    let (code, out, err) = semilla(&repo, &["step", "change the macro"]);
+    assert_eq!(code, Some(0), "{out}\n{err}");
+    assert_eq!(count(&err, "the compare of the expanded code", "times"), 0, "{err}");
+    assert_eq!(count(&err, PLACES, "line indexes"), 0, "{err}");
+    assert_eq!(count(&err, PLACES, "item ranges"), 0, "{err}");
+}
