@@ -78,7 +78,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   ◆ f1 extract (a1; R94.1-1, the MIR of `depot::Cart::total` put in at the call is the MIR of the old code (1 element place(s) explained); 2 nodes): 2 site(s): changed expression `c.total` → `c.total()` [semantics · code different]
       stated by a1: the form holds (`--same 'rewrite `$a.total` => `$a.total()`'`)
       in: depot::a, depot::b
-      affected bodies: depot::a, depot::b
+      affected bodies: depot::a, depot::b (with 1 other edit of this body)
       graph: no change after the check: the check of the extract explains 9 graph change(s)
       equivalence: `depot::a`: MIR changes
       equivalence: `depot::b`: MIR changes alone; the body: MIR changes

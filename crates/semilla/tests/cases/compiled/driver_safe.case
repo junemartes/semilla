@@ -179,6 +179,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 4 changed checks (implicit)); to confirm it: `s.changed("shop::talk", ""); s.changed(after::shop::bits, ""); s.changed("shop::copy_one", ""); s.changed("shop::first", ""); s.changed("shop::wrap", ""); s.changed("shop::later", ""); s.changed("shop::run_later", "");`
       in: shop::bits, shop::copy_one, shop::first, shop::later, shop::run_later, shop::talk, and 1 more
       affected bodies: shop::bits, shop::copy_one, shop::first, shop::later, shop::run_later, shop::talk, shop::wrap
+      through: `shop::run_later` (1 body)
       graph: same structure: 4 changed checks (implicit)
       control flow: ~ check `overflow: x.count_ones() + 1` → `overflow: x.count_ones() + 2` (src/lib.rs:-47, src/lib.rs:47)
       control flow: ~ check `overflow: b[0] + 1 as u8` → `overflow: b[0] + 2 as u8` (src/lib.rs:-52, src/lib.rs:52)
@@ -192,6 +193,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       equivalence: `shop::run_later`: MIR changes
       equivalence: `shop::talk`: MIR changes
       equivalence: `shop::wrap`: MIR changes
+      ! unsafe code: the changed body has an `unsafe` block
   cover: each of the 14 changed line(s) is in a fact
   map check: 7 compiled difference(s): 7 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   control flow: 8 bodies

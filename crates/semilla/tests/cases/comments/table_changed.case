@@ -44,7 +44,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     MIR changes with no claim: `shop::a` (src/lib.rs:5): the full compare: `#[same(shop::a)] fn a_same() {}`; a difference: `#[change(shop::a)] fn a_change() -> bool { … }` or `#[different(shop::a)] fn a_different() -> bool { … }`
     MIR changes with no claim: `shop::d` (src/lib.rs:9): the full compare: `#[same(shop::d)] fn d_same() {}`; a difference: `#[change(shop::d)] fn d_change() -> bool { … }` or `#[different(shop::d)] fn d_different() -> bool { … }`
     MIR changes with no claim: `shop::e` (src/lib.rs:11): the full compare: `#[same(shop::e)] fn e_same() {}`; a difference: `#[change(shop::e)] fn e_change(x: u32) -> bool { … }` or `#[different(shop::e)] fn e_different() -> bool { … }`
-  changed lines: 11; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 11; guaranteed by Semilla: 6 (3 entries, 2 follow other entries); proposed by Semilla: 5 (3 statements); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 1 open difference(s) (R119-10); changed nodes: 7 in 6 entries, 3 real edits, 0 not mapped; control-flow changes: 7 in entries (1 implicit), 0 in the section of R92.4-1
+  changed lines: 11; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 11; guaranteed by Semilla: 4 (2 entries, 2 follow other entries); proposed by Semilla: 7 (4 statements); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 1 open difference(s) (R119-10); changed nodes: 7 in 6 entries, 3 real edits, 0 not mapped; control-flow changes: 7 in entries (1 implicit), 0 in the section of R92.4-1
   real edits:
   item `shop::a`:
   ◆ f4 add (Semilla; R90.2-3, 2 new MIR elements): added `let` `let _: BTreeSet<u32> = BTreeSet::new();` at `shop::a/S0` [semantics · code different]
@@ -77,9 +77,10 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       docs of `shop::e`, no edit in this step (src/lib.rs:10): `/// E: prints one value.`
   syntax only:
   item `shop::a`:
-  ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): attributes of `shop::a`: added `#[inline]` [attribute · code equal]
-      guaranteed by Semilla: syntax only: no MIR element (attribute)
+  ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): attributes of `shop::a`: added `#[inline]` [attribute · no compare]
+      proposed by Semilla, not confirmed by the agent: syntax only (attribute), and Semilla did not compare its compiled code (`no compare`); to confirm it: `s.changed(after::shop::a, "");`
       equivalence: the same line as f4
+      note: no compare: the compare of the body of the entry gives no result alone (the body has 2 edits; an edit of the fact adds or removes a node); the body: MIR changes (R123-2)
   item `shop::b`:
   ◆ f2 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): visibility of `shop::b`: `private` → `pub` (the public API changes: a different crate can now use the item) [visibility · code equal]
       guaranteed by Semilla: syntax only: no MIR element (visibility)
@@ -100,7 +101,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
   comments: 5 comment(s) of the changed items have no edit in this step
 
-remaining diff: 0 hunk(s), 0 of 11 changed line(s) with no proposal; 5 proposed by Semilla (3 statements)
+remaining diff: 0 hunk(s), 0 of 11 changed line(s) with no proposal; 7 proposed by Semilla (4 statements)
 === positions
 ◆ f4 add (Semilla; R90.2-3, 2 new MIR elements): added `let` `let _: BTreeSet<u32> = BTreeSet::new();` at `shop::a/S0` [semantics · code different]
     lines: src/lib.rs:5
@@ -108,7 +109,7 @@ remaining diff: 0 hunk(s), 0 of 11 changed line(s) with no proposal; 5 proposed 
     lines: src/lib.rs:9, src/lib.rs:-8
 ◆ f6 replace (Semilla; R90.2-2, 7 changed MIR elements): replace macro input `println!("{}", x);` → `println!("{} {}", x, x);` at `shop::e/S0` [macro · code different]
     lines: src/lib.rs:11, src/lib.rs:-10
-◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): attributes of `shop::a`: added `#[inline]` [attribute · code equal]
+◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): attributes of `shop::a`: added `#[inline]` [attribute · no compare]
     lines: src/lib.rs:4, src/lib.rs:-4
 ◆ f2 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): visibility of `shop::b`: `private` → `pub` (the public API changes: a different crate can now use the item) [visibility · code equal]
     lines: src/lib.rs:7, src/lib.rs:-6

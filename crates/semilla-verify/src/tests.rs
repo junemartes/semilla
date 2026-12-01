@@ -4721,23 +4721,15 @@ fn equal_facts_fold_and_different_facts_do_not() {
     assert_eq!(report.facts[0].sites[0].sites.len(), 3);
     let text = views::text_report(std::slice::from_ref(&report));
     assert!(text.contains("in: demo::f, demo::g, demo::h"), "{text}");
-    // Phase 2: a fact with another compare result does not fold.
+    // Phase 2 ([R123-5]): a fact with another compare result folds too, as in phase 1; the
+    // folded fact has the worst result.
     let report = run_derived(
         before,
         &after,
         &[("demo::f", different(false)), ("demo::g", different(false)), ("demo::h", equal("n0"))],
     );
-    let texts = descriptions(&report);
-    assert_eq!(texts.len(), 2, "{texts:?}");
-    assert!(texts.contains(&"2 site(s): changed literal `1` → `2`".to_string()), "{texts:?}");
-    assert!(
-        report
-            .facts
-            .iter()
-            .any(|f| f.compare == Compare::CodeEqual && f.description.contains("demo::h")),
-        "{:#?}",
-        report.facts
-    );
+    assert_eq!(descriptions(&report), ["3 site(s): changed literal `1` → `2`"], "{report:#?}");
+    assert_eq!(report.facts[0].compare, Compare::CodeDifferent, "{:#?}", report.facts);
     // A fact with another text does not fold.
     let mixed = before.replacen("x + 1", "x + 2", 2).replacen("x + 1", "x + 3", 1);
     let texts = descriptions(&run_derived(before, &mixed, &[]));
@@ -5029,9 +5021,10 @@ fn equal_type_changes_fold_into_one_fact_with_each_place() {
         "{texts:#?}"
     );
 
-    // A different class does not fold: the type of the parameter changes the body of `find`.
-    // The items are private here: a declaration change of an item that a different crate can
-    // use is a fact to read also with no changed body (batch 6a, A1).
+    // [R123-5] A different compare result folds: the type of the parameter changes the body of
+    // `find`, and the folded fact has the worst result. The items are private here: a
+    // declaration change of an item that a different crate can use is a fact to read also with
+    // no changed body (batch 6a, A1).
     let report = run_public(
         &before.replace("pub ", ""),
         &after.replace("pub ", ""),
@@ -5039,8 +5032,14 @@ fn equal_type_changes_fold_into_one_fact_with_each_place() {
         &[],
     );
     let texts = descriptions(&report);
-    let classes: BTreeSet<String> = report.facts.iter().map(|fact| format!("{:?}", fact.compare)).collect();
-    assert!(texts.len() >= 2 && classes.len() == 2, "{:#?}", report.facts);
+    assert!(
+        report
+            .facts
+            .iter()
+            .any(|fact| fact.compare == Compare::CodeDifferent && fact.description.contains(" places: ")),
+        "{:#?}",
+        report.facts
+    );
     for place in [
         "`demo::Account.id`",
         "`demo::Event::Close.account`",
@@ -7611,7 +7610,8 @@ fn equal_code_in_only_some_configurations_is_a_note() {
     );
 
     // Negative: a fact with a second body that has no proof in each configuration gets no
-    // note. "Proved" is the intersection of the bodies of the fact.
+    // note for the two bodies. "Proved" is the intersection of the bodies of the fact. [R123-5]
+    // A folded fact names the item of the note of one member.
     let all = before.replace("    let b = a;\n    b\n", "    a\n");
     let none = BodyComparison {
         graphs: Vec::new(),
@@ -7629,7 +7629,10 @@ fn equal_code_in_only_some_configurations_is_a_note() {
     for fact in &report.facts {
         let both = fact.affected.contains(&"demo::f".to_string()) && fact.affected.contains(&"demo::g".to_string());
         let only_g = fact.affected == ["demo::g".to_string()];
-        assert!(!(both || only_g) || fact.note.is_none(), "{fact:#?}");
+        assert!(
+            !(both || only_g) || fact.note.as_deref().is_none_or(|note| note.starts_with("at `demo::f`: ")),
+            "{fact:#?}"
+        );
         assert!(fact.compare != Compare::CodeEqual, "{fact:#?}");
     }
     // Negative: a body with a proof in each configuration gets no note.
@@ -12229,33 +12232,50 @@ fn a_swap_of_two_statements_is_semantics_with_no_mismatch_mark() {
 }
 
 #[test]
-fn a_fact_with_changed_branches_does_not_fold_with_a_fact_whose_branches_stay() {
-    // Design 42: the three old categories are one, so the "branches:" line is a part of the
-    // fold key. The line of each fact stays.
+fn the_fold_key_has_no_compiled_data_and_the_folded_fact_joins_the_compiled_labels() {
+    // [R123-5] Two facts with the same text fold also when their compare results, their notes,
+    // or their branch marks differ: the folded fact has the worst result, each note, and the
+    // branch mark. A fact with a different text stays apart.
     let branches = "the compiled code of this edit changes its branches (1 → 1 branch point(s), 2 → 3 targets)";
-    let fact = |item: &str, branch: bool| Fact {
+    let fact = |item: &str, compare: Compare, branch: bool| Fact {
         at: Some(format!("{item}/S0/cond").parse().unwrap()),
         part: "edit".into(),
         description: format!("changed operator `a > b` → `a >= b` at `{item}/S0/cond`"),
         status: "derived".into(),
         category: Category::Semantics,
-        compare: Compare::CodeDifferent,
+        compare,
         branches: branch.then(|| branches.to_string()),
+        note: branch.then(|| "a note of g".to_string()),
         ..Default::default()
     };
-    let mut facts = vec![fact("demo::f", false), fact("demo::g", true), fact("demo::h", false)];
-    let mut fact_of = vec![Some(0), Some(1), Some(2)];
+    let mut other = fact("demo::k", Compare::CodeEqual, false);
+    other.description = "changed operator `a < b` → `a <= b` at `demo::k/S0/cond`".into();
+    let mut facts = vec![
+        fact("demo::f", Compare::CodeEqual, false),
+        fact("demo::g", Compare::CodeDifferent, true),
+        fact("demo::h", Compare::CodeEqual, false),
+        other,
+    ];
+    let mut fact_of = vec![Some(0), Some(1), Some(2), Some(3)];
     edits::fold(&mut facts, &mut fact_of, |_| None);
-    let texts: Vec<(&str, Option<&str>)> = facts.iter().map(|fact| (fact.description.as_str(), fact.branches.as_deref())).collect();
+    let texts: Vec<(&str, Compare, Option<&str>, Option<&str>)> = facts
+        .iter()
+        .map(|fact| (fact.description.as_str(), fact.compare, fact.branches.as_deref(), fact.note.as_deref()))
+        .collect();
     assert_eq!(
         texts,
         [
-            ("2 site(s): changed operator `a > b` → `a >= b`", None),
-            ("changed operator `a > b` → `a >= b` at `demo::g/S0/cond`", Some(branches))
+            (
+                "3 site(s): changed operator `a > b` → `a >= b`",
+                Compare::CodeDifferent,
+                Some(branches),
+                Some("at `demo::g`: a note of g")
+            ),
+            ("changed operator `a < b` → `a <= b` at `demo::k/S0/cond`", Compare::CodeEqual, None, None),
         ],
         "{texts:#?}"
     );
-    assert_eq!(fact_of, [Some(0), Some(1), Some(0)]);
+    assert_eq!(fact_of, [Some(0), Some(0), Some(0), Some(1)]);
 }
 
 // Batch 8f (design 44): the symbol links.

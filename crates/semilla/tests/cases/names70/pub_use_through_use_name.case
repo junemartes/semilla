@@ -75,7 +75,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   ◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies; 2 nodes): type `u8` → `u16` in 2 places: `shop::a::Block.x`, `shop::a::Block.y` [declaration · code different]
       proposed by Semilla, not confirmed by the agent: a new shape of the data: a field, a variant, or the members of a type change; Semilla does not derive the relation of the old and the new values; to confirm it: `s.changed("shop::a::Block.x", ""); s.changed("shop::a::Block.y", "");`
       affected bodies: shop::a::Block::new, shop::a::Block::sum
-      through: `shop::a::Block` (2 bodies), `shop::a::Block.x` (2 bodies), `shop::a::Block::new` (1 body)
+      through: `shop::a::Block` (2 bodies), `shop::a::Block.x` (2 bodies), `shop::a::Block.y` (2 bodies), and 1 more
       graph: same graph (the edit keeps the control flow)
   cover: each of the 4 changed line(s) is in a fact
   map check: 2 compiled difference(s): 0 direct, 2 indirect, 0 with no cause in the source; 0 mismatch(es)

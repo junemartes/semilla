@@ -32,8 +32,13 @@ pub(crate) struct Context<'a> {
 impl Context<'_> {
     /// The kind of a node after the rules of design 111: a node of the kind "same code" keeps it
     /// only when it has code of its own and its control dependence does not change.
+    /// [R123-4] A changed inner item owns no element of the body, so an element of the body
+    /// with no owner is no doubt about this node: the doubt rule (R90.6-1) needs the MIR, and
+    /// the node keeps the kind of R111.2-1 in the run with the compiled code and in the run
+    /// with none (R106.11-1).
     pub(crate) fn kind(&self, edit: &Edit, found: NodeKind) -> NodeKind {
-        if found.kind != EntryKind::SameCode {
+        let inner = [edit.node_before, edit.node_after].contains(&Some(INNER_ITEM));
+        if found.kind != EntryKind::SameCode && !(inner && found.kind == EntryKind::NotMapped) {
             return found;
         }
         let (kind, side) = match edit.kind {
@@ -41,7 +46,7 @@ impl Context<'_> {
             EditKind::ItemRemoved | EditKind::Deleted => (EntryKind::Delete, "a removed"),
             // [R111.2-1] A changed inner item (an inner `use` line, an inner `const`) owns no
             // element of the body: the compare of the body says nothing about its meaning.
-            _ if [edit.node_before, edit.node_after].contains(&Some(INNER_ITEM)) => {
+            _ if inner => {
                 return NodeKind::new(
                     EntryKind::Replace,
                     false,

@@ -47,7 +47,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     intent: "The function `at` gets `must_use`."
     changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
       MIR changes with no claim: `probe::at` (src/lib.rs:8): the full compare: `#[same(probe::at)] fn at_same() {}`; a difference: `#[change(probe::at)] fn at_change() -> bool { … }` or `#[different(probe::at)] fn at_different() -> bool { … }`
-  changed lines: 1; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 1; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 1 (1 statement); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 1 open difference(s) (R119-10); changed nodes: 1 in 2 entries, 0 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 1 in the section of R92.4-1
+  changed lines: 1; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 1; guaranteed by Semilla: 1 (1 entry); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 1 open difference(s) (R119-10); changed nodes: 1 in 2 entries, 0 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 1 in the section of R92.4-1
   what each statement proves:
   s.intent at .semilla/intent/step.rs:3 (group `step`): shown
   check: the intent of the step: Semilla does not check it
@@ -64,10 +64,10 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       ! spotlight: an indirect change that Semilla cannot explain: give the cause as the reason; it needs a reason: --reason 'probe::at=…'
   syntax only:
   item `probe::at`:
-  ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): attributes of `probe::at`: added `#[must_use]` (a different crate that uses the item can get a different warning) [attribute · no compare]
-      proposed by Semilla, not confirmed by the agent: syntax only (attribute), and Semilla did not compare its compiled code (`no compare`); to confirm it: `s.changed(after::probe::at, "");`
+  ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): attributes of `probe::at`: added `#[must_use]` (a different crate that uses the item can get a different warning) [attribute · no code]
+      guaranteed by Semilla: syntax only: no MIR element (attribute)
       equivalence: MIR changes
-      note: no compare: the compare of the body of the entry gives MIR changes (R123-2)
+      note: no code: the entry has no MIR element of its own, and each compiled difference of `probe::at` has a cause that is not this entry: the call `here!` moves from src/lib.rs:8 to src/lib.rs:9, and code that the compiler makes at a call can hold the place of the call (R123-6)
   cover: each of the 1 changed line(s) is in a fact
   map check: 1 compiled difference(s): 0 direct, 1 indirect, 0 with no cause in the source; 0 mismatch(es)
     indirect: `probe::at` (src/lib.rs:8): possible cause f2 (the expansion of a macro call)
@@ -78,11 +78,11 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   expanded code with no entry: open: no source edit: the call moves from src/lib.rs:8 to src/lib.rs:9, and code that the compiler makes at a call can hold the place of the call (R119-13; chain: here! (src/lib.rs:1)): `8u32` → `9u32` in the expanded code of `here!` at src/lib.rs:9 (R119-10)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 1 changed line(s) with no proposal; 1 proposed by Semilla (1 statement)
+remaining diff: 0 hunk(s), 0 of 1 changed line(s) with no proposal; 0 proposed by Semilla (0 statements)
 === positions
 ◆ f2 replace (Semilla; R92.4-1, no node and no changed line of its own): the compiled code of `probe::at` changes with no edit at its place: `here!()` [indirect · code different]
     no position
-◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): attributes of `probe::at`: added `#[must_use]` (a different crate that uses the item can get a different warning) [attribute · no compare]
+◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): attributes of `probe::at`: added `#[must_use]` (a different crate that uses the item can get a different warning) [attribute · no code]
     lines: src/lib.rs:7
 === command semilla expand --macros --step 0
 exit: 0

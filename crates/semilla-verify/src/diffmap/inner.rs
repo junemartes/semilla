@@ -12,6 +12,13 @@
 //! [R123-2] An entry whose body has a MIR change (its first `equivalence:` line) has no tag
 //! "code equal": the tag and the line come from one value.
 //!
+//! [R123-4] A changed inner item never gets the doubt rule: it owns no element of the body.
+//! An entry with no MIR element of its own has no compare of its own also when the doubt rule
+//! gives it the compare of its body (`code different`).
+//!
+//! [R123-6] An entry with no MIR element of its own keeps "syntax only" (the result `no code`)
+//! when each compiled difference of its body has a cause that is not this entry (`other`).
+//!
 //! [R123-3] Code that no checked configuration compiles is never "syntax only": the entry is a
 //! real edit, and its check names the condition and the option that checks it.
 
@@ -21,6 +28,8 @@ use semilla_syntax::Workspace;
 
 use super::control::OWN_CODE_WORDS;
 
+mod other;
+
 /// [R123-1] The rule of the compare of an entry with no MIR element of its own.
 pub(crate) const RULE_OWN_COMPARE: &str = "R123-1";
 
@@ -29,6 +38,9 @@ const EQUAL_BODY: &str = "equivalent";
 
 /// The start of the `equivalence:` line of a body with a MIR change.
 const CHANGED_BODY: &str = "MIR changes";
+
+/// [R123-6] The end of the `equivalence:` line of an entry whose body has a MIR change.
+const BODY_CHANGES: &str = "the body: MIR changes";
 
 /// [R123-2] The rule of a tag that follows the `equivalence:` line of its entry.
 pub(crate) const RULE_TAG: &str = "R123-2";
@@ -52,17 +64,19 @@ impl OwnCompare<'_> {
     /// Gives each entry with no compare of its own the result "no compare" and the note of the
     /// compare of its body. It runs after the kinds of the map (`diffmap::entries`).
     pub(crate) fn apply(&self, outcome: &mut crate::StepOutcome) {
-        let notes: Vec<(usize, String)> = outcome
+        let notes: Vec<(usize, (Compare, String))> = outcome
             .report
             .facts
             .iter()
             .enumerate()
-            .filter(|(_, fact)| fact.compare == Compare::CodeEqual)
+            // [R123-4] An entry with no MIR element of its own has no compare of its own also
+            // when the doubt rule gives it the compare of its body (`code different`).
+            .filter(|(_, fact)| fact.compare == Compare::CodeEqual || (fact.compare == Compare::CodeDifferent && fact.check.contains(OWN_CODE_WORDS)))
             .filter_map(|(index, fact)| self.note(fact, outcome).map(|note| (index, note)))
             .collect();
-        for (index, note) in notes {
+        for (index, (compare, note)) in notes {
             let fact = &mut outcome.report.facts[index];
-            fact.compare = Compare::NoCompare;
+            fact.compare = compare;
             fact.note = Some(fact.note.take().map_or_else(|| note.clone(), |old| format!("{old}; {note}")));
         }
         outcome.report.facts.iter_mut().for_each(Self::inactive);
@@ -99,7 +113,7 @@ impl OwnCompare<'_> {
 
     /// The note of an entry with no compare of its own, or of an entry whose body has a MIR
     /// change, or `None` for each other entry.
-    fn note(&self, fact: &Fact, outcome: &crate::StepOutcome) -> Option<String> {
+    fn note(&self, fact: &Fact, outcome: &crate::StepOutcome) -> Option<(Compare, String)> {
         let item = fact.at.as_ref()?.item.as_str();
         // The result `code equal` is true when the body of the entry has equal MIR: the body has
         // each use of the node. Only a body with a MIR change contradicts it.
@@ -112,21 +126,46 @@ impl OwnCompare<'_> {
             .filter(|line| !line.starts_with(EQUAL_BODY));
         if fact.check.contains(OWN_CODE_WORDS) {
             let calls = self.calls(&Places { body: item, line: item });
-            return Some(format!("{}; the compare of `{item}` that holds it: {}{calls}", Self::start(), line?));
+            return Some((
+                Compare::NoCompare,
+                format!("{}; the compare of `{item}` that holds it: {}{calls}", Self::start(), line?),
+            ));
         }
         // [R123-2] The tag and the `equivalence:` line of an entry come from one value. The
         // result of a pair (a rename, a move) is the compare under the name map, and its tag
         // gives the count of the bodies that differ (R120.3-1).
         let pair = matches!(fact.category, Category::Rename | Category::Move) && matches!(fact.kind, Some(EntryKind::Rename | EntryKind::Move));
-        if let Some(line) = line.filter(|line| !pair && line.starts_with(CHANGED_BODY)) {
-            return Some(format!("no compare: the compare of the body of the entry gives {line} ({RULE_TAG})"));
+        // [R123-6] An edit with no MIR element of its own that can change the compiled code (an
+        // attribute, a visibility: not a doc text and not a layout) has no compare of its own
+        // also when only the part of the body says that the MIR changes.
+        let changes = |line: &&String| {
+            line.starts_with(CHANGED_BODY)
+                || (fact.syntax_only && !matches!(fact.category, Category::Docs | Category::Layout) && line.ends_with(BODY_CHANGES))
+        };
+        if let Some(line) = line.filter(|line| !pair && changes(line)) {
+            // [R123-6] An edit with no compiled form keeps "syntax only" when each compiled
+            // difference of its body has a cause that is not this entry.
+            let causes = other::OtherCauses {
+                bodies: &outcome.bodies,
+                calls: outcome.macros.as_ref().map_or(&[], |macros| macros.calls.as_slice()),
+            };
+            if let Some(note) = causes.note(item).filter(|_| fact.syntax_only) {
+                return Some((Compare::NoCode, note));
+            }
+            return Some((
+                Compare::NoCompare,
+                format!("no compare: the compare of the body of the entry gives {line} ({RULE_TAG})"),
+            ));
         }
         if fact.category != Category::Import {
             return None;
         }
         let reader = crate::remaining::changed_reader(fact, outcome)?;
         let calls = self.calls(&Places { body: reader, line: item });
-        Some(format!("{}; the compiled code of `{reader}` that reads it changes{calls}", Self::start()))
+        Some((
+            Compare::NoCompare,
+            format!("{}; the compiled code of `{reader}` that reads it changes{calls}", Self::start()),
+        ))
     }
 
     /// The definitions that the names in the place of an item resolve to, by the name record of

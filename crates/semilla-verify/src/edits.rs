@@ -725,31 +725,11 @@ impl MacroRename {
     /// The compare result of the fold is the worst result of the sites.
     fn fold_sites(&self, facts: &mut [Fact], target: usize, sites: &[usize], (old_path, new_path): (&str, &str)) {
         let (old_name, new_name) = (self.old_name.as_str(), self.new_name.as_str());
-        let level = |compare: Compare| match compare {
-            Compare::NoCode => 0,
-            Compare::CodeEqual => 1,
-            Compare::NoCompare => 2,
-            Compare::CodeDifferent => 4,
-            _ => 3,
-        };
-        let compare = sites
-            .iter()
-            .map(|index| facts[*index].compare)
-            .max_by_key(|compare| level(*compare))
-            .unwrap_or(Compare::NoCode);
         let anchors: Vec<Anchor> = sites.iter().filter_map(|index| facts[*index].at.clone()).collect();
-        let mut affected: Vec<String> = sites.iter().flat_map(|index| facts[*index].affected.clone()).collect();
-        affected.sort();
-        affected.dedup();
-        let mut equal_sites: Vec<String> = sites.iter().flat_map(|index| facts[*index].equal_sites.clone()).collect();
-        equal_sites.sort();
-        equal_sites.dedup();
-        let unsafe_code = sites.iter().any(|index| facts[*index].unsafe_code);
-        let build_code = sites.iter().find_map(|index| facts[*index].build_code);
+        let joined = Joined::of(facts, sites);
         let fact = &mut facts[target];
         fact.description = format!("renamed macro `{old_path}` → `{new_path}`");
         fact.category = Category::Rename;
-        fact.compare = compare;
         fact.part = "macro rename".into();
         if !anchors.is_empty() {
             fact.sites = vec![semilla_core::SiteGroup {
@@ -757,19 +737,114 @@ impl MacroRename {
                 sites: anchors,
             }];
         }
-        fact.affected = affected;
-        fact.equal_sites = equal_sites;
-        fact.unsafe_code |= unsafe_code;
-        fact.build_code = fact.build_code.or(build_code);
+        joined.put(fact);
+    }
+}
+
+/// The compiled results of the members of a fold, joined for the fact that holds them all.
+struct Joined {
+    /// The worst compare result of the members.
+    compare: Compare,
+    affected: Vec<String>,
+    equal_sites: Vec<String>,
+    unsafe_code: bool,
+    build_code: Option<usize>,
+    other_edits: usize,
+    through: std::collections::BTreeMap<String, Vec<String>>,
+}
+
+impl Joined {
+    /// The joined results of the facts `members`.
+    fn of(facts: &[Fact], members: &[usize]) -> Joined {
+        let level = |compare: Compare| match compare {
+            Compare::NoCode => 0,
+            Compare::CodeEqual => 1,
+            Compare::NoCompare => 2,
+            Compare::CodeDifferent => 4,
+            _ => 3,
+        };
+        let list = |field: fn(&Fact) -> &Vec<String>| {
+            let mut all: Vec<String> = members.iter().flat_map(|index| field(&facts[*index]).clone()).collect();
+            all.sort();
+            all.dedup();
+            all
+        };
+        let affected = list(|fact| &fact.affected);
+        let mut equal_sites = list(|fact| &fact.equal_sites);
+        // Each body of a site is in one of the two lists.
+        equal_sites.retain(|body| !affected.contains(body));
+        Joined {
+            compare: members
+                .iter()
+                .map(|index| facts[*index].compare)
+                .max_by_key(|compare| level(*compare))
+                .unwrap_or(Compare::NoCode),
+            affected,
+            equal_sites,
+            unsafe_code: members.iter().any(|index| facts[*index].unsafe_code),
+            build_code: members.iter().find_map(|index| facts[*index].build_code),
+            other_edits: members.iter().map(|index| facts[*index].other_edits).max().unwrap_or_default(),
+            through: members.iter().fold(std::collections::BTreeMap::new(), |links, index| {
+                Self::links(links, &facts[*index].through)
+            }),
+        }
+    }
+
+    /// The symbol links `links` with each link of `more` (design 44): each symbol with the
+    /// bodies of the two maps.
+    fn links(
+        mut links: std::collections::BTreeMap<String, Vec<String>>,
+        more: &std::collections::BTreeMap<String, Vec<String>>,
+    ) -> std::collections::BTreeMap<String, Vec<String>> {
+        for (symbol, bodies) in more {
+            let list = links.entry(symbol.clone()).or_default();
+            list.extend(bodies.iter().cloned());
+            list.sort();
+            list.dedup();
+        }
+        links
+    }
+
+    /// [R123-5] The notes of the members. A note that each member has is the note of the folded
+    /// fact; else each note names the item of its member, so that a note of one body is not read
+    /// as a note of the other bodies.
+    fn notes(facts: &[Fact], members: &[usize]) -> Option<String> {
+        let first = facts.get(*members.first()?)?.note.as_deref();
+        if members.iter().all(|index| facts[*index].note.as_deref() == first) {
+            return first.map(str::to_string);
+        }
+        let mut notes: Vec<String> = Vec::new();
+        for fact in members.iter().map(|index| &facts[*index]) {
+            let (Some(note), Some(at)) = (fact.note.as_deref(), fact.at.as_ref()) else {
+                continue;
+            };
+            let text = format!("at `{}`: {note}", at.item);
+            if !notes.contains(&text) {
+                notes.push(text);
+            }
+        }
+        (!notes.is_empty()).then(|| notes.join("; "))
+    }
+
+    /// Writes the joined results to the fact that holds the members.
+    fn put(self, fact: &mut Fact) {
+        fact.compare = self.compare;
+        fact.affected = self.affected;
+        fact.equal_sites = self.equal_sites;
+        fact.unsafe_code |= self.unsafe_code;
+        fact.build_code = fact.build_code.or(self.build_code);
+        fact.other_edits = fact.other_edits.max(self.other_edits);
+        fact.through = Self::links(std::mem::take(&mut fact.through), &self.through);
     }
 }
 
 /// Folds equal facts into one fact (design 24.2, the short output). Two edit facts fold when they
-/// have the same text (without the place), the same category, the same compare result, the
-/// same "branches:" line (design 42), and no spotlight. Two body facts fold when they have the same text. Two type facts fold when they have the same
-/// type change (trial 4, C5): "type `u32` → `u64` in 8 places: …". The places go to the `sites`
-/// of the fact, and the text of a type fold names each place. A fact with a different text or a
-/// different category or compare result never folds.
+/// have the same text (without the place), the same category, and no spotlight. Two body facts
+/// fold when they have the same text. Two type facts fold when they have the same type change
+/// (trial 4, C5): "type `u32` → `u64` in 8 places: …". The places go to the `sites` of the
+/// fact, and the text of a type fold names each place. A fact with a different text or a
+/// different category never folds. [R123-5] The compare result of the folded fact is the worst
+/// result of its members, with each note and the first branch mark of the members.
 /// [R120.4-1] Two facts in the scopes of two different statements never fold: `statement`
 /// gives the statement whose scope holds a fact, so an entry that a statement states has only
 /// the sites in its scope, and equal code outside it is an entry of its own.
@@ -778,21 +853,12 @@ pub fn fold(facts: &mut Vec<Fact>, fact_of: &mut [Option<usize>], statement: imp
         if fact.spotlight || fact.reason.is_some() || !fact.sites.is_empty() {
             return None;
         }
-        // Facts with different notes stay apart: the note of one fact is not true for the
-        // bodies of a different fact (batch 5u, part A).
         // Design 38.1: the full texts (the content) are a part of the key. Two facts with the
         // same cut text and a different full text stay apart.
-        // Design 42: the "branches:" line is a part of the key. A fact whose compiled code
-        // changes its branches does not fold with a fact whose branches stay.
-        let class = format!(
-            "{:?} {:?} {:?} {:?} {:?} {:?}",
-            fact.category,
-            fact.compare,
-            fact.note,
-            fact.content,
-            fact.branches,
-            statement(fact)
-        );
+        // [R123-5] The key has only data of the syntax and of the intent file: the compare
+        // result, its note, and the branch mark of the compiled code are labels of the folded
+        // fact (`Joined`), so the full run and the run with no compiled code fold the same facts.
+        let class = format!("{:?} {:?} {:?}", fact.category, fact.content, statement(fact));
         if let Some((old, new, _)) = type_change(fact) {
             let text = format!("type `{old}` → `{new}`");
             // Facts with different API notes stay apart (batch 6a, A1).
@@ -825,9 +891,9 @@ pub fn fold(facts: &mut Vec<Fact>, fact_of: &mut [Option<usize>], statement: imp
     for (k, text, members) in groups.iter().filter(|(_, _, m)| m.len() > 1) {
         let first = members[0];
         let anchors: Vec<Anchor> = members.iter().filter_map(|&i| facts[i].at.clone()).collect();
-        let mut affected: Vec<String> = members.iter().flat_map(|&i| facts[i].affected.clone()).collect();
-        affected.sort();
-        affected.dedup();
+        let joined = Joined::of(facts, members);
+        let notes = Joined::notes(facts, members);
+        let branches = members.iter().find_map(|&i| facts[i].branches.clone());
         let what = if k.starts_with("body") { "bodies" } else { "site(s)" };
         // A type fold names each place: the fold does not hide a site.
         let places: Vec<String> = if k.starts_with("type ") {
@@ -854,7 +920,9 @@ pub fn fold(facts: &mut Vec<Fact>, fact_of: &mut [Option<usize>], statement: imp
             edit: text.clone(),
             sites: anchors,
         }];
-        fact.affected = affected;
+        joined.put(fact);
+        fact.note = notes;
+        fact.branches = branches;
         for &other in &members[1..] {
             target[other] = first;
             drop[other] = true;
