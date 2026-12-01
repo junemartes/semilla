@@ -90,8 +90,10 @@ impl Pair {
     /// [R119-5] True when the pair fits a difference of expanded code on its two sides.
     fn fits_difference(&self, versions: &Versions<'_>, difference: &Difference) -> bool {
         difference.at.as_ref().is_some_and(|at| {
-            let inside = Versions::of_crates(&at.crates, versions.trees);
-            self.node_fit(&inside, &at.edit).is_some_and(|fit| fit.keys.iter().all(Option::is_some))
+            versions.expanded.and_then(|outcome| outcome.crates(at)).is_some_and(|crates| {
+                let inside = Versions::of_crates(crates, versions.trees);
+                self.node_fit(&inside, &at.edit).is_some_and(|fit| fit.keys.iter().all(Option::is_some))
+            })
         })
     }
 

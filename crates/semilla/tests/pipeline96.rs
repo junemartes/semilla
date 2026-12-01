@@ -295,6 +295,55 @@ fn the_compare_of_expanded_code_computes_each_item_range_one_time_and_a_stored_s
     assert_eq!(count(&err, PLACES, "item ranges"), 0, "{err}");
 }
 
+#[test]
+fn the_feature_graphs_of_the_other_configurations_start_at_the_same_time() {
+    let dir = common::TestDir::new();
+    let old = "#[cfg(feature = \"extra\")]\npub fn more() -> u32 {\n    1\n}\n";
+    let new = "#[cfg(feature = \"extra\")]\npub fn more() -> u32 {\n    2\n}\n";
+    let repo = repository(dir.path(), old, new);
+    std::fs::write(repo.join("Cargo.toml"), format!("{MANIFEST}\n[features]\nextra = []\nother = []\n")).unwrap();
+    git(&repo, &["add", "Cargo.toml"]);
+    git(&repo, &["commit", "-q", "--amend", "--no-edit"]);
+    let (code, out, err) = semilla(&repo, &["step", "change the extra code"]);
+    assert_eq!(code, Some(0), "{out}\n{err}");
+    // R127-8: the code of the edit is in no checked configuration, so the step reads the feature
+    // graph of each other configuration: the runs that the store does not have start together.
+    assert_eq!(
+        count(&err, "the feature graphs of the other configurations", "runs at the same time"),
+        8,
+        "{err}"
+    );
+}
+
+/// The counts of the stored compares of the expanded code in the timing lines (R127-7).
+const STORED: &str = "the stored compares of the expanded code";
+
+#[test]
+fn a_fast_step_with_a_warm_cache_reads_the_compare_of_the_expanded_code_from_the_store() {
+    let dir = common::TestDir::new();
+    let repo = repository(dir.path(), &macro_crate(1), &macro_crate(2));
+    let (code, out, err) = semilla(&repo, &["step", "change the macro"]);
+    assert_eq!(code, Some(0), "{out}\n{err}");
+    assert_eq!(count(&err, STORED, "computed"), 1, "{err}");
+    // R127-7: the fast step of the same tree reads the outcome of the compare from the store.
+    let (code, _, _) = semilla(&repo, &["undo"]);
+    assert_eq!(code, Some(0));
+    let (code, out, err) = semilla(&repo, &["step", "change the macro", "--fast"]);
+    assert_eq!(code, Some(0), "{out}\n{err}");
+    assert_eq!(count(&err, "the compare of the expanded code", "times"), 0, "{err}");
+    assert_eq!(count(&err, STORED, "from the store"), 1, "{err}");
+    let (code, _, _) = semilla(&repo, &["status", "--wait"]);
+    assert_eq!(code, Some(0));
+    // The text of the outcome with the store is the text of a computed outcome (`--fresh`: no
+    // store).
+    let (code, stored, err) = semilla(&repo, &["expand", "--macros", "--step", "0"]);
+    assert_eq!(code, Some(0), "{stored}\n{err}");
+    let (code, fresh, err) = semilla(&repo, &["--fresh", "expand", "--macros", "--step", "0"]);
+    assert_eq!(code, Some(0), "{fresh}\n{err}");
+    assert!(stored.contains("make!"), "{stored}");
+    assert_eq!(stored, fresh);
+}
+
 /// The name of the counts of the new work of a command in the timing lines.
 const WORK: &str = "the new work of the command";
 

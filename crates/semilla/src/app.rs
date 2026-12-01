@@ -263,6 +263,12 @@ impl semilla_verify::BodyOracle for Guard<'_> {
         self.inner.and_then(|inner| inner.phase_store(step))
     }
 
+    /// [R127-7] A step that this command does not build reads the records of the expanded code
+    /// from the store (R112.2-6), and the stored outcome of their compare too.
+    fn macro_store(&self, step: &Step) -> Option<std::sync::Arc<crate::recstore::PhaseDb>> {
+        self.on(step).unwrap_or(self.stored).phase_store(step)
+    }
+
     fn compare(&self, step: &Step, renames: &BTreeMap<String, String>, added: &[String]) -> Result<Vec<semilla_verify::BodyComparison>> {
         self.on(step).map_or(Ok(Vec::new()), |inner| inner.compare(step, renames, added))
     }

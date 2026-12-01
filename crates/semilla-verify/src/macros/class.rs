@@ -27,7 +27,7 @@ use super::{Lines, Side};
 pub(super) type NodeSet = Vec<(usize, Vec<usize>)>;
 
 /// The class of a difference.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
 pub enum Class {
     /// A node is a copy of a changed source range: the difference belongs to that edit.
     FromEdit,
@@ -53,7 +53,7 @@ impl Class {
 }
 
 /// One node with a span of the source: its place, if it is a copy, and if its place changes.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Origin {
     /// 0 for the old version, 1 for the new version.
     pub side: usize,
@@ -64,7 +64,7 @@ pub struct Origin {
 }
 
 /// One difference of expanded code with its data.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Difference {
     /// The expanded code of the difference in each version (empty: no node).
     pub texts: [String; 2],
@@ -100,7 +100,7 @@ pub struct Difference {
 }
 
 /// [R119-5] The source range of a node of expanded code: the side, the file, and the range.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Source {
     pub(crate) side: usize,
     pub(crate) file: String,
@@ -110,10 +110,12 @@ pub(crate) struct Source {
     pub(crate) target: Option<String>,
 }
 
-/// [R119-5] A difference of expanded code as an edit of the diff of the two virtual crates.
-#[derive(Clone, Debug)]
+/// [R119-5] A difference of expanded code as an edit of the diff of the two virtual crates:
+/// [R127-7] the index of the virtual crates of its pair of units in the outcome
+/// ([`super::Outcome::crates`]), and the edit.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub(crate) struct At {
-    pub(crate) crates: std::sync::Arc<super::compare::Crates>,
+    pub(crate) unit: usize,
     pub(crate) edit: Edit,
 }
 

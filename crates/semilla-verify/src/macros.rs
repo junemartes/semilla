@@ -19,6 +19,8 @@ mod class;
 mod compare;
 pub(crate) mod output;
 mod ranges;
+#[cfg(test)]
+mod tests;
 mod view;
 
 use std::collections::BTreeMap;
@@ -29,7 +31,7 @@ use semilla_syntax::tree::Pos;
 
 pub(crate) use class::Source;
 pub use class::{Class, Difference, Origin};
-pub(crate) use compare::{Crates, Made, Names};
+pub(crate) use compare::{Crates, Made, Names, Virtuals};
 
 use crate::expand::ExpansionUnit;
 
@@ -46,6 +48,49 @@ pub struct Versions<'a> {
     pub units: [&'a [ExpansionUnit]; 2],
     pub trees: [&'a Workspace; 2],
     pub renames: &'a semilla_syntax::Renames,
+}
+
+/// [R127-7] The counts of the compares of the expanded code in the timing of a run: from the
+/// store, and computed.
+pub const STORED: &str = "the stored compares of the expanded code";
+
+/// [R127-7] The name of the phase of the key of a stored compare in the timing of a run.
+const KEY_PHASE: &str = "the key of a stored compare of the expanded code";
+
+impl Versions<'_> {
+    /// [R127-7] The inputs of the compare, each one a list of bytes: for each pair of units of
+    /// the two versions ([`Versions::unit_pairs`], in its order) the bytes of the two files of the
+    /// macro record of each unit (the index and the code; none: no bytes), then the stored form
+    /// of each source tree, and the renames of the step. The compare reads no other data: the
+    /// names of the units only pair them (a step with no build has no name of a configuration),
+    /// the diff of pass A reads the doc test record of a tree only for a field of an edit that
+    /// the compare does not read, and the program is a part of each key of the store.
+    fn inputs(&self) -> Vec<Vec<u8>> {
+        let file = |path: Option<std::path::PathBuf>| path.and_then(|path| std::fs::read(path).ok()).unwrap_or_default();
+        let record = |unit: Option<&ExpansionUnit>| {
+            let index = unit.and_then(|unit| unit.macros.clone());
+            let code = index.as_ref().map(|index| index.with_extension("nodes"));
+            [file(index), file(code)]
+        };
+        self.unit_pairs()
+            .into_values()
+            .flat_map(|[old, new]| record(old).into_iter().chain(record(new)))
+            .chain(self.trees.map(semilla_syntax::stored::encode))
+            .chain([serde_json::to_vec(self.renames).unwrap_or_default()])
+            .collect()
+    }
+
+    /// The units of the two versions by their key across the versions: the first unit of each
+    /// key on each side.
+    fn unit_pairs(&self) -> BTreeMap<(String, String), [Option<&ExpansionUnit>; 2]> {
+        let mut units: BTreeMap<(String, String), [Option<&ExpansionUnit>; 2]> = BTreeMap::new();
+        self.units.iter().enumerate().for_each(|(side, list)| {
+            list.iter().for_each(|unit| {
+                units.entry(unit_key(unit)).or_default()[side].get_or_insert(unit);
+            });
+        });
+        units
+    }
 }
 
 /// One macro call of the source with its code: the outermost regions of one expansion whose
@@ -150,7 +195,7 @@ impl<'a> FileIndex<'a> {
 type CallPairs = Vec<[Option<usize>; 2]>;
 
 /// The result of the compare of one macro call: its place and its differences.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct CallResult {
     /// The macro name of the call.
     pub name: String,
@@ -372,12 +417,15 @@ fn unit_key(unit: &ExpansionUnit) -> (String, String) {
 
 /// [R118-2] The outcome of the compare of a step: each call with a difference, and each
 /// definition that is not equal in the two versions.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct Outcome {
     /// Each call with at least one difference, in the order of the units and of the source.
     pub calls: Vec<CallResult>,
     /// Each changed definition: its path, its place, and where it changes.
     pub definitions: Vec<String>,
+    /// [R127-7] The virtual crates of each pair of units with a call pair on two sides, by the
+    /// index in [`class::At`].
+    pub(crate) virtuals: Vec<Virtuals>,
 }
 
 /// [R118-2] The compare of the expanded code of each macro call of a step.
@@ -397,23 +445,21 @@ pub fn compare(versions: &Versions<'_>) -> Outcome {
         renames: versions.renames,
     };
     let changed = class::Changed::new(versions.trees, &edits);
-    let mut units: BTreeMap<(String, String), [Option<&ExpansionUnit>; 2]> = BTreeMap::new();
-    versions.units.iter().enumerate().for_each(|(side, list)| {
-        list.iter().for_each(|unit| {
-            units.entry(unit_key(unit)).or_default()[side].get_or_insert(unit);
-        });
-    });
-    let pairs: Vec<[Side<'_>; 2]> = units
+    let pairs: Vec<[Side<'_>; 2]> = versions
+        .unit_pairs()
         .into_values()
         .filter_map(|[old, new]| {
             let read = |unit: Option<&ExpansionUnit>| unit.and_then(|unit| unit.macros.as_deref()).and_then(MacroRecord::read);
             Some([Side::new(read(old)?, versions.trees[0]), Side::new(read(new)?, versions.trees[1])])
         })
         .collect();
-    let mut calls: Vec<CallResult> = pairs
-        .iter()
-        .flat_map(|sides| compare::Compare::new(sides, &changed).run(&step.pair_calls(sides)))
-        .collect();
+    let mut calls: Vec<CallResult> = Vec::new();
+    let mut virtuals: Vec<Virtuals> = Vec::new();
+    for sides in &pairs {
+        let (found, crates) = compare::Compare::new(sides, &changed).run(&step.pair_calls(sides), virtuals.len());
+        calls.extend(found);
+        virtuals.extend(crates);
+    }
     calls.iter_mut().enumerate().for_each(|(index, call)| {
         call.differences.iter_mut().for_each(|difference| difference.call = index);
     });
@@ -421,10 +467,43 @@ pub fn compare(versions: &Versions<'_>) -> Outcome {
     Outcome {
         calls,
         definitions: definitions.into_iter().collect(),
+        virtuals,
     }
 }
 
 impl Outcome {
+    /// [R127-7] The outcome of the compare from the store by the digest of its inputs; else the
+    /// compare runs and the store keeps its outcome. With no store, the compare runs.
+    #[must_use]
+    pub fn of_store<S: crate::PhaseStore + ?Sized>(versions: &Versions<'_>, store: Option<&S>) -> Outcome {
+        let Some(store) = store else {
+            return semilla_core::timing::phase(PHASE, || compare(versions));
+        };
+        let key = semilla_core::timing::phase(KEY_PHASE, || {
+            let inputs = versions.inputs();
+            store.key(crate::PhaseKind::Macros, &inputs.iter().map(Vec::as_slice).collect::<Vec<_>>())
+        });
+        let stored = store
+            .get(crate::PhaseKind::Macros, &key)
+            .and_then(|payload| serde_json::from_slice::<Outcome>(&payload).ok());
+        if let Some(outcome) = stored {
+            semilla_core::timing::count(STORED, "from the store", 1);
+            return outcome;
+        }
+        semilla_core::timing::count(STORED, "computed", 1);
+        let outcome = semilla_core::timing::phase(PHASE, || compare(versions));
+        if let Ok(payload) = serde_json::to_vec(&outcome) {
+            store.put(crate::PhaseKind::Macros, &key, payload);
+        }
+        outcome
+    }
+
+    /// [R127-7] The two virtual crates of a difference: parsed from their texts at the first
+    /// read of a stored outcome.
+    pub(crate) fn crates(&self, at: &class::At) -> Option<&Crates> {
+        self.virtuals.get(at.unit)?.crates()
+    }
+
     /// [R119-5] Each difference of expanded code with a node that comes from a changed source
     /// range of the edit `edit` of pass A (a copy of a changed token of a call, or a node of a
     /// changed token of a macro definition), with its call.
