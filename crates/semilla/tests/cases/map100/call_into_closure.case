@@ -38,7 +38,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::run`:
   ◆ f1 replace (Semilla; R90.2-2, 2 changed MIR elements): changed expression `x` → `helper(x)` at `depot::run/S0/init/body/recv` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 1 point(s) come in (graph: +1 call moved in (`helper`), +2 arrows, −1 arrow); to confirm it: `s.changed(after::depot::run, "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 1 point(s) come in (graph: +1 call moved in (`helper`), +2 arrows, −1 arrow); to confirm it: `s.rewritten_in(after::depot::run, |x: _| x, |x: _| after::depot::helper(x), "");`
       affected bodies: depot::run (with 1 other edit of this body)
       graph: +1 call moved in (`helper`), +2 arrows, −1 arrow
       control flow: moved call `helper` (src/lib.rs:6) from `depot::run`: return → call `num::<impl u32>::wrapping_sub`
@@ -47,7 +47,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       equivalence: `depot::run`: MIR changes alone: the same MIR text; a changed callee: `depot::run::{closure#0}`; the body: MIR changes
       equivalence: `depot::run::{closure#0} |x: u32| helper(x).wrapping_sub(2)`: MIR changes alone; the body: MIR changes
   ◆ f2 replace (Semilla; R90.2-2, 2 changed MIR elements): changed expression `helper(v)` → `v` at `depot::run/tail/args[0]` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 1 point(s) go away (graph: −1 call moved out (`helper`), +1 arrow, −2 arrows); to confirm it: `s.changed(after::depot::run, "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 1 point(s) go away (graph: −1 call moved out (`helper`), +1 arrow, −2 arrows); to confirm it: `s.rewritten_in(after::depot::run, |v: u32| before::depot::helper(v), |v: u32| v, "");`
       affected bodies: depot::run (with 1 other edit of this body)
       graph: −1 call moved out (`helper`), +1 arrow, −2 arrows
       control flow: moved call `helper` (src/lib.rs:-7) to `depot::run::{closure#0}`: return → call `h` [closure]

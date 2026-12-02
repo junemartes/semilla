@@ -36,14 +36,14 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::f`:
   ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): changed method_call: `(a + b).min(7.0)` → `(a + b).max(7.0)` at `shop::f/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed call target (`f64::<impl f64>::min` → `f64::<impl f64>::max`)); to confirm it: `s.changed(after::shop::f, "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed call target (`f64::<impl f64>::min` → `f64::<impl f64>::max`)); to confirm it: `s.rewritten_in(after::shop::f, |a: f64, b: f64| (a + b).min(7.0), |a: f64, b: f64| (a + b).max(7.0), "");`
       affected bodies: shop::f
       graph: same structure: 1 changed call target (`f64::<impl f64>::min` → `f64::<impl f64>::max`)
       control flow: ~ call `f64::<impl f64>::min` → `f64::<impl f64>::max` (src/lib.rs:-2, src/lib.rs:2)
       equivalence: MIR changes
   item `shop::g`:
   ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): changed method_call: `a.min(9.0)` → `a.max(9.0)` at `shop::g/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed call target (`f64::<impl f64>::min` → `f64::<impl f64>::max`)); to confirm it: `s.changed(after::shop::g, "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed call target (`f64::<impl f64>::min` → `f64::<impl f64>::max`)); to confirm it: `s.rewritten_in(after::shop::g, |a: f64| a.min(9.0), |a: f64| a.max(9.0), "");`
       affected bodies: shop::g
       graph: same structure: 1 changed call target (`f64::<impl f64>::min` → `f64::<impl f64>::max`)
       control flow: ~ call `f64::<impl f64>::min` → `f64::<impl f64>::max` (src/lib.rs:-6, src/lib.rs:6)

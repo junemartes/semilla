@@ -90,7 +90,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
         -     format!("impl {name} {{ pub fn name() -> &'static str {{ \"{name}\" }} }}").parse().unwrap()
         +     format!("impl {name} {{ pub fn name() -> &'static str {{ \"tag {name}\" }} }}").parse().unwrap()
   ◆ f2 replace (Semilla; R90.2-2, 4 changed MIR elements): changed literal `"impl {name} {{ pub fn name() -> &'static str {{ \"{name}\" }} }}"` → `"impl {name} {{ pub fn name() -> &'static str {{ \"tag {name}\" }} }}"` at `k_macros::named/tail/recv/recv/args[0]` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed `construct` point (`{name}`, implicit)); to confirm it: `s.changed("k_macros::named", "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed `construct` point (`{name}`, implicit)); to confirm it: `s.rewritten_in(after::k_macros::named, || format!("impl {name} {{ pub fn name() -> &'static str {{ \"{name}\" }} }}"), || format!("impl {name} {{ pub fn name() -> &'static str {{ \"tag {name}\" }} }}"), "");`
       affected bodies: k::Tag::name, k_macros::named
       graph: same structure: 1 changed `construct` point (`{name}`, implicit)
       control flow: ~ construct `{name}` (k_macros/src/lib.rs:-14, k_macros/src/lib.rs:14): callees −`Arguments::<'_>::new::<54, 1>` +`Arguments::<'_>::new::<58, 1>`

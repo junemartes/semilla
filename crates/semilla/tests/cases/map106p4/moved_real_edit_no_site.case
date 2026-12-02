@@ -71,7 +71,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: + graph of `shop::clamp`: 3 points, 2 arrows (semilla expand --step 0)
   item `shop::total`:
   ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): changed expression `x.min(100)` → `clamp(x)` at `shop::total/tail/recv` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed call target (`impls::<impl Ord for u32>::min` → `clamp`)); to confirm it: `s.changed(after::shop::total, "");`; the statement a1 that names it is false: its places are a part of the rest (R106.2-3)
+      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed call target (`impls::<impl Ord for u32>::min` → `clamp`)); to confirm it: `s.rewritten_in(after::shop::total, |x: u32| x.min(100), |x: u32| after::shop::clamp(x), "");`; the statement a1 that names it is false: its places are a part of the rest (R106.2-3)
       affected bodies: shop::total
       graph: same structure: 1 changed call target (`impls::<impl Ord for u32>::min` → `clamp`)
       control flow: ~ call `impls::<impl Ord for u32>::min` → `clamp` (src/lib.rs:-2, src/lib.rs:2)

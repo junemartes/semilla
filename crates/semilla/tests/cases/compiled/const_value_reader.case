@@ -50,7 +50,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::RATE`:
   ◆ f1 replace (Semilla; R120.7-1, a changed declaration with the same type by the compiler; the uses with a MIR change are its bodies): value of `shop::RATE` changed: 7 → 6 (the public API can change: a different crate can use the item) [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.changed(after::shop::RATE, "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.new_construct("shop::RATE", "value of 'shop::RATE' changed: 7 → 6", "");`
       affected bodies: shop::cap, shop::price
       through: `shop::RATE` (2 bodies)
       graph: same graph (the edit keeps the control flow)

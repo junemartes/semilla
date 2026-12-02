@@ -64,14 +64,14 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::store::BASE`:
   ◆ f1 replace (Semilla; R120.7-1, a changed declaration with the same type by the compiler; the uses with a MIR change are its bodies): value of `shop::store::BASE` changed: 1 → 2 (the public API can change: a different crate can use the item) [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.changed(after::shop::store::BASE, "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.new_construct("shop::store::BASE", "value of 'shop::store::BASE' changed: 1 → 2", "");`
       affected bodies: shop::list::fill
       through: `shop::store::BASE` (1 body)
       graph: same graph (the edit keeps the control flow)
       ! public API: the compare does not cover the code of a different crate
   item `shop::store::size`:
   ◆ f4 replace (Semilla; R90.2-2, 3 changed MIR elements): changed expression `v.len()` → `v.len() + 1` at `shop::store::size/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 2 point(s) come in (graph: +1 overflow check (implicit), +1 panic (implicit), +3 arrows (implicit), −1 arrow (implicit)); to confirm it: `s.changed(after::shop::store::size, "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 2 point(s) come in (graph: +1 overflow check (implicit), +1 panic (implicit), +3 arrows (implicit), −1 arrow (implicit)); to confirm it: `s.rewritten_in(after::shop::store::size, |v: &Vec<u32>| v.len(), |v: &Vec<u32>| v.len() + 1, "");`
       affected bodies: shop::store::size
       graph: +1 overflow check (implicit), +1 panic (implicit), +3 arrows (implicit), −1 arrow (implicit)
       control flow: + check `overflow: v.len() + 1` (src/lib.rs:9): ok → return, fail → panic `overflow`
@@ -82,7 +82,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   syntax only:
   item `shop::extern crate alloc`:
   ◆ f5 add, syntax only (Semilla; R90.2-6, no MIR element; the matcher): added `shop::extern crate alloc` [added · no code]
-      proposed by Semilla, not confirmed by the agent: syntax only: no MIR element (added); Semilla found no partner; to confirm it: `s.added("shop::extern crate alloc", "");`
+      proposed by Semilla, not confirmed by the agent: syntax only: no MIR element (added); Semilla found no partner; to confirm it: `s.new_construct("shop::extern crate alloc", "added 'shop::extern crate alloc'", "");`
   item `shop::store::use#0`:
   ◆ f2 delete, syntax only (Semilla; R90.2-6, no MIR element; the matcher): removed `use` line: `pub use std::vec::Vec;` in `shop::store` (the public names are the same) [import · code equal]
       follows the uses of its names: a `use` line that changes only because other entries add or remove the uses of its names (a new form of the `use` lines: each name of the line stays imported in its module)

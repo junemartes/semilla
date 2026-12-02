@@ -97,7 +97,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   syntax only:
   item `shop::table!#0`:
   ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): changed macro call `table!( … 68, 75, 82, 89, 96 …` → `table!( … 68, 75, 77777, 89, 96 …` (a large text: 2.9 kB → 2.9 kB; 1 changed part; the full text: semilla expand f1 --step 0) (makes: `pub const TABLE`) [declaration · code different]
-      proposed by Semilla, not confirmed by the agent: syntax only (declaration), and Semilla did not compare its compiled code (`code different`); to confirm it: `s.changed("shop::table!#0", "");`
+      proposed by Semilla, not confirmed by the agent: syntax only (declaration), and Semilla did not compare its compiled code (`code different`); to confirm it: `s.new_construct("shop::table!#0", "changed macro call 'table!( 0, 7, 14, 21, 28, 35, 42, 49, 56, 63, 70, 77, 84, 91, 98, 105, 112, 119, 126, 133, 140, 147, 154, 161, 168, 175, 182, 189, 196, 203, 210, 217, 224, …", "");`
       affected bodies: shop::TABLE
       expansion: `table!( 0, 7, 14, 21, 28, 35, 42, 49, 56, 63, 70, 77, 84, 91, 98, 105, 112, 119, 126, 133, 140, 147, 154, 161, 168, 175, 182, 189, 196, 203, 210, 217, 224, 231, 238, 245, 252, 259, 266, 273, 280, 287,…` at `shop::table!#0` (src/lib.rs:7): expansion changed: value of `shop::TABLE` changed at the index 300 (of 600 elements): `82` → `77777` (the public API can change: a different crate can use the item) [semantics]
       expanded code: open: it comes from f1, and no fact explains f1: `pub const TABLE : &[u32 ] = … 75 ,  82 ,` → `pub const TABLE : &[u32 ] = … 75 ,  77777 ,` in the expanded code of `table!` at src/lib.rs:7 (R119-10)

@@ -53,14 +53,14 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::LIMIT`:
   ◆ f1 replace (Semilla; R120.7-1, a changed declaration with the same type by the compiler; the uses with a MIR change are its bodies): value of `depot::LIMIT` changed: 1 → 2 (the public API can change: a different crate can use the item) [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.changed(after::depot::LIMIT, "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.new_construct("depot::LIMIT", "value of 'depot::LIMIT' changed: 1 → 2", "");`
       affected bodies: depot::Pair::both
       through: `depot::LIMIT` (1 body)
       graph: same graph (the edit keeps the control flow)
       ! public API: the compare does not cover the code of a different crate
   item `depot::Pair.a`:
   ◆ f2 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): type of `depot::Pair.a`: `u32` → `u16` (the public API can change: a different crate can use the item) [declaration · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the data: a field, a variant, or the members of a type change; Semilla does not derive the relation of the old and the new values; to confirm it: `s.changed("depot::Pair.a", "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the data: a field, a variant, or the members of a type change; Semilla does not derive the relation of the old and the new values; to confirm it: `s.new_construct("depot::Pair.a", "type of 'depot::Pair.a': 'u32' → 'u16'", "");`
       affected bodies: depot::Pair::wide
       through: `depot::Pair` (1 body), `depot::Pair.a` (1 body)
       graph: no graph change of its own

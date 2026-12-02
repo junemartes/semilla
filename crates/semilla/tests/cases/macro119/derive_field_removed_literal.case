@@ -46,32 +46,30 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   ✓ a1 change: `probe::Point.y` "The point loses the field `y`." (holds: no reject)
       places: probe::Point.y
       note: Semilla shows `probe::Point.y` as removed: the fact covers no existing code
-  ✓ a2 change: `probe::origin` "The origin sets one field." (holds: no reject)
-      places: probe::origin
+  · a2 change: `probe::origin` "The origin sets one field." (removed: a text on Rust code is not a statement of the language (R130-1))
       note: Semilla shows `probe::origin` as removed: the fact covers no existing code
   intent (2 claim(s); a claim is a proof only if it is proved):
-  · i1 `#[change(probe::Point.y)] fn step__removed_1()` (.semilla/intent/step.rs:3) (reason = "The point loses the field `y`."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of a file that is not Rust code in its scope that nothing else explains, and on Rust code it is a note that covers no line (R130-1)
-  · i2 `#[change(probe::origin)] fn step__changed_2()` (.semilla/intent/step.rs:4) (reason = "The origin sets one field."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of a file that is not Rust code in its scope that nothing else explains, and on Rust code it is a note that covers no line (R130-1)
+  · i1 `#[change(probe::Point.y)] fn step__removed_1()` (.semilla/intent/step.rs:3) (reason = "The point loses the field `y`."): hint: a form with a check of its own: the line of its statement gives the result and the lines that it states
+  · i2 `#[change(probe::origin)] fn step__changed_2()` (.semilla/intent/step.rs:4) (reason = "The origin sets one field."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of a file that is not Rust code in its scope that nothing else explains, and on Rust code it is not a statement of the language: it covers no line (R130-1)
   semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
     changed bodies: 0 equal MIR, 0 explained by claims, 3 MIR changes with no claim
       MIR changes with no claim: `<probe::Point as core::clone::Clone>::clone` (src/lib.rs:1): the full compare: `#[same(<probe::Point as core::clone::Clone>::clone)] fn clone_same() {}`; a difference: `#[change(<probe::Point as core::clone::Clone>::clone)] fn clone_change() -> bool { … }` or `#[different(<probe::Point as core::clone::Clone>::clone)] fn clone_different() -> bool { … }`
       MIR changes with no claim: `<probe::Point as core::cmp::PartialEq>::eq` (src/lib.rs:1): the full compare: `#[same(<probe::Point as core::cmp::PartialEq>::eq)] fn eq_same() {}`; a difference: `#[change(<probe::Point as core::cmp::PartialEq>::eq)] fn eq_change() -> bool { … }` or `#[different(<probe::Point as core::cmp::PartialEq>::eq)] fn eq_different() -> bool { … }`
       MIR changes with no claim: `probe::origin` (src/lib.rs:6): a type of the signature changes (the type `Point` changes: `probe::Point`: − `y: i32`): `#[same(probe::origin)] fn origin() -> bool { let old = before::probe::origin(); let new = after::probe::origin(); true }`; a difference: `#[change(probe::origin)] fn origin_change() -> bool { … }` or `#[different(probe::origin)] fn origin_different() -> bool { … }`
   changed lines: 3; stated: 1 (form: 1, sentence only: 0; 2 statements, 1 explain no line); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); expanded code: 2 consequence(s), 0 open difference(s) (R119-10); changed nodes: 3 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 4 in entries (0 implicit), 5 in the section of R92.4-1
-  a2 note on `probe::origin`: a text states no line of Rust code (R130-1); it shows next to the entries of its place
+  a2 removed: a text on Rust code is not a statement of the language (R130-1): it states no line and Semilla does not check it; state each edit with its form (the statement that the proposal of the place prints), or with `s.new_construct` when no form exists; a text states only a file that is not Rust code (R130-2) (`probe::origin`)
   what each statement proves:
   s.removed at .semilla/intent/step.rs:3 (group `step`, a1): the form holds; only it explains 1 changed line(s): src/lib.rs:-4
   check: the step removes `probe::Point.y` (R105.3-8, R119-11)
   judgment: not decided: removed code with no new partner
   causes: control flow: −1 call (`impls::<impl Clone for i32>::clone`), +1 arrow, −2 arrows; 2 indirect difference(s) name it as a possible cause
-  s.changed at .semilla/intent/step.rs:4 (group `step`, a2): note; only it explains 0 changed line(s)
-  check: a note on the place (no reject): a text states no line of Rust code (R130-1); state each edit of the place with its form, or with `s.new_construct` when no form exists
-  causes: no control-flow change; 0 indirect difference(s) name it as a possible cause
+  s.changed at .semilla/intent/step.rs:4 (group `step`, a2): removed; only it explains 0 changed line(s)
+  cause: a text on Rust code is not a statement of the language (R130-1): it states no line and Semilla does not check it; state each edit with its form (the statement that the proposal of the place prints), or with `s.new_construct` when no form exists; a text states only a file that is not Rust code (R130-2)
   no proposal: 0 of 3 changed line(s) after the file
   real edits:
   item `probe::Point.y`:
   ◆ f1 type change (a1; R90.2-4, a changed declaration; the uses with a MIR change are its bodies; 2 nodes): field `probe::Point.y` removed: `i32` (the public API can change: a different crate can use the item) [removed · code different]
-      stated by a1: the form holds (s.removed: the step removes `probe::Point.y` (R105.3-8, R119-11)); a note of a1: a text states no line of Rust code (R130-1)
+      stated by a1: the form holds (s.removed: the step removes `probe::Point.y` (R105.3-8, R119-11))
       affected bodies: <probe::Point as core::clone::Clone>::clone, <probe::Point as core::cmp::PartialEq>::eq
       through: `probe::Point` (2 bodies), `probe::Point.y` (1 body)
       graph: −1 call (`impls::<impl Clone for i32>::clone`), +1 arrow, −2 arrows
@@ -85,8 +83,8 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       expanded code: consequence: follows from f1 (the definition of each macro on its chain is equal): `self  .x` → `self  .x   ==` in the expanded code of `derive!` at src/lib.rs:1; pass B for the 2 body(ies) of the expansions at src/lib.rs:1: the compiled code differs (R119-10)
       ! public API: the compare does not cover the code of a different crate
   item `probe::origin`:
-  ◆ f2 replace (a2, i2; R90.2-2, 1 changed MIR element): changed statement `probe::origin/tail`: `Point { x : 0 , y : 0 }` → `Point { x : 0 }` [removed · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.changed(after::probe::origin, "");`; a note of a2: a text states no line of Rust code (R130-1)
+  ◆ f2 replace (i2; R90.2-2, 1 changed MIR element): changed statement `probe::origin/tail`: `Point { x : 0 , y : 0 }` → `Point { x : 0 }` [removed · code different]
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.rewritten_in(after::probe::origin, || before::probe::Point { x: 0, y: 0 }, || after::probe::Point { x: 0 }, "");`
       affected bodies: probe::origin
       graph: same graph (the edit keeps the control flow)
   compiled code that changes with no edit:
@@ -111,5 +109,5 @@ remaining diff: 0 hunk(s), 0 of 3 changed line(s) with no proposal; 2 proposed b
 === positions
 ◆ f1 type change (a1; R90.2-4, a changed declaration; the uses with a MIR change are its bodies; 2 nodes): field `probe::Point.y` removed: `i32` (the public API can change: a different crate can use the item) [removed · code different]
     lines: src/lib.rs:-4
-◆ f2 replace (a2, i2; R90.2-2, 1 changed MIR element): changed statement `probe::origin/tail`: `Point { x : 0 , y : 0 }` → `Point { x : 0 }` [removed · code different]
+◆ f2 replace (i2; R90.2-2, 1 changed MIR element): changed statement `probe::origin/tail`: `Point { x : 0 , y : 0 }` → `Point { x : 0 }` [removed · code different]
     lines: src/lib.rs:7, src/lib.rs:-8

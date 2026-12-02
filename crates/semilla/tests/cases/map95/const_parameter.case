@@ -33,17 +33,17 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   transformations:
   item `depot::scaled`:
   ◆ f3 extract (Semilla; R95.3-1, the new callee of the extract in `depot::total`; the compiled code of this entry and of f2 is one extract that Semilla derives (R106.13-1)): added `depot::scaled` [added · code different]
-      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.changed(after::depot::total, ""); s.changed("depot::scaled", "");`
+      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.new_construct("depot::scaled", "added 'depot::scaled'", "");`
       affected bodies: depot::scaled
       graph: no change after the check: the check of the extract explains 5 graph change(s)
   item `depot::total`:
   ◆ f1 extract (Semilla; R95.3-1, a part of the extract of `depot::scaled` (R95.3-1); the compiled code of this entry and of f2 is one extract that Semilla derives (R106.13-1)): deleted statement `x.wrapping_mul(4)` at `depot::total/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.changed(after::depot::total, "");`
+      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.new_construct("depot::total", "deleted statement 'x.wrapping_mul(4)' at 'depot::total/tail'", "");`
       affected bodies: depot::total (with 1 other edit of this body)
       graph: no change after the check: the check of the extract explains 3 graph change(s)
       equivalence: MIR changes
   ◆ f2 extract (Semilla; R95.3-1, the MIR of `depot::scaled` put in at the call is the MIR of the old code (1 element place(s) explained); the generic arguments of the call: `N` = `4` (R95.3-1); the compiled code of this entry and of f1, f3 is one extract that Semilla derives (R106.13-1)): added statement `scaled::<4>(x)` at `depot::total/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.changed(after::depot::total, "");`
+      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.new_construct("depot::total", "added statement 'scaled::<4>(x)' at 'depot::total/tail'", "");`
       affected bodies: depot::total (with 1 other edit of this body)
       graph: no change after the check: the check of the extract explains 3 graph change(s)
       control flow: + instance scaled::<4>

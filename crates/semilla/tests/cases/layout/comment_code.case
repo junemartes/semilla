@@ -58,7 +58,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::total`:
   ◆ f2 delete (Semilla; R90.2-3, 9 removed MIR elements): deleted statement `for x in v { n += x; }` at `depot::total/S4` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: removed code with no partner: a part of `depot::total`; Semilla found no partner; to confirm it: `s.changed(after::depot::total, "");`
+      proposed by Semilla, not confirmed by the agent: removed code with no partner: a part of `depot::total`; Semilla found no partner; to confirm it: `s.new_construct("depot::total", "deleted statement 'for x in v { n += x; }' at 'depot::total/S4'", "");`
       affected bodies: depot::total
       graph: −1 for (`v`), −1 call (`<u32 as AddAssign<&u32>>::add_assign`), +1 arrow, −4 arrows
       control flow: − for `v` (src/lib.rs:-11): done → return, next → call `<u32 as AddAssign<&u32>>::add_assign`

@@ -40,7 +40,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::width`:
   ◆ f1 replace (Semilla; R90.2-2, 2 changed MIR elements): changed expression `1` → `wide::make()` at `shop::width/tail/rhs` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 1 point(s) come in (graph: +1 call (`make`), 1 changed check (`overflow: b + 1` → `overflow: b + wide::make()`, implicit), +2 arrows, −1 arrow); to confirm it: `s.changed(after::shop::width, "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 1 point(s) come in (graph: +1 call (`make`), 1 changed check (`overflow: b + 1` → `overflow: b + wide::make()`, implicit), +2 arrows, −1 arrow); to confirm it: `s.rewritten_in(after::shop::width, || 1, || after::shop::wide::make(), "");`
       affected bodies: shop::width
       graph: +1 call (`make`), 1 changed check (`overflow: b + 1` → `overflow: b + wide::make()`, implicit), +2 arrows, −1 arrow
       control flow: + call `make` (src/lib.rs:9): return → check `overflow: b + wide::make()`

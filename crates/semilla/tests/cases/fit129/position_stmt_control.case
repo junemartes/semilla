@@ -283,7 +283,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::stmt_block_both`:
   ◆ f1 replace (Semilla; R97.7-1, the same edit at 3 sites: the old and the new MIR are equal after a rename of the locals: `shop::stmt_block_both` (src/lib.rs:17), `shop::stmt_own_both` (src/lib.rs:52), `shop::stmt_ufn_both` (src/lib.rs:37); 3 nodes): 3 site(s): changed literal `1` → `2` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.changed(after::shop::stmt_block_both, ""); s.changed("shop::stmt_ufn_both", ""); s.changed("shop::stmt_own_both", "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.rewritten(|| 1, || 2, "");`
       no template: error[E0425]: cannot find function `read` in this scope
       in: shop::stmt_block_both, shop::stmt_own_both, shop::stmt_ufn_both
       affected bodies: shop::stmt_block_both, shop::stmt_own_both, shop::stmt_ufn_both
@@ -294,7 +294,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       ! unsafe code: the changed body has an `unsafe` block
   item `shop::stmt_block_new`:
   ◆ f2 replace (Semilla; R97.7-1, the same edit at 3 sites: the old and the new MIR are equal after a rename of the locals: `shop::stmt_block_new` (src/lib.rs:31), `shop::stmt_own_new` (src/lib.rs:62), `shop::stmt_ufn_new` (src/lib.rs:47); 3 nodes): 3 site(s): changed path `check` → `read` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 3 changed call targets); to confirm it: `s.changed(after::shop::stmt_block_new, ""); s.changed("shop::stmt_ufn_new", ""); s.changed("shop::stmt_own_new", "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 3 changed call targets); to confirm it: `s.rewritten(|| before::shop::check, || after::shop::read, "");`
       no template: error[E0425]: cannot find function `read` in this scope
       in: shop::stmt_block_new, shop::stmt_own_new, shop::stmt_ufn_new
       affected bodies: shop::stmt_block_new, shop::stmt_own_new, shop::stmt_ufn_new
@@ -308,7 +308,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       ! unsafe code: the changed body has an `unsafe` block
   item `shop::stmt_block_old`:
   ◆ f3 replace (Semilla; R97.7-1, the same edit at 3 sites: the old and the new MIR are equal after a rename of the locals: `shop::stmt_block_old` (src/lib.rs:24), `shop::stmt_own_old` (src/lib.rs:57), `shop::stmt_ufn_old` (src/lib.rs:42); 3 nodes): 3 site(s): changed path `read` → `check` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 3 changed call targets); to confirm it: `s.changed(after::shop::stmt_block_old, ""); s.changed("shop::stmt_ufn_old", ""); s.changed("shop::stmt_own_old", "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 3 changed call targets); to confirm it: `s.rewritten(|| before::shop::read, || after::shop::check, "");`
       no template: error[E0425]: cannot find function `read` in this scope
       in: shop::stmt_block_old, shop::stmt_own_old, shop::stmt_ufn_old
       affected bodies: shop::stmt_block_old, shop::stmt_own_old, shop::stmt_ufn_old

@@ -50,7 +50,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       not explained by its claims: `shop::big` (src/lib.rs:1): MIR changes: the same MIR text; a changed callee: `shop::big::{closure#0}`
       not explained by its claims: `shop::big::{closure#0} |x| *x >= 9` (src/lib.rs:2): MIR changes
   changed lines: 2; stated: 0 (form: 0, sentence only: 0; 2 statements, 2 explain no line); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
-  i1 note on `#[same(shop::big)] fn same_0()`: a text states no line of Rust code (R130-1); it shows next to the entries of its place
+  i1 `#[same(shop::big)] fn same_0()` (claimed): a claim that is not proved states no line of Rust code (R130-1)
   what each statement proves:
   #[same(shop::big)] fn same_0 at .semilla/intent/step.rs:3 (i1): stated; only it explains 0 changed line(s)
   check: claimed: a raw pointer
@@ -63,7 +63,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::big`:
   ◆ f1 replace (i1; R90.2-2, 1 changed MIR element): changed operator `*x > 9` → `*x >= 9` at `shop::big/tail/args[0]/body` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `#[change(shop::big, reason = "")] fn big_sentence() {}`; a note of i1: a text states no line of Rust code (R130-1)
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.rewritten_in(after::shop::big, |x: _| *x > 9, |x: _| *x >= 9, "");`
       affected bodies: shop::big
       graph: same graph (the edit keeps the control flow)
       equivalence: `shop::big`: MIR changes: the same MIR text; a changed callee: `shop::big::{closure#0}`

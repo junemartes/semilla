@@ -47,7 +47,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   item `depot::guard!`:
   ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): changed macro `guard`: `macro_rules! guard { ($v:expr) => { if $v > 9 { return 0; } }; }` → [1] [declaration · code different]
         [1] macro_rules! guard { ($v:expr) => { if $v > 9 { return 0; } if $v == 5 { return 5; } }; }
-      proposed by Semilla, not confirmed by the agent: syntax only (declaration), and Semilla did not compare its compiled code (`code different`); to confirm it: `s.changed("depot::guard!", "");`
+      proposed by Semilla, not confirmed by the agent: syntax only (declaration), and Semilla did not compare its compiled code (`code different`); to confirm it: `s.new_construct("depot::guard!", "changed macro 'guard': 'macro_rules! guard { ($v:expr) => { if $v > 9 { return 0; } }; }' → ' macro_rules! guard { ($v:expr) => { if $v > 9 { return 0; } if $v == 5 { return 5; …", "");`
       affected bodies: depot::limit
       graph: +1 branch (`guard!(v): v == 5`), +3 arrows, −1 arrow
       control flow: + branch `guard!(v): v == 5` (src/lib.rs:13): false → return, true → return

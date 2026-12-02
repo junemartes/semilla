@@ -51,7 +51,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   transformations:
   item `depot::total`:
   ◆ f1 extract (Semilla; R95.4-1, the MIR of `<depot::Food as depot::Tax>::rate` put in at the call is the MIR of the old code (2 element place(s) explained); the impl method that rustc resolves for the call of `<depot::Food as depot::Tax>::rate` (R95.4-1)): changed expression `f.0.wrapping_mul(3)` → `f.rate()` at `depot::total/tail/lhs` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.changed(after::depot::total, "");`
+      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.rewritten_in(after::depot::total, |f: &before::depot::Food| f.0.wrapping_mul(3), |f: &after::depot::Food| f.rate(), "");`
       affected bodies: depot::total
       graph: no change after the check: the check of the extract explains 6 graph change(s)
       equivalence: MIR changes

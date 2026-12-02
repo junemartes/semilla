@@ -159,7 +159,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   syntax only:
   item `shop::x12!`:
   ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): changed macro `x12`: `macro_rules! x12 { ($e:expr) => { x11!($e) ^ x11!($e) }; }` → `macro_rules! x12 { ($e:expr) => { x11!($e) | x11!($e) }; }` [declaration · code different]
-      proposed by Semilla, not confirmed by the agent: syntax only (declaration), and Semilla did not compare its compiled code (`code different`); to confirm it: `s.changed("shop::x12!", "");`
+      proposed by Semilla, not confirmed by the agent: syntax only (declaration), and Semilla did not compare its compiled code (`code different`); to confirm it: `s.new_construct("shop::x12!", "changed macro 'x12': 'macro_rules! x12 { ($e:expr) => { x11!($e) ^ x11!($e) }; }' → 'macro_rules! x12 { ($e:expr) => { x11!($e) | x11!($e) }; }'", "");`
       affected bodies: shop::mix
       expansion: `x12!(v)` at `shop::mix/tail` (src/lib.rs:68): expansion changed: the text is too large for the fact rules (over 50 kB): `^ (v.wrapping_add·2048(1) ^ v.wrapping_add·2049(1) ^` → `| v.wrapping_add·2048(1) ^ v.wrapping_add·2049(1) ^` (line 1026), `(v.wrapping_add·4094(1) ^ v.wrapping_add·4095(1))))))))))))` → `(v.wrapping_add·4094(1) ^ v.wrapping_add·4095(1)))))))))))` (line 2051) (a large text: 2052 → 2051 lines, 191.5 kB → 191.4 kB; 2 changed parts; the full text: semilla expand src/lib.rs:68 --step 0)
       expanded code: open: a changed definition on its chain (`x12`: the `macro_rules!` definition at src/lib.rs:61 changes): `v  .wrapping_add ( 1 ) … ^` → `v  .wrapping_add ( 1 ) … |` in the expanded code of `x12!` at src/lib.rs:68; a proposal, not a guarantee (R119-10)

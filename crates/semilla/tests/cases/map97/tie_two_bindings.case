@@ -68,6 +68,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     cause (f1): a tie: 1 candidates for one pair, and no statement decides it
     nearest statement: i1 `#[rewrite(shop::f)] fn swap()`: false (a claim that is not proved does not state the entry)
     to explain it: two bindings of `#[rewrite] fn swap` fit one site of `shop::f`: `#[rewrite(after::shop::f)] fn f_rewrite() { (|x: u32, y: u32| (x ^ y), |x: u32, y: u32| (y ^ x)) }`
+    to explain it: `s.rewritten_in(after::shop::f, |x: u32, y: u32| (x ^ y).rotate_left(3), |y: u32, x: u32| (y ^ x).rotate_left(3) | 1, "");`
   control flow: 1 body
     shop::f (src/lib.rs:1): same graph (the edit keeps the control flow); MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`

@@ -2,7 +2,7 @@ note: R112.2-1, a fact waits before the record of the compiler: the early map of
 option: --intent
 option: .semilla/intent/step.rs
 option: --early-map
-must_match: a1\): note
+must_match: a1\): removed
 must_match: a2\): the form holds
 must_match: a3\): the form holds
 must_match: a4\): the form holds
@@ -86,9 +86,7 @@ build check: passes (the build of the compiled check)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
   facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
-  ✓ a1 change: `shop::fee` "The fee is half." (holds: the behavior of existing code can change in each item; covers 1 fact(s) in 1 item(s) with 2 changed line(s))
-      places: shop::fee/tail/rhs
-      entries, in the list below: f3
+  · a1 change: `shop::fee` "The fee is half." (removed: a text on Rust code is not a statement of the language (R130-1))
   ✓ a2 same: rewrite `fn count__rewritten_1` (the closure form, .semilla/intent/step.rs) (holds: the closure pair fits 1 site(s) by the syntax, each with one binding (R110.1-1): `shop::count` (src/lib.rs:-11))
       places: shop::count/tail/rhs
       entries, in the list below: f2
@@ -99,7 +97,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       places: shop::limit, shop::cap
       entries, in the list below: f1, f5
   intent (1 claim(s), 3 hint(s); a claim is a proof only if it is proved):
-  · i1 `#[change(shop::fee)] fn fee__changed_1()` (.semilla/intent/step.rs:3) (reason = "The fee is half."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of a file that is not Rust code in its scope that nothing else explains, and on Rust code it is a note that covers no line (R130-1)
+  · i1 `#[change(shop::fee)] fn fee__changed_1()` (.semilla/intent/step.rs:3) (reason = "The fee is half."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of a file that is not Rust code in its scope that nothing else explains, and on Rust code it is not a statement of the language: it covers no line (R130-1)
   · i2 `#[rewrite()] fn count__rewritten_1()` (.semilla/intent/step.rs:8): hint: the check of `--same 'rewrite fn count__rewritten_1 in .semilla/intent/step.rs'` holds (fact a2 of the agent: holds: the closure pair fits 1 site(s) by the syntax, each with one binding (R110.1-1): `shop::count` (src/lib.rs:-11)); a hint pairs the old and the new code and explains no body: a claim states the behavior
   · i3 `#[rewrite()] fn same__rewritten_1()` (.semilla/intent/step.rs:13): hint: the check of `--same 'rewrite fn same__rewritten_1 in .semilla/intent/step.rs'` holds (fact a3 of the agent: holds: the closure pair fits 1 site(s) by the syntax, each with one binding (R110.1-1): `shop::same` (src/lib.rs:-15)); a hint pairs the old and the new code and explains no body: a claim states the behavior
   · i4 `#[rename(shop::limit, shop::cap)] fn cap__became_1()` (.semilla/intent/step.rs:22): hint: the check of `--same 'rename shop::limit shop::cap'` holds (fact a4 of the agent: holds: Semilla derives the rename from the syntax tree); a hint pairs the old and the new code and explains no body: a claim states the behavior
@@ -109,11 +107,10 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       MIR changes with no claim: `shop::fee` (src/lib.rs:6): the full compare: `#[same(shop::fee)] fn fee_same() {}`; a difference: `#[change(shop::fee)] fn fee_change(x: u32) -> bool { … }` or `#[different(shop::fee)] fn fee_different() -> bool { … }`
       MIR changes with no claim: `shop::same` (src/lib.rs:14): the full compare: `#[same(shop::same)] fn same_same() {}`; a difference: `#[change(shop::same)] fn same_change(c_before: &before::shop::Cart, c_after: &after::shop::Cart, d_before: &before::shop::Cart, d_after: &after::shop::Cart) -> bool { … }` or `#[different(shop::same)] fn same_different() -> bool { … }`
   changed lines: 8; stated: 6 (form: 6, sentence only: 0; 4 statements, 1 explain no line); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); changed nodes: 3 in 5 entries, 3 real edits, 0 not mapped; control-flow changes: 2 in entries (1 implicit), 0 in the section of R92.4-1
-  a1 note on `shop::fee`: a text states no line of Rust code (R130-1); it shows next to the entries of its place
+  a1 removed: a text on Rust code is not a statement of the language (R130-1): it states no line and Semilla does not check it; state each edit with its form (the statement that the proposal of the place prints), or with `s.new_construct` when no form exists; a text states only a file that is not Rust code (R130-2) (`shop::fee`)
   what each statement proves:
-  s.changed at .semilla/intent/step.rs:3 (group `fee`, a1): note; only it explains 0 changed line(s)
-  check: a note on the place (the behavior of existing code can change in each item): a text states no line of Rust code (R130-1); state each edit of the place with its form, or with `s.new_construct` when no form exists
-  causes: no control-flow change; 0 indirect difference(s) name it as a possible cause
+  s.changed at .semilla/intent/step.rs:3 (group `fee`, a1): removed; only it explains 0 changed line(s)
+  cause: a text on Rust code is not a statement of the language (R130-1): it states no line and Semilla does not check it; state each edit with its form (the statement that the proposal of the place prints), or with `s.new_construct` when no form exists; a text states only a file that is not Rust code (R130-2)
   s.rewritten at .semilla/intent/step.rs:8 (group `count`, a2): the form holds; only it explains 2 changed line(s): src/lib.rs:11, src/lib.rs:-11
   check: the closure pair fits 1 site(s) by the syntax, each with one binding (R110.1-1): `shop::count` (src/lib.rs:-11); case table: 2 removed, 2 new
   judgment: not decided: no compiled form of the fact: no site: no changed body of the scope has the old closure body with a binding whose new code is the new closure body (R97.5-1)
@@ -140,8 +137,8 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: ~ check `overflow: c.items.len() + 1` → `overflow: c.items.len() + 2` (src/lib.rs:-11, src/lib.rs:11)
       equivalence: MIR changes
   item `shop::fee`:
-  ◆ f3 replace (a1; R90.2-2, 1 changed MIR element): changed literal `10` → `20` at `shop::fee/tail/rhs` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.changed(after::shop::fee, "");`; a note of a1: a text states no line of Rust code (R130-1)
+  ◆ f3 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `10` → `20` at `shop::fee/tail/rhs` [semantics · code different]
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.rewritten_in(after::shop::fee, || 10, || 20, "");`
       affected bodies: shop::fee
       graph: same graph (the edit keeps the control flow)
       equivalence: MIR changes
@@ -173,21 +170,22 @@ remaining diff: 0 hunk(s), 0 of 8 changed line(s) with no proposal; 2 proposed b
 === stderr
 pass A: the map; the compiled check runs (this text is not final: the final text of the step follows)
   facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
-  … a1 change: `shop::fee` "The fee is half." (not placed: `shop::fee` has no item of the compiler yet; waits for the front end: the name needs the record of the compiler for the old version (R112.2-1))
+  · a1 change: `shop::fee` "The fee is half." (removed: a text on Rust code is not a statement of the language (R130-1))
   … a2 same: rewrite `fn count__rewritten_1` (the closure form, .semilla/intent/step.rs) (not placed: no site by the syntax (R110.1-1): the closure fits `shop::count` (src/lib.rs:-11) by the syntax; the fit needs the meaning of the name `len`; waits for the front end: the name needs the record of the compiler for the old version (R112.2-1))
   … a3 same: rewrite `fn same__rewritten_1` (the closure form, .semilla/intent/step.rs) (not placed: no site by the syntax (R110.1-1): the closure fits `shop::same` (src/lib.rs:-15) by the syntax; the fit needs the definition of the type of a hole; waits for the front end: the name needs the record of the compiler for the old version (R112.2-1))
   … a4 same: rename shop::limit shop::cap (not placed: `shop::limit` → `shop::cap` has no item of the compiler yet; waits for the front end: the name needs the record of the compiler for the old version (R112.2-1))
   intent (1 claim(s), 3 hint(s); a claim is a proof only if it is proved):
-  · i1 `#[change(shop::fee)] fn fee__changed_1()` (.semilla/intent/step.rs:3) (reason = "The fee is half."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of a file that is not Rust code in its scope that nothing else explains, and on Rust code it is a note that covers no line (R130-1)
+  · i1 `#[change(shop::fee)] fn fee__changed_1()` (.semilla/intent/step.rs:3) (reason = "The fee is half."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of a file that is not Rust code in its scope that nothing else explains, and on Rust code it is not a statement of the language: it covers no line (R130-1)
   ? i2 `#[rewrite()] fn count__rewritten_1()` (.semilla/intent/step.rs:8): pending: the check of `--same 'rewrite fn count__rewritten_1 in .semilla/intent/step.rs'` waits for the front end (fact a2 of the agent: not placed: no site by the syntax (R110.1-1): the closure fits `shop::count` (src/lib.rs:-11) by the syntax; the fit needs the meaning of the name `len`; waits for the front end: the name needs the record of the compiler for the old version (R112.2-1))
   ? i3 `#[rewrite()] fn same__rewritten_1()` (.semilla/intent/step.rs:13): pending: the check of `--same 'rewrite fn same__rewritten_1 in .semilla/intent/step.rs'` waits for the front end (fact a3 of the agent: not placed: no site by the syntax (R110.1-1): the closure fits `shop::same` (src/lib.rs:-15) by the syntax; the fit needs the definition of the type of a hole; waits for the front end: the name needs the record of the compiler for the old version (R112.2-1))
   ? i4 `#[rename(shop::limit, shop::cap)] fn cap__became_1()` (.semilla/intent/step.rs:22): pending: the check of `--same 'rename shop::limit shop::cap'` waits for the front end (fact a4 of the agent: not placed: `shop::limit` → `shop::cap` has no item of the compiler yet; waits for the front end: the name needs the record of the compiler for the old version (R112.2-1))
   semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
     changed bodies: the coverage needs the compiled check of the step (phase 2)
   changed lines: 8; stated: 0 (form: 0, sentence only: 0; 4 statements, 4 explain no line); for Semilla: 8; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 8 (4 statements); no proposal: 0 (0 hunks); changed nodes: 3 in 4 entries, 0 real edits, 0 not mapped
+  a1 removed: a text on Rust code is not a statement of the language (R130-1): it states no line and Semilla does not check it; state each edit with its form (the statement that the proposal of the place prints), or with `s.new_construct` when no form exists; a text states only a file that is not Rust code (R130-2) (`shop::fee`)
   what each statement proves:
-  s.changed at .semilla/intent/step.rs:3 (group `fee`, a1): waits for the front end; only it explains 0 changed line(s)
-  cause: `shop::fee` has no item of the compiler yet; waits for the front end: the name needs the record of the compiler for the old version (R112.2-1)
+  s.changed at .semilla/intent/step.rs:3 (group `fee`, a1): removed; only it explains 0 changed line(s)
+  cause: a text on Rust code is not a statement of the language (R130-1): it states no line and Semilla does not check it; state each edit with its form (the statement that the proposal of the place prints), or with `s.new_construct` when no form exists; a text states only a file that is not Rust code (R130-2)
   s.rewritten at .semilla/intent/step.rs:8 (group `count`, a2): waits for the front end; only it explains 0 changed line(s)
   cause: no site by the syntax (R110.1-1): the closure fits `shop::count` (src/lib.rs:-11) by the syntax; the fit needs the meaning of the name `len`; waits for the front end: the name needs the record of the compiler for the old version (R112.2-1)
   s.rewritten at .semilla/intent/step.rs:13 (group `same`, a3): waits for the front end; only it explains 0 changed line(s)
@@ -202,13 +200,13 @@ pass A: the map; the compiled check runs (this text is not final: the final text
   syntax only:
   item `shop::count`:
   ◆ f2 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): changed literal `1` → `2` at `shop::count/tail/rhs` [semantics · pending]
-      proposed by Semilla, not confirmed by the agent: no compiled code: Semilla cannot check the shape of the control flow (semantics with no MIR element); to confirm it: `s.changed("shop::count", "");`
+      proposed by Semilla, not confirmed by the agent: no compiled code: Semilla cannot check the shape of the control flow (semantics with no MIR element); to confirm it: `s.rewritten(|| 1, || 2, "");`
   item `shop::fee`:
   ◆ f3 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): changed literal `10` → `20` at `shop::fee/tail/rhs` [semantics · pending]
-      proposed by Semilla, not confirmed by the agent: no compiled code: Semilla cannot check the shape of the control flow (semantics with no MIR element); to confirm it: `s.changed("shop::fee", "");`
+      proposed by Semilla, not confirmed by the agent: no compiled code: Semilla cannot check the shape of the control flow (semantics with no MIR element); to confirm it: `s.rewritten(|| 10, || 20, "");`
   item `shop::same`:
   ◆ f4 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): changed operator `c == d` → `c != d` at `shop::same/tail` [semantics · pending]
-      proposed by Semilla, not confirmed by the agent: no compiled code: Semilla cannot check the shape of the control flow (semantics with no MIR element); to confirm it: `s.changed("shop::same", "");`
+      proposed by Semilla, not confirmed by the agent: no compiled code: Semilla cannot check the shape of the control flow (semantics with no MIR element); to confirm it: `s.rewritten(|| c == d, || c != d, "");`
   cover: each of the 8 changed line(s) is in a fact
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
   note: the scope `after::shop::cap` of a statement waits for the compiled check (R106.15-1): the item tree of pass A gives no single item of the source for it (a name through a macro, a `cfg` condition, a trait method, or a path of its body that the tree does not resolve)
@@ -219,7 +217,7 @@ pass A: end of the map
 === positions
 ◆ f2 replace (a2; R90.2-2, 1 changed MIR element): changed literal `1` → `2` at `shop::count/tail/rhs` [semantics · code different]
     lines: src/lib.rs:11, src/lib.rs:-11
-◆ f3 replace (a1; R90.2-2, 1 changed MIR element): changed literal `10` → `20` at `shop::fee/tail/rhs` [semantics · code different]
+◆ f3 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `10` → `20` at `shop::fee/tail/rhs` [semantics · code different]
     lines: src/lib.rs:7, src/lib.rs:-7
 ◆ f4 replace (a3; R97.3-1, the form of `fn same__rewritten_1` holds at 1 site(s): `shop::same` (src/lib.rs:15); 1 case(s): 1 changed (form); at the first site the parameter `c` binds to `c`, the parameter `d` binds to `d`; a real edit that the statement states (statement 2)): changed operator `c == d` → `c != d` at `shop::same/tail` [semantics · code different]
     lines: src/lib.rs:15, src/lib.rs:-15

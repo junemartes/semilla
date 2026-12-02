@@ -55,6 +55,10 @@ impl StepRun<'_> {
         let false_facts: Vec<&semilla_core::AgentFact> = report.agent_facts.iter().filter(|fact| fact.rejects()).collect();
         let intent_only = self.intent_only(report, &false_facts);
         put_fact_marks(&mut text, &false_facts, &mut fix.corrected);
+        // [R130-1] A text on Rust code is no statement: the command to run again omits it.
+        fix.corrected
+            .change
+            .retain(|option| !report.agent_facts.iter().any(|fact| fact.removed() && fact.options.contains(option)));
         self.put_other_marks(&mut text, report, &mut fix);
         // C3: the facts first, and the command to run again on the last line.
         text.push('\n');
@@ -294,15 +298,7 @@ impl StepRun<'_> {
 /// to run again.
 fn put_fact_marks(text: &mut String, false_facts: &[&semilla_core::AgentFact], corrected: &mut StepRequest) {
     for fact in false_facts {
-        put_line(
-            text,
-            &format!(
-                "  ✗ fact {} of the agent is false: `--{} '{}'`",
-                fact.id,
-                fact.kind,
-                fact.options.join("', '")
-            ),
-        );
+        put_line(text, &format!("  ✗ {}", fact.false_line()));
         corrected.same.retain(|option| fact.kind != "same" || !fact.options.contains(option));
         corrected.change.retain(|option| fact.kind != "change" || !fact.options.contains(option));
     }

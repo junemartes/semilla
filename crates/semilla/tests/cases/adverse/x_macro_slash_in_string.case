@@ -27,7 +27,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   syntax only:
   item `depot::s!#0`:
   ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): changed macro call `s!( "a", "// b", )` → `s!( "a", "// c", )` (makes: `pub const S`) [declaration · code different]
-      proposed by Semilla, not confirmed by the agent: syntax only (declaration), and Semilla did not compare its compiled code (`code different`); to confirm it: `s.changed("depot::s!#0", "");`
+      proposed by Semilla, not confirmed by the agent: syntax only (declaration), and Semilla did not compare its compiled code (`code different`); to confirm it: `s.new_construct("depot::s!#0", "changed macro call 's!( \"a\", \"// b\", )' → 's!( \"a\", \"// c\", )' (makes: 'pub const S')", "");`
       affected bodies: depot::S
       expansion: `s!( "a", "// c", )` at `depot::s!#0` (src/lib.rs:2): expansion changed: value of `depot::S` changed: &["a", "// b"] → &["a", "// c"] (the public API can change: a different crate can use the item) [semantics]
       expanded code: open: it comes from f1, and no fact explains f1: `pub const S : &[&str ] = … "// b" ]  ;` → `pub const S : &[&str ] = … "// c" ]  ;` in the expanded code of `s!` at src/lib.rs:2 (R119-10)

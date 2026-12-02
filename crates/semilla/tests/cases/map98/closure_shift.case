@@ -27,7 +27,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::total`:
   ◆ f1 replace (Semilla; R90.2-2, 5 changed MIR elements; the compiled code of this entry and of f2 shares a changed MIR element (R106.12-1)): changed expression `v.iter()` → `v.iter().filter(|x| **x > 1)` at `depot::total/tail/recv/recv` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 3 point(s) come in (graph: +1 call (`<Iter<'_, u32> as Iterator>::filter::<{closure#0}> (trait default)`), +1 body, +1 return, 2 changed call targets, +3 arrows, −1 arrow); to confirm it: `s.changed(after::depot::total, "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 3 point(s) come in (graph: +1 call (`<Iter<'_, u32> as Iterator>::filter::<{closure#0}> (trait default)`), +1 body, +1 return, 2 changed call targets, +3 arrows, −1 arrow); to confirm it: `s.rewritten_in(after::depot::total, |v: &[u32]| v.iter(), |v: &[u32]| v.iter().filter(|x| **x > 1), "");`
       affected bodies: depot::total (with 1 other edit of this body)
       graph: +1 call (`<Iter<'_, u32> as Iterator>::filter::<{closure#0}> (trait default)`), +1 body, +1 return, 2 changed call targets, +3 arrows, −1 arrow
       control flow: + call `<Iter<'_, u32> as Iterator>::filter::<{closure#0}> (trait default)` (src/lib.rs:2): return → call `<Filter<Iter<'_, u32>, {closure#0}> as Iterator>::map::<u32, {closure#1}> (trait default)`
@@ -38,7 +38,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       equivalence: `depot::total`: MIR changes alone; the body: MIR changes
       equivalence: `depot::total::{closure#1} |x| if *x > 5 { x * 2 } else { 0 }`: MIR changes alone; the body: MIR changes (the same line for f2)
   ◆ f2 replace (Semilla; R90.2-2, 9 changed MIR elements; the compiled code of this entry and of f1 shares a changed MIR element (R106.12-1)): changed if: `x * 2` → `if *x > 5 { x * 2 } else { 0 }` at `depot::total/tail/recv/args[0]/body` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 1 point(s) come in (graph: +1 branch (`*x > 5`), +3 arrows, −1 arrow); to confirm it: `s.changed(after::depot::total, "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 1 point(s) come in (graph: +1 branch (`*x > 5`), +3 arrows, −1 arrow); to confirm it: `s.rewritten_in(after::depot::total, |x: _| x * 2, |x: _| if *x > 5 { x * 2 } else { 0 }, "");`
       affected bodies: depot::total (with 1 other edit of this body)
       graph: +1 branch (`*x > 5`), +3 arrows, −1 arrow
       control flow: + branch `*x > 5` (src/lib.rs:2): false → return, true → call `<&u32 as Mul<u32>>::mul`

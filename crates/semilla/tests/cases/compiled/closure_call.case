@@ -27,16 +27,16 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   transformations:
   item `depot::apply`:
   ◆ f1 extract (Semilla; R95.6-1, a part of the extract of `depot::apply::{closure#0}` (R95.6-1); the compiled code of this entry and of f3 is one extract that Semilla derives (R106.13-1)): deleted statement `v ^ 1` at `depot::apply/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.changed(after::depot::apply, "");`
+      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.new_construct("depot::apply", "deleted statement 'v ^ 1' at 'depot::apply/tail'", "");`
       affected bodies: depot::apply (with 2 other edits of this body)
       equivalence: MIR changes
   ◆ f2 extract (Semilla; R95.6-1, a part of the extract of `depot::apply::{closure#0}` (R95.6-1); the compiled code of this entry and of f3 is one extract that Semilla derives (R106.13-1)): added `let` `let f = |x: u32| x ^ 1;` at `depot::apply/S0` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.changed(after::depot::apply, "");`
+      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.new_construct("depot::apply", "added 'let' 'let f = |x: u32| x ^ 1;' at 'depot::apply/S0'", "");`
       affected bodies: depot::apply (with 2 other edits of this body)
       graph: no change after the check: the check of the extract explains 3 graph change(s)
       equivalence: MIR changes
   ◆ f3 extract (Semilla; R95.6-1, the MIR of `depot::apply::{closure#0}` put in at the call is the MIR of the old code (1 element place(s) explained); the closure with 0 capture(s), 0 by reference, called in the body (R95.6-1); the compiled code of this entry and of f1, f2 is one extract that Semilla derives (R106.13-1)): added statement `f(v)` at `depot::apply/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.changed(after::depot::apply, "");`
+      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.new_construct("depot::apply", "added statement 'f(v)' at 'depot::apply/tail'", "");`
       affected bodies: depot::apply (with 2 other edits of this body)
       graph: no change after the check: the check of the extract explains 4 graph change(s)
       equivalence: MIR changes

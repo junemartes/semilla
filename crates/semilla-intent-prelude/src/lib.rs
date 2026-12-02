@@ -54,8 +54,10 @@
 //! (the feature `extra`); `--features extra` on `semilla step` checks it".
 //!
 //! A spotlight (a change that Semilla does not check, such as a build setting) is a proposal: it
-//! never rejects a step. Its reason confirms it: [`Step::reason_for`] in the file, or the option
-//! `--reason 'KEY=TEXT'`, with the key that the output prints after "it needs a reason:".
+//! never rejects a step. A spotlight with a changed line of Rust code prints the form of its
+//! edit: the form confirms it. Each other spotlight (a file mode, a file that is not Rust code)
+//! prints [`Step::reason_for`]: the reason confirms it, in the file or with the option
+//! `--reason 'KEY=TEXT'`. A reason on Rust code confirms nothing (R130-1): it states no line.
 //!
 //! A body holds only these calls. An `if`, a loop, a `let`, a call of a helper, or a macro is an
 //! error (`S0140`): Semilla reads this file and does not run it.
@@ -147,7 +149,8 @@
 //!   each part of the output and in each run of the same file.
 //! - The result of the form check: `the form holds` (the sites fit, the pair holds, the thing is
 //!   present); `stated` (a text on a file that is not Rust code: Semilla has no form check for
-//!   it); `note` (a text on Rust code: it covers no line, R130-1); `new construct` (R130-4: the
+//!   it); `removed` (a text on Rust code: it is not a statement of the language, and it states no line,
+//!   rejects no step, and changes no other statement, R130-1); `new construct` (R130-4: the
 //!   lines have no form and no check); `false` (the form does not hold: no site, not a pair, not
 //!   present); `not checked` (the file has a compiler error that does not touch this statement,
 //!   and Semilla has no data for it); `shown` (the intent).
@@ -353,23 +356,26 @@ impl Step {
         let _ = text;
     }
 
-    /// A text on a place: it states the lines of a file that is not Rust code.
+    /// A text on a file that is not Rust code (a guide, a data file): it states the lines of that
+    /// file. Use it only there.
     ///
-    /// **What it means.** The file `item` changes, and `why` says how. A text is a reason, never a
-    /// statement of Rust code (R130-1): on Rust code (a path, an item, a module, a Rust file) the
-    /// statement is a note. A note shows next to the entries of its place, covers no line, and
-    /// changes no count of "stated": state each edit of the place with its form, or with
-    /// [`Step::new_construct`] when no form exists. A Cargo manifest is no free text: state a
-    /// dependency or a feature with its form ([`Step::dependency_added`], [`Step::feature_added`]).
+    /// **What it means.** The file `item` changes, and `why` says how. A file that is not Rust code
+    /// has no form, so its text is its statement (R130-2). On Rust code (a path, an item, a
+    /// module, a Rust file) a text is not a statement of the language (R130-1): state each edit
+    /// with its form, or with [`Step::new_construct`] when no form exists. A Cargo manifest is no
+    /// free text: state a dependency or a feature with its form ([`Step::dependency_added`],
+    /// [`Step::feature_added`]).
     ///
-    /// **What Semilla checks.** The place is present in a tree and has an edit (else `false`). On a
-    /// file that is not Rust code the result is `stated`; on Rust code it is `note`. A file is
-    /// Rust code when a tree says so: its name ends with `.rs`, a target or a module of cargo
-    /// reaches it, or it is Rust code that the loader does not parse (a build script, an example).
+    /// **What Semilla checks.** The place is present in a tree and has an edit (else `false`); the
+    /// result is `stated`. On Rust code the result is `removed`: the call states no line, changes
+    /// no count, rejects no step, and its message names the forms to use. A file is Rust code when
+    /// a tree says so: its name ends with `.rs`, a target or a module of cargo reaches it, it is
+    /// Rust code that the loader does not parse (a build script, an example), or `include!` reads
+    /// it.
     ///
     /// **What the output shows.** The lines of the file that only this statement explains (in the
     /// count line: `sentence only`), the result, and the judgment `not decided: a text has no form
-    /// check`; for a note, the line `a note of aN` below each entry of its place.
+    /// check`.
     ///
     /// ```
     /// # extern crate semilla_intent_prelude as semilla_intent;
@@ -777,8 +783,9 @@ impl Step {
     ///
     /// **What Semilla checks.** Nothing of the reason: it is the text for the reviewer, the same
     /// as the option `--reason 'KEY=WHY'`. A key that no spotlight of the step has gets a note.
-    /// A reason is a text (R130-1): it states only the lines of a file that is not Rust code. On
-    /// Rust code it is a note, and the spotlight stays a proposal of Semilla.
+    /// A reason is a text (R130-2): use it only for a spotlight of a file that is not Rust code. On
+    /// Rust code it is not a statement of the language (the result `removed`, R130-1): the
+    /// spotlight stays a proposal of Semilla, with the form of its edit.
     ///
     /// **What the output shows.** The spotlight with the reason; its lines of a file that is not
     /// Rust code in the group "stated" (`sentence only`).

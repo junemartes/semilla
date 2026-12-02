@@ -36,13 +36,13 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::table!#0`:
   ◆ f2 replace (Semilla; R123-3, no checked configuration compiles the changed code (`#[cfg(windows)]` at src/lib.rs:5; not on this target), so Semilla did not compare the edit): changed macro call `table!( A = 1, )` → `table!( A = 2, )` (made: `pub const A`; makes no item in the checked configurations) [declaration · no compare]
-      proposed by Semilla, not confirmed by the agent: a spotlight: inactive code: no checked configuration compiles the changed code (`#[cfg(windows)]` at src/lib.rs:5; not on this target), so Semilla did not compare the edit; to confirm it: `s.reason_for("depot::table!#0", "");`
+      proposed by Semilla, not confirmed by the agent: a spotlight: inactive code: no checked configuration compiles the changed code (`#[cfg(windows)]` at src/lib.rs:5; not on this target), so Semilla did not compare the edit; to confirm it: `s.new_construct("depot::table!#0", "changed macro call 'table!( A = 1, )' → 'table!( A = 2, )' (made: 'pub const A'; makes no item in the checked configurations)", "");`
       expansion: `table!( A = 1, )` at `depot::table!#0` (src/lib.rs:-6): expansion removed: made `depot::A`
       expanded code: open: it comes from f2, and no fact explains f2: `pub const A : u32  =  1 ;` → (no node) in the expanded code of `table!` at src/lib.rs:6 (R119-10)
       note: no compare: no checked configuration compiles `depot::table!#0`
       ! spotlight: inactive code: no checked configuration compiles the changed code (`#[cfg(windows)]` at src/lib.rs:5; not on this target), so Semilla did not compare the edit; it needs a reason: --reason 'depot::table!#0=…'
   ◆ f1 replace (Semilla; R123-3, no checked configuration compiles): attributes of `depot::table!#0`: changed `#[cfg(unix)]` → `#[cfg(windows)]` [attribute · no compare]
-      proposed by Semilla, not confirmed by the agent: a spotlight: a changed `cfg` attribute (`cfg`); inactive code: no checked configuration compiles the changed code (`#[cfg(windows)]` at src/lib.rs:5; not on this target), so Semilla did not compare the edit; to confirm it: `s.reason_for("depot::table!#0", "");`
+      proposed by Semilla, not confirmed by the agent: a spotlight: a changed `cfg` attribute (`cfg`); inactive code: no checked configuration compiles the changed code (`#[cfg(windows)]` at src/lib.rs:5; not on this target), so Semilla did not compare the edit; to confirm it: `s.new_construct("depot::table!#0", "attributes of 'depot::table!#0': changed '#[cfg(unix)]' → '#[cfg(windows)]'", "");`
       note: no compare: no checked configuration compiles `depot::table!#0`
       ! spotlight: a changed `cfg` attribute (`cfg`); inactive code: no checked configuration compiles the changed code (`#[cfg(windows)]` at src/lib.rs:5; not on this target), so Semilla did not compare the edit; it needs a reason: --reason 'depot::table!#0=…'
   cover: each of the 4 changed line(s) is in a fact

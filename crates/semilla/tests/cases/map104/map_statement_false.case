@@ -62,26 +62,26 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::part_a`:
   ◆ f3 add (Semilla; R90.2-3, a body of the new MIR only): added `depot::part_a` [added · code different]
-      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `depot::part_a`; Semilla found no partner; to confirm it: `#[new(depot::part_a)] fn part_a_new() {}`; the statement a1 that names it is false: its places are a part of the rest (R106.2-3)
+      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `depot::part_a`; Semilla found no partner; to confirm it: `s.added(after::depot::part_a, "");`; the statement a1 that names it is false: its places are a part of the rest (R106.2-3)
       affected bodies: depot::part_a
       graph: +1 body, +1 call (`num::<impl u32>::rotate_left`), +1 return, +2 arrows
       control flow: + graph of `depot::part_a`: 3 points, 2 arrows (semilla expand --step 0)
   item `depot::part_b`:
   ◆ f4 add (Semilla; R90.2-3, a body of the new MIR only): added `depot::part_b` [added · code different]
-      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `depot::part_b`; Semilla found no partner; to confirm it: `#[new(depot::part_b)] fn part_b_new() {}`; the statement a1 that names it is false: its places are a part of the rest (R106.2-3)
+      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `depot::part_b`; Semilla found no partner; to confirm it: `s.added(after::depot::part_b, "");`; the statement a1 that names it is false: its places are a part of the rest (R106.2-3)
       affected bodies: depot::part_b
       graph: +1 body, +1 call (`num::<impl u32>::count_ones`), +1 return, +2 arrows
       control flow: + graph of `depot::part_b`: 3 points, 2 arrows (semilla expand --step 0)
   item `depot::total`:
   ◆ f1 delete (Semilla; R90.2-3, 1 removed MIR element): deleted statement `a.wrapping_add(b)` at `depot::total/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: points go away here (−1 call (`num::<impl u32>::wrapping_add`), −2 arrows) and other points come in at the same place (f2: +2 calls, +3 arrows); to confirm it: `#[change(depot::total, reason = "")] fn total_sentence() {}`; the statement a1 that names it is false: its places are a part of the rest (R106.2-3)
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: points go away here (−1 call (`num::<impl u32>::wrapping_add`), −2 arrows) and other points come in at the same place (f2: +2 calls, +3 arrows); to confirm it: `s.new_construct("depot::total", "deleted statement 'a.wrapping_add(b)' at 'depot::total/tail'", "");`; the statement a1 that names it is false: its places are a part of the rest (R106.2-3)
       affected bodies: depot::total (with 1 other edit of this body)
       graph: −1 call (`num::<impl u32>::wrapping_add`), −2 arrows
       control flow: − call `num::<impl u32>::wrapping_add` (src/lib.rs:-2): return → return
       control flow: − arrow entry (src/lib.rs:-1) → call `num::<impl u32>::wrapping_add` (src/lib.rs:-2)
       equivalence: MIR changes
   ◆ f2 add (Semilla; R90.2-3, 3 new MIR elements): added statement `part_a(a) ^ part_b(b)` at `depot::total/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: points come in here (+2 calls, +3 arrows) and other points go away at the same place (f1: −1 call (`num::<impl u32>::wrapping_add`), −2 arrows); to confirm it: `#[change(depot::total, reason = "")] fn total_sentence() {}`; the statement a1 that names it is false: its places are a part of the rest (R106.2-3)
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: points come in here (+2 calls, +3 arrows) and other points go away at the same place (f1: −1 call (`num::<impl u32>::wrapping_add`), −2 arrows); to confirm it: `s.new_construct("depot::total", "added statement 'part_a(a) ^ part_b(b)' at 'depot::total/tail'", "");`; the statement a1 that names it is false: its places are a part of the rest (R106.2-3)
       affected bodies: depot::total (with 1 other edit of this body)
       graph: +2 calls, +3 arrows
       control flow: + call `part_a` (src/lib.rs:2): return → call `part_b`

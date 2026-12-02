@@ -69,7 +69,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
         -     let line = Span::call_site().line() as u32;
         +     let line = Span::call_site().line() as u32 + 1;
   ◆ f1 replace (Semilla; R90.2-2, 2 changed MIR elements): changed expression `Span::call_site().line() as u32` → `Span::call_site().line() as u32 + 1` at `depot::here/S0/init` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 2 point(s) come in (graph: +1 overflow check (implicit), +1 panic (implicit), +3 arrows (implicit), −1 arrow (implicit)); to confirm it: `s.changed("depot::here", "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 2 point(s) come in (graph: +1 overflow check (implicit), +1 panic (implicit), +3 arrows (implicit), −1 arrow (implicit)); to confirm it: `s.rewritten_in(after::depot::here, || Span::call_site().line() as u32, || Span::call_site().line() as u32 + 1, "");`
       affected bodies: depot::here, shop::one
       graph: +1 overflow check (implicit), +1 panic (implicit), +3 arrows (implicit), −1 arrow (implicit)
       control flow: + check `overflow: Span::call_site().line() as u32 + 1` (depot/src/lib.rs:5): ok → call `Punct::new`, fail → panic `overflow`
@@ -90,7 +90,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   file `shop/src/lib.rs`:
   ◆ f5 replace (Semilla; R90.3-2, no changed node (the fact of today)): comment in `shop/src/lib.rs`: added `// The line of the call is in its value.` [docs · no code]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit with no change of the compiled code; to confirm it: `s.changed("shop/src/lib.rs", "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit with no change of the compiled code; to confirm it: `s.new_construct("shop/src/lib.rs", "comment in 'shop/src/lib.rs': added '// The line of the call is in its value.'", "");`
   transformations:
   file `shop/src/lib.rs`:
   ◆ f4 same code (Semilla; R90.3-2, equal tokens (a new layout)): layout of `shop/src/lib.rs`: 1 changed line with equal tokens [layout · no code]

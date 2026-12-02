@@ -67,7 +67,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::check`:
   ◆ f1 delete (Semilla; R90.2-3, 4 removed MIR elements): deleted statement `if r.is_err() { unsafe { core::hint::unreachable_unchecked() } }` at `shop::check/S0` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: points go away here (−1 call (`Result::<(), u8>::is_err`), −1 branch (`r.is_err()`), −1 panic, −4 arrows) and other points come in at the same place (f3: +1 call (`Result::<(), u8>::unwrap_unchecked`), +2 arrows); to confirm it: `#[change(shop::check, reason = "")] fn check_sentence() {}`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: points go away here (−1 call (`Result::<(), u8>::is_err`), −1 branch (`r.is_err()`), −1 panic, −4 arrows) and other points come in at the same place (f3: +1 call (`Result::<(), u8>::unwrap_unchecked`), +2 arrows); to confirm it: `s.new_construct("shop::check", "deleted statement 'if r.is_err() { unsafe { core::hint::unreachable_unchecked() } }' at 'shop::check/S0'", "");`
       affected bodies: shop::check (with 2 other edits of this body)
       graph: −1 call (`Result::<(), u8>::is_err`), −1 branch (`r.is_err()`), −1 panic, −4 arrows
       control flow: − call `Result::<(), u8>::is_err` (src/lib.rs:-2): return → branch `r.is_err()`
@@ -77,7 +77,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       equivalence: MIR changes
       ! unsafe code: the changed body has an `unsafe` block
   ◆ f3 add (Semilla; R90.2-3, 1 new MIR element): added `unsafe` `unsafe { result.unwrap_unchecked() }` at `shop::check/S1` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: points come in here (+1 call (`Result::<(), u8>::unwrap_unchecked`), +2 arrows) and other points go away at the same place (f1: −1 call (`Result::<(), u8>::is_err`), −1 branch (`r.is_err()`), −1 panic, −4 arrows); to confirm it: `#[change(shop::check, reason = "")] fn check_sentence() {}`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: points come in here (+1 call (`Result::<(), u8>::unwrap_unchecked`), +2 arrows) and other points go away at the same place (f1: −1 call (`Result::<(), u8>::is_err`), −1 branch (`r.is_err()`), −1 panic, −4 arrows); to confirm it: `s.new_construct("shop::check", "added 'unsafe' 'unsafe { result.unwrap_unchecked() }' at 'shop::check/S1'", "");`
       affected bodies: shop::check (with 2 other edits of this body)
       graph: +1 call (`Result::<(), u8>::unwrap_unchecked`), +2 arrows
       control flow: + call `Result::<(), u8>::unwrap_unchecked` (src/lib.rs:3): return → return
@@ -104,9 +104,9 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
        unsafe { result.unwrap_unchecked() };
    }
     cause (f2): not mapped: the alignment gives no unique answer (R90.6-1)
-    to explain it: the check did not decide if the behavior changes: if it changes, --change 'shop::check=TEXT'; if it does not change, a `--same` fact (rename, move, or rewrite) that explains the edit (one statement for 3 places: f1, f2, f3)
+    to explain it: the check did not decide if the behavior changes: if it changes, the form of the edit that its proposal prints (`to confirm it`; a text on Rust code is not a statement, R130-1); if it does not change, a `--same` fact (rename, move, or rewrite) that explains the edit (one statement for 3 places: f1, f2, f3)
     to explain it: `#[same(shop::check)] fn check(r: Result<(), u8>) -> bool { after::shop::check(r) == before::shop::check(r) }`
-    to explain it: `#[change(shop::check, reason = "…")] fn check_sentence() {}` (a sentence: stated, not checked)
+    to explain it: `s.new_construct("shop::check", "added 'let' 'let result = r;' at 'shop::check/S0'", "");`
   control flow: 1 body
     shop::check (src/lib.rs:1): graph changes: +1 call, −1 branch, −1 call, −1 panic, +2 arrows, −4 arrows; MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`

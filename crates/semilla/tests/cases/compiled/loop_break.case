@@ -42,7 +42,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::find`:
   ◆ f1 add (Semilla; R90.2-3, 7 new MIR elements): added early exit `if v[i] == 9 { break; }` at `depot::find/S1/body/S1` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: the added statement brings `+1 branch (`v[i] == 9`)`; to confirm it: `s.changed(after::depot::find, "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: the added statement brings `+1 branch (`v[i] == 9`)`; to confirm it: `s.rewritten_in(after::depot::find, |v: &[u32], i: _| { if v[i] == 7 { break; } i += 1; }, |v: &[u32], i: _| { if v[i] == 7 { break; } if v[i] == 9 { break; } i += 1; }, "");`
       affected bodies: depot::find
       graph: +1 bounds check (implicit), +1 branch (`v[i] == 9`), +1 panic (implicit), +5 arrows (3 implicit), −1 arrow (implicit)
       control flow: + check `bounds: v[i]` (src/lib.rs:7): ok → branch `v[i] == 9`, fail → panic `bounds`

@@ -141,7 +141,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::stmts_block`:
   ◆ f1 replace (Semilla; R97.7-1, the same edit at 3 sites: the old and the new MIR are equal after a rename of the locals: `shop::stmts_block` (src/lib.rs:17), `shop::stmts_nested` (src/lib.rs:25), `shop::stmts_ufn` (src/lib.rs:32); 3 nodes): 3 site(s): changed literal `1` → `2` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.changed(after::shop::stmts_block, ""); s.changed("shop::stmts_nested", ""); s.changed("shop::stmts_ufn", "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.rewritten(|| 1, || 2, "");`
       no template: error[E0425]: cannot find function `read` in this scope
       in: shop::stmts_block, shop::stmts_nested, shop::stmts_ufn
       affected bodies: shop::stmts_block, shop::stmts_nested, shop::stmts_ufn

@@ -63,7 +63,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
             } else if w == 0 {
                 out.push(0);
             }
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: the added statement brings `+2 branches`; to confirm it: `s.changed(after::depot::keys, "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: the added statement brings `+2 branches`; to confirm it: `s.rewritten_in(after::depot::keys, |e2: _, e1: _| { let key = e2; e1; }, |w: u32, e2: _, e1: _, out: _| { if w > 0 { let key = e2; e1; } else if w == 0 { out.push(0); } }, "");`
       affected bodies: depot::keys
       graph: +2 branches, +1 call (`Vec::<u32>::push`), +6 arrows, −1 arrow
       control flow: + branch `w > 0` (src/lib.rs:13): false → branch `w == 0`, true → call `key_of`
@@ -74,10 +74,10 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   transformations:
   item `depot::keys`:
   ◆ f1 move (Semilla; R111.1-1, equal MIR of the node, and its control dependence changes: it moves from the block `depot::keys/S1/body` to the block `depot::keys/S1/body/S0/then`): moved statement `let key = key_of(*x);` from `depot::keys/S1/body/S0` to `depot::keys/S1/body/S0/then/S0` [semantics · code equal]
-      proposed by Semilla, not confirmed by the agent: a move under a new control dependence (R111.1-1): it moves from the block `depot::keys/S1/body` to the block `depot::keys/S1/body/S0/then`; to confirm it: `s.changed(after::depot::keys, "");`
+      proposed by Semilla, not confirmed by the agent: a move under a new control dependence (R111.1-1): it moves from the block `depot::keys/S1/body` to the block `depot::keys/S1/body/S0/then`; to confirm it: `s.new_construct("depot::keys", "moved statement 'let key = key_of(*x);' from 'depot::keys/S1/body/S0' to 'depot::keys/S1/body/S0/then/S0'", "");`
       equivalence: equivalent alone (proved by equal MIR); the body: MIR changes
   ◆ f2 move (Semilla; R111.1-1, equal MIR of the node, and its control dependence changes: it moves from the block `depot::keys/S1/body` to the block `depot::keys/S1/body/S0/then`): moved statement `out.push(key + w)` from `depot::keys/S1/body/S1` to `depot::keys/S1/body/S0/then/S1` [semantics · code equal]
-      proposed by Semilla, not confirmed by the agent: a move under a new control dependence (R111.1-1): it moves from the block `depot::keys/S1/body` to the block `depot::keys/S1/body/S0/then`; to confirm it: `s.changed(after::depot::keys, "");`
+      proposed by Semilla, not confirmed by the agent: a move under a new control dependence (R111.1-1): it moves from the block `depot::keys/S1/body` to the block `depot::keys/S1/body/S0/then`; to confirm it: `s.new_construct("depot::keys", "moved statement 'out.push(key + w)' from 'depot::keys/S1/body/S1' to 'depot::keys/S1/body/S0/then/S1'", "");`
       equivalence: equivalent alone (proved by equal MIR); the body: MIR changes
   cover: each of the 8 changed line(s) is in a fact
   map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)

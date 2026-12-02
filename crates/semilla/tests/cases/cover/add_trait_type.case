@@ -39,7 +39,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   syntax only:
   item `depot::Shape::Unit`:
   ◆ f1 add, syntax only (Semilla; R90.2-6, no MIR element; the matcher): added `depot::Shape::Unit` (the public API changes: a different crate can now use the item) [added · no code]
-      proposed by Semilla, not confirmed by the agent: a spotlight: a new item with an attribute that can change the behavior: `cfg` on `depot::Shape::Unit`; to confirm it: `s.reason_for("depot::Shape::Unit", "");`
+      proposed by Semilla, not confirmed by the agent: a spotlight: a new item with an attribute that can change the behavior: `cfg` on `depot::Shape::Unit`; to confirm it: `s.added(after::depot::Shape::Unit, "");`
       ! public API: the compare does not cover the code of a different crate
       ! spotlight: a new item with an attribute that can change the behavior: `cfg` on `depot::Shape::Unit`; it needs a reason: --reason 'depot::Shape::Unit=…'
   cover: each of the 4 changed line(s) is in a fact

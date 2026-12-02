@@ -87,7 +87,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       graph: same graph (the edit keeps the control flow)
       equivalence: MIR changes alone; the body: MIR changes
   ◆ f3 replace (Semilla; R90.2-2, 4 changed MIR elements): changed literal `"the values are {} and {}"` → `"the numbers are {} and {}"` at `probe::tests::first/S2/args[1]` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.changed("probe::tests::first", "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.rewritten_in(after::probe::tests::first, || assert!(low < high, "the values are {} and {}", low, high), || assert!(low < high, "the numbers are {} and {}", low, high), "");`
       affected bodies: probe::tests::first (with 2 other edits of this body)
       graph: same graph (the edit keeps the control flow)
       equivalence: MIR changes alone; the body: MIR changes

@@ -47,7 +47,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   file `tests/suite/beta.rs`:
   ◆ f1 replace (Semilla; R90.3-2, a file edit (no tree)): tests/suite/beta.rs: changed [file · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.changed("tests/suite/beta.rs", "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.new_construct("tests/suite/beta.rs", "tests/suite/beta.rs: changed", "");`
       affected bodies: suite::beta::four, suite::beta::six
       graph: no graph change of its own
       expansion: `assert_eq!(shop::double(3), 6)` at `beta (no item)` (tests/suite/beta.rs:3): expansion changed: changed literal `2` → `3` at `expansion/S0/body/S0/scrutinee/elems[0]/operand/args[0]` [semantics]; changed literal `4` → `6` at `expansion/S0/body/S0/scrutinee/elems[1]/operand` [semantics] (also the change of f2, f3)
@@ -57,13 +57,13 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       note: a source file of the test target `suite` (the compiler reads it; the compare of the compiled bodies covers its code; R107.2-1); the item that `#[test]` makes next to its item follows it (2 items, 4 bodies; R112.1-4)
   item `suite::beta::four`:
   ◆ f2 replace (Semilla; R90.3-2, no changed node (the fact of today)): the compiler reads this item from another file: `suite::beta::four` (tests/suite/beta.rs) [file · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.changed("suite::beta::four", "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.new_construct("tests/suite/beta.rs", "the compiler reads this item from another file: 'suite::beta::four' (tests/suite/beta.rs)", "");`
       affected bodies: suite::beta::four
       graph: no graph change of its own
       note: a source file of the test target `suite` (the compiler reads it; the compare of the compiled bodies covers its code; R107.2-1); the item that `#[test]` makes next to its item follows it (1 item, 2 bodies; R112.1-4) (the same line for f3)
   item `suite::beta::six`:
   ◆ f3 replace (Semilla; R90.3-2, no changed node (the fact of today)): the compiler reads this item from another file: `suite::beta::six` (tests/suite/beta.rs) [file · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.changed("suite::beta::six", "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.new_construct("tests/suite/beta.rs", "the compiler reads this item from another file: 'suite::beta::six' (tests/suite/beta.rs)", "");`
       affected bodies: suite::beta::six
       graph: no graph change of its own
       note: the same line as f2

@@ -92,7 +92,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       equivalence: MIR changes
   item `shop::tax`:
   ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `5` → `4` at `shop::tax/tail/rhs` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.changed(after::shop::tax, "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.rewritten_in(after::shop::tax, || 5, || 4, "");`
       affected bodies: shop::tax
       graph: same graph (the edit keeps the control flow)
       equivalence: MIR changes

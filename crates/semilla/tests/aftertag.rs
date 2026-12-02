@@ -204,7 +204,12 @@ fn one_commit_gets_one_step_and_the_reasons_come_later() {
             && out.contains("the keys of the open spotlights: `shop::host`"),
         "{out}"
     );
-    let out = run(repo, &["fact", "--commit", &short, "--change", "shop::cart::price=the price changes"], 1);
+    // [R130-1] A false fact of a form (a `--change` text on Rust code is removed, not false).
+    let out = run(
+        repo,
+        &["fact", "--commit", &short, "--same", "rename shop::cart::price shop::cart::cost"],
+        1,
+    );
     assert!(out.contains("rejected: nothing is added") && out.contains("is false"), "{out}");
     assert_eq!(note(repo, &commit), before);
     // The command of the tag output adds the reason. Then no item is open.
@@ -518,7 +523,7 @@ fn a_commit_with_a_note_keeps_it_and_again_makes_it_again() {
     // `--again` makes the note again: the facts and the reasons of the agent stay.
     let out = run(repo, &["tag", "--again"], 0);
     assert!(
-        out.starts_with("result: tagged after the commit · 1 step · ") && out.contains("✓ a1 change: `shop::total`"),
+        out.starts_with("result: tagged after the commit · 1 step · ") && out.contains("· a1 change: `shop::total`"),
         "{out}"
     );
     assert_eq!(note(repo, &commit)["steps"][0]["reasons"], stored["steps"][0]["reasons"]);

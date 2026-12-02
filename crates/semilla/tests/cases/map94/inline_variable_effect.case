@@ -37,7 +37,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::total`:
   ◆ f1 inline, the order can matter (Semilla; R94.3-2, the place where the value is evaluated moves: two parts that each can panic: `v.len() + a as usize` and `v.push(1)`; 2 nodes): inlined variable `s` = `v.len() + a as usize` (1 use) at `depot::total/S0` [move · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: a inline whose order can matter (the place where the value is evaluated moves: two parts that each can panic: `v.len() + a as usize` and `v.push(1)`); to confirm it: `s.changed("depot::total", "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: a inline whose order can matter (the place where the value is evaluated moves: two parts that each can panic: `v.len() + a as usize` and `v.push(1)`); to confirm it: `s.new_construct("depot::total", "inlined variable 's' = 'v.len() + a as usize' (1 use) at 'depot::total/S0'", "");`
       ! the compiled code changes: depot::total
       graph: 2 moved calls, +3 arrows (1 implicit), −3 arrows (2 implicit)
       control flow: ~ moved call `Vec::<u32>::push` (src/lib.rs:-3, src/lib.rs:2)

@@ -74,7 +74,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `a::scale`:
   ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `2` → `3` at `a::scale/tail/args[0]` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.changed(after::a::scale, "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.rewritten_in(after::a::scale, || 2, || 3, "");`
       affected bodies: a::scale
       graph: same graph (the edit keeps the control flow)
       equivalence: MIR changes

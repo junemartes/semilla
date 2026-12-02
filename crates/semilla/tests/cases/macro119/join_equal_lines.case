@@ -90,7 +90,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   syntax only:
   item `probe::unit!`:
   ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): changed macro `unit`: `macro_rules! unit { () => { 1 }; }` → `macro_rules! unit { () => { 2 }; }` [declaration · code different]
-      proposed by Semilla, not confirmed by the agent: syntax only (declaration), and Semilla did not compare its compiled code (`code different`); to confirm it: `s.changed("probe::unit!", "");`
+      proposed by Semilla, not confirmed by the agent: syntax only (declaration), and Semilla did not compare its compiled code (`code different`); to confirm it: `s.new_construct("probe::unit!", "changed macro 'unit': 'macro_rules! unit { () => { 1 }; }' → 'macro_rules! unit { () => { 2 }; }'", "");`
       affected bodies: probe::f0, probe::f1, probe::f2, probe::f3, probe::f4
       expansion: 5 calls of `unit`: expansion changed: changed literal `1` → `2` at `expansion` [semantics]: `probe::f0/tail/lhs`, `probe::f1/tail/lhs`, `probe::f2/tail/lhs`, and 2 more (semilla expand --step 0)
       expanded code: open: a changed definition on its chain (`unit`: the `macro_rules!` definition at src/lib.rs:1 changes): `1` → `2` in the expanded code of `unit!` at 5 calls: src/lib.rs:8, src/lib.rs:12, src/lib.rs:16, …; a proposal, not a guarantee (R119-10)

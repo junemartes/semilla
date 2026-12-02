@@ -39,7 +39,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   syntax only:
   item `depot::extern C::DEPOT_S`:
   ◆ f1 add, syntax only (Semilla; R90.2-6, no MIR element; the matcher): added `depot::extern C::DEPOT_S` (the public API changes: a different crate can now use the item) [added · no code]
-      proposed by Semilla, not confirmed by the agent: a spotlight: a new item with an attribute that can change the behavior: `cfg` on `depot::extern C::DEPOT_S`; to confirm it: `s.reason_for("depot::extern C::DEPOT_S", "");`
+      proposed by Semilla, not confirmed by the agent: a spotlight: a new item with an attribute that can change the behavior: `cfg` on `depot::extern C::DEPOT_S`; to confirm it: `s.new_construct("depot::extern C::DEPOT_S", "added 'depot::extern C::DEPOT_S'", "");`
       ! public API: the compare does not cover the code of a different crate
       ! spotlight: a new item with an attribute that can change the behavior: `cfg` on `depot::extern C::DEPOT_S`; it needs a reason: --reason 'depot::extern C::DEPOT_S=…'
   cover: each of the 4 changed line(s) is in a fact

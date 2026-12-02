@@ -1,5 +1,5 @@
-option: --change
-option: <Price as Display>::fmtx=more
+option: --intent
+option: .semilla/intent/step.rs
 exit: 1
 must_match: names no
 must_not_match: ✓ a1
@@ -107,23 +107,37 @@ pub fn guard(v: &mut Vec<u8>) -> usize {
     let g = G(v);
     g.0.len()
 }
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.rs
+/// The change of the step.
+fn step(s: &mut Step) {
+    s.new_construct("<Price as Display>::fmtx", "the new code of the place", "More.");
+}
 === expected
 exit: 1
 rejected: step 0 "the change" is not stored
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  ✗ fact a1 of the agent is false: `--change '<Price as Display>::fmtx=more'`
+  ✗ fact a1 of the agent is false: a statement of an intent file (its line below gives the cause)
 
   facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
-  ✗ a1 change: `<Price as Display>::fmtx` "more" (false: the tag `change` does not agree with the edit that Semilla sees)
+  ✗ a1 change: `<Price as Display>::fmtx` "More." (false: the tag `change` does not agree with the edit that Semilla sees)
       `<Price as Display>::fmtx` names no item, no module, and no file of the old tree or the new tree
-  changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
-    MIR changes with no claim: `<depot::money::Price as core::fmt::Display>::fmt` (src/lib.rs:6): the full compare: `#[same(<depot::money::Price as core::fmt::Display>::fmt)] fn fmt_same() {}`; a difference: `#[change(<depot::money::Price as core::fmt::Display>::fmt)] fn fmt_change() -> bool { … }` or `#[different(<depot::money::Price as core::fmt::Display>::fmt)] fn fmt_different() -> bool { … }`
-  changed lines: 2; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 1 open difference(s) (R119-10); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 1 in entries (1 implicit), 0 in the section of R92.4-1
+  intent (1 claim(s); a claim is a proof only if it is proved):
+  · i1 `#[change(<Price as Display>::fmtx)] fn step__new_construct_1()` (.semilla/intent/step.rs:3) (reason = "More."): hint: a new construct: Semilla checks that its place has an edit, and no form states its lines (R130-4); the line of its statement gives the result
+  semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
+    changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
+      MIR changes with no claim: `<depot::money::Price as core::fmt::Display>::fmt` (src/lib.rs:6): the full compare: `#[same(<depot::money::Price as core::fmt::Display>::fmt)] fn fmt_same() {}`; a difference: `#[change(<depot::money::Price as core::fmt::Display>::fmt)] fn fmt_change() -> bool { … }` or `#[different(<depot::money::Price as core::fmt::Display>::fmt)] fn fmt_different() -> bool { … }`
+  changed lines: 2; stated: 0 (form: 0, sentence only: 0; 1 statement, 1 explain no line); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 1 open difference(s) (R119-10); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 1 in entries (1 implicit), 0 in the section of R92.4-1
+  what each statement proves:
+  s.new_construct at .semilla/intent/step.rs:3 (group `step`, a1): false; only it explains 0 changed line(s)
+  cause: the tag `change` does not agree with the edit that Semilla sees; `<Price as Display>::fmtx` names no item, no module, and no file of the old tree or the new tree
+  no proposal: 0 of 2 changed line(s) after the file
   real edits:
   item `depot::money::<Price as fmt::Display>::fmt`:
   ◆ f1 replace (Semilla; R90.2-2, 4 changed MIR elements): changed literal `"{}"` → `"${}"` at `depot::money::<Price as fmt::Display>::fmt/tail/args[1]` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed `construct` point (`{}`, implicit)); to confirm it: `s.changed("depot::money::<Price as fmt::Display>::fmt", "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed `construct` point (`{}`, implicit)); to confirm it: `s.rewritten(|| write!(f, "{}", self.0), || write!(f, "${}", self.0), "");`
       affected bodies: depot::money::<Price as fmt::Display>::fmt
       graph: same structure: 1 changed `construct` point (`{}`, implicit)
       control flow: ~ construct `{}` (src/lib.rs:-6, src/lib.rs:6): callees −`Arguments::<'_>::new::<2, 1>` +`Arguments::<'_>::new::<4, 1>`
@@ -137,9 +151,6 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   expansions: 1 changed, 2 equal
     `write!(f, "${}", self.0)` at `depot::money::<Price as fmt::Display>::fmt/tail` (src/lib.rs:6): expansion changed: `macro write` (crate core): changed literal `"{0}"` → `"${0}"` at `expansion/args[0]/args[0]` [semantics]; the input of the call changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
-correct each false fact and run the step again. Or run the step with no false fact: Semilla then shows the edits of its items as facts, and the gap list names the items that can change the behavior.
-run again (without the false fact): semilla step 'the change'
+correct the intent file `.semilla/intent/step.rs` (each error and each false statement is above; `semilla intent check .semilla/intent/step.rs` checks the references and the types), then run: semilla step 'the change' --intent '.semilla/intent/step.rs'
 === positions
-the step is not accepted; the positions are from: semilla step 'the change'
-◆ f1 replace (Semilla; R90.2-2, 4 changed MIR elements): changed literal `"{}"` → `"${}"` at `depot::money::<Price as fmt::Display>::fmt/tail/args[1]` [semantics · code different]
-    lines: src/lib.rs:6, src/lib.rs:-6
+none: the runner has no accepted step for this case

@@ -75,7 +75,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::Cart::total`:
   ◆ f1 replace (Semilla; R90.2-2, 2 changed MIR elements): changed expression `self.items.len()` → `self.count` at `shop::Cart::twice/tail/lhs` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 1 point(s) go away (graph: −1 call (`Vec::<u32>::len`), 1 changed check (`overflow: self.items.len() * 2` → `overflow: self.count * 2`, implicit), +1 arrow, −2 arrows); to confirm it: `#[change(shop::Cart::total, reason = "")] fn total_sentence() {}`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 1 point(s) go away (graph: −1 call (`Vec::<u32>::len`), 1 changed check (`overflow: self.items.len() * 2` → `overflow: self.count * 2`, implicit), +1 arrow, −2 arrows); to confirm it: `s.rewritten_in(after::shop::Cart::twice, |this: _| this.items.len(), |this: _| this.count, "");`
       affected bodies: shop::Cart::twice
       graph: −1 call (`Vec::<u32>::len`), 1 changed check (`overflow: self.items.len() * 2` → `overflow: self.count * 2`, implicit), +1 arrow, −2 arrows
       control flow: − call `Vec::<u32>::len` (src/lib.rs:-12): return → check `overflow: self.items.len() * 2`

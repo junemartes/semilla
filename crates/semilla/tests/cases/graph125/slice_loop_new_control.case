@@ -26,14 +26,14 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::fill`:
   ◆ f1 delete (Semilla; R90.2-3, 1 removed MIR element): deleted statement `dst.fill(0)` at `depot::fill/S0` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: points go away here (−1 call (`slice::<impl [usize]>::fill`), −2 arrows) and other points come in at the same place (f2: +1 call (`slice::<impl [usize]>::iter_mut`), +1 for (`dst.iter_mut()`), +4 arrows); to confirm it: `s.changed(after::depot::fill, "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: points go away here (−1 call (`slice::<impl [usize]>::fill`), −2 arrows) and other points come in at the same place (f2: +1 call (`slice::<impl [usize]>::iter_mut`), +1 for (`dst.iter_mut()`), +4 arrows); to confirm it: `s.new_construct("depot::fill", "deleted statement 'dst.fill(0)' at 'depot::fill/S0'", "");`
       affected bodies: depot::fill (with 1 other edit of this body)
       graph: −1 call (`slice::<impl [usize]>::fill`), −2 arrows
       control flow: − call `slice::<impl [usize]>::fill` (src/lib.rs:-2): return → return
       control flow: − arrow entry (src/lib.rs:-1) → call `slice::<impl [usize]>::fill` (src/lib.rs:-2)
       equivalence: MIR changes
   ◆ f2 add (Semilla; R90.2-3, 9 new MIR elements): added loop `for a in dst.iter_mut() { *a = 0; }` at `depot::fill/S0` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: points come in here (+1 call (`slice::<impl [usize]>::iter_mut`), +1 for (`dst.iter_mut()`), +4 arrows) and other points go away at the same place (f1: −1 call (`slice::<impl [usize]>::fill`), −2 arrows); to confirm it: `s.changed(after::depot::fill, "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: points come in here (+1 call (`slice::<impl [usize]>::iter_mut`), +1 for (`dst.iter_mut()`), +4 arrows) and other points go away at the same place (f1: −1 call (`slice::<impl [usize]>::fill`), −2 arrows); to confirm it: `s.new_construct("depot::fill", "added loop 'for a in dst.iter_mut() { *a = 0; }' at 'depot::fill/S0'", "");`
       affected bodies: depot::fill (with 1 other edit of this body)
       graph: +1 call (`slice::<impl [usize]>::iter_mut`), +1 for (`dst.iter_mut()`), +4 arrows
       control flow: + call `slice::<impl [usize]>::iter_mut` (src/lib.rs:2): return → for `dst.iter_mut()`

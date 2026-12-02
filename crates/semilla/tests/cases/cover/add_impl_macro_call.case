@@ -49,7 +49,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   syntax only:
   item `depot::Tool::getter!#0`:
   ◆ f1 add, syntax only (Semilla; R92.3-1, no MIR element and no partner; no item of the other tree names it (the name record)): added macro call `getter!(b)` (makes: `pub fn Tool::b`) [added · code different]
-      proposed by Semilla, not confirmed by the agent: a spotlight: a new item with an attribute that can change the behavior: `cfg` on `depot::Tool::getter!#0`; to confirm it: `s.reason_for("depot::Tool::getter!#0", "");`
+      proposed by Semilla, not confirmed by the agent: a spotlight: a new item with an attribute that can change the behavior: `cfg` on `depot::Tool::getter!#0`; to confirm it: `s.added("depot::Tool::getter!#0", "");`
       affected bodies: depot::Tool::b
       expansion: `getter!(b)` at `depot::Tool::getter!#0` (src/lib.rs:12): expansion added: makes `depot::Tool::b`
       ! spotlight: a new item with an attribute that can change the behavior: `cfg` on `depot::Tool::getter!#0`; it needs a reason: --reason 'depot::Tool::getter!#0=…'

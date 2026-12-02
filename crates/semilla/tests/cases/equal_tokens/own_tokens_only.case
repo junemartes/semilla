@@ -30,7 +30,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::run`:
   ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `1` → `2` at `depot::run/tail/body/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.changed("depot::run", "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.rewritten_in(after::depot::run, || 1, || 2, "");`
       affected bodies: depot::run
       graph: same graph (the edit keeps the control flow)
       equivalence: `depot::run`: no result alone (the body has 2 edits); the body: MIR changes: the same MIR text; a changed callee: `depot::run::{closure#0}` (the same line for f1)

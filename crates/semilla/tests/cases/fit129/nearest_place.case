@@ -121,7 +121,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::literal`:
   ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element; 3 nodes): 3 site(s): changed literal `1` → `2` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 3 changed checks (implicit)); to confirm it: `s.changed(after::shop::literal, ""); s.changed("shop::name", ""); s.changed("shop::wrapper", "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 3 changed checks (implicit)); to confirm it: `s.rewritten(|| 1, || 2, "");`
       in: shop::literal, shop::name, shop::wrapper
       affected bodies: shop::literal, shop::name, shop::wrapper
       graph: same structure: 3 changed checks (implicit)
@@ -133,7 +133,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       equivalence: `shop::wrapper`: MIR changes
   item `shop::through_let`:
   ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `10` → `20` at `shop::through_let/S0/init` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.changed(after::shop::through_let, "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.rewritten_in(after::shop::through_let, || 10, || 20, "");`
       affected bodies: shop::through_let
       graph: same graph (the edit keeps the control flow)
       equivalence: MIR changes

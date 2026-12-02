@@ -57,24 +57,24 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::tests::first`:
   ◆ f1 add (Semilla; R90.2-3, 1 new MIR element): added `let` `let base = 10;` at `depot::tests::first/S0` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: added code with no partner: a part of `depot::tests::first`; Semilla found no partner; to confirm it: `s.changed("depot::tests::first", "");`
+      proposed by Semilla, not confirmed by the agent: added code with no partner: a part of `depot::tests::first`; Semilla found no partner; to confirm it: `s.new_construct("depot::tests::first", "added 'let' 'let base = 10;' at 'depot::tests::first/S0'", "");`
       affected bodies: depot::tests::first (with 3 other edits of this body)
       graph: no graph change of its own
       equivalence: no result alone (the body has 4 edits; an edit of the fact adds or removes a node); the body: MIR changes
   ◆ f2 replace (Semilla; R90.2-2, 3 changed MIR elements; the compiled code of this entry and of f3 shares a changed MIR element (R106.12-1)): changed expression `1` → `base` at `depot::tests::first/S0/args[0]/args[0]` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed condition (`assert_eq!(super::next(1), 2)` → `assert_eq!(super::next(base), 11)`, implicit)); to confirm it: `s.changed("depot::tests::first", "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed condition (`assert_eq!(super::next(1), 2)` → `assert_eq!(super::next(base), 11)`, implicit)); to confirm it: `s.rewritten(|| assert_eq!(super::next(1), 2), || assert_eq!(super::next(base), 11), "");`
       affected bodies: depot::tests::first (with 3 other edits of this body)
       graph: same structure: 1 changed condition (`assert_eq!(super::next(1), 2)` → `assert_eq!(super::next(base), 11)`, implicit)
       control flow: ~ branch `assert_eq!(super::next(1), 2)` → `assert_eq!(super::next(base), 11)` (src/lib.rs:-9, src/lib.rs:10)
       equivalence: not checked alone (the variant with only this edit does not compile); the body: MIR changes
       expansion: `assert_eq!(super::next(base), 11)` at `depot::tests::first/S1` (src/lib.rs:10): expansion changed: changed expression `1` → `base` at `expansion/S0/body/S0/scrutinee/elems[0]/operand/args[0]` [semantics]; changed literal `2` → `11` at `expansion/S0/body/S0/scrutinee/elems[1]/operand` [semantics] (also the change of f3)
   ◆ f3 replace (Semilla; R90.2-2, 3 changed MIR elements; the compiled code of this entry and of f2 shares a changed MIR element (R106.12-1)): changed literal `2` → `11` at `depot::tests::first/S0/args[1]` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.changed("depot::tests::first", "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.rewritten(|| assert_eq!(super::next(1), 2), || assert_eq!(super::next(base), 11), "");`
       affected bodies: depot::tests::first (with 3 other edits of this body)
       graph: no graph change of its own
       equivalence: MIR changes alone; the body: MIR changes
   ◆ f4 replace (Semilla; R90.2-2, 2 changed MIR elements): changed literal `"five"` → `"five and one"` at `depot::tests::first/S2/args[2]` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed condition (`assert_eq!(super::next(5), 6, "five")` → `assert_eq!(super::next(5), 6, "five and one")`, implicit), 1 changed panic call (`assert_eq!(super::next(5), 6, "five")` → `assert_eq!(super::next(5), 6, "five and one")`, implicit)); to confirm it: `s.changed("depot::tests::first", "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed condition (`assert_eq!(super::next(5), 6, "five")` → `assert_eq!(super::next(5), 6, "five and one")`, implicit), 1 changed panic call (`assert_eq!(super::next(5), 6, "five")` → `assert_eq!(super::next(5), 6, "five and one")`, implicit)); to confirm it: `s.rewritten_in(after::depot::tests::first, || assert_eq!(super::next(5), 6, "five"), || assert_eq!(super::next(5), 6, "five and one"), "");`
       affected bodies: depot::tests::first (with 3 other edits of this body)
       graph: same structure: 1 changed condition (`assert_eq!(super::next(5), 6, "five")` → `assert_eq!(super::next(5), 6, "five and one")`, implicit), 1 changed panic call (`assert_eq!(super::next(5), 6, "five")` → `assert_eq!(super::next(5), 6, "five and one")`, implicit)
       control flow: ~ branch `assert_eq!(super::next(5), 6, "five")` → `assert_eq!(super::next(5), 6, "five and one")` (src/lib.rs:-11, src/lib.rs:12)

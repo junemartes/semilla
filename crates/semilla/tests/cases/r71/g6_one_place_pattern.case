@@ -26,7 +26,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::scale`:
   ◆ f1 replace (Semilla; R90.2-2, 2 changed MIR elements): changed expression `x * 3.0` → `x + x + x` at `shop::scale/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.changed(after::shop::scale, "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.rewritten_in(after::shop::scale, |x: f64| x * 3.0, |x: f64| x + x + x, "");`
       affected bodies: shop::scale
       graph: same graph (the edit keeps the control flow)
       equivalence: MIR changes

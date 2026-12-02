@@ -25,7 +25,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::read`:
   ◆ f1 replace (Semilla; R90.2-2, 3 changed MIR elements): changed expression `s.parse::<u32>()` → `s.parse::<u64>()` at `shop::read/tail/recv/recv` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 3 changed call targets); to confirm it: `s.changed(after::shop::read, "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 3 changed call targets); to confirm it: `s.rewritten_in(after::shop::read, |s: &str| s.parse::<u32>(), |s: &str| s.parse::<u64>(), "");`
       affected bodies: shop::read
       graph: same structure: 3 changed call targets
       control flow: ~ call `str::<impl str>::parse::<u32>` → `str::<impl str>::parse::<u64>` (src/lib.rs:-2, src/lib.rs:2)

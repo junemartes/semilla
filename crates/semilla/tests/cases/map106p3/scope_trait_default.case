@@ -2,7 +2,7 @@ note: a sentence on a trait covers its declaration and its default methods; R130
 option: --intent
 option: .semilla/intent/step.rs
 must_match: ^accepted: step 0
-must_match: s.changed at .semilla/intent/step.rs:3 .*: note; only it explains 0 changed line\(s\)
+must_match: s.changed at .semilla/intent/step.rs:3 .*: removed
 === both Cargo.toml
 [package]
 name = "shop"
@@ -36,25 +36,22 @@ build check: passes (the build of the compiled check)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
   facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
-  ✓ a1 change: `shop::Size` "The default method gives three times the size." (holds: the behavior of existing code can change in each item; covers 1 fact(s) in 1 item(s) with 2 changed line(s))
-      places: shop::Size::double/tail/rhs
-      entries, in the list below: f1
+  · a1 change: `shop::Size` "The default method gives three times the size." (removed: a text on Rust code is not a statement of the language (R130-1))
   intent (1 claim(s); a claim is a proof only if it is proved):
-  · i1 `#[change(shop::Size)] fn size__changed_1()` (.semilla/intent/step.rs:3) (reason = "The default method gives three times the size."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of a file that is not Rust code in its scope that nothing else explains, and on Rust code it is a note that covers no line (R130-1)
+  · i1 `#[change(shop::Size)] fn size__changed_1()` (.semilla/intent/step.rs:3) (reason = "The default method gives three times the size."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of a file that is not Rust code in its scope that nothing else explains, and on Rust code it is not a statement of the language: it covers no line (R130-1)
   semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
     changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
       MIR changes with no claim: `shop::Size::double` (src/lib.rs:3): the full compare: `#[same(shop::Size::double)] fn double_same() {}`; a difference: `#[change(shop::Size::double)] fn double_change() -> bool { … }` or `#[different(shop::Size::double)] fn double_different() -> bool { … }`
   changed lines: 2; stated: 0 (form: 0, sentence only: 0; 1 statement, 1 explain no line); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 1 in entries (1 implicit), 0 in the section of R92.4-1
-  a1 note on `shop::Size`: a text states no line of Rust code (R130-1); it shows next to the entries of its place
+  a1 removed: a text on Rust code is not a statement of the language (R130-1): it states no line and Semilla does not check it; state each edit with its form (the statement that the proposal of the place prints), or with `s.new_construct` when no form exists; a text states only a file that is not Rust code (R130-2) (`shop::Size`)
   what each statement proves:
-  s.changed at .semilla/intent/step.rs:3 (group `size`, a1): note; only it explains 0 changed line(s)
-  check: a note on the place (the behavior of existing code can change in each item): a text states no line of Rust code (R130-1); state each edit of the place with its form, or with `s.new_construct` when no form exists
-  causes: hidden effects: 1 changed check (`overflow: self.size() * 2` → `overflow: self.size() * 3`, implicit); 0 indirect difference(s) name it as a possible cause
+  s.changed at .semilla/intent/step.rs:3 (group `size`, a1): removed; only it explains 0 changed line(s)
+  cause: a text on Rust code is not a statement of the language (R130-1): it states no line and Semilla does not check it; state each edit with its form (the statement that the proposal of the place prints), or with `s.new_construct` when no form exists; a text states only a file that is not Rust code (R130-2)
   no proposal: 0 of 2 changed line(s) after the file
   real edits:
   item `shop::Size::double`:
-  ◆ f1 replace (a1; R90.2-2, 1 changed MIR element): changed literal `2` → `3` at `shop::Size::double/tail/rhs` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed check (`overflow: self.size() * 2` → `overflow: self.size() * 3`, implicit)); to confirm it: `s.changed("shop::Size::double", "");`; a note of a1: a text states no line of Rust code (R130-1)
+  ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `2` → `3` at `shop::Size::double/tail/rhs` [semantics · code different]
+      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed check (`overflow: self.size() * 2` → `overflow: self.size() * 3`, implicit)); to confirm it: `s.rewritten_in(after::shop::Size::double, || 2, || 3, "");`
       affected bodies: shop::Size::double
       graph: same structure: 1 changed check (`overflow: self.size() * 2` → `overflow: self.size() * 3`, implicit)
       control flow: ~ check `overflow: self.size() * 2` → `overflow: self.size() * 3` (src/lib.rs:-4, src/lib.rs:4)
@@ -67,5 +64,5 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
 
 remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 2 proposed by Semilla (1 statement)
 === positions
-◆ f1 replace (a1; R90.2-2, 1 changed MIR element): changed literal `2` → `3` at `shop::Size::double/tail/rhs` [semantics · code different]
+◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `2` → `3` at `shop::Size::double/tail/rhs` [semantics · code different]
     lines: src/lib.rs:4, src/lib.rs:-4

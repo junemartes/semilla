@@ -58,7 +58,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot (example "demo")::part::go`:
   ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `1` → `2` at `depot (example "demo")::part::go/S0/init` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: no graph data: Semilla is not sure that the edit keeps the shape of the control flow; to confirm it: `s.changed("depot (example \"demo\")::part::go", "");`
+      proposed by Semilla, not confirmed by the agent: no graph data: Semilla is not sure that the edit keeps the shape of the control flow; to confirm it: `s.rewritten(|| 1, || 2, "");`
       affected bodies: depot (example "demo")::part::go
       equivalence: MIR changes
   cover: each of the 2 changed line(s) is in a fact

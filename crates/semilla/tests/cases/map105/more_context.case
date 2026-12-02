@@ -64,7 +64,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::charge`:
   ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): 2 site(s): changed path `fee` → `low_fee` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed call target (`fee` → `low_fee`)); to confirm it: `s.changed(after::shop::charge, "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed call target (`fee` → `low_fee`)); to confirm it: `s.rewritten_in(after::shop::charge, || before::shop::fee, || after::shop::low_fee, "");`
       in: shop::charge (2)
       affected bodies: shop::charge (with 1 other edit of this body)
       graph: same structure: 1 changed call target (`fee` → `low_fee`)

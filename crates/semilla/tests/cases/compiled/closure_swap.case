@@ -31,7 +31,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::both`:
   ◆ f1 replace (Semilla; R90.2-2, 3 changed MIR elements): moved statement `let a: u32 = v.iter().map(|x| x.wrapping_add(1)).sum();` from `shop::both/S0` to `shop::both/S1` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 8 arrow(s) change (graph: +4 arrows (implicit), −4 arrows (implicit)); to confirm it: `s.changed(after::shop::both, "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 8 arrow(s) change (graph: +4 arrows (implicit), −4 arrows (implicit)); to confirm it: `s.new_construct("shop::both", "moved statement 'let a: u32 = v.iter().map(|x| x.wrapping_add(1)).sum();' from 'shop::both/S0' to 'shop::both/S1'", "");`
       affected bodies: shop::both
       graph: +4 arrows (implicit), −4 arrows (implicit)
       control flow: + arrow call `slice::<impl [u32]>::iter` (src/lib.rs:2) → call `<Iter<'_, u32> as Iterator>::map::<u32, {closure#0}> (trait default)` (src/lib.rs:2) (return)

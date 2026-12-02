@@ -28,7 +28,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::size`:
   ◆ f1 add (Semilla; R90.2-3, 2 new MIR elements): added `let` `let text = String::from("x");` at `depot::size/S0` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a body that Semilla pairs with low confidence: 5 of the 9 control-flow points of `depot::size` have no pair (the limit: more than 1 of 2); to confirm it: `s.changed(after::depot::size, "");`
+      proposed by Semilla, not confirmed by the agent: a body that Semilla pairs with low confidence: 5 of the 9 control-flow points of `depot::size` have no pair (the limit: more than 1 of 2); to confirm it: `s.new_construct("depot::size", "added 'let' 'let text = String::from(\"x\");' at 'depot::size/S0'", "");`
       affected bodies: depot::size (with 1 other edit of this body)
       graph: +1 call (`<String as From<&str>>::from`), +1 drop (`text: alloc::string::String`), +3 arrows, −1 arrow
       control flow: + call `<String as From<&str>>::from` (src/lib.rs:2): return → call `String::len`
@@ -37,7 +37,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: … 1 more (semilla expand --step 0)
       equivalence: no result alone (the body has 2 edits; an edit of the fact adds or removes a node); the body: MIR changes
   ◆ f2 replace (Semilla; R90.2-2, 5 changed MIR elements): changed expression `n` → `n + text.len()` at `depot::size/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a body that Semilla pairs with low confidence: 5 of the 9 control-flow points of `depot::size` have no pair (the limit: more than 1 of 2); to confirm it: `s.changed(after::depot::size, "");`
+      proposed by Semilla, not confirmed by the agent: a body that Semilla pairs with low confidence: 5 of the 9 control-flow points of `depot::size` have no pair (the limit: more than 1 of 2); to confirm it: `s.rewritten_in(after::depot::size, |n: usize| n, |n: usize, text: _| n + text.len(), "");`
       affected bodies: depot::size (with 1 other edit of this body)
       graph: +1 call (`String::len`), +1 overflow check (implicit), +1 panic (implicit), +3 arrows (2 implicit)
       control flow: + call `String::len` (src/lib.rs:3): return → check `overflow: n + text.len()`

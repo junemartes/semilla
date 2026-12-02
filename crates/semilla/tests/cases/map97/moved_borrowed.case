@@ -74,7 +74,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::Cart::total`:
   ◆ f1 replace (Semilla; R97.7-1, the same edit at 2 sites: the old and the new MIR are equal after a rename of the locals: `shop::Cart::total` (src/lib.rs:8), `shop::Cart::twice` (src/lib.rs:12); 2 nodes): 2 site(s): changed expression `self.items.len()` → `self.count` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 2 point(s) go away (graph: −2 calls, 2 changed checks (implicit), +2 arrows, −4 arrows); to confirm it: `#[change(shop::Cart::total, reason = "")] fn total_sentence() {}`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 2 point(s) go away (graph: −2 calls, 2 changed checks (implicit), +2 arrows, −4 arrows); to confirm it: `s.rewritten(|this: _| this.items.len(), |this: _| this.count, "");`
       template: `#[rewrite] fn total_rewrite() { (|this: &before::shop::Cart| this.items.len(), |this: &after::shop::Cart| this.count) }`
       in: shop::Cart::total, shop::Cart::twice
       affected bodies: shop::Cart::total, shop::Cart::twice

@@ -57,11 +57,11 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   syntax only:
   item `depot::use#0`:
   ◆ f1 delete, syntax only (Semilla; R92.3-1, no MIR element and no partner; reached from `depot::get` (the name record)): removed `use` line: `use a::val;` in `depot` [import · code different]
-      proposed by Semilla, not confirmed by the agent: a changed `use` line, and the compiled code of `depot::get` that reads it changes (R111.2-2): a name can resolve to another item; to confirm it: `s.removed("depot::use#0", "");`
+      proposed by Semilla, not confirmed by the agent: a changed `use` line, and the compiled code of `depot::get` that reads it changes (R111.2-2): a name can resolve to another item; to confirm it: `s.new_construct("src/lib.rs", "removed 'use' line: 'use a::val;' in 'depot'", "");`
       ! the compiled code changes: depot::get
       through: `depot::use#0` (1 body)
   ◆ f2 add, syntax only (Semilla; R92.3-1, no MIR element and no partner; reached from `depot::get` (the name record)): added `use` line: `use b::val;` in `depot` [import · code different]
-      proposed by Semilla, not confirmed by the agent: a changed `use` line, and the compiled code of `depot::get` that reads it changes (R111.2-2): a name can resolve to another item; to confirm it: `s.added("depot::use#0", "");`
+      proposed by Semilla, not confirmed by the agent: a changed `use` line, and the compiled code of `depot::get` that reads it changes (R111.2-2): a name can resolve to another item; to confirm it: `s.new_construct("src/lib.rs", "added 'use' line: 'use b::val;' in 'depot'", "");`
       ! the compiled code changes: depot::get
       through: `depot::use#0` (1 body)
   cover: each of the 2 changed line(s) is in a fact

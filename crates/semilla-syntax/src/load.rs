@@ -571,6 +571,7 @@ impl Workspace {
                 // The rule does not look at the other targets of the package: `src/main.rs`
                 // of a package with no library has the form `depot (bin "depot")` too.
                 let module = target_root(&package.name, kind, name);
+                let known = workspace.parsed_files.clone();
                 let mut loader = Loader {
                     root,
                     items: &mut items,
@@ -587,6 +588,18 @@ impl Workspace {
                     frames: Vec::new(),
                 };
                 loader.load_file(file, &module)?;
+                // [R130-10] A file that `include!` reads in a file of this target is Rust code of
+                // this target.
+                let code = CodeFile {
+                    package: package.name.clone(),
+                    kind: kind.clone(),
+                    target: name.clone(),
+                    outside: false,
+                };
+                let added: Vec<String> = workspace.parsed_files.difference(&known).cloned().collect();
+                for rel in &added {
+                    walk_includes(root, rel, &code, &mut workspace);
+                }
             }
         }
         // The other targets (the build scripts) are Rust code that the loader does not parse
@@ -706,6 +719,20 @@ fn walk_code(root: &Path, file: &Path, code: &CodeFile, edition: Edition, worksp
     .visit(file, &dir);
 }
 
+/// [R130-10] Records each file that a parsed file `rel` of the target `code` reads with
+/// `include!`: the compiler reads it as Rust code of the target.
+fn walk_includes(root: &Path, rel: &str, code: &CodeFile, workspace: &mut Workspace) {
+    let file = root.join(rel);
+    let Ok(text) = std::fs::read_to_string(&file) else { return };
+    CodeWalk {
+        root,
+        code,
+        edition: Edition::Edition2021,
+        workspace,
+    }
+    .includes(&file, &text);
+}
+
 /// The walk of the files of a target that the loader does not parse into items.
 struct CodeWalk<'a> {
     root: &'a Path,
@@ -746,7 +773,18 @@ impl CodeWalk<'_> {
         }
         self.workspace.code_files.insert(rel, self.code.clone());
         let Ok(text) = std::fs::read_to_string(file) else { return };
-        // `include!("…")` with a literal path: the file is code of this target.
+        self.includes(file, &text);
+        let parsed = std::iter::once(self.edition)
+            .chain(rs::EDITIONS)
+            .find_map(|edition| rs::parse_file(&text, edition).ok());
+        if let Some(parsed) = parsed {
+            self.modules(parsed.items(), file, child_dir, true);
+        }
+    }
+
+    /// Visits each file that the text of `file` reads with `include!("…")` and a literal path:
+    /// the file is code of this target.
+    fn includes(&mut self, file: &Path, text: &str) {
         for (start, _) in text.match_indices("include!") {
             let boundary = text[..start].chars().next_back().is_none_or(|c| !(c.is_alphanumeric() || c == '_'));
             let rest = text[start + "include!".len()..]
@@ -758,12 +796,6 @@ impl CodeWalk<'_> {
                 let dir = included.parent().map_or_default(Path::to_path_buf);
                 self.visit(&included, &dir);
             }
-        }
-        let parsed = std::iter::once(self.edition)
-            .chain(rs::EDITIONS)
-            .find_map(|edition| rs::parse_file(&text, edition).ok());
-        if let Some(parsed) = parsed {
-            self.modules(parsed.items(), file, child_dir, true);
         }
     }
 }

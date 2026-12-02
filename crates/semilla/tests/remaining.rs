@@ -87,11 +87,13 @@ fn the_remaining_diff_of_a_stored_step_with_a_new_intent_file_and_no_new_build()
     let text = run(&repo, &["remaining"], 0);
     assert!(text.contains("proposed by Semilla: 7 (3 statements); no proposal: 0 (0 hunks)"), "{text}");
     assert!(text.trim_end().ends_with(proposed), "{text}");
-    // A new intent file, and nothing is stored. [R130-1] The sentence on `pick` is a note: a text
-    // states no line of Rust code, so the proposals of `pick` stay proposals.
+    // A new intent file, and nothing is stored. [R130-1] The sentence on `pick` is removed: a text
+    // on Rust code is not a statement, so the proposals of `pick` stay proposals.
     let checked = run(&repo, &["remaining", "--intent", ".semilla/intent/step.rs"], 0);
     assert!(
-        checked.contains("sentence only: 0") && checked.contains("a1 note on `shop::pick`: a text states no line of Rust code (R130-1)"),
+        checked.contains("sentence only: 0")
+            && checked.contains("a1 removed: a text on Rust code is not a statement of the language (R130-1)")
+            && checked.contains("#[change(shop::pick)] fn pick at .semilla/intent/step.rs:3 (a1): removed; only it explains 0 changed line(s)"),
         "{checked}"
     );
     assert!(checked.trim_end().ends_with(proposed), "{checked}");

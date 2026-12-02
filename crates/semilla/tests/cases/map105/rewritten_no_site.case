@@ -71,7 +71,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::total`:
   ◆ f1 replace (Semilla; R90.2-2, 2 changed MIR elements): changed expression `x` → `clamp(x)` at `shop::total/tail/args[0]` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 1 point(s) come in (graph: +1 call (`clamp`), +2 arrows, −1 arrow); to confirm it: `s.changed(after::shop::total, "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 1 point(s) come in (graph: +1 call (`clamp`), +2 arrows, −1 arrow); to confirm it: `s.rewritten_in(after::shop::total, |x: u32| x, |x: u32| after::shop::clamp(x), "");`
       affected bodies: shop::total
       graph: +1 call (`clamp`), +2 arrows, −1 arrow
       control flow: + call `clamp` (src/lib.rs:10): return → call `double`

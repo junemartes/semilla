@@ -86,7 +86,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       ! public API: the compare does not cover the code of a different crate
   item `shop::mk`:
   ◆ f4 replace (Semilla; R90.2-2, 1 changed MIR element): changed call: `Ev::Open` → `Ev::Open(0)` at `shop::mk/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `#[change(shop::mk, reason = "")] fn mk_sentence() {}`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.rewritten_in(after::shop::mk, || before::shop::Ev::Open, || after::shop::Ev::Open(0), "");`
       affected bodies: shop::mk
       graph: same graph (the edit keeps the control flow)
       equivalence: MIR changes

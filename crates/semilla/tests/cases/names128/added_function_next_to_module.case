@@ -32,7 +32,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::gauge#1`:
   ◆ f1 add (Semilla; R90.2-3, a body of the new MIR only): added `depot::gauge#1` (the public API changes: a different crate can now use the item) [added · code different]
-      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `depot::gauge#1`; Semilla found no partner; to confirm it: `s.added("depot::gauge#1", "");`
+      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `depot::gauge#1`; Semilla found no partner; to confirm it: `s.new_construct("depot::gauge#1", "added 'depot::gauge#1'", "");`
       affected bodies: depot::gauge#1
       graph: +1 body, +1 call (`probe`), +1 return, +2 arrows
       control flow: + graph of `depot::gauge`: 3 points, 2 arrows (semilla expand --step 0)

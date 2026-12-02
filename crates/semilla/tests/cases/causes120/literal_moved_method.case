@@ -42,7 +42,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::ops::super::Tool::b`:
   ◆ f3 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `1` → `2` at `depot::ops::super::Tool::b/tail/args[0]` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: no graph data: Semilla is not sure that the edit keeps the shape of the control flow; to confirm it: `s.changed("depot::ops::super::Tool::b", ""); s.changed("depot::Tool::b", "");`
+      proposed by Semilla, not confirmed by the agent: no graph data: Semilla is not sure that the edit keeps the shape of the control flow; to confirm it: `s.rewritten(|| 1, || 2, "");`
       affected bodies: depot::ops::super::Tool::b
       equivalence: MIR changes
   item `depot::ops`:

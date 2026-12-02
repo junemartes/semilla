@@ -44,7 +44,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::Code::INTERNAL_START`:
   ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): value of `depot::Code::INTERNAL_START` changed: 1 << 31 → 1 << 30 (the public API can change: a different crate can use the item) [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.changed("depot::Code::INTERNAL_START", ""); s.changed("depot::impl Code", "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.new_construct("depot::Code::INTERNAL_START", "value of 'depot::Code::INTERNAL_START' changed: 1 << 31 → 1 << 30", "");`
       affected bodies: depot::Code::INTERNAL_START
       graph: same graph (the edit keeps the control flow)
       equivalence: MIR changes

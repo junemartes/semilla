@@ -2,10 +2,10 @@ note: a compiler error at one statement: the pair of code of the other statement
 rule-: R105.7-3
 option: --intent
 option: .semilla/intent/step.rs
-exit: 1
+exit: 0
 must_match: error\[E0425\]
 must_match: \(group `limit`
-must_match: : false
+must_match: \(group `limit`, a1\): removed
 must_match: \(group `clamp_first`, a2\): the form holds
 must_match: judgment: not decided: the form cannot decide; the old code calls `double`
 must_not_match: \(group `clamp_first`, a1\): false
@@ -52,25 +52,25 @@ fn clamp_first(s: &mut Step) {
     s.rewritten(|x: u32| before::shop::double(x), |x: u32| after::shop::double(after::shop::clamp(x)), "Clamp first.");
 }
 === expected
-exit: 1
-rejected: step 0 "the change" is not stored
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  ✗ fact a1 of the agent is false: `--change 'shop::totl=A limit.'`
-
   facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
-  ✗ a1 change: `shop::totl` "A limit." (false: the tag `change` does not agree with the edit that Semilla sees)
+  · a1 change: `shop::totl` "A limit." (removed: a text on Rust code is not a statement of the language (R130-1))
       `shop::totl` names no item, no module, and no file of the old tree or the new tree
   ✓ a2 same: rewrite `fn clamp_first__rewritten_1` (the closure form, .semilla/intent/step.rs) (holds: the closure pair fits 1 site(s) by the syntax, each with one binding (R110.1-1): `shop::total` (src/lib.rs:-10))
       places: shop::total/tail/args[0]
       entries, in the list below: f1
   intent (1 claim(s), 1 hint(s); a claim is a proof only if it is proved):
-  · i1 `#[change(shop::totl)] fn limit__changed_1()` (.semilla/intent/step.rs:3) (reason = "A limit."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of a file that is not Rust code in its scope that nothing else explains, and on Rust code it is a note that covers no line (R130-1)
+  · i1 `#[change(shop::totl)] fn limit__changed_1()` (.semilla/intent/step.rs:3) (reason = "A limit."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of a file that is not Rust code in its scope that nothing else explains, and on Rust code it is not a statement of the language: it covers no line (R130-1)
   · i2 `#[rewrite()] fn clamp_first__rewritten_1()` (.semilla/intent/step.rs:8): hint: the check of `--same 'rewrite fn clamp_first__rewritten_1 in .semilla/intent/step.rs'` holds (fact a2 of the agent: holds: the closure pair fits 1 site(s) by the syntax, each with one binding (R110.1-1): `shop::total` (src/lib.rs:-10)); a hint pairs the old and the new code and explains no body: a claim states the behavior
   semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
     changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
       MIR changes with no claim: `shop::total` (src/lib.rs:9): the full compare: `#[same(shop::total)] fn total_same() {}`; a difference: `#[change(shop::total)] fn total_change(x: u32) -> bool { … }` or `#[different(shop::total)] fn total_different() -> bool { … }`
   changed lines: 2; stated: 2 (form: 2, sentence only: 0; 2 statements, 1 explain no line); for Semilla: 0; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 4 in entries (0 implicit), 0 in the section of R92.4-1
+  a1 removed: a text on Rust code is not a statement of the language (R130-1): it states no line and Semilla does not check it; state each edit with its form (the statement that the proposal of the place prints), or with `s.new_construct` when no form exists; a text states only a file that is not Rust code (R130-2) (`shop::totl`)
   the errors of the intent files (the compiler; each statement at an error is false):
   > error[E0425]: cannot find value `totl` in crate `after::shop`
   >  --> .semilla/intent/step.rs:3:28
@@ -94,8 +94,8 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   >   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
   >   = note: `semilla intent explain S0112`
   what each statement proves:
-  s.changed at .semilla/intent/step.rs:3 (group `limit`, a1): false; only it explains 0 changed line(s)
-  cause: the tag `change` does not agree with the edit that Semilla sees; `shop::totl` names no item, no module, and no file of the old tree or the new tree
+  s.changed at .semilla/intent/step.rs:3 (group `limit`, a1): removed; only it explains 0 changed line(s)
+  cause: a text on Rust code is not a statement of the language (R130-1): it states no line and Semilla does not check it; state each edit with its form (the statement that the proposal of the place prints), or with `s.new_construct` when no form exists; a text states only a file that is not Rust code (R130-2)
   s.rewritten at .semilla/intent/step.rs:8 (group `clamp_first`, a2): the form holds; only it explains 2 changed line(s): src/lib.rs:10, src/lib.rs:-10
   check: the closure pair fits 1 site(s) by the syntax, each with one binding (R110.1-1): `shop::total` (src/lib.rs:-10); at the first site the parameter `x` binds to `x`; case table: 1 changed
   judgment: not decided: the form cannot decide; the old code calls `double`, and the new code calls `double`, `clamp` (f1: case 1)
@@ -117,6 +117,8 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   control flow: 1 body
     shop::total (src/lib.rs:9): graph changes: +1 call, +2 arrows, −1 arrow; MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
-correct the intent file `.semilla/intent/step.rs` (each error and each false statement is above; `semilla intent check .semilla/intent/step.rs` checks the references and the types), then run: semilla step 'the change' --intent '.semilla/intent/step.rs'
+
+remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 0 proposed by Semilla (0 statements)
 === positions
-none: the runner has no accepted step for this case
+◆ f1 replace (a2; R97.3-1, the form of `fn clamp_first__rewritten_1` holds at 1 site(s): `shop::total` (src/lib.rs:10); 1 case(s): 1 changed (form); at the first site the parameter `x` binds to `x`; a real edit that the statement states (statement 1)): changed expression `x` → `clamp(x)` at `shop::total/tail/args[0]` [semantics · code different]
+    lines: src/lib.rs:10, src/lib.rs:-10

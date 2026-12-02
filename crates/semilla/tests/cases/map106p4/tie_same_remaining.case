@@ -69,6 +69,9 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     cause (f1, f2, f3): a tie: 2 candidates for one pair, and no statement decides it
     to explain it: `depot::first` pairs with `depot::only`: `#[rename(before::depot::first, after::depot::only)] fn first_to_only() {}`
     to explain it: `depot::second` pairs with `depot::only`: `#[rename(before::depot::second, after::depot::only)] fn second_to_only() {}`
+    to explain it: `s.new_construct("depot::first", "removed 'depot::first'", "");`
+    to explain it: `s.new_construct("depot::second", "removed 'depot::second'", "");`
+    to explain it: `s.new_construct("depot::only", "added 'depot::only'", "");`
   control flow: 3 bodies
     depot::first (src/lib.rs:1): graph removed: 4 points, 3 arrows
     depot::only (src/lib.rs:1): graph added: 4 points, 3 arrows

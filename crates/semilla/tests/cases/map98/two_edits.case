@@ -31,7 +31,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::fee`:
   ◆ f1 replace (Semilla; R90.2-2, 5 changed MIR elements): changed if: `b * 2` → `if b > 5 { b } else { b * 2 }` at `depot::fee/S1/init` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 1 point(s) come in (graph: +1 branch (`b > 5`), +4 arrows, −2 arrows); to confirm it: `s.changed(after::depot::fee, "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 1 point(s) come in (graph: +1 branch (`b > 5`), +4 arrows, −2 arrows); to confirm it: `s.rewritten_in(after::depot::fee, |b: u32| b * 2, |b: u32| if b > 5 { b } else { b * 2 }, "");`
       affected bodies: depot::fee
       graph: +1 branch (`b > 5`), +4 arrows, −2 arrows
       control flow: + branch `b > 5` (src/lib.rs:3): false → check `overflow: b * 2`, true → check `overflow: x + y`

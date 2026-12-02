@@ -28,7 +28,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   file `src/unix.rs`:
   ◆ f1 replace (Semilla; R90.3-2, a file edit (no tree)): src/unix.rs: changed [file · no compare]
-      proposed by Semilla, not confirmed by the agent: a spotlight: Rust code that Semilla does not parse (a `.rs` file that no target of a member package names, or a file that `include!` reads); to confirm it: `s.reason_for("src/unix.rs:", "");`
+      proposed by Semilla, not confirmed by the agent: a spotlight: Rust code that Semilla does not parse (a `.rs` file that no target of a member package names, or a file that `include!` reads); to confirm it: `s.new_construct("src/unix.rs", "src/unix.rs: changed", "");`
       note: no compare: not parsed: the file is in the member package at `.` (cargo metadata), and no module of its targets that Semilla reads is the file (a file that `include!` reads, or a file that no module names)
       ! spotlight: Rust code that Semilla does not parse (a `.rs` file that no target of a member package names, or a file that `include!` reads); it needs a reason: --reason 'src/unix.rs:=…'
   cover: each of the 2 changed line(s) is in a fact

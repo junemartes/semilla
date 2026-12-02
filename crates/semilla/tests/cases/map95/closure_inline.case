@@ -31,16 +31,16 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   transformations:
   item `depot::total`:
   ◆ f1 inline (Semilla; R95.6-1, the MIR of `depot::total::{closure#0}` put in at the call is the MIR of the new code (2 element place(s) explained); the closure with 1 capture(s), 1 by reference, called in the body (R95.6-1); the compiled code of this entry and of f3 is one inline that Semilla derives (R106.13-1)): changed pattern `part` → `s` at `depot::total/S0/pat` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a inline whose check holds; pair chosen by Semilla: the inline that the check finds; to confirm it: `s.changed(after::depot::total, "");`
+      proposed by Semilla, not confirmed by the agent: a inline whose check holds; pair chosen by Semilla: the inline that the check finds; to confirm it: `s.new_construct("depot::total", "changed pattern 'part' → 's' at 'depot::total/S0/pat'", "");`
       affected bodies: depot::total (with 2 other edits of this body)
       equivalence: equivalent alone (proved by equal MIR); the body: MIR changes
   ◆ f2 inline (Semilla; R95.6-1, a part of the inline of `depot::total::{closure#0}` (R95.6-1); the compiled code of this entry and of f3 is one inline that Semilla derives (R106.13-1)): changed expression `|x: u32| x.wrapping_mul(3) ^ b` → `a.wrapping_mul(3) ^ b` at `depot::total/S0/init` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a inline whose check holds; pair chosen by Semilla: the inline that the check finds; to confirm it: `s.changed(after::depot::total, "");`
+      proposed by Semilla, not confirmed by the agent: a inline whose check holds; pair chosen by Semilla: the inline that the check finds; to confirm it: `s.new_construct("depot::total", "changed expression '|x: u32| x.wrapping_mul(3) ^ b' → 'a.wrapping_mul(3) ^ b' at 'depot::total/S0/init'", "");`
       affected bodies: depot::total (with 2 other edits of this body)
       graph: no change after the check: the check of the inline explains 8 graph change(s)
       equivalence: not checked alone (the variant with only this edit does not compile); the body: MIR changes
   ◆ f3 inline (Semilla; R95.6-1, the MIR of `depot::total::{closure#0}` put in at the call is the MIR of the new code (2 element place(s) explained); the closure with 1 capture(s), 1 by reference, called in the body (R95.6-1); the compiled code of this entry and of f1, f2 is one inline that Semilla derives (R106.13-1)): deleted statement `let s = part(a);` at `depot::total/S1` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a inline whose check holds; pair chosen by Semilla: the inline that the check finds; to confirm it: `s.changed(after::depot::total, "");`
+      proposed by Semilla, not confirmed by the agent: a inline whose check holds; pair chosen by Semilla: the inline that the check finds; to confirm it: `s.new_construct("depot::total", "deleted statement 'let s = part(a);' at 'depot::total/S1'", "");`
       affected bodies: depot::total (with 2 other edits of this body)
       graph: no change after the check: the check of the inline explains 3 graph change(s)
       equivalence: no result alone (the body has 3 edits; an edit of the fact adds or removes a node); the body: MIR changes

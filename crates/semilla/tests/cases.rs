@@ -2054,64 +2054,134 @@ fn closure_template_problems(work: &mut Work, folder: &Path, output: &str, state
     Ok(Vec::new())
 }
 
-/// [R107.4-1] Property 17 for the method form: each call of the method form that the output
-/// prints as a hint (``to explain it: `s.changed(…)` ``) passes `semilla intent check` as it is, all
-/// in one group of one intent file.
-fn method_hint_problems(work: &mut Work, folder: &Path, output: &str, state: &str, stored: bool) -> Result<Vec<String>, String> {
-    let mut found: Vec<String> = Vec::new();
-    for line in output.lines() {
-        let Some(rest) = line.trim_start().strip_prefix("to explain it: `s.") else {
-            continue;
-        };
-        let Some((call, _)) = rest.split_once("` (") else { continue };
-        let call = format!("s.{call}");
-        if !found.contains(&call) {
-            found.push(call);
-        }
-    }
-    if found.is_empty() {
-        return Ok(Vec::new());
-    }
-    let file = folder.join("method_hints.rs");
-    let text = format!(
-        "/// The hints of the step.\nfn hints(s: &mut Step) {{\n{}\n}}\n",
-        found.iter().map(|call| format!("    {call}")).collect::<Vec<_>>().join("\n")
-    );
-    std::fs::write(&file, &text).map_err(|error| error.to_string())?;
-    let mut args = vec!["intent".to_string(), "check".to_string(), file.display().to_string()];
-    if stored {
-        args.extend(["--step".to_string(), "0".to_string()]);
-    }
-    let check = work.semilla(folder, &args)?;
-    // An intent crate that Semilla cannot make for the trees (the facade of a tree does not
-    // compile: a defect of BASE with a proc-macro member) checks no hint: the count says so.
-    if check.code != 0 && check.all().contains("the compile of the facade") {
-        METHOD_HINTS_NO_FACADE.fetch_add(found.len(), Ordering::SeqCst);
-        return Ok(Vec::new());
-    }
-    METHOD_HINTS.fetch_add(found.len(), Ordering::SeqCst);
-    if check.code != 0 {
-        return Ok(vec![format!(
-            "{state}: the {} hint(s) of the method form do not pass `semilla intent check` as they are:\n{}\n{}",
-            found.len(),
-            text,
-            check
-                .all()
-                .lines()
-                .filter(|line| line.starts_with("error") || line.contains("-->"))
-                .take(12)
+/// [R130-5] The statements of the method form that an output prints: each statement that
+/// confirms a proposal (`to confirm it: `…``) and each statement of the remaining diff (`to
+/// explain it: `s.…``), one time each, in their order. A text of several statements gives each
+/// one.
+fn printed_forms(output: &str) -> Vec<String> {
+    let mut unique: Vec<String> = Vec::new();
+    output
+        .lines()
+        .filter_map(|line| line.split_once("to confirm it: `").or_else(|| line.split_once("to explain it: `")))
+        .filter_map(|(_, rest)| rest.starts_with("s.").then(|| rest.find(");`").map(|end| rest[..end + 2].to_string()))?)
+        .flat_map(|text| {
+            text.split("); s.")
+                .map(|part| {
+                    let part = if part.starts_with("s.") { part.to_string() } else { format!("s.{part}") };
+                    if part.ends_with(");") { part } else { format!("{part});") }
+                })
                 .collect::<Vec<_>>()
-                .join("\n")
-        )]);
-    }
-    Ok(Vec::new())
+        })
+        .for_each(|form| {
+            if !unique.contains(&form) {
+                unique.push(form);
+            }
+        });
+    unique
 }
 
-/// The count of the hints of the method form that property 17 checked.
-static METHOD_HINTS: AtomicUsize = AtomicUsize::new(0);
+/// [R130-5] The result that a pasted statement must give: "new construct" for `new_construct`,
+/// "stated" for a text on a file that is not Rust code, and "the form holds" for each form.
+fn wanted_result(form: &str) -> &'static str {
+    if form.starts_with("s.new_construct(") {
+        "new construct"
+    } else if form.starts_with("s.changed(") || form.starts_with("s.reason_for(") {
+        "stated"
+    } else {
+        "the form holds"
+    }
+}
 
-/// The count of the hints of the method form whose trees have no intent crate (no facade).
-static METHOD_HINTS_NO_FACADE: AtomicUsize = AtomicUsize::new(0);
+/// [R130-17] A printed command (to run again, to state it, a hint) gives the option `--change`
+/// only for a file that is not Rust code: a text on Rust code is removed (R130-1). A key with a
+/// path (`::`) or a `.rs` file is a printed removed option.
+fn removed_option_problems(output: &str, state: &str) -> Vec<String> {
+    output
+        .split("--change '")
+        .skip(1)
+        .filter_map(|rest| rest.split_once('=').map(|(key, _)| key))
+        .filter(|key| {
+            key.split(',')
+                .any(|part| part.contains("::") || Path::new(part).extension().is_some_and(|ext| ext.eq_ignore_ascii_case("rs")))
+        })
+        .map(|key| format!("{state}: a printed command has a removed option (R130-1): `--change '{key}=…'`"))
+        .collect()
+}
+
+/// [R130-5] Property 17 (the printed forms): each statement that the output prints is pasted,
+/// with a reason, into one intent file, and `semilla remaining --intent FILE --step 0` gives
+/// its wanted result for each one ([`wanted_result`]). No printed statement is a text on Rust
+/// code (R130-1).
+fn method_hint_problems(work: &mut Work, folder: &Path, output: &str, state: &str, stored: bool) -> Result<Vec<String>, String> {
+    let found = printed_forms(output);
+    if found.is_empty() || !stored {
+        return Ok(Vec::new());
+    }
+    let mut problems: Vec<String> = found
+        .iter()
+        .filter(|form| form.starts_with("s.changed(") && (form.contains("after::") || form.contains(".rs\"")))
+        .map(|form| format!("{state}: a printed statement is a text on Rust code (R130-1): `{form}`"))
+        .collect();
+    let file = folder.join("method_hints.rs");
+    let text = format!(
+        "/// The forms of the step.\nfn hints(s: &mut Step) {{\n{}\n}}\n",
+        found
+            .iter()
+            .map(|form| format!("    {}", form.replace(", \"\");", ", \"The reason.\");")))
+            .collect::<Vec<_>>()
+            .join("\n")
+    );
+    std::fs::write(&file, &text).map_err(|error| error.to_string())?;
+    let args = ["remaining", "--intent", &file.display().to_string(), "--step", "0"].map(str::to_string);
+    let all = work.semilla(folder, &args)?.all();
+    // Each statement of the file has one line `s.METHOD at FILE:LINE (group `hints`, …): RESULT`.
+    let results: BTreeMap<usize, String> = all
+        .lines()
+        .filter_map(|line| {
+            let (_, rest) = line.split_once("method_hints.rs:")?;
+            let (number, rest) = rest.split_once(' ')?;
+            let (_, result) = rest.split_once("): ")?;
+            Some((number.parse().ok()?, result.split(';').next()?.to_string()))
+        })
+        .collect();
+    problems.extend(found.iter().enumerate().filter_map(|(at, form)| {
+        let kind = form.split('(').next().unwrap_or_default();
+        let wanted = wanted_result(form);
+        let result = results.get(&(at + 3)).map_or("no result", String::as_str);
+        let holds = result == wanted;
+        if let Some((_, printed, held)) = PRINTED_FORMS.iter().find(|(name, _, _)| *name == kind) {
+            printed.fetch_add(1, Ordering::SeqCst);
+            held.fetch_add(usize::from(holds), Ordering::SeqCst);
+        }
+        (!holds).then(|| format!("{state}: the printed statement `{form}` gives `{result}`, not `{wanted}`, when it is pasted"))
+    }));
+    METHOD_HINTS.fetch_add(found.len(), Ordering::SeqCst);
+    Ok(problems)
+}
+
+/// [R130-5] The methods of the printed statements, each with the count that property 17
+/// pasted and the count that gave the wanted result.
+static PRINTED_FORMS: [(&str, AtomicUsize, AtomicUsize); 16] = [
+    ("s.rewritten_in", AtomicUsize::new(0), AtomicUsize::new(0)),
+    ("s.rewritten", AtomicUsize::new(0), AtomicUsize::new(0)),
+    ("s.added", AtomicUsize::new(0), AtomicUsize::new(0)),
+    ("s.removed", AtomicUsize::new(0), AtomicUsize::new(0)),
+    ("s.became", AtomicUsize::new(0), AtomicUsize::new(0)),
+    ("s.moved_code", AtomicUsize::new(0), AtomicUsize::new(0)),
+    ("s.reshaped", AtomicUsize::new(0), AtomicUsize::new(0)),
+    ("s.new_construct", AtomicUsize::new(0), AtomicUsize::new(0)),
+    ("s.changed", AtomicUsize::new(0), AtomicUsize::new(0)),
+    ("s.reason_for", AtomicUsize::new(0), AtomicUsize::new(0)),
+    ("s.dependency_added", AtomicUsize::new(0), AtomicUsize::new(0)),
+    ("s.dependency_removed", AtomicUsize::new(0), AtomicUsize::new(0)),
+    ("s.dependency_changed", AtomicUsize::new(0), AtomicUsize::new(0)),
+    ("s.feature_added", AtomicUsize::new(0), AtomicUsize::new(0)),
+    ("s.feature_removed", AtomicUsize::new(0), AtomicUsize::new(0)),
+    ("s.feature_changed", AtomicUsize::new(0), AtomicUsize::new(0)),
+];
+
+/// The count of the printed statements that property 17 pasted.
+static METHOD_HINTS: AtomicUsize = AtomicUsize::new(0);
 
 /// The count of the templates of the closure form that property 17 checked.
 static CLOSURE_TEMPLATES: AtomicUsize = AtomicUsize::new(0);
@@ -3282,6 +3352,9 @@ fn check(case: &Case) -> Result<Outcome, String> {
         for problem in method_hint_problems(&mut work, &first, &output, state, step.code == 0)? {
             work.fail("templates", problem);
         }
+        for problem in removed_option_problems(&output, state) {
+            work.fail("templates", problem);
+        }
         // Property 19 (R102.8-1, R102.7-1): each changed line is in exactly one group, and the
         // remaining diff has the remaining lines.
         if step.code == 0 {
@@ -4067,9 +4140,13 @@ fn print_property_counts() {
         CLOSURE_TEMPLATES.load(Ordering::SeqCst)
     );
     println!(
-        "property 17 (the hints of the method form, R107.4-1): {} hint(s) checked as they are, {} with no intent crate of the trees (the facade does not compile)",
+        "property 17 (the printed forms, R130-5): {} statement(s) pasted; by method (pasted, with the wanted result): {}",
         METHOD_HINTS.load(Ordering::SeqCst),
-        METHOD_HINTS_NO_FACADE.load(Ordering::SeqCst)
+        PRINTED_FORMS
+            .iter()
+            .map(|(name, printed, held)| format!("{name} {}/{}", printed.load(Ordering::SeqCst), held.load(Ordering::SeqCst)))
+            .collect::<Vec<_>>()
+            .join(", ")
     );
 }
 

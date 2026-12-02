@@ -30,7 +30,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::a`:
   ◆ f1 add (Semilla; R90.2-3, 5 new MIR elements): added `if` `if x > 9 { panic!("too big"); }` at `shop::a/S0` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: the added statement brings `+1 branch (`x > 9`)`, `+1 panic (`panic!("too big")``; to confirm it: `s.changed(after::shop::a, ""); s.changed(after::shop::b, ""); s.changed(after::shop::c, ""); s.changed(after::shop::d, "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: the added statement brings `+1 branch (`x > 9`)`, `+1 panic (`panic!("too big")``; to confirm it: `s.new_construct("shop::a", "added 'if' 'if x > 9 { panic!(\"too big\"); }' at 'shop::a/S0'", "");`
       affected bodies: shop::a
       graph: +1 branch (`x > 9`), +1 panic (`panic!("too big")`, implicit), +3 arrows, −1 arrow
       control flow: + branch `x > 9` (src/lib.rs:1): false → return, true → panic `panic!("too big")`
@@ -41,7 +41,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       expanded code: open: it comes from f1, and no fact explains f1: (no node) → `{` in the expanded code of `panic!` at src/lib.rs:1 (R119-10)
   item `shop::b`:
   ◆ f2 add (Semilla; R90.2-3, 4 new MIR elements): added macro statement `assert_eq!(x, y);` at `shop::b/S0` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: the added statement brings `+1 branch (`assert_eq!(x`, `+1 panic (`assert_eq!(x`; to confirm it: `s.changed(after::shop::b, "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: the added statement brings `+1 branch (`assert_eq!(x`, `+1 panic (`assert_eq!(x`; to confirm it: `s.new_construct("shop::b", "added macro statement 'assert_eq!(x, y);' at 'shop::b/S0'", "");`
       affected bodies: shop::b
       graph: +1 branch (`assert_eq!(x, y)`, implicit), +1 panic (`assert_eq!(x, y)`, implicit), +3 arrows (implicit), −1 arrow (implicit)
       control flow: + branch `assert_eq!(x, y)` (src/lib.rs:2): false → panic `assert_eq!(x, y)`, true → return
@@ -52,7 +52,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       expanded code: open: it comes from f2, and no fact explains f2: (no node) → `{` in the expanded code of `assert_eq!` at src/lib.rs:2 (R119-10)
   item `shop::c`:
   ◆ f3 add (Semilla; R90.2-3, 4 new MIR elements): added `if` `if x > 9 { unreachable!() }` at `shop::c/S0` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: the added statement brings `+1 branch (`x > 9`)`, `+1 panic (`unreachable!()``; to confirm it: `s.changed(after::shop::c, "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: the added statement brings `+1 branch (`x > 9`)`, `+1 panic (`unreachable!()``; to confirm it: `s.new_construct("shop::c", "added 'if' 'if x > 9 { unreachable!() }' at 'shop::c/S0'", "");`
       affected bodies: shop::c
       graph: +1 branch (`x > 9`), +1 panic (`unreachable!()`, implicit), +3 arrows, −1 arrow
       control flow: + branch `x > 9` (src/lib.rs:3): false → return, true → panic `unreachable!()`
@@ -63,7 +63,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       expanded code: open: it comes from f3, and no fact explains f3: (no node) → `::core ::panicking ::unreachable_default_msg  ()` in the expanded code of `unreachable!` at src/lib.rs:3 (R119-10)
   item `shop::d`:
   ◆ f4 add (Semilla; R90.2-3, 4 new MIR elements): added `if` `if x > 9 { todo!() }` at `shop::d/S0` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: the added statement brings `+1 branch (`x > 9`)`, `+1 panic (`todo!()``; to confirm it: `s.changed(after::shop::d, "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: the added statement brings `+1 branch (`x > 9`)`, `+1 panic (`todo!()``; to confirm it: `s.new_construct("shop::d", "added 'if' 'if x > 9 { todo!() }' at 'shop::d/S0'", "");`
       affected bodies: shop::d
       graph: +1 branch (`x > 9`), +1 panic (`todo!()`, implicit), +3 arrows, −1 arrow
       control flow: + branch `x > 9` (src/lib.rs:4): false → return, true → panic `todo!()`

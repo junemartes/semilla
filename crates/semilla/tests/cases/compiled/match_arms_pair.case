@@ -42,7 +42,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::cost`:
   ◆ f1 add (Semilla; R90.2-3, 1 new MIR element): added match arm `Shape::Box => cost_of(9)` at `shop::cost/S0/arm[0].pat` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: added code with no partner: a part of `shop::cost`; Semilla found no partner; to confirm it: `s.changed(after::shop::cost, "");`
+      proposed by Semilla, not confirmed by the agent: added code with no partner: a part of `shop::cost`; Semilla found no partner; to confirm it: `s.rewritten_in(after::shop::cost, |s: before::shop::Shape| match s { before::shop::Shape::Dot => before::shop::cost_of(1), before::shop::Shape::Line => before::shop::cost_of(2), _ => 0, }, |s: after::shop::Shape| match s { after::shop::Shape::Box => after::shop::cost_of(9), after::shop::Shape::Dot => after::shop::cost_of(1), after::shop::Shape::Line => after::shop::cost_of(3), _ => 0, }, "");`
       affected bodies: shop::cost (with 1 other edit of this body)
       graph: +1 call (`cost_of`), +3 arrows, −1 arrow
       control flow: + call `cost_of` (src/lib.rs:7): return → return
@@ -51,7 +51,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: … 1 more (semilla expand --step 0)
       equivalence: no result alone (the body has 2 edits; an edit of the fact adds or removes a node); the body: MIR changes
   ◆ f2 replace (Semilla; R90.2-2, 2 changed MIR elements): changed literal `2` → `3` at `shop::cost/S0/arm[1].body/args[0]` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.changed(after::shop::cost, "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.new_construct("shop::cost", "changed literal '2' → '3' at 'shop::cost/S0/arm[1].body/args[0]'", "");`
       affected bodies: shop::cost (with 1 other edit of this body)
       graph: no graph change of its own
       equivalence: MIR changes alone; the body: MIR changes

@@ -56,7 +56,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::bench_fee`:
   ◆ f1 replace (Semilla; R123-3, no checked configuration compiles the changed code (`#[cfg(feature = "bench")]` at src/lib.rs:5; `--features bench` checks it), so Semilla did not compare the edit): changed literal `100` → `200` at `shop::bench_fee/tail/args[0]` [semantics · no compare]
-      proposed by Semilla, not confirmed by the agent: a spotlight: inactive code: no checked configuration compiles the changed code (`#[cfg(feature = "bench")]` at src/lib.rs:5; `--features bench` checks it), so Semilla did not compare the edit; to confirm it: `s.reason_for("shop::bench_fee", "");`
+      proposed by Semilla, not confirmed by the agent: a spotlight: inactive code: no checked configuration compiles the changed code (`#[cfg(feature = "bench")]` at src/lib.rs:5; `--features bench` checks it), so Semilla did not compare the edit; to confirm it: `s.rewritten_in(after::shop::bench_fee, || 100, || 200, "");`
       note: no compare: no checked configuration compiles `shop::bench_fee`
       ! spotlight: inactive code: no checked configuration compiles the changed code (`#[cfg(feature = "bench")]` at src/lib.rs:5; `--features bench` checks it), so Semilla did not compare the edit; it needs a reason: --reason 'shop::bench_fee/tail/args[0]=…'
   cover: each of the 2 changed line(s) is in a fact

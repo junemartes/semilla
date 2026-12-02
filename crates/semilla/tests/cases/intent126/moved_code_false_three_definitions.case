@@ -93,14 +93,14 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::word#1::helper`:
   ◆ f2 add (Semilla; R90.2-3, a body of the new MIR only): added `shop::word#1::helper` (the public API changes: a different crate can now use the item) [added · code different]
-      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `shop::word#1::helper`; Semilla found no partner; to confirm it: `s.added("shop::word#1::helper", "");`
+      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `shop::word#1::helper`; Semilla found no partner; to confirm it: `s.new_construct("shop::word#1::helper", "added 'shop::word#1::helper'", "");`
       affected bodies: shop::word#1::helper
       graph: +1 body, +2 calls, +1 return, +3 arrows
       control flow: + graph of `shop::word::helper`: 4 points, 3 arrows (semilla expand --step 0)
       ! public API: the compare does not cover the code of a different crate
   item `shop::word::fwd`:
   ◆ f3 replace (Semilla; R94.1-2, 2 MIR element place(s) that differ after the callee is put in at the call): the code of the extract of `shop::word::helper` that the MIR does not explain: `x.wrapping_mul(3).wrapping_add(7)` → `x.wrapping_mul(3).wrapping_add(9)` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 2 point(s) go away (graph: −2 calls, −3 arrows); to confirm it: `s.changed("shop::word#1::helper", ""); s.changed("shop::word#1::fwd", "");`; the statement a1 that names it is false: its places are a part of the rest (R106.2-3)
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 2 point(s) go away (graph: −2 calls, −3 arrows); to confirm it: `s.new_construct("src/lib.rs", "the code of the extract of 'shop::word::helper' that the MIR does not explain: 'x.wrapping_mul(3).wrapping_add(7)' → 'x.wrapping_mul(3).wrapping_add(9)'", "");`; the statement a1 that names it is false: its places are a part of the rest (R106.2-3)
       affected bodies: shop::word::fwd
       graph: −2 calls, −3 arrows
       control flow: − call `num::<impl u32>::wrapping_mul` (src/lib.rs:-11): return → call `num::<impl u32>::wrapping_add`
@@ -109,7 +109,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   transformations:
   item `shop::word#1::fwd`:
   ◆ f1 extract (Semilla; R94.1-1, the MIR of `shop::word::helper` put in at the call explains 1 element place(s); 2 element place(s) differ: a real edit of its own (R94.1-2)): changed expression `x.wrapping_mul(3).wrapping_add(7)` → `helper(x)` at `shop::word#1::fwd/S0/init` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.changed("shop::word#1::fwd", "");`
+      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.rewritten(|x: u32| x.wrapping_mul(3).wrapping_add(7), |x: u32| after::shop::word::helper(x), "");`
       affected bodies: shop::word#1::fwd
       graph: no change after the check: the check of the extract explains 3 graph change(s)
       equivalence: MIR changes

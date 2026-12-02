@@ -62,7 +62,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `k::tests::sum_of_two`:
   ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `3` → `4` at `k::tests::sum_of_two/S0/init/args[1]` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.changed("k::tests::sum_of_two", ""); s.changed("k::tests::adds_two", "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.rewritten(|| 3, || 4, "");`
       affected bodies: k::tests::sum_of_two (with 1 other edit of this body)
       graph: no graph change of its own
       equivalence: MIR changes alone; the body: MIR changes
@@ -72,7 +72,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       expanded code: … 1 more (semilla expand --macros --step 0)
       note: the item that `#[test]` makes next to its item follows it (1 item, 1 body; R112.1-4)
   ◆ f3 replace (Semilla; R90.2-2, 2 changed MIR elements): changed literal `5` → `6` at `k::tests::sum_of_two/S1/args[1]` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed condition (`assert_eq!(x, 5)` → `assert_eq!(x, 6)`, implicit)); to confirm it: `s.changed("k::tests::sum_of_two", ""); s.changed("k::tests::adds_two", "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed condition (`assert_eq!(x, 5)` → `assert_eq!(x, 6)`, implicit)); to confirm it: `s.rewritten(|| assert_eq!(x, 5), || assert_eq!(x, 6), "");`
       affected bodies: k::tests::sum_of_two (with 1 other edit of this body)
       graph: same structure: 1 changed condition (`assert_eq!(x, 5)` → `assert_eq!(x, 6)`, implicit)
       control flow: ~ branch `assert_eq!(x, 5)` → `assert_eq!(x, 6)` (src/lib.rs:-12, src/lib.rs:12)

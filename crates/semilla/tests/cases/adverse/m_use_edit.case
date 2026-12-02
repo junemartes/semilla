@@ -49,7 +49,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   transformations:
   item `depot::list`:
   ◆ f3 move (Semilla; R90.2-5, the pair check holds): source place of `depot::list`: file `src/list.rs` → file `src/list/mod.rs`; 2 of 2 items and 13 lines keep their tokens [move · no code]
-      proposed by Semilla, not confirmed by the agent: a move whose check holds, with each use; pair chosen by Semilla: `depot::list` → `src/list.rs` (by similarity); to confirm it: `s.changed("depot::list", "");`
+      proposed by Semilla, not confirmed by the agent: a move whose check holds, with each use; pair chosen by Semilla: `depot::list` → `src/list.rs` (by similarity); to confirm it: `s.new_construct("depot::list", "source place of 'depot::list': file 'src/list.rs' → file 'src/list/mod.rs'; 2 of 2 items and 13 lines keep their tokens", "");`
   syntax only:
   item `depot::list::use#0`:
   ◆ f1 delete, syntax only (Semilla; R90.2-6, no MIR element; the matcher): removed `use` line: `use std::cmp::max;` in `depot::list` [import · code equal]

@@ -44,7 +44,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `k::<Noisy as Drop>::drop`:
   ◆ f1 replace (Semilla; R90.2-2, 2 changed MIR elements): changed literal `"one"` → `"two"` at `k::<Noisy as Drop>::drop/S0/args[0]` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: no graph data: Semilla is not sure that the edit keeps the shape of the control flow; to confirm it: `s.changed("k::<Noisy as Drop>::drop", "");`
+      proposed by Semilla, not confirmed by the agent: no graph data: Semilla is not sure that the edit keeps the shape of the control flow; to confirm it: `s.rewritten(|| println!("one"), || println!("two"), "");`
       affected bodies: k::<Noisy as Drop>::drop
       equivalence: MIR changes
       expansion: `println!("two")` at `k::<Noisy as Drop>::drop/S0` (src/lib.rs:7): expansion changed: changed literal `"one\n"` → `"two\n"` at `expansion/S0/body/S0/args[0]/args[0]` [semantics]

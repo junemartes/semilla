@@ -33,7 +33,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::apply`:
   ◆ f1 replace (Semilla; R90.2-2, 2 changed MIR elements): changed literal `1` → `2` at `shop::apply/S0/init/body/rhs` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 2 changed checks (implicit)); to confirm it: `s.changed(after::shop::apply, "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 2 changed checks (implicit)); to confirm it: `s.rewritten_in(after::shop::apply, || 1, || 2, "");`
       affected bodies: shop::apply
       graph: same structure: 2 changed checks (implicit)
       control flow: ~ check `overflow: x + 1` → `overflow: x + 2` (src/lib.rs:-2, src/lib.rs:2)

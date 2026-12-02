@@ -20,6 +20,8 @@ mod definitions;
 pub(crate) use definitions::Named;
 mod fit;
 pub(crate) use fit::{Placed, RULE_SYNTAX};
+mod forms;
+pub(crate) use forms::Proposals;
 mod moved;
 pub(crate) use moved::RULE_MOVED;
 mod syntax;

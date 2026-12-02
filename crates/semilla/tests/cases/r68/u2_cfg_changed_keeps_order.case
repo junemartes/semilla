@@ -34,7 +34,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::sep#1`:
   ◆ f1 replace (Semilla; R123-3, no checked configuration compiles): attributes of `depot::sep#1`: changed `#[cfg(windows)]` → `#[cfg(not(unix))]` [attribute · no compare]
-      proposed by Semilla, not confirmed by the agent: a spotlight: a changed `cfg` attribute (`cfg`); to confirm it: `s.reason_for("depot::sep#1", "");`
+      proposed by Semilla, not confirmed by the agent: a spotlight: a changed `cfg` attribute (`cfg`); to confirm it: `s.new_construct("depot::sep#1", "attributes of 'depot::sep#1': changed '#[cfg(windows)]' → '#[cfg(not(unix))]'", "");`
       note: no compare: no checked configuration compiles `depot::sep#1`
       ! spotlight: a changed `cfg` attribute (`cfg`); it needs a reason: --reason 'depot::sep#1=…'
   cover: each of the 2 changed line(s) is in a fact

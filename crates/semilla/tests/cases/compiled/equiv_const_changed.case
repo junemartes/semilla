@@ -27,7 +27,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::ms`:
   ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `1000` → `100` at `shop::ms/tail/rhs/rhs` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed check (`overflow: n * (60 * 1000)` → `overflow: n * (60 * 100)`, implicit)); to confirm it: `s.changed(after::shop::ms, "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed check (`overflow: n * (60 * 1000)` → `overflow: n * (60 * 100)`, implicit)); to confirm it: `s.rewritten_in(after::shop::ms, || 1000, || 100, "");`
       affected bodies: shop::ms
       graph: same structure: 1 changed check (`overflow: n * (60 * 1000)` → `overflow: n * (60 * 100)`, implicit)
       control flow: ~ check `overflow: n * (60 * 1000)` → `overflow: n * (60 * 100)` (src/lib.rs:-2, src/lib.rs:2)

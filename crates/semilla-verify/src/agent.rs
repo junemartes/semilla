@@ -912,6 +912,17 @@ impl<'a> Check<'a> {
         Some(Ok(target))
     }
 
+    /// [R130-1] True when each item of a text names Rust code: no item is a file of a tree that
+    /// no tree names Rust code.
+    fn on_rust(&self, items: &[String]) -> bool {
+        let trees = [self.before, self.after];
+        items.iter().all(|item| {
+            let name = plain(item);
+            let file = name.strip_prefix("./").unwrap_or(&name);
+            !trees.iter().any(|tree| tree.files.contains_key(file)) || trees.iter().any(|tree| tree.is_rust_file(file))
+        })
+    }
+
     /// Resolves the loose path of a `change` item. The error has the lines for the agent.
     fn resolve(&self, query: &str) -> Result<Target, Vec<String>> {
         fn add(found: &mut Vec<(Option<String>, Option<String>)>, pair: (Option<String>, Option<String>)) {
@@ -1471,7 +1482,8 @@ impl<'a> Check<'a> {
 
     /// The notes of an item of a `change` fact whose edits all keep the behavior (`units`: the
     /// units of the item): no edit, or the edits and the rename sites that Semilla sees.
-    fn kept_notes(&self, target: &Target, units: &[usize], result: &mut AgentFact) {
+    /// True if the item has an edit (each one keeps the behavior).
+    fn kept_notes(&self, target: &Target, units: &[usize], result: &mut AgentFact) -> bool {
         let mut facts: Vec<usize> = units.iter().map(|&unit| self.units[unit].fact).collect();
         facts.dedup();
         let sites: usize = target
@@ -1482,7 +1494,7 @@ impl<'a> Check<'a> {
             .sum();
         if facts.is_empty() && sites == 0 {
             result.notes.push(format!("Semilla sees no edit in `{}`", target.name));
-            return;
+            return false;
         }
         result
             .notes
@@ -1498,6 +1510,7 @@ impl<'a> Check<'a> {
         if facts.len() > 6 {
             result.notes.push(format!("    and {} more fact(s)", facts.len() - 6));
         }
+        true
     }
 
     /// The check of a `change` fact (design 54.2): the tag must agree with the edit that
@@ -1505,6 +1518,7 @@ impl<'a> Check<'a> {
     fn change(&self, items: &[String], result: &mut AgentFact) -> Vec<usize> {
         let mut covered = Vec::new();
         let mut held = 0;
+        let mut kept = 0;
         // The marks of the paths: items that a path cannot tell apart (design 54.19), and a
         // file that Semilla does not parse (design 54.20).
         let mut marks: Vec<String> = Vec::new();
@@ -1563,21 +1577,19 @@ impl<'a> Check<'a> {
                 if !result.places.contains(&target.name) {
                     result.places.push(target.name.clone());
                 }
-            } else {
-                self.kept_notes(&target, &units, result);
+            } else if self.kept_notes(&target, &units, result) {
+                kept += 1;
             }
         }
         result.holds = held == items.len();
+        // [R130-11] Each item resolves and has an edit, and an edit keeps the behavior.
+        result.kept_only = !result.holds && held + kept == items.len();
         result.result = if result.holds {
             "holds: the behavior of existing code can change in each item".to_string()
         } else if items.len() == 1 {
-            "false: the tag `change` does not agree with the edit that Semilla sees".to_string()
+            KEPT_BEHAVIOR.to_string()
         } else {
-            format!(
-                "false: the tag `change` does not agree with the edit that Semilla sees in {} of {} items",
-                items.len() - held,
-                items.len()
-            )
+            format!("{KEPT_BEHAVIOR} in {} of {} items", items.len() - held, items.len())
         };
         if covered.is_empty() && result.holds {
             result.result = "holds: no reject".to_string();
@@ -1588,6 +1600,12 @@ impl<'a> Check<'a> {
         covered
     }
 }
+
+/// [R130-1] The result of a text on Rust code.
+pub(crate) const REMOVED: &str = semilla_core::report::REMOVED_FACT;
+
+/// The result of a fact `change` whose place has only edits that keep the behavior.
+pub(crate) const KEPT_BEHAVIOR: &str = "false: the tag `change` does not agree with the edit that Semilla sees";
 
 /// The renames and the moves that the agent states, as candidate pairs of the rename rule
 /// (design 54.11). Each pair has the index of its `same` option. A pair with a form that the
@@ -1785,6 +1803,7 @@ pub(crate) fn apply(input: &StepInput, outcome: &mut StepOutcome) {
     }
     let mut item_sets: Vec<BTreeSet<String>> = Vec::new();
     let first_change = results.len();
+    let forms = crate::intent::form_change_facts(&input.step.agent.intent);
     for text in &input.step.agent.change {
         let (items, sentence) = match parse_change(text) {
             Ok(parsed) => parsed,
@@ -1819,9 +1838,19 @@ pub(crate) fn apply(input: &StepInput, outcome: &mut StepOutcome) {
             text: items.iter().map(|item| format!("`{}`", plain(item))).collect::<Vec<_>>().join(", "),
             sentences: vec![sentence],
             options: vec![text.clone()],
+            from_form: forms.contains(text),
             ..Default::default()
         };
-        let covered = check.change(&items, &mut result);
+        let mut covered = check.change(&items, &mut result);
+        // [R130-1] A text on Rust code (a statement of an intent file or the option `--change`)
+        // is no statement of the language: it states nothing and rejects no step. A new
+        // construct and a fact of a manifest keep their check.
+        if !forms.contains(text) && check.on_rust(&items) {
+            result.holds = true;
+            result.result = REMOVED.to_string();
+            result.places.clear();
+            covered.clear();
+        }
         results.push((result, covered));
         item_sets.push(key);
     }
@@ -2104,9 +2133,21 @@ mod tests {
             "{}",
             gap.suggestion()
         );
-        // A line that the check decided keeps its option.
+        // [R130-1] A line that the check decided and that no option states gets the form of its
+        // edit, not a text on Rust code; the undecided line names the form for a change too.
+        assert!(
+            gap.suggestion().contains(semilla_core::report::EDIT_FORM) && !gap.suggestion().contains("--change"),
+            "{}",
+            gap.suggestion()
+        );
         let decided = semilla_core::report::Gap { undecided: false, ..gap };
-        assert_eq!(decided.suggestion(), "--change 'shop::f=TEXT'");
+        assert_eq!(decided.suggestion(), semilla_core::report::EDIT_FORM);
+        // A line with a pattern keeps its option.
+        let pattern = semilla_core::report::Gap {
+            option: "--same 'rewrite 2 => 3'".into(),
+            ..decided
+        };
+        assert_eq!(pattern.suggestion(), "--same 'rewrite 2 => 3'");
     }
 
     #[test]

@@ -37,7 +37,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::base`:
   ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `3` → `30` at `shop::base/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.changed(after::shop::base, "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.rewritten_in(after::shop::base, || 3, || 30, "");`
       affected bodies: shop::base
       graph: same graph (the edit keeps the control flow)
       equivalence: MIR changes

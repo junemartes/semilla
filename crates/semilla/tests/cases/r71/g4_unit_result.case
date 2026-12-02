@@ -24,7 +24,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::F`:
   ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): value of `shop::F` changed: |x| if x > 3 { x } else { 0 } → |x| if x > 4 { x } else { 0 } (the public API can change: a different crate can use the item) [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed condition (`x > 3` → `x > 4`)); to confirm it: `s.changed(after::shop::F, "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed condition (`x > 3` → `x > 4`)); to confirm it: `s.new_construct("shop::F", "value of 'shop::F' changed: |x| if x > 3 { x } else { 0 } → |x| if x > 4 { x } else { 0 }", "");`
       affected bodies: shop::F
       graph: same structure: 1 changed condition (`x > 3` → `x > 4`)
       control flow: ~ branch `x > 3` → `x > 4` (src/lib.rs:-1, src/lib.rs:1)

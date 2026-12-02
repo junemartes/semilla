@@ -176,7 +176,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::bits`:
   ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element; 7 nodes): 7 site(s): changed literal `1` → `2` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 4 changed checks (implicit)); to confirm it: `s.changed("shop::talk", ""); s.changed(after::shop::bits, ""); s.changed("shop::copy_one", ""); s.changed("shop::first", ""); s.changed("shop::wrap", ""); s.changed("shop::later", ""); s.changed("shop::run_later", "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 4 changed checks (implicit)); to confirm it: `s.rewritten(|| 1, || 2, "");`
       in: shop::bits, shop::copy_one, shop::first, shop::later, shop::run_later, shop::talk, and 1 more
       affected bodies: shop::bits, shop::copy_one, shop::first, shop::later, shop::run_later, shop::talk, shop::wrap
       through: `shop::run_later` (1 body)

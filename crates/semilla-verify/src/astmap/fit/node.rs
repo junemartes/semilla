@@ -161,7 +161,7 @@ impl Found {
 }
 
 /// What a name means, by the record of the compiler.
-pub(super) enum Named {
+pub(in crate::astmap) enum Named {
     Def(Definition),
     Local,
     /// The record of the version is not there: the cause, as the end of a sentence.
@@ -171,8 +171,8 @@ pub(super) enum Named {
 
 /// A definition: its def path, and its place in the source (the file, the line of its start,
 /// and its name) when the record has one.
-pub(super) struct Definition {
-    pub(super) path: String,
+pub(in crate::astmap) struct Definition {
+    pub(in crate::astmap) path: String,
     place: Option<(String, usize, String)>,
 }
 
@@ -335,7 +335,7 @@ impl<'a> Code<'a> {
 
     /// [R116-3] What a name of the code means (the name at `range` in the file of `item`), by the
     /// name record.
-    pub(super) fn resolved(&self, item: &str, range: TextRange) -> Named {
+    pub(in crate::astmap) fn resolved(&self, item: &str, range: TextRange) -> Named {
         match self.records() {
             Records::Index(_, names) => {
                 let own = (usize::from(range.start()), usize::from(range.end()));

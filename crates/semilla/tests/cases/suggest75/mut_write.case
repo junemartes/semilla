@@ -60,7 +60,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::bump`:
   ◆ f1 replace (i1; R90.2-2, 1 changed MIR element): changed literal `1` → `2` at `depot::bump/S0/rhs` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed check (`overflow: p.x += 1` → `overflow: p.x += 2`, implicit)); to confirm it: `#[change(depot::bump, reason = "")] fn bump_sentence() {}`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed check (`overflow: p.x += 1` → `overflow: p.x += 2`, implicit)); to confirm it: `s.rewritten_in(after::depot::bump, || 1, || 2, "");`
       affected bodies: depot::bump
       graph: same structure: 1 changed check (`overflow: p.x += 1` → `overflow: p.x += 2`, implicit)
       control flow: ~ check `overflow: p.x += 1` → `overflow: p.x += 2` (src/lib.rs:-8, src/lib.rs:8)

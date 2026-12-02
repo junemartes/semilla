@@ -5595,12 +5595,16 @@ fn a_renamed_macro_with_equal_bodies_is_one_rename_fact_with_its_call_sites() {
     assert!(report.accepted(), "{report:#?}");
     // The call sites are under the rename fact.
     let text = crate::views::text_report_with(std::slice::from_ref(&report), false);
-    assert!(text.contains("  ◆ f1 rename (Semilla; R90.2-5, the pair check holds; 4 nodes): renamed macro `demo::map_either` → `demo::map_both` [rename · code equal]\n      proposed by Semilla, not confirmed by the agent: a rename whose check holds, with each use; pair chosen by Semilla: `demo::map_either` → `demo::map_both` (by similarity); to confirm it: `s.changed(\"demo::map_either!\", \"\");`\n      2 site(s): changed macro call `map_either!` → `map_both!` (in demo::one, demo::two)\n"), "{text}");
+    assert!(text.contains("  ◆ f1 rename (Semilla; R90.2-5, the pair check holds; 4 nodes): renamed macro `demo::map_either` → `demo::map_both` [rename · code equal]\n      proposed by Semilla, not confirmed by the agent: a rename whose check holds, with each use; pair chosen by Semilla: `demo::map_either` → `demo::map_both` (by similarity); to confirm it: `s.new_construct(\"demo::map_either!\", \"renamed macro 'demo::map_either' → 'demo::map_both'\", \"\"); s.rewritten(|| map_either!(a, x => x + 1), || map_both!(a, x => x + 1), \"\"); s.rewritten(|| map_either!(a, y => y * 2), || map_both!(a, y => y * 2), \"\");`\n      2 site(s): changed macro call `map_either!` → `map_both!` (in demo::one, demo::two)\n"), "{text}");
     // A call site with one more change keeps its own fact. A changed body shows under the fact.
     let more = after.replace("map_both!(a, y => y * 2)", "map_both!(a, y => y * 3)");
     let report = run_derived(before, &more, &[("demo::one", different(false)), ("demo::two", different(false))]);
     let text = crate::views::text_report_with(std::slice::from_ref(&report), false);
-    assert!(text.contains("renamed macro `demo::map_either` → `demo::map_both` [rename · code different]\n      proposed by Semilla, not confirmed by the agent: a rename whose check holds, with each use; pair chosen by Semilla: `demo::map_either` → `demo::map_both` (by similarity); to confirm it: `s.changed(\"demo::map_either!\", \"\");`\n      1 site(s): changed macro call `map_either!` → `map_both!` (in demo::one)\n      ! the compiled code changes: demo::one\n"), "{text}");
+    assert!(text.contains("renamed macro `demo::map_either` → `demo::map_both` [rename · code different]\n      proposed by Semilla, not confirmed by the agent: a rename whose check holds, with each use; pair chosen by Semilla: `demo::map_either` → `demo::map_both` (by similarity); to confirm it: `s.new_construct(\"demo::map_either!\", \"renamed macro 'demo::map_either' → 'demo::map_both'\", \"\");"), "{text}");
+    assert!(
+        text.contains("1 site(s): changed macro call `map_either!` → `map_both!` (in demo::one)\n      ! the compiled code changes: demo::one\n"),
+        "{text}"
+    );
     assert!(
         text.lines().any(|line| line.contains("◆ f")
             && line.contains(" not mapped (Semilla; R90.6-1, ")
@@ -14783,13 +14787,29 @@ fn run_agent(before: &str, after: &str, same: &[&str], change: &[&str]) -> StepR
     .report
 }
 
-/// A step of the syntax pass with the facts of the agent.
-fn agent_step(same: &[&str], change: &[&str]) -> Step {
+/// A step of the syntax pass with the facts of the agent. [R130-4] Each `PLACE=WHY` of `places`
+/// is a new construct of an intent file: the form with the check of a place (the resolution of
+/// a loose path, a module, or a file) on Rust code.
+fn agent_step(same: &[&str], places: &[&str]) -> Step {
+    use std::fmt::Write as _;
     let mut step = step(Vec::new());
     step.syntax_only = true;
+    let calls = places.iter().fold(String::new(), |mut calls, text| {
+        let (place, why) = text.split_once('=').unwrap_or((text, ""));
+        let _ = writeln!(calls, "    s.new_construct({place:?}, \"a construct\", {why:?});");
+        calls
+    });
     step.agent = semilla_core::AgentFacts {
         same: same.iter().map(std::string::ToString::to_string).collect(),
-        change: change.iter().map(std::string::ToString::to_string).collect(),
+        intent: if places.is_empty() {
+            Vec::new()
+        } else {
+            let written = format!("/// The step.\nfn step(s: &mut Step) {{\n{calls}}}\n");
+            vec![semilla_core::IntentFile {
+                path: "step.rs".into(),
+                text: semilla_intent::methods::full_text("step.rs", &written),
+            }]
+        },
         ..Default::default()
     };
     step
@@ -14959,12 +14979,15 @@ fn a_change_fact_on_a_new_item_gets_a_note_and_no_reject() {
 
 // rule- R54.2-1
 #[test]
-fn a_change_fact_on_an_item_with_no_edit_that_can_change_the_behavior_is_false() {
+fn a_construct_on_an_item_with_only_kept_edits_holds_and_with_no_edit_is_false() {
+    // [R130-11] A new construct needs only an edit at its place: an edit that keeps the behavior
+    // is an edit too. The notes of the check stay.
+    let kept = "holds: the place has an edit";
     // Only a site of a rename: the name changes, the item that the name gives does not.
     let renamed = AGENT_BASE.replace("pub fn b(", "pub fn bee(").replace("b(c) +", "bee(c) +");
     let report = run_agent(AGENT_BASE, &renamed, &[], &["demo::d=d changes"]);
     let fact = agent_fact(&report, "a1");
-    assert!(!report.accepted() && !fact.holds && fact.result == FALSE_CHANGE, "{fact:#?}");
+    assert!(report.accepted() && fact.holds && fact.kept_only && fact.result == kept, "{fact:#?}");
     assert_eq!(
         fact.notes,
         [
@@ -14981,14 +15004,19 @@ fn a_change_fact_on_an_item_with_no_edit_that_can_change_the_behavior_is_false()
     );
     let fact = agent_fact(&report, "a1");
     assert!(
-        !report.accepted() && fact.notes[0] == "Semilla sees only edits that keep the behavior in `demo::idle`:" && fact.notes[1].contains("[docs]"),
+        report.accepted()
+            && fact.result == kept
+            && fact.notes[0] == "Semilla sees only edits that keep the behavior in `demo::idle`:"
+            && fact.notes[1].contains("[docs]"),
         "{fact:#?}"
     );
-    // No edit. The other fact of the step holds.
+    // Negative: no edit. The construct is false and rejects the step (it is not `kept_only`).
+    // The other fact of the step holds.
     let body = AGENT_BASE.replace("c.total + 1", "c.total + 3");
     let report = run_agent(AGENT_BASE, &body, &[], &["demo::a=the fee is 3", "demo::idle=idle changes"]);
     assert!(!report.accepted() && agent_fact(&report, "a1").holds, "{:#?}", report.agent_facts);
     assert_eq!(agent_fact(&report, "a2").notes, ["Semilla sees no edit in `demo::idle`"]);
+    assert!(!agent_fact(&report, "a2").holds && agent_fact(&report, "a2").result == FALSE_CHANGE);
     // Negative: the same step without the false fact is accepted.
     assert!(run_agent(AGENT_BASE, &body, &[], &["demo::a=the fee is 3"]).accepted());
 }
@@ -16760,8 +16788,8 @@ fn a_tag_has_each_fact_whose_edit_is_fully_in_its_lines() {
     assert!(report.accepted());
     let text = text_of(&report);
     // [R92.5-1] Each entry has its line "not stated" in the group of its tag (design 92).
-    assert!(text.contains("  tag `first edit` (src/lib.rs:3): 1 fact(s): 1 semantics; 1 changed line(s)\n  ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): changed literal `1` → `2` at `demo::f/S0/init/rhs` [semantics]\n      proposed by Semilla, not confirmed by the agent: no compiled code: Semilla cannot check the shape of the control flow (semantics with no MIR element); to confirm it: `s.changed(\"demo::f\", \"\");`\n  not in a tag: 5 fact(s): 4 semantics, 1 added; 11 changed line(s)\n"), "{text}");
-    assert!(text.contains("at `demo::g/tail` [semantics]\n      proposed by Semilla, not confirmed by the agent: no compiled code: Semilla cannot check the shape of the control flow (semantics with no MIR element); to confirm it: `s.changed(\"demo::g\", \"\");`"), "{text}");
+    assert!(text.contains("  tag `first edit` (src/lib.rs:3): 1 fact(s): 1 semantics; 1 changed line(s)\n  ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): changed literal `1` → `2` at `demo::f/S0/init/rhs` [semantics]\n      proposed by Semilla, not confirmed by the agent: no compiled code: Semilla cannot check the shape of the control flow (semantics with no MIR element); to confirm it: `s.rewritten_in(after::demo::f, || 1, || 2, \"\");`\n  not in a tag: 5 fact(s): 4 semantics, 1 added; 11 changed line(s)\n"), "{text}");
+    assert!(text.contains("at `demo::g/tail` [semantics]\n      proposed by Semilla, not confirmed by the agent: no compiled code: Semilla cannot check the shape of the control flow (semantics with no MIR element); to confirm it: `s.rewritten_in(after::demo::g, || a, || a + 1, \"\");`"), "{text}");
     // Two positions in two files, and a full file. The place `src/lib.rs:3-4` has the full
     // new side of the hunk `@@ -3,3 +3,2 @@`: it selects the two sides of the hunk, and the
     // tag has the deleted statement (f3). The two tags have the fact f5: it shows in the

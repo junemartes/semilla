@@ -100,11 +100,11 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       places: probe::tests::rest_is_zero
       note: Semilla shows `probe::tests::rest_is_zero` as added: the fact covers no existing code
   intent (5 claim(s); a claim is a proof only if it is proved):
-  · i1 `#[change(probe::tests::sum_is_four)] fn step__added_1()` (.semilla/intent/step.rs:3) (reason = "A test of the sum."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of a file that is not Rust code in its scope that nothing else explains, and on Rust code it is a note that covers no line (R130-1)
-  · i2 `#[change(probe::tests::product_is_four)] fn step__added_2()` (.semilla/intent/step.rs:4) (reason = "A test of the product."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of a file that is not Rust code in its scope that nothing else explains, and on Rust code it is a note that covers no line (R130-1)
-  · i3 `#[change(probe::tests::difference_is_zero)] fn step__added_3()` (.semilla/intent/step.rs:5) (reason = "A test of the difference."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of a file that is not Rust code in its scope that nothing else explains, and on Rust code it is a note that covers no line (R130-1)
-  · i4 `#[change(probe::tests::quotient_is_one)] fn step__added_4()` (.semilla/intent/step.rs:6) (reason = "A test of the quotient."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of a file that is not Rust code in its scope that nothing else explains, and on Rust code it is a note that covers no line (R130-1)
-  · i5 `#[change(probe::tests::rest_is_zero)] fn step__added_5()` (.semilla/intent/step.rs:7) (reason = "A test of the rest."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of a file that is not Rust code in its scope that nothing else explains, and on Rust code it is a note that covers no line (R130-1)
+  · i1 `#[change(probe::tests::sum_is_four)] fn step__added_1()` (.semilla/intent/step.rs:3) (reason = "A test of the sum."): hint: a form with a check of its own: the line of its statement gives the result and the lines that it states
+  · i2 `#[change(probe::tests::product_is_four)] fn step__added_2()` (.semilla/intent/step.rs:4) (reason = "A test of the product."): hint: a form with a check of its own: the line of its statement gives the result and the lines that it states
+  · i3 `#[change(probe::tests::difference_is_zero)] fn step__added_3()` (.semilla/intent/step.rs:5) (reason = "A test of the difference."): hint: a form with a check of its own: the line of its statement gives the result and the lines that it states
+  · i4 `#[change(probe::tests::quotient_is_one)] fn step__added_4()` (.semilla/intent/step.rs:6) (reason = "A test of the quotient."): hint: a form with a check of its own: the line of its statement gives the result and the lines that it states
+  · i5 `#[change(probe::tests::rest_is_zero)] fn step__added_5()` (.semilla/intent/step.rs:7) (reason = "A test of the rest."): hint: a form with a check of its own: the line of its statement gives the result and the lines that it states
   semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
     changed bodies: 0 equal MIR, 0 explained by claims, 5 MIR changes with no claim
       MIR changes with no claim: `probe::tests::difference_is_zero` (src/lib.rs:29): no template: test, bench, or example code (the intent crate links the libraries only, design 78)
@@ -138,7 +138,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `probe::tests::difference_is_zero`:
   ◆ f3 add (a3; R90.2-3, a body of the new MIR only): added `probe::tests::difference_is_zero` [added · code different]
-      stated by a3: the form holds (s.added: the step adds `probe::tests::difference_is_zero` (R105.3-8, R119-11)); a note of a3: a text states no line of Rust code (R130-1)
+      stated by a3: the form holds (s.added: the step adds `probe::tests::difference_is_zero` (R105.3-8, R119-11))
       affected bodies: probe::tests::difference_is_zero
       graph: +1 body, +4 calls, +1 overflow check (implicit), +2 branches (implicit), +3 panics (1 implicit), +1 return, +11 arrows (6 implicit)
       control flow: + graph of `probe::tests::difference_is_zero`: 12 points, 11 arrows (semilla expand --step 0)
@@ -147,7 +147,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       note: the item that `#[test]` makes next to its item follows it (1 item, 2 bodies; R112.1-4)
   item `probe::tests::product_is_four`:
   ◆ f4 add (a2; R90.2-3, a body of the new MIR only): added `probe::tests::product_is_four` [added · code different]
-      stated by a2: the form holds (s.added: the step adds `probe::tests::product_is_four` (R105.3-8, R119-11)); a note of a2: a text states no line of Rust code (R130-1)
+      stated by a2: the form holds (s.added: the step adds `probe::tests::product_is_four` (R105.3-8, R119-11))
       affected bodies: probe::tests::product_is_four
       graph: +1 body, +2 calls, +1 overflow check (implicit), +1 branch (`assert_eq!(two() * two(), 4)`, implicit), +2 panics (1 implicit), +1 return, +7 arrows (4 implicit)
       control flow: + graph of `probe::tests::product_is_four`: 8 points, 7 arrows (semilla expand --step 0)
@@ -155,7 +155,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       note: the item that `#[test]` makes next to its item follows it (1 item, 2 bodies; R112.1-4)
   item `probe::tests::quotient_is_one`:
   ◆ f5 add (a4; R90.2-3, a body of the new MIR only): added `probe::tests::quotient_is_one` [added · code different]
-      stated by a4: the form holds (s.added: the step adds `probe::tests::quotient_is_one` (R105.3-8, R119-11)); a note of a4: a text states no line of Rust code (R130-1)
+      stated by a4: the form holds (s.added: the step adds `probe::tests::quotient_is_one` (R105.3-8, R119-11))
       affected bodies: probe::tests::quotient_is_one
       graph: +1 body, +2 calls, +1 division by zero check (implicit), +1 branch (`assert_eq!(two() / two(), 1)`, implicit), +2 panics (1 implicit), +1 return, +7 arrows (4 implicit)
       control flow: + graph of `probe::tests::quotient_is_one`: 8 points, 7 arrows (semilla expand --step 0)
@@ -163,7 +163,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       note: the item that `#[test]` makes next to its item follows it (1 item, 2 bodies; R112.1-4)
   item `probe::tests::rest_is_zero`:
   ◆ f6 add (a5; R90.2-3, a body of the new MIR only): added `probe::tests::rest_is_zero` [added · code different]
-      stated by a5: the form holds (s.added: the step adds `probe::tests::rest_is_zero` (R105.3-8, R119-11)); a note of a5: a text states no line of Rust code (R130-1)
+      stated by a5: the form holds (s.added: the step adds `probe::tests::rest_is_zero` (R105.3-8, R119-11))
       affected bodies: probe::tests::rest_is_zero
       graph: +1 body, +2 calls, +1 remainder by zero check (implicit), +1 branch (`assert_eq!(two() % two(), 0)`, implicit), +2 panics (1 implicit), +1 return, +7 arrows (4 implicit)
       control flow: + graph of `probe::tests::rest_is_zero`: 8 points, 7 arrows (semilla expand --step 0)
@@ -171,7 +171,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       note: the item that `#[test]` makes next to its item follows it (1 item, 2 bodies; R112.1-4)
   item `probe::tests::sum_is_four`:
   ◆ f7 add (a1; R90.2-3, a body of the new MIR only): added `probe::tests::sum_is_four` [added · code different]
-      stated by a1: the form holds (s.added: the step adds `probe::tests::sum_is_four` (R105.3-8, R119-11)); a note of a1: a text states no line of Rust code (R130-1)
+      stated by a1: the form holds (s.added: the step adds `probe::tests::sum_is_four` (R105.3-8, R119-11))
       affected bodies: probe::tests::sum_is_four
       graph: +1 body, +2 calls, +1 overflow check (implicit), +1 branch (`assert_eq!(two() + two(), 4)`, implicit), +2 panics (1 implicit), +1 return, +7 arrows (4 implicit)
       control flow: + graph of `probe::tests::sum_is_four`: 8 points, 7 arrows (semilla expand --step 0)

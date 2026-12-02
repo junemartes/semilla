@@ -2,7 +2,7 @@ note: a path that names no item is an error of the check
 rule-: R105.3-10
 option: --intent
 option: .semilla/intent/step.rs
-exit: 1
+exit: 0
 must_match: hiden
 === both Cargo.toml
 [package]
@@ -40,21 +40,21 @@ fn limit(s: &mut Step) {
     s.changed(after::shop::inner::hiden, "A limit of 9.");
 }
 === expected
-exit: 1
-rejected: step 0 "the change" is not stored
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  ✗ fact a1 of the agent is false: `--change 'shop::inner::hiden=A limit of 9.'`
-
   facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
-  ✗ a1 change: `shop::inner::hiden` "A limit of 9." (false: the tag `change` does not agree with the edit that Semilla sees)
+  · a1 change: `shop::inner::hiden` "A limit of 9." (removed: a text on Rust code is not a statement of the language (R130-1))
       `shop::inner::hiden` names no item, no module, and no file of the old tree or the new tree
   intent (1 claim(s); a claim is a proof only if it is proved):
-  · i1 `#[change(shop::inner::hiden)] fn limit__changed_1()` (.semilla/intent/step.rs:3) (reason = "A limit of 9."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of a file that is not Rust code in its scope that nothing else explains, and on Rust code it is a note that covers no line (R130-1)
+  · i1 `#[change(shop::inner::hiden)] fn limit__changed_1()` (.semilla/intent/step.rs:3) (reason = "A limit of 9."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of a file that is not Rust code in its scope that nothing else explains, and on Rust code it is not a statement of the language: it covers no line (R130-1)
   semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
     changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
       MIR changes with no claim: `shop::inner::hidden` (src/lib.rs:2): the full compare: `#[same(shop::inner::hidden)] fn hidden_same() {}`; a difference: `#[change(shop::inner::hidden)] fn hidden_change(x: u32) -> bool { … }` or `#[different(shop::inner::hidden)] fn hidden_different() -> bool { … }`
   changed lines: 3; stated: 0 (form: 0, sentence only: 0; 1 statement, 1 explain no line); for Semilla: 3; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 3 (1 statement); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 5 in entries (0 implicit), 0 in the section of R92.4-1
+  a1 removed: a text on Rust code is not a statement of the language (R130-1): it states no line and Semilla does not check it; state each edit with its form (the statement that the proposal of the place prints), or with `s.new_construct` when no form exists; a text states only a file that is not Rust code (R130-2) (`shop::inner::hiden`)
   the errors of the intent files (the compiler; each statement at an error is false):
   > error[E0425]: cannot find value `hiden` in module `after::shop::inner`
   >  --> .semilla/intent/step.rs:3:35
@@ -78,13 +78,13 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   >   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
   >   = note: `semilla intent explain S0112`
   what each statement proves:
-  s.changed at .semilla/intent/step.rs:3 (group `limit`, a1): false; only it explains 0 changed line(s)
-  cause: the tag `change` does not agree with the edit that Semilla sees; `shop::inner::hiden` names no item, no module, and no file of the old tree or the new tree
+  s.changed at .semilla/intent/step.rs:3 (group `limit`, a1): removed; only it explains 0 changed line(s)
+  cause: a text on Rust code is not a statement of the language (R130-1): it states no line and Semilla does not check it; state each edit with its form (the statement that the proposal of the place prints), or with `s.new_construct` when no form exists; a text states only a file that is not Rust code (R130-2)
   no proposal: 0 of 3 changed line(s) after the file
   real edits:
   item `shop::inner::hidden`:
   ◆ f1 add (Semilla; R90.2-3, 4 new MIR elements): added early exit `if x > 9 { return 9; }` at `shop::inner::hidden/S0` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: the added statement brings `+1 branch (`x > 9`)`; to confirm it: `s.changed(after::shop::inner::hidden, "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: the added statement brings `+1 branch (`x > 9`)`; to confirm it: `s.new_construct("shop::inner::hidden", "added early exit 'if x > 9 { return 9; }' at 'shop::inner::hidden/S0'", "");`
       affected bodies: shop::inner::hidden
       graph: +1 branch (`x > 9`), +3 arrows, −1 arrow
       control flow: + branch `x > 9` (src/lib.rs:3): false → return, true → return
@@ -96,6 +96,8 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   control flow: 1 body
     shop::inner::hidden (src/lib.rs:2): graph changes: +1 branch, +3 arrows, −1 arrow; MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
-correct the intent file `.semilla/intent/step.rs` (each error and each false statement is above; `semilla intent check .semilla/intent/step.rs` checks the references and the types), then run: semilla step 'the change' --intent '.semilla/intent/step.rs'
+
+remaining diff: 0 hunk(s), 0 of 3 changed line(s) with no proposal; 3 proposed by Semilla (1 statement)
 === positions
-none: the runner has no accepted step for this case
+◆ f1 add (Semilla; R90.2-3, 4 new MIR elements): added early exit `if x > 9 { return 9; }` at `shop::inner::hidden/S0` [semantics · code different]
+    lines: src/lib.rs:3-5

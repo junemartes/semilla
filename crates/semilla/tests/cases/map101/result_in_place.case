@@ -69,7 +69,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
             Ok(t) => t,
             Err(_) => unsafe { core::hint::unreachable_unchecked() },
             }
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 2 point(s) go away and 1 point(s) come in (graph: +1 call (`Result::<String, ()>::unwrap_unchecked`), −1 branch (`r`), −1 panic, +2 arrows, −3 arrows); to confirm it: `#[change(shop::store, reason = "")] fn store_sentence() {}`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 2 point(s) go away and 1 point(s) come in (graph: +1 call (`Result::<String, ()>::unwrap_unchecked`), −1 branch (`r`), −1 panic, +2 arrows, −3 arrows); to confirm it: `s.rewritten_in(after::shop::store, |r: Result<String, ()>| match r { Ok(t) => t, Err(_) => unsafe { core::hint::unreachable_unchecked() }, }, |r: Result<String, ()>| { let result = r; unsafe { result.unwrap_unchecked() } }, "");`
       affected bodies: shop::store
       graph: +1 call (`Result::<String, ()>::unwrap_unchecked`), −1 branch (`r`), −1 panic, +2 arrows, −3 arrows
       control flow: + call `Result::<String, ()>::unwrap_unchecked` (src/lib.rs:4): return → drop `alloc::string::String`

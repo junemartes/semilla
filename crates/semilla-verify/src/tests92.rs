@@ -318,7 +318,7 @@ fn an_entry_that_no_statement_names_has_a_line_with_the_statement_that_states_it
     };
     assert_eq!(
         report.not_stated_line(&open).as_deref(),
-        Some("not stated (src/lib.rs:1); to state it: --change 'demo::f=TEXT'")
+        Some(format!("not stated (src/lib.rs:1); to state it: {}", semilla_core::report::EDIT_FORM).as_str())
     );
     assert_eq!(
         report.not_stated_line(&grouped).as_deref(),

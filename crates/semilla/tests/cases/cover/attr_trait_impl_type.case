@@ -40,7 +40,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   syntax only:
   item `depot::<Up as Iterator>::Item`:
   ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): attributes of `depot::<Up as Iterator>::Item`: added `#[cfg(all())]` [attribute · code equal]
-      proposed by Semilla, not confirmed by the agent: a spotlight: a changed `cfg` attribute (`cfg`); to confirm it: `s.reason_for("depot::<Up as Iterator>::Item", "");`
+      proposed by Semilla, not confirmed by the agent: a spotlight: a changed `cfg` attribute (`cfg`); to confirm it: `s.new_construct("depot::<Up as Iterator>::Item", "attributes of 'depot::<Up as Iterator>::Item': added '#[cfg(all())]'", "");`
       ! spotlight: a changed `cfg` attribute (`cfg`); it needs a reason: --reason 'depot::<Up as Iterator>::Item=…'
       docs of `depot::<Up as Iterator>::Item`, no edit in this step (src/lib.rs:7): `/// The old doc.`
       note: Semilla does not check that a comment agrees with the code. A comment with no edit can be out of date.

@@ -79,7 +79,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       equivalence: MIR changes alone; the body: MIR changes
       ! unsafe code: the changed body has an `unsafe` block
   ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): changed operator `v + n` → `v * n` at `shop::first/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed check (`overflow: v + n` → `overflow: v * n`, implicit)); to confirm it: `#[change(shop::first, reason = "")] fn first_sentence() {}`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed check (`overflow: v + n` → `overflow: v * n`, implicit)); to confirm it: `s.rewritten_in(after::shop::first, |v: _, n: u32| v + n, |v: _, n: u32| v * n, "");`
       affected bodies: shop::first (with 1 other edit of this body)
       graph: same structure: 1 changed check (`overflow: v + n` → `overflow: v * n`, implicit)
       control flow: ~ check `overflow: v + n` → `overflow: v * n` (src/lib.rs:-6, src/lib.rs:3)

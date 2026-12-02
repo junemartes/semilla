@@ -62,7 +62,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): changed macro `pick`: [1] → [2] [declaration · code different]
         [1] macro_rules! pick { ($a:expr) => { $a + 10 }; ($a:expr, $b:expr) => { $a * $b }; }
         [2] macro_rules! pick { ($a:expr) => { $a + 20 }; ($a:expr, $b:expr) => { $a * $b }; }
-      proposed by Semilla, not confirmed by the agent: syntax only (declaration), and Semilla did not compare its compiled code (`code different`); to confirm it: `s.changed("probe::pick!", "");`
+      proposed by Semilla, not confirmed by the agent: syntax only (declaration), and Semilla did not compare its compiled code (`code different`); to confirm it: `s.new_construct("probe::pick!", "changed macro 'pick': ' macro_rules! pick { ($a:expr) => { $a + 10 }; ($a:expr, $b:expr) => { $a * $b }; } ' → ' macro_rules! pick { ($a:expr) => { $a + 20 }; ($a:expr, $b:expr) …", "");`
       affected bodies: probe::arms
       expansion: 2 calls of `pick`: expansion changed: changed literal `10` → `20` at `expansion/rhs` [semantics]: `probe::arms/tail/lhs/lhs`, `probe::arms/tail/lhs/rhs` (semilla expand --step 0)
       expanded code: open: a changed definition on its chain (`pick`: the `macro_rules!` definition at src/lib.rs:1 changes): `10` → `20` in the expanded code of `pick!` at src/lib.rs:11 (2 times); a proposal, not a guarantee (R119-10)

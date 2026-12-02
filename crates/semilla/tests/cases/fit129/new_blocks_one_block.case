@@ -83,24 +83,24 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::split`:
   ◆ f2 delete (Semilla; R90.2-3, a removed node with no MIR element of its own (R111.2-1): no compare of its own code): deleted statement `unsafe { let a = read(p, 1); let b = read(p, 2); a + b }` (inner statements: 1 moved to a different place; 2 with a change in an added statement) at `shop::split/S0` [semantics · no compare]
-      proposed by Semilla, not confirmed by the agent: removed code with no partner: a part of `shop::split`; Semilla found no partner; to confirm it: `s.changed(after::shop::split, "");`
+      proposed by Semilla, not confirmed by the agent: removed code with no partner: a part of `shop::split`; Semilla found no partner; to confirm it: `s.new_construct("shop::split", "deleted statement 'unsafe { let a = read(p, 1); let b = read(p, 2); a + b }' (inner statements: 1 moved to a different place; 2 with a change in an added statement) at 'shop::spli…", "");`
       equivalence: no result alone (the body has 2 edits); the body: equivalent (proved by equal MIR)
       ! unsafe code: the changed body has an `unsafe` block
       note: no compare: the entry has no MIR element of its own (R123-1); the compare of `shop::split` that holds it: no result alone (the body has 2 edits); the body: equivalent (proved by equal MIR) (the same line for f3, f4)
   ◆ f3 add (Semilla; R90.2-3, an added node with no MIR element of its own (R111.2-1): no compare of its own code): added `let` `let a = unsafe { read(p, 1) };` (an inner statement of the deleted `unsafe { let a = read(p, 1); let b = ▫`, except: `let a = read(p, 1);` → `let a = unsafe { read(p, 1) };`) at `shop::split/S0` [semantics · no compare]
-      proposed by Semilla, not confirmed by the agent: added code with no partner: a part of `shop::split`; Semilla found no partner; to confirm it: `s.changed(after::shop::split, "");`
+      proposed by Semilla, not confirmed by the agent: added code with no partner: a part of `shop::split`; Semilla found no partner; to confirm it: `s.new_construct("shop::split", "added 'let' 'let a = unsafe { read(p, 1) };' (an inner statement of the deleted 'unsafe { let a = read(p, 1); let b = ▫', except: 'let a = read(p, 1);' → 'let a = unsafe { read(p,…", "");`
       equivalence: no result alone (the body has 2 edits); the body: equivalent (proved by equal MIR)
       ! unsafe code: the changed body has an `unsafe` block
       note: the same line as f2
   ◆ f4 add (Semilla; R90.2-3, an added node with no MIR element of its own (R111.2-1): no compare of its own code): added `let` `let b = unsafe { read(p, 2) };` (an inner statement of the deleted `unsafe { let a = read(p, 1); let b = ▫`, except: `let b = read(p, 2);` → `let b = unsafe { read(p, 2) };`) at `shop::split/S1` [semantics · no compare]
-      proposed by Semilla, not confirmed by the agent: added code with no partner: a part of `shop::split`; Semilla found no partner; to confirm it: `s.changed(after::shop::split, "");`
+      proposed by Semilla, not confirmed by the agent: added code with no partner: a part of `shop::split`; Semilla found no partner; to confirm it: `s.new_construct("shop::split", "added 'let' 'let b = unsafe { read(p, 2) };' (an inner statement of the deleted 'unsafe { let a = read(p, 1); let b = ▫', except: 'let b = read(p, 2);' → 'let b = unsafe { read(p,…", "");`
       equivalence: no result alone (the body has 2 edits); the body: equivalent (proved by equal MIR)
       ! unsafe code: the changed body has an `unsafe` block
       note: the same line as f2
   transformations:
   item `shop::split`:
   ◆ f1 move (Semilla; R111.1-1, equal MIR of the node, and its control dependence changes: it moves from the block `shop::split/S0/body` to the block `shop::split`): moved statement `a + b` from `shop::split/S0/body/tail` to `shop::split/tail` [semantics · code equal]
-      proposed by Semilla, not confirmed by the agent: a move under a new control dependence (R111.1-1): it moves from the block `shop::split/S0/body` to the block `shop::split`; to confirm it: `s.changed(after::shop::split, "");`
+      proposed by Semilla, not confirmed by the agent: a move under a new control dependence (R111.1-1): it moves from the block `shop::split/S0/body` to the block `shop::split`; to confirm it: `s.new_construct("shop::split", "moved statement 'a + b' from 'shop::split/S0/body/tail' to 'shop::split/tail'", "");`
       equivalence: no result alone (the body has 2 edits); the body: equivalent (proved by equal MIR)
       ! unsafe code: the changed body has an `unsafe` block
   cover: each of the 8 changed line(s) is in a fact

@@ -69,7 +69,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       ! public API: the compare does not cover the code of a different crate
   item `shop::two`:
   ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): changed path `one` → `eins` at `shop::two/tail/recv/callee` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed call target (`uno` → `eins`)); to confirm it: `s.changed(after::shop::two, "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed call target (`uno` → `eins`)); to confirm it: `s.rewritten_in(after::shop::two, || before::shop::one, || after::shop::eins, "");`
       affected bodies: shop::two
       graph: same structure: 1 changed call target (`uno` → `eins`)
       control flow: ~ call `uno` → `eins` (src/lib.rs:-6, src/lib.rs:10)

@@ -44,7 +44,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   ◆ f1 replace (Semilla; R90.2-6, no MIR element; the matcher): changed macro `level`: [1] → [2] [declaration · no compare]
         [1] macro_rules! level { ($name:ident) => { /// Gives the level. /// /// ``` /// let _ = 1; /// ``` pub fn $name() {} }; }
         [2] macro_rules! level { ($name:ident) => { /// Gives the level. /// /// ``` /// let _ = 2; /// ``` pub fn $name() {} }; }
-      proposed by Semilla, not confirmed by the agent: an edit with no compare of its compiled code: Semilla does not say that the compiled code is equal; the note gives the cause; to confirm it: `s.changed("depot::level!", "");`
+      proposed by Semilla, not confirmed by the agent: an edit with no compare of its compiled code: Semilla does not say that the compiled code is equal; the note gives the cause; to confirm it: `s.new_construct("depot::level!", "changed macro 'level': ' macro_rules! level { ($name:ident) => { /// Gives the level. /// /// ''' /// let _ = 1; /// ''' pub fn $name() {} }; } ' → ' macro_rules! level { ($name…", "");`
       expansion: `level!(low)` at `depot::level!#0` (src/lib.rs:11): expansion changed: doc test of `depot::low` changed [docs]
       expansion: `level!(mid)` at `depot::level!#1` (src/lib.rs:12): expansion changed: doc test of `depot::mid` changed [docs]
       expansion: `level!(high)` at `depot::level!#2` (src/lib.rs:13): expansion changed: doc test of `depot::high` changed [docs]

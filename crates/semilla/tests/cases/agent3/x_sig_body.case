@@ -137,7 +137,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       ! public API: the compare does not cover the code of a different crate
   item `depot::uses_limit`:
   ◆ f2 replace (Semilla; R90.2-2, 2 changed MIR elements; 2 nodes): 2 site(s): changed expression `limit()` → `7` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 4 point(s) go away (graph: −2 calls, −1 overflow check (implicit), −1 panic (implicit), +1 arrow, −5 arrows (2 implicit)); to confirm it: `s.changed(after::depot::uses_limit, "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 4 point(s) go away (graph: −2 calls, −1 overflow check (implicit), −1 panic (implicit), +1 arrow, −5 arrows (2 implicit)); to confirm it: `s.rewritten_in(after::depot::uses_limit, || before::depot::limit() + before::depot::limit(), || 7 + 7, "");`
       in: depot::uses_limit (2)
       affected bodies: depot::uses_limit (with 1 other edit of this body)
       graph: −2 calls, −1 overflow check (implicit), −1 panic (implicit), +1 arrow, −5 arrows (2 implicit)

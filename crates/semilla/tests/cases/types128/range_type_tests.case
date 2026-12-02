@@ -152,7 +152,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `k::m::B.hour`:
   ◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): type of `k::m::B.hour`: `Option<t::Hour>` → `Option<i8>` [declaration · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the data: a field, a variant, or the members of a type change; Semilla does not derive the relation of the old and the new values; to confirm it: `s.changed("k::m::B.hour", "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the data: a field, a variant, or the members of a type change; Semilla does not derive the relation of the old and the new values; to confirm it: `s.new_construct("k::m::B.hour", "type of 'k::m::B.hour': 'Option<t::Hour>' → 'Option<i8>'", "");`
       affected bodies: <k::m::B as core::default::Default>::default, <k::m::B as core::fmt::Debug>::fmt, k::m::B::set_subsec, k::m::format::Formatter::fmt_hour, k::m::format::Formatter::fmt_subsec, k::m::format::tests::two (the same list for f1, f2)
       through: `k::m::B` (6 bodies), `k::m::B.hour` (4 bodies)
       graph: no graph change of its own
@@ -162,7 +162,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       note: Semilla does not check that a comment agrees with the code. A comment with no edit can be out of date.
   item `k::m::B.subsec`:
   ◆ f2 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): type of `k::m::B.subsec`: `Option<t::Nanos>` → `Option<i32>` [declaration · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the data: a field, a variant, or the members of a type change; Semilla does not derive the relation of the old and the new values; to confirm it: `s.changed("k::m::B.subsec", "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the data: a field, a variant, or the members of a type change; Semilla does not derive the relation of the old and the new values; to confirm it: `s.new_construct("k::m::B.subsec", "type of 'k::m::B.subsec': 'Option<t::Nanos>' → 'Option<i32>'", "");`
       affected bodies: the same list as f1
       through: `k::m::B` (6 bodies), `k::m::B.subsec` (5 bodies)
       graph: no graph change of its own
@@ -170,7 +170,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       docs of `k::m::B.subsec`, no edit in this step (src/m/mod.rs:15): `/// The sub-second part — in nanoseconds.`
   item `k::m::B::set_subsec`:
   ◆ f3 replace (Semilla; R90.2-2, 2 changed MIR elements): changed expression `v.and_then(t::Nanos::new)` → `v` at `k::m::B::set_subsec/S0/rhs` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 1 point(s) go away (graph: −1 call (`Option::<i32>::and_then::<Ri32<0, 999999999>, fn(i32) -> Option<Ri32<0, 999999999>> {Ri32::<0, 999999999>::new}>`), +1 arrow, −2 arrows); to confirm it: `s.changed("k::m::B::set_subsec", "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 1 point(s) go away (graph: −1 call (`Option::<i32>::and_then::<Ri32<0, 999999999>, fn(i32) -> Option<Ri32<0, 999999999>> {Ri32::<0, 999999999>::new}>`), +1 arrow, −2 arrows); to confirm it: `s.rewritten_in(after::k::m::B::set_subsec, |v: Option<i32>| v.and_then(t::Nanos::new), |v: Option<i32>| v, "");`
       affected bodies: k::m::B::set_subsec
       graph: −1 call (`Option::<i32>::and_then::<Ri32<0, 999999999>, fn(i32) -> Option<Ri32<0, 999999999>> {Ri32::<0, 999999999>::new}>`), +1 arrow, −2 arrows
       control flow: − call `Option::<i32>::and_then::<Ri32<0, 999999999>, fn(i32) -> Option<Ri32<0, 999999999>> {Ri32::<0, 999999999>::new}>` (src/m/mod.rs:-22): return → return

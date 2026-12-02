@@ -64,7 +64,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       ! spotlight: a file that is not on the allow list of files that no tool reads to build or to test (docs, license texts, images); it needs a reason: --reason 'src/list/raw.bin:=…'
   item `depot::list`:
   ◆ f2 replace (Semilla; R90.3-2, no changed node (the fact of today)): source place of `depot::list`: file `src/list.rs` → file `src/list/mod.rs`; 2 of 3 items and 14 lines keep their tokens; the meaning of 1 node depends on the path of the file: `include_bytes!("raw.bin")` (`src/list/mod.rs:9`) [macro · no code]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit with no change of the compiled code; to confirm it: `s.changed("depot::list::first", ""); s.changed("depot::list::RAW", ""); s.changed("depot::list::larger", "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit with no change of the compiled code; to confirm it: `s.new_construct("depot::list", "source place of 'depot::list': file 'src/list.rs' → file 'src/list/mod.rs'; 2 of 3 items and 14 lines keep their tokens; the meaning of 1 node depends on the path of the file: 'in…", "");`
       expansion: `include_bytes!("raw.bin")` at `depot::list::RAW` (src/list/mod.rs:9): expansion changed: changed literal `b"abc"` → `b"xyz"` at `expansion` [semantics] (also the change of f1)
       docs of `depot::list`, no edit in this step (src/list/mod.rs:1-2):
           | //! Tools for lists.

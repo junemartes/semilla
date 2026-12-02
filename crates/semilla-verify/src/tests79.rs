@@ -1101,7 +1101,7 @@ fn run79_records(before: &str, after: &str, intent: &str, records: bool) -> Run 
 
 #[test]
 fn a_fact_waits_for_the_record_of_the_compiler_when_a_part_of_its_check_reads_a_name() {
-    // [R112.2-1] The item of a written path of a `change` fact, a method name and a field name
+    // [R112.2-1] A method name and a field name
     // of a pair of code (the type check gives their meaning), the type of a hole that names an
     // item, and the two items of a rename: before the record of the compiler, each fact waits; no rule of the item tree and
     // no text compare answers.
@@ -1113,8 +1113,15 @@ fn a_fact_waits_for_the_record_of_the_compiler_when_a_part_of_its_check_reads_a_
     let old_limit = "pub fn limit() -> u32 {\n    10\n}\npub fn run() -> u32 {\n    limit()\n}\n";
     let new_limit = old_limit.replace("limit", "cap");
     let rename = "use semilla_intent::prelude::*;\n#[rename(before::demo::limit, after::demo::cap)]\nfn statement() {}\n";
+    // [R130-1] A text of an intent file on Rust code is no statement of the language: it never
+    // waits, and it rejects no step.
+    let removed_run = run79_records(OLD_FIT, NEW_FIT, change, false);
+    let removed = agent_one(&removed_run);
+    assert!(
+        !removed.waits() && !removed.rejects() && removed.result == crate::agent::REMOVED,
+        "{removed:#?}"
+    );
     for (before, after, intent) in [
-        (OLD_FIT, NEW_FIT, change),
         (OLD_FIT, NEW_FIT, methods),
         (old_pick, new_pick.as_str(), typed),
         (old_limit, new_limit.as_str(), rename),

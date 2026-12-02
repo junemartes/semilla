@@ -48,21 +48,21 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::clear`:
   ◆ f4 add (Semilla; R90.2-3, 1 new MIR element): added `unsafe` `unsafe { *p = 0 }` at `depot::clear/S0/then/S0` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: added code with no partner: a part of `depot::clear`; Semilla found no partner; to confirm it: `s.changed(after::depot::clear, "");`
+      proposed by Semilla, not confirmed by the agent: added code with no partner: a part of `depot::clear`; Semilla found no partner; to confirm it: `s.new_construct("depot::clear", "added 'unsafe' 'unsafe { *p = 0 }' at 'depot::clear/S0/then/S0'", "");`
       affected bodies: depot::clear
       graph: same graph (the edit keeps the control flow)
       equivalence: no result alone (the body has 3 edits; an edit of the fact adds or removes a node); the body: MIR changes (the same line for f3)
       ! unsafe code: the changed body has an `unsafe` block
       comment above line 12, added in this step: see f2
   ◆ f3 delete (Semilla; R90.2-3, a removed node with no MIR element of its own (R111.2-1): no compare of its own code): deleted statement `unsafe { if *live { *p = 0; *live = false; } }` (each inner statement is a moved statement of the body) at `depot::clear/S0` [semantics · no compare]
-      proposed by Semilla, not confirmed by the agent: removed code with no partner: a part of `depot::clear`; Semilla found no partner; to confirm it: `s.changed(after::depot::clear, "");`
+      proposed by Semilla, not confirmed by the agent: removed code with no partner: a part of `depot::clear`; Semilla found no partner; to confirm it: `s.new_construct("depot::clear", "deleted statement 'unsafe { if *live { *p = 0; *live = false; } }' (each inner statement is a moved statement of the body) at 'depot::clear/S0'", "");`
       equivalence: the same line as f4
       ! unsafe code: the changed body has an `unsafe` block
       note: no compare: the entry has no MIR element of its own (R123-1); the compare of `depot::clear` that holds it: no result alone (the body has 3 edits; an edit of the fact adds or removes a node); the body: MIR changes
   transformations:
   item `depot::clear`:
   ◆ f1 move (Semilla; R111.1-1, equal MIR of the node, and its control dependence changes: it moves from the block `depot::clear/S0/body` to the block `depot::clear`): moved statement `if *live { *p = 0; *live = false; }` from `depot::clear/S0/body/S0` to `depot::clear/S0` (a pair by similarity (0.83)) [semantics · no compare]
-      proposed by Semilla, not confirmed by the agent: a move under a new control dependence (R111.1-1): it moves from the block `depot::clear/S0/body` to the block `depot::clear`; to confirm it: `s.changed(after::depot::clear, "");`
+      proposed by Semilla, not confirmed by the agent: a move under a new control dependence (R111.1-1): it moves from the block `depot::clear/S0/body` to the block `depot::clear`; to confirm it: `s.new_construct("depot::clear", "moved statement 'if *live { *p = 0; *live = false; }' from 'depot::clear/S0/body/S0' to 'depot::clear/S0' (a pair by similarity (0.83))", "");`
       equivalence: MIR changes alone; the body: MIR changes
       ! unsafe code: the changed body has an `unsafe` block
       note: no compare: the compare of the body of the entry gives MIR changes alone; the body: MIR changes (R123-2)

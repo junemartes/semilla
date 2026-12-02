@@ -27,12 +27,12 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::count`:
   ◆ f1 replace (Semilla; R90.2-2, 2 changed MIR elements): added `let` `let step: u64 = n % 7;` at `depot::count/S0` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.changed(after::depot::count, "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.new_construct("depot::count", "added 'let' 'let step: u64 = n % 7;' at 'depot::count/S0'", "");`
       affected bodies: depot::count (with 1 other edit of this body)
       graph: no graph change of its own
       equivalence: no result alone (the body has 2 edits; an edit of the fact adds or removes a node); the body: MIR changes
   ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): changed expression `1` → `step` at `depot::count/tail/rhs` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed check (`overflow: n + 1` → `overflow: n + step`, implicit)); to confirm it: `s.changed(after::depot::count, "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed check (`overflow: n + 1` → `overflow: n + step`, implicit)); to confirm it: `s.rewritten_in(after::depot::count, || 1, |step: u64| step, "");`
       affected bodies: depot::count (with 1 other edit of this body)
       graph: same structure: 1 changed check (`overflow: n + 1` → `overflow: n + step`, implicit)
       control flow: ~ check `overflow: n + 1` → `overflow: n + step` (src/lib.rs:-2, src/lib.rs:3)

@@ -37,7 +37,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::total`:
   ◆ f4 replace (Semilla; R94.1-2, 2 MIR element place(s) that differ after the callee is put in at the call): the code of the extract of `depot::part` that the MIR does not explain: `x.wrapping_mul(3)` → `x.wrapping_mul(5)` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 1 point(s) go away and 1 point(s) come in (graph: +1 call (`num::<impl u32>::wrapping_mul`), −1 call (`num::<impl u32>::wrapping_mul`), +1 arrow, −2 arrows); to confirm it: `s.changed("depot::part", ""); s.changed(after::depot::total, "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 1 point(s) go away and 1 point(s) come in (graph: +1 call (`num::<impl u32>::wrapping_mul`), −1 call (`num::<impl u32>::wrapping_mul`), +1 arrow, −2 arrows); to confirm it: `s.new_construct("depot::total", "the code of the extract of 'depot::part' that the MIR does not explain: 'x.wrapping_mul(3)' → 'x.wrapping_mul(5)'", "");`
       affected bodies: depot::total
       graph: +1 call (`num::<impl u32>::wrapping_mul`), −1 call (`num::<impl u32>::wrapping_mul`), +1 arrow, −2 arrows
       control flow: + call `num::<impl u32>::wrapping_mul` (src/lib.rs:9): return → return
@@ -46,16 +46,16 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   transformations:
   item `depot::part`:
   ◆ f3 extract (Semilla; R94.1-1, the new callee of the extract in `depot::total`; the compiled code of this entry and of f2 is one extract that Semilla derives (R106.13-1)): added `depot::part` [added · code different]
-      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.changed("depot::part", "");`
+      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.new_construct("depot::part", "added 'depot::part'", "");`
       affected bodies: depot::part
       graph: no change after the check: the check of the extract explains 3 graph change(s)
   item `depot::total`:
   ◆ f1 reorder (Semilla; R95.1-1, the statements in another order; the parts are independent (1 pair(s) of MIR elements change order); the check reads the region: the other edits of the body are real edits): moved statement `let x = a ^ 2;` from `depot::total/S0` to `depot::total/S1` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a reorder whose check holds; pair chosen by Semilla: the reorder that the check finds; to confirm it: `s.changed(after::depot::total, "");`
+      proposed by Semilla, not confirmed by the agent: a reorder whose check holds; pair chosen by Semilla: the reorder that the check finds; to confirm it: `s.new_construct("depot::total", "moved statement 'let x = a ^ 2;' from 'depot::total/S0' to 'depot::total/S1'", "");`
       affected bodies: depot::total (with 1 other edit of this body)
       equivalence: equivalent alone (proved by equal MIR); the body: MIR changes
   ◆ f2 extract (Semilla; R94.1-1, the MIR of `depot::part` put in at the call explains 1 element place(s); 2 element place(s) differ: a real edit of its own (R94.1-2); the compiled code of this entry and of f3 is one extract that Semilla derives (R106.13-1)): changed expression `x.wrapping_mul(3) ^ y` → `part(x, y)` at `depot::total/S2/init` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.changed(after::depot::total, "");`
+      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.rewritten_in(after::depot::total, |x: _, y: _| x.wrapping_mul(3) ^ y, |x: _, y: _| after::depot::part(x, y), "");`
       affected bodies: depot::total (with 1 other edit of this body)
       graph: no change after the check: the check of the extract explains 3 graph change(s)
       equivalence: not checked alone (the variant with only this edit does not compile); the body: MIR changes

@@ -181,7 +181,20 @@ fn member_lists(outcome: &StepOutcome, trees: [&Workspace; 2], data: &EditLines)
 pub(crate) fn apply(input: &StepInput, outcome: &mut StepOutcome) {
     let trees = [input.before, input.after];
     let lists = edit_positions(outcome, trees);
-    states(trees, outcome, Some(method_hints(input.step)), &lists);
+    let needs = states(trees, outcome, Some(method_hints(input.step)), &lists);
+    // [R130-5] The checked form that confirms each proposal of an edit of Rust code, and the
+    // statement of each entry with no proposal.
+    let forms = crate::astmap::Proposals::new(input, outcome).statements(&needs);
+    for (fact, form) in forms {
+        let Some(state) = outcome.report.facts[fact].state.as_mut() else {
+            continue;
+        };
+        if state.state == State::Remaining {
+            state.hints.push(format!("`{form}`"));
+        } else {
+            state.statement = form;
+        }
+    }
     outcome.report.sentences = sentences(trees, &outcome.report);
     let explained = semilla_core::explain::explain(&outcome.report);
     outcome.report.remaining = hunks(trees, &outcome.report, &explained);
@@ -204,6 +217,26 @@ pub(crate) fn apply(input: &StepInput, outcome: &mut StepOutcome) {
             (lines.iter().all(|line| line.group == Group::Sentence && line.by == first.by)).then(|| (id.to_string(), first.by.clone()))
         })
         .collect();
+    // [R130-9] A spotlight of a manifest whose each line of a manifest fact a manifest form
+    // states is stated by that form: the form is its statement, so it is no proposal. A line
+    // of no fact (a table header, a blank line) follows the entry.
+    let manifest_lines: Vec<Position> = crate::manifest::facts(trees).into_iter().flat_map(|fact| fact.lines).collect();
+    let of_fact = |line: &&semilla_core::explain::Line| {
+        manifest_lines
+            .iter()
+            .any(|known| known.file == line.file && known.old == line.old && known.start <= line.line && line.line <= known.end)
+    };
+    let form_of: BTreeMap<String, String> = by_fact
+        .iter()
+        .map(|(id, lines)| (id, lines.iter().copied().filter(of_fact).collect::<Vec<_>>()))
+        .filter(|(_, lines)| lines.iter().all(|line| line.group == Group::Form && !line.by.is_empty()))
+        .filter_map(|(id, lines)| {
+            let mut ids: Vec<&str> = lines.iter().map(|line| line.by.as_str()).collect();
+            ids.sort_unstable();
+            ids.dedup();
+            (!ids.is_empty()).then(|| (id.to_string(), ids.join(", ")))
+        })
+        .collect();
     for fact in &mut outcome.report.facts {
         if let (Some(state), Some(sentence)) = (fact.state.as_mut(), sentence_of.get(&fact.id))
             && matches!(state.state, State::Remaining | State::Proposed)
@@ -211,19 +244,27 @@ pub(crate) fn apply(input: &StepInput, outcome: &mut StepOutcome) {
             state.sentence.clone_from(sentence);
         }
     }
-    // [R130-1] A text on Rust code is a note: it shows next to each entry of its place.
-    let sentences = &outcome.report.sentences;
     outcome
         .report
         .facts
         .iter_mut()
-        .filter_map(|fact| {
-            let note = sentences
-                .iter()
-                .find(|sentence| sentence.cover == Cover::Text && fact.positions.iter().any(|position| sentence.notes(position)))?;
-            Some((fact.state.as_mut()?, note.id.clone()))
+        .filter(|fact| {
+            fact.spotlight
+                && !fact
+                    .positions
+                    .iter()
+                    .any(|position| trees.iter().any(|tree| tree.is_rust_file(&position.file)))
         })
-        .for_each(|(state, note)| state.note = note);
+        .filter_map(|fact| Some((form_of.get(&fact.id)?, fact.state.as_mut()?)))
+        .filter(|(_, state)| state.state == State::Proposed)
+        .for_each(|(by, state)| {
+            *state = EntryState {
+                state: State::Form,
+                by: by.clone(),
+                why: "the facts of the manifest that the form states (R130-3)".into(),
+                ..Default::default()
+            };
+        });
 }
 
 /// A tie of the step (from its notes, design 92, 94, 97): the items of the tie, and one line for
@@ -609,10 +650,12 @@ fn form_source(fact: &Fact, report: &StepReport, trees: [&Workspace; 2], list: &
 }
 
 /// [R102.3-1] [R102.4-1] [R102.5-1] The state of each entry of the step.
-fn states(trees: [&Workspace; 2], outcome: &mut StepOutcome, method: Option<bool>, lists: &BTreeMap<usize, Vec<Position>>) {
-    // [R106.5-1] A printed statement has the form of the hints (R107.4-1); a step with only
-    // options gets the method form.
-    let method_form = method != Some(false);
+/// The indices of the facts whose statement is the form of their edit (R130-5): the caller
+/// gives them their form.
+fn states(trees: [&Workspace; 2], outcome: &mut StepOutcome, method: Option<bool>, lists: &BTreeMap<usize, Vec<Position>>) -> Vec<usize> {
+    // [R130-5] A printed statement has the method form: a form of an edit has no attribute form.
+    let mut needs: Vec<usize> = Vec::new();
+    let manifest_facts = crate::manifest::facts(trees);
     let ties = ties(&outcome.report);
     let mut moves = moves(outcome);
     for (fact, cause) in swaps(&outcome.report) {
@@ -650,8 +693,19 @@ fn states(trees: [&Workspace; 2], outcome: &mut StepOutcome, method: Option<bool
     // else the method form of design 105.
     // [R106.4-3] The open spotlights of each kind: a kind with four or more gets one kind reason
     // (design 37.19), as the command of the reasons gives it.
+    // [R130-1] A spotlight of Rust code gets the form of its edit, not a reason.
     let mut open_kinds: BTreeMap<String, usize> = BTreeMap::new();
-    for fact in outcome.report.facts.iter().filter(|fact| fact.spotlight && fact.reason.is_none()) {
+    let rust_fact = |fact: &Fact| {
+        fact.positions
+            .iter()
+            .any(|position| trees.iter().any(|tree| tree.is_rust_file(&position.file)))
+    };
+    for fact in outcome
+        .report
+        .facts
+        .iter()
+        .filter(|fact| fact.spotlight && fact.reason.is_none() && !rust_fact(fact))
+    {
         if let Some(kind) = fact.kind().filter(|kind| *kind != semilla_core::report::BUILD_CODE_KIND) {
             *open_kinds.entry(kind.to_string()).or_default() += 1;
         }
@@ -931,15 +985,9 @@ fn states(trees: [&Workspace; 2], outcome: &mut StepOutcome, method: Option<bool
                 }
                 // [R130-1] A reason is a text: on Rust code it is a note, and the spotlight stays a
                 // proposal.
-                Some(_)
-                    if fact
-                        .positions
-                        .iter()
-                        .any(|position| trees.iter().any(|tree| tree.is_rust_file(&position.file))) =>
-                {
+                Some(_) if rust_fact(fact) => {
                     let why = fact.spotlight_why.clone().unwrap_or_else(|| "a spotlight".into());
                     state = proposal(format!("a spotlight: {why}"), String::new());
-                    state.note = semilla_core::explain::REASON_SOURCE.into();
                 }
                 Some(reason) => {
                     state = EntryState {
@@ -954,8 +1002,9 @@ fn states(trees: [&Workspace; 2], outcome: &mut StepOutcome, method: Option<bool
         // [R106.5-1] The statement that confirms the proposal, with an empty reason. A spotlight
         // prints its reason also when it has no changed line (a file mode).
         let open_spotlight = fact.spotlight && fact.reason.is_none();
+        let rust = rust_fact(fact);
         if state.state == State::Proposed && (open_spotlight || !fact.positions.is_empty()) {
-            state.statement = if open_spotlight {
+            state.statement = if open_spotlight && !rust {
                 // [R106.4-3] The reason of a spotlight: `s.reason_for(KEY, WHY)`, or the option.
                 let key = match fact
                     .kind()
@@ -964,13 +1013,13 @@ fn states(trees: [&Workspace; 2], outcome: &mut StepOutcome, method: Option<bool
                     Some(kind) => format!("{}{kind}", semilla_core::report::KIND_KEY),
                     None => fact.reason_item.clone().unwrap_or_else(|| fact.reason_place()),
                 };
-                if method_form {
-                    format!("s.reason_for({key:?}, \"\");")
-                } else {
-                    format!("--reason '{key}=…'")
-                }
+                manifest_statements(fact, &manifest_facts, format!("s.reason_for({key:?}, \"\");"))
             } else {
-                proposal_statement(fact, kind, trees, &sentences, method_form)
+                // [R130-5] An edit of Rust code: the form of the edit, from the caller.
+                proposal_statement(fact, kind, trees, &sentences).unwrap_or_else(|| {
+                    needs.push(index);
+                    String::new()
+                })
             };
         }
         // [R106.2-3] A false statement that names the item: the entry is a part of the rest.
@@ -993,7 +1042,15 @@ fn states(trees: [&Workspace; 2], outcome: &mut StepOutcome, method: Option<bool
         if state.state == State::Remaining {
             state.nearest = nearest(fact, &outcome.report);
             if state.hints.is_empty() {
-                state.hints = hints(fact, &outcome.report, &sentences, node, method, trees[1]);
+                state.hints = hints(fact, &outcome.report, &sentences, node, method, trees);
+            }
+            // [R130-5] The form of an edit of Rust code, from the caller.
+            if fact
+                .positions
+                .iter()
+                .any(|position| trees.iter().any(|tree| tree.is_rust_file(&position.file)))
+            {
+                needs.push(index);
             }
         }
         found.push(state);
@@ -1003,6 +1060,7 @@ fn states(trees: [&Workspace; 2], outcome: &mut StepOutcome, method: Option<bool
             fact.state = Some(state);
         }
     }
+    needs
 }
 
 /// [R106.7-1] What a scope covers, one rule for each statement form and each way to name it: a
@@ -1094,89 +1152,99 @@ fn position_items(fact: &Fact, trees: [&Workspace; 2]) -> Vec<(String, &'static 
 
 /// [R106.5-1] The statement that confirms a proposal, with an empty reason. A sentence has the
 /// text of the hints of R107.4-1 ([`sentence_statement`]): one text for one statement.
+/// [R130-5] `None`: an edit of Rust code, whose statement is the form of the edit (a text states
+/// no line of Rust code, R130-1); a text states only a file that is not Rust code (R130-2).
 pub(crate) fn proposal_statement(
     fact: &Fact,
     kind: EntryKind,
     trees: [&Workspace; 2],
     sentences: &BTreeMap<String, Result<String, String>>,
-    method_form: bool,
-) -> String {
-    let form = Some(method_form);
+) -> Option<String> {
     let Some(item) = item_of(fact) else {
-        return sentence_statement(&fact.file.clone().unwrap_or_default(), form, sentences, trees[1], "");
+        let file = fact.file.clone().unwrap_or_default();
+        return (!trees.iter().any(|tree| tree.is_rust_file(&file))).then(|| sentence_statement(&file, Some(true), sentences, trees[1], ""));
     };
     let paths: Vec<&str> = fact.description.split('`').skip(1).step_by(2).collect();
     let whole = fact.at.as_ref().is_none_or(|at| at.path.is_empty());
-    let short = item
-        .rsplit("::")
-        .next()
-        .unwrap_or(item)
-        .chars()
-        .filter(|c| c.is_alphanumeric() || *c == '_')
-        .collect::<String>()
-        .to_lowercase();
+    let pair = matches!(kind, EntryKind::Rename | EntryKind::Move);
     match (kind, paths.as_slice()) {
         // A pair of two Rust paths: `became`. A field or a variant field (a path with a dot) has
-        // no path expression: the sentence on its item.
-        (EntryKind::Rename | EntryKind::Move, [old, new, ..]) if fact.part == "identity" && !old.contains('.') && !new.contains('.') => {
-            if method_form {
-                format!(
-                    "s.became({}, {}, \"\");",
-                    statement_item(old, "before", true),
-                    statement_item(new, "after", true)
-                )
-            } else {
-                let word = if kind == EntryKind::Rename { "rename" } else { "moved" };
-                format!("#[{word}(before::{old}, after::{new})] fn {short}_pair() {{}}")
-            }
+        // no path expression: the form of the edit.
+        (EntryKind::Rename | EntryKind::Move, [old, new, ..])
+            if fact.part == "identity" && !old.contains('.') && !new.contains('.') && [old, new].iter().all(|path| rust_path(path)) =>
+        {
+            Some(format!(
+                "s.became({}, {}, \"\");",
+                statement_item(old, "before", true),
+                statement_item(new, "after", true)
+            ))
         }
-        (EntryKind::Add, _) if whole && trees[1].items.contains_key(item) => {
-            if method_form {
-                format!("s.added({}, \"\");", statement_item(item, "after", true))
-            } else {
-                format!("#[new({})] fn {short}_new() {{}}", statement_item(item, "after", false))
-            }
+        // [R130-5] An item of one tree only, by the resolver of the check of `added` and
+        // `removed` (R110.1-4): a path that the other tree resolves is no added or removed item.
+        (EntryKind::Add, _) if whole && trees[1].items.contains_key(item) && one_side(trees, item, 1) => {
+            Some(format!("s.added({}, \"\");", statement_item(item, "after", true)))
         }
-        (EntryKind::Delete, _) if whole && trees[0].items.contains_key(item) => {
-            if method_form {
-                format!("s.removed({}, \"\");", statement_item(item, "before", true))
-            } else {
-                format!("#[removed({})] fn {short}_removed() {{}}", statement_item(item, "before", false))
-            }
+        (EntryKind::Delete, _) if whole && trees[0].items.contains_key(item) && one_side(trees, item, 0) => {
+            Some(format!("s.removed({}, \"\");", statement_item(item, "before", true)))
         }
         // [R119-11] A member (a field, a variant) of one tree only, with no pair and no line in
         // another item: `added` or `removed`.
-        _ if method_form
-            && !matches!(kind, EntryKind::Rename | EntryKind::Move)
+        _ if !pair
             && position_items(fact, trees).len() <= 1
             && let Some(side) = member_side(trees, item) =>
         {
             let (method, version) = if side == 1 { ("added", "after") } else { ("removed", "before") };
-            format!("s.{method}({}, \"\");", statement_item(item, version, true))
+            Some(format!("s.{method}({}, \"\");", statement_item(item, version, true)))
         }
         // [R119-19] A parameter of one signature only: `added` or `removed` with its place.
-        _ if method_form
-            && !matches!(kind, EntryKind::Rename | EntryKind::Move)
+        _ if !pair
             && position_items(fact, trees).len() <= 1
             && let Some((side, place)) = parameter_side(fact, trees) =>
         {
-            format!("s.{}({place:?}, \"\");", if side == 1 { "added" } else { "removed" })
+            Some(format!("s.{}({place:?}, \"\");", if side == 1 { "added" } else { "removed" }))
         }
-        _ => {
-            // An edit with lines in more than one item (the same edit at many sites): one
-            // sentence for each item, so that the statements confirm each line of the entry. A
-            // pair keeps one sentence on its item.
-            let items = position_items(fact, trees);
-            if method_form && items.len() > 1 && !matches!(kind, EntryKind::Rename | EntryKind::Move) {
-                return items
-                    .iter()
-                    .map(|(path, _)| sentence_statement(path, form, sentences, trees[1], ""))
-                    .collect::<Vec<_>>()
-                    .join(" ");
-            }
-            sentence_statement(item, form, sentences, trees[1], "")
-        }
+        _ => None,
     }
+}
+
+/// [R130-3] The statement that confirms a spotlight of a manifest: the form of each dependency
+/// and each feature fact whose lines meet the lines of the entry, then the text of the key when
+/// the entry has a line of no such fact (a profile, the package data). With no such fact, the
+/// text of the key.
+fn manifest_statements(fact: &Fact, facts: &[crate::manifest::Fact], text: String) -> String {
+    let meets = |line: &Position| {
+        fact.positions
+            .iter()
+            .any(|own| own.file == line.file && own.old == line.old && own.start <= line.end && line.start <= own.end)
+    };
+    let mut found: Vec<String> = facts
+        .iter()
+        .filter(|manifest| manifest.lines.iter().any(meets))
+        .map(crate::manifest::Fact::statement)
+        .collect();
+    let covered = |own: &Position, line: usize| {
+        facts
+            .iter()
+            .flat_map(|manifest| &manifest.lines)
+            .any(|known| known.file == own.file && known.old == own.old && known.start <= line && line <= known.end)
+    };
+    let left = fact.positions.iter().any(|own| (own.start..=own.end).any(|line| !covered(own, line)));
+    if found.is_empty() || left {
+        found.push(text);
+    }
+    found.join(" ")
+}
+
+/// [R130-5] True for a path that a statement can write as a Rust path (no target in it).
+fn rust_path(path: &str) -> bool {
+    !path.is_empty() && path.chars().all(|c| c.is_alphanumeric() || c == '_' || c == ':')
+}
+
+/// [R110.1-4] True when the path of an item resolves in the tree `side` and not in the other
+/// tree, by the resolver of the check of `added` and `removed`.
+fn one_side(trees: [&Workspace; 2], item: &str, side: usize) -> bool {
+    let resolver = crate::astmap::SyntaxClaims::new(trees);
+    resolver.found(side, item).is_some() && resolver.found(1 - side, item).is_none()
 }
 
 /// [R119-11] The side of a member of the item tree (a field, a variant) that only one tree has.
@@ -1274,12 +1342,18 @@ fn hints<'m>(
     sentences: &BTreeMap<String, Result<String, String>>,
     node: impl Fn(usize) -> Option<&'m semilla_core::AstEntry>,
     form: Option<bool>,
-    after: &Workspace,
+    trees: [&Workspace; 2],
 ) -> Vec<String> {
     let mut out = Vec::new();
     // [R102.7-2] The option of the line of the gap list of the entry (design 54.4, R71.3-1): a
     // `rewrite` of the concrete pattern, or the two forms of an edit that the check did not decide.
-    for gap in report.gaps.iter().filter(|gap| gap.facts.contains(&fact.id)) {
+    // [R130-1] A line with no option of its own gets no hint here: the form of the edit is a
+    // hint of its own (R130-5).
+    for gap in report
+        .gaps
+        .iter()
+        .filter(|gap| gap.facts.contains(&fact.id) && (gap.undecided || !gap.needs_form()))
+    {
         let others = if gap.places.len() > 1 {
             format!(" (one statement for {} places: {})", gap.places.len(), gap.facts.join(", "))
         } else {
@@ -1298,9 +1372,12 @@ fn hints<'m>(
     if let Some(template) = fact.template.as_ref().and_then(|text| text.strip_prefix("template: ")) {
         out.push(template.to_string());
     }
+    // [R130-2] A text states only a file that is not Rust code: an entry of Rust code gets the
+    // form of its edit (R130-5).
     let target = item_of(fact).map(str::to_string).or_else(|| fact.file.clone()).unwrap_or_default();
-    if !target.is_empty() {
-        let statement = sentence_statement(&target, form, sentences, after, "…");
+    let rust = item_of(fact).is_some() || trees.iter().any(|tree| tree.is_rust_file(&target));
+    if !target.is_empty() && !rust {
+        let statement = sentence_statement(&target, form, sentences, trees[1], "…");
         if statement.starts_with("--change") {
             out.push(format!("{statement} (a sentence: stated, not checked)"));
         } else {
@@ -1932,27 +2009,61 @@ mod tests {
         );
     }
 
-    // rule+ R102.7-2
-    // rule- R102.7-2
     #[test]
-    fn a_statement_of_the_remaining_diff_is_a_checked_template_else_the_option() {
-        let fact = entry("f1", EntryKind::Replace, "demo::a");
+    fn a_proposal_of_rust_code_is_never_a_text_and_a_file_that_is_not_rust_code_gets_one() {
+        let trees = [&Workspace::default(), &Workspace::default()];
+        let sentences = BTreeMap::new();
+        // Negative: an edit inside an item of Rust code has no text: the caller gives the form
+        // of its edit (R130-5), so no proposal prints `s.changed`.
+        assert_eq!(
+            proposal_statement(&entry("f1", EntryKind::Replace, "demo::a"), EntryKind::Replace, trees, &sentences),
+            None
+        );
+        let mut rust = entry("f1", EntryKind::Replace, "demo::a");
+        rust.at = None;
+        rust.file = Some("src/lib.rs".into());
+        assert_eq!(proposal_statement(&rust, EntryKind::Replace, trees, &sentences), None);
+        // Positive: a file that is not Rust code gets the text of R130-2.
+        let mut text = rust.clone();
+        text.file = Some("README.md".into());
+        assert_eq!(
+            proposal_statement(&text, EntryKind::Replace, trees, &sentences).as_deref(),
+            Some("s.changed(\"README.md\", \"\");")
+        );
+    }
+
+    #[test]
+    fn a_text_hint_of_the_remaining_diff_is_only_for_a_file_that_is_not_rust_code() {
+        let trees = [&Workspace::default(), &Workspace::default()];
+        let report = StepReport::default();
         let mut sentences = BTreeMap::new();
+        sentences.insert(
+            "README.md".to_string(),
+            Ok("#[change(\"README.md\", reason = \"…\")] fn md_sentence() {}".to_string()),
+        );
+        // Positive: a file that is not Rust code gets the text, as the template that the gate
+        // accepts, else as the option.
+        let mut file = entry("f1", EntryKind::Replace, "demo::a");
+        file.at = None;
+        file.file = Some("README.md".to_string());
+        assert_eq!(
+            hints(&file, &report, &sentences, |_| None, None, trees),
+            ["`#[change(\"README.md\", reason = \"…\")] fn md_sentence() {}` (a sentence: stated, not checked)"]
+        );
+        sentences.insert("README.md".to_string(), Err("error[E0425]".to_string()));
+        assert_eq!(
+            hints(&file, &report, &sentences, |_| None, None, trees),
+            ["--change 'README.md=…' (a sentence: stated, not checked)"]
+        );
+        // Negative: an item of Rust code gets no text (R130-1): the caller gives the form of its
+        // edit.
         sentences.insert(
             "demo::a".to_string(),
             Ok("#[change(demo::a, reason = \"…\")] fn a_sentence() {}".to_string()),
         );
-        let report = StepReport::default();
-        // Positive: the template that the gate accepts.
         assert_eq!(
-            hints(&fact, &report, &sentences, |_| None, None, &Workspace::default()),
-            ["`#[change(demo::a, reason = \"…\")] fn a_sentence() {}` (a sentence: stated, not checked)"]
-        );
-        // Negative: a template that the gate rejects is not printed; the option is.
-        sentences.insert("demo::a".to_string(), Err("error[E0425]".to_string()));
-        assert_eq!(
-            hints(&fact, &report, &sentences, |_| None, None, &Workspace::default()),
-            ["--change 'demo::a=…' (a sentence: stated, not checked)"]
+            hints(&entry("f1", EntryKind::Replace, "demo::a"), &report, &sentences, |_| None, None, trees),
+            Vec::<String>::new()
         );
     }
 }

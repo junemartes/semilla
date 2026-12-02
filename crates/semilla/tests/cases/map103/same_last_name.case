@@ -86,7 +86,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::read`:
   ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): changed method_call: `x.get()` → `x.take()` at `shop::read/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed call target (`Item::get` → `Item::take`)); to confirm it: `#[change(shop::read, reason = "")] fn read_sentence() {}`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed call target (`Item::get` → `Item::take`)); to confirm it: `s.rewritten_in(after::shop::read, |x: &before::shop::b::Item| x.get(), |x: &after::shop::b::Item| x.take(), "");`
       affected bodies: shop::read
       graph: same structure: 1 changed call target (`Item::get` → `Item::take`)
       control flow: ~ call `Item::get` → `Item::take` (src/lib.rs:-18, src/lib.rs:18)

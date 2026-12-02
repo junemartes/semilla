@@ -93,7 +93,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   transformations:
   item `shop::total`:
   ◆ f1 inline (Semilla; R94.2-1, the MIR of `shop::Bag::size` put in at the call is the MIR of the new code (2 element place(s) explained)): changed expression `b.size()` → `b.items.len()` at `shop::total/tail/lhs` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a inline whose check holds; pair chosen by Semilla: the inline that the check finds; to confirm it: `#[change(shop::total, reason = "")] fn total_sentence() {}`
+      proposed by Semilla, not confirmed by the agent: a inline whose check holds; pair chosen by Semilla: the inline that the check finds; to confirm it: `s.rewritten_in(after::shop::total, |b: &before::shop::Bag| b.size(), |b: &after::shop::Bag| b.items.len(), "");`
       affected bodies: shop::total
       graph: no change after the check: the check of the inline explains 7 graph change(s)
       equivalence: MIR changes

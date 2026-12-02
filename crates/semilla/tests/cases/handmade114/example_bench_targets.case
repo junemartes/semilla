@@ -76,18 +76,18 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop (bench "load")::main`:
   ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `7` → `8` at `shop (bench "load")::main/S0/init/args[0]` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: no graph data: Semilla is not sure that the edit keeps the shape of the control flow; to confirm it: `s.changed("shop (bench \"load\")::main", "");`
+      proposed by Semilla, not confirmed by the agent: no graph data: Semilla is not sure that the edit keeps the shape of the control flow; to confirm it: `s.rewritten(|| 7, || 8, "");`
       affected bodies: shop (bench "load")::main
       equivalence: MIR changes
   item `shop (example "demo")::main`:
   ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `100` → `200` at `shop (example "demo")::main/S0/args[1]/args[0]` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: no graph data: Semilla is not sure that the edit keeps the shape of the control flow; to confirm it: `s.changed("shop (example \"demo\")::main", "");`
+      proposed by Semilla, not confirmed by the agent: no graph data: Semilla is not sure that the edit keeps the shape of the control flow; to confirm it: `s.rewritten(|| println!("{}", shop::fee(100)), || println!("{}", shop::fee(200)), "");`
       affected bodies: shop (example "demo")::main
       equivalence: MIR changes
       expansion: `println!("{}", shop::fee(200))` at `shop (example "demo")::main/S0` (examples/demo.rs:2): expansion changed: changed literal `100` → `200` at `expansion/S0/body/S0/args[0]/args[1]/args[0]` [semantics]
   item `shop::tests::probe`:
   ◆ f3 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `1` → `2` at `shop::tests::probe/tail/rhs` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed check (`overflow: x + 1` → `overflow: x + 2`, implicit)); to confirm it: `s.changed(after::shop::tests::probe, "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed check (`overflow: x + 1` → `overflow: x + 2`, implicit)); to confirm it: `s.rewritten_in(after::shop::tests::probe, || 1, || 2, "");`
       affected bodies: shop::tests::probe
       graph: same structure: 1 changed check (`overflow: x + 1` → `overflow: x + 2`, implicit)
       control flow: ~ check `overflow: x + 1` → `overflow: x + 2` (src/lib.rs:-7, src/lib.rs:7)

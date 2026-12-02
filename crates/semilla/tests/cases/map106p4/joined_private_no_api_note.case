@@ -79,7 +79,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       equivalence: MIR changes
   item `shop::geo::width`:
   ◆ f4 replace (Semilla; R90.2-2, 1 changed MIR element; follows the pair of types of a1 (by the compiled code, R110.1-6): equal code under the map in `shop::geo::width`): changed expression `s.lo` → `s.start` at `shop::geo::width/tail/rhs` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed check (`overflow: s.hi - s.lo` → `overflow: s.hi - s.start`, implicit)); to confirm it: `#[change(shop::geo::width, reason = "")] fn width_sentence() {}`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed check (`overflow: s.hi - s.lo` → `overflow: s.hi - s.start`, implicit)); to confirm it: `s.rewritten_in(after::shop::geo::width, |s: &before::shop::geo::Span| s.lo, |s: &after::shop::geo::Span| s.start, "");`
       affected bodies: shop::geo::width
       graph: same structure: 1 changed check (`overflow: s.hi - s.lo` → `overflow: s.hi - s.start`, implicit)
       control flow: ~ check `overflow: s.hi - s.lo` → `overflow: s.hi - s.start` (src/geo.rs:-4, src/geo.rs:4)

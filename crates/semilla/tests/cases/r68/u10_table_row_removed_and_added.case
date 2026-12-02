@@ -37,12 +37,12 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::build`:
   ◆ f1 delete (Semilla; R90.2-3, 1 removed MIR element): deleted statement `out.push((3, "three"))` at `shop::build/S2` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: removed code with no partner: a part of `shop::build`; Semilla found no partner; to confirm it: `s.changed(after::shop::build, "");`
+      proposed by Semilla, not confirmed by the agent: removed code with no partner: a part of `shop::build`; Semilla found no partner; to confirm it: `s.new_construct("shop::build", "deleted statement 'out.push((3, \"three\"))' at 'shop::build/S2'", "");`
       affected bodies: shop::build (with 1 other edit of this body)
       graph: same graph (the edit keeps the control flow)
       equivalence: MIR changes
   ◆ f2 add (Semilla; R90.2-3, 1 new MIR element): added statement `out.push((6, "six"))` at `shop::build/S4` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: added code with no partner: a part of `shop::build`; Semilla found no partner; to confirm it: `s.changed(after::shop::build, "");`
+      proposed by Semilla, not confirmed by the agent: added code with no partner: a part of `shop::build`; Semilla found no partner; to confirm it: `s.new_construct("shop::build", "added statement 'out.push((6, \"six\"))' at 'shop::build/S4'", "");`
       affected bodies: shop::build (with 1 other edit of this body)
       graph: same graph (the edit keeps the control flow)
       equivalence: MIR changes

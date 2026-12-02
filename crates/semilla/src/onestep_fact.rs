@@ -64,7 +64,7 @@ impl App {
             .steps
             .len()
             .checked_sub(1)
-            .context("no stored step; give the facts to the step: `semilla step \"<intent>\" --same '…' --change '…'`")?;
+            .context("no stored step; give the facts to the step: `semilla step \"<intent>\" --intent FILE --same '…'`")?;
         let index = step.unwrap_or(last);
         if index > last {
             bail!("no step {index}; the last stored step is step {last}");
@@ -77,7 +77,7 @@ impl App {
         };
         if added.is_empty() && facts.tags.is_empty() && facts.reasons.is_empty() && !again {
             bail!(
-                "give one fact or more: `semilla fact --same 'rewrite FROM => TO'` or `semilla fact --change 'ITEM=TEXT'`; or give a tag: `semilla fact --tag 'PLACE=NAME'`; or give a reason: `semilla fact --reason 'KEY=TEXT'`"
+                "give one fact or more: `semilla fact --intent FILE` or `semilla fact --same 'rewrite FROM => TO'`; or give a tag: `semilla fact --tag 'PLACE=NAME'`; or give a reason: `semilla fact --reason 'KEY=TEXT'`"
             );
         }
         // R68.11-1: a reason for a spotlight of a stored step, as `semilla step --reason`.
@@ -256,14 +256,7 @@ impl FactAdd<'_> {
                 .agent_facts
                 .iter()
                 .filter(|fact| fact.rejects())
-                .map(|fact| {
-                    format!(
-                        "  ✗ fact {} of the agent is false: `--{} '{}'`",
-                        fact.id,
-                        fact.kind,
-                        fact.options.join("', '")
-                    )
-                })
+                .map(|fact| format!("  ✗ {}", fact.false_line()))
                 .collect();
             return Ok(Some(reject_text(
                 &format!("rejected: no fact is added to step {index} {intent}"),

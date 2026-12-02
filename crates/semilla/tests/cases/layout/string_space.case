@@ -60,7 +60,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::total`:
   ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `"a  b"` → `"a b"` at `depot::total/S2/init` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.changed(after::depot::total, "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.rewritten_in(after::depot::total, || "a  b", || "a b", "");`
       affected bodies: depot::total
       graph: same graph (the edit keeps the control flow)
       equivalence: MIR changes

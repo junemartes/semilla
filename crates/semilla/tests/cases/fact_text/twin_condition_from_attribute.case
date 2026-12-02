@@ -44,13 +44,13 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::Slab::name#1`:
   ◆ f2 add (Semilla; R123-3, no checked configuration compiles): added `depot::Slab::name#1` (a twin of `depot::Slab::name` under `cfg(not(unix))`) with the body: `{ #[cfg(debug_assertions)] { return "debug"; } "two" }` [added · no compare]
-      proposed by Semilla, not confirmed by the agent: a spotlight: a new item with an attribute that can change the behavior: `cfg` on `depot::Slab::name#1`; inactive code: no checked configuration compiles the changed code (`#[cfg(not(unix))]` at src/lib.rs:11; not on this target), so Semilla did not compare the edit; to confirm it: `s.reason_for("depot::Slab::name#1", "");`
+      proposed by Semilla, not confirmed by the agent: a spotlight: a new item with an attribute that can change the behavior: `cfg` on `depot::Slab::name#1`; inactive code: no checked configuration compiles the changed code (`#[cfg(not(unix))]` at src/lib.rs:11; not on this target), so Semilla did not compare the edit; to confirm it: `s.new_construct("depot::Slab::name#1", "added 'depot::Slab::name#1' (a twin of 'depot::Slab::name' under 'cfg(not(unix))') with the body: '{ #[cfg(debug_assertions)] { return \"debug\"; } \"two\" }'", "");`
       note: no compare: no checked configuration compiles `depot::Slab::name#1`
       ! spotlight: a new item with an attribute that can change the behavior: `cfg` on `depot::Slab::name#1`; inactive code: no checked configuration compiles the changed code (`#[cfg(not(unix))]` at src/lib.rs:11; not on this target), so Semilla did not compare the edit; it needs a reason: --reason 'depot::Slab::name#1=…'
   syntax only:
   item `depot::Slab::name`:
   ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): attributes of `depot::Slab::name`: added `#[cfg(unix)]` [attribute · code equal]
-      proposed by Semilla, not confirmed by the agent: a spotlight: a changed `cfg` attribute (`cfg`); to confirm it: `s.reason_for("depot::Slab::name", "");`
+      proposed by Semilla, not confirmed by the agent: a spotlight: a changed `cfg` attribute (`cfg`); to confirm it: `s.new_construct("depot::Slab::name", "attributes of 'depot::Slab::name': added '#[cfg(unix)]'", "");`
       ! spotlight: a changed `cfg` attribute (`cfg`); it needs a reason: --reason 'depot::Slab::name=…'
   cover: each of the 10 changed line(s) is in a fact
   map check: 0 compiled difference(s): 0 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)

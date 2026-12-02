@@ -1,8 +1,9 @@
 rule-: R54.2-1
-option: --change
-option: wrap2=less visible
-exit: 1
-must_match: ✗ a1 change
+option: --intent
+option: .semilla/intent/step.rs
+exit: 0
+must_match: ✓ a1 change: .*\(holds: the place has an edit\)
+must_match: Semilla sees only edits that keep the behavior in `depot::
 same_facts_as_no_option: yes
 === both Cargo.toml
 [package]
@@ -49,18 +50,34 @@ pub fn mode_name(m: &Mode) -> &'static str { match m { Mode::Idle => "idle", Mod
 pub mod conf { pub fn depth() -> u32 { 4 } }
 #[cfg(test)]
 mod tests { use super::*; #[test] fn t_limit() { assert_eq!(limit(), 10); } }
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.rs
+/// The change of the step.
+fn step(s: &mut Step) {
+    s.new_construct("wrap2", "the new code of the place", "Less visible.");
+}
 === expected
-exit: 1
-rejected: step 0 "the change" is not stored
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  ✗ fact a1 of the agent is false: `--change 'wrap2=less visible'`
-
   facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
-  ✗ a1 change: `wrap2` "less visible" (false: the tag `change` does not agree with the edit that Semilla sees)
+  ✓ a1 change: `wrap2` "Less visible." (holds: the place has an edit)
       Semilla sees only edits that keep the behavior in `depot::wrap2`:
           f1 visibility of `depot::wrap2`: `pub` → `pub(crate)` (the public API changes: a different crate can no longer use the item) [visibility]
-  changed lines: 2; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 2; guaranteed by Semilla: 2 (1 entry); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 0 real edits, 0 not mapped
+  intent (1 claim(s); a claim is a proof only if it is proved):
+  · i1 `#[change(wrap2)] fn step__new_construct_1()` (.semilla/intent/step.rs:3) (reason = "Less visible."): hint: a new construct: Semilla checks that its place has an edit, and no form states its lines (R130-4); the line of its statement gives the result
+  semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
+    changed bodies: no changed body
+  changed lines: 2; stated: 0 (form: 0, sentence only: 0; 1 statement, 1 explain no line); for Semilla: 2; guaranteed by Semilla: 2 (1 entry); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 0 real edits, 0 not mapped
+  a1 new construct on `wrap2`: no form states its 0 changed lines; Semilla does not check them (R130-4); the construct: the new code of the place
+  what each statement proves:
+  s.new_construct at .semilla/intent/step.rs:3 (group `step`, a1): new construct; only it explains 0 changed line(s)
+  check: the place has an edit (the edits keep the behavior); no form states its lines, and Semilla does not check them (R130-4); the construct: "the new code of the place"
+  judgment: not decided: no form
+  no proposal: 0 of 2 changed line(s) after the file
   syntax only:
   item `depot::wrap2`:
   ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): visibility of `depot::wrap2`: `pub` → `pub(crate)` (the public API changes: a different crate can no longer use the item) [visibility · code equal]
@@ -69,9 +86,8 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   cover: each of the 2 changed line(s) is in a fact
   map check: 0 compiled difference(s): 0 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
-correct each false fact and run the step again. Or run the step with no false fact: Semilla then shows the edits of its items as facts, and the gap list names the items that can change the behavior.
-run again (without the false fact): semilla step 'the change'
+
+remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 0 proposed by Semilla (0 statements)
 === positions
-the step is not accepted; the positions are from: semilla step 'the change'
 ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): visibility of `depot::wrap2`: `pub` → `pub(crate)` (the public API changes: a different crate can no longer use the item) [visibility · code equal]
     lines: src/lib.rs:10, src/lib.rs:-10

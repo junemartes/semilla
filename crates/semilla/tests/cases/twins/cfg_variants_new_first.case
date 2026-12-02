@@ -45,7 +45,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::sep#0`:
   ◆ f1 add (Semilla; R123-3, no checked configuration compiles): added `depot::sep#0` (the public API is not known: the compiler did not see the code: `cfg(target_os = "none")` is false) [added · no compare]
-      proposed by Semilla, not confirmed by the agent: a spotlight: a new item with an attribute that can change the behavior: `cfg` on `depot::sep#0`; inactive code: no checked configuration compiles the changed code (`#[cfg(target_os = "none")]` at src/lib.rs:1; not on this target), so Semilla did not compare the edit; to confirm it: `s.reason_for("depot::sep#0", "");`
+      proposed by Semilla, not confirmed by the agent: a spotlight: a new item with an attribute that can change the behavior: `cfg` on `depot::sep#0`; inactive code: no checked configuration compiles the changed code (`#[cfg(target_os = "none")]` at src/lib.rs:1; not on this target), so Semilla did not compare the edit; to confirm it: `s.new_construct("depot::sep#0", "added 'depot::sep#0'", "");`
       note: no compare: no checked configuration compiles `depot::sep#0`
       ! spotlight: a new item with an attribute that can change the behavior: `cfg` on `depot::sep#0`; inactive code: no checked configuration compiles the changed code (`#[cfg(target_os = "none")]` at src/lib.rs:1; not on this target), so Semilla did not compare the edit; it needs a reason: --reason 'depot::sep#0=…'
   cover: each of the 4 changed line(s) is in a fact

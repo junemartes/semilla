@@ -54,7 +54,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::tests::two`:
   ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): attributes of `shop::tests::two`: added `#[ignore]` [attribute · code different]
-      proposed by Semilla, not confirmed by the agent: a spotlight: a changed attribute that can change the behavior: `ignore`; to confirm it: `s.reason_for("shop::tests::two", "");`
+      proposed by Semilla, not confirmed by the agent: a spotlight: a changed attribute that can change the behavior: `ignore`; to confirm it: `s.new_construct("shop::tests::two", "attributes of 'shop::tests::two': added '#[ignore]'", "");`
       ! the compiled code changes: shop::tests::two
       graph: same graph (the edit keeps the control flow)
       equivalence: MIR changes

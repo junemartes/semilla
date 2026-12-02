@@ -54,12 +54,12 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::encode`:
   ◆ f1 replace (Semilla; R123-3, no checked configuration compiles the changed code (`#[cfg(feature = "serde")]` at src/lib.rs:5; `--features serde` checks it), so Semilla did not compare the edit): changed literal `2` → `3` at `depot::encode/tail/rhs` [semantics · no compare]
-      proposed by Semilla, not confirmed by the agent: a spotlight: inactive code: no checked configuration compiles the changed code (`#[cfg(feature = "serde")]` at src/lib.rs:5; `--features serde` checks it), so Semilla did not compare the edit; to confirm it: `s.reason_for("depot::encode", "");`
+      proposed by Semilla, not confirmed by the agent: a spotlight: inactive code: no checked configuration compiles the changed code (`#[cfg(feature = "serde")]` at src/lib.rs:5; `--features serde` checks it), so Semilla did not compare the edit; to confirm it: `s.rewritten_in(after::depot::encode, || 2, || 3, "");`
       note: no compare: no checked configuration compiles `depot::encode`
       ! spotlight: inactive code: no checked configuration compiles the changed code (`#[cfg(feature = "serde")]` at src/lib.rs:5; `--features serde` checks it), so Semilla did not compare the edit; it needs a reason: --reason 'depot::encode/tail/rhs=…'
   item `depot::tests::encodes`:
   ◆ f2 replace (Semilla; R123-3, no checked configuration compiles the changed code (`#[cfg(feature = "serde")]` at src/lib.rs:12; `--features serde` checks it), so Semilla did not compare the edit): changed literal `6` → `9` at `depot::tests::encodes/S0/args[1]` [semantics · no compare]
-      proposed by Semilla, not confirmed by the agent: a spotlight: inactive code: no checked configuration compiles the changed code (`#[cfg(feature = "serde")]` at src/lib.rs:12; `--features serde` checks it), so Semilla did not compare the edit; to confirm it: `s.reason_for("depot::tests::encodes", "");`
+      proposed by Semilla, not confirmed by the agent: a spotlight: inactive code: no checked configuration compiles the changed code (`#[cfg(feature = "serde")]` at src/lib.rs:12; `--features serde` checks it), so Semilla did not compare the edit; to confirm it: `s.rewritten_in(after::depot::tests::encodes, || assert_eq!(super::encode(3), 6), || assert_eq!(super::encode(3), 9), "");`
       note: no compare: no checked configuration compiles `depot::tests::encodes`
       ! spotlight: inactive code: no checked configuration compiles the changed code (`#[cfg(feature = "serde")]` at src/lib.rs:12; `--features serde` checks it), so Semilla did not compare the edit; it needs a reason: --reason 'depot::tests::encodes/S0/args[1]=…'
   cover: each of the 4 changed line(s) is in a fact

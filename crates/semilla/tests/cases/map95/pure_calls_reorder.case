@@ -47,7 +47,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   transformations:
   item `depot::total`:
   ◆ f1 reorder (Semilla; R95.2-1, the statements in another order; the parts are independent (1 pair(s) of MIR elements change order; the effect summary of 2 call(s) has no effect (R95.2-1))): moved statement `let x = f(a);` from `depot::total/S0` to `depot::total/S1` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a reorder whose check holds; pair chosen by Semilla: the reorder that the check finds; to confirm it: `s.changed(after::depot::total, "");`
+      proposed by Semilla, not confirmed by the agent: a reorder whose check holds; pair chosen by Semilla: the reorder that the check finds; to confirm it: `s.new_construct("depot::total", "moved statement 'let x = f(a);' from 'depot::total/S0' to 'depot::total/S1'", "");`
       affected bodies: depot::total
       graph: no change after the check: the check of the new order explains 6 graph change(s)
       equivalence: MIR changes

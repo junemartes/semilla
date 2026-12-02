@@ -39,12 +39,12 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: + graph of `depot::part`: 6 points, 5 arrows (semilla expand --step 0)
   item `depot::total`:
   ◆ f1 replace (Semilla; R90.2-2, 3 changed MIR elements): moved statement `s + 1` from `depot::total/tail` to `depot::total/S1/else/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.changed(after::depot::total, "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.new_construct("depot::total", "moved statement 's + 1' from 'depot::total/tail' to 'depot::total/S1/else/tail'", "");`
       affected bodies: depot::total (with 2 other edits of this body)
       graph: no graph change of its own
       equivalence: equivalent alone (proved by equal MIR); the body: MIR changes
   ◆ f2 replace (Semilla; R90.2-2, 5 changed MIR elements): changed expression `a * 3 + b` → `part(a, b)` at `depot::total/S0/init` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 4 point(s) go away and 1 point(s) come in (graph: +1 call (`part`), −2 overflow checks (implicit), −2 panics (implicit), +2 arrows, −5 arrows (implicit)); to confirm it: `s.changed(after::depot::total, "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 4 point(s) go away and 1 point(s) come in (graph: +1 call (`part`), −2 overflow checks (implicit), −2 panics (implicit), +2 arrows, −5 arrows (implicit)); to confirm it: `s.rewritten_in(after::depot::total, |a: u32, b: u32| a * 3 + b, |a: u32, b: u32| after::depot::part(a, b), "");`
       affected bodies: depot::total (with 2 other edits of this body)
       graph: +1 call (`part`), −2 overflow checks (implicit), −2 panics (implicit), +2 arrows, −5 arrows (implicit)
       control flow: + call `part` (src/lib.rs:2): return → branch `s > 9`
@@ -53,7 +53,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: … 3 more (semilla expand --step 0)
       equivalence: not checked alone (the variant with only this edit does not compile); the body: MIR changes
   ◆ f3 add (Semilla; R90.2-3, 1 new MIR element): added `if` `if s > 9 { s + 2 } else { s + 1 }` (inner statements: 1 moved to a different place; 1 not in a deleted statement: `s + 2`) at `depot::total/S1` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: the added statement brings `+1 branch (`s > 9`)`; to confirm it: `s.changed(after::depot::total, "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: the added statement brings `+1 branch (`s > 9`)`; to confirm it: `s.new_construct("depot::total", "added 'if' 'if s > 9 { s + 2 } else { s + 1 }' (inner statements: 1 moved to a different place; 1 not in a deleted statement: 's + 2') at 'depot::total/S1'", "");`
       affected bodies: depot::total (with 2 other edits of this body)
       graph: +1 branch (`s > 9`), +1 overflow check (implicit), +1 panic (implicit), +4 arrows (2 implicit)
       control flow: + branch `s > 9` (src/lib.rs:3): false → check `overflow: s + 1`, true → check `overflow: s + 2`

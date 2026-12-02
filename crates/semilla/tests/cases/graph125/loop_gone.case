@@ -45,7 +45,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::emit`:
   ◆ f2 replace (Semilla; R90.2-2, 10 changed MIR elements): deleted statement `for name in names { write(out, &name)?; }` at `depot::emit/S0` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a body that Semilla pairs with low confidence: 17 of the 25 control-flow points of `depot::emit` have no pair (the limit: more than 1 of 2); to confirm it: `s.changed(after::depot::emit, "");`
+      proposed by Semilla, not confirmed by the agent: a body that Semilla pairs with low confidence: 17 of the 25 control-flow points of `depot::emit` have no pair (the limit: more than 1 of 2); to confirm it: `s.new_construct("depot::emit", "deleted statement 'for name in names { write(out, &name)?; }' at 'depot::emit/S0'", "");`
       affected bodies: depot::emit (with 4 other edits of this body)
       graph: −1 for (`names`), −4 drops, −1 try (`write(out, &name)?`, implicit), −10 arrows (3 implicit)
       control flow: − for `names` (src/lib.rs:-2): done → drop `iter: alloc::boxed::Box<dyn core::iter::traits::iterator::Iterator<Item = alloc::string::String>>`, next → call `<String as Deref>::deref`
@@ -54,7 +54,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: … 4 more (semilla expand --step 0)
       equivalence: no result alone (the body has 2 edits; the edit adds or removes a node); the body: MIR changes
   ◆ f3 add (Semilla; R90.2-3, 1 new MIR element): added `let` `let mut buf = String::new();` at `depot::emit/S0` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a body that Semilla pairs with low confidence: 17 of the 25 control-flow points of `depot::emit` have no pair (the limit: more than 1 of 2); to confirm it: `s.changed(after::depot::emit, "");`
+      proposed by Semilla, not confirmed by the agent: a body that Semilla pairs with low confidence: 17 of the 25 control-flow points of `depot::emit` have no pair (the limit: more than 1 of 2); to confirm it: `s.new_construct("depot::emit", "added 'let' 'let mut buf = String::new();' at 'depot::emit/S0'", "");`
       affected bodies: depot::emit (with 4 other edits of this body)
       graph: +1 call (`String::new`), +2 arrows
       control flow: + call `String::new` (src/lib.rs:2): return → loop `loop`
@@ -69,7 +69,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
                 }
                 write(out, &buf)?;
             }
-      proposed by Semilla, not confirmed by the agent: a body that Semilla pairs with low confidence: 17 of the 25 control-flow points of `depot::emit` have no pair (the limit: more than 1 of 2); to confirm it: `s.changed(after::depot::emit, "");`
+      proposed by Semilla, not confirmed by the agent: a body that Semilla pairs with low confidence: 17 of the 25 control-flow points of `depot::emit` have no pair (the limit: more than 1 of 2); to confirm it: `s.new_construct("depot::emit", "added loop ' loop { buf.clear(); match names.next() { Some(name) => buf.push_str(&name), None => return Ok(()), } write(out, &buf)?; } ' at 'depot:…", "");`
       affected bodies: depot::emit (with 4 other edits of this body)
       graph: +1 loop (`loop`), +4 calls (1 implicit), +1 branch (`names.next()`), +1 drop (`name: alloc::string::String`), +1 try (`write(out, &buf)?`, implicit), +11 arrows (4 implicit)
       control flow: + loop `loop` (src/lib.rs:3): → call `String::clear`
@@ -78,12 +78,12 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: … 6 more (semilla expand --step 0)
       equivalence: no result alone (the body has 2 edits; the edit adds or removes a node); the body: MIR changes
   ◆ f5 replace (Semilla; R90.2-2, 2 changed MIR elements): deleted statement `Ok(())` at `depot::emit/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a body that Semilla pairs with low confidence: 17 of the 25 control-flow points of `depot::emit` have no pair (the limit: more than 1 of 2); to confirm it: `s.changed(after::depot::emit, "");`
+      proposed by Semilla, not confirmed by the agent: a body that Semilla pairs with low confidence: 17 of the 25 control-flow points of `depot::emit` have no pair (the limit: more than 1 of 2); to confirm it: `s.new_construct("depot::emit", "deleted statement 'Ok(())' at 'depot::emit/tail'", "");`
       affected bodies: depot::emit (with 4 other edits of this body)
       graph: no graph change of its own
       equivalence: no result alone (the body has 2 edits; the edit adds or removes a node); the body: MIR changes
   ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): parameter of `depot::emit` `names: Box<dyn Iterator<Item = String>>` → `mut names: Box<dyn Iterator<Item = String>>` (the public API can change: a different crate can use the item) [declaration · code different]
-      proposed by Semilla, not confirmed by the agent: a body that Semilla pairs with low confidence: 17 of the 25 control-flow points of `depot::emit` have no pair (the limit: more than 1 of 2); to confirm it: `s.changed(after::depot::emit, "");`
+      proposed by Semilla, not confirmed by the agent: a body that Semilla pairs with low confidence: 17 of the 25 control-flow points of `depot::emit` have no pair (the limit: more than 1 of 2); to confirm it: `s.new_construct("depot::emit", "parameter of 'depot::emit' 'names: Box<dyn Iterator<Item = String>>' → 'mut names: Box<dyn Iterator<Item = String>>'", "");`
       affected bodies: depot::emit (with 4 other edits of this body)
       through: `depot::emit` (1 body)
       graph: +2 drops, +2 arrows

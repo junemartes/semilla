@@ -59,7 +59,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::fee`:
   ◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies; 2 nodes): type `u32` → `u64` in 2 places: parameter `x` of `shop::fee`, return type of `shop::fee` (the public API can change: a different crate can use the item) [declaration · code different]
-      proposed by Semilla, not confirmed by the agent: a changed declaration; the entry has no line of a use; to confirm it: `s.changed(after::shop::fee, "");`
+      proposed by Semilla, not confirmed by the agent: a changed declaration; the entry has no line of a use; to confirm it: `s.new_construct("shop::fee", "type 'u32' → 'u64' in 2 places: parameter 'x' of 'shop::fee', return type of 'shop::fee'", "");`
       affected bodies: shop::fee, shop::tests::t (with 1 other edit of this body)
       through: `shop::fee` (2 bodies)
       graph: no graph change of its own
@@ -67,7 +67,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       ! public API: the compare does not cover the code of a different crate
   item `shop::tests::t`:
   ◆ f2 replace (Semilla; R90.2-2, 5 changed MIR elements; the compiled code of this entry and of f3 shares a changed MIR element (R106.12-1)): changed literal `100` → `200` at `shop::tests::t/S0/args[0]/args[0]` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed condition (`assert_eq!(super::fee(100), 10)` → `assert_eq!(super::fee(200), 20)`, implicit), 1 changed panic call (`assert_eq!(super::fee(100), 10)` → `assert_eq!(super::fee(200), 20)`, implicit)); to confirm it: `s.changed("shop::tests::t", "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed condition (`assert_eq!(super::fee(100), 10)` → `assert_eq!(super::fee(200), 20)`, implicit), 1 changed panic call (`assert_eq!(super::fee(100), 10)` → `assert_eq!(super::fee(200), 20)`, implicit)); to confirm it: `s.rewritten(|| assert_eq!(super::fee(100), 10), || assert_eq!(super::fee(200), 20), "");`
       affected bodies: shop::tests::t (with 1 other edit of this body)
       graph: same structure: 1 changed condition (`assert_eq!(super::fee(100), 10)` → `assert_eq!(super::fee(200), 20)`, implicit), 1 changed panic call (`assert_eq!(super::fee(100), 10)` → `assert_eq!(super::fee(200), 20)`, implicit)
       control flow: ~ branch `assert_eq!(super::fee(100), 10)` → `assert_eq!(super::fee(200), 20)` (src/lib.rs:-9, src/lib.rs:9)
@@ -75,7 +75,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       equivalence: MIR changes alone; the body: MIR changes
       expansion: `assert_eq!(super::fee(200), 20)` at `shop::tests::t/S0` (src/lib.rs:9): expansion changed: changed literal `100` → `200` at `expansion/S0/body/S0/scrutinee/elems[0]/operand/args[0]` [semantics]; changed literal `10` → `20` at `expansion/S0/body/S0/scrutinee/elems[1]/operand` [semantics] (also the change of f3)
   ◆ f3 replace (Semilla; R90.2-2, 5 changed MIR elements; the compiled code of this entry and of f2 shares a changed MIR element (R106.12-1)): changed literal `10` → `20` at `shop::tests::t/S0/args[1]` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.changed("shop::tests::t", "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.rewritten(|| assert_eq!(super::fee(100), 10), || assert_eq!(super::fee(200), 20), "");`
       affected bodies: shop::tests::t (with 1 other edit of this body)
       graph: no graph change of its own
       equivalence: MIR changes alone; the body: MIR changes

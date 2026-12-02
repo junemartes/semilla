@@ -63,7 +63,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   transformations:
   item `shop::part_b`:
   ◆ f4 extract (Semilla; R94.1-1, the new callee of the extract in `shop::total`; the compiled code of this entry and of f2 is one extract that Semilla derives (R106.13-1)): added `shop::part_b` [added · code different]
-      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.changed("shop::part_b", "");`
+      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.new_construct("shop::part_b", "added 'shop::part_b'", "");`
       affected bodies: shop::part_b
       graph: no change after the check: the check of the extract explains 5 graph change(s)
   item `shop::total`:
@@ -73,7 +73,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       graph: no change after the check: the check of the extract explains 15 graph change(s)
       equivalence: not checked alone (the variant with only this edit does not compile); the body: MIR changes
   ◆ f2 extract (Semilla; R94.1-1, the MIR of `shop::part_b` put in at the call explains 1 element place(s); 2 element place(s) differ: a real edit of its own (R94.1-2); the compiled code of this entry and of f4 is one extract that Semilla derives (R106.13-1)): changed expression `s.rotate_left(5) ^ b` → `part_b(s, b)` at `shop::total/S1/init` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.changed(after::shop::total, "");`
+      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.rewritten_in(after::shop::total, |s: _, b: u32| s.rotate_left(5) ^ b, |s: _, b: u32| after::shop::part_b(s, b), "");`
       affected bodies: shop::total (with 1 other edit of this body)
       graph: no change after the check: the check of the extract explains 4 graph change(s)
       equivalence: not checked alone (the variant with only this edit does not compile); the body: MIR changes

@@ -38,7 +38,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::order`:
   ◆ f1 add (Semilla; R90.2-3, 4 new MIR elements): added early exit `if q == 0 { return None; }` at `depot::order/S0` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: the added statement brings `+1 branch (`q == 0`)`; to confirm it: `s.changed(after::depot::order, "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: the added statement brings `+1 branch (`q == 0`)`; to confirm it: `s.new_construct("depot::order", "added early exit 'if q == 0 { return None; }' at 'depot::order/S0'", "");`
       affected bodies: depot::order
       graph: +1 branch (`q == 0`), +3 arrows, −1 arrow
       control flow: + branch `q == 0` (src/lib.rs:6): false → call `price`, true → return

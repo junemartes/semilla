@@ -44,7 +44,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::Pair`:
   ◆ f1 reorder, the order can matter (Semilla; R94.4-3, the MIR of 3 body(ies) reads the order of the fields: `<depot::Pair as core::cmp::Ord>::cmp`, `<depot::Pair as core::cmp::PartialEq>::eq`, `<depot::Pair as core::fmt::Debug>::fmt`): member order of `depot::Pair`: `a, b` → `b, a` [declaration · code different]
-      proposed by Semilla, not confirmed by the agent: a spotlight: an order change in a type with `#[repr]`, a derive, or an attribute macro (`Debug`, `PartialEq`, `Eq`, `PartialOrd`, `Ord`): the code that it makes reads the members in order; to confirm it: `s.reason_for("depot::Pair", "");`
+      proposed by Semilla, not confirmed by the agent: a spotlight: an order change in a type with `#[repr]`, a derive, or an attribute macro (`Debug`, `PartialEq`, `Eq`, `PartialOrd`, `Ord`): the code that it makes reads the members in order; to confirm it: `s.new_construct("depot::Pair", "member order of 'depot::Pair': 'a, b' → 'b, a'", "");`
       affected bodies: <depot::Pair as core::cmp::Ord>::cmp, <depot::Pair as core::cmp::PartialEq>::eq, <depot::Pair as core::fmt::Debug>::fmt
       through: `depot::Pair` (3 bodies)
       graph: no graph change of its own

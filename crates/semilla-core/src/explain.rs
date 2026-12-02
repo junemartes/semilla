@@ -46,6 +46,9 @@ pub enum State {
 /// lines count as "sentence only", not as a form that holds.
 pub const REASON_SOURCE: &str = "the reason of the agent";
 
+/// [R130-1] The message of a text statement on Rust code: it is no statement of the language.
+pub const REMOVED_TEXT: &str = "a text on Rust code is not a statement of the language (R130-1): it states no line and Semilla does not check it; state each edit with its form (the statement that the proposal of the place prints), or with `s.new_construct` when no form exists; a text states only a file that is not Rust code (R130-2)";
+
 impl State {
     /// The word of the state in an output.
     #[must_use]
@@ -94,10 +97,6 @@ pub struct EntryState {
     /// an empty reason.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub statement: String,
-    /// [R130-1] The statement whose text is a note on the place of the entry: it shows here and
-    /// covers no line.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub note: String,
 }
 
 impl EntryState {
@@ -105,12 +104,6 @@ impl EntryState {
     #[must_use]
     pub fn line(&self) -> String {
         let line = self.state_line();
-        // [R130-1] A text on Rust code is a note: it shows next to the entry and states no line.
-        let line = if self.note.is_empty() {
-            line
-        } else {
-            format!("{line}; a note of {}: a text states no line of Rust code (R130-1)", self.note)
-        };
         match self.state {
             // [R106.2-3] A false statement covers no place: the entry is what Semilla gives alone.
             State::Derived | State::Follows | State::Proposed if !self.false_statement.is_empty() => format!(
@@ -762,19 +755,24 @@ pub fn sentence_lines(step: &StepReport, explained: &Explained) -> Vec<String> {
                     sentence.text
                 );
             }
-            // [R130-1] A text on Rust code only: a note that covers no line.
-            if only == 0 && sentence.lines.is_empty() && !sentence.notes.is_empty() {
-                return format!(
-                    "{} note on `{}`: a text states no line of Rust code (R130-1); it shows next to the entries of its place",
-                    sentence.id, sentence.scope
-                );
-            }
+            // [R130-1] A removed fact of the agent is a text on Rust code also when its place
+            // names no item or two items: the place has no line, but it is no file.
+            let removed = step.agent_facts.iter().any(|agent| agent.id == sentence.id && agent.removed());
+            let rust_only = removed || (only == 0 && sentence.lines.is_empty() && !sentence.notes.is_empty());
             // A claim that is not proved is stated, not checked: its scope is its anchors.
+            // [R130-1] It states no line of Rust code.
             if let Some(word) = sentence.text.strip_prefix("a claim that is ") {
+                if rust_only {
+                    return format!("{} `{}` ({word}): a claim that is not proved states no line of Rust code (R130-1)", sentence.id, sentence.scope);
+                }
                 return match only {
                     0 => format!("{} `{}` ({word}): stated, not checked; note: it explains no line (each changed line of its anchors has another explanation)", sentence.id, sentence.scope),
                     _ => format!("{} `{}` ({word}): stated, not checked; only it explains {}", sentence.id, sentence.scope, plural(only, "changed line")),
                 };
+            }
+            // [R130-1] A text on Rust code only is no statement of the language: it covers no line.
+            if rust_only {
+                return format!("{} removed: {} (`{}`)", sentence.id, REMOVED_TEXT, sentence.scope);
             }
             if only == 0 {
                 format!("{} sentence on `{}`: stated, not checked; note: the sentence explains no line (each changed line of its scope has another explanation, or the scope has no changed line)", sentence.id, sentence.scope)
@@ -1050,23 +1048,28 @@ mod tests {
         report.sentences = vec![note];
         let found = explain(&report);
         assert_eq!((found.count(Group::Sentence), found.count(Group::Proposed)), (0, 6));
-        assert_eq!(
-            sentence_lines(&report, &found),
-            ["a3 note on `shop::total`: a text states no line of Rust code (R130-1); it shows next to the entries of its place"]
-        );
+        assert_eq!(sentence_lines(&report, &found), [format!("a3 removed: {REMOVED_TEXT} (`shop::total`)")]);
+        // R130-1: a removed fact whose place names no item has no line, and it is still removed.
+        report.sentences = vec![Sentence {
+            id: "a4".into(),
+            scope: "nothing_here".into(),
+            ..Default::default()
+        }];
+        let found = explain(&report);
+        assert!(sentence_lines(&report, &found)[0].starts_with("a4 sentence on"));
+        report.agent_facts = vec![crate::report::AgentFact {
+            id: "a4".into(),
+            result: crate::report::REMOVED_FACT.into(),
+            ..Default::default()
+        }];
+        assert_eq!(sentence_lines(&report, &found), [format!("a4 removed: {REMOVED_TEXT} (`nothing_here`)")]);
+        // Negative: the entry of the place shows no line of the removed text.
         let state = EntryState {
             state: State::Proposed,
             why: "an edit".into(),
-            note: "a3".into(),
             ..Default::default()
         };
-        assert!(
-            state
-                .line()
-                .ends_with("an edit; a note of a3: a text states no line of Rust code (R130-1)"),
-            "{}",
-            state.line()
-        );
+        assert!(!state.line().contains("a3") && !state.line().contains("R130-1"), "{}", state.line());
     }
 
     #[test]

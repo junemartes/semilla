@@ -67,14 +67,14 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::limit`:
   ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `10` → `11` at `depot::limit/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.changed(after::depot::limit, "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.rewritten_in(after::depot::limit, || 10, || 11, "");`
       affected bodies: depot::limit
       graph: same graph (the edit keeps the control flow)
       equivalence: MIR changes
   transformations:
   item `depot::a`:
   ◆ f1 extract (Semilla; R94.1-1, the MIR of `depot::Cart::total` put in at the call is the MIR of the old code (1 element place(s) explained); 2 nodes): 2 site(s): changed expression `c.total` → `c.total()` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.changed(after::depot::a, ""); s.changed("depot::b", "");`
+      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.rewritten(|c: &before::depot::Cart| c.total, |c: &after::depot::Cart| c.total(), "");`
       in: depot::a, depot::b
       affected bodies: depot::a, depot::b
       graph: no change after the check: the check of the extract explains 10 graph change(s)

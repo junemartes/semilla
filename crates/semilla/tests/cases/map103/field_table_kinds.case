@@ -78,7 +78,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       ! public API: the compare does not cover the code of a different crate
   item `shop::total`:
   ◆ f5 delete (Semilla; R90.2-3, 4 removed MIR elements): deleted statement `w.a as u64 + w.b as u64` at `shop::total/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: removed code with no partner: a part of `shop::total`; Semilla found no partner; to confirm it: `#[change(shop::total, reason = "")] fn total_sentence() {}`
+      proposed by Semilla, not confirmed by the agent: removed code with no partner: a part of `shop::total`; Semilla found no partner; to confirm it: `s.new_construct("shop::total", "deleted statement 'w.a as u64 + w.b as u64' at 'shop::total/tail'", "");`
       affected bodies: shop::total (with 1 other edit of this body)
       graph: −1 overflow check (implicit), −1 panic (implicit), +1 arrow (implicit), −3 arrows (implicit)
       control flow: − check `overflow: w.a as u64 + w.b as u64` (src/lib.rs:-8): ok → return, fail → panic `overflow`
@@ -87,7 +87,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: … 1 more (semilla expand --step 0)
       equivalence: MIR changes
   ◆ f6 replace (Semilla; R90.2-2, 1 changed MIR element): added statement `w.sum` at `shop::total/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `#[change(shop::total, reason = "")] fn total_sentence() {}`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.new_construct("shop::total", "added statement 'w.sum' at 'shop::total/tail'", "");`
       affected bodies: shop::total (with 1 other edit of this body)
       graph: no graph change of its own
       equivalence: MIR changes

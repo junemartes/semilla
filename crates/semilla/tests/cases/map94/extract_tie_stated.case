@@ -59,7 +59,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: − panic `overflow` (src/lib.rs:-2)
       control flow: … 1 more (semilla expand --step 0)
   ◆ f5 add (Semilla; R94.1-2, 3 MIR element place(s) that differ after the callee is put in at the call): the code of the extract of `depot::part` that the MIR does not explain: new `part(a, b).min(piece(a, b))`, `piece(a, b)`, `a * 3 + b` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `depot::total`; Semilla found no partner; to confirm it: `s.added(after::depot::total, "");`
+      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `depot::total`; Semilla found no partner; to confirm it: `s.new_construct("depot::total", "the code of the extract of 'depot::part' that the MIR does not explain: new 'part(a, b).min(piece(a, b))', 'piece(a, b)', 'a * 3 + b'", "");`
       affected bodies: depot::total
       graph: +2 overflow checks (implicit), +2 panics (implicit), +3 calls, +8 arrows (4 implicit)
       control flow: + check `overflow: a * 3` (src/lib.rs:6): ok → check `overflow: a * 3 + b`, fail → panic `overflow`

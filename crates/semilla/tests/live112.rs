@@ -26,7 +26,7 @@ fn library(limit: u32) -> String {
 
 /// The intent file of the fast step: a `changed` fact that holds, a `changed` fact that is false,
 /// a pair of code with no item for its scope, and a pair of code with a method name.
-const INTENT: &str = "/// The limit.\nfn limit(s: &mut Step) {\n    s.changed(after::shop::clamp, \"A lower limit.\");\n    s.changed(after::shop::double, \"No change.\");\n    s.rewritten_in(after::shop::nothing, |x: u32| x + 1, |x: u32| x + 2, \"No item.\");\n    s.rewritten(|x: u32| x.min(90), |x: u32| x.min(50), \"A lower limit.\");\n}\n";
+const INTENT: &str = "/// The limit.\nfn limit(s: &mut Step) {\n    s.new_construct(after::shop::clamp, \"a lower limit\", \"A lower limit.\");\n    s.new_construct(after::shop::double, \"no change\", \"No change.\");\n    s.rewritten_in(after::shop::nothing, |x: u32| x + 1, |x: u32| x + 2, \"No item.\");\n    s.rewritten(|x: u32| x.min(90), |x: u32| x.min(50), \"A lower limit.\");\n}\n";
 
 /// The wrapper of the driver. Each compile of `shop` writes `at-<LEVEL>-<UNIT>-before`, waits
 /// while `hold-<LEVEL>-<UNIT>-before` is there, runs the driver, then does the same with

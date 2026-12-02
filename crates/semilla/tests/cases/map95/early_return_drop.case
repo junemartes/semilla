@@ -45,7 +45,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: + graph of `depot::part`: 6 points, 6 arrows (semilla expand --step 0)
   item `depot::total`:
   ◆ f1 replace (Semilla; R90.2-2, 8 changed MIR elements): changed call: `if a > 9 { 0 } else { s.len() }` → `part(a, s)` at `depot::total/S0/init` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 1 point(s) go away (graph: −1 branch (`a > 9`), 1 changed call target (`String::len` → `part`), +1 arrow, −3 arrows); to confirm it: `s.changed(after::depot::total, "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 1 point(s) go away (graph: −1 branch (`a > 9`), 1 changed call target (`String::len` → `part`), +1 arrow, −3 arrows); to confirm it: `s.rewritten_in(after::depot::total, |a: u32, s: String| if a > 9 { 0 } else { s.len() }, |a: u32, s: String| after::depot::part(a, s), "");`
       affected bodies: depot::total (with 1 other edit of this body)
       graph: −1 branch (`a > 9`), 1 changed call target (`String::len` → `part`), +1 arrow, −3 arrows
       control flow: − branch `a > 9` (src/lib.rs:-2): false → call `String::len`, true → call `num::<impl usize>::wrapping_add`
@@ -54,7 +54,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: … 1 more (semilla expand --step 0)
       equivalence: not checked alone (the variant with only this edit does not compile); the body: MIR changes
   ◆ f2 delete (Semilla; R90.2-3, 5 removed MIR elements): deleted statement `drop(s)` at `depot::total/S2` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: removed code with no partner: a part of `depot::total`; Semilla found no partner; to confirm it: `s.changed(after::depot::total, "");`
+      proposed by Semilla, not confirmed by the agent: removed code with no partner: a part of `depot::total`; Semilla found no partner; to confirm it: `s.new_construct("depot::total", "deleted statement 'drop(s)' at 'depot::total/S2'", "");`
       affected bodies: depot::total (with 1 other edit of this body)
       graph: −1 call (`drop::<String>`), +1 arrow, −2 arrows
       control flow: − call `drop::<String>` (src/lib.rs:-4): return → return

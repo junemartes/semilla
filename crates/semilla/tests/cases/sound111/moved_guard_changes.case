@@ -31,12 +31,12 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::push_both`:
   ◆ f1 replace (Semilla; R90.2-2, 2 changed MIR elements): moved statement `out.push(a)` from `depot::push_both/S0/then/S0` to `depot::push_both/S0/then/S1` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.changed(after::depot::push_both, "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.new_construct("depot::push_both", "moved statement 'out.push(a)' from 'depot::push_both/S0/then/S0' to 'depot::push_both/S0/then/S1'", "");`
       affected bodies: depot::push_both (with 1 other edit of this body)
       graph: no graph change of its own
       equivalence: equivalent alone (proved by equal MIR); the body: MIR changes
   ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): change condition `0` → `1` at `depot::push_both/S0/cond/rhs` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed condition (`a > 0` → `a > 1`)); to confirm it: `s.changed(after::depot::push_both, "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed condition (`a > 0` → `a > 1`)); to confirm it: `s.rewritten_in(after::depot::push_both, || 0, || 1, "");`
       affected bodies: depot::push_both (with 1 other edit of this body)
       graph: same structure: 1 changed condition (`a > 0` → `a > 1`)
       control flow: ~ branch `a > 0` → `a > 1` (src/lib.rs:-2, src/lib.rs:2)

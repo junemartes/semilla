@@ -58,7 +58,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::total`:
   ◆ f1 replace (Semilla; R90.2-2, 5 changed MIR elements): moved statement `for x in v { n += x; }` from `depot::total/S4` to `depot::total/S2` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 2 point(s) move (graph: 1 moved call (`str::<impl str>::len`), 1 moved overflow check (`overflow: n += s.len() as u32`, implicit), +4 arrows (implicit), −4 arrows (implicit)); to confirm it: `s.changed(after::depot::total, "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 2 point(s) move (graph: 1 moved call (`str::<impl str>::len`), 1 moved overflow check (`overflow: n += s.len() as u32`, implicit), +4 arrows (implicit), −4 arrows (implicit)); to confirm it: `s.new_construct("depot::total", "moved statement 'for x in v { n += x; }' from 'depot::total/S4' to 'depot::total/S2'", "");`
       affected bodies: depot::total
       graph: 1 moved call (`str::<impl str>::len`), 1 moved overflow check (`overflow: n += s.len() as u32`, implicit), +4 arrows (implicit), −4 arrows (implicit)
       control flow: ~ moved call `str::<impl str>::len` (src/lib.rs:-10, src/lib.rs:11)

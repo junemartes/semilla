@@ -64,14 +64,14 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::part_a`:
   ◆ f3 add (Semilla; R90.2-3, a body of the new MIR only): added `depot::part_a` [added · code different]
-      proposed by Semilla, not confirmed by the agent: a spotlight: a new item with an attribute that can change the behavior: `track_caller` on `depot::part_a`; to confirm it: `--reason 'depot::part_a=…'`; the statement a1 that names it is false: its places are a part of the rest (R106.2-3)
+      proposed by Semilla, not confirmed by the agent: a spotlight: a new item with an attribute that can change the behavior: `track_caller` on `depot::part_a`; to confirm it: `s.added(after::depot::part_a, "");`; the statement a1 that names it is false: its places are a part of the rest (R106.2-3)
       affected bodies: depot::part_a
       graph: +1 body, +2 calls, +1 return, +3 arrows
       control flow: + graph of `depot::part_a`: 4 points, 3 arrows (semilla expand --step 0)
       ! spotlight: a new item with an attribute that can change the behavior: `track_caller` on `depot::part_a`; it needs a reason: --reason 'depot::part_a=…'
   item `depot::total`:
   ◆ f1 replace (Semilla; R90.2-2, 3 changed MIR elements): changed expression `a.wrapping_mul(3).wrapping_add(b)` → `part_a(a, b)` at `depot::total/S0/init` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 2 point(s) go away and 1 point(s) come in (graph: +1 call (`part_a`), −2 calls, +2 arrows, −3 arrows); to confirm it: `#[change(depot::total, reason = "")] fn total_sentence() {}`; the statement a1 that names it is false: its places are a part of the rest (R106.2-3)
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 2 point(s) go away and 1 point(s) come in (graph: +1 call (`part_a`), −2 calls, +2 arrows, −3 arrows); to confirm it: `s.rewritten_in(after::depot::total, |a: u32, b: u32| a.wrapping_mul(3).wrapping_add(b), |a: u32, b: u32| after::depot::part_a(a, b), "");`; the statement a1 that names it is false: its places are a part of the rest (R106.2-3)
       affected bodies: depot::total (with 1 other edit of this body)
       graph: +1 call (`part_a`), −2 calls, +2 arrows, −3 arrows
       control flow: + call `part_a` (src/lib.rs:2): return → call `part_b`
@@ -82,12 +82,12 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   transformations:
   item `depot::part_b`:
   ◆ f4 extract (Semilla; R94.1-1, the new callee of the extract in `depot::total`; the compiled code of this entry and of f2 is one extract that Semilla derives (R106.13-1)): added `depot::part_b` [added · code different]
-      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `#[change("depot::part_b", reason = "")] fn part_b_sentence() {}`; the statement a1 that names it is false: its places are a part of the rest (R106.2-3)
+      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.new_construct("depot::part_b", "added 'depot::part_b'", "");`; the statement a1 that names it is false: its places are a part of the rest (R106.2-3)
       affected bodies: depot::part_b
       graph: no change after the check: the check of the extract explains 5 graph change(s)
   item `depot::total`:
   ◆ f2 extract (Semilla; R94.1-1, the MIR of `depot::part_b` put in at the call is the MIR of the old code (2 element place(s) explained); the compiled code of this entry and of f4 is one extract that Semilla derives (R106.13-1)): changed expression `s.rotate_left(5) ^ b` → `part_b(s, b)` at `depot::total/S1/init` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `#[change(depot::total, reason = "")] fn total_sentence() {}`; the statement a1 that names it is false: its places are a part of the rest (R106.2-3)
+      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.rewritten_in(after::depot::total, |s: _, b: u32| s.rotate_left(5) ^ b, |s: _, b: u32| after::depot::part_b(s, b), "");`; the statement a1 that names it is false: its places are a part of the rest (R106.2-3)
       affected bodies: depot::total (with 1 other edit of this body)
       graph: no change after the check: the check of the extract explains 4 graph change(s)
       equivalence: not checked alone (the variant with only this edit does not compile); the body: MIR changes

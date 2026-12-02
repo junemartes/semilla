@@ -38,14 +38,14 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::impl <X as core::ops::Sub>`:
   ◆ f2 add (Semilla; R90.2-3, a body of the new MIR only; 3 nodes): trait impl `<X as core::ops::Sub>` added with: `type Output`, `fn sub` (the public API can change: a different crate can use the item) [added · code different]
-      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `shop::impl <X as core::ops::Sub>`; Semilla found no partner; to confirm it: `s.added("shop::impl <X as core::ops::Sub>", "");`
+      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `shop::impl <X as core::ops::Sub>`; Semilla found no partner; to confirm it: `s.new_construct("shop::impl <X as core::ops::Sub>", "trait impl '<X as core::ops::Sub>' added with: 'type Output', 'fn sub'", "");`
       affected bodies: shop::<X as core::ops::Sub>::sub
       graph: +1 body, +1 overflow check (implicit), +1 return, +1 panic (implicit), +3 arrows (2 implicit)
       control flow: + graph of `<shop::X as core::ops::arith::Sub>::sub`: 4 points, 3 arrows (semilla expand --step 0)
       ! public API: the compare does not cover the code of a different crate
   item `shop::impl <X as std::ops::Add>`:
   ◆ f1 delete (Semilla; R90.2-3, a body of the old MIR only; 3 nodes): trait impl `<X as std::ops::Add>` removed with: `type Output`, `fn add` (the public API can change: a different crate can use the item) [removed · code different]
-      proposed by Semilla, not confirmed by the agent: removed code with no partner: the item `shop::impl <X as std::ops::Add>`; Semilla found no partner; to confirm it: `s.removed("shop::impl <X as std::ops::Add>", "");`
+      proposed by Semilla, not confirmed by the agent: removed code with no partner: the item `shop::impl <X as std::ops::Add>`; Semilla found no partner; to confirm it: `s.new_construct("shop::impl <X as std::ops::Add>", "trait impl '<X as std::ops::Add>' removed with: 'type Output', 'fn add'", "");`
       affected bodies: shop::<X as std::ops::Add>::add
       graph: −1 body, −1 overflow check (implicit), −1 return, −1 panic (implicit), −3 arrows (2 implicit)
       control flow: − graph of `<shop::X as core::ops::arith::Add>::add`: 4 points, 3 arrows (semilla expand --step 0)

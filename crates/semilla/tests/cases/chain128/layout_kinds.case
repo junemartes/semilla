@@ -77,7 +77,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       ! public API: the compare does not cover the code of a different crate
   item `k::Tag::A`:
   ◆ f2 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): discriminant of `k::Tag::A`: `A = 1` → `A = 3` (the public API can change: a different crate can use the item) [declaration · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the data: a field, a variant, or the members of a type change; Semilla does not derive the relation of the old and the new values; to confirm it: `s.changed("k::Tag::A", "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the data: a field, a variant, or the members of a type change; Semilla does not derive the relation of the old and the new values; to confirm it: `s.new_construct("k::Tag::A", "discriminant of 'k::Tag::A': 'A = 1' → 'A = 3'", "");`
       affected bodies: k::tag_bits
       through: `k::Tag` (1 body), `k::tag_bits` (1 body)
       graph: same graph (the edit keeps the control flow)

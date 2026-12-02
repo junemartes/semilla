@@ -63,7 +63,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   syntax only:
   item `dep::twice!`:
   ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): changed macro `twice`: `#[macro_export] macro_rules! twice { ($a:expr) => { $a * 2 }; }` → `#[macro_export] macro_rules! twice { ($a:expr) => { $a + $a }; }` [declaration · code different]
-      proposed by Semilla, not confirmed by the agent: syntax only (declaration), and Semilla did not compare its compiled code (`code different`); to confirm it: `s.changed("dep::twice!", "");`
+      proposed by Semilla, not confirmed by the agent: syntax only (declaration), and Semilla did not compare its compiled code (`code different`); to confirm it: `s.new_construct("dep::twice!", "changed macro 'twice': '#[macro_export] macro_rules! twice { ($a:expr) => { $a * 2 }; }' → '#[macro_export] macro_rules! twice { ($a:expr) => { $a + $a }; }'", "");`
       affected bodies: probe::four
       expansion: `dep::twice!(2)` at `probe::four/tail` (probe/src/lib.rs:2): expansion changed: changed operator `2 * 2` → `2 + 2` at `expansion` [semantics]
       expanded code: open: a changed definition on its chain (`dep::twice`: the `macro_rules!` definition at dep/src/lib.rs:2 changes): `2  *  2` → `2  +  2` in the expanded code of `dep::twice!` at probe/src/lib.rs:2; a proposal, not a guarantee (R119-10)

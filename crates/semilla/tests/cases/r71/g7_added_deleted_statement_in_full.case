@@ -91,12 +91,12 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::other`:
   ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): deleted statement `x` at `shop::other/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a body that Semilla pairs with low confidence: 50 of the 54 control-flow points of `shop::other` have no pair (the limit: more than 1 of 2); to confirm it: `s.changed(after::shop::other, "");`
+      proposed by Semilla, not confirmed by the agent: a body that Semilla pairs with low confidence: 50 of the 54 control-flow points of `shop::other` have no pair (the limit: more than 1 of 2); to confirm it: `s.new_construct("shop::other", "deleted statement 'x' at 'shop::other/tail'", "");`
       affected bodies: shop::other (with 2 other edits of this body)
       graph: no graph change of its own
       equivalence: MIR changes
   ◆ f3 add (Semilla; R90.2-3, 1 new MIR element): added statement `cells[5]` at `shop::other/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a body that Semilla pairs with low confidence: 50 of the 54 control-flow points of `shop::other` have no pair (the limit: more than 1 of 2); to confirm it: `s.changed(after::shop::other, "");`
+      proposed by Semilla, not confirmed by the agent: a body that Semilla pairs with low confidence: 50 of the 54 control-flow points of `shop::other` have no pair (the limit: more than 1 of 2); to confirm it: `s.new_construct("shop::other", "added statement 'cells[5]' at 'shop::other/tail'", "");`
       affected bodies: shop::other (with 2 other edits of this body)
       graph: +1 bounds check (implicit), +1 panic (implicit), +2 arrows (implicit)
       control flow: + check `bounds: cells[5]` (src/lib.rs:32): ok → return, fail → panic `bounds`
@@ -104,12 +104,12 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       equivalence: MIR changes
   item `shop::table`:
   ◆ f5 replace (Semilla; R90.2-2, 1 changed MIR element): added statement `x` at `shop::table/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a body that Semilla pairs with low confidence: 50 of the 54 control-flow points of `shop::table` have no pair (the limit: more than 1 of 2); to confirm it: `s.changed(after::shop::table, "");`
+      proposed by Semilla, not confirmed by the agent: a body that Semilla pairs with low confidence: 50 of the 54 control-flow points of `shop::table` have no pair (the limit: more than 1 of 2); to confirm it: `s.new_construct("shop::table", "added statement 'x' at 'shop::table/tail'", "");`
       affected bodies: shop::table (with 2 other edits of this body)
       graph: no graph change of its own
       equivalence: MIR changes
   ◆ f6 delete (Semilla; R90.2-3, 1 removed MIR element): deleted statement `rows[3]` at `shop::table/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a body that Semilla pairs with low confidence: 50 of the 54 control-flow points of `shop::table` have no pair (the limit: more than 1 of 2); to confirm it: `s.changed(after::shop::table, "");`
+      proposed by Semilla, not confirmed by the agent: a body that Semilla pairs with low confidence: 50 of the 54 control-flow points of `shop::table` have no pair (the limit: more than 1 of 2); to confirm it: `s.new_construct("shop::table", "deleted statement 'rows[3]' at 'shop::table/tail'", "");`
       affected bodies: shop::table (with 2 other edits of this body)
       graph: −1 bounds check (implicit), −1 panic (implicit), −2 arrows (implicit)
       control flow: − check `bounds: rows[3]` (src/lib.rs:-28): ok → return, fail → panic `bounds`
@@ -144,7 +144,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
                 22 * x,
                 23 * x,
             ];
-      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.changed(after::shop::other, "");`
+      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.new_construct("shop::other", "added 'let' ' let cells = [ 0 * x, 1 * x, 2 * x, 3 * x, 4 * x, 5 * x, 6 * x, 7 * x, 8 * x, 9 * x, 10 * x, 11 * x, 12 * x, 1…", "");`
       affected bodies: shop::other (with 2 other edits of this body)
       graph: no change after the check: the check of the extract explains 98 graph change(s)
       equivalence: MIR changes
@@ -176,7 +176,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
                 22 * x,
                 23 * x,
             ];
-      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.changed(after::shop::table, "");`
+      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.new_construct("shop::table", "deleted statement ' let rows = [ 0 * x, 1 * x, 2 * x, 3 * x, 4 * x, 5 * x, 6 * x, 7 * x, 8 * x, 9 * x, 10 * x, 11 * x, 12 * x, …", "");`
       affected bodies: shop::table (with 2 other edits of this body)
       graph: no change after the check: the check of the extract explains 98 graph change(s)
       equivalence: MIR changes

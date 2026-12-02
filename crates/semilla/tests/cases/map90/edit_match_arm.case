@@ -33,7 +33,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::name`:
   ◆ f1 add (Semilla; R90.2-3, 2 new MIR elements): added match arm `1 => "one"` at `depot::name/S0/arm[1].pat` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: added code with no partner: a part of `depot::name`; Semilla found no partner; to confirm it: `s.changed(after::depot::name, "");`
+      proposed by Semilla, not confirmed by the agent: added code with no partner: a part of `depot::name`; Semilla found no partner; to confirm it: `s.rewritten_in(after::depot::name, |x: u32| match x { 0 => "zero", _ => "many", }, |x: u32| match x { 0 => "zero", 1 => "one", _ => "many", }, "");`
       affected bodies: depot::name
       graph: +1 arrow
       control flow: + arrow branch `x` (src/lib.rs:2) → return (src/lib.rs:7) (1)

@@ -42,12 +42,12 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::first`:
   ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): moved statement `v.push(1)` from `depot::first/S1` to `depot::first/S1/then/S0` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.changed(after::depot::first, "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.new_construct("depot::first", "moved statement 'v.push(1)' from 'depot::first/S1' to 'depot::first/S1/then/S0'", "");`
       affected bodies: depot::first (with 1 other edit of this body)
       graph: no graph change of its own
       equivalence: equivalent alone (proved by equal MIR); the body: MIR changes
   ◆ f3 add (Semilla; R90.2-3, 4 new MIR elements; 2 nodes): 2 site(s): added `if` `if w > 0 { v.push(1); }` (each inner statement is a moved statement of the body) [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: the added statement brings `+2 branches`; to confirm it: `s.changed(after::depot::first, ""); s.changed(after::depot::second, "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: the added statement brings `+2 branches`; to confirm it: `s.new_construct("depot::first", "2 site(s): added 'if' 'if w > 0 { v.push(1); }' (each inner statement is a moved statement of the body)", "");`
       in: depot::first, depot::second
       affected bodies: depot::first, depot::second (with 1 other edit of this body)
       graph: +2 branches, +6 arrows, −2 arrows
@@ -59,7 +59,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       equivalence: `depot::second`: no result alone (the body has 2 edits; an edit of the fact adds or removes a node); the body: MIR changes
   item `depot::second`:
   ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): moved statement `v.push(1)` from `depot::second/S1` to `depot::second/S1/then/S0` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.changed(after::depot::second, "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.new_construct("depot::second", "moved statement 'v.push(1)' from 'depot::second/S1' to 'depot::second/S1/then/S0'", "");`
       affected bodies: depot::second (with 1 other edit of this body)
       graph: no graph change of its own
       equivalence: equivalent alone (proved by equal MIR); the body: MIR changes

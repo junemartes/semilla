@@ -44,7 +44,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   ◆ f1 replace (Semilla; R90.2-6, no MIR element; the matcher): changed macro `gauge`: [1] → [2] [declaration · no compare]
         [1] macro_rules! gauge { () => { pub mod inner { /// Gives the level. /// /// ``` /// let _ = 1; /// ``` pub fn level() {} } }; }
         [2] macro_rules! gauge { () => { pub mod inner { /// Gives the level. /// /// ``` /// let _ = 2; /// ``` pub fn level() {} } }; }
-      proposed by Semilla, not confirmed by the agent: an edit with no compare of its compiled code: Semilla does not say that the compiled code is equal; the note gives the cause; to confirm it: `s.changed("depot::gauge!", "");`
+      proposed by Semilla, not confirmed by the agent: an edit with no compare of its compiled code: Semilla does not say that the compiled code is equal; the note gives the cause; to confirm it: `s.new_construct("depot::gauge!", "changed macro 'gauge': ' macro_rules! gauge { () => { pub mod inner { /// Gives the level. /// /// ''' /// let _ = 1; /// ''' pub fn level() {} } }; } ' → ' macro_rules! gauge {…", "");`
       expansion: `gauge!()` at `depot::gauge!#0` (src/lib.rs:13): expansion changed: doc test of `depot::inner::level` changed [docs]
       note: no compare: the build check of the step does not compile doc tests (`cargo test --doc` compiles them)
   cover: each of the 2 changed line(s) is in a fact

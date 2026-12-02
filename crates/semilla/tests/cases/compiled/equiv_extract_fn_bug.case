@@ -34,7 +34,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::cost`:
   ◆ f3 replace (Semilla; R94.1-2, 2 MIR element place(s) that differ after the callee is put in at the call): the code of the extract of `shop::ship` that the MIR does not explain: `w > 10` → `w > 20` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 1 point(s) go away and 1 point(s) come in (graph: +1 branch (`w > 20`), −1 branch (`w > 10`), +2 arrows, −3 arrows); to confirm it: `s.changed("shop::ship", ""); s.changed(after::shop::cost, "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 1 point(s) go away and 1 point(s) come in (graph: +1 branch (`w > 20`), −1 branch (`w > 10`), +2 arrows, −3 arrows); to confirm it: `s.new_construct("shop::cost", "the code of the extract of 'shop::ship' that the MIR does not explain: 'w > 10' → 'w > 20'", "");`
       affected bodies: shop::cost
       graph: +1 branch (`w > 20`), −1 branch (`w > 10`), +2 arrows, −3 arrows
       control flow: − branch `w > 10` (src/lib.rs:-2): false → check `overflow: base + 1`, true → check `overflow: base + 1`
@@ -43,13 +43,13 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   transformations:
   item `shop::cost`:
   ◆ f1 extract (Semilla; R94.1-1, the MIR of `shop::ship` put in at the call explains 3 element place(s); 2 element place(s) differ: a real edit of its own (R94.1-2); the compiled code of this entry and of f2 is one extract that Semilla derives (R106.13-1)): changed call: `if w > 10 { 15 } else { 5 }` → `ship(w)` at `shop::cost/S0/init` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.changed(after::shop::cost, "");`
+      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.rewritten_in(after::shop::cost, |w: u32| if w > 10 { 15 } else { 5 }, |w: u32| after::shop::ship(w), "");`
       affected bodies: shop::cost
       graph: no change after the check: the check of the extract explains 3 graph change(s)
       equivalence: MIR changes
   item `shop::ship`:
   ◆ f2 extract (Semilla; R94.1-1, the new callee of the extract in `shop::cost`; the compiled code of this entry and of f1 is one extract that Semilla derives (R106.13-1)): added `shop::ship` [added · code different]
-      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.changed("shop::ship", "");`
+      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.new_construct("shop::ship", "added 'shop::ship'", "");`
       affected bodies: shop::ship
       graph: no change after the check: the check of the extract explains 3 graph change(s)
   cover: each of the 6 changed line(s) is in a fact

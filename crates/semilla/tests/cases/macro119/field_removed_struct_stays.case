@@ -49,7 +49,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       places: probe::make/tail
       entries, in the list below: f2
   intent (1 claim(s), 1 hint(s); a claim is a proof only if it is proved):
-  · i1 `#[change(probe::Visitor.expecting)] fn step__removed_1()` (.semilla/intent/step.rs:3) (reason = "The visitor loses its text."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of a file that is not Rust code in its scope that nothing else explains, and on Rust code it is a note that covers no line (R130-1)
+  · i1 `#[change(probe::Visitor.expecting)] fn step__removed_1()` (.semilla/intent/step.rs:3) (reason = "The visitor loses its text."): hint: a form with a check of its own: the line of its statement gives the result and the lines that it states
   · i2 `#[rewrite()] fn step__rewritten_2()` (.semilla/intent/step.rs:4): hint: the check of `--same 'rewrite fn step__rewritten_2 in .semilla/intent/step.rs'` holds (fact a2 of the agent: holds: the closure pair fits 1 site(s) by the syntax, each with one binding (R110.1-1): `probe::make` (src/lib.rs:-8)); a hint pairs the old and the new code and explains no body: a claim states the behavior
   semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
     changed bodies: 0 equal MIR, 0 explained by claims, 4 MIR changes with no claim
@@ -71,7 +71,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `probe::Visitor.expecting`:
   ◆ f1 type change (a1; R90.2-4, a changed declaration; the uses with a MIR change are its bodies; 2 nodes): field `probe::Visitor.expecting` removed: `& 'static str` (the public API can change: a different crate can use the item) [removed · code different]
-      stated by a1: the form holds (s.removed: the step removes `probe::Visitor.expecting` (R105.3-8, R119-11)); a note of a1: a text states no line of Rust code (R130-1)
+      stated by a1: the form holds (s.removed: the step removes `probe::Visitor.expecting` (R105.3-8, R119-11))
       affected bodies: <probe::Visitor as core::clone::Clone>::clone, <probe::Visitor as core::fmt::Debug>::fmt
       through: `probe::Visitor` (2 bodies), `probe::Visitor.expecting` (1 body)
       graph: −1 call (`impls::<impl Clone for &str>::clone`), +1 arrow, −2 arrows

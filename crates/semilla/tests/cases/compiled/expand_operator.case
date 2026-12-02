@@ -35,7 +35,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): changed macro `calc`: [1] → [2] [declaration · code different]
         [1] macro_rules! calc { (add $a:expr, $b:expr) => { $a + $b }; (sub $a:expr, $b:expr) => { $a - $b }; }
         [2] macro_rules! calc { (add $a:expr, $b:expr) => { $a * $b }; (sub $a:expr, $b:expr) => { $a - $b }; }
-      proposed by Semilla, not confirmed by the agent: syntax only (declaration), and Semilla did not compare its compiled code (`code different`); to confirm it: `s.changed("shop::calc!", "");`
+      proposed by Semilla, not confirmed by the agent: syntax only (declaration), and Semilla did not compare its compiled code (`code different`); to confirm it: `s.new_construct("shop::calc!", "changed macro 'calc': ' macro_rules! calc { (add $a:expr, $b:expr) => { $a + $b }; (sub $a:expr, $b:expr) => { $a - $b }; } ' → ' macro_rules! calc { (add $a:expr, $b:expr) => { $…", "");`
       affected bodies: shop::f
       graph: same structure: 1 changed check (`overflow: a + b` → `overflow: a * b`)
       control flow: ~ check `overflow: a + b` → `overflow: a * b` (src/lib.rs:-6, src/lib.rs:6)

@@ -42,12 +42,12 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `probe::at`:
   ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `1` → `2` at `probe::at/tail/rhs` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.changed(after::probe::at, "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.rewritten_in(after::probe::at, || 1, || 2, "");`
       affected bodies: probe::at
       graph: no graph change of its own
       equivalence: MIR changes alone; the body: MIR changes
   ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): attributes of `probe::at`: added `#[track_caller]` [attribute · code different]
-      proposed by Semilla, not confirmed by the agent: a spotlight: a changed attribute that can change the behavior: `track_caller`; to confirm it: `s.reason_for("probe::at", "");`
+      proposed by Semilla, not confirmed by the agent: a spotlight: a changed attribute that can change the behavior: `track_caller`; to confirm it: `s.new_construct("probe::at", "attributes of 'probe::at': added '#[track_caller]'", "");`
       ! the compiled code changes: probe::at
       through: `probe::at` (1 body)
       graph: same structure: 1 changed check (`overflow: value + 1` → `overflow: value + 2`, implicit)

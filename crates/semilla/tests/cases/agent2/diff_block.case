@@ -133,7 +133,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
                       }
                   }
               }
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.changed(after::depot::guard, "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.new_construct("depot::guard", "changed item: ' impl Drop for G<'_> { fn drop(&mut self) { let mut index = 0; loop { if index >= self.0.len() { return; …", "");`
       affected bodies: depot::guard
       graph: same graph (the edit keeps the control flow)
       equivalence: `<depot::guard::G<'_> as core::ops::drop::Drop>::drop`: MIR changes

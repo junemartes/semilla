@@ -53,7 +53,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `k::Narrow::BITS`:
   ◆ f1 replace (Semilla; R120.7-1, a changed declaration with the same type by the compiler; the uses with a MIR change are its bodies): value of `k::Narrow::BITS` changed: 8 → 16 (the public API can change: a different crate can use the item) [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.changed("k::Narrow::BITS", "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.new_construct("k::Narrow::BITS", "value of 'k::Narrow::BITS' changed: 8 → 16", "");`
       affected bodies: k::Narrow::bits
       through: `k::Narrow::BITS` (1 body)
       graph: same graph (the edit keeps the control flow)

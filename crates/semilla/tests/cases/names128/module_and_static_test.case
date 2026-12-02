@@ -37,7 +37,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   file `src/lib.rs`:
   ◆ f2 replace (Semilla; R90.3-2, no changed node (the fact of today)): comment in `src/lib.rs`: added `// A note.` [docs · no code]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit with no change of the compiled code; to confirm it: `s.changed("src/lib.rs", "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit with no change of the compiled code; to confirm it: `s.new_construct("src/lib.rs", "comment in 'src/lib.rs': added '// A note.'", "");`
   compiled code that changes with no edit:
   item `depot::gauge::probe`:
   ◆ f1 replace (Semilla; R92.4-1, no node and no changed line of its own): the compiled code of `depot::gauge::probe` changes with no edit at its place: `line!()` [indirect · code different]

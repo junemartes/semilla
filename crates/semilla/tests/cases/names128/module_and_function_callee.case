@@ -44,7 +44,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::gauge::base`:
   ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `3` → `4` at `depot::gauge::base/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.changed(after::depot::gauge::base, "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.rewritten(|| 3, || 4, "");`
       affected bodies: depot::gauge::base
       graph: same graph (the edit keeps the control flow)
       equivalence: MIR changes

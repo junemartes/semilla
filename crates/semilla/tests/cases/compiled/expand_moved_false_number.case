@@ -35,7 +35,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       guaranteed by Semilla: syntax only: no MIR element (docs)
   item `depot::m!`:
   ◆ f2 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): changed macro `m`: `macro_rules! m { () => { 5u32 }; }` → `macro_rules! m { () => { 6u32 }; }` [declaration · code different]
-      proposed by Semilla, not confirmed by the agent: syntax only (declaration), and Semilla did not compare its compiled code (`code different`); to confirm it: `s.changed("depot::m!", "");`
+      proposed by Semilla, not confirmed by the agent: syntax only (declaration), and Semilla did not compare its compiled code (`code different`); to confirm it: `s.new_construct("depot::m!", "changed macro 'm': 'macro_rules! m { () => { 5u32 }; }' → 'macro_rules! m { () => { 6u32 }; }'", "");`
       affected bodies: depot::f
       expansion: `m!()` at `depot::f/tail` (src/lib.rs:6): expansion changed: changed literal `5u32` → `6u32` at `expansion` [semantics]
       expanded code: open: a changed definition on its chain (`m`: the `macro_rules!` definition at src/lib.rs:1 changes): `5u32` → `6u32` in the expanded code of `m!` at src/lib.rs:6; a proposal, not a guarantee (R119-10)

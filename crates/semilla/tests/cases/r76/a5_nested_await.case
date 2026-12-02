@@ -38,7 +38,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::total`:
   ◆ f1 replace (Semilla; R90.2-2, 15 changed MIR elements): changed await: `get(a).await` → `get(get(a).await).await` at `shop::total/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 2 point(s) come in (graph: +1 call (`get`), +1 await (`get(get(a).await).await`), +3 arrows, −1 arrow); to confirm it: `s.changed(after::shop::total, "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 2 point(s) come in (graph: +1 call (`get`), +1 await (`get(get(a).await).await`), +3 arrows, −1 arrow); to confirm it: `s.rewritten_in(after::shop::total, |a: u32| before::shop::get(a).await, |a: u32| after::shop::get(after::shop::get(a).await).await, "");`
       affected bodies: shop::total
       graph: +1 call (`get`), +1 await (`get(get(a).await).await`), +3 arrows, −1 arrow
       control flow: + call `get` (src/lib.rs:6): return → await `get(get(a).await).await`

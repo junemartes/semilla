@@ -27,7 +27,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::total`:
   ◆ f1 replace (Semilla; R90.2-2, 5 changed MIR elements): changed if: `x + 1` → `if *x > 3 { x + 1 } else { 0 }` at `depot::total/tail/recv/args[0]/body` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 1 point(s) come in (graph: +1 branch (`*x > 3`), +3 arrows, −1 arrow); to confirm it: `s.changed(after::depot::total, "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 1 point(s) come in (graph: +1 branch (`*x > 3`), +3 arrows, −1 arrow); to confirm it: `s.rewritten_in(after::depot::total, |x: _| x + 1, |x: _| if *x > 3 { x + 1 } else { 0 }, "");`
       affected bodies: depot::total
       graph: +1 branch (`*x > 3`), +3 arrows, −1 arrow
       control flow: + branch `*x > 3` (src/lib.rs:2): false → return, true → call `<&u32 as Add<u32>>::add`

@@ -39,7 +39,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   syntax only:
   item `depot::make!#0`:
   ◆ f1 add, syntax only (Semilla; R92.3-1, no MIR element and no partner; no item of the other tree names it (the name record)): added macro call `make!(three)` (makes: `pub fn three`) [added · code different]
-      proposed by Semilla, not confirmed by the agent: a spotlight: a new item with an attribute that can change the behavior: `cfg` on `depot::make!#0`; to confirm it: `s.reason_for("depot::make!#0", "");`
+      proposed by Semilla, not confirmed by the agent: a spotlight: a new item with an attribute that can change the behavior: `cfg` on `depot::make!#0`; to confirm it: `s.added("depot::make!#0", "");`
       affected bodies: depot::three
       expansion: `make!(three)` at `depot::make!#0` (src/lib.rs:9): expansion added: makes `depot::three`
       ! spotlight: a new item with an attribute that can change the behavior: `cfg` on `depot::make!#0`; it needs a reason: --reason 'depot::make!#0=…'

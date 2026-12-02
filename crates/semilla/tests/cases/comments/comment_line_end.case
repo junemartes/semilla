@@ -45,14 +45,14 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::price`:
   ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `10` → `5` at `shop::price/S0/init/rhs` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.changed(after::shop::price, "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.rewritten_in(after::shop::price, || 10, || 5, "");`
       affected bodies: shop::price (with 1 other edit of this body)
       graph: no graph change of its own
       equivalence: MIR changes alone; the body: MIR changes
       comment at the end of line 2, no edit in this step (src/lib.rs:2): `// ten percent`
       note: Semilla does not check that a comment agrees with the code. A comment with no edit can be out of date.
   ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): changed path `add` → `mul` at `shop::price/S1/init/callee` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed call target (`add` → `mul`)); to confirm it: `s.changed(after::shop::price, "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed call target (`add` → `mul`)); to confirm it: `s.rewritten_in(after::shop::price, || before::shop::add, || after::shop::mul, "");`
       affected bodies: shop::price (with 1 other edit of this body)
       graph: same structure: 1 changed call target (`add` → `mul`)
       control flow: ~ call `add` → `mul` (src/lib.rs:-3, src/lib.rs:3)

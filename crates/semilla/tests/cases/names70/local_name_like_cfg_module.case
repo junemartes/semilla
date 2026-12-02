@@ -50,7 +50,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::width`:
   ◆ f1 replace (Semilla; R90.2-2, 2 changed MIR elements): added `let` `let wide: Block = b * 2;` at `shop::width/S0` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 2 point(s) come in (graph: +1 overflow check (implicit), +1 panic (implicit), +3 arrows (implicit), −1 arrow (implicit)); to confirm it: `s.changed(after::shop::width, "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 2 point(s) come in (graph: +1 overflow check (implicit), +1 panic (implicit), +3 arrows (implicit), −1 arrow (implicit)); to confirm it: `s.new_construct("shop::width", "added 'let' 'let wide: Block = b * 2;' at 'shop::width/S0'", "");`
       affected bodies: shop::width (with 1 other edit of this body)
       graph: +1 overflow check (implicit), +1 panic (implicit), +3 arrows (implicit), −1 arrow (implicit)
       control flow: + check `overflow: b * 2` (src/lib.rs:13): ok → check `overflow: wide + 1`, fail → panic `overflow`
@@ -59,7 +59,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: … 1 more (semilla expand --step 0)
       equivalence: no result alone (the body has 2 edits; an edit of the fact adds or removes a node); the body: MIR changes
   ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): changed path `b` → `wide` at `shop::width/tail/lhs` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed check (`overflow: b + 1` → `overflow: wide + 1`, implicit)); to confirm it: `s.changed(after::shop::width, "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed check (`overflow: b + 1` → `overflow: wide + 1`, implicit)); to confirm it: `s.rewritten_in(after::shop::width, |b: before::shop::Block| b, |wide: after::shop::Block| wide, "");`
       affected bodies: shop::width (with 1 other edit of this body)
       graph: same structure: 1 changed check (`overflow: b + 1` → `overflow: wide + 1`, implicit)
       control flow: ~ check `overflow: b + 1` → `overflow: wide + 1` (src/lib.rs:-13, src/lib.rs:14)

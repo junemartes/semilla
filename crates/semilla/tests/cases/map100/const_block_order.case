@@ -33,7 +33,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::cap`:
   ◆ f1 replace (Semilla; R90.2-2, 2 changed MIR elements; the compiled code of this entry and of f2, f3, f4 shares a changed MIR element (R106.12-1)): changed path `small` → `large` at `depot::cap/tail/body/tail/lhs/lhs/callee` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 6 arrow(s) change (graph: 2 changed checks (implicit), +3 arrows (1 implicit), −3 arrows (1 implicit)); to confirm it: `s.changed(after::depot::cap, "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 6 arrow(s) change (graph: 2 changed checks (implicit), +3 arrows (1 implicit), −3 arrows (1 implicit)); to confirm it: `s.rewritten_in(after::depot::cap, || before::depot::small, || after::depot::large, "");`
       affected bodies: depot::cap (with 3 other edits of this body)
       graph: 2 changed checks (implicit), +3 arrows (1 implicit), −3 arrows (1 implicit)
       control flow: ~ check `overflow: small(3) * 10` → `overflow: large(4) * 10` (src/lib.rs:-5, src/lib.rs:5)
@@ -43,13 +43,13 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       equivalence: `depot::cap`: MIR changes alone; the body: MIR changes
       equivalence: `depot::cap::{constant#0} { large(4) * 10 + small(3) }`: MIR changes alone; the body: MIR changes
   ◆ f2 replace (Semilla; R90.2-2, 2 changed MIR elements; the compiled code of this entry and of f1, f3, f4 shares a changed MIR element (R106.12-1)): changed literal `3` → `4` at `depot::cap/tail/body/tail/lhs/lhs/args[0]` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.changed(after::depot::cap, "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.rewritten_in(after::depot::cap, || 3, || 4, "");`
       affected bodies: depot::cap (with 3 other edits of this body)
       graph: no graph change of its own
       equivalence: `depot::cap`: MIR changes alone; the body: MIR changes
       equivalence: `depot::cap::{constant#0} { large(4) * 10 + small(3) }`: MIR changes alone; the body: MIR changes
   ◆ f3 replace (Semilla; R90.2-2, 2 changed MIR elements; the compiled code of this entry and of f1, f2, f4 shares a changed MIR element (R106.12-1)): changed path `large` → `small` at `depot::cap/tail/body/tail/rhs/callee` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 2 arrow(s) change (graph: +1 arrow, −1 arrow); to confirm it: `s.changed(after::depot::cap, "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 2 arrow(s) change (graph: +1 arrow, −1 arrow); to confirm it: `s.rewritten_in(after::depot::cap, || before::depot::large, || after::depot::small, "");`
       affected bodies: depot::cap (with 3 other edits of this body)
       graph: +1 arrow, −1 arrow
       control flow: + arrow call `small` (src/lib.rs:5) → check `overflow: large(4) * 10 + small(3)` (src/lib.rs:5) (return)
@@ -57,7 +57,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       equivalence: `depot::cap`: MIR changes alone; the body: MIR changes
       equivalence: `depot::cap::{constant#0} { large(4) * 10 + small(3) }`: MIR changes alone; the body: MIR changes
   ◆ f4 replace (Semilla; R90.2-2, 2 changed MIR elements; the compiled code of this entry and of f1, f2, f3 shares a changed MIR element (R106.12-1)): changed literal `4` → `3` at `depot::cap/tail/body/tail/rhs/args[0]` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.changed(after::depot::cap, "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.rewritten_in(after::depot::cap, || 4, || 3, "");`
       affected bodies: depot::cap (with 3 other edits of this body)
       graph: no graph change of its own
       equivalence: `depot::cap`: MIR changes alone; the body: MIR changes

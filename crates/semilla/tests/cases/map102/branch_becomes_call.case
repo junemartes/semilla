@@ -5,7 +5,7 @@ rule+: R102.7-1
 rule+: R102.7-3
 must_match: proposed by Semilla, not confirmed by the agent: a new shape of the control flow: points go away here
 must_match: no proposal: 0 \(0 hunks\)
-must_match: to confirm it: `s\.changed\(after::depot::pick, ""\);`
+must_match: to confirm it: `s\.(rewritten_in|rewritten|new_construct)\(
 must_match: remaining diff: 0 hunk\(s\), 0 of [0-9]+ changed line\(s\) with no proposal; [0-9]+ proposed by Semilla
 must_not_match: not stated
 === both Cargo.toml
@@ -36,14 +36,14 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::pick`:
   ◆ f1 delete (Semilla; R90.2-3, 7 removed MIR elements): deleted statement `match o { Some(v) => v, None => 0, }` at `depot::pick/S0` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: points go away here (−1 branch (`o`), −3 arrows) and other points come in at the same place (f2: +1 call (`Option::<u32>::unwrap_or`), +2 arrows); to confirm it: `s.changed(after::depot::pick, "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: points go away here (−1 branch (`o`), −3 arrows) and other points come in at the same place (f2: +1 call (`Option::<u32>::unwrap_or`), +2 arrows); to confirm it: `s.new_construct("depot::pick", "deleted statement 'match o { Some(v) => v, None => 0, }' at 'depot::pick/S0'", "");`
       affected bodies: depot::pick (with 1 other edit of this body)
       graph: −1 branch (`o`), −3 arrows
       control flow: − branch `o` (src/lib.rs:-2): core::option::Option::None → return, core::option::Option::Some → return
       control flow: − arrow entry (src/lib.rs:-1) → branch `o` (src/lib.rs:-2)
       equivalence: MIR changes
   ◆ f2 add (Semilla; R90.2-3, 1 new MIR element): added statement `o.unwrap_or(0)` at `depot::pick/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: points come in here (+1 call (`Option::<u32>::unwrap_or`), +2 arrows) and other points go away at the same place (f1: −1 branch (`o`), −3 arrows); to confirm it: `s.changed(after::depot::pick, "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: points come in here (+1 call (`Option::<u32>::unwrap_or`), +2 arrows) and other points go away at the same place (f1: −1 branch (`o`), −3 arrows); to confirm it: `s.new_construct("depot::pick", "added statement 'o.unwrap_or(0)' at 'depot::pick/tail'", "");`
       affected bodies: depot::pick (with 1 other edit of this body)
       graph: +1 call (`Option::<u32>::unwrap_or`), +2 arrows
       control flow: + call `Option::<u32>::unwrap_or` (src/lib.rs:2): return → return

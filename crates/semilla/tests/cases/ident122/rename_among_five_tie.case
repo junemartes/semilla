@@ -146,7 +146,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       note: the item that `#[test]` makes next to its item follows it (1 item, 2 bodies; R112.1-4)
   item `k::tests::parses_digits_with_spaces`:
   ◆ f5 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `"42"` → `" 42 "` at `k::tests::parses_digits_with_spaces/S0/args[0]/args[0]` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed condition (`assert_eq!(parse("42"), Some(42))` → `assert_eq!(parse(" 42 "), Some(42))`, implicit)); to confirm it: `s.changed("k::tests::parses_digits_with_spaces", ""); s.changed("k::tests::parses_plain_digits", "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed condition (`assert_eq!(parse("42"), Some(42))` → `assert_eq!(parse(" 42 "), Some(42))`, implicit)); to confirm it: `s.rewritten(|| assert_eq!(parse("42"), Some(42)), || assert_eq!(parse(" 42 "), Some(42)), "");`
       affected bodies: k::tests::parses_digits_with_spaces (with 1 other edit of this body)
       graph: same structure: 1 changed condition (`assert_eq!(parse("42"), Some(42))` → `assert_eq!(parse(" 42 "), Some(42))`, implicit)
       control flow: ~ branch `assert_eq!(parse("42"), Some(42))` → `assert_eq!(parse(" 42 "), Some(42))` (src/lib.rs:-11, src/lib.rs:11)
@@ -157,7 +157,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       expanded code: open: it comes from f5, f6, and no fact explains f5, f6: (no node) → `pub static parses_digits_with_spaces :` in the expanded code of `test!` at src/lib.rs:9 (R119-10)
       note: the item that `#[test]` makes next to its item follows it (1 item, 1 body; R112.1-4)
   ◆ f6 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `"7"` → `"\t7\n"` at `k::tests::parses_digits_with_spaces/S1/args[0]/args[0]` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed condition (`assert_eq!(parse("7"), Some(7))` → `assert_eq!(parse("\t7\n"), Some(7))`, implicit)); to confirm it: `s.changed("k::tests::parses_digits_with_spaces", ""); s.changed("k::tests::parses_plain_digits", "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed condition (`assert_eq!(parse("7"), Some(7))` → `assert_eq!(parse("\t7\n"), Some(7))`, implicit)); to confirm it: `s.rewritten(|| assert_eq!(parse("7"), Some(7)), || assert_eq!(parse("\t7\n"), Some(7)), "");`
       affected bodies: k::tests::parses_digits_with_spaces (with 1 other edit of this body)
       graph: same structure: 1 changed condition (`assert_eq!(parse("7"), Some(7))` → `assert_eq!(parse("\t7\n"), Some(7))`, implicit)
       control flow: ~ branch `assert_eq!(parse("7"), Some(7))` → `assert_eq!(parse("\t7\n"), Some(7))` (src/lib.rs:-12, src/lib.rs:12)
@@ -211,6 +211,8 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     cause (f7, f11): a tie: 2 candidates for one pair, and no statement decides it
     to explain it: `k::tests::rejects_letters_in_the_text` pairs with `k::tests::rejects_other_letters`: no template (the check of the intent files rejects the statement)
     to explain it: `k::tests::rejects_letters_in_the_text` pairs with `k::tests::rejects_text_with_letters`: no template (the check of the intent files rejects the statement)
+    to explain it: `s.new_construct("k::tests::rejects_letters_in_the_text", "removed 'k::tests::rejects_letters_in_the_text'", "");`
+    to explain it: `s.new_construct("k::tests::rejects_text_with_letters", "added 'k::tests::rejects_text_with_letters'", "");`
   @@ -20,17 +20,19 @@ `k::tests::old_empty_case`
        }
    
@@ -244,8 +246,14 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     to explain it: `k::tests::old_sign_case` pairs with `k::tests::new_plus_case`: no template (the check of the intent files rejects the statement)
     to explain it: `k::tests::old_space_case` pairs with `k::tests::new_overflow_case`: no template (the check of the intent files rejects the statement)
     to explain it: `k::tests::old_space_case` pairs with `k::tests::new_plus_case`: no template (the check of the intent files rejects the statement)
+    to explain it: `s.new_construct("k::tests::old_empty_case", "removed 'k::tests::old_empty_case'", "");`
+    to explain it: `s.new_construct("k::tests::new_overflow_case", "added 'k::tests::new_overflow_case'", "");`
+    to explain it: `s.new_construct("k::tests::old_space_case", "removed 'k::tests::old_space_case'", "");`
+    to explain it: `s.new_construct("k::tests::new_plus_case", "added 'k::tests::new_plus_case'", "");`
+    to explain it: `s.new_construct("k::tests::old_sign_case", "removed 'k::tests::old_sign_case'", "");`
     to explain it: `k::tests::rejects_letters_in_the_text` pairs with `k::tests::rejects_other_letters`: no template (the check of the intent files rejects the statement)
     to explain it: `k::tests::rejects_letters_in_the_text` pairs with `k::tests::rejects_text_with_letters`: no template (the check of the intent files rejects the statement)
+    to explain it: `s.new_construct("k::tests::rejects_other_letters", "added 'k::tests::rejects_other_letters'", "");`
   control flow: 9 bodies
     k::tests::new_overflow_case (src/lib.rs:23): graph added: 6 points, 5 arrows
     k::tests::new_plus_case (src/lib.rs:28): graph added: 6 points, 5 arrows

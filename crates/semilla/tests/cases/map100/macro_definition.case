@@ -36,7 +36,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   item `depot::limit!`:
   ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): changed macro `limit`: `macro_rules! limit { ($v:expr) => { if $v > 9 { 9 } else { $v } }; }` → [1] [declaration · code different]
         [1] macro_rules! limit { ($v:expr) => { if $v > 9 { 9 } else if $v < 2 { 2 } else { $v } }; }
-      proposed by Semilla, not confirmed by the agent: syntax only (declaration), and Semilla did not compare its compiled code (`code different`); to confirm it: `s.changed("depot::limit!", "");`
+      proposed by Semilla, not confirmed by the agent: syntax only (declaration), and Semilla did not compare its compiled code (`code different`); to confirm it: `s.new_construct("depot::limit!", "changed macro 'limit': 'macro_rules! limit { ($v:expr) => { if $v > 9 { 9 } else { $v } }; }' → ' macro_rules! limit { ($v:expr) => { if $v > 9 { 9 } else if $v < 2 { 2 } else {…", "");`
       affected bodies: depot::clamp
       graph: +1 branch (`limit!(v): v < 2`), +3 arrows, −1 arrow
       control flow: + branch `limit!(v): v < 2` (src/lib.rs:6): false → return, true → return

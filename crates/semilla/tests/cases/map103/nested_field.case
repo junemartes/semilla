@@ -58,7 +58,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::Inner`:
   ◆ f4 add (Semilla; R90.2-3, 1 new or changed MIR element; 2 nodes; follows the pair of types of a1 (by the compiled code, R110.1-6): equal code under the map in `shop::sum`): added `shop::Inner` (the public API changes: a different crate can now use the item) [added · code different]
-      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `shop::Inner`; Semilla found no partner; to confirm it: `#[new(shop::Inner)] fn inner_new() {}`
+      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `shop::Inner`; Semilla found no partner; to confirm it: `s.added(after::shop::Inner, "");`
       affected bodies: shop::sum
       through: `shop::Pos` (1 body), `shop::sum` (1 body)
       graph: no graph change of its own
@@ -76,7 +76,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       ! public API: the compare does not cover the code of a different crate
   item `shop::sum`:
   ◆ f3 replace (Semilla; R90.2-2, 1 changed MIR element; follows the pair of types of a1 (by the compiled code, R110.1-6): equal code under the map in `shop::sum`): changed expression `p` → `p.at` at `shop::sum/tail/lhs/base` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed check (`overflow: p.line + p.col` → `overflow: p.at.line + p.col`, implicit)); to confirm it: `#[change(shop::sum, reason = "")] fn sum_sentence() {}`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed check (`overflow: p.line + p.col` → `overflow: p.at.line + p.col`, implicit)); to confirm it: `s.rewritten_in(after::shop::sum, |p: &before::shop::Pos| p, |p: &after::shop::Pos| p.at, "");`
       affected bodies: shop::sum
       graph: same structure: 1 changed check (`overflow: p.line + p.col` → `overflow: p.at.line + p.col`, implicit)
       control flow: ~ check `overflow: p.line + p.col` → `overflow: p.at.line + p.col` (src/lib.rs:-4, src/lib.rs:5)

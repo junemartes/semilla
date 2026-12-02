@@ -36,7 +36,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::sum`:
   ◆ f1 replace (Semilla; R90.2-2, 16 changed MIR elements): changed expression `fetch(a).await` → `fetch(fetch(a).await).await` at `shop::sum/tail/lhs` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 2 point(s) come in (graph: +1 call (`fetch`), +1 await (`fetch(fetch(a).await).await`), 1 changed check (`overflow: fetch(a).await + 1` → `overflow: fetch(fetch(a).await).await + 1`, implicit), +3 arrows, −1 arrow); to confirm it: `s.changed(after::shop::sum, "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 2 point(s) come in (graph: +1 call (`fetch`), +1 await (`fetch(fetch(a).await).await`), 1 changed check (`overflow: fetch(a).await + 1` → `overflow: fetch(fetch(a).await).await + 1`, implicit), +3 arrows, −1 arrow); to confirm it: `s.rewritten_in(after::shop::sum, |e1: _| e1.await, |e1: _| after::shop::fetch(e1.await).await, "");`
       affected bodies: shop::sum
       graph: +1 call (`fetch`), +1 await (`fetch(fetch(a).await).await`), 1 changed check (`overflow: fetch(a).await + 1` → `overflow: fetch(fetch(a).await).await + 1`, implicit), +3 arrows, −1 arrow
       control flow: + call `fetch` (src/lib.rs:6): return → await `fetch(fetch(a).await).await`

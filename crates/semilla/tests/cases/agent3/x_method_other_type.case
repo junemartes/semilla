@@ -135,11 +135,11 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       ! public API: the compare does not cover the code of a different crate
   item `depot::money::impl super::stock::Bin`:
   ◆ f2 add (Semilla; R90.2-3, a body of the new MIR only): added `depot::money::impl super::stock::Bin` with: `fn cents` [added · code different]
-      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `depot::money::impl super::stock::Bin`; Semilla found no partner; to confirm it: `s.added("depot::money::impl super::stock::Bin", "");`
+      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `depot::money::impl super::stock::Bin`; Semilla found no partner; to confirm it: `s.new_construct("depot::money::impl super::stock::Bin", "added 'depot::money::impl super::stock::Bin' with: 'fn cents'", "");`
       affected bodies: depot::money::super::stock::Bin::cents
   item `depot::money::super::stock::Bin::cents`:
   ◆ f3 add (Semilla; R90.2-3, a body of the new MIR only): added `depot::money::super::stock::Bin::cents` (the public API changes: a different crate can now use the item) [added · code different]
-      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `depot::money::super::stock::Bin::cents`; Semilla found no partner; to confirm it: `s.added(after::depot::money::super::stock::Bin::cents, "");`
+      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `depot::money::super::stock::Bin::cents`; Semilla found no partner; to confirm it: `s.new_construct("depot::money::super::stock::Bin::cents", "added 'depot::money::super::stock::Bin::cents'", "");`
       affected bodies: depot::money::super::stock::Bin::cents
       graph: +1 body, +1 return, +1 arrow
       control flow: + graph of `depot::money::<impl depot::stock::Bin>::cents`: 2 points, 1 arrow (semilla expand --step 0)

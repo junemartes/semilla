@@ -126,7 +126,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::a`:
   ◆ f1 replace (Semilla; R97.7-1, the same edit at 2 sites: the old and the new MIR are equal after a rename of the locals: `depot::a` (src/lib.rs:30), `depot::b` (src/lib.rs:31); 2 nodes): 2 site(s): changed path `wrap` → `wrap2` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 2 changed call targets); to confirm it: `s.changed(after::depot::a, ""); s.changed("depot::b", "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 2 changed call targets); to confirm it: `s.rewritten(|| before::depot::wrap, || after::depot::wrap2, "");`
       no template: error[E0425]: cannot find function `wrap` in this scope
       in: depot::a, depot::b
       affected bodies: depot::a, depot::b

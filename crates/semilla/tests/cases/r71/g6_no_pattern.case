@@ -27,17 +27,17 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::scale`:
   ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): deleted statement `let y = x * 3.0;` at `shop::scale/S0` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.changed(after::shop::scale, "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.new_construct("shop::scale", "deleted statement 'let y = x * 3.0;' at 'shop::scale/S0'", "");`
       affected bodies: shop::scale (with 2 other edits of this body)
       graph: same graph (the edit keeps the control flow)
       equivalence: MIR changes
   ◆ f2 replace (Semilla; R90.2-2, 2 changed MIR elements): added statement `x + x + x` at `shop::scale/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.changed(after::shop::scale, "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.new_construct("shop::scale", "added statement 'x + x + x' at 'shop::scale/tail'", "");`
       affected bodies: shop::scale (with 2 other edits of this body)
       graph: same graph (the edit keeps the control flow)
       equivalence: MIR changes
   ◆ f3 replace (Semilla; R90.2-2, 1 changed MIR element): deleted statement `y` at `shop::scale/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.changed(after::shop::scale, "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.new_construct("shop::scale", "deleted statement 'y' at 'shop::scale/tail'", "");`
       affected bodies: shop::scale (with 2 other edits of this body)
       graph: same graph (the edit keeps the control flow)
       equivalence: MIR changes

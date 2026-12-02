@@ -1,6 +1,6 @@
 note: R120.5-1, positive: a sentence states the module `m` with `f` and `g`, and a rewrite takes the site in `g`: the site leaves the sentence, and the head line of the sentence names only its own lines
-must_match: ✓ a1 change: `shop::m` "The sums wrap." \(holds: the behavior of existing code can change in each item; covers 1 fact\(s\) in 1 item\(s\) with 2 changed line\(s\)
-must_match: ◆ f1 replace \(a1; R90.2-2, 3 changed MIR elements\): changed method_call: `x \+ 1` → `x.wrapping_add\(1\)` at `shop::m::f/tail`
+must_match: · a1 change: `shop::m` "The sums wrap." \(removed: a text on Rust code is not a statement of the language \(R130-1\)\)
+must_match: ◆ f1 replace \(Semilla; R90.2-2, 3 changed MIR elements\): changed method_call: `x \+ 1` → `x.wrapping_add\(1\)` at `shop::m::f/tail`
 option: --intent
 option: .semilla/intent/step.rs
 === both Cargo.toml
@@ -47,26 +47,22 @@ build check: passes (the build of the compiled check)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
   facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
-  ✓ a1 change: `shop::m` "The sums wrap." (holds: the behavior of existing code can change in each item; covers 1 fact(s) in 1 item(s) with 2 changed line(s), and a part of 1 more fact(s))
-      places: shop::m::f/tail, shop::m::g/tail
-      a part of: f2 (below a different fact of the agent)
-      entries, in the list below: f1
+  · a1 change: `shop::m` "The sums wrap." (removed: a text on Rust code is not a statement of the language (R130-1))
   ✓ a2 same: rewrite `fn wrap_g__rewritten_in_1` (the closure form, .semilla/intent/step.rs) (holds: the closure pair fits 1 site(s) by the syntax, each with one binding (R110.1-1): `shop::m::g` (src/lib.rs:-7))
       places: shop::m::g/tail
       entries, in the list below: f2
   intent (1 claim(s), 1 hint(s); a claim is a proof only if it is proved):
-  · i1 `#[change(shop::m)] fn wrap__changed_1()` (.semilla/intent/step.rs:3) (reason = "The sums wrap."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of a file that is not Rust code in its scope that nothing else explains, and on Rust code it is a note that covers no line (R130-1)
+  · i1 `#[change(shop::m)] fn wrap__changed_1()` (.semilla/intent/step.rs:3) (reason = "The sums wrap."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of a file that is not Rust code in its scope that nothing else explains, and on Rust code it is not a statement of the language: it covers no line (R130-1)
   · i2 `#[rewrite(shop::m::g)] fn wrap_g__rewritten_in_1()` (.semilla/intent/step.rs:8): hint: the check of `--same 'rewrite fn wrap_g__rewritten_in_1 in .semilla/intent/step.rs'` holds (fact a2 of the agent: holds: the closure pair fits 1 site(s) by the syntax, each with one binding (R110.1-1): `shop::m::g` (src/lib.rs:-7)); a hint pairs the old and the new code and explains no body: a claim states the behavior
   semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
     changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
       MIR changes with no claim: `shop::m::f` (src/lib.rs:2): the full compare: `#[same(shop::m::f)] fn f_same() {}`; a difference: `#[change(shop::m::f)] fn f_change(x: u32) -> bool { … }` or `#[different(shop::m::f)] fn f_different() -> bool { … }`
       MIR changes with no claim: `shop::m::g` (src/lib.rs:6): the full compare: `#[same(shop::m::g)] fn g_same() {}`; a difference: `#[change(shop::m::g)] fn g_change(x: u32) -> bool { … }` or `#[different(shop::m::g)] fn g_different() -> bool { … }`
   changed lines: 4; stated: 2 (form: 2, sentence only: 0; 2 statements, 1 explain no line); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); changed nodes: 2 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 16 in entries (10 implicit), 0 in the section of R92.4-1
-  a1 note on `shop::m`: a text states no line of Rust code (R130-1); it shows next to the entries of its place
+  a1 removed: a text on Rust code is not a statement of the language (R130-1): it states no line and Semilla does not check it; state each edit with its form (the statement that the proposal of the place prints), or with `s.new_construct` when no form exists; a text states only a file that is not Rust code (R130-2) (`shop::m`)
   what each statement proves:
-  s.changed at .semilla/intent/step.rs:3 (group `wrap`, a1): note; only it explains 0 changed line(s)
-  check: a note on the place (the behavior of existing code can change in each item): a text states no line of Rust code (R130-1); state each edit of the place with its form, or with `s.new_construct` when no form exists
-  causes: hidden effects: −1 overflow check (implicit), −1 panic (implicit), −3 arrows (implicit), −1 overflow check (implicit), −1 panic (implicit), −3 arrows (implicit); control flow: +1 call (`num::<impl u32>::wrapping_add`), +2 arrows, +1 call (`num::<impl u32>::wrapping_add`), +2 arrows; 0 indirect difference(s) name it as a possible cause
+  s.changed at .semilla/intent/step.rs:3 (group `wrap`, a1): removed; only it explains 0 changed line(s)
+  cause: a text on Rust code is not a statement of the language (R130-1): it states no line and Semilla does not check it; state each edit with its form (the statement that the proposal of the place prints), or with `s.new_construct` when no form exists; a text states only a file that is not Rust code (R130-2)
   s.rewritten_in at .semilla/intent/step.rs:8 (group `wrap_g`, a2): the form holds; only it explains 2 changed line(s): src/lib.rs:7, src/lib.rs:-7
   check: the closure pair fits 1 site(s) by the syntax, each with one binding (R110.1-1): `shop::m::g` (src/lib.rs:-7); at the first site the parameter `x` binds to `x`; case table: 2 removed, 1 new
   judgment: different: f2: case 1 (`assert !(CheckedAdd(x, const u32 = 1).1: bool), overflow Add(x, const u32 = 1)` is `fails`): removed (before: a panic (`assert !(CheckedAdd(x, const u32 = 1).1: bool), overflow Add(x, const u32 = 1)`))
@@ -74,8 +70,8 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   no proposal: 0 of 4 changed line(s) after the file
   real edits:
   item `shop::m::f`:
-  ◆ f1 replace (a1; R90.2-2, 3 changed MIR elements): changed method_call: `x + 1` → `x.wrapping_add(1)` at `shop::m::f/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 2 point(s) go away and 1 point(s) come in (graph: +1 call (`num::<impl u32>::wrapping_add`), −1 overflow check (implicit), −1 panic (implicit), +2 arrows, −3 arrows (implicit)); to confirm it: `s.changed(after::shop::m::f, "");`; a note of a1: a text states no line of Rust code (R130-1)
+  ◆ f1 replace (Semilla; R90.2-2, 3 changed MIR elements): changed method_call: `x + 1` → `x.wrapping_add(1)` at `shop::m::f/tail` [semantics · code different]
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 2 point(s) go away and 1 point(s) come in (graph: +1 call (`num::<impl u32>::wrapping_add`), −1 overflow check (implicit), −1 panic (implicit), +2 arrows, −3 arrows (implicit)); to confirm it: `s.rewritten_in(after::shop::m::f, |x: u32| x + 1, |x: u32| x.wrapping_add(1), "");`
       affected bodies: shop::m::f
       graph: +1 call (`num::<impl u32>::wrapping_add`), −1 overflow check (implicit), −1 panic (implicit), +2 arrows, −3 arrows (implicit)
       control flow: + call `num::<impl u32>::wrapping_add` (src/lib.rs:3): return → return
@@ -84,8 +80,8 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: … 2 more (semilla expand --step 0)
       equivalence: `shop::m::f`: MIR changes
   item `shop::m::g`:
-  ◆ f2 replace (a1, a2; R97.3-1, the form of `fn wrap_g__rewritten_in_1` holds at 1 site(s): `shop::m::g` (src/lib.rs:7); 3 case(s): 2 removed, 1 new (form); at the first site the parameter `x` binds to `x`; a real edit that the statement states (statement 1)): changed statement `shop::m::g/tail`: `x + 1` → `x . wrapping_add (1)` [semantics · code different]
-      stated by a2: the form holds (`--same 'rewrite `fn wrap_g__rewritten_in_1` (the closure form, .semilla/intent/step.rs)'`); a note of a1: a text states no line of Rust code (R130-1)
+  ◆ f2 replace (a2; R97.3-1, the form of `fn wrap_g__rewritten_in_1` holds at 1 site(s): `shop::m::g` (src/lib.rs:7); 3 case(s): 2 removed, 1 new (form); at the first site the parameter `x` binds to `x`; a real edit that the statement states (statement 1)): changed statement `shop::m::g/tail`: `x + 1` → `x . wrapping_add (1)` [semantics · code different]
+      stated by a2: the form holds (`--same 'rewrite `fn wrap_g__rewritten_in_1` (the closure form, .semilla/intent/step.rs)'`)
       case 1 (`assert !(CheckedAdd(x, const u32 = 1).1: bool), overflow Add(x, const u32 = 1)` is `fails`): removed (before: a panic (`assert !(CheckedAdd(x, const u32 = 1).1: bool), overflow Add(x, const u32 = 1)`))
       case 2 (`assert !(CheckedAdd(x, const u32 = 1).1: bool), overflow Add(x, const u32 = 1)` is `holds`): removed (before: returns `(CheckedAdd(x, const u32 = 1).0: u32)`)
       case 3 (each input): new (after: returns `Add(x, const u32 = 1)`)
@@ -105,7 +101,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
 
 remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no proposal; 2 proposed by Semilla (1 statement)
 === positions
-◆ f1 replace (a1; R90.2-2, 3 changed MIR elements): changed method_call: `x + 1` → `x.wrapping_add(1)` at `shop::m::f/tail` [semantics · code different]
+◆ f1 replace (Semilla; R90.2-2, 3 changed MIR elements): changed method_call: `x + 1` → `x.wrapping_add(1)` at `shop::m::f/tail` [semantics · code different]
     lines: src/lib.rs:3, src/lib.rs:-3
-◆ f2 replace (a1, a2; R97.3-1, the form of `fn wrap_g__rewritten_in_1` holds at 1 site(s): `shop::m::g` (src/lib.rs:7); 3 case(s): 2 removed, 1 new (form); at the first site the parameter `x` binds to `x`; a real edit that the statement states (statement 1)): changed statement `shop::m::g/tail`: `x + 1` → `x . wrapping_add (1)` [semantics · code different]
+◆ f2 replace (a2; R97.3-1, the form of `fn wrap_g__rewritten_in_1` holds at 1 site(s): `shop::m::g` (src/lib.rs:7); 3 case(s): 2 removed, 1 new (form); at the first site the parameter `x` binds to `x`; a real edit that the statement states (statement 1)): changed statement `shop::m::g/tail`: `x + 1` → `x . wrapping_add (1)` [semantics · code different]
     lines: src/lib.rs:7, src/lib.rs:-7

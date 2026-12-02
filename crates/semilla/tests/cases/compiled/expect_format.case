@@ -24,21 +24,21 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::first`:
   ◆ f1 replace (Semilla; R90.2-2, 2 changed MIR elements): changed method_call: `o.unwrap_or(0)` → `o.expect("none")` at `shop::first/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed call target (`Option::<u32>::unwrap_or` → `Option::<u32>::expect`)); to confirm it: `s.changed(after::shop::first, "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed call target (`Option::<u32>::unwrap_or` → `Option::<u32>::expect`)); to confirm it: `s.rewritten_in(after::shop::first, |o: Option<u32>| o.unwrap_or(0), |o: Option<u32>| o.expect("none"), "");`
       affected bodies: shop::first
       graph: same structure: 1 changed call target (`Option::<u32>::unwrap_or` → `Option::<u32>::expect`)
       control flow: ~ call `Option::<u32>::unwrap_or` → `Option::<u32>::expect` (src/lib.rs:-1, src/lib.rs:1)
       equivalence: MIR changes
   item `shop::show`:
   ◆ f2 delete (Semilla; R90.2-3, 1 removed MIR element): deleted statement `String::new()` at `shop::show/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: points go away here (−1 call (`String::new`), −2 arrows) and other points come in at the same place (f3: +1 construct (`{x}`, implicit), +2 calls (implicit), +4 arrows (implicit)); to confirm it: `s.changed(after::shop::show, "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: points go away here (−1 call (`String::new`), −2 arrows) and other points come in at the same place (f3: +1 construct (`{x}`, implicit), +2 calls (implicit), +4 arrows (implicit)); to confirm it: `s.new_construct("shop::show", "deleted statement 'String::new()' at 'shop::show/tail'", "");`
       affected bodies: shop::show (with 1 other edit of this body)
       graph: −1 call (`String::new`), −2 arrows
       control flow: − call `String::new` (src/lib.rs:-2): return → return
       control flow: − arrow entry (src/lib.rs:-2) → call `String::new` (src/lib.rs:-2)
       equivalence: MIR changes
   ◆ f3 add (Semilla; R90.2-3, 4 new MIR elements): added macro statement `format!("{x}")` at `shop::show/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: points come in here (+1 construct (`{x}`, implicit), +2 calls (implicit), +4 arrows (implicit)) and other points go away at the same place (f2: −1 call (`String::new`), −2 arrows); to confirm it: `s.changed(after::shop::show, "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: points come in here (+1 construct (`{x}`, implicit), +2 calls (implicit), +4 arrows (implicit)) and other points go away at the same place (f2: −1 call (`String::new`), −2 arrows); to confirm it: `s.new_construct("shop::show", "added macro statement 'format!(\"{x}\")' at 'shop::show/tail'", "");`
       affected bodies: shop::show (with 1 other edit of this body)
       graph: +1 construct (`{x}`, implicit), +2 calls (implicit), +4 arrows (implicit)
       control flow: + construct `{x}` (src/lib.rs:2): return → call `format`

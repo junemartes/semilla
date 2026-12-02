@@ -3,7 +3,7 @@ option: --intent
 option: .semilla/intent/step.rs
 must_match: map check: 2 compiled difference\(s\): 1 direct, 1 indirect, 0 with no cause in the source; 0 mismatch\(es\)
 must_match: indirect: `shop::cost` \(src/lib.rs:[0-9]+\): possible cause f[0-9]+ \(the expansion of a macro call
-must_match: causes: hidden effects: .*bounds check
+must_match: removed; only it explains 0 changed line
 === both Cargo.toml
 [package]
 name = "shop"
@@ -51,33 +51,30 @@ build check: passes (the build of the compiled check)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
   facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
-  ✓ a1 change: `shop::pick` "The first value, not the count." (holds: the behavior of existing code can change in each item; covers 2 fact(s) in 1 item(s) with 2 changed line(s))
-      places: shop::pick/tail
-      entries, in the list below: f2, f3
+  · a1 change: `shop::pick` "The first value, not the count." (removed: a text on Rust code is not a statement of the language (R130-1))
   intent (1 claim(s); a claim is a proof only if it is proved):
-  · i1 `#[change(shop::pick)] fn first__changed_1()` (.semilla/intent/step.rs:3) (reason = "The first value, not the count."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of a file that is not Rust code in its scope that nothing else explains, and on Rust code it is a note that covers no line (R130-1)
+  · i1 `#[change(shop::pick)] fn first__changed_1()` (.semilla/intent/step.rs:3) (reason = "The first value, not the count."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of a file that is not Rust code in its scope that nothing else explains, and on Rust code it is not a statement of the language: it covers no line (R130-1)
   semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
     changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
       MIR changes with no claim: `shop::cost` (src/lib.rs:7): the full compare: `#[same(shop::cost)] fn cost_same() {}`; a difference: `#[change(shop::cost)] fn cost_change(x: u32) -> bool { … }` or `#[different(shop::cost)] fn cost_different() -> bool { … }`
       MIR changes with no claim: `shop::pick` (src/lib.rs:11): the full compare: `#[same(shop::pick)] fn pick_same() {}`; a difference: `#[change(shop::pick)] fn pick_change(v: &[u32]) -> bool { … }` or `#[different(shop::pick)] fn pick_different() -> bool { … }`
   changed lines: 4; stated: 0 (form: 0, sentence only: 0; 1 statement, 1 explain no line); for Semilla: 4; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 4 (3 statements); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 1 open difference(s) (R119-10); changed nodes: 3 in 3 entries, 2 real edits, 0 not mapped; control-flow changes: 8 in entries (5 implicit), 0 in the section of R92.4-1
-  a1 note on `shop::pick`: a text states no line of Rust code (R130-1); it shows next to the entries of its place
+  a1 removed: a text on Rust code is not a statement of the language (R130-1): it states no line and Semilla does not check it; state each edit with its form (the statement that the proposal of the place prints), or with `s.new_construct` when no form exists; a text states only a file that is not Rust code (R130-2) (`shop::pick`)
   what each statement proves:
-  s.changed at .semilla/intent/step.rs:3 (group `first`, a1): note; only it explains 0 changed line(s)
-  check: a note on the place (the behavior of existing code can change in each item): a text states no line of Rust code (R130-1); state each edit of the place with its form, or with `s.new_construct` when no form exists
-  causes: hidden effects: +1 bounds check (implicit), +1 panic (implicit), +3 arrows (implicit); control flow: −1 call (`slice::<impl [u32]>::len`), −2 arrows; 0 indirect difference(s) name it as a possible cause
+  s.changed at .semilla/intent/step.rs:3 (group `first`, a1): removed; only it explains 0 changed line(s)
+  cause: a text on Rust code is not a statement of the language (R130-1): it states no line and Semilla does not check it; state each edit with its form (the statement that the proposal of the place prints), or with `s.new_construct` when no form exists; a text states only a file that is not Rust code (R130-2)
   no proposal: 0 of 4 changed line(s) after the file
   real edits:
   item `shop::pick`:
-  ◆ f2 delete (a1; R90.2-3, 1 removed MIR element): deleted statement `v.len() as u32` at `shop::pick/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: points go away here (−1 call (`slice::<impl [u32]>::len`), −2 arrows) and other points come in at the same place (f3: +1 bounds check (implicit), +1 panic (implicit), +3 arrows (implicit)); to confirm it: `s.changed(after::shop::pick, "");`; a note of a1: a text states no line of Rust code (R130-1)
+  ◆ f2 delete (Semilla; R90.2-3, 1 removed MIR element): deleted statement `v.len() as u32` at `shop::pick/tail` [semantics · code different]
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: points go away here (−1 call (`slice::<impl [u32]>::len`), −2 arrows) and other points come in at the same place (f3: +1 bounds check (implicit), +1 panic (implicit), +3 arrows (implicit)); to confirm it: `s.new_construct("shop::pick", "deleted statement 'v.len() as u32' at 'shop::pick/tail'", "");`
       affected bodies: shop::pick (with 1 other edit of this body)
       graph: −1 call (`slice::<impl [u32]>::len`), −2 arrows
       control flow: − call `slice::<impl [u32]>::len` (src/lib.rs:-12): return → return
       control flow: − arrow entry (src/lib.rs:-11) → call `slice::<impl [u32]>::len` (src/lib.rs:-12)
       equivalence: MIR changes
-  ◆ f3 add (a1; R90.2-3, 1 new MIR element): added statement `v[0]` at `shop::pick/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: points come in here (+1 bounds check (implicit), +1 panic (implicit), +3 arrows (implicit)) and other points go away at the same place (f2: −1 call (`slice::<impl [u32]>::len`), −2 arrows); to confirm it: `s.changed(after::shop::pick, "");`; a note of a1: a text states no line of Rust code (R130-1)
+  ◆ f3 add (Semilla; R90.2-3, 1 new MIR element): added statement `v[0]` at `shop::pick/tail` [semantics · code different]
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: points come in here (+1 bounds check (implicit), +1 panic (implicit), +3 arrows (implicit)) and other points go away at the same place (f2: −1 call (`slice::<impl [u32]>::len`), −2 arrows); to confirm it: `s.new_construct("shop::pick", "added statement 'v[0]' at 'shop::pick/tail'", "");`
       affected bodies: shop::pick (with 1 other edit of this body)
       graph: +1 bounds check (implicit), +1 panic (implicit), +3 arrows (implicit)
       control flow: + check `bounds: v[0]` (src/lib.rs:12): ok → return, fail → panic `bounds`
@@ -87,7 +84,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   syntax only:
   item `shop::fee!`:
   ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): changed macro `fee`: `macro_rules! fee { () => { 2 }; }` → `macro_rules! fee { () => { 3 }; }` [declaration · code different]
-      proposed by Semilla, not confirmed by the agent: syntax only (declaration), and Semilla did not compare its compiled code (`code different`); to confirm it: `s.changed("shop::fee!", "");`
+      proposed by Semilla, not confirmed by the agent: syntax only (declaration), and Semilla did not compare its compiled code (`code different`); to confirm it: `s.new_construct("shop::fee!", "changed macro 'fee': 'macro_rules! fee { () => { 2 }; }' → 'macro_rules! fee { () => { 3 }; }'", "");`
       affected bodies: shop::cost
       expansion: `fee!()` at `shop::cost/tail/rhs` (src/lib.rs:8): expansion changed: changed literal `2` → `3` at `expansion` [semantics]
       expanded code: open: a changed definition on its chain (`fee`: the `macro_rules!` definition at src/lib.rs:1 changes): `2` → `3` in the expanded code of `fee!` at src/lib.rs:8; a proposal, not a guarantee (R119-10)
@@ -103,9 +100,9 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
 
 remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no proposal; 4 proposed by Semilla (3 statements)
 === positions
-◆ f2 delete (a1; R90.2-3, 1 removed MIR element): deleted statement `v.len() as u32` at `shop::pick/tail` [semantics · code different]
+◆ f2 delete (Semilla; R90.2-3, 1 removed MIR element): deleted statement `v.len() as u32` at `shop::pick/tail` [semantics · code different]
     lines: src/lib.rs:-12
-◆ f3 add (a1; R90.2-3, 1 new MIR element): added statement `v[0]` at `shop::pick/tail` [semantics · code different]
+◆ f3 add (Semilla; R90.2-3, 1 new MIR element): added statement `v[0]` at `shop::pick/tail` [semantics · code different]
     lines: src/lib.rs:12
 ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): changed macro `fee`: `macro_rules! fee { () => { 2 }; }` → `macro_rules! fee { () => { 3 }; }` [declaration · code different]
     lines: src/lib.rs:3, src/lib.rs:-3
