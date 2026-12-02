@@ -1699,6 +1699,23 @@ struct PassA {
     /// [R110.4-1] The result of each statement of the block "what each statement proves": the
     /// method with its place, and the result (`the form holds`, `false`, `not placed`, …).
     results: BTreeMap<String, String>,
+    /// [R134-6] Each statement whose cause is an error of the compiler in the intent file at
+    /// the statement (R105.7-3).
+    compiler_errors: BTreeSet<String>,
+}
+
+/// [R134-6] The start of the cause of a statement at an error of the compiler in the intent file.
+const COMPILER_ERROR_CAUSE: &str = "cause: the compiler gives an error at this statement";
+
+/// [R110.4-1] The statement and the result of a line of the block "what each statement proves":
+/// `METHOD at FILE:LINE (…): RESULT; …`.
+fn statement_result(line: &str) -> Option<(String, String)> {
+    let (head, rest) = line.split_once("): ")?;
+    let (statement, _) = head.rsplit_once(" (")?;
+    let (_, place) = statement.rsplit_once(" at ")?;
+    let (_, line) = place.rsplit_once(':')?;
+    (!line.is_empty() && line.chars().all(|character| character.is_ascii_digit()))
+        .then(|| (statement.to_string(), rest.split(';').next().unwrap_or_default().to_string()))
 }
 
 /// [R106.11-1] The view of pass A from the full text of a step (`semilla expand --step 0`) and
@@ -1707,19 +1724,16 @@ struct PassA {
 fn pass_a_view(full_text: &str, remaining: &str) -> PassA {
     let mut view = PassA::default();
     let mut entries: BTreeMap<String, Vec<usize>> = BTreeMap::new();
-    view.results = full_text
+    let block: Vec<&str> = full_text
         .lines()
         .map(str::trim_start)
         .skip_while(|line| *line != "what each statement proves:")
-        .filter_map(|line| {
-            let (head, rest) = line.split_once("): ")?;
-            let (statement, _) = head.rsplit_once(" (")?;
-            // A statement line names its place: `METHOD at FILE:LINE (…): RESULT; …`.
-            let (_, place) = statement.rsplit_once(" at ")?;
-            let (_, line) = place.rsplit_once(':')?;
-            (!line.is_empty() && line.chars().all(|character| character.is_ascii_digit()))
-                .then(|| (statement.to_string(), rest.split(';').next().unwrap_or_default().to_string()))
-        })
+        .collect();
+    view.results = block.iter().filter_map(|line| statement_result(line)).collect();
+    view.compiler_errors = block
+        .windows(2)
+        .filter(|pair| pair[1].starts_with(COMPILER_ERROR_CAUSE))
+        .filter_map(|pair| statement_result(pair[0]).map(|(statement, _)| statement))
         .collect();
     for line in full_text.lines().map(str::trim_start) {
         if let Some(count) = line.strip_prefix("each changed node (of ").and_then(|rest| rest.strip_suffix("):")) {
@@ -1801,6 +1815,15 @@ fn pass_b_differences(full: &PassA, alone: &PassA) -> Vec<String> {
         .results
         .iter()
         .filter(|(statement, result)| alone.results.get(*statement) != Some(*result))
+        // [R134-6] The error of the compiler in the intent file makes a statement false (R105.7-3).
+        // The compile of the intent crate links the builds of the two versions, so a run with no
+        // pass B has no such error before the build: the claim is "stated" there (R134-3), and the
+        // check in the background gives "false" with the messages of the compiler.
+        .filter(|(statement, result)| {
+            !(full.compiler_errors.contains(*statement)
+                && result.as_str() == "false"
+                && alone.results.get(*statement).map(String::as_str) == Some("stated"))
+        })
         .map(|(statement, result)| {
             format!(
                 "{statement}: {result} / {}",
@@ -4406,6 +4429,39 @@ fn the_twentieth_property_finds_a_statement_with_another_result() {
         problems[0].contains("s.rewritten at .semilla/intent/step.rs:3: the form holds / pending"),
         "{problems:?}"
     );
+}
+
+/// [R134-6] A claim that the full run finds false by an error of the compiler in the intent file
+/// is "stated" with no pass B: property 20 accepts this one difference. Another result with no
+/// pass B, or a false result with another cause, still fails.
+#[test]
+fn the_twentieth_property_accepts_a_stated_claim_at_an_error_of_the_compiler_only() {
+    let block = |result: &str, cause: &str| {
+        format!(
+            "  what each statement proves:\n  #[same(depot::over)] fn over at .semilla/intent/step.rs:3 (i1): {result}; only it explains 0 changed line(s)\n  {cause}\n"
+        )
+    };
+    let error = "cause: the compiler gives an error at this statement: error[E0425]: cannot find function `ovr`";
+    let full = pass_a_view(&block("false", error), "");
+    assert_eq!(
+        full.compiler_errors,
+        BTreeSet::from(["#[same(depot::over)] fn over at .semilla/intent/step.rs:3".to_string()])
+    );
+    let stated = pass_a_view(&block("stated", "check: the anchors of the claim place it (R134-3)"), "");
+    assert!(stated.compiler_errors.is_empty());
+    assert_eq!(pass_b_differences(&full, &stated), Vec::<String>::new());
+    // Negative: the form holds with no pass B.
+    let holds = pass_a_view(&block("the form holds", ""), "");
+    assert_eq!(pass_b_differences(&full, &holds).len(), 1);
+    // Negative: a false claim with the cause of the compiled check.
+    let compiled = pass_a_view(
+        &block(
+            "false",
+            "check: the anchors of the claim place it (R134-3); the compiled check: the claim is false",
+        ),
+        "",
+    );
+    assert_eq!(pass_b_differences(&compiled, &stated).len(), 1);
 }
 
 /// [R106.11-1] The known list of property 20 only gets shorter: a new difference fails, a case of
