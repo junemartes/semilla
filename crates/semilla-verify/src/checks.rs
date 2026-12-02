@@ -891,8 +891,9 @@ pub fn body_renames_read(
             .iter()
             .filter(|(other, _)| other.as_str() != path && !is_child(other, path) && !is_child(path, other))
             .filter(|(_, item)| read.is_none_or(|files| files.contains(&item.file)))
-            // A module gives no body: its items have their own entries.
-            .filter(|(_, item)| item.kind != semilla_syntax::ItemKind::Mod)
+            // A module or a type gives no body of its own path (R128-15): its items have their
+            // own entries.
+            .filter(|(_, item)| !item.kind.is_type_space())
             .all(|(other, item)| {
                 if !other.contains('#') {
                     // An item with no number: a different path, and its name is its path.

@@ -1,0 +1,56 @@
+note: design 128 (R128-15): a changed constant under a module with the name of a function: the cause by a symbol, and the path of the proposal is a path of Rust
+=== both Cargo.toml
+[package]
+name = "depot"
+version = "0.1.0"
+edition = "2021"
+=== old src/lib.rs
+pub mod gauge {
+    pub const LIMIT: u32 = 3;
+    pub fn read() -> u32 {
+        LIMIT + 1
+    }
+}
+
+pub fn gauge() -> u32 {
+    gauge::read()
+}
+=== new src/lib.rs
+pub mod gauge {
+    pub const LIMIT: u32 = 4;
+    pub fn read() -> u32 {
+        LIMIT + 1
+    }
+}
+
+pub fn gauge() -> u32 {
+    gauge::read()
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
+    MIR changes with no claim: `depot::gauge::read` (src/lib.rs:3): the full compare: `#[same(depot::gauge::read)] fn read_same() {}`; a difference: `#[change(depot::gauge::read)] fn read_change() -> bool { … }` or `#[different(depot::gauge::read)] fn read_different() -> bool { … }`
+  changed lines: 2; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
+  real edits:
+  item `depot::gauge::LIMIT`:
+  ◆ f1 replace (Semilla; R120.7-1, a changed declaration with the same type by the compiler; the uses with a MIR change are its bodies): value of `depot::gauge::LIMIT` changed: 3 → 4 (the public API can change: a different crate can use the item) [semantics · code different]
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.changed(after::depot::gauge::LIMIT, "");`
+      affected bodies: depot::gauge::read
+      through: `depot::gauge::LIMIT` (1 body)
+      graph: same graph (the edit keeps the control flow)
+      ! public API: the compare does not cover the code of a different crate
+  cover: each of the 2 changed line(s) is in a fact
+  map check: 1 compiled difference(s): 0 direct, 1 indirect, 0 with no cause in the source; 0 mismatch(es)
+    indirect: `depot::gauge::read` (src/lib.rs:3): possible cause f1 (the body names a changed symbol)
+  control flow: 1 body
+    depot::gauge::read (src/lib.rs:3): same graph; reads a changed constant: `depot::gauge::LIMIT` (3 → 4); MIR changes
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 2 proposed by Semilla (1 statement)
+=== positions
+◆ f1 replace (Semilla; R120.7-1, a changed declaration with the same type by the compiler; the uses with a MIR change are its bodies): value of `depot::gauge::LIMIT` changed: 3 → 4 (the public API can change: a different crate can use the item) [semantics · code different]
+    lines: src/lib.rs:2, src/lib.rs:-2

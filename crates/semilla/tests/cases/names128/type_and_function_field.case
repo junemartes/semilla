@@ -1,0 +1,63 @@
+note: design 128 (R128-15): a struct with the name of a function: the field has the plain path, and its kind comes from the compiler
+=== both Cargo.toml
+[package]
+name = "depot"
+version = "0.1.0"
+edition = "2021"
+=== old src/lib.rs
+pub struct Gauge {
+    pub level: i16,
+}
+
+#[allow(non_snake_case)]
+pub fn Gauge() -> u8 {
+    0
+}
+
+pub fn read(gauge: &Gauge) -> i64 {
+    i64::from(gauge.level)
+}
+=== new src/lib.rs
+pub struct Gauge {
+    pub level: i32,
+}
+
+#[allow(non_snake_case)]
+pub fn Gauge() -> u8 {
+    0
+}
+
+pub fn read(gauge: &Gauge) -> i64 {
+    i64::from(gauge.level)
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
+    MIR changes with no claim: `depot::read` (src/lib.rs:10): a type of the signature changes (the type `Gauge` changes: `depot::Gauge`: `level: i16` → `level: i32`): `#[same(depot::read)] fn read(gauge_before: &before::depot::Gauge, gauge_after: &after::depot::Gauge) -> bool { !(same(gauge_before, … (124 characters more; `semilla expand --step 0` shows the full line) …d)] fn read_change() -> bool { … }` or `#[different(depot::read)] fn read_different() -> bool { … }`
+  changed lines: 2; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 1 in the section of R92.4-1
+  real edits:
+  item `depot::Gauge.level`:
+  ◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): type of `depot::Gauge.level`: `i16` → `i32` (the public API can change: a different crate can use the item) [declaration · code different]
+      proposed by Semilla, not confirmed by the agent: a new shape of the data: a field, a variant, or the members of a type change; Semilla does not derive the relation of the old and the new values; to confirm it: `s.changed("depot::Gauge.level", "");`
+      affected bodies: depot::read
+      through: `depot::Gauge` (1 body), `depot::Gauge.level` (1 body), `depot::read` (1 body)
+      graph: no graph change of its own
+      ! public API: the compare does not cover the code of a different crate
+  compiled code that changes with no edit:
+  body `depot::read` (src/lib.rs:10): graph: 1 changed call target (`num::<impl From<i16> for i64>::from` → `num::<impl From<i32> for i64>::from`) (no entry: no changed node, R98.4-1); the compiled code of the body is in the list of f1
+      control flow: ~ call `num::<impl From<i16> for i64>::from` → `num::<impl From<i32> for i64>::from` (src/lib.rs:-11, src/lib.rs:11)
+  cover: each of the 2 changed line(s) is in a fact
+  map check: 1 compiled difference(s): 0 direct, 1 indirect, 0 with no cause in the source; 0 mismatch(es)
+    indirect: `depot::read` (src/lib.rs:10): possible cause f1 (the body names a changed symbol)
+  control flow: 1 body
+    depot::read (src/lib.rs:10): same structure: 1 changed call target; no edit in the body; MIR changes
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 2 proposed by Semilla (1 statement)
+=== positions
+◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): type of `depot::Gauge.level`: `i16` → `i32` (the public API can change: a different crate can use the item) [declaration · code different]
+    lines: src/lib.rs:2, src/lib.rs:-2

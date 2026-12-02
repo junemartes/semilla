@@ -52,7 +52,12 @@ struct Causes<'a> {
     verdicts: &'a BTreeMap<String, Vec<(String, crate::equiv::Verdict)>>,
     /// [R128-11] The names of the bodies whose MIR texts differ.
     texts_differ: BTreeSet<&'a str>,
+    /// [R128-16] The macro calls that only move.
+    moved: crate::moves::MovedCalls,
 }
+
+/// [R128-16] The reason of a body whose compiled code changes only by the place of a macro call.
+const ONLY_PLACE: &str = "only the position changes: each changed element comes from a macro call that moves, and the compiler makes the place of the call in its code (R128-16)";
 
 /// [R120.2-1] The edits of one entry and the items that they change on each side: the item of
 /// each edit that can change a definition for its users (rule 1 of the symbol links), and each
@@ -597,6 +602,14 @@ impl Causes<'_> {
             found.causes = own;
             return found;
         }
+        // [R128-16] A body with no edit whose changed elements each come from a macro call that
+        // moves (`line!()`, the descriptor of `#[test]`): the edit above the call moves it, and the
+        // compiler writes the new place. No entry changes the code.
+        if body.elements.as_ref().is_some_and(|diff| self.moved.only(diff)) {
+            found.class = CauseClass::Build;
+            found.by = ONLY_PLACE.into();
+            return found;
+        }
         let (causes, by) = self.indirect(&key);
         if !causes.is_empty() {
             found.class = CauseClass::Indirect;
@@ -604,6 +617,12 @@ impl Causes<'_> {
             found.by = by.join("; ");
             return found;
         }
+        self.outside(body, found)
+    }
+
+    /// The class of a difference with no edit and no cause in the map: a changed build input, or
+    /// no class.
+    fn outside(&self, body: &crate::BodyComparison, mut found: CompiledDifference) -> CompiledDifference {
         let builds: Vec<String> = self.facts.iter().filter(|fact| build_input(fact)).map(|fact| fact.id.clone()).collect();
         found.class = CauseClass::Build;
         if matches!(body.status, crate::BodyStatus::Different { cfg_changed: true }) {
@@ -703,6 +722,7 @@ pub(crate) fn apply(input: &crate::StepInput, outcome: &mut crate::StepOutcome) 
             .filter(|body| !matches!(body.status, crate::BodyStatus::Equal { .. }))
             .map(|body| body.name.as_str())
             .collect(),
+        moved: crate::moves::MovedCalls::of_step(outcome.macros.as_deref()),
     };
     let differences: Vec<CompiledDifference> = outcome
         .bodies
@@ -719,30 +739,65 @@ pub(crate) fn apply(input: &crate::StepInput, outcome: &mut crate::StepOutcome) 
         differences,
         ..CompiledCauses::default()
     };
+    let parts = statement_parts(outcome, flow, &compiled);
+    for (statement, part) in outcome.report.method_calls.iter_mut().zip(parts) {
+        statement.causes = part;
+    }
+    let compiled = placed_entries(&mut outcome.report.facts, compiled);
+    outcome.report.compiled = Some(caused_type_changes(&mut outcome.report.facts, compiled));
+}
+
+/// [R106.22-1] The causes of each statement of the report, from the classes of the compiled
+/// differences.
+fn statement_parts(outcome: &crate::StepOutcome, flow: &FlowReport, compiled: &CompiledCauses) -> Vec<String> {
     let one_side: BTreeSet<&str> = outcome
         .bodies
         .iter()
         .filter(|body| matches!(body.status, crate::BodyStatus::BeforeOnly | crate::BodyStatus::AfterOnly))
         .map(|body| body.name.as_str())
         .collect();
-    let parts: Vec<String> = outcome
+    outcome
         .report
         .method_calls
         .iter()
         .map(|statement| {
             Statement {
-                facts,
+                facts: &outcome.report.facts,
                 flow,
-                compiled: &compiled,
+                compiled,
                 one_side: &one_side,
             }
             .causes(&statement.id)
         })
+        .collect()
+}
+
+/// [R128-16] An entry of the compiled code of bodies with no edit, whose bodies each change only
+/// by the place of a macro call, has its cause: the spotlight goes, and the note names the cause.
+fn placed_entries(facts: &mut [Fact], compiled: CompiledCauses) -> CompiledCauses {
+    let placed: BTreeSet<&str> = compiled
+        .differences
+        .iter()
+        .filter(|found| found.by == ONLY_PLACE)
+        .map(|found| found.body.as_str())
         .collect();
-    for (statement, part) in outcome.report.method_calls.iter_mut().zip(parts) {
-        statement.causes = part;
+    let explained = |fact: &&mut Fact| {
+        fact.spotlight
+            && fact.reason.is_none()
+            && fact.category == semilla_core::Category::Indirect
+            && !fact.affected.is_empty()
+            && fact.affected.iter().all(|body| placed.contains(body.as_str()))
+    };
+    for fact in facts.iter_mut().filter(explained) {
+        fact.spotlight = false;
+        fact.spotlight_why = None;
+        let text = format!("the cause: {ONLY_PLACE}");
+        fact.note = Some(match fact.note.take() {
+            Some(note) => format!("{note}; {text}"),
+            None => text,
+        });
     }
-    outcome.report.compiled = Some(caused_type_changes(&mut outcome.report.facts, compiled));
+    compiled
 }
 
 /// [R128-14] An entry "type change" is a change of a declaration, and its compare reads the

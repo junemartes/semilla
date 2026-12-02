@@ -1,0 +1,65 @@
+note: design 128 (R128-15, R128-16, control of the names): a struct and a macro with one name are in two namespaces, also before; the body changes only by the line of the macro call
+=== both Cargo.toml
+[package]
+name = "depot"
+version = "0.1.0"
+edition = "2021"
+=== old src/lib.rs
+pub struct gauge;
+
+macro_rules! gauge {
+    () => {
+        line!()
+    };
+}
+
+pub fn read() -> u32 {
+    gauge!()
+}
+=== new src/lib.rs
+// A note.
+pub struct gauge;
+
+macro_rules! gauge {
+    () => {
+        line!()
+    };
+}
+
+pub fn read() -> u32 {
+    gauge!()
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
+    MIR changes with no claim: `depot::read` (src/lib.rs:10): the full compare: `#[same(depot::read)] fn read_same() {}`; a difference: `#[change(depot::read)] fn read_change() -> bool { … }` or `#[different(depot::read)] fn read_different() -> bool { … }`
+  changed lines: 1; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 1; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 1 (1 statement); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 1 open difference(s) (R119-10); changed nodes: 0 in 2 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
+  real edits:
+  file `src/lib.rs`:
+  ◆ f2 replace (Semilla; R90.3-2, no changed node (the fact of today)): comment in `src/lib.rs`: added `// A note.` [docs · no code]
+      proposed by Semilla, not confirmed by the agent: a self-contained edit with no change of the compiled code; to confirm it: `s.changed("src/lib.rs", "");`
+  compiled code that changes with no edit:
+  item `depot::read`:
+  ◆ f1 replace (Semilla; R92.4-1, no node and no changed line of its own): the compiled code of `depot::read` changes with no edit at its place: `gauge!()` [indirect · code different]
+      proposed by Semilla, not confirmed by the agent: compiled code that changes with no edit at its place: no changed line of its own (R92.4-1)
+      affected bodies: depot::read
+      graph: same graph (the edit keeps the control flow)
+      note: lines 11; the cause: only the position changes: each changed element comes from a macro call that moves, and the compiler makes the place of the call in its code (R128-16)
+  cover: each of the 1 changed line(s) is in a fact
+  map check: 1 compiled difference(s): 0 direct, 0 indirect, 1 with no cause in the source; 0 mismatch(es)
+    no cause in the source: `depot::read` (src/lib.rs:10): only the position changes: each changed element comes from a macro call that moves, and the compiler makes the place of the call in its code (R128-16)
+  control flow: 1 body
+    depot::read (src/lib.rs:10): same graph; no edit in the body; MIR changes
+  expanded code with no entry: open: no source edit: the call moves from src/lib.rs:10 to src/lib.rs:11, and code that the compiler makes at a call can hold the place of the call (R119-13; chain: gauge! (src/lib.rs:4)): `10u32` → `11u32` in the expanded code of `gauge!` at src/lib.rs:11 (R119-10)
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+remaining diff: 0 hunk(s), 0 of 1 changed line(s) with no proposal; 1 proposed by Semilla (1 statement)
+=== positions
+◆ f2 replace (Semilla; R90.3-2, no changed node (the fact of today)): comment in `src/lib.rs`: added `// A note.` [docs · no code]
+    lines: src/lib.rs:1
+◆ f1 replace (Semilla; R92.4-1, no node and no changed line of its own): the compiled code of `depot::read` changes with no edit at its place: `gauge!()` [indirect · code different]
+    no position

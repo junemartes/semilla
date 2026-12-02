@@ -2170,8 +2170,12 @@ fn impl_items_key(path: &str) -> Option<String> {
 /// the plain path `P` too, which only [`twin_keys`] makes.
 pub(crate) fn twin_text(ws: &Workspace, path: &str) -> Option<(String, Option<String>)> {
     let base = twin_base(path)?;
-    ws.items.get(base)?;
     let item = ws.items.get(path)?;
+    // [R128-15] A type with the name of a function is no twin of it: the two are in two
+    // namespaces.
+    ws.items
+        .get(base)
+        .filter(|plain| plain.kind.is_type_space() == item.kind.is_type_space())?;
     // The `cfg` attributes of the item, as the source writes them. They come from the
     // attribute nodes of the item, and the body comes from the body node (design 57.2): a
     // filter of the source lines is never the text of a fact.

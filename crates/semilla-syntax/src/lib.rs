@@ -516,6 +516,34 @@ mod tests {
     }
 
     #[test]
+    fn a_module_and_a_function_with_one_name_are_no_twins() {
+        let src = "pub mod gauge {\n    pub fn probe() {}\n}\n\npub fn gauge() {}\n\npub struct Level {\n    pub at: u8,\n}\n\n#[allow(non_snake_case)]\npub fn Level() {}\n\n#[cfg(unix)]\nmod sys {}\n#[cfg(not(unix))]\nmod sys {}\npub const sys: u8 = 0;\n";
+        let (_dir, ws) = workspace(&[("Cargo.toml", MANIFEST), ("src/lib.rs", src)]);
+        let paths: Vec<&str> = ws.items.keys().map(String::as_str).collect();
+        // The module, the struct, and their children keep the paths of the compiler; the value
+        // with the name of a type gets the number after the numbers of the types.
+        for expected in [
+            "demo::gauge",
+            "demo::gauge::probe",
+            "demo::gauge#1",
+            "demo::Level",
+            "demo::Level.at",
+            "demo::Level#1",
+            "demo::sys#0",
+            "demo::sys#1",
+            "demo::sys#2",
+        ] {
+            assert!(paths.contains(&expected), "missing {expected}: {paths:?}");
+        }
+        assert_eq!(ws.items["demo::gauge"].kind, ItemKind::Mod);
+        assert_eq!(ws.items["demo::gauge#1"].kind, ItemKind::Fn);
+        assert!(
+            !paths.contains(&"demo::gauge#0::probe") && !paths.contains(&"demo::Level#0.at"),
+            "{paths:?}"
+        );
+    }
+
+    #[test]
     fn cfg_twins_get_distinct_paths() {
         let src = |win: &str| {
             format!(

@@ -54,6 +54,7 @@ impl Check {
             comments: self.comments.clone(),
             verdicts: &self.verdicts,
             texts_differ: BTreeSet::new(),
+            moved: crate::moves::MovedCalls::default(),
         }
         .indirect(&Key {
             name: "depot::use_a",

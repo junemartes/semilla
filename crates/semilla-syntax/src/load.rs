@@ -49,6 +49,15 @@ pub enum ItemKind {
     Other,
 }
 
+impl ItemKind {
+    /// [R128-15] True for a module or a type: an item of the type namespace of Rust, whose path
+    /// is the start of the path of each child. Such an item has no compiled body of its own.
+    #[must_use]
+    pub fn is_type_space(self) -> bool {
+        matches!(self, ItemKind::Mod | ItemKind::Struct | ItemKind::Enum | ItemKind::Trait | ItemKind::Type)
+    }
+}
+
 /// One item of the workspace.
 #[derive(Clone, Debug, Serialize)]
 pub struct Item {
@@ -957,12 +966,24 @@ fn name_of(node: &impl ast::HasName) -> String {
     node.name().map_or_default(|name| name.text().to_string())
 }
 
-/// The name that an item gets in its module (the last path segment), and the names of the
-/// methods of an impl (with their owner). Twins have the same name.
-fn sibling_names(item: &ast::Item) -> Vec<String> {
+/// [R128-15] The namespace of a name of an item list, as the compiler has it. A module and a
+/// type are in the type namespace; a function, a constant, and a static are in the value
+/// namespace. Each other name has a form of its own (`name!`, `impl X`, `X::m`,
+/// `extern crate x`), so the form keeps it apart.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+pub(crate) enum Space {
+    Type,
+    Value,
+    Own,
+}
+
+/// The name that an item gets in its module (the last path segment) with its namespace, and the
+/// names of the methods of an impl (with their owner). Twins have the same name in the same
+/// namespace.
+fn sibling_names(item: &ast::Item) -> Vec<(Space, String)> {
     match item {
-        ast::Item::Module(value) => vec![name_of(value)],
-        ast::Item::Fn(value) => vec![name_of(value)],
+        ast::Item::Module(value) => vec![(Space::Type, name_of(value))],
+        ast::Item::Fn(value) => vec![(Space::Value, name_of(value))],
         ast::Item::Impl(value) => {
             let owner = impl_owner(value);
             let mut names = vec![format!("impl {owner}")];
@@ -975,18 +996,26 @@ fn sibling_names(item: &ast::Item) -> Vec<String> {
                     .filter_map(|member| member_name(member.syntax()))
                     .map(|name| format!("{owner}::{name}")),
             );
-            names
+            names.into_iter().map(|name| (Space::Own, name)).collect()
         }
-        ast::Item::Struct(value) => vec![name_of(value)],
-        ast::Item::Enum(value) => vec![name_of(value)],
-        ast::Item::Trait(value) if value.eq_token().is_none() => vec![name_of(value)],
-        ast::Item::Const(value) => vec![const_name(value)],
-        ast::Item::Static(value) => vec![name_of(value)],
-        ast::Item::TypeAlias(value) => vec![name_of(value)],
+        ast::Item::Struct(value) => vec![(Space::Type, name_of(value))],
+        ast::Item::Enum(value) => vec![(Space::Type, name_of(value))],
+        ast::Item::Trait(value) if value.eq_token().is_none() => vec![(Space::Type, name_of(value))],
+        ast::Item::Const(value) => vec![(Space::Value, const_name(value))],
+        ast::Item::Static(value) => vec![(Space::Value, name_of(value))],
+        ast::Item::TypeAlias(value) => vec![(Space::Type, name_of(value))],
         // A macro definition (`macro_rules! name`). A macro call is not a twin of a definition
         // (batch 6b, part 2): the loader gives each call its own number.
-        ast::Item::MacroRules(value) => vec![format!("{}!", name_of(value))],
-        other => other_name(other).into_iter().collect(),
+        ast::Item::MacroRules(value) => vec![(Space::Own, format!("{}!", name_of(value)))],
+        other => other_name(other).into_iter().map(|name| (other_space(other), name)).collect(),
+    }
+}
+
+/// The namespace of a name that [`other_name`] gives: a union and a trait alias are types.
+fn other_space(item: &ast::Item) -> Space {
+    match item {
+        ast::Item::Union(_) | ast::Item::Trait(_) => Space::Type,
+        _ => Space::Own,
     }
 }
 
@@ -1159,17 +1188,30 @@ fn without_arguments(path: &SyntaxNode) -> String {
 }
 
 /// Gives each twin name of one item list its suffix (`#0`, `#1`, …) in source order.
+///
+/// [R128-15] Twins are two items with one name in one namespace, as the compiler has them (two
+/// definitions under `cfg`). A module and a function with one name are two items with two
+/// paths of the compiler: each child of the module has the plain path (`k::gauge::probe`). The
+/// item tree has one key for each item, and the key of a module or a type is the start of the
+/// path of each child, so the module or the type keeps the plain path, and the function, the
+/// constant, or the static gets the number after the numbers of the types (`k::gauge#1`). The
+/// name of its compiled body has no number (`checks::body_renames`).
 struct Twins {
-    count: BTreeMap<String, usize>,
-    seen: BTreeMap<String, usize>,
+    count: BTreeMap<(Space, String), usize>,
+    seen: BTreeMap<(Space, String), usize>,
 }
 
 impl Twins {
     fn new(items: &[ast::Item]) -> Twins {
-        Twins::from_names(items.iter().flat_map(sibling_names))
+        Twins::with_spaces(items.iter().flat_map(sibling_names))
     }
 
+    /// The twins of a list of names with a form of their own (the members of a block).
     fn from_names(names: impl Iterator<Item = String>) -> Twins {
+        Twins::with_spaces(names.map(|name| (Space::Own, name)))
+    }
+
+    fn with_spaces(names: impl Iterator<Item = (Space, String)>) -> Twins {
         let mut count = BTreeMap::new();
         for name in names {
             *count.entry(name).or_default() += 1;
@@ -1180,13 +1222,25 @@ impl Twins {
         }
     }
 
-    /// The name with its twin suffix, if it has twins. Call it once for each item, in order.
+    /// The count of the items with one name in one namespace.
+    fn count(&self, space: Space, name: &str) -> usize {
+        self.count.get(&(space, name.to_string())).copied().unwrap_or(0)
+    }
+
+    /// The name of an item with a form of its own, with its twin suffix.
     fn name(&mut self, name: &str) -> String {
-        if self.count.get(name).copied().unwrap_or(0) < 2 {
+        self.name_in(Space::Own, name)
+    }
+
+    /// The name with its twin suffix, if it has twins in its namespace, or if it is a value
+    /// with the name of a type. Call it once for each item, in order.
+    fn name_in(&mut self, space: Space, name: &str) -> String {
+        let types = if space == Space::Value { self.count(Space::Type, name) } else { 0 };
+        if self.count(space, name) < 2 && types == 0 {
             return name.to_string();
         }
-        let index = self.seen.entry(name.to_string()).or_default();
-        let named = format!("{name}#{index}");
+        let index = self.seen.entry((space, name.to_string())).or_default();
+        let named = format!("{name}#{}", types + *index);
         *index += 1;
         named
     }
