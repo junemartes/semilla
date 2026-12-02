@@ -364,6 +364,7 @@ impl Db {
         let started = std::time::Instant::now();
         let result = (|| -> Result<()> {
             let txn = self.env.begin_rw_txn()?;
+            semilla_core::timing::add(DB_WAIT_PHASE, started);
             let table = txn.open_table(None)?;
             for (at, (kind, key, format, payload)) in entries.iter().enumerate() {
                 txn.put(&table, Db::key(*kind, key), join_value(format, key, payload), libmdbx::WriteFlags::UPSERT)?;
@@ -372,11 +373,22 @@ impl Db {
                 #[cfg(not(test))]
                 let _ = at;
             }
+            let commit = std::time::Instant::now();
             txn.commit()?;
+            semilla_core::timing::add(DB_COMMIT_PHASE, commit);
             Ok(())
         })();
         semilla_core::timing::add(DB_PHASE, started);
         semilla_core::timing::count(DB_PHASE, "entries written", entries.len() as u64);
+        semilla_core::timing::count(DB_PHASE, "write transactions", 1);
+        semilla_core::timing::count(
+            DB_PHASE,
+            "bytes written",
+            entries
+                .iter()
+                .map(|(_, key, format, payload)| (key.len() + format.len() + payload.len()) as u64)
+                .sum(),
+        );
         result
     }
 }
@@ -582,6 +594,12 @@ fn split_value(value: &[u8]) -> ValueParts<'_> {
 
 /// The phase name of the database in the timing lines.
 pub(crate) const DB_PHASE: &str = "the database of the store";
+
+/// The phase name of the wait for the start of a write transaction (one writer at a time).
+pub(crate) const DB_WAIT_PHASE: &str = "the database of the store: the start of a write transaction";
+
+/// The phase name of the commits of the write transactions.
+pub(crate) const DB_COMMIT_PHASE: &str = "the database of the store: the commits";
 
 /// [R88.6-1] The phase name of the counts of the new work of a command in the timing lines:
 /// the bodies from the index and the bodies decoded, the files from the store and the files
@@ -808,53 +826,89 @@ pub(crate) fn resolve_bodies(db: &Arc<Db>, file: &Path, keys: &Path) -> Result<(
 
 /// [R99.8-1] Writes the new records of a record file into the store: the payload is the item list
 /// of the places of a record (`relocate::Used`), then the record; a record with no item list
-/// does not go into the store. [R93.7-1] A batch of 4 MB is one write transaction. [R96.9-2] In a
-/// command, the work runs in a thread of its own (the end of the command waits for it): the
-/// unit task does not wait for the walk of each new record. A key that is not in the store yet
-/// is not in the file of the known keys of a later build, so that build prints its record.
+/// does not go into the store. [R93.7-1] A batch of 4 MB is one write transaction. [R96.9-2,
+/// R127-10] In a command, the work goes to the writer thread (the end of the command waits for
+/// it): the unit task does not wait for the walk of each new record. A key that is not in the
+/// store yet is not in the file of the known keys of a later build, so that build prints its
+/// record.
 fn store_fresh(db: &Arc<Db>, table: semilla_normal::anchors::Table, fresh: Vec<(String, String)>) {
     if fresh.is_empty() {
         return;
     }
-    let work = move |db: &Db| {
-        let mut puts: Vec<Put> = Vec::new();
-        let mut waiting = 0usize;
-        for (key, text) in fresh {
-            let Some(used) = crate::relocate::used(&text, &table) else { continue };
-            let Ok(head) = serde_json::to_string(&used) else { continue };
-            let mut payload = head.into_bytes();
-            payload.push(b'\n');
-            payload.extend_from_slice(text.as_bytes());
-            waiting += payload.len();
-            puts.push((Kind::Body, format!("{BODY_PHASE} {key}"), BODY_FORMAT, payload));
-            if waiting > MOST_WAITING {
-                let _ = db.put(&std::mem::take(&mut puts));
-                waiting = 0;
-            }
-        }
-        let _ = db.put(&puts);
-    };
     if !ASYNC_WRITES.load(std::sync::atomic::Ordering::SeqCst) {
-        work(db);
+        write_fresh(db, &table, fresh);
         return;
     }
-    let db = db.clone();
-    let write = std::thread::spawn(move || {
-        let _span = semilla_core::tasks::span("the write of the new body records");
-        work(&db);
-    });
-    BODY_WRITES.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(write);
+    send_write(WriteWork::Bodies(db.clone(), table, fresh));
 }
 
-/// [R99.8-1] The writes of new body records that run in their own threads.
-static BODY_WRITES: Mutex<Vec<std::thread::JoinHandle<()>>> = Mutex::new(Vec::new());
+/// [R99.8-1] The write of the new records of a record file (see [`store_fresh`]).
+fn write_fresh(db: &Db, table: &semilla_normal::anchors::Table, fresh: Vec<(String, String)>) {
+    let mut puts: Vec<Put> = Vec::new();
+    let mut waiting = 0usize;
+    for (key, text) in fresh {
+        let Some(used) = crate::relocate::used(&text, table) else { continue };
+        let Ok(head) = serde_json::to_string(&used) else { continue };
+        let mut payload = head.into_bytes();
+        payload.push(b'\n');
+        payload.extend_from_slice(text.as_bytes());
+        waiting += payload.len();
+        puts.push((Kind::Body, format!("{BODY_PHASE} {key}"), BODY_FORMAT, payload));
+        if waiting > MOST_WAITING {
+            let _ = db.put(&std::mem::take(&mut puts));
+            waiting = 0;
+        }
+    }
+    let _ = db.put(&puts);
+}
 
-/// [R99.8-1] Waits for each write of new body records: the file of the known keys of a build
-/// then has each record of the builds before it, and the end of a command has each write.
+/// [R127-10] One write of the store on the writer thread, or the wait for the writes before it.
+enum WriteWork {
+    /// The new body records of a record file (see [`store_fresh`]).
+    Bodies(Arc<Db>, semilla_normal::anchors::Table, Vec<(String, String)>),
+    /// The writer thread answers when each write before it is done.
+    Done(std::sync::mpsc::Sender<()>),
+}
+
+/// [R127-10] The writer thread of the new body records: libmdbx has one write transaction at a
+/// time, so one thread does these writes of a command in order. A thread for each write waited for the
+/// write transaction of the others: the time of the store in the timing lines was mostly that
+/// wait, and it changed with the count of the threads that waited at the same time.
+static WRITER: std::sync::OnceLock<std::sync::mpsc::Sender<WriteWork>> = std::sync::OnceLock::new();
+
+/// [R127-10] Gives a write to the writer thread (the first write starts the thread).
+fn send_write(work: WriteWork) {
+    let writer = WRITER.get_or_init(|| {
+        let (sender, receiver) = std::sync::mpsc::channel::<WriteWork>();
+        std::thread::spawn(move || run_writes(&receiver));
+        sender
+    });
+    let _ = writer.send(work);
+}
+
+/// [R127-10] The loop of the writer thread: each write in the order of the channel.
+fn run_writes(receiver: &std::sync::mpsc::Receiver<WriteWork>) {
+    semilla_core::timing::count(DB_PHASE, "writer threads", 1);
+    for work in receiver {
+        match work {
+            WriteWork::Bodies(db, table, fresh) => {
+                let _span = semilla_core::tasks::span("the write of the new body records");
+                write_fresh(&db, &table, fresh);
+            }
+            WriteWork::Done(answer) => {
+                let _ = answer.send(());
+            }
+        }
+    }
+}
+
+/// [R99.8-1, R127-10] Waits for each write of the writer thread: the file of the known keys of a
+/// build then has each record of the builds before it, and the end of a command has each write.
 pub(crate) fn join_body_writes() {
-    let writes = std::mem::take(&mut *BODY_WRITES.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
-    for write in writes {
-        let _ = write.join();
+    let Some(writer) = WRITER.get() else { return };
+    let (answer, done) = std::sync::mpsc::channel();
+    if writer.send(WriteWork::Done(answer)).is_ok() {
+        let _ = done.recv();
     }
 }
 
@@ -1175,11 +1229,11 @@ type IndexMemo = Mutex<BTreeMap<PathBuf, ([u64; 3], Arc<semilla_normal::index::U
 /// file: the state of the file (as in the database) and the index.
 static INDEXED: IndexMemo = Mutex::new(BTreeMap::new());
 
-/// [R96.9-2] The writes of the store that run in their own threads.
+/// [R96.9-2] The writes of the index that run in their own threads.
 static WRITES: Mutex<Vec<std::thread::JoinHandle<()>>> = Mutex::new(Vec::new());
 
-/// [R96.9-2] Waits for each write of the store that runs in its own thread. The end of each
-/// command calls it.
+/// [R96.9-2, R127-10] Waits for each write of the writer thread and for each write of the index.
+/// The end of each command calls it.
 pub(crate) fn join_writes() {
     join_body_writes();
     let writes = std::mem::take(&mut *WRITES.lock().unwrap_or_else(std::sync::PoisonError::into_inner));

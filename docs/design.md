@@ -15916,6 +15916,132 @@ verified).
   noise).
 
 
+### 127.5 The key of a body with no spans in its hashes, and one writer of the store
+
+**Where the new records of step N+1 come from** (num-traits, the edit at `src/bounds.rs:28` in
+the plain method `min_value` of `impl<T: Bounded> LowerBounded for T`; a driver with a line of
+diagnostics for each input of each key, cold step then step N+1; each unit of step N+1 compared
+with the unit of the new tree of the cold step). The key of part 4 gives 6172 keys, 5319 equal
+and 853 new:
+
+- 595 bodies of `tests/cast.rs` (an integration test): the hash of the unit changes. The unit
+  hash has the interface of the library, and the interface has the MIR hash of each constant. The
+  stable hash of a span of rustc is relative to its item only when the item holds the span. The
+  constants that a macro makes (`min_value::MIN`) have spans of the macro definition, below the
+  edit: their hash has the absolute line. 369 of the 595 also have a changed place of a named
+  definition of the library (an absolute place in `src/bounds.rs`).
+- 250 bodies of the impls that a macro of `bounds.rs` makes: their own MIR hash and HIR hash
+  change, for the same cause. Their places (relative to their items, R99.8-1) do not change.
+- 6 bodies: only the hash of the reached items. 2 bodies: the edited body.
+
+So the hypothesis of 127.4 (the reached items) explains 6 of 853. The split of a record by its
+reach (the brief of this part) gains little, and it is not built (Decided by Claude).
+
+**The write of the store in a cold step** (winnow, two runs of this change with new counts, load
+25 and 12): 154 write transactions, 598 MB, 13874 entries. The line "the database of the store"
+(42.4 s and 32.7 s) is a sum over the threads: of it, 28.6 s and 20.4 s is the wait for the start
+of a write transaction (libmdbx has one writer at a time), and 1.1 s and 1.0 s the commits. The
+68 writes of new body records (one thread for each record file) run from 16.7 s to 92.8 s of a
+133 s step (union 15.2 s): they are not on the path of the answer. The factor 2 between equal
+runs is the count of threads that wait at the same time. The write of the step result (95 MB) is
+0.9 s at the end of the step.
+
+**The records of a unit after an edit** (the expansions, the expanded code with its origins, the
+front end record): the compiler gives no key of one expansion. The hash of an expansion
+(`ExpnHash`) is the hash of its data (the kind, the parent, the call site, the definition site)
+and a counter: it has no token of the input or of the output. The expansion is no query of the
+incremental system. A key from the text of a call and of its macro would be a guess of Semilla,
+not a fact of the compiler. Not corrected.
+
+**The rules.**
+
+1. [R127-9] **The MIR and the HIR in the key of a body have no spans.** The key hashes the MIR of
+   the body, of its promoted constants, and of each reached local item, and the HIR of its owner
+   (its node and its bodies), with the hash of the spans off (`while_hashing_spans(false)`): the
+   place of each span of a record is the places part of the key, relative to its item (R99.8-1),
+   with the chain of its macro calls and the definition of each macro. The interface of a crate
+   (R93.3-1) reads the same MIR hash. A line above a macro definition then keeps the key of each
+   body that the macro makes; a line in the definition changes the places of each such body (a
+   new key). A value with a line in it (a panic location, a test descriptor) is a part of the MIR
+   or the HIR, so its body gets a new key. The HIR hash is made one time for each owner in a
+   compile.
+2. [R127-10] **One writer thread writes the new body records of a command.** The new body
+   records of each record file go to one thread through a channel, in order. The index entries of
+   a folder keep a thread of their own: a first form gave them to the writer thread too, and the
+   wait of the clean of the store for the body records then waited for an index write too (the
+   warm step of winnow: 3.8 to 15.3 s). A wait for the body records (the file of the known keys of a build, the end of a command)
+   sends a mark through the channel and waits for its answer. Each write is a write transaction
+   as before (a batch of 4 MB, R93.7-1): a stop of the process keeps each committed transaction,
+   and a stop in a transaction leaves the old state (R88.4-2). New counts in the timing lines:
+   the write transactions and their bytes, the start of a write transaction, and the commits.
+3. [R127-11] **`status` with no wait prints the state of the store at the start of the
+   command** (Decided by Claude). The command with no stored result for the change set puts a
+   job in the queue and starts the worker, then computes phase 1, then reads the stored result. A
+   worker that ends each part from the store (the stored build pass, the stored compare) could end
+   before that read, and the same store gave "phase 1 (computed now) … not checked on this
+   machine" or "ready … phase 2 (computed on this machine)" by the speed of the machine (the test
+   of T6 in `e2e.rs` under load). Now the command reads the stored result before it starts a job,
+   and the state after its own job is "queued" with no second read. Reason: the output then is a
+   function of the store at the start, and a job that the command starts is never in its own
+   output; `--wait` and `status` with no flag wait for the result as before. The same race was in
+   each test that reads `status --no-wait` after a check starts (`e2e.rs`: the tests of batch 5k
+   B7, of the exit code with no stored result, and of a copy with another cache); the rule
+   removes it for each one.
+
+
+**The guard** (`body_keys.rs`, `pipeline96.rs`).
+
+- `a_change_of_an_input_gives_a_new_key_and_an_equal_tree_gives_pointers`: a line in a body above
+  a macro definition keeps the keys of the two bodies of the macro and gives the edited body a new
+  key; a line in the macro definition gives a new key. A changed callee still gives its caller a
+  new key (R93.3-1, the same test). Mutation: the hash of the spans on (the test fails at the key
+  of `keys::one`).
+- `a_line_above_a_macro_definition_keeps_the_stored_records_of_the_bodies_of_the_macro`: the
+  crate with one macro and four calls, and a function above the macro. Step N+1 (a line in the
+  function): 14 key runs, 3 printed bodies, 8 pointers, 2 new records. Mutation: the hash of the
+  spans on gives 11 printed bodies, 0 pointers, 10 new records (the test fails). The cold step
+  has one writer thread; mutation (a thread for each write) gives 4 (the test fails).
+- Not guarded by a count: the walk of the drop glue (R127-4), a read of the store by
+  `expand --macros`, the count of the write transactions (it depends on the order of the writes).
+
+**The measure** (the main at the start / this change, in turn, on 4 pinned CPUs; seconds, median
+of 3 for the warm step, step N+1, and the fast warm step, one run for the other kinds; the
+1-minute load average 4 to 53 from other work, so a difference below about 30 % is noise). The
+"now" binary of this table has the first form of R127-10 (the index writes on the writer thread):
+its warm step of winnow (15.3 s) and its fast warm step of itertools (12.8 s) wait about 10 s at
+the end of the step for that defect. With the final form, the warm step of winnow is 8.8, 5.3, and
+5.2 s (the end of the step command 3.2, 1.9, 0.3 s; load 12 to 20), and the fast warm step 6.2 and
+7.6 s.
+
+| pull request | fast warm: answer | step N+1 | new records of N+1 | cargo check of N+1 | warm | cold |
+|---|---|---|---|---|---|---|
+| bitflags | 0.57 / 0.89 | 4.3 / 3.4 | 325 / 95 | 0.31 to 0.36 | 0.44 / 0.45 | 17.1 / 16.3 |
+| hashbrown | 4.3 / 3.0 | 10.0 / 9.8 | 1441 / 1162 | 0.46 to 0.60 | 1.14 / 1.11 | 29.8 / 21.5 |
+| indexmap | 4.4 / 1.6 | 8.7 / 8.0 | 426 / 350 | 0.53 to 0.89 | 0.94 / 1.30 | 39.3 / 43.1 |
+| uuid | 1.8 / 1.5 | 4.5 / 4.7 | 137 / 137 | 0.69 to 0.87 | 1.09 / 1.05 | 46.3 / 45.9 |
+| num-traits | 1.2 / 1.8 | 18.5 / 20.7 | 853 / 381 | 1.92 to 2.08 | 0.87 / 1.23 | 35.9 / 41.7 |
+| itertools | 3.0 / 12.8 (defect) | 11.8 / 12.6 | 689 / 471 | 1.10 to 1.43 | 1.81 / 1.73 | 82.1 / 95.6 |
+| winnow | 6.2 / 8.3 | 40.7 / 36.5 | 2040 / 2040 | 1.58 to 1.84 | 3.80 / 15.35 (defect) | 119.8 / 177.4 |
+
+The new records of step N+1 go down on 5 of 7 (num-traits 853 to 381). The time of step N+1 does
+not go down by more than the noise: the driver time of num-traits goes from 15.2 to 14.1 s (sum
+over the crates), and the build is 14.2 to 14.8 s in each. Step N+1 is 3.4 to 36.5 s, 10 to 20
+times the plain `cargo check` of the same edit (0.3 to 2.1 s, measured in the same run).
+
+**Limits and what is left.**
+
+- The 369 new records of `tests/cast.rs` of num-traits: the record of a body of one crate holds
+  absolute places in a file of another crate of the workspace (`el`), and the move of a stored
+  record knows only the items of its own unit. A table of the items of each crate of the workspace
+  that a unit uses is needed. Not built.
+- winnow: 2040 new records with each key; not analysed by the diagnostics of this part.
+- Step N+1 is far from the target on each of the 7: the records of a unit (no key from the
+  compiler), the key of each body (`key.span`, 1.9 s on num-traits), and rustc before the driver.
+- The fast step with a warm cache of winnow: the check of the step runs each part again (the
+  search for a derived identity 0.8 s, the syntax diff 0.7 s, the core check 1.4 s, the AST map
+  0.9 s, the remaining diff 0.4 s; one run of 127.4). Not corrected.
+- The peak memory of a cold step: not analysed.
+
 ## 128. An equal MIR text is a proof only with equal referenced definitions: the drop glue, and a callee of another crate of the workspace
 
 **The defect.** The graph shows a changed drop glue (R125-3): a struct gets a field with a destructor, and each body that drops a value of the struct gets the line "1 changed `drop` point; no edit in the body". The same line ended with "equivalent (proved by equal MIR)", and the count line said "equal MIR" for the body. The MIR text of a body names other code by reference. An equal text proves an equal behavior only when each definition that it names is equal. Semilla had that rule for a callee in the crate of the body ("the same MIR text; a changed callee: X", R84.1-2) and for a constant value (R64.5-2), not for the drop glue. And the entry that changes the glue (the new field) was not a possible cause.

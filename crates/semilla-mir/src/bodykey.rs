@@ -85,6 +85,8 @@ pub(crate) struct Keys {
     /// For each type definition: the `Drop` impls (each impl and its method) that its drop glue
     /// can run, one time in a compile (see [`Keys::drop_items`]).
     drops: std::cell::RefCell<HashMap<DefId, std::rc::Rc<[DefId]>>>,
+    /// [R127-9] The hash of the HIR of each owner with no span (see [`Keys::hir`]).
+    hirs: std::cell::RefCell<HashMap<rustc_hir::OwnerId, Fingerprint>>,
 }
 
 /// The stable hash of a value.
@@ -92,6 +94,19 @@ fn stable<T: StableHash>(tcx: TyCtxt<'_>, value: &T) -> Fingerprint {
     tcx.with_stable_hashing_context(|mut hcx| {
         let mut hasher = StableHasher::new();
         value.stable_hash(&mut hcx, &mut hasher);
+        hasher.finish()
+    })
+}
+
+/// [R127-9] The stable hash of a value with no span: the place of each span of a record is a
+/// part of the key of its own, relative to its item (`places_key`). The stable hash of a span is
+/// relative to its item only when the item holds the span; a span of a macro definition or of
+/// another item gives its line in the file, so a line above the macro gave each body of the
+/// macro a new key.
+fn stable_no_spans<T: StableHash>(tcx: TyCtxt<'_>, value: &T) -> Fingerprint {
+    tcx.with_stable_hashing_context(|mut hcx| {
+        let mut hasher = StableHasher::new();
+        hcx.while_hashing_spans(false, |hcx| value.stable_hash(hcx, &mut hasher));
         hasher.finish()
     })
 }
@@ -136,6 +151,7 @@ impl Keys {
             columns,
             spans: std::cell::RefCell::default(),
             drops: std::cell::RefCell::default(),
+            hirs: std::cell::RefCell::default(),
         })
     }
 
@@ -346,6 +362,18 @@ impl Keys {
         found
     }
 
+    /// [R127-9] The stable hash of the HIR of an owner (its node and its bodies) with no span,
+    /// one time in a compile.
+    fn hir(&self, tcx: TyCtxt<'_>, owner: rustc_hir::OwnerId) -> Fingerprint {
+        if let Some(found) = self.hirs.borrow().get(&owner) {
+            return *found;
+        }
+        let nodes = tcx.hir_owner_nodes(owner);
+        let found = stable_no_spans(tcx, &(nodes.node(), &nodes.bodies));
+        self.hirs.borrow_mut().insert(owner, found);
+        found
+    }
+
     /// The key of the record of a body: `None` if a part has no stable hash.
     pub(crate) fn key(&self, tcx: TyCtxt<'_>, def: DefId, parts: &[&str]) -> Option<String> {
         let own = self.mir(tcx, def)?;
@@ -359,10 +387,7 @@ impl Keys {
         let generic_body = tcx.generics_of(def).requires_monomorphization(tcx);
         let reach = self.reach_hash(tcx, def, !generic_body);
         let owner = def.as_local().map(|local| tcx.local_def_id_to_hir_id(local).owner);
-        let hir = {
-            let owner = owner?;
-            tcx.hir_owner_nodes(owner).opt_hash?
-        };
+        let hir = self.hir(tcx, owner?);
         let mut hasher = Sha256::new();
         hasher.update(bytes(self.unit));
         hasher.update(bytes(own));
@@ -393,9 +418,9 @@ pub(crate) fn mir_hash(tcx: TyCtxt<'_>, def: DefId) -> Option<Fingerprint> {
     // The promoted constants of a body are bodies of their own: their MIR is a part of the
     // hash of the body.
     let mut hasher = StableHasher::new();
-    hasher.write(&bytes(stable(tcx, body)));
+    hasher.write(&bytes(stable_no_spans(tcx, body)));
     for promoted in tcx.promoted_mir(def) {
-        hasher.write(&bytes(stable(tcx, promoted)));
+        hasher.write(&bytes(stable_no_spans(tcx, promoted)));
     }
     Some(hasher.finish())
 }

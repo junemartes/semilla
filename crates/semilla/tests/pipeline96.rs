@@ -423,3 +423,34 @@ fn a_fast_step_on_the_tree_of_a_rejected_step_whose_build_passes_starts_no_build
     assert!(task(&runs(&err), "the build check").is_empty(), "{err}");
     assert_eq!(count(&err, WORK, "cargo commands run"), 0, "{err}");
 }
+
+#[test]
+fn a_line_above_a_macro_definition_keeps_the_stored_records_of_the_bodies_of_the_macro() {
+    let dir = common::TestDir::new();
+    // The function `size` is above the macro definition.
+    let first = |value: u32| {
+        let text = macro_crate(value);
+        let (made, size) = text.split_once("pub fn size").expect("a function");
+        format!("pub fn size{size}\n{made}")
+    };
+    let repo = repository(dir.path(), &first(1), &first(2));
+    let (code, out, err) = semilla(&repo, &["step", "change the macro"]);
+    assert_eq!(code, Some(0), "{out}\n{err}");
+    // R127-10: one writer thread writes the new body records of the command.
+    assert_eq!(count(&err, "the database of the store", "writer threads"), 1, "{err}");
+    // R127-9: a new line in `size` moves each span of the macro definition. The key of a body
+    // of the macro reads the place of each span relative to its item, and its MIR and HIR with no
+    // span: of the 12 bodies with a key, 8 are pointers to their stored records and 2 are new
+    // records (one of them `size`). With the MIR and the HIR hashed with spans: 0 pointers and 10
+    // new records.
+    std::fs::write(repo.join("src/lib.rs"), first(2).replace("    a + 1\n", "    let _b = a;\n    a + 1\n")).unwrap();
+    let (code, out, err) = semilla(&repo, &["step", "add a local"]);
+    assert_eq!(code, Some(0), "{out}\n{err}");
+    let counts = (
+        driver_part(&err, "key"),
+        driver_part(&err, "text"),
+        driver_part(&err, "pointers"),
+        count(&err, "the body records of the store (design 93)", "records written"),
+    );
+    assert_eq!(counts, (14, 3, 8, 2), "{err}");
+}
