@@ -576,6 +576,7 @@ pub fn source_files(input: &Input, report: &mut StepReport) {
             pair_bodies: None,
             affected: vec![name.clone()],
             spotlight: true,
+            rust_code: false,
             spotlight_why: Some(why),
             reason: input.step.reasons.get(&place).cloned(),
             sites: Vec::new(),

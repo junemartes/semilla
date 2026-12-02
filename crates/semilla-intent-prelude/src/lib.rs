@@ -57,7 +57,9 @@
 //! never rejects a step. A spotlight with a changed line of Rust code prints the form of its
 //! edit: the form confirms it. Each other spotlight (a file mode, a file that is not Rust code)
 //! prints [`Step::reason_for`]: the reason confirms it, in the file or with the option
-//! `--reason 'KEY=TEXT'`. A reason on Rust code confirms nothing (R130-1): it states no line.
+//! `--reason 'KEY=TEXT'`. A reason on Rust code is removed (R130-18): the step keeps no text,
+//! and the spotlight is no open item. A spotlight of Rust code with no changed line (an indirect
+//! change, a compiled body with no source item) prints no statement: it needs no answer.
 //!
 //! A body holds only these calls. An `if`, a loop, a `let`, a call of a helper, or a macro is an
 //! error (`S0140`): Semilla reads this file and does not run it.
@@ -784,8 +786,9 @@ impl Step {
     /// **What Semilla checks.** Nothing of the reason: it is the text for the reviewer, the same
     /// as the option `--reason 'KEY=WHY'`. A key that no spotlight of the step has gets a note.
     /// A reason is a text (R130-2): use it only for a spotlight of a file that is not Rust code. On
-    /// Rust code it is not a statement of the language (the result `removed`, R130-1): the
-    /// spotlight stays a proposal of Semilla, with the form of its edit.
+    /// Rust code it is not a statement of the language (the result `removed`, R130-1, R130-18):
+    /// the step keeps no text, and the spotlight stays a proposal of Semilla, with the form of
+    /// its edit.
     ///
     /// **What the output shows.** The spotlight with the reason; its lines of a file that is not
     /// Rust code in the group "stated" (`sentence only`).

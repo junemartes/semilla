@@ -2096,15 +2096,22 @@ fn wanted_result(form: &str) -> &'static str {
 /// only for a file that is not Rust code: a text on Rust code is removed (R130-1). A key with a
 /// path (`::`) or a `.rs` file is a printed removed option.
 fn removed_option_problems(output: &str, state: &str) -> Vec<String> {
-    output
-        .split("--change '")
-        .skip(1)
-        .filter_map(|rest| rest.split_once('=').map(|(key, _)| key))
-        .filter(|key| {
-            key.split(',')
-                .any(|part| part.contains("::") || Path::new(part).extension().is_some_and(|ext| ext.eq_ignore_ascii_case("rs")))
+    let rust = |part: &str| {
+        let file = part.split(':').next().unwrap_or(part);
+        part.contains("::") || Path::new(file).extension().is_some_and(|ext| ext.eq_ignore_ascii_case("rs"))
+    };
+    // [R130-18] A reason on Rust code is removed like a `--change` text: no printed command or
+    // statement gives one.
+    ["--change '", "--reason '", "s.reason_for(\""]
+        .iter()
+        .flat_map(|start| {
+            output
+                .split(start)
+                .skip(1)
+                .filter_map(|rest| rest.split_once(['=', '"']).map(|(key, _)| key))
+                .filter(|key| !key.contains(['\'', ' ', '\n']) && key.split(',').any(rust))
+                .map(move |key| format!("{state}: a printed command has a removed option (R130-1, R130-18): `{start}{key}…`"))
         })
-        .map(|key| format!("{state}: a printed command has a removed option (R130-1): `--change '{key}=…'`"))
         .collect()
 }
 

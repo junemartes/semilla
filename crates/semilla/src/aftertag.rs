@@ -378,31 +378,49 @@ pub(crate) fn reason_splits(reasons: &[String]) -> Result<Vec<Vec<(String, Strin
     Ok(splits)
 }
 
+/// The reasons that a step keeps after `chosen_reasons`.
+#[derive(Default)]
+pub(crate) struct Chosen {
+    /// The new reasons of the step: the key of each one and its text.
+    pub(crate) reasons: std::collections::BTreeMap<String, String>,
+    /// The count of new or changed reasons.
+    pub(crate) count: usize,
+    /// [R130-18] The line of each reason whose key names only spotlights of Rust code: the step
+    /// keeps no such text, and it rejects nothing.
+    pub(crate) removed: Vec<String>,
+}
+
 /// The key of each reason text: the longest key of its splits that a fact of the step uses with
-/// the text. Returns the new reasons of the step (from `base`) with the count of new or
-/// changed reasons, or the texts that belong to no fact.
+/// the text. Returns the new reasons of the step (from `base`), or the texts that belong to no
+/// fact.
 pub(crate) fn chosen_reasons(
     report: &semilla_core::report::StepReport,
     base: &std::collections::BTreeMap<String, String>,
     reasons: &[String],
     splits: &[Vec<(String, String)>],
-) -> std::result::Result<(std::collections::BTreeMap<String, String>, usize), Vec<String>> {
+) -> std::result::Result<Chosen, Vec<String>> {
     let used = |key: &str, reason: &str| {
         report
             .facts
             .iter()
             .any(|fact| fact.reason.as_deref() == Some(reason) && crate::onestep::fact_keys(fact).iter().any(|found| found == key))
     };
-    let (mut chosen, mut count, mut unused) = (base.clone(), 0, Vec::new());
+    let mut chosen = Chosen {
+        reasons: base.clone(),
+        ..Chosen::default()
+    };
+    let mut unused = Vec::new();
     for (text, options) in reasons.iter().zip(splits) {
         let mut fits: Vec<&(String, String)> = options.iter().filter(|(key, reason)| used(key, reason)).collect();
         fits.sort_by_key(|(key, _)| std::cmp::Reverse(key.len()));
-        match fits.first() {
-            Some((key, reason)) => count += usize::from(chosen.insert(key.clone(), reason.clone()).as_ref() != Some(reason)),
-            None => unused.push(text.clone()),
+        let removed = options.iter().find(|(key, _)| report.removed_reason(key));
+        match (fits.first(), removed) {
+            (Some((key, reason)), _) => chosen.count += usize::from(chosen.reasons.insert(key.clone(), reason.clone()).as_ref() != Some(reason)),
+            (None, Some((key, _))) => chosen.removed.push(semilla_core::report::removed_reason_line(key)),
+            (None, None) => unused.push(text.clone()),
         }
     }
-    if unused.is_empty() { Ok((chosen, count)) } else { Err(unused) }
+    if unused.is_empty() { Ok(chosen) } else { Err(unused) }
 }
 
 impl App {
@@ -432,6 +450,7 @@ impl App {
         place.check_input(&added, tags, reasons)?;
         let splits = reason_splits(reasons)?;
         let mut counts = [0usize; 3];
+        let mut removed = Vec::new();
         let input = StepInput {
             same,
             change,
@@ -451,11 +470,12 @@ impl App {
             // The key of each reason text: the longest key that a fact of the step uses.
             let report = found.report.steps.first().cloned().unwrap_or_default();
             match chosen_reasons(&report, &base_reasons, reasons, &splits) {
-                Ok((chosen, count)) => {
-                    counts[2] += count;
+                Ok(chosen) => {
+                    counts[2] += chosen.count;
+                    removed = chosen.removed;
                     // The step keeps only the key of each text. The check runs again with these keys.
-                    if chosen != set.steps[index].reasons {
-                        set.steps[index].reasons = chosen;
+                    if chosen.reasons != set.steps[index].reasons {
+                        set.steps[index].reasons = chosen.reasons;
                         result = self.check_step_of(&set, index);
                     }
                 }
@@ -468,7 +488,7 @@ impl App {
         self.no_bodies = saved;
         let result = result?;
         let report = result.report.steps.first().cloned().unwrap_or_default();
-        let lines = agent_lines(&report);
+        let lines: Vec<String> = removed.into_iter().chain(agent_lines(&report)).collect();
         if let Some(error) = report.tags.iter().filter(|tag| tag.form).find_map(|tag| tag.error.clone()) {
             bail!("{error}");
         }

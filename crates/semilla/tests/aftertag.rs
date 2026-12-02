@@ -112,8 +112,12 @@ fn has_note(repo: &Path, commit: &str) -> bool {
 
 const TOTAL_V0: &str = "pub fn total(items: &[u32]) -> u32 {\n    let mut s = 0;\n    for x in items {\n        s += x;\n    }\n    s\n}\n";
 const TOTAL_V1: &str = "pub fn total(items: &[u32]) -> u32 {\n    let mut s = 0;\n    for x in items {\n        if *x > 2 {\n            s += x;\n        }\n    }\n    s\n}\n";
-/// A new item with a `cfg` attribute: its fact is in the spotlight.
+/// A new item with a `cfg` attribute: its fact is in the spotlight, on Rust code (R130-18: no
+/// reason confirms it, and it is no open item).
 const HOST: &str = "\n#[cfg(unix)]\npub fn host() -> u32 {\n    1\n}\n";
+/// A file that is not on the allow list: its fact is in the spotlight, off Rust code. The
+/// reason confirms it.
+const CI: &str = "cargo test\n";
 
 /// A repository with one crate `shop` and one commit (the root commit). Returns the folder.
 fn setup() -> common::TestDir {
@@ -158,6 +162,7 @@ fn one_commit_gets_one_step_and_the_reasons_come_later() {
     let repo = &dir.path().join("repo");
     let base = git(repo, &["rev-parse", "HEAD"]);
     write(repo, "src/lib.rs", &format!("pub mod cart;\n\n{TOTAL_V1}{HOST}"));
+    write(repo, "ci.sh", CI);
     let commit = commit_all(repo, "skip small items");
     let short = git(repo, &["rev-parse", "--short", "HEAD"]);
     // The commit has no change set of the agent: one step from the first parent.
@@ -174,12 +179,19 @@ fn one_commit_gets_one_step_and_the_reasons_come_later() {
         )),
         "{out}"
     );
+    assert!(out.contains("! spotlight: a file that is not on the allow list"), "{out}");
+    assert!(out.contains("; open: no reason given"), "{out}");
+    // [R130-18] The spotlight of Rust code takes no reason: its line names the form of its edit.
     assert!(
-        out.contains("! spotlight: a new item with an attribute that can change the behavior: `cfg` on `shop::host`; open: no reason given"),
+        out.contains(&format!(
+            "! spotlight: a new item with an attribute that can change the behavior: `cfg` on `shop::host`; {}",
+            semilla_core::report::RUST_SPOTLIGHT
+        )),
         "{out}"
     );
+    assert!(!out.contains("shop::host=<why>"), "{out}");
     // The last lines: the exact command that adds the reason.
-    let command = format!("  semilla fact --commit {short} --reason 'shop::host=<why>'");
+    let command = format!("  semilla fact --commit {short} --reason 'ci.sh:=<why>'");
     assert!(out.trim_end().ends_with(&command), "{out}");
     // The note has one step, from the tree of the parent to the tree of the commit.
     let set = note(repo, &commit);
@@ -201,7 +213,7 @@ fn one_commit_gets_one_step_and_the_reasons_come_later() {
     let out = run(repo, &["fact", "--commit", &short, "--reason", "shop::nothing=a reason"], 1);
     assert!(
         out.starts_with(&format!("rejected: nothing is added to the note of commit {short}"))
-            && out.contains("the keys of the open spotlights: `shop::host`"),
+            && out.contains("the keys of the open spotlights: `ci.sh:`"),
         "{out}"
     );
     // [R130-1] A false fact of a form (a `--change` text on Rust code is removed, not false).
@@ -212,6 +224,17 @@ fn one_commit_gets_one_step_and_the_reasons_come_later() {
     );
     assert!(out.contains("rejected: nothing is added") && out.contains("is false"), "{out}");
     assert_eq!(note(repo, &commit), before);
+    // [R130-18] A reason on Rust code is removed: it stores nothing and rejects nothing.
+    let out = run(
+        repo,
+        &["fact", "--commit", &short, "--reason", "shop::host=only unix hosts run the shop"],
+        1,
+    );
+    assert!(
+        out.contains("and 0 new reason(s)") && out.contains(&semilla_core::report::removed_reason_line("shop::host")),
+        "{out}"
+    );
+    assert_eq!(note(repo, &commit)["steps"][0]["reasons"], before["steps"][0]["reasons"]);
     // The command of the tag output adds the reason. Then no item is open.
     let out = run(
         repo,
@@ -220,7 +243,7 @@ fn one_commit_gets_one_step_and_the_reasons_come_later() {
             "--commit",
             &short,
             "--reason",
-            "shop::host=only unix hosts run the shop",
+            "ci.sh:=the CI runs the tests",
             "--change",
             "shop::total=small items do not count",
         ],
@@ -428,7 +451,8 @@ fn the_facts_of_a_tag_are_the_facts_of_a_step_and_the_work_stays() {
         )
     };
     let before = state(repo);
-    let tagged = run(repo, &["tag", "HEAD"], 1);
+    // [R130-18] The spotlight of `shop::host` is on Rust code: it is no open item.
+    let tagged = run(repo, &["tag", "HEAD"], 0);
     assert_eq!(state(repo), before, "the tag changes no part of the work");
     // `semilla step` on the same two trees, in a clone: the same fact lines.
     let clone = dir.path().join("clone");
@@ -496,6 +520,7 @@ fn a_commit_with_a_note_keeps_it_and_again_makes_it_again() {
     let dir = setup();
     let repo = &dir.path().join("repo");
     write(repo, "src/lib.rs", &format!("pub mod cart;\n\n{TOTAL_V1}{HOST}"));
+    write(repo, "ci.sh", CI);
     let commit = commit_all(repo, "skip small items");
     let short = git(repo, &["rev-parse", "--short", "HEAD"]);
     run(repo, &["tag"], 1);
@@ -506,7 +531,7 @@ fn a_commit_with_a_note_keeps_it_and_again_makes_it_again() {
             "--commit",
             &short,
             "--reason",
-            "shop::host=only unix",
+            "ci.sh:=the CI runs the tests",
             "--change",
             "shop::total=small items do not count",
         ],
@@ -642,6 +667,7 @@ fn the_mcp_tools_tag_and_fact_take_a_commit() {
     let repo = &dir.path().join("repo");
     let start = git(repo, &["rev-parse", "HEAD"]);
     write(repo, "src/lib.rs", &format!("pub mod cart;\n\n{TOTAL_V1}{HOST}"));
+    write(repo, "ci.sh", CI);
     let commit = commit_all(repo, "skip small items");
     let mut child = Command::new(env!("CARGO_BIN_EXE_semilla"))
         .env("SEMILLA_CACHE_DIR", cache_dir(repo))
@@ -673,13 +699,21 @@ fn the_mcp_tools_tag_and_fact_take_a_commit() {
         "{out}"
     );
     assert!(out.contains("build check: passes"), "{out}");
+    // [R130-18] The MCP argument `reasons`: a reason on Rust code is removed, and a reason off
+    // Rust code is stored.
     let out = ask(
         serde_json::json!({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "fact", "arguments": {"commit": commit, "reasons": {"shop::host": "only unix hosts"}}}}),
+    );
+    assert!(out.contains(&semilla_core::report::removed_reason_line("shop::host")), "{out}");
+    let out = ask(
+        serde_json::json!({"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "fact", "arguments": {"commit": commit, "reasons": {"ci.sh:": "the CI runs the tests"}}}}),
     );
     assert!(out.contains("1 new reason(s)") && out.contains("no open item"), "{out}");
     drop(stdin);
     let _ = child.wait();
-    assert_eq!(note(repo, &commit)["steps"][0]["reasons"]["shop::host"], "only unix hosts");
+    let reasons = &note(repo, &commit)["steps"][0]["reasons"];
+    assert_eq!(reasons["ci.sh:"], "the CI runs the tests", "{reasons}");
+    assert!(reasons.get("shop::host").is_none(), "{reasons}");
 }
 
 // rule+ R62.5-3
@@ -788,12 +822,19 @@ fn a_reason_goes_to_a_stored_step_with_semilla_fact() {
     let dir = setup();
     let repo = &dir.path().join("repo");
     write(repo, "src/lib.rs", &format!("pub mod cart;\n\n{TOTAL_V0}{HOST}"));
+    write(repo, "ci.sh", CI);
     // The step needs the reason of the spotlight: the step stores it.
-    let out = run(repo, &["step", "add the host", "--reason", "shop::host=a first reason"], 0);
+    let out = run(repo, &["step", "add the host", "--reason", "ci.sh:=a first reason"], 0);
     assert!(out.starts_with("accepted: step 0"), "{out}");
     // A new text for the key of the spotlight replaces the reason of the stored step.
-    let out = run(repo, &["fact", "--step", "0", "--reason", "shop::host=only unix hosts run the shop"], 0);
+    let out = run(repo, &["fact", "--step", "0", "--reason", "ci.sh:=only unix hosts run the shop"], 0);
     assert!(out.contains("stored: 0 new fact(s) of the agent, 1 new reason(s) in step 0"), "{out}");
+    // [R130-18] A reason on Rust code is removed: it stores nothing and rejects nothing.
+    let out = run(repo, &["fact", "--step", "0", "--reason", "shop::host=a text on Rust code"], 0);
+    assert!(
+        out.contains("0 new reason(s) in step 0") && out.contains(&semilla_core::report::removed_reason_line("shop::host")),
+        "{out}"
+    );
     let status = run(repo, &["status", "--verbose"], 0);
     assert!(
         status.contains("only unix hosts run the shop") && !status.contains("a first reason"),
@@ -807,7 +848,7 @@ fn a_reason_goes_to_a_stored_step_with_semilla_fact() {
     );
     let status = run(repo, &["status", "--verbose"], 0);
     assert!(
-        status.contains("only unix hosts run the shop") && !status.contains("shop::nothing"),
+        status.contains("only unix hosts run the shop") && !status.contains("shop::nothing") && !status.contains("a text on Rust code"),
         "{status}"
     );
 }

@@ -274,6 +274,10 @@ impl<'a> FactLines<'a> {
                 &format!("      spotlight: {why}; {}: {}", fact.reason_label(), text::quoted(reason)),
                 false,
             ),
+            // [R130-18] A spotlight of Rust code takes no reason: the form of its edit (on the line
+            // of its proposal) confirms it, and with no changed line it needs no answer.
+            None if fact.rust_code && fact.positions.is_empty() => self.put(&format!("      ! spotlight: {why}"), false),
+            None if fact.rust_code => self.put(&format!("      ! spotlight: {why}; {}", semilla_core::report::RUST_SPOTLIGHT), false),
             // Design 62: in a tag after the commit, the spotlight is an open item.
             None if shared.after_commit => self.put(&format!("      ! spotlight: {why}; {}", semilla_core::report::OPEN_SPOTLIGHT), false),
             // [R106.4-3] An open spotlight is a proposal of Semilla: no mark of a failure.

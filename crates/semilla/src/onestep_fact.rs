@@ -28,6 +28,8 @@ struct FactAdd<'f> {
     count: usize,
     tag_count: usize,
     reason_count: usize,
+    /// [R130-18] The line of each reason on Rust code: the step keeps no such text.
+    removed_reasons: Vec<String>,
 }
 
 impl App {
@@ -105,6 +107,7 @@ impl App {
             count: 0,
             tag_count: 0,
             reason_count: 0,
+            removed_reasons: Vec::new(),
         })
     }
 }
@@ -161,11 +164,12 @@ impl FactAdd<'_> {
     fn apply_reasons(&mut self, app: &mut App, result: &mut CheckResult) -> Result<Option<String>> {
         let report = result.report.steps.first().cloned().unwrap_or_default();
         match crate::aftertag::chosen_reasons(&report, &self.base_reasons, self.facts.reasons, &self.splits) {
-            Ok((chosen, count)) => {
-                self.reason_count = count;
+            Ok(chosen) => {
+                self.reason_count = chosen.count;
+                self.removed_reasons = chosen.removed;
                 // The step keeps only the key of each text. The check runs again with them.
-                if chosen != self.session.changeset.steps[self.index].reasons {
-                    self.session.changeset.steps[self.index].reasons = chosen;
+                if chosen.reasons != self.session.changeset.steps[self.index].reasons {
+                    self.session.changeset.steps[self.index].reasons = chosen.reasons;
                     app.save_session(&self.session)?;
                     *result = self.check(app)?;
                 }
@@ -278,6 +282,9 @@ impl FactAdd<'_> {
             app.queue_session(&self.session.changeset)?;
         }
         put_line(&mut text, &self.stored_line());
+        for line in &self.removed_reasons {
+            put_line(&mut text, line);
+        }
         for line in lines {
             put_line(&mut text, line);
         }

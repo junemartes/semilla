@@ -894,7 +894,7 @@ impl OpenItems {
         items.errors += set.after_commit.iter().filter(|after| after.compiled_error.is_some()).count();
         items.errors += set.after_commit.iter().filter(|after| after.tool_error.is_some()).count();
         for step in &report.steps {
-            items.spotlights += step.facts.iter().filter(|fact| fact.spotlight && fact.reason.is_none()).count();
+            items.spotlights += step.facts.iter().filter(|fact| fact.open_spotlight()).count();
             items.errors += step.errors.len();
             items.uncovered += step.uncovered.len();
         }
@@ -3889,7 +3889,7 @@ pub(crate) fn short_text(report: &Report) -> String {
         if let Some(line) = step.comment_count_line() {
             put_line(&mut text, &format!("  {line}"));
         }
-        for fact in step.facts.iter().filter(|fact| fact.spotlight && fact.reason.is_none()) {
+        for fact in step.facts.iter().filter(|fact| fact.open_spotlight()) {
             // Design 62: in a tag after the commit, the spotlight is an open item.
             if step.after_commit {
                 put_line(

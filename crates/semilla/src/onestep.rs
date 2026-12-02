@@ -169,14 +169,11 @@ fn reason_splits(
 /// print these entries in their commands.
 pub(crate) fn missing_reasons(report: &semilla_core::report::StepReport) -> Vec<String> {
     let mut missing = Vec::new();
+    // [R130-18] A spotlight of Rust code needs no reason: the form of its edit confirms it.
+    let open = |fact: &&semilla_core::report::Fact| fact.spotlight && fact.reason.is_none() && !fact.rust_code;
     let kind_of = |fact: &semilla_core::report::Fact| fact.kind().filter(|kind| *kind != semilla_core::report::BUILD_CODE_KIND);
-    let open_kinds: Vec<&str> = report
-        .facts
-        .iter()
-        .filter(|f| f.spotlight && f.reason.is_none())
-        .filter_map(kind_of)
-        .collect();
-    for fact in report.facts.iter().filter(|f| f.spotlight && f.reason.is_none()) {
+    let open_kinds: Vec<&str> = report.facts.iter().filter(open).filter_map(kind_of).collect();
+    for fact in report.facts.iter().filter(open) {
         if let Some(kind) =
             kind_of(fact).filter(|kind| open_kinds.iter().filter(|open| *open == kind).count() >= semilla_core::report::KIND_REASON_MIN)
         {

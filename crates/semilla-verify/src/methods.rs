@@ -758,13 +758,13 @@ pub(crate) fn apply(input: &StepInput, bodies: &impl crate::BodyOracle, outcome:
                                 .is_some_and(|kind| fact.kind() == Some(kind)))
                 };
                 let known = report.facts.iter().any(|fact| of_key(&fact));
-                // [R130-1] A reason on Rust code is no statement of the language: the result
-                // `removed`, and the spotlight stays a proposal.
-                let on_rust = report.facts.iter().filter(of_key).any(|fact| {
-                    fact.positions
-                        .iter()
-                        .any(|position| [input.before, input.after].iter().any(|tree| tree.is_rust_file(&position.file)))
-                });
+                // [R130-1] [R130-18] A reason on Rust code is no statement of the language: the
+                // result `removed`, and the spotlight stays a proposal.
+                let on_rust = report
+                    .facts
+                    .iter()
+                    .filter(of_key)
+                    .any(|fact| fact.on_rust_code(|file| [input.before, input.after].iter().any(|tree| tree.is_rust_file(file))));
                 entry.result = "stated".into();
                 entry.check = format!("the reason of the spotlight `{key}`: Semilla does not check it");
                 if on_rust {

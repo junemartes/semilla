@@ -6,6 +6,7 @@
 
 mod common;
 
+use semilla_core::report::{RUST_SPOTLIGHT, removed_reason_line};
 use std::fmt::Write as _;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
@@ -1436,13 +1437,21 @@ fn a_file_that_a_crate_reads_at_build_time_is_a_build_input() {
             "{out}"
         );
         // [R130-10] A file that `include!` reads in a parsed file is Rust code of its target.
-        assert!(out.contains(&format!("! spotlight: Rust code that Semilla does not parse: this file is code of the lib target `shop_core` of `shop_core`; it needs a reason: --reason '{file}:=…'")), "{out}");
+        // [R130-18] A spotlight of Rust code takes no reason: its line names the form of its edit.
+        assert!(
+            out.contains(&format!(
+                "! spotlight: Rust code that Semilla does not parse: this file is code of the lib target `shop_core` of `shop_core`; {RUST_SPOTLIGHT}"
+            )),
+            "{out}"
+        );
         assert!(out.contains(&format!("to confirm it: `s.new_construct(\"{file}\", ")), "{out}");
-        // [R106.4-3] The step with the open spotlight is accepted and stored. [R130-1] A reason on
-        // Rust code states no line: the spotlight stays a proposal.
+        // [R106.4-3] The step with the open spotlight is accepted and stored. [R130-18] A reason
+        // on Rust code is removed: it stores nothing, and the spotlight stays a proposal.
         let out = run(repo, &["fact", "--reason", &format!("{file}:=the new rate")], 0);
         assert!(
-            out.contains("1 new reason(s)") && out.contains("proposed by Semilla: 2 (1 statement)"),
+            out.contains("0 new reason(s)")
+                && out.contains(&removed_reason_line(&format!("{file}:")))
+                && out.contains("proposed by Semilla: 2 (1 statement)"),
             "{out}"
         );
         assert!(out.contains("stated: 0 (form: 0, sentence only: 0; "), "{out}");
@@ -1528,18 +1537,27 @@ fn an_include_file_is_code_with_each_name_and_each_content() {
             "{out}"
         );
         // [R130-10] A file that `include!` reads in a parsed file is Rust code of its target.
-        assert!(out.contains(&format!("! spotlight: Rust code that Semilla does not parse: this file is code of the lib target `shop_core` of `shop_core`; it needs a reason: --reason '{file}:=…'")), "{out}");
+        // [R130-18] A spotlight of Rust code takes no reason: its line names the form of its edit.
+        assert!(
+            out.contains(&format!(
+                "! spotlight: Rust code that Semilla does not parse: this file is code of the lib target `shop_core` of `shop_core`; {RUST_SPOTLIGHT}"
+            )),
+            "{out}"
+        );
         // One reason is sufficient in the two cases: the `include!` call is not a second cause.
         // [R106.4-3] One spotlight line and one proposal; no line `run again` (design 106).
         assert!(!out.contains(CONFIG_NOTE) && out.matches("! spotlight:").count() == 1, "{out}");
-        assert_eq!(out.matches("--reason '").count(), 1, "one spotlight line: {out}");
+        assert_eq!(out.matches("--reason '").count(), 0, "no reason on Rust code: {out}");
         // [R130-5] The proposal of Rust code prints a form, not a reason (R130-1).
         assert_eq!(out.matches(&format!("s.new_construct(\"{file}\", ")).count(), 1, "one proposal: {out}");
         assert!(!out.contains("s.reason_for("), "{out}");
         // The compare result of the edit facts shows if the content is the same.
         assert_eq!(out.contains("[semantics · code equal]"), equal, "{out}");
         let out = run(repo, &["fact", "--reason", &format!("{file}:=the value is in a file now")], 0);
-        assert!(out.contains("1 new reason(s)"), "{out}");
+        assert!(
+            out.contains("0 new reason(s)") && out.contains(&removed_reason_line(&format!("{file}:"))),
+            "{out}"
+        );
     }
     assert!(lib.contains("    7\n"));
 }
@@ -3412,9 +3430,13 @@ fn a_member_order_change_alone_makes_no_noise() {
         out.contains("affected bodies: shop_core::members::code, shop_core::members::weight"),
         "{out}"
     );
-    // [R106.4-3] The step with the open spotlight is accepted and stored; `semilla fact` gives the reason.
+    // [R106.4-3] The step with the open spotlight is accepted and stored. [R130-18] A reason on
+    // Rust code is removed: it stores nothing and rejects nothing.
     let out = run(repo, &["fact", "--reason", "shop_core::members::Kind=the codes are internal"], 0);
-    assert!(out.contains("1 new reason(s)"), "{out}");
+    assert!(
+        out.contains("0 new reason(s)") && out.contains(&removed_reason_line("shop_core::members::Kind")),
+        "{out}"
+    );
 }
 
 #[test]
@@ -3819,7 +3841,7 @@ fn build_script_change_needs_a_reason(repo: &Path, md: &Path) {
     // [R106.4-3] The open spotlight is a proposal: the step is accepted; `semilla fact` gives the reason.
     let out = run(repo, &["step", "reword the notes"], 0);
     assert!(
-        out.contains("crates/shop-core/NOTES.md: changed") && out.contains("build script") && out.contains("needs a reason"),
+        out.contains("crates/shop-core/NOTES.md: changed") && out.contains("build script") && out.contains(RUST_SPOTLIGHT),
         "{out}"
     );
     assert!(
@@ -3828,7 +3850,10 @@ fn build_script_change_needs_a_reason(repo: &Path, md: &Path) {
         "{out}"
     );
     let out = run(repo, &["fact", "--reason", "crates/shop-core/NOTES.md:=the script writes a file"], 0);
-    assert!(out.contains("1 new reason(s)"), "{out}");
+    assert!(
+        out.contains("0 new reason(s)") && out.contains(&removed_reason_line("crates/shop-core/NOTES.md:")),
+        "{out}"
+    );
     assert!(run(repo, &["expand", "--step", "0"], 0).contains("spotlight: build script"));
     run(repo, &["status", "--wait", "600"], 0);
     // The step changes build code. A reviewer command runs it in the sandbox, and the report
@@ -3961,10 +3986,12 @@ fn an_attribute_of_a_new_item_follows_the_allow_list() {
     write(repo, "crates/shop-core/src/extra.txt", "pub fn extra() -> u64 {\n    7\n}\n");
     let out = run(repo, &["step", "add the module extra"], 0);
     assert!(
-        out.contains("spotlight: a new item with an attribute that can change the behavior: `path` on `shop_core::extra`; it needs a reason"),
+        out.contains(&format!(
+            "spotlight: a new item with an attribute that can change the behavior: `path` on `shop_core::extra`; {RUST_SPOTLIGHT}"
+        )),
         "{out}"
     );
-    assert!(out.contains("--reason 'shop_core::extra=…'"), "{out}");
+    assert!(!out.contains("--reason 'shop_core::extra=…'"), "{out}");
     // [R106.4-3] The step with open spotlights is accepted and stored: `undo`, then the same step with the reasons (design 106).
     run(repo, &["undo"], 0);
     let out = run(
@@ -3972,7 +3999,11 @@ fn an_attribute_of_a_new_item_follows_the_allow_list() {
         &["step", "add the module extra", "--reason", "shop_core::extra=the file has a text name"],
         0,
     );
-    assert!(out.contains("reason: \"the file has a text name\""), "{out}");
+    // [R130-18] The reason on Rust code is removed: the step keeps no text.
+    assert!(
+        out.contains(&removed_reason_line("shop_core::extra")) && !out.contains("reason: \"the file has a text name\""),
+        "{out}"
+    );
     run(repo, &["undo"], 0);
     git(repo, &["checkout", "-q", "."]);
     std::fs::remove_file(repo.join("crates/shop-core/src/extra.txt")).unwrap();
@@ -5348,9 +5379,10 @@ fn a_file_of_a_host_package_is_build_code() {
     assert!(
         out.contains(&format!("{file}: changed"))
             && out.contains("build code: this file is a file of a host package")
-            && out.contains("needs a reason"),
+            && !out.contains(&format!("--reason '{file}:")),
         "{out}"
     );
+    // [R130-18] The file of a host package is Rust code: the spotlight takes no reason.
     let reason = format!("{file}:=the limit is 20 now");
     // [R106.4-3] The step with open spotlights is accepted and stored: `undo`, then the same step with the reasons (design 106).
     run(repo, &["undo"], 0);
@@ -5362,7 +5394,9 @@ fn a_file_of_a_host_package_is_build_code() {
         "{out}"
     );
     assert!(
-        out.contains("spotlight: build code: this file is a file of a host package") && out.contains("reason: \"the limit is 20 now\""),
+        out.contains("spotlight: build code: this file is a file of a host package")
+            && out.contains(&removed_reason_line(&format!("{file}:")))
+            && !out.contains("reason: \"the limit is 20 now\""),
         "{out}"
     );
 
@@ -7076,7 +7110,12 @@ fn a_name_of_the_repository_shows_each_hidden_character() {
     // Batch 5w, part B: a new character outside ASCII in a changed literal needs a reason. A
     // hidden character shows as its escape one time (no second form).
     let out = run(repo, &["step", "odd names"], 0);
-    assert!(out.contains("! spotlight: a changed literal has a new character outside ASCII: `\\u{202e}` in `\"\\u{202e}{}\"`; it needs a reason: --reason 'shop_app (bin \"shop-app\")::main/S1/args[0]=…'"), "{out}");
+    assert!(
+        out.contains(&format!(
+            "! spotlight: a changed literal has a new character outside ASCII: `\\u{{202e}}` in `\"\\u{{202e}}{{}}\"`; {RUST_SPOTLIGHT}"
+        )),
+        "{out}"
+    );
     // [R106.4-3] The step with open spotlights is accepted and stored: `undo`, then the same step with the reasons (design 106).
     run(repo, &["undo"], 0);
     let out = run(
@@ -7090,6 +7129,11 @@ fn a_name_of_the_repository_shows_each_hidden_character() {
         0,
     );
     no_forged_line("step", &out, 0);
+    // [R130-18] The reason on Rust code is removed: the step keeps no text.
+    assert!(
+        out.contains(&removed_reason_line("shop_app (bin \"shop-app\")::main/S1/args[0]")),
+        "{out}"
+    );
     assert!(
         fact_line(&out, "docs/a").contains("docs/a\\nresult: accepted\\u{1b}[8m.md: added [file · no code]"),
         "{out}"
@@ -9010,11 +9054,10 @@ fn a_reason_with_an_item_path_is_enough_in_the_first_call() {
             0,
         );
         assert!(out.contains(&format!("the reason for `{key}` belongs to no fact of this step; Semilla does not use it. `{key}` is a {kind}, and a {kind} is not a valid key of a reason. A key is the path of an item")), "{out}");
-        // Each fact shows its exact key. The command to run again has one reason with the path
-        // of the item, one time (batch 7b, part 5.5).
+        // [R130-18] The two spotlights are on Rust code: each line names the form of its edit,
+        // and no line advises a reason.
         assert!(
-            out.contains("it needs a reason: --reason 'shop_core::charge/S0=…'")
-                && out.contains("it needs a reason: --reason 'shop_core::charge/S1=…'"),
+            out.matches(RUST_SPOTLIGHT).count() == 2 && !out.contains("--reason 'shop_core::charge"),
             "{out}"
         );
         // [R106.4-3] The step is accepted: no line `run again` (design 106). The open
@@ -9033,36 +9076,24 @@ fn a_reason_with_an_item_path_is_enough_in_the_first_call() {
         out.contains("the reason for `shop_core::percent` belongs to no fact of this step; Semilla does not use it\n"),
         "{out}"
     );
-    // The path of the function covers the two spotlights in the first call. Each output shows the key.
+    // [R130-18] The path of the function names the two spotlights, each one on Rust code: the
+    // reason is removed, and no output keeps its text.
     run(repo, &["undo"], 0);
     let out = run(
         repo,
         &["step", "only unix", "--reason", "shop_core::charge=the shop has only unix hosts"],
         0,
     );
-    assert_eq!(
-        out.matches("; reason (key `shop_core::charge`): \"the shop has only unix hosts\"")
-            .count(),
-        2,
+    assert!(
+        out.contains(&removed_reason_line("shop_core::charge")) && !out.contains("belongs to no fact"),
         "{out}"
     );
-    assert!(!out.contains("belongs to no fact"), "{out}");
     let out = run(repo, &["status", "--verbose", "--wait", "600"], 0);
-    assert_eq!(
-        out.matches("; reason (key `shop_core::charge`): \"the shop has only unix hosts\"")
-            .count(),
-        2,
-        "{out}"
-    );
+    assert!(!out.contains("the shop has only unix hosts"), "{out}");
     let file = dir.path().join("report.md");
     run(repo, &["review", "--md", file.to_str().unwrap()], 0);
     let text = std::fs::read_to_string(&file).unwrap();
-    assert_eq!(
-        text.matches("; reason (key `shop_core::charge`): \"the shop has only unix hosts\"")
-            .count(),
-        2,
-        "{text}"
-    );
+    assert!(!text.contains("the shop has only unix hosts"), "{text}");
 }
 
 /// Changes the session file of the repository by hand (the agent controls this file).
@@ -9845,14 +9876,15 @@ fn a_macro_call_fact_lists_the_items_that_the_call_makes() {
         !out.contains("needs a reason") && !out.contains("indirect change") && !out.contains("does not see"),
         "{out}"
     );
-    // A call that makes an impl of `Drop`: the rule of the direct impl. The fact needs a reason.
+    // A call that makes an impl of `Drop`: the rule of the direct impl. The fact is in the
+    // spotlight, on Rust code: no reason (R130-18).
     let on_drop = "\nmacro_rules! on_drop {\n    ($t:ty) => {\n        impl Drop for $t {\n            fn drop(&mut self) {}\n        }\n    };\n}\non_drop!(Cart);\n";
     write(repo, file, &format!("{with_tests}{on_drop}"));
     let out = run(repo, &["step", "a drop impl from a macro"], 0);
     assert!(out.contains("added macro call `on_drop!(Cart)` (makes: `impl Drop for Cart`)"), "{out}");
     assert!(
         out.contains("! spotlight: an implicit call: the macro call `on_drop!(Cart)` makes `impl Drop for Cart`")
-            && out.contains("--reason 'shop_core::cart::on_drop!#0=…'"),
+            && !out.contains("--reason 'shop_core::cart::on_drop!#0=…'"),
         "{out}"
     );
     // [R106.4-3] The step with the open spotlight is accepted and stored: `undo` removes it.

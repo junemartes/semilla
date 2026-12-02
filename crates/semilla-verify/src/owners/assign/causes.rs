@@ -326,6 +326,7 @@ impl<'m> Assign<'m> {
             pair_bodies: None,
             affected: vec![name.to_string()],
             spotlight: true,
+            rust_code: false,
             spotlight_why: Some(why),
             reason: input.step.reasons.get(&place).cloned(),
             sites: Vec::new(),
