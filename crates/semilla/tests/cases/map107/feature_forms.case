@@ -89,7 +89,7 @@ build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev, features extra`
   facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
-  ✓ a1 change: `shop::extra::run` "The run counts one more." (removed: a text on Rust code is not a statement of the language (R130-1))
+  · a1 change: `shop::extra::run` "The run counts one more." (removed: a text on Rust code is not a statement of the language (R130-1))
   ✓ a2 same: rewrite `fn extra__rewritten_in_2` (the closure form, .semilla/intent/step.rs) (holds: the closure pair fits 1 site(s) by the syntax, each with one binding (R110.1-1): `shop::extra::web` (src/lib.rs:-20))
       places: shop::extra::web/tail/callee
       entries, in the list below: f5

@@ -104,21 +104,21 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `k::<Sq as Shape>::area`:
   ◆ f4 delete (Semilla; R90.2-3, a body of the old MIR only): `k::<Sq as Shape>::area` is removed: the impl now uses the default body of `k::Shape::area` (a trait of another crate: Semilla does not show its default body); the removed body: `fn area(&self) -> u32 { self.0 * self.0 }` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: removed code with no partner: the item `k::<Sq as Shape>::area`; Semilla found no partner; to confirm it: `s.new_construct("k::<Sq as Shape>::area", "'k::<Sq as Shape>::area' is removed: the impl now uses the default body of 'k::Shape::area' (a trait of another crate: Semilla does not show its default body); the removed body: 'fn area(&self) -> u32 { self.0 * self.0 }'", "");`
+      proposed by Semilla, not confirmed by the agent: removed code with no partner: the item `k::<Sq as Shape>::area`; Semilla found no partner; to confirm it: `s.new_construct("k::<Sq as Shape>::area", "'k::<Sq as Shape>::area' is removed: the impl now uses the default body of 'k::Shape::area' (a trait of another crate: Semilla does not show its default body); the remo…", "");`
       affected bodies: k::<Sq as Shape>::area, k::a, k::b, k::c
       through: `<k::Sq as k::Shape>` (3 bodies), `k::<Sq as Shape>::area` (1 body)
       graph: −1 body, −1 overflow check (implicit), −1 return, −1 panic (implicit), −3 arrows (2 implicit)
       control flow: − graph of `<k::Sq as k::Shape>::area`: 4 points, 3 arrows (semilla expand --step 0)
   item `k::<Sq as Shape>::half`:
   ◆ f5 delete (Semilla; R90.2-3, a body of the old MIR only): `k::<Sq as Shape>::half` is removed: the impl now uses the default body of `k::Shape::half` (a trait of another crate: Semilla does not show its default body); the removed body: `fn half(&self) -> u32 { self.0 / 2 }` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: removed code with no partner: the item `k::<Sq as Shape>::half`; Semilla found no partner; to confirm it: `s.new_construct("k::<Sq as Shape>::half", "'k::<Sq as Shape>::half' is removed: the impl now uses the default body of 'k::Shape::half' (a trait of another crate: Semilla does not show its default body); the removed body: 'fn half(&self) -> u32 { self.0 / 2 }'", "");`
+      proposed by Semilla, not confirmed by the agent: removed code with no partner: the item `k::<Sq as Shape>::half`; Semilla found no partner; to confirm it: `s.new_construct("k::<Sq as Shape>::half", "'k::<Sq as Shape>::half' is removed: the impl now uses the default body of 'k::Shape::half' (a trait of another crate: Semilla does not show its default body); the remo…", "");`
       affected bodies: k::<Sq as Shape>::half, k::a, k::b, k::c
       through: `<k::Sq as k::Shape>` (3 bodies), `k::<Sq as Shape>::half` (1 body)
       graph: −1 body, −1 return, −1 arrow
       control flow: − graph of `<k::Sq as k::Shape>::half`: 2 points, 1 arrow (semilla expand --step 0)
   item `k::<Sq as Shape>::round`:
   ◆ f6 delete (Semilla; R90.2-3, a body of the old MIR only): `k::<Sq as Shape>::round` is removed: the impl now uses the default body of `k::Shape::round` (a trait of another crate: Semilla does not show its default body); the removed body: `fn round(&self) -> u32 { self.0 * 4 }` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: removed code with no partner: the item `k::<Sq as Shape>::round`; Semilla found no partner; to confirm it: `s.new_construct("k::<Sq as Shape>::round", "'k::<Sq as Shape>::round' is removed: the impl now uses the default body of 'k::Shape::round' (a trait of another crate: Semilla does not show its default body); the removed body: 'fn round(&self) -> u32 { self.0 * 4 }'", "");`
+      proposed by Semilla, not confirmed by the agent: removed code with no partner: the item `k::<Sq as Shape>::round`; Semilla found no partner; to confirm it: `s.new_construct("k::<Sq as Shape>::round", "'k::<Sq as Shape>::round' is removed: the impl now uses the default body of 'k::Shape::round' (a trait of another crate: Semilla does not show its default body); the r…", "");`
       affected bodies: k::<Sq as Shape>::round, k::a, k::b, k::c
       through: `<k::Sq as k::Shape>` (3 bodies), `k::<Sq as Shape>::round` (1 body)
       graph: −1 body, −1 overflow check (implicit), −1 return, −1 panic (implicit), −3 arrows (2 implicit)

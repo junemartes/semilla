@@ -37,13 +37,13 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::<Bag as Weigh>::tare`:
   ◆ f8 add (Semilla; R90.2-3, a body of the new MIR only): `depot::<Bag as Weigh>::tare` now overrides the default body of `depot::Weigh::tare`: `pub trait Weigh { fn weigh(&self) -> u32 { 0 } fn tare(&self) -> u32 { 0 } }` → `impl Weigh for Bag { fn tare(&self) -> u32 { 1 } }` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `depot::<Bag as Weigh>::tare`; Semilla found no partner; to confirm it: `s.new_construct("depot::<Bag as Weigh>::tare", "'depot::<Bag as Weigh>::tare' now overrides the default body of 'depot::Weigh::tare': 'pub trait Weigh { fn weigh(&self) -> u32 { 0 } fn tare(&self) -> u32 { 0 } }' → 'impl Weigh for Bag { fn tare(&self) -> u32 { 1 } }'", "");`
+      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `depot::<Bag as Weigh>::tare`; Semilla found no partner; to confirm it: `s.new_construct("depot::<Bag as Weigh>::tare", "'depot::<Bag as Weigh>::tare' now overrides the default body of 'depot::Weigh::tare': 'pub trait Weigh { fn weigh(&self) -> u32 { 0 } fn tare(&self) -> u32 { 0 } }…", "");`
       affected bodies: depot::<Bag as Weigh>::tare
       graph: +1 body, +1 return, +1 arrow
       control flow: + graph of `<depot::Bag as depot::Weigh>::tare`: 2 points, 1 arrow (semilla expand --step 0)
   item `depot::<Bag as Weigh>::weigh`:
   ◆ f4 delete (Semilla; R90.2-3, a body of the old MIR only): `depot::<Bag as Weigh>::weigh` is removed: the impl now uses the default body of `depot::Weigh::weigh`: `impl Weigh for Bag { fn weigh(&self) -> u32 { self.n } }` → `pub trait Weigh { fn weigh(&self) -> u32 { 0 } fn tare(&self) -> u32 { 0 } }` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: removed code with no partner: the item `depot::<Bag as Weigh>::weigh`; Semilla found no partner; to confirm it: `s.new_construct("depot::<Bag as Weigh>::weigh", "'depot::<Bag as Weigh>::weigh' is removed: the impl now uses the default body of 'depot::Weigh::weigh': 'impl Weigh for Bag { fn weigh(&self) -> u32 { self.n } }' → 'pub trait Weigh { fn weigh(&self) -> u32 { 0 } fn tare(&self) -> u32 { 0 } }'", "");`
+      proposed by Semilla, not confirmed by the agent: removed code with no partner: the item `depot::<Bag as Weigh>::weigh`; Semilla found no partner; to confirm it: `s.new_construct("depot::<Bag as Weigh>::weigh", "'depot::<Bag as Weigh>::weigh' is removed: the impl now uses the default body of 'depot::Weigh::weigh': 'impl Weigh for Bag { fn weigh(&self) -> u32 { self.n } }'…", "");`
       affected bodies: depot::<Bag as Weigh>::weigh
       graph: −1 body, −1 return, −1 arrow
       control flow: − graph of `<depot::Bag as depot::Weigh>::weigh`: 2 points, 1 arrow (semilla expand --step 0)

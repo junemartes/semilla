@@ -792,13 +792,16 @@ pub(crate) fn apply(input: &StepInput, bodies: &impl crate::BodyOracle, outcome:
             // [R105.7-3] A compiler error: a statement that needs the compiled file (a compare, a
             // property claim) is false at the call and not checked elsewhere. [R110.1-2]
             // [R110.2-5] A statement that is checked on the syntax keeps its result: an error at
-            // its call gives only its judgment.
+            // its call gives only its judgment. A `change` claim with no body is on the syntax: a
+            // text (`Stated`), or a form with a check of its own on the item trees (`Hint`: an
+            // item string of `added`, a construct, a manifest fact).
             let error_here = messages
                 .iter()
                 .find(|(path, line, _)| *path == file.path && (call.line..=call.end_line.max(call.line)).contains(line))
                 .map(|(_, _, text)| text.lines().next().unwrap_or("").to_string());
             let on_syntax = SYNTAX_KINDS.contains(&call.kind.as_str())
-                && !(call.kind == "change" && claim.is_some_and(|at| !matches!(report.intent_claims[at].result, IntentResult::Stated)));
+                && !(call.kind == "change"
+                    && claim.is_some_and(|at| !matches!(report.intent_claims[at].result, IntentResult::Stated | IntentResult::Hint)));
             let facade_limit = error_here.is_some() && crate::astmap::facade_limit(input, &call.items);
             if (broken || error_here.is_some()) && !on_syntax {
                 if facade_limit {
@@ -830,6 +833,7 @@ pub(crate) fn apply(input: &StepInput, bodies: &impl crate::BodyOracle, outcome:
                     let fact = &report.agent_facts[at];
                     let (holds, result, sentence) = (fact.holds, fact.result.clone(), fact.kind == "change");
                     let nearest: Vec<String> = fact.notes.iter().take(2).cloned().collect();
+                    let removed = fact.removed();
                     // [R105.3-8] A string: present on its side only.
                     let mut side_cause = None;
                     for text in &call.strings {
@@ -847,8 +851,9 @@ pub(crate) fn apply(input: &StepInput, bodies: &impl crate::BodyOracle, outcome:
                                 "`{text}` is in the new tree too: a removed thing has no new partner (state its edit with the form that its proposal prints)"
                             )),
                             // [R130-4] A new construct: the check of its place resolves the
-                            // string and names the candidates.
-                            _ if !old && !new && call.construct.is_empty() => Some(format!("`{text}` names nothing of the two trees")),
+                            // string and names the candidates. [R130-1] A removed text on Rust code
+                            // rejects nothing, also when its place names nothing.
+                            _ if !old && !new && call.construct.is_empty() && !removed => Some(format!("`{text}` names nothing of the two trees")),
                             _ => None,
                         };
                         if side_cause.is_some() {

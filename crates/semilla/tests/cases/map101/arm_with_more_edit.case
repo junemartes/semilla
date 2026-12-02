@@ -113,7 +113,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
        unsafe { r.unwrap_unchecked() }
    }
     cause (f2): not mapped: the alignment gives no unique answer (R90.6-1)
-    to explain it: the check did not decide if the behavior changes: if it changes, --change 'shop::first=TEXT'; if it does not change, a `--same` fact (rename, move, or rewrite) that explains the edit (one statement for 3 places: f1, f2, f3)
+    to explain it: the check did not decide if the behavior changes: if it changes, the form of the edit that its proposal prints (`to confirm it`; a text on Rust code is not a statement, R130-1); if it does not change, a `--same` fact (rename, move, or rewrite) that explains the edit (one statement for 3 places: f1, f2, f3)
     to explain it: `#[same(shop::first)] fn first(r: Result<u32, ()>, mut log_before: u32, mut log_after: u32) -> bool { !(same(&log_before, &log_after)) || { let old = before::shop::first(r, &mut log_before); let new = after::shop::first(r, &mut log_after); new == old && same(&log_before, &log_after) } }`
     to explain it: `s.new_construct("shop::first", "added 'let' 'let _ = log;' at 'shop::first/S0'", "");`
   control flow: 1 body

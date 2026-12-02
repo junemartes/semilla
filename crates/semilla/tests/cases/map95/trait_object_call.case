@@ -81,7 +81,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
        d.rate() ^ 1
    }
     cause (f1): not mapped: the alignment gives no unique answer (R90.6-1)
-    to explain it: the check did not decide if the behavior changes: if it changes, --change 'depot::total=TEXT'; if it does not change, --same 'rewrite d => f' --same 'rewrite f.0.wrapping_mul(3) => d.rate()' (one statement for 2 places: f1, f2)
+    to explain it: the check did not decide if the behavior changes: if it changes, the form of the edit that its proposal prints (`to confirm it`; a text on Rust code is not a statement, R130-1); if it does not change, --same 'rewrite d => f' --same 'rewrite f.0.wrapping_mul(3) => d.rate()' (one statement for 2 places: f1, f2)
     to explain it: `s.new_construct("depot::total", "changed path 'd' → 'f' at 'depot::total/S0/init'", "");`
   control flow: 1 body
     depot::total (src/lib.rs:13): same structure: 1 changed call target; MIR changes

@@ -52,7 +52,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       ! public API: the compare does not cover the code of a different crate
   item `depot::impl Core`:
   ◆ f4 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): generics of `depot::impl Core`: `impl<'a, T> Wrap<'a, T> { }` → `impl<T> Core<T> { }` (the public API can change: a different crate can use the item); generic arguments go by position: 0 site(s) in 0 other item(s) [declaration · code different]
-      proposed by Semilla, not confirmed by the agent: a changed declaration; each use whose only change is the counterpart follows it; 1 line(s) follow it: src/lib.rs:-5; to confirm it: `s.changed("depot::impl Core", ""); s.changed("depot::impl Wrap", "");`
+      proposed by Semilla, not confirmed by the agent: a changed declaration; each use whose only change is the counterpart follows it; 1 line(s) follow it: src/lib.rs:-5; to confirm it: `s.new_construct("depot::impl Core", "generics of 'depot::impl Core': 'impl<'a, T> Wrap<'a, T> { }' → 'impl<T> Core<T> { }'", "");`
       ! public API: the compare does not cover the code of a different crate
   compiled code that changes with no edit:
   item `depot::Core`:

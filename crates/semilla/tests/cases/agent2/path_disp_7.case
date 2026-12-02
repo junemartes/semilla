@@ -1,5 +1,5 @@
-option: --change
-option: < Price as Display >::fmt=the text has a dollar sign
+option: --intent
+option: .semilla/intent/step.rs
 exit: 0
 must_match: ✓ a1 change
 must_not_match: not stated: [1-9]
@@ -107,6 +107,13 @@ pub fn guard(v: &mut Vec<u8>) -> usize {
     let g = G(v);
     g.0.len()
 }
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.rs
+/// The change of the step.
+fn step(s: &mut Step) {
+    s.new_construct("< Price as Display >::fmt", "the new code of the place", "The text has a dollar sign.");
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
@@ -114,13 +121,22 @@ build check: passes (the build of the compiled check)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
   facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
-  ✓ a1 change: `< Price as Display >::fmt` "the text has a dollar sign" (holds: the behavior of existing code can change in each item; covers 1 fact(s) in 1 item(s) with 2 changed line(s))
+  ✓ a1 change: `< Price as Display >::fmt` "The text has a dollar sign." (holds: the behavior of existing code can change in each item; covers 1 fact(s) in 1 item(s) with 2 changed line(s))
       places: depot::money::<Price as fmt::Display>::fmt/tail/args[1]
       entries, in the list below: f1
-  changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
-    MIR changes with no claim: `<depot::money::Price as core::fmt::Display>::fmt` (src/lib.rs:6): the full compare: `#[same(<depot::money::Price as core::fmt::Display>::fmt)] fn fmt_same() {}`; a difference: `#[change(<depot::money::Price as core::fmt::Display>::fmt)] fn fmt_change() -> bool { … }` or `#[different(<depot::money::Price as core::fmt::Display>::fmt)] fn fmt_different() -> bool { … }`
-  changed lines: 2; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 1 open difference(s) (R119-10); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 1 in entries (1 implicit), 0 in the section of R92.4-1
-  a1 removed: a text on Rust code is not a statement of the language (R130-1): it states no line and Semilla does not check it; state each edit with its form (the statement that the proposal of the place prints), or with `s.new_construct` when no form exists; a text states only a file that is not Rust code (R130-2) (`< Price as Display >::fmt`)
+  intent (1 claim(s); a claim is a proof only if it is proved):
+  · i1 `#[change(< Price as Display >::fmt)] fn step__new_construct_1()` (.semilla/intent/step.rs:3) (reason = "The text has a dollar sign."): hint: a new construct: Semilla checks that its place has an edit, and no form states its lines (R130-4); the line of its statement gives the result
+  semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
+    changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
+      MIR changes with no claim: `<depot::money::Price as core::fmt::Display>::fmt` (src/lib.rs:6): the full compare: `#[same(<depot::money::Price as core::fmt::Display>::fmt)] fn fmt_same() {}`; a difference: `#[change(<depot::money::Price as core::fmt::Display>::fmt)] fn fmt_change() -> bool { … }` or `#[different(<depot::money::Price as core::fmt::Display>::fmt)] fn fmt_different() -> bool { … }`
+  changed lines: 2; stated: 0 (form: 0, sentence only: 0; 1 statement); no form (a new construct is proposed by the agent): 2; for Semilla: 0; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 1 open difference(s) (R119-10); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 1 in entries (1 implicit), 0 in the section of R92.4-1
+  a1 new construct on `< Price as Display >::fmt`: no form states its 2 changed lines; Semilla does not check them (R130-4); the construct: the new code of the place
+  what each statement proves:
+  s.new_construct at .semilla/intent/step.rs:3 (group `step`, a1): new construct; no form states its 2 changed line(s): src/lib.rs:6, src/lib.rs:-6
+  check: the place has an edit (the behavior of existing code can change in each item); no form states its lines, and Semilla does not check them (R130-4); the construct: "the new code of the place"
+  judgment: not decided: no form
+  causes: hidden effects: 1 changed `construct` point (`{}`, implicit); 0 indirect difference(s) name it as a possible cause
+  no proposal: 0 of 2 changed line(s) after the file
   real edits:
   item `depot::money::<Price as fmt::Display>::fmt`:
   ◆ f1 replace (a1; R90.2-2, 4 changed MIR elements): changed literal `"{}"` → `"${}"` at `depot::money::<Price as fmt::Display>::fmt/tail/args[1]` [semantics · code different]
@@ -139,7 +155,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     `write!(f, "${}", self.0)` at `depot::money::<Price as fmt::Display>::fmt/tail` (src/lib.rs:6): expansion changed: `macro write` (crate core): changed literal `"{0}"` → `"${0}"` at `expansion/args[0]/args[0]` [semantics]; the input of the call changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 2 proposed by Semilla (1 statement)
+remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 0 proposed by Semilla (0 statements)
 === positions
 ◆ f1 replace (a1; R90.2-2, 4 changed MIR elements): changed literal `"{}"` → `"${}"` at `depot::money::<Price as fmt::Display>::fmt/tail/args[1]` [semantics · code different]
     lines: src/lib.rs:6, src/lib.rs:-6

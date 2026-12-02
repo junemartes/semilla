@@ -43,7 +43,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::<Sq as Sides>::m`:
   ◆ f1 delete (Semilla; R90.2-3, a body of the old MIR only): `depot::<Sq as Sides>::m` is removed: the impl now uses the default body of `depot::Sides::m`: `/// The new doc. /// One more line. #[cfg(all())] fn m(&self) -> u32 { 5 }` → `pub trait Sides { fn m(&self) -> u32 { 0 } fn n(&self) -> u32; }` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: removed code with no partner: the item `depot::<Sq as Sides>::m`; Semilla found no partner; to confirm it: `s.new_construct("depot::<Sq as Sides>::m", "'depot::<Sq as Sides>::m' is removed: the impl now uses the default body of 'depot::Sides::m': '/// The new doc. /// One more line. #[cfg(all())] fn m(&self) -> u32 { 5 }' → 'pub trait Sides { fn m(&self) -> u32 { 0 } fn n(&self) -> u32; }'", "");`
+      proposed by Semilla, not confirmed by the agent: removed code with no partner: the item `depot::<Sq as Sides>::m`; Semilla found no partner; to confirm it: `s.new_construct("depot::<Sq as Sides>::m", "'depot::<Sq as Sides>::m' is removed: the impl now uses the default body of 'depot::Sides::m': '/// The new doc. /// One more line. #[cfg(all())] fn m(&self) -> u32 { …", "");`
       affected bodies: depot::<Sq as Sides>::m
       graph: −1 body, −1 return, −1 arrow
       control flow: − graph of `<depot::Sq as depot::Sides>::m`: 2 points, 1 arrow (semilla expand --step 0)

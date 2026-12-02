@@ -58,7 +58,7 @@ build check: passes (the build of the compiled check)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
   facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
-  ✓ a1 change: `shop::totl` "A limit." (removed: a text on Rust code is not a statement of the language (R130-1))
+  · a1 change: `shop::totl` "A limit." (removed: a text on Rust code is not a statement of the language (R130-1))
       `shop::totl` names no item, no module, and no file of the old tree or the new tree
   ✓ a2 same: rewrite `fn clamp_first__rewritten_1` (the closure form, .semilla/intent/step.rs) (holds: the closure pair fits 1 site(s) by the syntax, each with one binding (R110.1-1): `shop::total` (src/lib.rs:-10))
       places: shop::total/tail/args[0]
@@ -70,7 +70,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
       MIR changes with no claim: `shop::total` (src/lib.rs:9): the full compare: `#[same(shop::total)] fn total_same() {}`; a difference: `#[change(shop::total)] fn total_change(x: u32) -> bool { … }` or `#[different(shop::total)] fn total_different() -> bool { … }`
   changed lines: 2; stated: 2 (form: 2, sentence only: 0; 2 statements, 1 explain no line); for Semilla: 0; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 4 in entries (0 implicit), 0 in the section of R92.4-1
-  a1 sentence on `shop::totl`: stated, not checked; note: the sentence explains no line (each changed line of its scope has another explanation, or the scope has no changed line)
+  a1 removed: a text on Rust code is not a statement of the language (R130-1): it states no line and Semilla does not check it; state each edit with its form (the statement that the proposal of the place prints), or with `s.new_construct` when no form exists; a text states only a file that is not Rust code (R130-2) (`shop::totl`)
   the errors of the intent files (the compiler; each statement at an error is false):
   > error[E0425]: cannot find value `totl` in crate `after::shop`
   >  --> .semilla/intent/step.rs:3:28

@@ -31,7 +31,7 @@ build check: passes (the build of the compiled check)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
   facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
-  ✓ a1 change: `src/lib.rs` "The file." (removed: a text on Rust code is not a statement of the language (R130-1))
+  · a1 change: `src/lib.rs` "The file." (removed: a text on Rust code is not a statement of the language (R130-1))
       Semilla sees only edits that keep the behavior in `src/lib.rs`:
           f1 comment in `src/lib.rs`: added `// The identity.` [docs]
   intent (1 claim(s); a claim is a proof only if it is proved):

@@ -1,5 +1,5 @@
-option: --change
-option: depth=more
+option: --intent
+option: .semilla/intent/step.rs
 exit: 1
 must_match: candidates
 same_facts_as_no_option: yes
@@ -49,21 +49,35 @@ pub fn mode_name(m: &Mode) -> &'static str { match m { Mode::Idle => "idle", Mod
 pub mod conf { pub fn depth() -> u32 { 5 } }
 #[cfg(test)]
 mod tests { use super::*; #[test] fn t_limit() { assert_eq!(limit(), 10); } }
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.rs
+/// The change of the step.
+fn step(s: &mut Step) {
+    s.new_construct("depth", "the new code of the place", "More.");
+}
 === expected
 exit: 1
 rejected: step 0 "the change" is not stored
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  ✗ fact a1 of the agent is false: `--change 'depth=more'`
+  ✗ fact a1 of the agent is false: a statement of an intent file (its line below gives the cause)
 
   facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
-  ✗ a1 change: `depth` "more" (false: the tag `change` does not agree with the edit that Semilla sees)
+  ✗ a1 change: `depth` "More." (false: the tag `change` does not agree with the edit that Semilla sees)
       `depth` names 2 items: give more of the path
       candidates: `depot::conf::depth`, `depot::other::depth`
-  changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
-    MIR changes with no claim: `depot::conf::depth` (src/lib.rs:18): the full compare: `#[same(depot::conf::depth)] fn depth_same() {}`; a difference: `#[change(depot::conf::depth)] fn depth_change() -> bool { … }` or `#[different(depot::conf::depth)] fn depth_different() -> bool { … }`
-    MIR changes with no claim: `depot::other::depth` (src/lib.rs:10): an added body: `#[new(depot::other::depth)] fn depth_new() -> bool { let new = after::depot::other::depth(); true }`
-  changed lines: 3; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 3; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 3 (2 statements); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 1 open difference(s) (R119-10); changed nodes: 3 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 3 in entries (0 implicit), 0 in the section of R92.4-1
+  intent (1 claim(s); a claim is a proof only if it is proved):
+  · i1 `#[change(depth)] fn step__new_construct_1()` (.semilla/intent/step.rs:3) (reason = "More."): hint: a new construct: Semilla checks that its place has an edit, and no form states its lines (R130-4); the line of its statement gives the result
+  semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
+    changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
+      MIR changes with no claim: `depot::conf::depth` (src/lib.rs:18): the full compare: `#[same(depot::conf::depth)] fn depth_same() {}`; a difference: `#[change(depot::conf::depth)] fn depth_change() -> bool { … }` or `#[different(depot::conf::depth)] fn depth_different() -> bool { … }`
+      MIR changes with no claim: `depot::other::depth` (src/lib.rs:10): an added body: `#[new(depot::other::depth)] fn depth_new() -> bool { let new = after::depot::other::depth(); true }`
+  changed lines: 3; stated: 0 (form: 0, sentence only: 0; 1 statement, 1 explain no line); for Semilla: 3; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 3 (2 statements); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 1 open difference(s) (R119-10); changed nodes: 3 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 3 in entries (0 implicit), 0 in the section of R92.4-1
+  what each statement proves:
+  s.new_construct at .semilla/intent/step.rs:3 (group `step`, a1): false; only it explains 0 changed line(s)
+  cause: the tag `change` does not agree with the edit that Semilla sees; `depth` names 2 items: give more of the path; candidates: `depot::conf::depth`, `depot::other::depth`
+  no proposal: 0 of 3 changed line(s) after the file
   real edits:
   item `depot::conf::depth`:
   ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `4` → `5` at `depot::conf::depth/tail` [semantics · code different]
@@ -87,11 +101,6 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     `#[test]` at `depot::tests::t_limit` (src/lib.rs:20): expansion changed: `attribute macro test` (crate core): only the context of the call changes: a value that the macro makes at the call (`#[test]`); the context of the call changes
   expanded code with no entry: open: no source edit: the call moves from src/lib.rs:19 to src/lib.rs:20, and code that the compiler makes at a call can hold the place of the call (R119-13; chain: #[test] (crate `core`)): `pub static t_limit : test ::TestDescAndFn  = … start_line :  19usize ,` → `pub static t_limit : test ::TestDescAndFn  = … start_line :  20usize ,` in the expanded code of `test!` at src/lib.rs:20 (R119-10)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
-correct each false fact and run the step again. Or run the step with no false fact: Semilla then shows the edits of its items as facts, and the gap list names the items that can change the behavior.
-run again (without the false fact): semilla step 'the change'
+correct the intent file `.semilla/intent/step.rs` (each error and each false statement is above; `semilla intent check .semilla/intent/step.rs` checks the references and the types), then run: semilla step 'the change' --intent '.semilla/intent/step.rs'
 === positions
-the step is not accepted; the positions are from: semilla step 'the change'
-◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `4` → `5` at `depot::conf::depth/tail` [semantics · code different]
-    lines: src/lib.rs:18, src/lib.rs:-17
-◆ f2 add (Semilla; R90.2-3, a body of the new MIR only; 2 nodes): added `depot::other` (the public API changes: a different crate can now use the item) [added · code different]
-    lines: src/lib.rs:10
+none: the runner has no accepted step for this case

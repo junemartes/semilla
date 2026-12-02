@@ -37,8 +37,8 @@ build check: passes (the build of the compiled check)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
   facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
-  ✓ a1 change: `probe::three` "Three is four now." (removed: a text on Rust code is not a statement of the language (R130-1))
-  ✓ a2 change: `probe::four` "A path that no version has." (removed: a text on Rust code is not a statement of the language (R130-1))
+  · a1 change: `probe::three` "Three is four now." (removed: a text on Rust code is not a statement of the language (R130-1))
+  · a2 change: `probe::four` "A path that no version has." (removed: a text on Rust code is not a statement of the language (R130-1))
       `probe::four` names no item, no module, and no file of the old tree or the new tree
   intent (2 claim(s); a claim is a proof only if it is proved):
   · i1 `#[change(probe::three)] fn step__changed_1()` (.semilla/intent/step.rs:3) (reason = "Three is four now."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of a file that is not Rust code in its scope that nothing else explains, and on Rust code it is not a statement of the language: it covers no line (R130-1)
@@ -48,7 +48,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       MIR changes with no claim: `probe::three` (src/lib.rs:5): the full compare: `#[same(probe::three)] fn three_same() {}`; a difference: `#[change(probe::three)] fn three_change() -> bool { … }` or `#[different(probe::three)] fn three_different() -> bool { … }`
   changed lines: 2; stated: 0 (form: 0, sentence only: 0; 2 statements, 2 explain no line); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
   a1 removed: a text on Rust code is not a statement of the language (R130-1): it states no line and Semilla does not check it; state each edit with its form (the statement that the proposal of the place prints), or with `s.new_construct` when no form exists; a text states only a file that is not Rust code (R130-2) (`probe::three`)
-  a2 sentence on `probe::four`: stated, not checked; note: the sentence explains no line (each changed line of its scope has another explanation, or the scope has no changed line)
+  a2 removed: a text on Rust code is not a statement of the language (R130-1): it states no line and Semilla does not check it; state each edit with its form (the statement that the proposal of the place prints), or with `s.new_construct` when no form exists; a text states only a file that is not Rust code (R130-2) (`probe::four`)
   the errors of the intent files (the compiler; each statement at an error is false):
   > error[E0425]: cannot find value `four` in crate `after::probe`
   >  --> .semilla/intent/step.rs:4:29

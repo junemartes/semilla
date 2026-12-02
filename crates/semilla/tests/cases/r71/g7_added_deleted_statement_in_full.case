@@ -144,7 +144,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
                 22 * x,
                 23 * x,
             ];
-      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.new_construct("shop::other", "added 'let' ' let cells = [ 0 * x, 1 * x, 2 * x, 3 * x, 4 * x, 5 * x, 6 * x, 7 * x, 8 * x, 9 * x, 10 * x, 11 * x, 12 * x, 13 * x, 14 * x, 15 * x, 16 * x, 17 * x, 18 * x, 19 * x, 20 * x, 21 * x, 22 * x, 23 * x, ]; ' at 'shop::other/S0'", "");`
+      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.new_construct("shop::other", "added 'let' ' let cells = [ 0 * x, 1 * x, 2 * x, 3 * x, 4 * x, 5 * x, 6 * x, 7 * x, 8 * x, 9 * x, 10 * x, 11 * x, 12 * x, 1…", "");`
       affected bodies: shop::other (with 2 other edits of this body)
       graph: no change after the check: the check of the extract explains 98 graph change(s)
       equivalence: MIR changes
@@ -176,7 +176,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
                 22 * x,
                 23 * x,
             ];
-      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.new_construct("shop::table", "deleted statement ' let rows = [ 0 * x, 1 * x, 2 * x, 3 * x, 4 * x, 5 * x, 6 * x, 7 * x, 8 * x, 9 * x, 10 * x, 11 * x, 12 * x, 13 * x, 14 * x, 15 * x, 16 * x, 17 * x, 18 * x, 19 * x, 20 * x, 21 * x, 22 * x, 23 * x, ]; ' at 'shop::table/S0'", "");`
+      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.new_construct("shop::table", "deleted statement ' let rows = [ 0 * x, 1 * x, 2 * x, 3 * x, 4 * x, 5 * x, 6 * x, 7 * x, 8 * x, 9 * x, 10 * x, 11 * x, 12 * x, …", "");`
       affected bodies: shop::table (with 2 other edits of this body)
       graph: no change after the check: the check of the extract explains 98 graph change(s)
       equivalence: MIR changes

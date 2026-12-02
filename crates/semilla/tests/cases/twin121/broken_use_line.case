@@ -75,7 +75,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       MIR changes with no claim: `shop::word::fwd` (src/lib.rs:11): the full compare: `#[same(shop::word::fwd)] fn fwd_same() {}`; a difference: `#[change(shop::word::fwd)] fn fwd_change(x: u32) -> bool { … }` or `#[different(shop::word::fwd)] fn fwd_different() -> bool { … }`
       with a claim that is checked later: `shop::word::helper` (src/lib.rs:16): claim i1 (`#[new]`): the check of `#[new]` comes in batch 13d
   changed lines: 6; stated: 6 (form: 6, sentence only: 0; 2 statements, 1 explain no line); for Semilla: 0; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); changed nodes: 2 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 15 in entries (0 implicit), 0 in the section of R92.4-1
-  i1 removed: a text on Rust code is not a statement of the language (R130-1): it states no line and Semilla does not check it; state each edit with its form (the statement that the proposal of the place prints), or with `s.new_construct` when no form exists; a text states only a file that is not Rust code (R130-2) (`#[new(shop::word::helper)] fn helper_first__added_1()`)
+  i1 `#[new(shop::word::helper)] fn helper_first__added_1()` (claimed): a claim that is not proved states no line of Rust code (R130-1)
   the errors of the intent files (the compiler; each statement at an error is false):
   > error[E0432]: unresolved import `after::shop::nothing`
   >  --> .semilla/intent/step.rs:1:5

@@ -1,11 +1,9 @@
 rule+: R48.4-1
-option: --change
-option: limit=the limit is 20
-option: --change
-option: limit=second sentence
+option: --intent
+option: .semilla/intent/step.rs
 exit: 0
-must_match: second sentence
-must_match: the limit is 20
+must_match: Second sentence
+must_match: The limit is 20
 must_not_match:  a2 change
 same_facts_as_no_option: yes
 === both Cargo.toml
@@ -53,6 +51,14 @@ pub fn mode_name(m: &Mode) -> &'static str { match m { Mode::Idle => "idle", Mod
 pub mod conf { pub fn depth() -> u32 { 4 } }
 #[cfg(test)]
 mod tests { use super::*; #[test] fn t_limit() { assert_eq!(limit(), 10); } }
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.rs
+/// The change of the step.
+fn step(s: &mut Step) {
+    s.new_construct("limit", "the new code of the place", "The limit is 20.");
+    s.new_construct("limit", "the new code of the place", "Second sentence.");
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
@@ -60,13 +66,27 @@ build check: passes (the build of the compiled check)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
   facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
-  ✓ a1 change: `limit` "the limit is 20" "second sentence" (holds: the behavior of existing code can change in each item; covers 1 fact(s) in 1 item(s) with 2 changed line(s))
+  ✓ a1 change: `limit` "The limit is 20." "Second sentence." (holds: the behavior of existing code can change in each item; covers 1 fact(s) in 1 item(s) with 2 changed line(s))
       places: depot::limit/tail
       entries, in the list below: f1
-  changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
-    MIR changes with no claim: `depot::limit` (src/lib.rs:11): the full compare: `#[same(depot::limit)] fn limit_same() {}`; a difference: `#[change(depot::limit)] fn limit_change() -> bool { … }` or `#[different(depot::limit)] fn limit_different() -> bool { … }`
-  changed lines: 2; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
-  a1 removed: a text on Rust code is not a statement of the language (R130-1): it states no line and Semilla does not check it; state each edit with its form (the statement that the proposal of the place prints), or with `s.new_construct` when no form exists; a text states only a file that is not Rust code (R130-2) (`limit`)
+  intent (2 claim(s); a claim is a proof only if it is proved):
+  · i1 `#[change(limit)] fn step__new_construct_1()` (.semilla/intent/step.rs:3) (reason = "The limit is 20."): hint: a new construct: Semilla checks that its place has an edit, and no form states its lines (R130-4); the line of its statement gives the result
+  · i2 `#[change(limit)] fn step__new_construct_2()` (.semilla/intent/step.rs:4) (reason = "Second sentence."): hint: a new construct: Semilla checks that its place has an edit, and no form states its lines (R130-4); the line of its statement gives the result
+  semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
+    changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
+      MIR changes with no claim: `depot::limit` (src/lib.rs:11): the full compare: `#[same(depot::limit)] fn limit_same() {}`; a difference: `#[change(depot::limit)] fn limit_change() -> bool { … }` or `#[different(depot::limit)] fn limit_different() -> bool { … }`
+  changed lines: 2; stated: 0 (form: 0, sentence only: 0; 2 statements); no form (a new construct is proposed by the agent): 2; for Semilla: 0; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
+  a1 new construct on `limit`: no form states its 2 changed lines; Semilla does not check them (R130-4); the construct: the new code of the place
+  what each statement proves:
+  s.new_construct at .semilla/intent/step.rs:3 (group `step`, a1): new construct; no form states its 2 changed line(s): src/lib.rs:11, src/lib.rs:-11
+  check: the place has an edit (the behavior of existing code can change in each item); no form states its lines, and Semilla does not check them (R130-4); the construct: "the new code of the place"
+  judgment: not decided: no form
+  causes: no control-flow change; 0 indirect difference(s) name it as a possible cause
+  s.new_construct at .semilla/intent/step.rs:4 (group `step`, a1): new construct; no form states its 2 changed line(s): src/lib.rs:11, src/lib.rs:-11
+  check: the place has an edit (the behavior of existing code can change in each item); no form states its lines, and Semilla does not check them (R130-4); the construct: "the new code of the place"
+  judgment: not decided: no form
+  causes: no control-flow change; 0 indirect difference(s) name it as a possible cause
+  no proposal: 0 of 2 changed line(s) after the file
   real edits:
   item `depot::limit`:
   ◆ f1 replace (a1; R90.2-2, 1 changed MIR element): changed literal `10` → `20` at `depot::limit/tail` [semantics · code different]
@@ -80,7 +100,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     depot::limit (src/lib.rs:11): same graph (the edit keeps the control flow); MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 2 proposed by Semilla (1 statement)
+remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 0 proposed by Semilla (0 statements)
 === positions
 ◆ f1 replace (a1; R90.2-2, 1 changed MIR element): changed literal `10` → `20` at `depot::limit/tail` [semantics · code different]
     lines: src/lib.rs:11, src/lib.rs:-11

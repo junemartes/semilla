@@ -96,7 +96,7 @@ build check: passes (the build of the compiled check)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
   facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
-  ✓ a1 change: `k::impl <Big as Roots>` "The half rounds up." (removed: a text on Rust code is not a statement of the language (R130-1))
+  · a1 change: `k::impl <Big as Roots>` "The half rounds up." (removed: a text on Rust code is not a statement of the language (R130-1))
   intent (1 claim(s); a claim is a proof only if it is proved):
   · i1 `#[change(k::impl <Big as Roots>)] fn half__changed_1()` (.semilla/intent/step.rs:3) (reason = "The half rounds up."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of a file that is not Rust code in its scope that nothing else explains, and on Rust code it is not a statement of the language: it covers no line (R130-1)
   semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
@@ -131,7 +131,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   transformations:
   item `k::<Big as Roots>::cbrt`:
   ◆ f1 extract (Semilla; R110.6-3, moved code: the body of `k::<Big as Roots>::cbrt` is now the body of `k::Big::cbrt` (R110.6-3, by the syntax: a proposal; the new body of `k::<Big as Roots>::cbrt` is an entry of its own); the compiled check: a part of the extract of `k::Big::cbrt` (R95.5-1); 8 nodes; one change (R92.6-1); the compiled code of this entry and of f4, f7 is one extract that Semilla derives (R106.13-1)): 2 site(s): deleted statement `let mut r = 0;`; deleted statement `while (r + 1) * (r + 1) * (r + 1) <= self.v { r += 1; }` at `k::<Big as Roots>::cbrt/S1`; 2 site(s): deleted statement `r`; added `k::Big::cbrt` (the public API changes: a different crate can now use the item); deleted statement `while (r + 1) * (r + 1) <= self.v { r += 1; }` at `k::<Big as Roots>::sqrt/S1`; added `k::Big::sqrt` (the public API changes: a different crate can now use the item) [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.new_construct("k::<Big as Roots>::cbrt", "2 site(s): deleted statement 'let mut r = 0;'; deleted statement 'while (r + 1) * (r + 1) * (r + 1) <= self.v { r += 1; }' at 'k::<Big as Roots>::cbrt/S1'; 2 site(s): deleted statement 'r'; added 'k::Big::cbrt'", "");`
+      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.new_construct("k::<Big as Roots>::cbrt", "2 site(s): deleted statement 'let mut r = 0;'; deleted statement 'while (r + 1) * (r + 1) * (r + 1) <= self.v { r += 1; }' at 'k::<Big as Roots>::cbrt/S1'; 2 site(s): …", "");`
       in: k::<Big as Roots>::cbrt, k::<Big as Roots>::sqrt
       in: k::<Big as Roots>::cbrt, k::<Big as Roots>::sqrt
       affected bodies: k::<Big as Roots>::cbrt, k::<Big as Roots>::sqrt, k::Big::cbrt, k::Big::sqrt (with 1 other edit of this body)

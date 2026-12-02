@@ -33,7 +33,7 @@ build check: passes (the build of the compiled check)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
   facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
-  ✓ a1 change: `depot::over` "the limit is 20" (removed: a text on Rust code is not a statement of the language (R130-1))
+  · a1 change: `depot::over` "the limit is 20" (removed: a text on Rust code is not a statement of the language (R130-1))
   intent (1 claim(s); a claim is a proof only if it is proved):
   · i1 `#[change(depot::over)] fn over()` (.semilla/intent/step.rs:3) (reason = "the limit is 20"): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of a file that is not Rust code in its scope that nothing else explains, and on Rust code it is not a statement of the language: it covers no line (R130-1)
   semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):

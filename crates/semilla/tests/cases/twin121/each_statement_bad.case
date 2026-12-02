@@ -62,7 +62,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   ✗ the intent claim i1 `#[new(shop::word::helpr)] fn wrong__added_1()` (.semilla/intent/step.rs:3) (reason = "A wrong name."): false: not placed: `shop::word::helpr` has no item of the compiler; the compiler did not see the code: a false `cfg` removes `word` in each checked configuration of the new version: `cfg(feature = "tables")` (R112.2-2) (R105.3-8)
 
   facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
-  ✓ a1 change: `shop::word::gone` "A path that no version has." (removed: a text on Rust code is not a statement of the language (R130-1))
+  · a1 change: `shop::word::gone` "A path that no version has." (removed: a text on Rust code is not a statement of the language (R130-1))
       `shop::word::gone` names no item, no module, and no file of the old tree or the new tree
   intent (2 claim(s); a claim is a proof only if it is proved):
   ✗ i1 `#[new(shop::word::helpr)] fn wrong__added_1()` (.semilla/intent/step.rs:3) (reason = "A wrong name."): false: not placed: `shop::word::helpr` has no item of the compiler; the compiler did not see the code: a false `cfg` removes `word` in each checked configuration of the new version: `cfg(feature = "tables")` (R112.2-2) (R105.3-8)
@@ -74,7 +74,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       MIR changes with no claim: `shop::word::fwd` (src/lib.rs:11): the full compare: `#[same(shop::word::fwd)] fn fwd_same() {}`; a difference: `#[change(shop::word::fwd)] fn fwd_change(x: u32) -> bool { … }` or `#[different(shop::word::fwd)] fn fwd_different() -> bool { … }`
       MIR changes with no claim: `shop::word::helper` (src/lib.rs:16): an added body: `#[new(shop::word::helper)] fn helper_new(x: u32) -> bool { let new = after::shop::word::helper(x); true }`
   changed lines: 6; stated: 0 (form: 0, sentence only: 0; 2 statements, 2 explain no line); for Semilla: 6; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 6 (2 statements); no proposal: 0 (0 hunks); changed nodes: 2 in 2 entries, 1 real edits, 0 not mapped; control-flow changes: 15 in entries (0 implicit, 8 explained by the check of a transformation), 0 in the section of R92.4-1
-  a1 sentence on `shop::word::gone`: stated, not checked; note: the sentence explains no line (each changed line of its scope has another explanation, or the scope has no changed line)
+  a1 removed: a text on Rust code is not a statement of the language (R130-1): it states no line and Semilla does not check it; state each edit with its form (the statement that the proposal of the place prints), or with `s.new_construct` when no form exists; a text states only a file that is not Rust code (R130-2) (`shop::word::gone`)
   the errors of the intent files (the compiler; each statement at an error is false):
   > error[E0425]: cannot find value `helpr` in module `after::shop::word`
   >   --> .semilla/intent/step.rs:3:32

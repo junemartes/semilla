@@ -85,7 +85,6 @@ fn main() {
 /// The step.
 fn step(s: &mut Step) {
     s.added(|p: &after::probe::Point| p.y, "The point gets the field `y`.");
-    s.changed(after::probe::main, "The sum reads the new field.");
 }
 === expected
 exit: 0
@@ -117,10 +116,8 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   ✓ a1 change: `probe::Point.y` "The point gets the field `y`." (holds: no reject)
       places: probe (bin "probe")::Point.y
       note: Semilla shows `probe (bin "probe")::Point.y` as added: the fact covers no existing code
-  ✓ a2 change: `probe (bin "probe")::main` "The sum reads the new field." (removed: a text on Rust code is not a statement of the language (R130-1))
-  intent (2 claim(s); a claim is a proof only if it is proved):
-  · i1 `#[change(probe::Point.y)] fn step__added_1()` (.semilla/intent/step.rs:3) (reason = "The point gets the field `y`."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of a file that is not Rust code in its scope that nothing else explains, and on Rust code it is not a statement of the language: it covers no line (R130-1)
-  · i2 `#[change(probe (bin "probe")::main)] fn step__changed_2()` (.semilla/intent/step.rs:4) (reason = "The sum reads the new field."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of a file that is not Rust code in its scope that nothing else explains, and on Rust code it is not a statement of the language: it covers no line (R130-1)
+  intent (1 claim(s); a claim is a proof only if it is proved):
+  · i1 `#[change(probe::Point.y)] fn step__added_1()` (.semilla/intent/step.rs:3) (reason = "The point gets the field `y`."): hint: a form with a check of its own: the line of its statement gives the result and the lines that it states
   semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
     changed bodies: 2 equal MIR, 0 explained by claims, 3 MIR changes with no claim
       MIR changes with no claim: `pm::count` (pm/src/lib.rs:4): no template: error[S0112]: the scope path `before::pm::count` names no item of the version
@@ -128,26 +125,18 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       MIR changes with no claim: `probe::main` (probe/src/main.rs:7): no template: the item is in a binary target, and the intent crate links the libraries only (design 78)
       equal MIR: `pm::count::{closure#0} |tree| match tree { TokenTree::Ident(wo…` (pm/src/lib.rs:7)
       equal MIR: `pm::count::{closure#1} |word| *word != "struct"` (pm/src/lib.rs:13)
-  changed lines: 7; stated: 1 (form: 1, sentence only: 0; 2 statements, 1 explain no line); for Semilla: 6; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 6 (3 statements); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 3 open difference(s), 1 copied edit(s) (R119-10); changed nodes: 5 in 5 entries, 5 real edits, 0 not mapped; control-flow changes: 7 in entries (7 implicit), 6 in the section of R92.4-1
-  a2 removed: a text on Rust code is not a statement of the language (R130-1): it states no line and Semilla does not check it; state each edit with its form (the statement that the proposal of the place prints), or with `s.new_construct` when no form exists; a text states only a file that is not Rust code (R130-2) (`probe (bin "probe")::main`)
+  changed lines: 7; stated: 1 (form: 1, sentence only: 0; 1 statement); for Semilla: 6; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 6 (3 statements); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 3 open difference(s), 1 copied edit(s) (R119-10); changed nodes: 5 in 5 entries, 5 real edits, 0 not mapped; control-flow changes: 7 in entries (7 implicit), 6 in the section of R92.4-1
   the errors of the intent files (the compiler; each statement at an error is false):
   > error[E0433]: cannot find `probe` in `after`
   >  --> .semilla/intent/step.rs:3:25
   >   |
   > 3 |     s.added(|p: &after::probe::Point| p.y, "The point gets the field `y`.");
   >   |                         ^^^^^ could not find `probe` in `after`
-  > error[E0433]: cannot find `probe` in `after`
-  >  --> .semilla/intent/step.rs:4:22
-  >   |
-  > 4 |     s.changed(after::probe::main, "The sum reads the new field.");
-  >   |                      ^^^^^ could not find `probe` in `after`
   what each statement proves:
   s.added at .semilla/intent/step.rs:3 (group `step`, a1): the form holds; only it explains 1 changed line(s): probe/src/main.rs:4
   check: the step adds `probe (bin "probe")::Point.y` (R105.3-8, R119-11)
   judgment: not decided: no compiled form of the fact: the compiler gives an error at this statement: error[E0433]: cannot find `probe` in `after`
   causes: hidden effects: +1 overflow check (implicit), +3 arrows (implicit), −1 arrow (implicit); 1 indirect difference(s) name it as a possible cause
-  s.changed at .semilla/intent/step.rs:4 (group `step`, a2): removed; only it explains 0 changed line(s)
-  cause: a text on Rust code is not a statement of the language (R130-1): it states no line and Semilla does not check it; state each edit with its form (the statement that the proposal of the place prints), or with `s.new_construct` when no form exists; a text states only a file that is not Rust code (R130-2)
   no proposal: 0 of 7 changed line(s) after the file
   real edits:
   item `probe (bin "probe")::Point.y`:

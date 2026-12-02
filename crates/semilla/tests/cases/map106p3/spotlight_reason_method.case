@@ -1,7 +1,7 @@
-note: the reason for the spotlight as a statement of the method form (`s.reason_for`): the same entry as the option `--reason`, and the line is stated
+note: the reason for a spotlight of Rust code as a statement of the method form (`s.reason_for`) is removed (R130-1, R130-12): it states no line, and the spotlight stays a proposal
 option: --intent
 option: .semilla/intent/step.rs
-must_match: s.reason_for at .semilla/intent/step.rs:3 .*: note
+must_match: s.reason_for at .semilla/intent/step.rs:3 .*: removed
 must_match: proposed by Semilla: 1 \(1 statement\)
 === both Cargo.toml
 [package]
@@ -36,8 +36,8 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
   changed lines: 1; stated: 0 (form: 0, sentence only: 0; 1 statement, 1 explain no line); for Semilla: 1; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 1 (1 statement); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 1 open difference(s) (R119-10); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped
   what each statement proves:
-  s.reason_for at .semilla/intent/step.rs:3 (group `gate`): note; only it explains 0 changed line(s)
-  check: the reason of the spotlight `depot::table!#0`: Semilla does not check it
+  s.reason_for at .semilla/intent/step.rs:3 (group `gate`): removed; only it explains 0 changed line(s)
+  cause: a text on Rust code is not a statement of the language (R130-1): it states no line and Semilla does not check it; state each edit with its form (the statement that the proposal of the place prints), or with `s.new_construct` when no form exists; a text states only a file that is not Rust code (R130-2)
   no proposal: 0 of 1 changed line(s) after the file
   real edits:
   item `depot::table!#0`:

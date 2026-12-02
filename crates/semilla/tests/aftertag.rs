@@ -523,7 +523,7 @@ fn a_commit_with_a_note_keeps_it_and_again_makes_it_again() {
     // `--again` makes the note again: the facts and the reasons of the agent stay.
     let out = run(repo, &["tag", "--again"], 0);
     assert!(
-        out.starts_with("result: tagged after the commit · 1 step · ") && out.contains("✓ a1 change: `shop::total`"),
+        out.starts_with("result: tagged after the commit · 1 step · ") && out.contains("· a1 change: `shop::total`"),
         "{out}"
     );
     assert_eq!(note(repo, &commit)["steps"][0]["reasons"], stored["steps"][0]["reasons"]);

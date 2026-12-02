@@ -90,7 +90,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   ✗ the intent claim i3 `#[relation()] fn extra__reshaped_3(old: (u32, usize))` (.semilla/intent/step.rs:5): false: the pair of types is false (fact a3 of the agent: not placed: the item tree resolves no old type and new type of `fn extra__reshaped_3` (R110.1-3))
 
   facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
-  ✓ a1 change: `shop::extra::run` "The run counts one more." (removed: a text on Rust code is not a statement of the language (R130-1))
+  · a1 change: `shop::extra::run` "The run counts one more." (removed: a text on Rust code is not a statement of the language (R130-1))
   ✗ a2 same: rewrite `fn extra__rewritten_in_2` (the closure form, .semilla/intent/step.rs) (not placed: the item tree of the two versions has no single item for the scope `after::shop::extra::web` (R110.2-2); the compiler did not see the code: a false `cfg` removes `extra` in each checked configuration of the new version: `cfg(feature = "extra")` (R112.2-2))
   ✗ a3 same: relation `fn extra__reshaped_3` (the pair of types, .semilla/intent/step.rs) (not placed: the item tree resolves no old type and new type of `fn extra__reshaped_3` (R110.1-3))
   intent (1 claim(s), 2 hint(s); a claim is a proof only if it is proved):

@@ -755,7 +755,10 @@ pub fn sentence_lines(step: &StepReport, explained: &Explained) -> Vec<String> {
                     sentence.text
                 );
             }
-            let rust_only = only == 0 && sentence.lines.is_empty() && !sentence.notes.is_empty();
+            // [R130-1] A removed fact of the agent is a text on Rust code also when its place
+            // names no item or two items: the place has no line, but it is no file.
+            let removed = step.agent_facts.iter().any(|agent| agent.id == sentence.id && agent.removed());
+            let rust_only = removed || (only == 0 && sentence.lines.is_empty() && !sentence.notes.is_empty());
             // A claim that is not proved is stated, not checked: its scope is its anchors.
             // [R130-1] It states no line of Rust code.
             if let Some(word) = sentence.text.strip_prefix("a claim that is ") {
@@ -1046,6 +1049,20 @@ mod tests {
         let found = explain(&report);
         assert_eq!((found.count(Group::Sentence), found.count(Group::Proposed)), (0, 6));
         assert_eq!(sentence_lines(&report, &found), [format!("a3 removed: {REMOVED_TEXT} (`shop::total`)")]);
+        // R130-1: a removed fact whose place names no item has no line, and it is still removed.
+        report.sentences = vec![Sentence {
+            id: "a4".into(),
+            scope: "nothing_here".into(),
+            ..Default::default()
+        }];
+        let found = explain(&report);
+        assert!(sentence_lines(&report, &found)[0].starts_with("a4 sentence on"));
+        report.agent_facts = vec![crate::report::AgentFact {
+            id: "a4".into(),
+            result: crate::report::REMOVED_FACT.into(),
+            ..Default::default()
+        }];
+        assert_eq!(sentence_lines(&report, &found), [format!("a4 removed: {REMOVED_TEXT} (`nothing_here`)")]);
         // Negative: the entry of the place shows no line of the removed text.
         let state = EntryState {
             state: State::Proposed,

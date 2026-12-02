@@ -1,7 +1,7 @@
-note: U5: a new method of an existing trait impl overrides the default method of the trait: one semantics fact that compares the new body with the old default body, no "added … the public API changes", and a gap line; the `change` fact of the agent holds
+note: U5: a new method of an existing trait impl overrides the default method of the trait: one semantics fact that compares the new body with the old default body, no "added … the public API changes", and a gap line; the new construct of the agent holds on its place
 rule+: R70.2-1
-option: --change
-option: shop::<Dog as Speak>::name=the dog has a name of its own
+option: --intent
+option: .semilla/intent/step.rs
 must_match: `shop::<Dog as Speak>::name` now overrides the default body of `shop::Speak::name`: `fn name\(&self\) -> u32 \{ 1 \}` → `fn name\(&self\) -> u32 \{ 2 \}`
 must_not_match: added `shop::<Dog as Speak>::name`
 must_match: holds: the behavior of existing code can change
@@ -34,6 +34,13 @@ impl Speak for Dog {
         2
     }
 }
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.rs
+/// The dog has a name of its own.
+fn dog(s: &mut Step) {
+    s.new_construct("shop::<Dog as Speak>::name", "a new method of a trait impl that overrides the default body", "The dog has a name of its own.");
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
@@ -41,13 +48,22 @@ build check: passes (the build of the compiled check)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
   facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
-  ✓ a1 change: `shop::<Dog as Speak>::name` "the dog has a name of its own" (holds: the behavior of existing code can change in each item; covers 1 fact(s) in 1 item(s) with 6 changed line(s))
+  ✓ a1 change: `shop::<Dog as Speak>::name` "The dog has a name of its own." (holds: the behavior of existing code can change in each item; covers 1 fact(s) in 1 item(s) with 6 changed line(s))
       places: shop::<Dog as Speak>::name
       entries, in the list below: f1
-  changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
-    MIR changes with no claim: `<shop::Dog as shop::Speak>::name` (src/lib.rs:10): an added body: `#[new(<shop::Dog as shop::Speak>::name)] fn name_new() -> bool { … }`
-  changed lines: 6; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 6; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 6 (1 statement); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 3 in entries (0 implicit), 0 in the section of R92.4-1
-  a1 removed: a text on Rust code is not a statement of the language (R130-1): it states no line and Semilla does not check it; state each edit with its form (the statement that the proposal of the place prints), or with `s.new_construct` when no form exists; a text states only a file that is not Rust code (R130-2) (`shop::<Dog as Speak>::name`)
+  intent (1 claim(s); a claim is a proof only if it is proved):
+  · i1 `#[change(shop::<Dog as Speak>::name)] fn dog__new_construct_1()` (.semilla/intent/step.rs:3) (reason = "The dog has a name of its own."): hint: a new construct: Semilla checks that its place has an edit, and no form states its lines (R130-4); the line of its statement gives the result
+  semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
+    changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
+      MIR changes with no claim: `<shop::Dog as shop::Speak>::name` (src/lib.rs:10): an added body: `#[new(<shop::Dog as shop::Speak>::name)] fn name_new() -> bool { … }`
+  changed lines: 6; stated: 0 (form: 0, sentence only: 0; 1 statement); no form (a new construct is proposed by the agent): 3; for Semilla: 3; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 3 (1 statement); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 3 in entries (0 implicit), 0 in the section of R92.4-1
+  a1 new construct on `shop::<Dog as Speak>::name`: no form states its 3 changed lines; Semilla does not check them (R130-4); the construct: a new method of a trait impl that overrides the default body
+  what each statement proves:
+  s.new_construct at .semilla/intent/step.rs:3 (group `dog`, a1): new construct; no form states its 3 changed line(s): src/lib.rs:10, src/lib.rs:11, src/lib.rs:12
+  check: the place has an edit (the behavior of existing code can change in each item); no form states its lines, and Semilla does not check them (R130-4); the construct: "a new method of a trait impl that overrides the default body"
+  judgment: not decided: no form
+  causes: control flow: +1 body, +1 return, +1 arrow; 0 indirect difference(s) name it as a possible cause
+  no proposal: 0 of 6 changed line(s) after the file
   real edits:
   item `shop::<Dog as Speak>::name`:
   ◆ f1 add (a1; R90.2-3, a body of the new MIR only): `shop::<Dog as Speak>::name` now overrides the default body of `shop::Speak::name`: `fn name(&self) -> u32 { 1 }` → `fn name(&self) -> u32 { 2 }` [semantics · code different]
@@ -61,7 +77,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     <shop::Dog as shop::Speak>::name (src/lib.rs:10): graph added: 2 points, 1 arrow
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 6 changed line(s) with no proposal; 6 proposed by Semilla (1 statement)
+remaining diff: 0 hunk(s), 0 of 6 changed line(s) with no proposal; 3 proposed by Semilla (1 statement)
 === positions
 ◆ f1 add (a1; R90.2-3, a body of the new MIR only): `shop::<Dog as Speak>::name` now overrides the default body of `shop::Speak::name`: `fn name(&self) -> u32 { 1 }` → `fn name(&self) -> u32 { 2 }` [semantics · code different]
     lines: src/lib.rs:9-13, src/lib.rs:-9

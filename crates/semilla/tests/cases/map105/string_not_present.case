@@ -34,13 +34,13 @@ exit: 1
 rejected: step 0 "the change" is not stored
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  ✗ fact a1 of the agent is false: `--change 'Cargo.toml=Gone.'`
+  ✗ fact a1 of the agent is false: a statement of an intent file (its line below gives the cause)
 
   facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
   ✗ a1 change: `Cargo.toml` "Gone." (false: `Cargo.toml: dependencies.atomic` is not in the old tree (R105.3-8))
       Semilla sees no edit in `Cargo.toml`
   intent (1 claim(s); a claim is a proof only if it is proved):
-  · i1 `#[change(Cargo.toml)] fn limit__removed_1()` (.semilla/intent/step.rs:3) (reason = "Gone."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of a file that is not Rust code in its scope that nothing else explains, and on Rust code it is not a statement of the language: it covers no line (R130-1)
+  · i1 `#[change(Cargo.toml)] fn limit__removed_1()` (.semilla/intent/step.rs:3) (reason = "Gone."): hint: a form with a check of its own: the line of its statement gives the result and the lines that it states
   semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
     changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
       MIR changes with no claim: `shop::clamp` (src/lib.rs:5): an added body: `#[new(shop::clamp)] fn clamp_new(x: u32) -> bool { let new = after::shop::clamp(x); true }`

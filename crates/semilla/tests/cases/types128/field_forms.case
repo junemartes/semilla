@@ -214,14 +214,14 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `k::m::B.subsec`:
   ◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies; 2 nodes): type `Option<t::Nanos>` → `Option<i32>` in 2 places: `k::m::B.subsec`, `k::m::Ev::A.s` (the public API can change: a different crate can use the item) [declaration · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the data: a field, a variant, or the members of a type change; Semilla does not derive the relation of the old and the new values; to confirm it: `s.changed("k::m::B.subsec", ""); s.changed("k::m::Ev::A", "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the data: a field, a variant, or the members of a type change; Semilla does not derive the relation of the old and the new values; to confirm it: `s.new_construct("k::m::B.subsec", "type 'Option<t::Nanos>' → 'Option<i32>' in 2 places: 'k::m::B.subsec', 'k::m::Ev::A.s'", "");`
       affected bodies: k::fmt::Formatter::fmt_subsec, k::fmt::Holder::via_ref, k::fmt::tests::builds_b, k::m::B::has_sub, k::m::direct, k::m::field_of_field, k::m::variant
       through: `k::m::B` (6 bodies), `k::m::B.subsec` (6 bodies), `k::m::Ev` (1 body), and 6 more
       graph: no graph change of its own
       ! public API: the compare does not cover the code of a different crate
   item `k::m::Pair`:
   ◆ f2 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): the tuple fields of `k::m::Pair` changed: `(Option < t :: Nanos >, u8)` → `(Option < i32 >, u8)` (the public API can change: a different crate can use the item) [declaration · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the data: a field, a variant, or the members of a type change; Semilla does not derive the relation of the old and the new values; to confirm it: `s.changed("k::m::Pair", "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the data: a field, a variant, or the members of a type change; Semilla does not derive the relation of the old and the new values; to confirm it: `s.new_construct("k::m::Pair", "the tuple fields of 'k::m::Pair' changed: '(Option < t :: Nanos >, u8)' → '(Option < i32 >, u8)'", "");`
       affected bodies: k::m::Pair, k::m::tuple
       through: `k::m::Pair` (1 body), `k::m::Pair.0` (1 body), `k::m::tuple` (1 body)
       graph: no graph change of its own

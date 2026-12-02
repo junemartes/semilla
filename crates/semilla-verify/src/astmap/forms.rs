@@ -21,8 +21,11 @@ use crate::{StepInput, StepOutcome};
 const SHORT: usize = 80;
 /// [R130-6] The least count of characters of an equal sub-tree that becomes a hole.
 const LEAST: usize = 8;
-/// The most characters of the words of a new construct.
-const WORDS: usize = 160;
+/// The most characters of the place and the words of a new construct together: the statement
+/// is one part of an output line, and it is never cut in the middle.
+const WORDS: usize = 190;
+/// The fewest characters that the words of a new construct keep, also with a long place.
+const FEWEST: usize = 60;
 /// The path of the intent file of the check of the forms: no file of the tree has it.
 const FILE: &str = ".semilla/intent/semilla-proposals.rs";
 /// The most rounds of the check of the forms of a step.
@@ -252,7 +255,8 @@ impl<'a> Proposals<'a> {
         // quote code with `'`.
         let words = fact.description.split(" (the public API").next().unwrap_or_default().replace('`', "'");
         // A long text of code is cut: the entry above the statement has it in full.
-        let words = match words.char_indices().nth(WORDS) {
+        let most = WORDS.saturating_sub(place.chars().count()).max(FEWEST);
+        let words = match words.char_indices().nth(most) {
             Some((at, _)) => format!("{}…", &words[..at]),
             None => words,
         };

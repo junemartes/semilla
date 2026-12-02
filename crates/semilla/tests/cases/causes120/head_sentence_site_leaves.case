@@ -1,5 +1,5 @@
 note: R120.5-1, positive: a sentence states the module `m` with `f` and `g`, and a rewrite takes the site in `g`: the site leaves the sentence, and the head line of the sentence names only its own lines
-must_match: ✓ a1 change: `shop::m` "The sums wrap." \(removed: a text on Rust code is not a statement of the language \(R130-1\)\)
+must_match: · a1 change: `shop::m` "The sums wrap." \(removed: a text on Rust code is not a statement of the language \(R130-1\)\)
 must_match: ◆ f1 replace \(Semilla; R90.2-2, 3 changed MIR elements\): changed method_call: `x \+ 1` → `x.wrapping_add\(1\)` at `shop::m::f/tail`
 option: --intent
 option: .semilla/intent/step.rs
@@ -47,7 +47,7 @@ build check: passes (the build of the compiled check)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
   facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
-  ✓ a1 change: `shop::m` "The sums wrap." (removed: a text on Rust code is not a statement of the language (R130-1))
+  · a1 change: `shop::m` "The sums wrap." (removed: a text on Rust code is not a statement of the language (R130-1))
   ✓ a2 same: rewrite `fn wrap_g__rewritten_in_1` (the closure form, .semilla/intent/step.rs) (holds: the closure pair fits 1 site(s) by the syntax, each with one binding (R110.1-1): `shop::m::g` (src/lib.rs:-7))
       places: shop::m::g/tail
       entries, in the list below: f2

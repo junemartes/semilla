@@ -60,7 +60,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   ✓ a1 same: rewrite `fn offset_nine__rewritten_in_1` (the closure form, .semilla/intent/step.rs) (holds: the closure pair fits 1 site(s) by the syntax, each with one binding (R110.1-1): `shop::word::fwd` (src/lib.rs:-12); `shop::word` is the definition at src/lib.rs:10 with `cfg(not(feature = "tables"))`, the one that the checked configuration compiles (R126-2))
       places: shop::word#1::fwd/S0/init/args[0]
       entries, in the list below: f1
-  ✓ a2 change: `shop::word::gone` "A path that no version has." (removed: a text on Rust code is not a statement of the language (R130-1))
+  · a2 change: `shop::word::gone` "A path that no version has." (removed: a text on Rust code is not a statement of the language (R130-1))
       `shop::word::gone` names no item, no module, and no file of the old tree or the new tree
   intent (1 claim(s), 1 hint(s); a claim is a proof only if it is proved):
   · i1 `#[rewrite(shop::word::fwd)] fn offset_nine__rewritten_in_1()` (.semilla/intent/step.rs:3): hint: the check of `--same 'rewrite fn offset_nine__rewritten_in_1 in .semilla/intent/step.rs'` holds (fact a1 of the agent: holds: the closure pair fits 1 site(s) by the syntax, each with one binding (R110.1-1): `shop::word::fwd` (src/lib.rs:-12)); a hint pairs the old and the new code and explains no body: a claim states the behavior; `shop::word` is the definition at src/lib.rs:10 with `cfg(not(feature = "tables"))`, the one that the checked configuration compiles (R126-2)
@@ -69,7 +69,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
       MIR changes with no claim: `shop::word::fwd` (src/lib.rs:11): the full compare: `#[same(shop::word::fwd)] fn fwd_same() {}`; a difference: `#[change(shop::word::fwd)] fn fwd_change(x: u32) -> bool { … }` or `#[different(shop::word::fwd)] fn fwd_different() -> bool { … }`
   changed lines: 2; stated: 2 (form: 2, sentence only: 0; 2 statements, 1 explain no line); for Semilla: 0; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
-  a2 sentence on `shop::word::gone`: stated, not checked; note: the sentence explains no line (each changed line of its scope has another explanation, or the scope has no changed line)
+  a2 removed: a text on Rust code is not a statement of the language (R130-1): it states no line and Semilla does not check it; state each edit with its form (the statement that the proposal of the place prints), or with `s.new_construct` when no form exists; a text states only a file that is not Rust code (R130-2) (`shop::word::gone`)
   the errors of the intent files (the compiler; each statement at an error is false):
   > error[E0425]: cannot find value `gone` in module `after::shop::word`
   >  --> .semilla/intent/step.rs:4:34

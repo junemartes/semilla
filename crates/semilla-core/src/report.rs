@@ -1466,11 +1466,14 @@ impl AgentFact {
             )
         }
     }
-    /// The mark of the fact in an output: `✓` (holds), `…` (its name waits for the front end,
-    /// R112.2-5, or it is not checked, R119-6), or `✗` (false).
+    /// The mark of the fact in an output: `·` (a removed text on Rust code: no check, R130-1),
+    /// `✓` (holds), `…` (its name waits for the front end, R112.2-5, or it is not checked,
+    /// R119-6), or `✗` (false).
     #[must_use]
     pub fn mark(&self) -> &'static str {
-        if self.holds {
+        if self.removed() {
+            "·"
+        } else if self.holds {
             "✓"
         } else if self.waits() || self.not_checked() {
             "…"
@@ -4697,6 +4700,13 @@ mod tests {
         };
         assert!(unchecked.not_checked() && !unchecked.rejects() && !unchecked.waits(), "{unchecked:?}");
         assert_eq!(unchecked.mark(), "…");
+        // [R130-1] A removed text on Rust code has no check: it has the mark `·`, not `✓`.
+        let removed = AgentFact {
+            holds: true,
+            result: REMOVED_FACT.into(),
+            ..AgentFact::default()
+        };
+        assert_eq!((removed.mark(), removed.rejects()), ("·", false));
         // Negative: a false fact rejects the step, and a fact that holds is not "not checked".
         let wrong = AgentFact {
             result: "false: no site by the syntax (R110.1-1)".into(),

@@ -154,11 +154,11 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
        }
    }
     cause (f3, f2, f1): not mapped: the alignment gives no unique answer (R90.6-1)
-    to explain it: the check did not decide if the behavior changes: if it changes, --change 'shop::Cart::total=TEXT'; if it does not change, --same 'rewrite 1 => 2'
+    to explain it: the check did not decide if the behavior changes: if it changes, the form of the edit that its proposal prints (`to confirm it`; a text on Rust code is not a statement, R130-1); if it does not change, --same 'rewrite 1 => 2'
     to explain it: `s.rewritten(|| 1, || 2, "");`
-    to explain it: the check did not decide if the behavior changes: if it changes, --change 'shop::Cart::half=TEXT'; if it does not change, --same 'rewrite 2 => 3'
+    to explain it: the check did not decide if the behavior changes: if it changes, the form of the edit that its proposal prints (`to confirm it`; a text on Rust code is not a statement, R130-1); if it does not change, --same 'rewrite 2 => 3'
     to explain it: `s.rewritten(|| 2, || 3, "");`
-    to explain it: the check did not decide if the behavior changes: if it changes, --change 'shop::Cart::double=TEXT'; if it does not change, --same 'rewrite 2 => 4'
+    to explain it: the check did not decide if the behavior changes: if it changes, the form of the edit that its proposal prints (`to confirm it`; a text on Rust code is not a statement, R130-1); if it does not change, --same 'rewrite 2 => 4'
     to explain it: `s.rewritten(|| 2, || 4, "");`
   control flow: 3 bodies
     shop::Cart::double (shop/src/lib.rs:5): same graph (the edit keeps the control flow); MIR changes

@@ -65,7 +65,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
        if total >= 100 { total - 5 } else { total }
    }
     cause (f1): not mapped: the alignment gives no unique answer (R90.6-1)
-    to explain it: the check did not decide if the behavior changes: if it changes, --change 'shop::quote=TEXT'; if it does not change, --same 'rewrite t > 100 => total >= 100', and a `--same` fact (rename, move, or rewrite) that explains each other edit (one statement for 2 places: f1, f2)
+    to explain it: the check did not decide if the behavior changes: if it changes, the form of the edit that its proposal prints (`to confirm it`; a text on Rust code is not a statement, R130-1); if it does not change, --same 'rewrite t > 100 => total >= 100', and a `--same` fact (rename, move, or rewrite) that explains each other edit (one statement for 2 places: f1, f2)
     to explain it: `#[same(shop::quote)] fn quote(n: u32, p: u32) -> bool { after::shop::quote(n, p) == before::shop::quote(n, p) }`
     to explain it: `s.rewritten_in(after::shop::quote, |n: u32, p: u32| { let t = n * p; }, |n: u32, p: u32| { let total = n * p; }, "");`
   control flow: 1 body

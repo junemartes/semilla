@@ -175,10 +175,11 @@ fn the_full_list_has_the_lines_of_batch_14b() {
             && !stdout.contains("not on this target"),
         "{stdout}"
     );
-    // [R106.4-3] The spotlight is a proposal: its line names the reason that confirms it.
+    // [R106.4-3] The spotlight is a proposal. [R130-5] A spotlight of Rust code prints the form
+    // of its edit.
     assert!(
         stdout.contains("it needs a reason: --reason 'depot::there/tail=…'")
-            && stdout.contains("to confirm it: `s.reason_for(\"depot::there\", \"\");`"),
+            && stdout.contains("to confirm it: `s.rewritten_in(after::depot::there, || 1, || 2, \"\");`"),
         "{stdout}"
     );
     // The default list on the same change: the line says what checks the code. The first
