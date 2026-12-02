@@ -450,13 +450,35 @@ impl<'p> Pass<'p> {
     fn body_lines(&mut self, site: &Site, any: &Expansion, place: &str, shown_call: &str, result: &str) -> Vec<String> {
         let at_side = usize::from(site.new.is_some());
         let holder = site.at[at_side].as_ref().map_or_default(|at| at.item.clone());
+        // [R128-15] The body of the holder by its place: the compiler gives the place of the body,
+        // and the item tree gives the lines of the holder. A function with the name of a module
+        // has a number in the item tree and none in the compiled code.
+        let lines = [self.input.before, self.input.after][at_side]
+            .items
+            .get(&holder)
+            .filter(|item| {
+                matches!(
+                    item.kind,
+                    semilla_syntax::ItemKind::Fn | semilla_syntax::ItemKind::Const | semilla_syntax::ItemKind::Static
+                )
+            })
+            .map(|item| (item.file.clone(), item.line_start..=item.line_end));
+        let in_holder = |body: &FlowBody| {
+            !body.name.contains("::{")
+                && body.place.rsplit_once(':').is_some_and(|(file, line)| {
+                    let line = line.trim_start_matches('-').parse::<usize>().ok();
+                    lines
+                        .as_ref()
+                        .is_some_and(|(own, range)| own == file && line.is_some_and(|line| range.contains(&line)))
+                })
+        };
         // A body of a derive is a method of the impl of its trait (`<shop::Point as
         // std::fmt::Debug>::fmt`); two derives of one type have one place.
         let at_call = |body: &FlowBody| {
             if any.kind == "derive" {
                 body.place == place && body.name.contains(&format!("::{}>", any.name))
             } else {
-                body.name == holder || body.place == place
+                body.name == holder || body.place == place || in_holder(body)
             }
         };
         let bodies: Vec<String> = self

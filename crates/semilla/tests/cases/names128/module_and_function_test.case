@@ -1,0 +1,66 @@
+note: design 128 (R128-15): a module with the name of a function of its parent (two namespaces): the test body under the module has the plain path, and the map check finds its entry
+=== both Cargo.toml
+[package]
+name = "depot"
+version = "0.1.0"
+edition = "2021"
+=== old src/lib.rs
+pub mod gauge {
+    #[test]
+    fn probe() {
+        let at = line!();
+        assert!(at > 0);
+    }
+}
+
+pub fn gauge() {}
+=== new src/lib.rs
+// A note.
+pub mod gauge {
+    #[test]
+    fn probe() {
+        let at = line!();
+        assert!(at > 0);
+    }
+}
+
+pub fn gauge() {}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
+    MIR changes with no claim: `depot::gauge::probe` (src/lib.rs:4): no template: test, bench, or example code (the intent crate links the libraries only, design 78)
+  changed lines: 1; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 1; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 1 (1 statement); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 2 open difference(s) (R119-10); changed nodes: 0 in 2 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
+  real edits:
+  file `src/lib.rs`:
+  ◆ f2 replace (Semilla; R90.3-2, no changed node (the fact of today)): comment in `src/lib.rs`: added `// A note.` [docs · no code]
+      proposed by Semilla, not confirmed by the agent: a self-contained edit with no change of the compiled code; to confirm it: `s.changed("src/lib.rs", "");`
+  compiled code that changes with no edit:
+  item `depot::gauge::probe`:
+  ◆ f1 replace (Semilla; R92.4-1, no node and no changed line of its own): the compiled code of `depot::gauge::probe` changes with no edit at its place: `line!()` [indirect · code different]
+      proposed by Semilla, not confirmed by the agent: a spotlight: an indirect change that Semilla cannot explain: give the cause as the reason; to confirm it: `s.reason_for("depot::gauge::probe", "");`
+      affected bodies: depot::gauge::probe
+      graph: same graph (the edit keeps the control flow)
+      expansion: `#[test]` at `depot::gauge::probe` (src/lib.rs:3): expansion changed: only the context of the call changes: a value that the macro makes at the call (`#[test]`)
+      note: lines 5
+      ! spotlight: an indirect change that Semilla cannot explain: give the cause as the reason; it needs a reason: --reason 'depot::gauge::probe=…'
+  cover: each of the 1 changed line(s) is in a fact
+  map check: 1 compiled difference(s): 0 direct, 1 indirect, 0 with no cause in the source; 0 mismatch(es)
+    indirect: `depot::gauge::probe` (src/lib.rs:4): possible cause f1 (the expansion of a macro call)
+  control flow: 1 body
+    depot::gauge::probe (src/lib.rs:4): same graph; no edit in the body; MIR changes; the expansion of `#[test]` changes (semilla expand src/lib.rs:3 --step 0)
+  expansions: 1 changed, 1 equal
+    `#[test]` at `depot::gauge::probe` (src/lib.rs:3): expansion changed: `attribute macro test` (crate core): only the context of the call changes: a value that the macro makes at the call (`#[test]`); the context of the call changes
+  expanded code with no entry: open: no source edit: the call moves from src/lib.rs:2 to src/lib.rs:3, and code that the compiler makes at a call can hold the place of the call (R119-13; chain: #[test] (crate `core`)): `pub static probe : test ::TestDescAndFn  = … start_line :  3usize ,` → `pub static probe : test ::TestDescAndFn  = … start_line :  4usize ,` in the expanded code of `test!` at src/lib.rs:3 (R119-10)
+  expanded code with no entry: open: no source edit: the call moves from src/lib.rs:2 to src/lib.rs:3, and code that the compiler makes at a call can hold the place of the call (R119-13; chain: #[test] (crate `core`) < line! (crate `core`)): `4u32` → `5u32` in the expanded code of `test!` at src/lib.rs:3 (R119-10)
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+remaining diff: 0 hunk(s), 0 of 1 changed line(s) with no proposal; 1 proposed by Semilla (1 statement)
+=== positions
+◆ f2 replace (Semilla; R90.3-2, no changed node (the fact of today)): comment in `src/lib.rs`: added `// A note.` [docs · no code]
+    lines: src/lib.rs:1
+◆ f1 replace (Semilla; R92.4-1, no node and no changed line of its own): the compiled code of `depot::gauge::probe` changes with no edit at its place: `line!()` [indirect · code different]
+    no position

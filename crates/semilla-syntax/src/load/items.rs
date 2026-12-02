@@ -6,8 +6,8 @@ use std::path::Path;
 use anyhow::Result;
 
 use super::{
-    Declaration, FileSyntaxStore, ItemKind, ItemParts, Loader, Source, Text, Twins, attributes, both, const_name, declarations, impl_methods,
-    impl_owner, member_name, module_dir, name_of, other_name, plain_start, texts, vis_text, without_parts,
+    Declaration, FileSyntaxStore, ItemKind, ItemParts, Loader, Source, Space, Text, Twins, attributes, both, const_name, declarations, impl_methods,
+    impl_owner, member_name, module_dir, name_of, other_name, other_space, plain_start, texts, vis_text, without_parts,
 };
 use crate::rs::{AstNode, ast, compare_opt};
 use crate::tree;
@@ -53,7 +53,7 @@ impl<S: FileSyntaxStore + ?Sized> Loader<'_, S> {
         match item {
             ast::Item::Module(item_mod) => self.load_module(list, item, item_mod, &attrs)?,
             ast::Item::Fn(item_fn) => {
-                let path = format!("{module}::{}", list.twins.name(&name_of(item_fn)));
+                let path = format!("{module}::{}", list.twins.name_in(Space::Value, &name_of(item_fn)));
                 let body = item_fn.body().map(|body| source.builder().block("body", &body));
                 self.add(
                     item,
@@ -63,7 +63,7 @@ impl<S: FileSyntaxStore + ?Sized> Loader<'_, S> {
             }
             ast::Item::Impl(item_impl) => self.load_impl(list, item, item_impl, &attrs),
             ast::Item::Struct(item_struct) => {
-                let path = format!("{module}::{}", list.twins.name(&name_of(item_struct)));
+                let path = format!("{module}::{}", list.twins.name_in(Space::Type, &name_of(item_struct)));
                 let members = both(self.add_fields(&path, item_struct.field_list(), source));
                 self.add(
                     item,
@@ -73,15 +73,15 @@ impl<S: FileSyntaxStore + ?Sized> Loader<'_, S> {
             ast::Item::Enum(item_enum) => self.load_enum(list, item, item_enum, &attrs),
             ast::Item::Trait(item_trait) if item_trait.eq_token().is_none() => self.load_trait(list, item, item_trait, &attrs),
             ast::Item::Const(item_const) => {
-                let path = format!("{module}::{}", list.twins.name(&const_name(item_const)));
+                let path = format!("{module}::{}", list.twins.name_in(Space::Value, &const_name(item_const)));
                 self.add(item, ItemParts::new(&path, ItemKind::Const, &vis_text(item_const), &attrs, source));
             }
             ast::Item::Static(item_static) => {
-                let path = format!("{module}::{}", list.twins.name(&name_of(item_static)));
+                let path = format!("{module}::{}", list.twins.name_in(Space::Value, &name_of(item_static)));
                 self.add(item, ItemParts::new(&path, ItemKind::Static, &vis_text(item_static), &attrs, source));
             }
             ast::Item::TypeAlias(item_type) => {
-                let path = format!("{module}::{}", list.twins.name(&name_of(item_type)));
+                let path = format!("{module}::{}", list.twins.name_in(Space::Type, &name_of(item_type)));
                 self.add(item, ItemParts::new(&path, ItemKind::Type, &vis_text(item_type), &attrs, source));
             }
             ast::Item::Use(item_use) => {
@@ -98,7 +98,7 @@ impl<S: FileSyntaxStore + ?Sized> Loader<'_, S> {
                 // The name does not have a line number: a new line above the item must not
                 // change its name.
                 let name = if let Some(name) = other_name(other) {
-                    list.twins.name(&name)
+                    list.twins.name_in(other_space(other), &name)
                 } else {
                     list.other_index += 1;
                     format!("item#{}", list.other_index - 1)
@@ -120,7 +120,7 @@ impl<S: FileSyntaxStore + ?Sized> Loader<'_, S> {
     fn load_module(&mut self, list: &mut ListState<'_>, item: &ast::Item, item_mod: &ast::Module, attrs: &[super::Attr]) -> Result<()> {
         let (module, source, dir) = (list.module, list.source, list.dir);
         let name = name_of(item_mod);
-        let path = format!("{module}::{}", list.twins.name(&name));
+        let path = format!("{module}::{}", list.twins.name_in(Space::Type, &name));
         if let Some(content) = item_mod.item_list() {
             let content: Vec<ast::Item> = content.items().collect();
             self.load_items(&content, &path, source, &dir.join(&name))?;
@@ -196,7 +196,7 @@ impl<S: FileSyntaxStore + ?Sized> Loader<'_, S> {
     /// an item, and each variant field is an item.
     fn load_enum(&mut self, list: &mut ListState<'_>, item: &ast::Item, item_enum: &ast::Enum, attrs: &[super::Attr]) {
         let (module, source) = (list.module, list.source);
-        let path = format!("{module}::{}", list.twins.name(&name_of(item_enum)));
+        let path = format!("{module}::{}", list.twins.name_in(Space::Type, &name_of(item_enum)));
         let variants: Vec<ast::Variant> = item_enum.variant_list().into_iter().flat_map(|list| list.variants()).collect();
         let mut variant_twins = Twins::from_names(variants.iter().map(name_of));
         for variant in &variants {
@@ -227,7 +227,7 @@ impl<S: FileSyntaxStore + ?Sized> Loader<'_, S> {
     /// the methods and the other trait items as text.
     fn load_trait(&mut self, list: &mut ListState<'_>, item: &ast::Item, item_trait: &ast::Trait, attrs: &[super::Attr]) {
         let (module, source) = (list.module, list.source);
-        let path = format!("{module}::{}", list.twins.name(&name_of(item_trait)));
+        let path = format!("{module}::{}", list.twins.name_in(Space::Type, &name_of(item_trait)));
         let trait_items: Vec<ast::AssocItem> = item_trait.assoc_item_list().into_iter().flat_map(|list| list.assoc_items()).collect();
         let mut method_twins = Twins::from_names(trait_items.iter().filter_map(|it| member_name(it.syntax())));
         let mut calls: BTreeMap<String, usize> = BTreeMap::new();
@@ -283,7 +283,7 @@ impl<S: FileSyntaxStore + ?Sized> Loader<'_, S> {
             ast::Item::MacroCall(call) => {
                 // The path of the call has no space (design 59): `crate::table!`.
                 let name = format!("{}!", compare_opt(call.path().as_ref()).replace(' ', ""));
-                let definitions = list.twins.count.get(&name).copied().filter(|count| *count >= 2).unwrap_or(0);
+                let definitions = Some(list.twins.count(Space::Own, &name)).filter(|count| *count >= 2).unwrap_or(0);
                 let index = list.call_index.entry(name.clone()).or_insert(definitions);
                 *index += 1;
                 let path = format!("{module}::{name}#{}", *index - 1);

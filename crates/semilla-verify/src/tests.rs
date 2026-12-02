@@ -10979,40 +10979,29 @@ fn a_file_that_does_not_parse_does_not_stop_the_step() {
 
 #[test]
 fn a_rename_key_with_a_twin_number_gets_the_name_of_the_body() {
-    // A module and a function have the name `encode`: the items of the module have a number.
+    // [R128-15] A module and a function have the name `encode`: the items of the module have the
+    // plain path of the compiler, and the function has a number.
     let module = "pub mod encode {\n    pub fn max_len(a: usize) -> usize {\n        a + 1\n    }\n    pub fn other() {}\n}\npub fn encode(a: usize) -> usize {\n    encode::max_len(a)\n}\n#[cfg(unix)]\npub fn twin() -> u8 {\n    1\n}\n#[cfg(windows)]\npub fn twin() -> u8 {\n    2\n}\n";
     let (_a, before) = load_files(&[("Cargo.toml", MANIFEST), ("src/lib.rs", module)]);
     let (_b, after) = load_files(&[("Cargo.toml", MANIFEST), ("src/lib.rs", &module.replace("max_len", "max_len_x"))]);
     assert!(
-        before.items.contains_key("demo::encode#0::max_len"),
+        before.items.contains_key("demo::encode::max_len") && before.items.contains_key("demo::encode#1"),
         "{:?}",
         before.items.keys().collect::<Vec<_>>()
     );
     let map = |pairs: &[(&str, &str)]| -> BTreeMap<String, String> { pairs.iter().map(|(old, new)| (old.to_string(), new.to_string())).collect() };
-    let renames = map(&[("demo::encode#0::max_len", "demo::encode#0::max_len_x"), ("demo::plain", "demo::plain_x")]);
+    let renames = map(&[("demo::encode::max_len", "demo::encode::max_len_x"), ("demo::plain", "demo::plain_x")]);
+    assert_eq!(checks::body_renames(&renames, &before, &after), renames);
+    // A twin of a `cfg` with a number and a plain path in one key: the number goes.
+    let renames = map(&[("demo::twin#1", "demo::twin#1")]);
+    let (_c, one) = load_files(&[("Cargo.toml", MANIFEST), ("src/lib.rs", "pub fn twin() -> u8 {\n    1\n}\n")]);
     assert_eq!(
-        checks::body_renames(&renames, &before, &after),
-        map(&[("demo::encode::max_len", "demo::encode::max_len_x"), ("demo::plain", "demo::plain_x")])
+        checks::body_renames(&map(&[("demo::twin", "demo::twin")]), &one, &one),
+        map(&[("demo::twin", "demo::twin")])
     );
     // Two twins have one body name (`demo::twin`): the key is not unique, and it stays as it is.
+    assert_eq!(checks::body_renames(&renames, &before, &before), renames);
     let renames = map(&[("demo::twin#0", "demo::twin_x")]);
-    assert_eq!(checks::body_renames(&renames, &before, &before), renames);
-    // The module twin itself: the function `encode` has the same body name.
-    let renames = map(&[("demo::encode#0", "demo::enc")]);
-    assert_eq!(checks::body_renames(&renames, &before, &before), renames);
-    // The function twin declares `max_len` in its body: the body name is not unique, so the
-    // key stays as it is.
-    let inner = module.replace(
-        "    encode::max_len(a)\n",
-        "    fn max_len(a: usize) -> usize {\n        a\n    }\n    max_len(a)\n",
-    );
-    let (_c, before) = load_files(&[("Cargo.toml", MANIFEST), ("src/lib.rs", &inner)]);
-    let renames = map(&[("demo::encode#0::other", "demo::encode#0::other_x")]);
-    assert_eq!(
-        checks::body_renames(&renames, &before, &before),
-        map(&[("demo::encode::other", "demo::encode::other_x")])
-    );
-    let renames = map(&[("demo::encode#0::max_len", "demo::encode#0::max_len_x")]);
     assert_eq!(checks::body_renames(&renames, &before, &before), renames);
     assert_eq!(checks::no_twin_numbers("a::b#0::c#12.d"), "a::b::c.d");
     assert_eq!(checks::no_twin_numbers("a::use#0x::b#"), "a::use#0x::b#");

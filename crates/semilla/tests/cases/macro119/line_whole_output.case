@@ -1,5 +1,5 @@
-note: macro data, limit (d): `line!()` as the whole output of a macro; the driver records the literal as the region of the call, so a call that moves one line has one difference (no cause found)
-must_match: ! map check mismatch \(part 1, a defect of Semilla\): the compiled code differs at `probe::at`
+note: macro data, limit (d): `line!()` as the whole output of a macro; the driver records the literal as the region of the call, so a call that moves one line has one difference; design 128 (R128-16): the body changes only by the place of the call ("no cause in the source")
+must_match: no cause in the source: `probe::at` \(src/lib.rs:8\): only the position changes
 option: --intent
 option: .semilla/intent/step.rs
 command: expand --macros --step 0
@@ -60,21 +60,19 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   compiled code that changes with no edit:
   item `probe::at`:
   ◆ f1 replace (Semilla; R92.4-1, no node and no changed line of its own): the compiled code of `probe::at` changes with no edit at its place: `here!()` [indirect · code different]
-      proposed by Semilla, not confirmed by the agent: a spotlight: an indirect change that Semilla cannot explain: give the cause as the reason; to confirm it: `s.reason_for("probe::at", "");`
+      proposed by Semilla, not confirmed by the agent: compiled code that changes with no edit at its place: no changed line of its own (R92.4-1)
       affected bodies: probe::at
       graph: same graph (the edit keeps the control flow)
-      note: lines 9
-      ! spotlight: an indirect change that Semilla cannot explain: give the cause as the reason; it needs a reason: --reason 'probe::at=…'
+      note: lines 9; the cause: only the position changes: each changed element comes from a macro call that moves, and the compiler makes the place of the call in its code (R128-16)
   cover: each of the 1 changed line(s) is in a fact
-  map check: 1 compiled difference(s): 0 direct, 0 indirect, 0 with no cause in the source; 1 mismatch(es)
-  the map check finds 1 mismatch(es) (an alarm: the compiled diff does not match the map; the map is not complete, and the step is not rejected):
-  ! map check mismatch (part 1, a defect of Semilla): the compiled code differs at `probe::at` (src/lib.rs:8), and the map has no entry there
+  map check: 1 compiled difference(s): 0 direct, 0 indirect, 1 with no cause in the source; 0 mismatch(es)
+    no cause in the source: `probe::at` (src/lib.rs:8): only the position changes: each changed element comes from a macro call that moves, and the compiler makes the place of the call in its code (R128-16)
   control flow: 1 body
     probe::at (src/lib.rs:8): same graph; no edit in the body; MIR changes
   expanded code with no entry: open: no source edit: the call moves from src/lib.rs:8 to src/lib.rs:9, and code that the compiler makes at a call can hold the place of the call (R119-13; chain: here! (src/lib.rs:1)): `8u32` → `9u32` in the expanded code of `here!` at src/lib.rs:9 (R119-10)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 1 changed line(s) with no proposal; 1 proposed by Semilla (1 statement); the map is not complete: 1 mismatch(es) of the map check
+remaining diff: 0 hunk(s), 0 of 1 changed line(s) with no proposal; 1 proposed by Semilla (1 statement)
 === positions
 ◆ f2 replace (Semilla; R90.3-2, no changed node (the fact of today)): comment in `src/lib.rs`: added `// The line of the call.` [docs · no code]
     lines: src/lib.rs:7
