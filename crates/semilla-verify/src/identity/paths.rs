@@ -59,6 +59,12 @@ impl Head {
     }
 }
 
+/// [R136-1] True for the kind of an item that an impl block can hold with a value: a function or
+/// a constant. Its identity in an inherent impl is its self type and its name.
+fn associated(kind: ItemKind) -> bool {
+    matches!(kind, ItemKind::Fn | ItemKind::Const)
+}
+
 /// One version of the step: its item tree.
 pub(crate) struct OwnPaths<'a> {
     tree: &'a Workspace,
@@ -112,7 +118,7 @@ impl<'a> OwnPaths<'a> {
     /// its compiled name. `None` with no record, for an item that is no method of an impl block,
     /// and for a self type that is no path (a slice, a reference).
     fn head(&self, path: &str) -> Option<Head> {
-        self.tree.items.get(path).filter(|item| item.kind == ItemKind::Fn)?;
+        self.tree.items.get(path).filter(|item| associated(item.kind))?;
         let names = self.tree.names.get()?;
         let def = self.tree.item_def(&names, path)?;
         let (start, end) = def.span?;
@@ -138,17 +144,20 @@ impl<'a> OwnPaths<'a> {
 /// by path needs no similar text: the body can change too.
 pub(crate) fn path_pairs(before: &Workspace, after: &Workspace, removed: &[(&str, ItemKind)], added: &[(&str, ItemKind)]) -> Vec<Candidate> {
     let (old_paths, new_paths) = (OwnPaths::new(before), OwnPaths::new(after));
-    let new_own: Vec<(String, &str)> = added
+    let new_own: Vec<(String, &str, ItemKind)> = added
         .iter()
-        .filter(|(_, kind)| *kind == ItemKind::Fn)
-        .map(|(path, _)| (new_paths.of(path), *path))
+        .filter(|(_, kind)| associated(*kind))
+        .map(|(path, kind)| (new_paths.of(path), *path, *kind))
         .collect();
     removed
         .iter()
-        .filter(|(_, kind)| *kind == ItemKind::Fn)
-        .filter_map(|(old, _)| {
+        .filter(|(_, kind)| associated(*kind))
+        .filter_map(|(old, old_kind)| {
             let own = old_paths.of(old);
-            let mut same = new_own.iter().filter(|(path, _)| *path == own);
+            let mut same = new_own
+                .iter()
+                .filter(|(path, _, kind)| *path == own && kind == old_kind)
+                .map(|(path, new, _)| (path, new));
             match (same.next(), same.next()) {
                 (Some((_, new)), None) => Some(Candidate {
                     old: (*old).to_string(),
@@ -158,6 +167,26 @@ pub(crate) fn path_pairs(before: &Workspace, after: &Workspace, removed: &[(&str
                 _ => None,
             }
         })
+        .collect()
+}
+
+/// [R136-2] The items of the version `other` with the identity of the item `path` of the version
+/// `tree`: the item with the same path, or an inherent method with the same self type and the
+/// same name by the record of the compiler (the module of its impl block is no part of it).
+pub(crate) fn same_identity<'b>(path: &str, tree: &Workspace, other: &'b Workspace) -> Vec<&'b str> {
+    if let Some((found, _)) = other.items.get_key_value(path) {
+        return vec![found.as_str()];
+    }
+    let Some(own) = OwnPaths::new(tree).method_path(path) else {
+        return Vec::new();
+    };
+    let other_paths = OwnPaths::new(other);
+    other
+        .items
+        .values()
+        .filter(|item| tree.items.get(path).is_some_and(|own_item| own_item.kind == item.kind) && name(&item.path) == name(path))
+        .filter(|item| other_paths.method_path(&item.path).as_deref() == Some(own.as_str()))
+        .map(|item| item.path.as_str())
         .collect()
 }
 
@@ -184,7 +213,10 @@ fn same_path(old: &str, new: &str, before: &Workspace, after: &Workspace) -> boo
     let (Some(a), Some(b)) = (before.items.get(old), after.items.get(new)) else {
         return false;
     };
-    OwnPaths::new(before).of(old) == OwnPaths::new(after).of(new) && a.vis == b.vis && a.signature == b.signature
+    // [R136-1] The value of a constant is no part of its signature: its type by the compiler is.
+    let same_type =
+        a.kind == ItemKind::Const && b.kind == ItemKind::Const && before.value_type(old).is_some_and(|ty| after.value_type(new) == Some(ty));
+    OwnPaths::new(before).of(old) == OwnPaths::new(after).of(new) && a.vis == b.vis && (a.signature == b.signature || same_type)
 }
 
 /// [R122-1] The public API words of a pair with one path whose impl blocks have different heads

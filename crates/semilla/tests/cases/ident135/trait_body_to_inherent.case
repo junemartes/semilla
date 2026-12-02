@@ -1,0 +1,95 @@
+note: design 136 (form 1 of the audit): the body of the trait method `<Gauge as Level>::level` moves to a new inherent method `Gauge::level` with the same name, and the trait method now calls it; the extract of R110.6-3 proposes the move (no defect in this form)
+=== both Cargo.toml
+[package]
+name = "depot"
+version = "0.1.0"
+edition = "2021"
+=== both .gitignore
+/.semilla/
+=== old src/lib.rs
+pub trait Level {
+    fn level(&self) -> u64;
+}
+
+pub struct Gauge {
+    data: u64,
+}
+
+impl Level for Gauge {
+    fn level(&self) -> u64 {
+        let mut total = self.data;
+        if total > 10 {
+            total -= 10;
+        }
+        total * 2
+    }
+}
+=== new src/lib.rs
+pub trait Level {
+    fn level(&self) -> u64;
+}
+
+pub struct Gauge {
+    data: u64,
+}
+
+impl Gauge {
+    pub fn level(&self) -> u64 {
+        let mut total = self.data;
+        if total > 10 {
+            total -= 10;
+        }
+        total * 2
+    }
+}
+
+impl Level for Gauge {
+    fn level(&self) -> u64 {
+        Gauge::level(self)
+    }
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
+    MIR changes with no claim: `<depot::Gauge as depot::Level>::level` (src/lib.rs:20): the full compare: `#[same(<depot::Gauge as depot::Level>::level)] fn level_same() {}`; a difference: `#[change(<depot::Gauge as depot::Level>::level)] fn level_change() -> bool { … }` or `#[different(<depot::Gauge as depot::Level>::level)] fn level_different() -> bool { … }`
+    MIR changes with no claim: `depot::Gauge::level` (src/lib.rs:10): an added body: `#[new(depot::Gauge::level)] fn level_new(this: &after::depot::Gauge) -> bool { let new = after::depot::Gauge::level(this); true }`
+  changed lines: 10; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 10; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 10 (3 statements); no proposal: 0 (0 hunks); changed nodes: 6 in 3 entries, 1 real edits, 0 not mapped; control-flow changes: 29 in entries (16 implicit, 29 explained by the check of a transformation), 0 in the section of R92.4-1
+  real edits:
+  item `depot::impl Gauge`:
+  ◆ f6 add (Semilla; R90.2-3, a body of the new MIR only): added `depot::impl Gauge` with: `fn level` [added · code different]
+      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `depot::impl Gauge`; Semilla found no partner; to confirm it: `s.added("depot::impl Gauge", "");`
+      affected bodies: depot::Gauge::level
+      graph: no graph change of its own
+  transformations:
+  item `depot::<Gauge as Level>::level`:
+  ◆ f1 extract (Semilla; R110.6-3, moved code: the body of `depot::<Gauge as Level>::level` is now the body of `depot::Gauge::level` (R110.6-3, by the syntax: a proposal; the new body of `depot::<Gauge as Level>::level` is an entry of its own); the compiled check: a part of the extract of `depot::Gauge::level` (R94.1-1); 4 nodes; one change (R92.6-1); the compiled code of this entry and of f4 is one extract that Semilla derives (R106.13-1)): deleted statement `let mut total = self.data;` at `depot::<Gauge as Level>::level/S0`; deleted statement `if total > 10 { total -= 10; }` at `depot::<Gauge as Level>::level/S1`; deleted statement `total * 2` at `depot::<Gauge as Level>::level/tail`; added `depot::Gauge::level` (the public API changes: a different crate can now use the item) [semantics · code different]
+      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds
+      to confirm it: `s.deleted_in("depot::<Gauge as Level>::level", "let mut total = self.data; if total > 10 { total -= 10; } total * 2", ""); s.new_construct("depot::<Gauge as Level>::level", "deleted statement 'let mut total = self.data;' at 'depot::<Gauge as Level>::level/S0'; deleted statement 'if total > 10 { total -= 10; }' at 'depot::<Gauge as L…", "");`
+      affected bodies: depot::<Gauge as Level>::level, depot::Gauge::level (with 1 other edit of this body)
+      graph: no change after the check: the check of the extract explains 26 graph change(s)
+      equivalence: MIR changes
+      ! public API: the compare does not cover the code of a different crate
+  ◆ f4 extract (Semilla; R94.1-1, the MIR of `depot::Gauge::level` put in at the call is the MIR of the old code (7 element place(s) explained); the callee is public: a different crate can call it; the compiled code of this entry and of f1 is one extract that Semilla derives (R106.13-1)): added statement `Gauge::level(self)` at `depot::<Gauge as Level>::level/tail` [semantics · code different]
+      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.inserted_in("depot::<Gauge as Level>::level", "Gauge::level(self)", "");`
+      affected bodies: depot::<Gauge as Level>::level (with 3 other edits of this body)
+      graph: no change after the check: the check of the extract explains 3 graph change(s)
+      equivalence: MIR changes
+  cover: each of the 10 changed line(s) is in a fact
+  map check: 2 compiled difference(s): 2 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  control flow: 2 bodies
+    <depot::Gauge as depot::Level>::level (src/lib.rs:20): graph changes: explained by f4, f1 (15 graph changes); MIR changes
+    depot::Gauge::level (src/lib.rs:10): graph added: 7 points, 7 arrows; explained by f1 (14 graph changes)
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+remaining diff: 0 hunk(s), 0 of 10 changed line(s) with no proposal; 10 proposed by Semilla (3 statements)
+=== positions
+◆ f6 add (Semilla; R90.2-3, a body of the new MIR only): added `depot::impl Gauge` with: `fn level` [added · code different]
+    lines: src/lib.rs:9-10, src/lib.rs:18, src/lib.rs:23, src/lib.rs:-10
+◆ f1 extract (Semilla; R110.6-3, moved code: the body of `depot::<Gauge as Level>::level` is now the body of `depot::Gauge::level` (R110.6-3, by the syntax: a proposal; the new body of `depot::<Gauge as Level>::level` is an entry of its own); the compiled check: a part of the extract of `depot::Gauge::level` (R94.1-1); 4 nodes; one change (R92.6-1); the compiled code of this entry and of f4 is one extract that Semilla derives (R106.13-1)): deleted statement `let mut total = self.data;` at `depot::<Gauge as Level>::level/S0`; deleted statement `if total > 10 { total -= 10; }` at `depot::<Gauge as Level>::level/S1`; deleted statement `total * 2` at `depot::<Gauge as Level>::level/tail`; added `depot::Gauge::level` (the public API changes: a different crate can now use the item) [semantics · code different]
+    lines: src/lib.rs:10, src/lib.rs:-9-10
+◆ f4 extract (Semilla; R94.1-1, the MIR of `depot::Gauge::level` put in at the call is the MIR of the old code (7 element place(s) explained); the callee is public: a different crate can call it; the compiled code of this entry and of f1 is one extract that Semilla derives (R106.13-1)): added statement `Gauge::level(self)` at `depot::<Gauge as Level>::level/tail` [semantics · code different]
+    lines: src/lib.rs:19-22

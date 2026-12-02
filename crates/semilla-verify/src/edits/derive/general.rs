@@ -338,7 +338,12 @@ impl<E: ExprOracle + ?Sized> Derive<'_, '_, E> {
         let twin = crate::identity::twin_text(ws, item).map(|(text, _)| text);
         // A twin has the path of an item of the other tree: a different crate
         // can use the path before and after the step (design 38.3).
-        let api = crate::item_api_note(ws, item, edit.kind == EditKind::ItemAdded)
+        let other = if edit.kind == EditKind::ItemAdded {
+            context.before
+        } else {
+            context.after
+        };
+        let api = crate::item_api_note(ws, other, item, edit.kind == EditKind::ItemAdded)
             .filter(|_| twin.is_none())
             .map_or_default(|label| format!(" ({label})"));
         // The kind of the entity, if the other side has a different entity
