@@ -2101,8 +2101,17 @@ fn removed_option_problems(output: &str, state: &str) -> Vec<String> {
         part.contains("::") || Path::new(file).extension().is_some_and(|ext| ext.eq_ignore_ascii_case("rs"))
     };
     // [R130-18] A reason on Rust code is removed like a `--change` text: no printed command or
-    // statement gives one. A reason key of a `.rs` file can be a cause about the file (a mode, a
-    // link, a file that no unit reads), so only a key with a path is a removed reason here.
+    // statement gives one. Only a fact with a cause that is not about the text of a `.rs` file (a
+    // mode, a link, a submodule: a line of the output names the file and the cause) keeps one.
+    let file_cause = |key: &str| {
+        let file = key.trim_end_matches(':');
+        output.lines().any(|line| {
+            line.contains(file)
+                && ["a file mode (", "a symbolic link (", "a submodule ("]
+                    .iter()
+                    .any(|cause| line.contains(cause))
+        })
+    };
     ["--change '", "--reason '", "s.reason_for(\""]
         .iter()
         .flat_map(|start| {
@@ -2110,14 +2119,8 @@ fn removed_option_problems(output: &str, state: &str) -> Vec<String> {
                 .split(start)
                 .skip(1)
                 .filter_map(|rest| rest.split_once(['=', '"']).map(|(key, _)| key))
-                .filter(|key| !key.contains(['\'', ' ', '\n']))
-                .filter(|key| {
-                    if *start == "--change '" {
-                        key.split(',').any(rust)
-                    } else {
-                        key.contains("::")
-                    }
-                })
+                .filter(|key| !key.contains(['\'', ' ', '\n']) && key.split(',').any(rust))
+                .filter(|key| *start == "--change '" || key.contains("::") || !file_cause(key))
                 .map(move |key| format!("{state}: a printed command has a removed option (R130-1, R130-18): `{start}{key}…`"))
         })
         .collect()

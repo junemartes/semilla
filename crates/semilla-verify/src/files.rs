@@ -445,12 +445,12 @@ const LINK_WHY: &str = "a symbolic link (the content comes from another path)";
 /// The spotlight text of a submodule.
 const SUBMODULE_WHY: &str = "a submodule (the code of another repository)";
 
-/// [R130-18] True when the spotlight `why` of a file fact has a cause about the file and not
-/// about its code: a mode, a symbolic link, a submodule, or a Rust file that no unit reads. No
-/// form states such a cause, so its reason stays valid (R130-2).
+/// [R130-18] True when each cause of the spotlight `why` of a file fact is not about the text of
+/// the file: a mode, a symbolic link, a submodule. No form states such a cause, so its reason
+/// stays valid (R130-2). A cause about the text (a changed Rust file that Semilla does not
+/// parse) makes the fact Rust code.
 fn file_cause(why: &str) -> bool {
-    why.split("; ")
-        .any(|cause| [MODE_WHY, LINK_WHY, SUBMODULE_WHY, UNNAMED_RUST].contains(&cause))
+    why.split("; ").all(|cause| [MODE_WHY, LINK_WHY, SUBMODULE_WHY].contains(&cause))
 }
 
 /// The spotlight of a `.rs` file that the loader does not parse and that no target names.

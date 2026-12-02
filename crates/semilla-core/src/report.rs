@@ -1840,9 +1840,9 @@ pub struct Fact {
     /// confirms nothing here: the fact keeps no reason.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub rust_code: bool,
-    /// [R130-18] The spotlight has a cause about the file and not about its code: a mode, a
-    /// symbolic link, a submodule, or a Rust file that no unit of the build reads. No form states
-    /// such a cause, so the fact is off Rust code and its reason stays valid (R130-2).
+    /// [R130-18] Each cause of the spotlight is not about the text of the file: a mode, a
+    /// symbolic link, a submodule. No form states such a cause, so a fact with this mark and no
+    /// changed line of Rust text is off Rust code, and its reason stays valid (R130-2).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub file_cause: bool,
     /// The reason of the agent (`semilla reason`), free text for the reviewer. It is not verified.
@@ -2517,16 +2517,14 @@ pub fn kind_names() -> String {
 }
 
 impl Fact {
-    /// [R130-18] True when the change of the fact is Rust code that a unit of the build reads
-    /// (`is_rust` tells a Rust file): a changed line of a Rust file, or with no changed line an
-    /// item, a compiled body, or a changed Rust file. A fact with a cause about the file (see
-    /// [`Fact::file_cause`]) is off Rust code.
+    /// [R130-18] True when the change of the fact is Rust text (`is_rust` tells a Rust file): a
+    /// changed line of a Rust file, or with no changed line an item, a compiled body, or a Rust
+    /// file. Only a fact with no changed line of Rust text and a cause that is not about the
+    /// text (see [`Fact::file_cause`]) is off Rust code.
     #[must_use]
     pub fn on_rust_code(&self, is_rust: impl Fn(&str) -> bool) -> bool {
-        if self.file_cause {
-            false
-        } else if self.positions.is_empty() {
-            self.at.is_some() || !self.affected.is_empty() || self.file.as_deref().is_some_and(&is_rust)
+        if self.positions.is_empty() {
+            !self.file_cause && (self.at.is_some() || !self.affected.is_empty() || self.file.as_deref().is_some_and(&is_rust))
         } else {
             self.positions.iter().any(|position| is_rust(&position.file))
         }
@@ -4515,7 +4513,12 @@ mod tests {
                 spotlight("ci.sh:", "ci.sh", None),
                 Fact {
                     file_cause: true,
-                    ..spotlight("src/run.rs:", "src/run.rs", None)
+                    file: Some("src/run.rs".into()),
+                    ..spotlight("src/run.rs:", "", None)
+                },
+                Fact {
+                    file_cause: true,
+                    ..spotlight("src/mode.rs:", "src/mode.rs", None)
                 },
             ],
             ..Default::default()
@@ -4526,8 +4529,12 @@ mod tests {
             .iter()
             .map(|fact| (fact.rust_code, fact.reason.is_some(), fact.reason_covers))
             .collect();
-        // A cause about the file (here a mode of a Rust file) is off Rust code: the reason stays.
-        assert_eq!(kept, [(true, false, 0), (true, false, 0), (false, true, 2), (false, true, 2)]);
+        // A cause that is not about the text (here a mode of a Rust file) with no changed line is
+        // off Rust code: the reason stays. With a changed line of Rust text the fact is Rust code.
+        assert_eq!(
+            kept,
+            [(true, false, 0), (true, false, 0), (false, true, 2), (false, true, 2), (true, false, 0)]
+        );
         assert!(report.facts.iter().take(2).all(|fact| !fact.open_spotlight()));
         assert!(report.removed_reason("depot::probe") && report.removed_reason("lib.rs:"));
         // Negative: a key of a spotlight off Rust code, a key of no spotlight, and a kind key of

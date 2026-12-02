@@ -34,7 +34,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       proposed by Semilla, not confirmed by the agent: a spotlight: a changed `cfg` attribute (`cfg`); to confirm it: `s.new_construct("depot::limit", "attributes of 'depot::limit': changed '#[cfg(unix)]' → '#[cfg(windows)]'", "");`
       ! the compiled code changes: depot::limit
       graph: no graph change of its own
-      ! spotlight: a changed `cfg` attribute (`cfg`); it needs a reason: --reason 'depot::limit=…'
+      ! spotlight: a changed `cfg` attribute (`cfg`); the form of its edit confirms it (`to confirm it` on the line of its proposal; a reason is a text and confirms nothing on Rust code, R130-18)
   compiled code that changes with no edit:
   body `depot::limit` (src/lib.rs:5): graph: −1 body, −1 return, −1 arrow (no entry: no changed node, R98.4-1); the compiled code of the body is in the list of f1
       control flow: − entry (src/lib.rs:-5): → return

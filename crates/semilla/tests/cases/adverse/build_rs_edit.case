@@ -56,7 +56,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   ! build code changed in this step; read this change first
   ◆ f1 replace (Semilla; R90.3-2, a file edit (no tree)): build.rs: changed [build code · no code]
       proposed by Semilla, not confirmed by the agent: a spotlight: build script: this file is code of the build script of `depot`. Cargo runs it before each build of the package, and it can change the code and the result of the build; to confirm it: `s.new_construct("build.rs", "build.rs: changed", "");`
-      ! spotlight: build script: this file is code of the build script of `depot`. Cargo runs it before each build of the package, and it can change the code and the result of the build; it needs a reason: --reason 'build.rs:=…'
+      ! spotlight: build script: this file is code of the build script of `depot`. Cargo runs it before each build of the package, and it can change the code and the result of the build; the form of its edit confirms it (`to confirm it` on the line of its proposal; a reason is a text and confirms nothing on Rust code, R130-18)
       diff:
         @@ line 3 @@
         +     println!("cargo:rustc-cfg=fast");

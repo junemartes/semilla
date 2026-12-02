@@ -83,8 +83,8 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
   ! build code changed in this step; read this change first
   ◆ f3 replace (Semilla; R90.3-2, no changed node (the fact of today)): k_macros/src/lib.rs: changed [build code · no code]
-      proposed by Semilla, not confirmed by the agent: a spotlight: build code: this file is a file of a host package (a proc macro crate, or a crate that a proc macro crate or a build script uses). The compiler runs this code during each build, and it can change the code and the result of the build; to confirm it: `s.reason_for("k_macros/src/lib.rs:", "");`
-      ! spotlight: build code: this file is a file of a host package (a proc macro crate, or a crate that a proc macro crate or a build script uses). The compiler runs this code during each build, and it can change the code and the result of the build; it needs a reason: --reason 'k_macros/src/lib.rs:=…'
+      proposed by Semilla, not confirmed by the agent: a spotlight: build code: this file is a file of a host package (a proc macro crate, or a crate that a proc macro crate or a build script uses). The compiler runs this code during each build, and it can change the code and the result of the build
+      ! spotlight: build code: this file is a file of a host package (a proc macro crate, or a crate that a proc macro crate or a build script uses). The compiler runs this code during each build, and it can change the code and the result of the build
       diff:
         @@ line 14 @@
         -     format!("impl {name} {{ pub fn name() -> &'static str {{ \"{name}\" }} }}").parse().unwrap()

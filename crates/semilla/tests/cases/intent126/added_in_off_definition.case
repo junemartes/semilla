@@ -115,13 +115,13 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   ◆ f2 add (Semilla; R123-3, no checked configuration compiles the changed code (`#[cfg(not(feature = "a"))]` at src/lib.rs:16; `--no-default-features` checks it), so Semilla did not compare the edit): added `shop::word#2::slow` (the public API is not known: the compiler did not see the code: `cfg(not(feature = "a"))` is false) [added · no compare]
       proposed by Semilla, not confirmed by the agent: a spotlight: inactive code: no checked configuration compiles the changed code (`#[cfg(not(feature = "a"))]` at src/lib.rs:16; `--no-default-features` checks it), so Semilla did not compare the edit; to confirm it: `s.new_construct("shop::word#2::slow", "added 'shop::word#2::slow'", "");`
       note: no compare: no checked configuration compiles `shop::word#2::slow`
-      ! spotlight: inactive code: no checked configuration compiles the changed code (`#[cfg(not(feature = "a"))]` at src/lib.rs:16; `--no-default-features` checks it), so Semilla did not compare the edit (the same text for f2, f3); it needs a reason: --reason 'shop::word#2::slow=…'
+      ! spotlight: inactive code: no checked configuration compiles the changed code (`#[cfg(not(feature = "a"))]` at src/lib.rs:16; `--no-default-features` checks it), so Semilla did not compare the edit (the same text for f2, f3); the form of its edit confirms it (`to confirm it` on the line of its proposal; a reason is a text and confirms nothing on Rust code, R130-18)
   compiled code that changes with no edit:
   item `shop::word#2::fwd`:
   ◆ f3 replace (Semilla; R92.4-1, no node and no changed line of its own): an edit in `shop::word#2::fwd`, in code that no checked configuration compiles [text · no compare]
-      proposed by Semilla, not confirmed by the agent: a spotlight: inactive code: no checked configuration compiles the changed code (`#[cfg(not(feature = "a"))]` at src/lib.rs:16; `--no-default-features` checks it), so Semilla did not compare the edit; to confirm it: `s.reason_for("shop::word#2::fwd", "");`
+      proposed by Semilla, not confirmed by the agent: a spotlight: inactive code: no checked configuration compiles the changed code (`#[cfg(not(feature = "a"))]` at src/lib.rs:16; `--no-default-features` checks it), so Semilla did not compare the edit
       note: no compare: no checked configuration compiles `shop::word#2::fwd`
-      ! spotlight: the same text as f2; it needs a reason: --reason 'shop::word#2::fwd=…'
+      ! spotlight: the same text as f2
   cover: each of the 6 changed line(s) is in a fact
   map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   control flow: 1 body
@@ -131,6 +131,6 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   note: to check the changed code that no checked configuration compiles, add `--no-default-features` to the command (or `--configuration full`)
   note: the scope `after::shop::word::slow` of a statement names an item that a false `cfg` removes in each checked configuration of the new version: `cfg(feature = "b")` (R112.2-2); the statement is a fact of the source, and the compiled code has no form of it
   note: the statement i2 `#[new(after::shop::word::slow)] fn offset_nine__added_2` maps no node: no item of the scope is in the trees of the step
-correct the intent file `.semilla/intent/step.rs` (each error and each false statement is above; `semilla intent check .semilla/intent/step.rs` checks the references and the types), then run: semilla step 'the change' --intent '.semilla/intent/step.rs' --reason 'shop::word#2::slow=<why>' --reason 'shop::word#2::fwd=<why>'
+correct the intent file `.semilla/intent/step.rs` (each error and each false statement is above; `semilla intent check .semilla/intent/step.rs` checks the references and the types), then run: semilla step 'the change' --intent '.semilla/intent/step.rs'
 === positions
 none: the runner has no accepted step for this case

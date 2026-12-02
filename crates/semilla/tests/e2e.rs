@@ -3879,12 +3879,12 @@ fn license_change_is_code(repo: &Path) {
     let license = std::fs::read_to_string(repo.join("crates/shop-app/LICENSE.txt")).unwrap();
     write(repo, "crates/shop-app/LICENSE.txt", &license.replace("x < 10", "x <= 10"));
     // The driver records no unit for a root file with no `.rs` suffix. So no checked unit
-    // reads the file, and the edit has no body evidence: it needs a reason (batch 5w, part A).
-    // [R106.4-3] The open spotlight is a proposal: the step is accepted. `undo`, then the step
-    // with the reason in the first call.
+    // reads the file, and the edit has no body evidence (batch 5w, part A). [R106.4-3] The
+    // spotlight is a proposal: the step is accepted. [R130-18] The file is Rust code of a
+    // target: it takes no reason, and a reason gives the removed line.
     let out = run(repo, &["step", "reword the license"], 0);
     assert!(
-        out.contains("no checked unit reads the file `crates/shop-app/LICENSE.txt`") && out.contains("--reason 'crates/shop-app/LICENSE.txt=…'"),
+        out.contains("no checked unit reads the file `crates/shop-app/LICENSE.txt`") && !out.contains("--reason 'crates/shop-app/LICENSE.txt"),
         "{out}"
     );
     run(repo, &["undo"], 0);
@@ -3900,6 +3900,7 @@ fn license_change_is_code(repo: &Path) {
     );
     assert!(
         out.contains("shop_app (bin \"license\")::limit")
+            && out.contains(&removed_reason_line("crates/shop-app/LICENSE.txt"))
             && out.contains("[semantics · no compare]")
             && out.contains("note: no compare: no checked configuration compiles `shop_app (bin \"license\")::limit`"),
         "{out}"
@@ -8780,9 +8781,13 @@ fn an_edit_in_code_that_no_configuration_compiles_needs_a_reason() {
     for (_, _, key) in edits {
         assert!(!out.contains(&format!("--reason '{key}=")), "{key}\n{out}");
     }
-    // The file module: the attribute is in a different file.
-    // The file has one spotlight, and the key of the reason is the file (design 37.3).
-    assert!(out.contains("(no checked unit reads the file `crates/shop-core/src/win.rs`: `#[cfg(target_os = \"none\")]` at `shop_core::win`), so Semilla did not compare the edit; it needs a reason: --reason 'crates/shop-core/src/win.rs=…'"), "{out}");
+    // The file module: the attribute is in a different file. The file has one spotlight
+    // (design 37.3). [R130-18] The file is Rust text: it takes no reason.
+    assert!(
+        out.contains("(no checked unit reads the file `crates/shop-core/src/win.rs`: `#[cfg(target_os = \"none\")]` at `shop_core::win`), so Semilla did not compare the edit")
+            && !out.contains("--reason 'crates/shop-core/src/win.rs"),
+        "{out}"
+    );
     assert!(
         out.contains("value of `shop_core::win::SEP` changed: ")
             && out.contains("[semantics · no compare]")
@@ -8794,8 +8799,8 @@ fn an_edit_in_code_that_no_configuration_compiles_needs_a_reason() {
     // Design 37.19: eleven open spotlights have the kind `inactive-code`. [R106.4-3] The step is
     // accepted. [R130-5] Each proposal of a line of Rust code prints the form of its edit: a
     // reason is a text, and a text on Rust code is not a statement (R130-1), so no proposal
-    // prints the kind reason or a reason of an item. The entry of the file that no checked unit
-    // reads has no changed line: its reason states no line of Rust code.
+    // prints the kind reason or a reason of an item. [R130-18] The entry of the file that no
+    // checked unit reads is Rust text too: it prints no reason.
     let kind_statement = "to confirm it: `s.reason_for(\"kind:inactive-code\", \"\");`";
     assert!(
         out.starts_with("accepted: ") && out.matches("a spotlight: inactive code").count() >= 11,
@@ -8805,10 +8810,7 @@ fn an_edit_in_code_that_no_configuration_compiles_needs_a_reason() {
         !out.contains("s.reason_for(\"kind:") && !out.contains("s.reason_for(\"shop_core::"),
         "{out}"
     );
-    assert!(
-        out.contains("to confirm it: `s.reason_for(\"crates/shop-core/src/win.rs\", \"\");`"),
-        "{out}"
-    );
+    assert!(!out.contains("s.reason_for(\"crates/shop-core/src/win.rs\""), "{out}");
     kind_reasons_cover_the_spotlights(repo, kind_statement);
 
     // One edit with one reason: the step is accepted, and the fact is to read.
@@ -8897,21 +8899,20 @@ fn kind_reasons_cover_the_spotlights(repo: &Path, kind_statement: &str) {
         0,
     );
     assert!(out.starts_with("accepted: "), "{out}");
-    // [R130-18] The kind reason covers only the spotlight of the file that no checked unit
-    // reads (a cause about the file). The spotlights of Rust code keep no reason, and the
-    // reason of an item of Rust code is removed.
-    let covers =
-        "; reason (key `kind:inactive-code`; one reason covers 1 spotlight of the kind inactive-code): \"the 16 bit target is not in the checks\"\n";
-    assert!(out.contains(covers) && !out.contains("covers 11 spotlights"), "{out}");
+    // [R130-18] Each spotlight of the kind is on Rust code: the kind reason and the reason of
+    // an item are removed, and no spotlight keeps a text.
     assert!(
-        out.contains(&removed_reason_line("shop_core::small::LIMIT")) && !out.contains("; reason: \"the limit of the small target is 8\""),
+        out.contains(&removed_reason_line("kind:inactive-code"))
+            && out.contains(&removed_reason_line("shop_core::small::LIMIT"))
+            && !out.contains("the 16 bit target is not in the checks")
+            && !out.contains("the limit of the small target is 8"),
         "{out}"
     );
     let md = repo.join(".semilla/review.md");
     run(repo, &["review", "--md", md.to_str().unwrap()], 0);
     let report = std::fs::read_to_string(&md).unwrap();
     assert!(
-        report.contains("one reason covers 1 spotlight of the kind inactive-code") && !report.contains("the limit of the small target is 8"),
+        !report.contains("the 16 bit target is not in the checks") && !report.contains("the limit of the small target is 8"),
         "{report}"
     );
     run(repo, &["undo"], 0);
@@ -9828,8 +9829,13 @@ fn a_file_mode_change_has_no_affected_bodies() {
             && !out.contains("a changed macro: the MIR of 2 bodies"),
         "{out}"
     );
+    // [R130-18] The fact of the mode holds the changed lines of Rust text of the file: it is on
+    // Rust code, so a reason never covers the lines. The file construct confirms the entry.
     assert!(
-        out.contains(&format!("--reason '{file}:=…'")) && !out.contains("--reason 'shop_core::made::make!=…'"),
+        out.contains(&format!(
+            "to confirm it: `s.new_construct(\"{file}\", \"{file}: changed (mode 100644 → 100755)\""
+        )) && !out.contains(&format!("--reason '{file}:"))
+            && !out.contains("--reason 'shop_core::made::make!=…'"),
         "{out}"
     );
 }

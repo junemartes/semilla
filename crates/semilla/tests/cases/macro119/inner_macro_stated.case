@@ -72,10 +72,10 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   compiled code that changes with no edit:
   item `probe::nested`:
   ◆ f2 replace (Semilla; R92.4-1, no node and no changed line of its own): indirect change, cause not known: `probe::nested` (the MIR changed, but the text did not) [indirect · code different]
-      proposed by Semilla, not confirmed by the agent: a spotlight: an indirect change that Semilla cannot explain: give the cause as the reason; to confirm it: `s.reason_for("probe::nested", "");`
+      proposed by Semilla, not confirmed by the agent: a spotlight: an indirect change that Semilla cannot explain: give the cause as the reason
       affected bodies: probe::nested
       graph: same graph (the edit keeps the control flow)
-      ! spotlight: an indirect change that Semilla cannot explain: give the cause as the reason; it needs a reason: --reason 'probe::nested=…'
+      ! spotlight: an indirect change that Semilla cannot explain: give the cause as the reason
   syntax only:
   item `probe::inner!`:
   ◆ f1 replace, syntax only (a1; R90.2-6, no MIR element; the matcher): changed macro `inner`: `macro_rules! inner { ($v:expr) => { $v - 1 }; }` → `macro_rules! inner { ($v:expr) => { $v - 2 }; }` [declaration · code equal]

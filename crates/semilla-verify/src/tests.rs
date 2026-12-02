@@ -7935,7 +7935,7 @@ fn an_edit_in_a_file_that_no_checked_unit_reads_is_never_neutral() {
         // The edit fact has its text and no compare. The file has the one spotlight (design 37.3).
         let fact = report.facts.first().unwrap_or_else(|| panic!("{report:#?}"));
         assert!(
-            report.open_spotlight() && !fact.spotlight && fact.compare == Compare::NoCompare,
+            rust_spotlight(&report) && !fact.spotlight && fact.compare == Compare::NoCompare,
             "{report:#?}"
         );
         let fact = report.facts.iter().find(|fact| fact.spotlight).unwrap_or_else(|| panic!("{report:#?}"));
@@ -10866,7 +10866,8 @@ fn a_module_file_under_a_condition_that_is_off_gets_the_usual_facts() {
     );
     // A file that no `mod` declaration names keeps the file fact.
     assert!(lines.iter().any(|line| line.starts_with("src/free.rs: changed [file")), "{lines:#?}");
-    // The reason of the file accepts the spotlight.
+    // [R130-18] Each file is Rust text, also a file that no checked unit reads: a reason is
+    // removed, and no spotlight is an open item.
     let report = run_units(
         &before,
         &after,
@@ -10878,7 +10879,12 @@ fn a_module_file_under_a_condition_that_is_off_gets_the_usual_facts() {
         ],
     );
     assert!(
-        report.facts.iter().filter(|fact| fact.spotlight).all(|fact| fact.reason.is_some()),
+        report
+            .facts
+            .iter()
+            .filter(|fact| fact.spotlight)
+            .all(|fact| fact.reason.is_none() && fact.rust_code)
+            && rust_spotlight(&report),
         "{report:#?}"
     );
 

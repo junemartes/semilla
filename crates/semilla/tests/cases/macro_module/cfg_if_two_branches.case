@@ -51,9 +51,9 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   file `src/other.rs`:
   ◆ f3 replace (Semilla; R90.3-2, no changed node (the fact of today)): src/other.rs: each edit of this file is in code that no checked configuration compiles [text · no compare]
-      proposed by Semilla, not confirmed by the agent: a spotlight: inactive code: no checked configuration compiles the changed code (no checked unit reads the file `src/other.rs`; Semilla finds no option that checks it), so Semilla did not compare the edit; to confirm it: `s.reason_for("src/other.rs", "");`
+      proposed by Semilla, not confirmed by the agent: a spotlight: inactive code: no checked configuration compiles the changed code (no checked unit reads the file `src/other.rs`; Semilla finds no option that checks it), so Semilla did not compare the edit
       note: no compare: no checked configuration compiles `src/other.rs`
-      ! spotlight: inactive code: no checked configuration compiles the changed code (no checked unit reads the file `src/other.rs`; Semilla finds no option that checks it), so Semilla did not compare the edit; it needs a reason: --reason 'src/other.rs=…'
+      ! spotlight: inactive code: no checked configuration compiles the changed code (no checked unit reads the file `src/other.rs`; Semilla finds no option that checks it), so Semilla did not compare the edit
   item `depot::other::open`:
   ◆ f1 replace (Semilla; R123-3, no checked configuration compiles): changed literal `5` → `6` at `depot::other::open/tail` [semantics · no compare]
       proposed by Semilla, not confirmed by the agent: an edit with no compare of its compiled code: Semilla does not say that the compiled code is equal; the note gives the cause; to confirm it: `s.rewritten(|| 5, || 6, "");`

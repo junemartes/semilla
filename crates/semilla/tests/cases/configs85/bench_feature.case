@@ -78,9 +78,9 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   file `benches/probe.rs`:
   ◆ f2 replace (Semilla; R90.3-2, no changed node (the fact of today)): benches/probe.rs: each edit of this file is in code that no checked configuration compiles [text · no compare]
-      proposed by Semilla, not confirmed by the agent: a spotlight: inactive code: no checked configuration compiles the changed code (no checked unit reads the file `benches/probe.rs`; `--features fast` checks it), so Semilla did not compare the edit; to confirm it: `s.reason_for("benches/probe.rs", "");`
+      proposed by Semilla, not confirmed by the agent: a spotlight: inactive code: no checked configuration compiles the changed code (no checked unit reads the file `benches/probe.rs`; `--features fast` checks it), so Semilla did not compare the edit
       note: no compare: no checked configuration compiles `benches/probe.rs`
-      ! spotlight: inactive code: no checked configuration compiles the changed code (no checked unit reads the file `benches/probe.rs`; `--features fast` checks it), so Semilla did not compare the edit; it needs a reason: --reason 'benches/probe.rs=…'
+      ! spotlight: inactive code: no checked configuration compiles the changed code (no checked unit reads the file `benches/probe.rs`; `--features fast` checks it), so Semilla did not compare the edit
   item `shop (bench "probe")::hash`:
   ◆ f1 add (Semilla; R123-3, no checked configuration compiles): added early exit `if x == 0 { return 1; }` at `shop (bench "probe")::hash/S0` [semantics · no compare]
       proposed by Semilla, not confirmed by the agent: added code with no partner: a part of `shop (bench "probe")::hash`; Semilla found no partner; to confirm it: `s.new_construct("shop (bench \"probe\")::hash", "added early exit 'if x == 0 { return 1; }' at 'shop (bench \"probe\")::hash/S0'", "");`
