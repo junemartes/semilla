@@ -36,7 +36,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       proposed by Semilla, not confirmed by the agent: a spotlight: build script: this file is code of the build script of `shop`. Cargo runs it before each build of the package, and it can change the code and the result of the build; a build input: the MIR of 1 body changed with no edit of its text, and this change can reach its crate; to confirm it: `s.new_construct("build.rs", "build.rs: changed", "");`
       affected bodies: shop::price
       graph: same graph (the edit keeps the control flow)
-      ! spotlight: build script: this file is code of the build script of `shop`. Cargo runs it before each build of the package, and it can change the code and the result of the build; a build input: the MIR of 1 body changed with no edit of its text, and this change can reach its crate; it needs a reason: --reason 'build.rs:=…'
+      ! spotlight: build script: this file is code of the build script of `shop`. Cargo runs it before each build of the package, and it can change the code and the result of the build; a build input: the MIR of 1 body changed with no edit of its text, and this change can reach its crate; the form of its edit confirms it (`to confirm it` on the line of its proposal; a reason is a text and confirms nothing on Rust code, R130-18)
       diff:
         @@ line 3 @@
         -     std::fs::write(format!("{out}/mac.rs"), "macro_rules! rate { () => { 10 } }\n").unwrap();

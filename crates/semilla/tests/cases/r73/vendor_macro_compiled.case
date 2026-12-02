@@ -63,7 +63,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       graph: no graph change of its own
       expansion: `depot::fee!(v)` at `shop::price/tail` (shop/src/lib.rs:1): expansion changed: changed literal `10` → `12` at `expansion/rhs` [semantics]
       expanded code: open: a changed definition on its chain (`depot::fee`: the `macro_rules!` definition at vendor/depot/src/lib.rs:2 changes): `10` → `12` in the expanded code of `depot::fee!` at shop/src/lib.rs:1; a proposal, not a guarantee (R119-10)
-      ! spotlight: Rust code that Semilla does not parse: this file is code of the lib target `depot` of the package in `vendor/depot` (not a workspace member); it needs a reason: --reason 'vendor/depot/src/lib.rs:=…'
+      ! spotlight: Rust code that Semilla does not parse: this file is code of the lib target `depot` of the package in `vendor/depot` (not a workspace member); the form of its edit confirms it (`to confirm it` on the line of its proposal; a reason is a text and confirms nothing on Rust code, R130-18)
   compiled code that changes with no edit:
   body `shop::price` (shop/src/lib.rs:1): graph: 1 changed check (`overflow: v + 10` → `overflow: v + 12`, implicit) (no entry: no changed node, R98.4-1); the compiled code of the body is in the list of f1
       control flow: ~ check `overflow: v + 10` → `overflow: v + 12` (shop/src/lib.rs:-1, shop/src/lib.rs:1)

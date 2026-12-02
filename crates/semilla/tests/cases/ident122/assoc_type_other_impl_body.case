@@ -97,10 +97,10 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   compiled code that changes with no edit:
   item `k::<A as Iterator>::next`:
   ◆ f3 replace (Semilla; R92.4-1, no node and no changed line of its own): the compiled code of `k::<A as Iterator>::next` changes with no edit at its place: `self.items.get(at).map(|b| (at, b.0.into()))` [indirect · code different]
-      proposed by Semilla, not confirmed by the agent: a spotlight: an indirect change that Semilla cannot explain: give the cause as the reason; to confirm it: `s.reason_for("k::<A as Iterator>::next", "");`
+      proposed by Semilla, not confirmed by the agent: a spotlight: an indirect change that Semilla cannot explain: give the cause as the reason
       affected bodies: k::<A as Iterator>::next
       note: lines 13
-      ! spotlight: an indirect change that Semilla cannot explain: give the cause as the reason; it needs a reason: --reason 'k::<A as Iterator>::next=…'
+      ! spotlight: an indirect change that Semilla cannot explain: give the cause as the reason
   body `<k::A as core::iter::traits::iterator::Iterator>::next` (src/lib.rs:10): graph: 1 changed call target (`Option::<&B>::map::<(usize, u16), <A as Iterator>::next::{closure#0}>` → `Option::<&B>::map::<(usize, u32), <A as Iterator>::next::{closure#0}>`) (no entry: no changed node, R98.4-1)
       control flow: ~ call `Option::<&B>::map::<(usize, u16), <A as Iterator>::next::{closure#0}>` → `Option::<&B>::map::<(usize, u32), <A as Iterator>::next::{closure#0}>` (src/lib.rs:-13, src/lib.rs:13)
   body `<k::A as core::iter::traits::iterator::Iterator>::next::{closure#0} |b| (at, b.0.into())` (src/lib.rs:13): graph: 1 changed call target (`<u8 as Into<u16>>::into` → `<u8 as Into<u32>>::into`) (no entry: no changed node, R98.4-1)

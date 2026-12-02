@@ -1440,6 +1440,16 @@ pub const NOT_CHECKED: &str = "not checked: ";
 /// [R130-1] The result of a text on Rust code: it is not a statement of the language.
 pub const REMOVED_FACT: &str = "removed: a text on Rust code is not a statement of the language (R130-1)";
 
+/// [R130-18] The line of a reason (`--reason`, the MCP argument `reasons`, `semilla reason`)
+/// whose key names only spotlights of Rust code: the step keeps no text, and the line names
+/// what confirms such a spotlight.
+#[must_use]
+pub fn removed_reason_line(key: &str) -> String {
+    format!(
+        "  ! the reason for `{key}` is removed: a text on Rust code is not a statement of the language (R130-18): Semilla keeps no text; the form of the edit that the proposal prints confirms the spotlight, and a spotlight with no such form needs no answer"
+    )
+}
+
 impl AgentFact {
     /// [R130-1] True for a text on Rust code: it states nothing, and a command to run again
     /// omits its option.
@@ -1826,6 +1836,15 @@ pub struct Fact {
     /// True if the fact is in the spotlight. Then it needs a reason from the agent.
     #[serde(default)]
     pub spotlight: bool,
+    /// [R130-18] The spotlight is on Rust code (see [`Fact::on_rust_code`]). A reason (a text)
+    /// confirms nothing here: the fact keeps no reason.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub rust_code: bool,
+    /// [R130-18] Each cause of the spotlight is not about the text of the file: a mode, a
+    /// symbolic link, a submodule. No form states such a cause, so a fact with this mark and no
+    /// changed line of Rust text is off Rust code, and its reason stays valid (R130-2).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub file_cause: bool,
     /// The reason of the agent (`semilla reason`), free text for the reviewer. It is not verified.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
@@ -2175,6 +2194,45 @@ impl Fact {
 }
 
 impl StepReport {
+    /// [R130-18] Marks each spotlight on Rust code (see [`Fact::rust_code`]; `is_rust` tells a
+    /// Rust file) and removes its reason: a reason is a text, and a text on Rust code confirms
+    /// nothing (R130-1). A kind reason then counts only the spotlights that keep it.
+    pub fn remove_rust_reasons(&mut self, is_rust: impl Fn(&str) -> bool) {
+        for fact in self.facts.iter_mut().filter(|fact| fact.spotlight) {
+            fact.rust_code = fact.on_rust_code(&is_rust);
+        }
+        for fact in self.facts.iter_mut().filter(|fact| fact.rust_code) {
+            fact.reason = None;
+            fact.reason_key = None;
+            fact.reason_covers = 0;
+        }
+        let kept: Vec<String> = self
+            .facts
+            .iter()
+            .filter(|fact| fact.reason_covers > 0)
+            .filter_map(|fact| fact.reason_key.clone())
+            .collect();
+        for fact in self.facts.iter_mut().filter(|fact| fact.reason_covers > 0) {
+            fact.reason_covers = kept.iter().filter(|key| fact.reason_key.as_ref() == Some(*key)).count();
+        }
+    }
+
+    /// [R130-18] True when the reason key `key` names spotlights, each one on Rust code: the
+    /// reason is a text, and a text on Rust code is removed (R130-1).
+    #[must_use]
+    pub fn removed_reason(&self, key: &str) -> bool {
+        let of_key = |fact: &&Fact| {
+            fact.spotlight
+                && ([fact.reason_place(), fact.part.clone()].iter().any(|found| found == key)
+                    || fact.at.as_ref().is_some_and(|at| at.item == key)
+                    || fact.reason_item.as_deref() == Some(key)
+                    || fact.affected.iter().any(|body| body == key)
+                    || key.strip_prefix(KIND_KEY).is_some_and(|kind| fact.kind() == Some(kind)))
+        };
+        let mut named = self.facts.iter().filter(of_key).peekable();
+        named.peek().is_some() && named.all(|fact| fact.rust_code)
+    }
+
     /// [R92.5-1] The line below an entry that no statement names (design 92): the mark "not
     /// stated", the lines of the edit, and the statement that states it. The statement is the
     /// option of the line of the gap list of the entry (design 54.4), with the other entries of
@@ -2459,6 +2517,27 @@ pub fn kind_names() -> String {
 }
 
 impl Fact {
+    /// [R130-18] True when the change of the fact is Rust text (`is_rust` tells a Rust file): a
+    /// changed line of a Rust file, or with no changed line an item, a compiled body, or a Rust
+    /// file. Only a fact with no changed line of Rust text and a cause that is not about the
+    /// text (see [`Fact::file_cause`]) is off Rust code.
+    #[must_use]
+    pub fn on_rust_code(&self, is_rust: impl Fn(&str) -> bool) -> bool {
+        if self.positions.is_empty() {
+            !self.file_cause && (self.at.is_some() || !self.affected.is_empty() || self.file.as_deref().is_some_and(&is_rust))
+        } else {
+            self.positions.iter().any(|position| is_rust(&position.file))
+        }
+    }
+
+    /// [R106.4-3] [R130-18] True for an open item: a spotlight off Rust code with no reason. A
+    /// spotlight of Rust code takes no reason (a text confirms nothing on Rust code): it is a
+    /// proposal of Semilla on its entry, and the form of its edit confirms it.
+    #[must_use]
+    pub fn open_spotlight(&self) -> bool {
+        self.spotlight && self.reason.is_none() && !self.rust_code
+    }
+
     /// The label of the reason in each output. It has the key of the agent, when the key is
     /// the path of the item and not the exact key of the fact (batch 5x, part D).
     #[must_use]
@@ -3067,7 +3146,7 @@ impl StepReport {
     /// agent did not confirm (design 106). It does not reject the step.
     #[must_use]
     pub fn open_spotlight(&self) -> bool {
-        self.facts.iter().any(|fact| fact.spotlight && fact.reason.is_none())
+        self.facts.iter().any(Fact::open_spotlight)
     }
 
     #[must_use]
@@ -3571,6 +3650,11 @@ pub const AFTER_COMMIT_HEADER: &str = "tagged after the commit (no steps of the 
 
 /// The text of a spotlight with no reason in a tag after the commit (design 62).
 pub const OPEN_SPOTLIGHT: &str = "open: no reason given";
+
+/// [R130-18] The end of the line of a spotlight with a changed line of Rust code: a reason is
+/// a text, and the form of the edit confirms the spotlight.
+pub const RUST_SPOTLIGHT: &str =
+    "the form of its edit confirms it (`to confirm it` on the line of its proposal; a reason is a text and confirms nothing on Rust code, R130-18)";
 
 /// The build configurations of the body checks of a change set (design 8.12; batch 5s, B1).
 ///
@@ -4395,6 +4479,70 @@ mod tests {
             comments,
             ..Default::default()
         }
+    }
+
+    /// [R130-18] A reason on a spotlight of Rust code is removed: the fact keeps no text, and it
+    /// is no open item. A reason off Rust code stays, and a kind reason counts only the
+    /// spotlights that keep it.
+    #[test]
+    fn a_reason_on_a_spotlight_of_rust_code_is_removed() {
+        let spotlight = |part: &str, file: &str, at: Option<&str>| Fact {
+            part: part.into(),
+            at: at.map(Anchor::item),
+            positions: if file.is_empty() {
+                Vec::new()
+            } else {
+                vec![Position {
+                    file: file.into(),
+                    start: 1,
+                    end: 1,
+                    ..Default::default()
+                }]
+            },
+            spotlight: true,
+            spotlight_why: Some("inactive code: no checked configuration compiles it".into()),
+            reason: Some("the reason".into()),
+            reason_key: Some("kind:inactive-code".into()),
+            reason_covers: 3,
+            ..Default::default()
+        };
+        let mut report = StepReport {
+            facts: vec![
+                spotlight("lib.rs:", "src/lib.rs", None),
+                spotlight("probe", "", Some("depot::probe")),
+                spotlight("ci.sh:", "ci.sh", None),
+                Fact {
+                    file_cause: true,
+                    file: Some("src/run.rs".into()),
+                    ..spotlight("src/run.rs:", "", None)
+                },
+                Fact {
+                    file_cause: true,
+                    ..spotlight("src/mode.rs:", "src/mode.rs", None)
+                },
+            ],
+            ..Default::default()
+        };
+        report.remove_rust_reasons(|file| std::path::Path::new(file).extension().is_some_and(|ext| ext == "rs"));
+        let kept: Vec<(bool, bool, usize)> = report
+            .facts
+            .iter()
+            .map(|fact| (fact.rust_code, fact.reason.is_some(), fact.reason_covers))
+            .collect();
+        // A cause that is not about the text (here a mode of a Rust file) with no changed line is
+        // off Rust code: the reason stays. With a changed line of Rust text the fact is Rust code.
+        assert_eq!(
+            kept,
+            [(true, false, 0), (true, false, 0), (false, true, 2), (false, true, 2), (true, false, 0)]
+        );
+        assert!(report.facts.iter().take(2).all(|fact| !fact.open_spotlight()));
+        assert!(report.removed_reason("depot::probe") && report.removed_reason("lib.rs:"));
+        // Negative: a key of a spotlight off Rust code, a key of no spotlight, and a kind key of
+        // a kind with a spotlight off Rust code keep the reason.
+        assert!(!report.removed_reason("ci.sh:") && !report.removed_reason("src/run.rs:") && !report.removed_reason("nothing"));
+        assert!(!report.removed_reason("kind:inactive-code"));
+        report.facts[2].reason = None;
+        assert!(report.facts[2].open_spotlight());
     }
 
     /// Design 58.4 and 58.7: the lines of a comment. A text of one line of 80 characters or

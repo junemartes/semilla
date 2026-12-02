@@ -85,8 +85,8 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
   ! build code changed in this step; read this change first
   ◆ f2 replace (Semilla; R90.3-2, no changed node (the fact of today)): pm/src/lib.rs: changed [build code · no code]
-      proposed by Semilla, not confirmed by the agent: a spotlight: build code: this file is a file of a host package (a proc macro crate, or a crate that a proc macro crate or a build script uses). The compiler runs this code during each build, and it can change the code and the result of the build; to confirm it: `s.reason_for("pm/src/lib.rs:", "");`
-      ! spotlight: build code: this file is a file of a host package (a proc macro crate, or a crate that a proc macro crate or a build script uses). The compiler runs this code during each build, and it can change the code and the result of the build; it needs a reason: --reason 'pm/src/lib.rs:=…'
+      proposed by Semilla, not confirmed by the agent: a spotlight: build code: this file is a file of a host package (a proc macro crate, or a crate that a proc macro crate or a build script uses). The compiler runs this code during each build, and it can change the code and the result of the build
+      ! spotlight: build code: this file is a file of a host package (a proc macro crate, or a crate that a proc macro crate or a build script uses). The compiler runs this code during each build, and it can change the code and the result of the build
       diff:
         @@ line 14 @@
         -     format!("impl {name} {{ pub fn name() -> &'static str {{ \"{name}\" }} }}").parse().unwrap()
@@ -119,11 +119,11 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   compiled code that changes with no edit:
   item `probe::Tagged::name`:
   ◆ f3 replace (Semilla; R92.4-1, no node and no changed line of its own): the compiled code of `probe::Tagged::name` changes with no edit at its place: `(pm::Named)` [indirect · code different]
-      proposed by Semilla, not confirmed by the agent: a spotlight: an indirect change that Semilla cannot explain: give the cause as the reason; to confirm it: `s.reason_for("probe::Tagged::name", "");`
+      proposed by Semilla, not confirmed by the agent: a spotlight: an indirect change that Semilla cannot explain: give the cause as the reason
       affected bodies: probe::Tagged::name
       graph: same graph (the edit keeps the control flow)
       note: lines 1 (with the build code of step 0)
-      ! spotlight: an indirect change that Semilla cannot explain: give the cause as the reason; it needs a reason: --reason 'probe::Tagged::name=…'
+      ! spotlight: an indirect change that Semilla cannot explain: give the cause as the reason
   cover: each of the 2 changed line(s) is in a fact
   map check: 2 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 1 mismatch(es)
   the map check finds 1 mismatch(es) (an alarm: the compiled diff does not match the map; the map is not complete, and the step is not rejected):

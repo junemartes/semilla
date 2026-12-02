@@ -41,12 +41,12 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   compiled code that changes with no edit:
   item `depot::gauge::probe`:
   ◆ f1 replace (Semilla; R92.4-1, no node and no changed line of its own): the compiled code of `depot::gauge::probe` changes with no edit at its place: `line!()` [indirect · code different]
-      proposed by Semilla, not confirmed by the agent: a spotlight: an indirect change that Semilla cannot explain: give the cause as the reason; to confirm it: `s.reason_for("depot::gauge::probe", "");`
+      proposed by Semilla, not confirmed by the agent: a spotlight: an indirect change that Semilla cannot explain: give the cause as the reason
       affected bodies: depot::gauge::probe
       graph: same graph (the edit keeps the control flow)
       expansion: `#[test]` at `depot::gauge::probe` (src/lib.rs:3): expansion changed: only the context of the call changes: a value that the macro makes at the call (`#[test]`)
       note: lines 5
-      ! spotlight: an indirect change that Semilla cannot explain: give the cause as the reason; it needs a reason: --reason 'depot::gauge::probe=…'
+      ! spotlight: an indirect change that Semilla cannot explain: give the cause as the reason
   cover: each of the 1 changed line(s) is in a fact
   map check: 1 compiled difference(s): 0 direct, 1 indirect, 0 with no cause in the source; 0 mismatch(es)
     indirect: `depot::gauge::probe` (src/lib.rs:4): possible cause f1 (the expansion of a macro call)

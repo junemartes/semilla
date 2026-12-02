@@ -40,7 +40,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       affected bodies: depot::part
       graph: +1 body, +1 call (`Option::<u32>::unwrap`), +1 return, +2 arrows
       control flow: + graph of `depot::part`: 3 points, 2 arrows (semilla expand --step 0)
-      ! spotlight: a new item with an attribute that can change the behavior: `track_caller` on `depot::part`; it needs a reason: --reason 'depot::part=…'
+      ! spotlight: a new item with an attribute that can change the behavior: `track_caller` on `depot::part`; the form of its edit confirms it (`to confirm it` on the line of its proposal; a reason is a text and confirms nothing on Rust code, R130-18)
   item `depot::total`:
   ◆ f1 replace (Semilla; R90.2-2, 2 changed MIR elements): changed expression `a.unwrap()` → `part(a)` at `depot::total/S0/init` [semantics · code different]
       proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 1 point(s) go away and 1 point(s) come in (graph: +1 call (`part`), −1 call (`Option::<u32>::unwrap`), +2 arrows, −2 arrows); to confirm it: `s.rewritten_in(after::depot::total, |a: Option<u32>| a.unwrap(), |a: Option<u32>| after::depot::part(a), "");`

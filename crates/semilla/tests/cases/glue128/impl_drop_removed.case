@@ -45,7 +45,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       graph: −1 body, −2 calls (implicit), −1 return, −3 arrows (2 implicit)
       control flow: − graph of `<k::Gone as core::ops::drop::Drop>::drop`: 4 points, 3 arrows (semilla expand --step 0)
       ! public API: the compare does not cover the code of a different crate
-      ! spotlight: an implicit call: the compiler calls `Drop` with no call in the text, so the MIR of the callers does not show the change (a name list of the language decided it (the traits that the compiler calls with no call); the compiled mode: the MIR of the drop glue and of each method call); it needs a reason: --reason 'k::impl <Gone as Drop>=…'
+      ! spotlight: an implicit call: the compiler calls `Drop` with no call in the text, so the MIR of the callers does not show the change (a name list of the language decided it (the traits that the compiler calls with no call); the compiled mode: the MIR of the drop glue and of each method call); the form of its edit confirms it (`to confirm it` on the line of its proposal; a reason is a text and confirms nothing on Rust code, R130-18)
   compiled code that changes with no edit:
   body `k::drop_gone` (src/lib.rs:5): graph: −1 drop (`gone: k::Gone`), +1 arrow, −2 arrows (no entry: no changed node, R98.4-1); the compiled code of the body is in the list of f1
       control flow: − drop `gone: k::Gone` (src/lib.rs:-13): → return

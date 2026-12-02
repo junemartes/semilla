@@ -164,9 +164,10 @@ enum Command {
         /// `new-attribute`, `changed-attribute`, `inactive-code`, `indirect-change`,
         /// `changed-macro`, `build-input`, `build-setting`, `manifest-key`, `package-setting`,
         /// `new-dependency`, `dependency-features`, `dependency-setting`, `other-file`. A changed
-        /// file of build code needs its own reason. A reason states no line of Rust code: on a
-        /// spotlight with a changed line of Rust code it confirms nothing (R130-1), and the form
-        /// of the edit confirms the spotlight.
+        /// file of build code needs its own reason. A reason is a text, and a text confirms
+        /// nothing on Rust code (R130-18): a reason whose key names only spotlights of Rust code
+        /// is removed (the step keeps no text). The form of the edit that the proposal prints
+        /// confirms such a spotlight; a spotlight with no changed line needs no answer.
         #[arg(long = "reason")]
         reasons: Vec<String>,
         /// Also print the change tree.
@@ -204,8 +205,8 @@ enum Command {
         commit: Option<String>,
         /// The reason for a fact in the spotlight, `KEY=TEXT` (the keys that `semilla step`,
         /// `semilla status`, and `semilla tag` print), for a stored step or for the note of a
-        /// commit. A reason that belongs to no fact stores nothing. A reason on Rust code
-        /// confirms nothing (R130-1).
+        /// commit. A reason that belongs to no fact stores nothing. A reason on Rust code is
+        /// removed: it stores nothing and rejects nothing (R130-18).
         #[arg(long = "reason")]
         reasons: Vec<String>,
         /// `rename OLD NEW`, `move FROM TO`, `rewrite FROM => TO`, `extract BODY CALLEE`, or
@@ -278,6 +279,7 @@ enum Command {
     Unclaim { id: String },
     /// (old protocol, for the replay) Give the reason for a fact in the spotlight: `semilla reason --at ANCHOR "text"`. The
     /// reason is free text for the reviewer, stored with the open step. An empty text removes it.
+    /// The check of the step removes a reason on Rust code (R130-18).
     #[command(hide = true)]
     Reason {
         #[arg(long)]
@@ -676,7 +678,7 @@ fn phase1_ok(report: &semilla_core::Report) -> bool {
         && report.steps.iter().all(|step| {
             step.errors.is_empty()
                 && step.uncovered.is_empty()
-                && step.facts.iter().all(|f| !f.spotlight || f.reason.is_some())
+                && !step.facts.iter().any(semilla_core::report::Fact::open_spotlight)
                 && step.claims.iter().all(|c| c.status.is_verified() || c.status.is_pending())
                 && step.agent_facts.iter().all(|fact| !fact.rejects())
                 && step.tags.iter().all(|tag| tag.error.is_none())

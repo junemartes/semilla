@@ -187,31 +187,29 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   ◆ f6 add (Semilla; R123-3, no checked configuration compiles the changed code (`#[cfg(feature = "extra")]` at src/lib.rs:5; `--features extra` checks it), so Semilla did not compare the edit; 3 nodes): added `shop::extra::Bits` (the public API is not known: the compiler did not see the code: `cfg(feature = "extra")` is false) [added · no compare]
       proposed by Semilla, not confirmed by the agent: a spotlight: inactive code: no checked configuration compiles the changed code (`#[cfg(feature = "extra")]` at src/lib.rs:5; `--features extra` checks it), so Semilla did not compare the edit; to confirm it: `s.new_construct("shop::extra::Bits", "added 'shop::extra::Bits'", "");`
       note: no compare: no checked configuration compiles `shop::extra::Bits`
-      ! spotlight: inactive code: no checked configuration compiles the changed code (`#[cfg(feature = "extra")]` at src/lib.rs:5; `--features extra` checks it), so Semilla did not compare the edit (the same text for f1 to f6); it needs a reason: --reason 'shop::extra::Bits=…'
   item `shop::extra::offset`:
   ◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): parameter of `shop::extra::offset` `b: &(u32, usize)` → `b: &Bits` (the public API is not known: the compiler did not see the code: `cfg(feature = "extra")` is false) [declaration · no compare]
       proposed by Semilla, not confirmed by the agent: a spotlight: inactive code: no checked configuration compiles the changed code (`#[cfg(feature = "extra")]` at src/lib.rs:5; `--features extra` checks it), so Semilla did not compare the edit; to confirm it: `s.new_construct("shop::extra::offset", "parameter of 'shop::extra::offset' 'b: &(u32, usize)' → 'b: &Bits'", "");`
       note: no compare: no checked configuration compiles `shop::extra::offset`
-      ! spotlight: the same text as f6; it needs a reason: --reason 'shop::extra::offset/sig/param[b]=…'
+      ! spotlight of f6, f1: inactive code: no checked configuration compiles the changed code (`#[cfg(feature = "extra")]` at src/lib.rs:5; `--features extra` checks it), so Semilla did not compare the edit; the form of its edit confirms it (`to confirm it` on the line of its proposal; a reason is a text and confirms nothing on Rust code, R130-18)
   item `shop::extra::run`:
   ◆ f3 replace (Semilla; R123-3, no checked configuration compiles the changed code (`#[cfg(feature = "extra")]` at src/lib.rs:5; `--features extra` checks it), so Semilla did not compare the edit): changed expression `offset(&b)` → `offset(&b) + 1` at `shop::extra::run/tail` [semantics · no compare]
       proposed by Semilla, not confirmed by the agent: a spotlight: inactive code: no checked configuration compiles the changed code (`#[cfg(feature = "extra")]` at src/lib.rs:5; `--features extra` checks it), so Semilla did not compare the edit; to confirm it: `s.rewritten(|| offset(&b), || offset(&b) + 1, "");`
       note: no compare: no checked configuration compiles `shop::extra::run`
-      ! spotlight: the same text as f6; it needs a reason: --reason 'shop::extra::run/tail=…'
+      ! spotlight: inactive code: no checked configuration compiles the changed code (`#[cfg(feature = "extra")]` at src/lib.rs:5; `--features extra` checks it), so Semilla did not compare the edit (the same text for f2, f3); the form of its edit confirms it (`to confirm it` on the line of its proposal; a reason is a text and confirms nothing on Rust code, R130-18)
   item `shop::extra::start`:
   ◆ f2 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): return type of `shop::extra::start` `-> (u32, usize)` → `-> Bits` (the public API is not known: the compiler did not see the code: `cfg(feature = "extra")` is false) [declaration · no compare]
       proposed by Semilla, not confirmed by the agent: a spotlight: inactive code: no checked configuration compiles the changed code (`#[cfg(feature = "extra")]` at src/lib.rs:5; `--features extra` checks it), so Semilla did not compare the edit; to confirm it: `s.new_construct("shop::extra::start", "return type of 'shop::extra::start' '-> (u32, usize)' → '-> Bits'", "");`
       note: no compare: no checked configuration compiles `shop::extra::start`
-      ! spotlight: the same text as f6; it needs a reason: --reason 'shop::extra::start/sig/ret=…'
+      ! spotlight: the same text as f3; the form of its edit confirms it (`to confirm it` on the line of its proposal; a reason is a text and confirms nothing on Rust code, R130-18)
   ◆ f4 replace (Semilla; R123-3, no checked configuration compiles the changed code (`#[cfg(feature = "extra")]` at src/lib.rs:5; `--features extra` checks it), so Semilla did not compare the edit): changed call: `(input, 0)` → `Bits(input, 0)` at `shop::extra::start/tail` [semantics · no compare]
       proposed by Semilla, not confirmed by the agent: a spotlight: inactive code: no checked configuration compiles the changed code (`#[cfg(feature = "extra")]` at src/lib.rs:5; `--features extra` checks it), so Semilla did not compare the edit; to confirm it: `s.rewritten(|| (input, 0), || Bits(input, 0), "");`
       note: no compare: no checked configuration compiles `shop::extra::start`
-      ! spotlight: the same text as f6; it needs a reason: --reason 'shop::extra::start/tail=…'
   item `shop::extra::web`:
   ◆ f5 replace (Semilla; R123-3, no checked configuration compiles the changed code (`#[cfg(feature = "extra")]` at src/lib.rs:5; `--features extra` checks it), so Semilla did not compare the edit): changed path `crate::fee` → `low_fee` at `shop::extra::web/tail/callee` [semantics · no compare]
       proposed by Semilla, not confirmed by the agent: a spotlight: inactive code: no checked configuration compiles the changed code (`#[cfg(feature = "extra")]` at src/lib.rs:5; `--features extra` checks it), so Semilla did not compare the edit; to confirm it: `s.rewritten(|| crate::fee, || low_fee, "");`
       note: no compare: no checked configuration compiles `shop::extra::web`
-      ! spotlight: the same text as f6; it needs a reason: --reason 'shop::extra::web/tail/callee=…'
+      ! spotlight of f4, f5: inactive code: no checked configuration compiles the changed code (`#[cfg(feature = "extra")]` at src/lib.rs:5; `--features extra` checks it), so Semilla did not compare the edit; the form of its edit confirms it (`to confirm it` on the line of its proposal; a reason is a text and confirms nothing on Rust code, R130-18)
   cover: each of the 12 changed line(s) is in a fact
   map check: 0 compiled difference(s): 0 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
@@ -223,6 +221,6 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   note: to check the changed code that no checked configuration compiles, add `--features extra` to the command (or `--configuration full`)
   note: the scope `after::shop::extra::run` of a statement names an item that a false `cfg` removes in each checked configuration of the new version: `cfg(feature = "extra")` (R112.2-2); the statement is a fact of the source, and the compiled code has no form of it
   note: the scope `after::shop::extra::web` of a statement names an item that a false `cfg` removes in each checked configuration of the new version: `cfg(feature = "extra")` (R112.2-2); the statement is a fact of the source, and the compiled code has no form of it
-correct the intent file `.semilla/intent/step.rs` (each error and each false statement is above; `semilla intent check .semilla/intent/step.rs` checks the references and the types), then run: semilla step 'the change' --intent '.semilla/intent/step.rs' --reason 'kind:inactive-code=<why>'
+correct the intent file `.semilla/intent/step.rs` (each error and each false statement is above; `semilla intent check .semilla/intent/step.rs` checks the references and the types), then run: semilla step 'the change' --intent '.semilla/intent/step.rs'
 === positions
 none: the runner has no accepted step for this case

@@ -239,6 +239,9 @@ impl StepEnd {
     /// The line of an unused reason with the key `key`, with a hint for the right key.
     pub(super) fn unused_line(&self, key: &str) -> String {
         let report = &self.report;
+        if report.removed_reason(key) {
+            return semilla_core::report::removed_reason_line(key);
+        }
         // A key that is the name of a body, not the anchor of its fact (batch 5l, B3): the
         // message gives the key of the fact.
         let keys: Vec<String> = report

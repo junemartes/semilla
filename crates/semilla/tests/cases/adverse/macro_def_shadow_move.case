@@ -36,11 +36,11 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   compiled code that changes with no edit:
   item `depot::a`:
   ◆ f1 replace (Semilla; R92.4-1, no node and no changed line of its own): the compiled code of `depot::a` changes with no edit at its place: `two!()` [indirect · code different]
-      proposed by Semilla, not confirmed by the agent: a spotlight: an indirect change that Semilla cannot explain: give the cause as the reason; to confirm it: `s.reason_for("depot::a", "");`
+      proposed by Semilla, not confirmed by the agent: a spotlight: an indirect change that Semilla cannot explain: give the cause as the reason
       affected bodies: depot::a
       graph: same graph (the edit keeps the control flow)
       note: lines 5
-      ! spotlight: an indirect change that Semilla cannot explain: give the cause as the reason; it needs a reason: --reason 'depot::a=…'
+      ! spotlight: an indirect change that Semilla cannot explain: give the cause as the reason
   transformations:
   file `src/lib.rs`:
   ◆ f3 same code (Semilla; R90.3-2, equal tokens (a new layout)): layout of `src/lib.rs`: 2 changed lines with equal tokens [layout · no code]

@@ -180,6 +180,10 @@ fn member_lists(outcome: &StepOutcome, trees: [&Workspace; 2], data: &EditLines)
 
 pub(crate) fn apply(input: &StepInput, outcome: &mut StepOutcome) {
     let trees = [input.before, input.after];
+    // [R130-18] A reason on a spotlight of Rust code is a text: the fact keeps none.
+    outcome
+        .report
+        .remove_rust_reasons(|file| trees.iter().any(|tree| tree.is_rust_file(file)));
     let lists = edit_positions(outcome, trees);
     let needs = states(trees, outcome, Some(method_hints(input.step)), &lists);
     // [R130-5] The checked form that confirms each proposal of an edit of Rust code, and the
@@ -695,16 +699,11 @@ fn states(trees: [&Workspace; 2], outcome: &mut StepOutcome, method: Option<bool
     // (design 37.19), as the command of the reasons gives it.
     // [R130-1] A spotlight of Rust code gets the form of its edit, not a reason.
     let mut open_kinds: BTreeMap<String, usize> = BTreeMap::new();
-    let rust_fact = |fact: &Fact| {
-        fact.positions
-            .iter()
-            .any(|position| trees.iter().any(|tree| tree.is_rust_file(&position.file)))
-    };
     for fact in outcome
         .report
         .facts
         .iter()
-        .filter(|fact| fact.spotlight && fact.reason.is_none() && !rust_fact(fact))
+        .filter(|fact| fact.spotlight && fact.reason.is_none() && !fact.rust_code)
     {
         if let Some(kind) = fact.kind().filter(|kind| *kind != semilla_core::report::BUILD_CODE_KIND) {
             *open_kinds.entry(kind.to_string()).or_default() += 1;
@@ -976,16 +975,11 @@ fn states(trees: [&Workspace; 2], outcome: &mut StepOutcome, method: Option<bool
                 },
             }
         };
-        // [R106.4-3] A spotlight is a proposal with its cause; its reason confirms it.
+        // [R106.4-3] A spotlight is a proposal with its cause; its reason confirms it only off Rust
+        // code (R130-18: a spotlight of Rust code keeps no reason).
         if fact.spotlight && matches!(state.state, State::Derived | State::Proposed | State::Follows) {
             match &fact.reason {
                 None => {
-                    let why = fact.spotlight_why.clone().unwrap_or_else(|| "a spotlight".into());
-                    state = proposal(format!("a spotlight: {why}"), String::new());
-                }
-                // [R130-1] A reason is a text: on Rust code it is a note, and the spotlight stays a
-                // proposal.
-                Some(_) if rust_fact(fact) => {
                     let why = fact.spotlight_why.clone().unwrap_or_else(|| "a spotlight".into());
                     state = proposal(format!("a spotlight: {why}"), String::new());
                 }
@@ -1002,9 +996,8 @@ fn states(trees: [&Workspace; 2], outcome: &mut StepOutcome, method: Option<bool
         // [R106.5-1] The statement that confirms the proposal, with an empty reason. A spotlight
         // prints its reason also when it has no changed line (a file mode).
         let open_spotlight = fact.spotlight && fact.reason.is_none();
-        let rust = rust_fact(fact);
         if state.state == State::Proposed && (open_spotlight || !fact.positions.is_empty()) {
-            state.statement = if open_spotlight && !rust {
+            state.statement = if open_spotlight && !fact.rust_code {
                 // [R106.4-3] The reason of a spotlight: `s.reason_for(KEY, WHY)`, or the option.
                 let key = match fact
                     .kind()
@@ -1014,6 +1007,10 @@ fn states(trees: [&Workspace; 2], outcome: &mut StepOutcome, method: Option<bool
                     None => fact.reason_item.clone().unwrap_or_else(|| fact.reason_place()),
                 };
                 manifest_statements(fact, &manifest_facts, format!("s.reason_for({key:?}, \"\");"))
+            } else if fact.positions.is_empty() {
+                // [R130-18] A spotlight of Rust code with no changed line (an indirect change, a
+                // compiled body with no source item): no form states it, and it needs no answer.
+                String::new()
             } else {
                 // [R130-5] An edit of Rust code: the form of the edit, from the caller.
                 proposal_statement(fact, kind, trees, &sentences).unwrap_or_else(|| {

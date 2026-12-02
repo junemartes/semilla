@@ -16504,3 +16504,39 @@ Limits and open defects of this part:
 - A new construct is printed where a form can state the edit: an expression of a `let` statement with two entries (`map92/one_change_two_nodes`), the start of a range (`equal_tokens/call_to_one_line`), a hole whose binding has a new type (`kinds123/alias_type_changes_control`).
 - The cause of a false construct says "the tag `change` does not agree with the edit that Semilla sees" (the words of the old text).
 - The head of a reject names a false `s.became` of an intent file by its option (`--same 'rename …'`), not as a statement of an intent file (R130-17 has only the facts `change`).
+
+### 131.8 The reason on Rust code (R130-18)
+
+Date: 2026-12-02. The words of the user: "In the intent file we should be able to check all the statements against the syntax tree"; "We can detect which files are not rust code and authorize statements only for them for now." The option `--reason`, the MCP argument `reasons`, and `semilla reason` were the last carriers of a text on Rust code: a reason on a spotlight of Rust code was stored and shown, and it confirmed nothing. This section builds the rule that 131.6 planned.
+
+**The one rule.** A spotlight is on Rust code when it has a changed line of Rust text, or, with no changed line, when it names an item, a compiled body, or a Rust file; only a fact with no changed line of Rust text whose causes are not about the text of the file (a mode, a symbolic link, a submodule) is off Rust code, and only such a fact and a fact of a file that is not Rust code keep a reason (R130-2). A `.rs` file whose text changes is Rust code also when no target names it and no checked unit reads it.
+
+1. [R130-18] **A reason on a spotlight of Rust code is removed.** `Fact::on_rust_code` gives the rule: a fact with changed lines is on Rust code when a line is in a Rust file; a fact with no changed line is on Rust code when it names an item, a compiled body, or a Rust file, unless it has the mark `Fact::file_cause`. `files::file_facts` sets the mark when each cause of the spotlight of a file fact is a mode, a symbolic link, or a submodule (`files::file_cause`); `compiled_files` clears it. The check of the step (`StepReport::remove_rust_reasons`, at the start of the remaining diff) sets `Fact::rust_code` on each spotlight and removes the reason of each spotlight on Rust code; a kind reason then counts only the spotlights that keep it. A reason whose key names only spotlights of Rust code (`StepReport::removed_reason`) prints the line `! the reason for `KEY` is removed: a text on Rust code is not a statement of the language (R130-18): …` in `semilla step`, `semilla fact`, the MCP tools, and a tag after the commit; it stores nothing and rejects nothing (`semilla fact --commit` exits with 0), and the command to run again omits it. `semilla reason` (the old protocol) prints the same line for a key with a path (`::`: it names an item) and stores nothing; for each other key the check of the step applies the rule. `s.reason_for` on such a key has the result `removed` (R130-12, with the same rule).
+
+The answer of the rule for each kind of spotlight:
+
+| Kind of spotlight | On Rust code? | What confirms it |
+|---|---|---|
+| A `cfg` attribute, a new or a changed attribute, a member order, an implicit call, a non-ASCII name (changed lines in a Rust file) | yes | the form of its edit (R130-5), or `s.new_construct` |
+| Code that no checked configuration compiles, in a parsed file | yes | the form of its edit |
+| A whole Rust file that no checked unit reads (design 37.3), with no changed line on its entry | yes | nothing: the facts of its items have their forms; the mark needs no answer |
+| A `.rs` file that no target names, or that `include!` reads outside a parsed target (Semilla does not parse it) | yes | `s.new_construct` at the file |
+| A build script | yes | `s.new_construct` at the file |
+| The build code mark of a changed Rust file of a host package (no changed line) | yes | nothing: the code fact of the file has the form of its edit |
+| A file mode change, a symbolic link, or a submodule, with no changed line of Rust text | no | `--reason` / `s.reason_for` (R130-2) |
+| A file mode change of a `.rs` file whose fact also holds changed lines of Rust text | yes | `s.new_construct` at the file: the reason never covers the lines, so the mode has no reason of its own |
+| An indirect change that Semilla cannot explain, a compiled body with no source item (no changed line) | yes | nothing: no form states it (a new construct needs an edit at its place, R130-13); it needs no answer |
+| A manifest key with no form, a file that is not Rust code, a build setting, a build input file | no | `--reason` / `s.reason_for` (R130-2), or the manifest form |
+
+Decided by Claude:
+- A spotlight of Rust code is no open item (`Fact::open_spotlight`): the result line of a tag, `status`, and the commands with `--reason 'KEY=<why>'` do not count it or name it. A tag after the commit takes no intent file, so no form could close such an item; the proposal and its form stay on the entry, and the map counts its lines as "proposed by Semilla".
+- `semilla reason` decides by the key alone (a path with `::` names an item), because the old protocol has no report before the end of the step.
+
+**What a step prints.** The line of a spotlight of Rust code with changed lines ends with `the form of its edit confirms it (…, R130-18)` (`RUST_SPOTLIGHT`) and has no `--reason` advice; a spotlight of Rust code with no changed line prints no statement. The case runner fails a case that prints `--reason 'KEY=…'` or `s.reason_for("KEY", …)` with a key of Rust code (a path with `::` or a `.rs` file), as it does for `--change` (property 17, `removed_option_problems`); a `.rs` key passes only when a line of the output names the file with a mode, a symbolic link, or a submodule.
+
+**The tests.** The unit test `a_reason_on_a_spotlight_of_rust_code_is_removed` (`report`: a changed line, an item, a file that is not Rust code, a mode of a Rust file with no changed line, and a mode with changed lines). The `e2e` tests whose spotlights are on Rust code now assert the removed line and no stored text (a `cfg` attribute, inactive code, a file that no checked unit reads, a kind reason, a build input, a member order, a target file, the attributes of a new item, a host package, a build script, a reason with an item path, a macro call); a tag after a rejected step with only a spotlight of Rust code accepts the commit; the test of the text of the agent gives its reason to a script that is not Rust code; the test of a mode change of a `.rs` file with changed lines prints `s.new_construct` at the file. `aftertag`: the open item of a tag is the spotlight of a script. The unit tests of `semilla-verify` that asserted an open spotlight of Rust code assert a spotlight with no reason that is no open item. The case `rules/gap_list_lines` has no reason on `depot::far` (inactive code).
+
+**Limits.**
+- The mark `file_cause` comes from the constant texts of the causes of a file fact, not from a field of each cause.
+- A mode change of a `.rs` file whose fact holds changed lines of Rust text has no reason for the mode.
+- Property 17 knows a cause about the file from the text of the output line.

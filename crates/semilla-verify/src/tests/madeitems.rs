@@ -94,7 +94,7 @@ pub(super) fn item_kinds_and_a_drop_impl() {
     let report = run(&drop_impl, &["<demo::Guard as core::ops::Drop>::drop"], None);
     assert!(report.facts[0].description.ends_with("(makes: `impl Drop for Guard`)"), "{report:#?}");
     assert!(
-        report.open_spotlight()
+        rust_spotlight(&report)
             && report.facts[0].spotlight
             && report.facts[0]
                 .spotlight_why
@@ -111,7 +111,8 @@ pub(super) fn item_kinds_and_a_drop_impl() {
         &["<demo::Guard as core::ops::Drop>::drop"],
         Some("the guard writes a log line"),
     );
-    assert!(report.accepted() && report.facts[0].reason.is_some(), "{report:#?}");
+    // [R130-18] The made impl is Rust code: the reason is a text, and the fact keeps none.
+    assert!(report.accepted() && report.facts[0].reason.is_none(), "{report:#?}");
 }
 
 /// An `unsafe impl`, an attribute that can change the behavior, and the impl of a derive.
@@ -129,7 +130,7 @@ pub(super) fn unsafe_code_and_attributes() {
     // An attribute that can change the behavior: the rule of a new item.
     let report = run(&[("#[no_mangle] pub extern \"C\" fn made_fn() { }", true)], &["demo::made_fn"], None);
     assert!(
-        report.open_spotlight()
+        rust_spotlight(&report)
             && report.facts[0].spotlight_why.as_deref().is_some_and(|why| why
                 .starts_with("a new item with an attribute that can change the behavior: `no_mangle` on `pub fn made_fn`, which the macro call")),
         "{report:#?}"
@@ -155,7 +156,7 @@ pub(super) fn items_that_semilla_cannot_list() {
         "{report:#?}"
     );
     assert!(
-        report.open_spotlight()
+        rust_spotlight(&report)
             && report.facts[0]
                 .spotlight_why
                 .as_deref()
@@ -176,7 +177,7 @@ pub(super) fn items_that_semilla_cannot_list() {
         &MacroBodies(vec![body("demo::made_one", "src/lib.rs", 5, BodyStatus::AfterOnly)], none(), None),
     );
     assert!(
-        report.facts[0].description.ends_with("(makes items that Semilla cannot list)") && report.open_spotlight() && report.api_level.is_none(),
+        report.facts[0].description.ends_with("(makes items that Semilla cannot list)") && rust_spotlight(&report) && report.api_level.is_none(),
         "{report:#?}"
     );
     // A call that makes no item.

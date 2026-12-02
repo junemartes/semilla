@@ -130,7 +130,7 @@ pub(super) fn a_changed_definition() {
     assert_eq!(report.facts.len(), 1, "{report:#?}");
     let fact = &report.facts[0];
     assert!(
-        report.open_spotlight() && fact.spotlight && fact.description.starts_with("changed macro `t`: "),
+        rust_spotlight(&report) && fact.spotlight && fact.description.starts_with("changed macro `t`: "),
         "{report:#?}"
     );
     assert_eq!(
@@ -169,7 +169,7 @@ pub(super) fn a_body_with_no_call() {
     );
     let report = run_derived_with(BASE, &BASE.replace("text.to_lowercase()", "text.to_uppercase()"), &oracle);
     assert!(
-        report.open_spotlight()
+        rust_spotlight(&report)
             && descriptions(&report)
                 .iter()
                 .any(|text| text.starts_with("code that Semilla does not see: `demo::tests::test9`")),

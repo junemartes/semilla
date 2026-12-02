@@ -56,7 +56,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       expanded code: open: it comes from f1, and no fact explains f1: `self  .a` → `self  .b` in the expanded code of `derive!` at src/lib.rs:1 (R119-10)
       expanded code: open: it comes from f1, and no fact explains f1: `other  .a` → `other  .b` in the expanded code of `derive!` at src/lib.rs:1 (R119-10)
       expanded code: … 4 more (semilla expand --macros --step 0)
-      ! spotlight: an order change in a type with `#[repr]`, a derive, or an attribute macro (`Debug`, `PartialEq`, `Eq`, `PartialOrd`, `Ord`): the code that it makes reads the members in order; it needs a reason: --reason 'depot::Pair=…'
+      ! spotlight: an order change in a type with `#[repr]`, a derive, or an attribute macro (`Debug`, `PartialEq`, `Eq`, `PartialOrd`, `Ord`): the code that it makes reads the members in order; the form of its edit confirms it (`to confirm it` on the line of its proposal; a reason is a text and confirms nothing on Rust code, R130-18)
   compiled code that changes with no edit:
   body `<depot::Pair as core::cmp::Ord>::cmp` (src/lib.rs:1): graph: 1 changed condition (`Ord: pub a: u32` → `Ord: pub b: u64`), +4 arrows, −4 arrows (no entry: no changed node, R98.4-1); the compiled code of the body is in the list of f1
       control flow: ~ branch `Ord: pub a: u32` → `Ord: pub b: u64` (src/lib.rs:-1, src/lib.rs:1)

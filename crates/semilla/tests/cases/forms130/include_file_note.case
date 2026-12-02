@@ -49,13 +49,13 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       proposed by Semilla, not confirmed by the agent: a spotlight: Rust code that Semilla does not parse: this file is code of the lib target `shop` of `shop`; to confirm it: `s.new_construct("src/gen.in", "src/gen.in: changed", "");`
       affected bodies: shop::limit
       graph: same graph (the edit keeps the control flow)
-      ! spotlight: Rust code that Semilla does not parse: this file is code of the lib target `shop` of `shop`; it needs a reason: --reason 'src/gen.in:=…'
+      ! spotlight: Rust code that Semilla does not parse: this file is code of the lib target `shop` of `shop`; the form of its edit confirms it (`to confirm it` on the line of its proposal; a reason is a text and confirms nothing on Rust code, R130-18)
   item `shop::limit`:
   ◆ f2 replace (Semilla; R90.3-2, no changed node (the fact of today)): the compiler reads this item from another file: `shop::limit` (src/gen.in) [file · code different]
       proposed by Semilla, not confirmed by the agent: a spotlight: the compiler reads `shop::limit` from `src/gen.in`, a file that Semilla does not parse; to confirm it: `s.new_construct("src/gen.in", "the compiler reads this item from another file: 'shop::limit' (src/gen.in)", "");`
       affected bodies: shop::limit
       graph: same graph (the edit keeps the control flow)
-      ! spotlight: the compiler reads `shop::limit` from `src/gen.in`, a file that Semilla does not parse; it needs a reason: --reason 'shop::limit=…'
+      ! spotlight: the compiler reads `shop::limit` from `src/gen.in`, a file that Semilla does not parse; the form of its edit confirms it (`to confirm it` on the line of its proposal; a reason is a text and confirms nothing on Rust code, R130-18)
   cover: each of the 2 changed line(s) is in a fact
   map check: 1 compiled difference(s): 0 direct, 1 indirect, 0 with no cause in the source; 0 mismatch(es)
     indirect: `shop::limit` (src/gen.in:1): possible cause f1, f2 (an affected body of the entry)

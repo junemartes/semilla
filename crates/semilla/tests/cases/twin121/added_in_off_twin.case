@@ -88,7 +88,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   ◆ f1 add (Semilla; R123-3, no checked configuration compiles the changed code (`#[cfg(feature = "tables")]` at src/lib.rs:1; `--features tables` checks it), so Semilla did not compare the edit): added `shop::word#0::slow` (the public API is not known: the compiler did not see the code: `cfg(feature = "tables")` is false) [added · no compare]
       proposed by Semilla, not confirmed by the agent: a spotlight: inactive code: no checked configuration compiles the changed code (`#[cfg(feature = "tables")]` at src/lib.rs:1; `--features tables` checks it), so Semilla did not compare the edit; to confirm it: `s.new_construct("shop::word#0::slow", "added 'shop::word#0::slow'", "");`
       note: no compare: no checked configuration compiles `shop::word#0::slow`
-      ! spotlight: inactive code: no checked configuration compiles the changed code (`#[cfg(feature = "tables")]` at src/lib.rs:1; `--features tables` checks it), so Semilla did not compare the edit; it needs a reason: --reason 'shop::word#0::slow=…'
+      ! spotlight: inactive code: no checked configuration compiles the changed code (`#[cfg(feature = "tables")]` at src/lib.rs:1; `--features tables` checks it), so Semilla did not compare the edit; the form of its edit confirms it (`to confirm it` on the line of its proposal; a reason is a text and confirms nothing on Rust code, R130-18)
   cover: each of the 4 changed line(s) is in a fact
   map check: 0 compiled difference(s): 0 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
@@ -96,6 +96,6 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   note: to check the changed code that no checked configuration compiles, add `--features tables` to the command (or `--configuration full`)
   note: the scope `after::shop::word::slow` of a statement names an item that a false `cfg` removes in each checked configuration of the new version: `cfg(feature = "tables")` (R112.2-2); the statement is a fact of the source, and the compiled code has no form of it
   note: the statement i1 `#[new(after::shop::word::slow)] fn slow_form__added_1` maps no node: no item of the scope is in the trees of the step
-correct the intent file `.semilla/intent/step.rs` (each error and each false statement is above; `semilla intent check .semilla/intent/step.rs` checks the references and the types), then run: semilla step 'the change' --intent '.semilla/intent/step.rs' --reason 'shop::word#0::slow=<why>'
+correct the intent file `.semilla/intent/step.rs` (each error and each false statement is above; `semilla intent check .semilla/intent/step.rs` checks the references and the types), then run: semilla step 'the change' --intent '.semilla/intent/step.rs'
 === positions
 none: the runner has no accepted step for this case

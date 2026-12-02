@@ -96,11 +96,11 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   compiled code that changes with no edit:
   item `probe::Label::name`:
   ◆ f2 replace (Semilla; R92.4-1, no node and no changed line of its own): the compiled code of `probe::Label::name` changes with no edit at its place: `(pm::Named)` [indirect · code different]
-      proposed by Semilla, not confirmed by the agent: a spotlight: an indirect change that Semilla cannot explain: give the cause as the reason; to confirm it: `s.reason_for("probe::Label::name", "");`
+      proposed by Semilla, not confirmed by the agent: a spotlight: an indirect change that Semilla cannot explain: give the cause as the reason
       affected bodies: probe::Label::name
       graph: same graph (the edit keeps the control flow)
       note: lines 1
-      ! spotlight: an indirect change that Semilla cannot explain: give the cause as the reason; it needs a reason: --reason 'probe::Label::name=…'
+      ! spotlight: an indirect change that Semilla cannot explain: give the cause as the reason
   transformations:
   item `probe (bin "probe")::Tagged`:
   ◆ f1 rename (Semilla; R90.2-5, the pair check holds; equal code (R104.1-3): no other difference, and the pair has no compiled body): renamed `probe (bin "probe")::Tagged` → `probe (bin "probe")::Label` [rename · code equal]

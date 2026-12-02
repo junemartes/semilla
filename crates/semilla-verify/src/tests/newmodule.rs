@@ -168,7 +168,7 @@ pub(super) fn a_second_change_in_the_step() {
                 "{name}: {report:#?}"
             ),
             "a changed caller" => assert!(
-                moved.is_some() && report.open_spotlight() && has("indirect change, cause not known: `demo::date::parse`"),
+                moved.is_some() && rust_spotlight(&report) && has("indirect change, cause not known: `demo::date::parse`"),
                 "{name}: {report:#?}"
             ),
             // [R104.1-2] Design 104: a new `cfg` gate on the path is an entry inside the pair.
@@ -178,7 +178,7 @@ pub(super) fn a_second_change_in_the_step() {
             ),
             "a path attribute" => assert!(
                 moved.is_some()
-                    && report.open_spotlight()
+                    && rust_spotlight(&report)
                     && report
                         .facts
                         .iter()
