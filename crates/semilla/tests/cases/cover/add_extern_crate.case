@@ -32,7 +32,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   item `depot::extern crate std`:
   ◆ f1 add, syntax only (Semilla; R90.2-6, no MIR element; the matcher): added `depot::extern crate std` [added · no code]
       proposed by Semilla, not confirmed by the agent: a spotlight: a new item with an attribute that can change the behavior: `cfg` on `depot::extern crate std`; to confirm it: `s.added("depot::extern crate std", "");`
-      ! spotlight: a new item with an attribute that can change the behavior: `cfg` on `depot::extern crate std`; it needs a reason: --reason 'depot::extern crate std=…'
+      ! spotlight: a new item with an attribute that can change the behavior: `cfg` on `depot::extern crate std`; the form of its edit confirms it (`to confirm it` on the line of its proposal; a reason is a text and confirms nothing on Rust code, R130-18)
   cover: each of the 4 changed line(s) is in a fact
   map check: 0 compiled difference(s): 0 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
