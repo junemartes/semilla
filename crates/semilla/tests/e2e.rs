@@ -1442,7 +1442,8 @@ fn a_file_that_a_crate_reads_at_build_time_is_a_build_input() {
             out.contains("1 new reason(s)") && out.contains("proposed by Semilla: 0 (0 statements)"),
             "{out}"
         );
-        // Semilla does not check a reason: its lines count as "sentence only".
+        // Semilla does not check a reason: its lines count as "sentence only". The tree does not
+        // name a file that `include!` reads as Rust code, so the reason states its lines.
         assert!(out.contains("stated: 2 (form: 0, sentence only: 2; "), "{out}");
     }
     std::fs::write(repo.join("crates/shop-core/src/logo.png"), [0x89, b'P', b'N', b'G', 0, 1, 2, 0xfe, 7]).unwrap();
@@ -4739,9 +4740,11 @@ fn terminal_outputs_have_the_mark(repo: &Path) {
         "{out}"
     );
     // The build code change is the first section of step 1, with its spotlight and its diff.
-    assert!(later.starts_with(&format!("\"add a build script\"\n  {SECTION}\n  ◆ f1 add (Semilla; R90.3-2, a file edit (no tree)): crates/shop-core/build.rs: added [build code · no code]\n      stated by the reason of the agent: Semilla does not check it (a spotlight with the reason \"the build needs a script\" (R106.4-3))\n      spotlight: build script")), "{out}");
+    assert!(later.starts_with(&format!("\"add a build script\"\n  {SECTION}\n  ◆ f1 add (Semilla; R90.3-2, a file edit (no tree)): crates/shop-core/build.rs: added [build code · no code]\n      proposed by Semilla, not confirmed by the agent: a spotlight: build script")), "{out}");
     assert!(
-        later.contains("reason: \"the build needs a script\"") && later.contains("the build script ran"),
+        later.contains("reason: \"the build needs a script\"")
+            && later.contains("the build script ran")
+            && later.contains("a note of the reason of the agent: a text states no line of Rust code (R130-1)\n      spotlight: build script"),
         "{out}"
     );
     let out = run(repo, &["verify"], 0);
@@ -13471,6 +13474,13 @@ fn forty_calls(plus: u32) -> String {
 /// a step of `--fast`. Before, the lines of a rejected step named `semilla status --verbose`,
 /// which says "no open change set" after a rejected step.
 // rule+ R76.1-1
+/// True if the long text of the macro call is only in a proposal line: the proposal of a spotlight
+/// prints its full cause, and each other line is cut.
+fn long_only_in_proposals(text: &str) -> bool {
+    text.lines()
+        .all(|line| !line.contains("2394, 2397") || line.contains("proposed by Semilla"))
+}
+
 #[test]
 fn each_full_text_command_works_in_each_state_after_its_output() {
     let dir = setup();
@@ -13558,7 +13568,7 @@ fn each_full_text_command_works_in_each_state_after_its_output() {
     );
     assert_eq!(code, 0, "{fast}");
     assert!(
-        fast.contains("accepted (phase 1;") && fast.contains("the full text: semilla expand f1 --step 0)") && !fast.contains("2394, 2397"),
+        fast.contains("accepted (phase 1;") && fast.contains("the full text: semilla expand f1 --step 0)") && long_only_in_proposals(&fast),
         "{fast}"
     );
     works(&fast, "after a step of `--fast`", &compiled, "2394, 2397");

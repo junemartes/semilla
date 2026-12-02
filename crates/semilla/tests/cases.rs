@@ -1409,15 +1409,21 @@ fn templates_of(text: &str) -> Vec<String> {
 
 /// [R106.6-1] The counts of the count line of design 106: `changed lines: T; stated: S (form: F,
 /// sentence only: Q; N statements); for Semilla: R; guaranteed by Semilla: G (…); proposed by
-/// Semilla: P (K statements); no proposal: U (H hunks)`.
-fn line_counts(line: &str) -> Option<[usize; 8]> {
+/// Semilla: P (K statements); no proposal: U (H hunks)`. [R130-4] With the part `no form (a new
+/// construct is proposed by the agent): C`, the last count is C (else 0): T = S + C + R.
+fn line_counts(line: &str) -> Option<[usize; 9]> {
     let rest = line.trim_start().strip_prefix("changed lines: ")?;
     let number = |text: &str| text.trim().parse::<usize>().ok();
     let (total, rest) = rest.split_once("; stated: ")?;
     let (stated, rest) = rest.split_once(" (form: ")?;
     let (form, rest) = rest.split_once(", sentence only: ")?;
     let (sentence, rest) = rest.split_once("; ")?;
-    let (_, rest) = rest.split_once("); for Semilla: ")?;
+    let (_, rest) = rest.split_once(')')?;
+    // [R130-4] The lines of a new construct: a group of their own, only when it has a line.
+    let (construct, rest) = match rest.strip_prefix("; no form (a new construct is proposed by the agent): ") {
+        Some(rest) => rest.split_once("; for Semilla: ").map(|(count, rest)| (number(count), rest))?,
+        None => (Some(0), rest.strip_prefix("; for Semilla: ")?),
+    };
     let (semilla, rest) = rest.split_once("; guaranteed by Semilla: ")?;
     let (guaranteed, rest) = rest.split_once(" (")?;
     let (_, rest) = rest.split_once("); proposed by Semilla: ")?;
@@ -1434,6 +1440,7 @@ fn line_counts(line: &str) -> Option<[usize; 8]> {
         number(guaranteed)?,
         number(proposed)?,
         number(remaining)?,
+        construct?,
     ])
 }
 
@@ -1444,11 +1451,11 @@ fn line_counts(line: &str) -> Option<[usize; 8]> {
 /// remaining --step 0` prints U lines with the mark `-` or `+` in H hunks.
 fn partition_problems(work: &mut Work, folder: &Path, output: &str, state: &str) -> Result<Vec<String>, String> {
     let mut problems = Vec::new();
-    let Some([total, stated, form, sentence, semilla, guaranteed, proposed, remaining]) = output.lines().find_map(line_counts) else {
+    let Some([total, stated, form, sentence, semilla, guaranteed, proposed, remaining, construct]) = output.lines().find_map(line_counts) else {
         problems.push(format!("{state}: the step output has no count line `changed lines: …`"));
         return Ok(problems);
     };
-    if stated + semilla != total || form + sentence != stated || guaranteed + proposed + remaining != semilla {
+    if stated + construct + semilla != total || form + sentence != stated || guaranteed + proposed + remaining != semilla {
         problems.push(format!("{state}: the groups of the changed lines do not sum: {total} changed, {stated} stated ({form} form, {sentence} sentence), {semilla} for Semilla ({guaranteed} guaranteed, {proposed} proposed, {remaining} with no proposal)"));
     }
     let last = output.lines().rev().find_map(|line| line.strip_prefix("remaining diff: "));

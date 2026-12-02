@@ -1,5 +1,5 @@
 note: a function gets a call of `format!` and of a local `macro_rules!` macro, and the old version calls neither: each definition is equal (the crate of `format!` has one hash in the two versions, and pass A changes no range of the local definition), so no line says "a changed definition" (R119-12)
-must_match: expanded code: open: it comes from f[0-9]+, and only a sentence states f[0-9]+ \(Semilla does not check a sentence\): \(no node\) → `::alloc
+must_match: expanded code: open: it comes from f[0-9]+, and no fact explains f[0-9]+: \(no node\) → `::alloc
 must_not_match: a changed definition
 must_not_match: exists in one version only
 option: --intent
@@ -47,29 +47,28 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       places: probe::label/tail
       entries, in the list below: f1, f2
   intent (1 claim(s); a claim is a proof only if it is proved):
-  · i1 `#[change(probe::label)] fn step__changed_1()` (.semilla/intent/step.rs:3) (reason = "The label doubles the number."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of its scope that nothing else explains (design 102)
+  · i1 `#[change(probe::label)] fn step__changed_1()` (.semilla/intent/step.rs:3) (reason = "The label doubles the number."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of a file that is not Rust code in its scope that nothing else explains, and on Rust code it is a note that covers no line (R130-1)
   semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
     changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
       MIR changes with no claim: `probe::label` (src/lib.rs:7): the full compare: `#[same(probe::label)] fn label_same() {}`; a difference: `#[change(probe::label)] fn label_change(n: u32) -> bool { … }` or `#[different(probe::label)] fn label_different() -> bool { … }`
-  changed lines: 2; stated: 2 (form: 0, sentence only: 2; 1 statement); for Semilla: 0; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 1 open difference(s) (R119-10); changed nodes: 2 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 14 in entries (11 implicit), 0 in the section of R92.4-1
-  a1 sentence on `probe::label`: stated, not checked; only it explains 2 changed lines
+  changed lines: 2; stated: 0 (form: 0, sentence only: 0; 1 statement, 1 explain no line); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (2 statements); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 1 open difference(s) (R119-10); changed nodes: 2 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 14 in entries (11 implicit), 0 in the section of R92.4-1
+  a1 note on `probe::label`: a text states no line of Rust code (R130-1); it shows next to the entries of its place
   what each statement proves:
-  s.changed at .semilla/intent/step.rs:3 (group `step`, a1): stated; only it explains 2 changed line(s): src/lib.rs:8, src/lib.rs:-8
-  check: a sentence (the behavior of existing code can change in each item)
-  judgment: not decided: a sentence has no form check
+  s.changed at .semilla/intent/step.rs:3 (group `step`, a1): note; only it explains 0 changed line(s)
+  check: a note on the place (the behavior of existing code can change in each item): a text states no line of Rust code (R130-1); state each edit of the place with its form, or with `s.new_construct` when no form exists
   causes: hidden effects: +1 overflow check (implicit), +1 construct (`{}`, implicit), +1 panic (implicit), +2 calls (implicit), +6 arrows (implicit); control flow: −1 call (`<u32 as ToString>::to_string`), −2 arrows; 0 indirect difference(s) name it as a possible cause
   no proposal: 0 of 2 changed line(s) after the file
   real edits:
   item `probe::label`:
   ◆ f1 delete (a1; R90.2-3, 1 removed MIR element): deleted statement `n.to_string()` at `probe::label/tail` [semantics · code different]
-      stated by a1, not checked (a sentence on a scope); confirms the proposal of Semilla: a new shape of the control flow: points go away here (−1 call (`<u32 as ToString>::to_string`), −2 arrows) and other points come in at the same place (f2: +1 overflow check (implicit), +1 construct (`{}`, implicit), +1 panic (implicit), +2 calls (implicit), +6 arrows (implicit))
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: points go away here (−1 call (`<u32 as ToString>::to_string`), −2 arrows) and other points come in at the same place (f2: +1 overflow check (implicit), +1 construct (`{}`, implicit), +1 panic (implicit), +2 calls (implicit), +6 arrows (implicit)); to confirm it: `s.changed(after::probe::label, "");`; a note of a1: a text states no line of Rust code (R130-1)
       affected bodies: probe::label (with 1 other edit of this body)
       graph: −1 call (`<u32 as ToString>::to_string`), −2 arrows
       control flow: − call `<u32 as ToString>::to_string` (src/lib.rs:-8): return → return
       control flow: − arrow entry (src/lib.rs:-7) → call `<u32 as ToString>::to_string` (src/lib.rs:-8)
       equivalence: MIR changes
   ◆ f2 add (a1, i1; R90.2-3, 3 new MIR elements): added macro statement `format!("{}", twice!(n))` at `probe::label/tail` [semantics · code different]
-      stated by a1, not checked (a sentence on a scope); confirms the proposal of Semilla: a new shape of the control flow: points come in here (+1 overflow check (implicit), +1 construct (`{}`, implicit), +1 panic (implicit), +2 calls (implicit), +6 arrows (implicit)) and other points go away at the same place (f1: −1 call (`<u32 as ToString>::to_string`), −2 arrows)
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: points come in here (+1 overflow check (implicit), +1 construct (`{}`, implicit), +1 panic (implicit), +2 calls (implicit), +6 arrows (implicit)) and other points go away at the same place (f1: −1 call (`<u32 as ToString>::to_string`), −2 arrows); to confirm it: `s.changed(after::probe::label, "");`; a note of a1: a text states no line of Rust code (R130-1)
       affected bodies: probe::label (with 1 other edit of this body)
       graph: +1 overflow check (implicit), +1 construct (`{}`, implicit), +1 panic (implicit), +2 calls (implicit), +6 arrows (implicit)
       control flow: + check `overflow: n * 2` (src/lib.rs:8): ok → construct `{}`, fail → panic `overflow`
@@ -77,7 +76,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: + panic `overflow` (src/lib.rs:8)
       control flow: … 3 more (semilla expand --step 0)
       equivalence: MIR changes
-      expanded code: open: it comes from f2, and only a sentence states f2 (Semilla does not check a sentence): (no node) → `::alloc ::__export ::must_use  (  {` in the expanded code of `format!` at src/lib.rs:8 (R119-10)
+      expanded code: open: it comes from f2, and no fact explains f2: (no node) → `::alloc ::__export ::must_use  (  {` in the expanded code of `format!` at src/lib.rs:8 (R119-10)
   cover: each of the 2 changed line(s) is in a fact
   map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   control flow: 1 body
@@ -87,7 +86,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     `twice!(n)` at `probe::label/tail/args[1]` (src/lib.rs:8): expansion added: `macro_rules! twice` (src/lib.rs:1): 1 line(s) of code; the step adds the call or its input
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 0 proposed by Semilla (0 statements)
+remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 2 proposed by Semilla (2 statements)
 === positions
 ◆ f1 delete (a1; R90.2-3, 1 removed MIR element): deleted statement `n.to_string()` at `probe::label/tail` [semantics · code different]
     lines: src/lib.rs:-8

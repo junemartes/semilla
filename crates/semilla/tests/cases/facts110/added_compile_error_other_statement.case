@@ -74,8 +74,8 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       MIR changes with no claim: `shop::offset` (src/lib.rs:7): the signature changes (`fn offset (b : & (u32 , usize)) -> usize` → `fn offset (b : & Bits) -> usize`): a difference: `#[change(shop::offset)] fn offset_change() -> bool { … }` or `#[different(shop::offset)] fn offset_different() -> bool { … }`
       MIR changes with no claim: `shop::start` (src/lib.rs:3): the signature changes (`fn start (input : u32) -> (u32 , usize)` → `fn start (input : u32) -> Bits`): `#[same(shop::start)] fn start(input: u32) -> bool { let old = before::shop::start(input); let new = after::shop::start(input); true }`; a difference: `#[change(shop::start)] fn start_change() -> bool { … }` or `#[different(shop::start)] fn start_different() -> bool { … }`
       MIR changes with no claim: `shop::tax` (src/lib.rs:11): the full compare: `#[same(shop::tax)] fn tax_same() {}`; a difference: `#[change(shop::tax)] fn tax_change(x: u32) -> bool { … }` or `#[different(shop::tax)] fn tax_different() -> bool { … }`
-  changed lines: 14; stated: 4 (form: 0, sentence only: 4; 2 statements, 1 explain no line); for Semilla: 10; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 10 (5 statements); no proposal: 0 (0 hunks); changed nodes: 8 in 6 entries, 6 real edits, 0 not mapped; control-flow changes: 6 in entries (0 implicit), 0 in the section of R92.4-1
-  i1 `#[new(shop::levy)] fn levy_new__added_1()` (claimed): stated, not checked; only it explains 4 changed lines
+  changed lines: 14; stated: 0 (form: 0, sentence only: 0; 2 statements, 2 explain no line); for Semilla: 14; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 14 (6 statements); no proposal: 0 (0 hunks); changed nodes: 8 in 6 entries, 6 real edits, 0 not mapped; control-flow changes: 6 in entries (0 implicit), 0 in the section of R92.4-1
+  i1 note on `#[new(shop::levy)] fn levy_new__added_1()`: a text states no line of Rust code (R130-1); it shows next to the entries of its place
   the errors of the intent files (the compiler; each statement at an error is false):
   > error[E0425]: cannot find function `duty` in crate `before::shop`
   >  --> .semilla/intent/step.rs:8:40
@@ -88,7 +88,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   > 8 |     s.rewritten(|x: u32| before::shop::duty(x) / 5, |x: u32| after::shop::duty(x) / 4, "A path that no tree has.");
   >   |                                                                           ^^^^ not found in `after::shop`
   what each statement proves:
-  s.added at .semilla/intent/step.rs:3 (group `levy_new`, i1): the form holds; only it explains 4 changed line(s): src/lib.rs:13, src/lib.rs:14, src/lib.rs:15, src/lib.rs:16
+  s.added at .semilla/intent/step.rs:3 (group `levy_new`, i1): the form holds; only it explains 0 changed line(s)
   check: the step adds `shop::levy` (R110.1-4)
   judgment: not decided: new code with no old partner
   causes: control flow: +1 body, +1 return, +1 arrow; 0 indirect difference(s) name it as a possible cause
@@ -106,7 +106,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       ! public API: the compare does not cover the code of a different crate
   item `shop::levy`:
   ◆ f6 add (i1; R90.2-3, a body of the new MIR only): added `shop::levy` (the public API changes: a different crate can now use the item) [added · code different]
-      stated by i1, not checked (a sentence on a scope); confirms the proposal of Semilla: added code with no partner: the item `shop::levy`; Semilla found no partner
+      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `shop::levy`; Semilla found no partner; to confirm it: `s.added(after::shop::levy, "");`; a note of i1: a text states no line of Rust code (R130-1)
       affected bodies: shop::levy
       graph: +1 body, +1 return, +1 arrow
       control flow: + graph of `shop::levy`: 2 points, 1 arrow (semilla expand --step 0)

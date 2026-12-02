@@ -2,8 +2,8 @@ note: R106.15-1, positive: two statements whose paths name items through a `use`
 option: --intent
 option: .semilla/intent/step.rs
 exit: 0
-must_match: s.changed at .semilla/intent/step.rs:3 \(group `limit`, a1\): stated; only it explains 3 changed line\(s\): src/lib.rs:3,
-must_match: s.changed at .semilla/intent/step.rs:4 \(group `limit`, a2\): stated; only it explains 3 changed line\(s\): src/lib.rs:16,
+must_match: s.changed at .semilla/intent/step.rs:3 \(group `limit`, a1\): note; only it explains 0 changed line\(s\)
+must_match: s.changed at .semilla/intent/step.rs:4 \(group `limit`, a2\): note; only it explains 0 changed line\(s\)
 === both Cargo.toml
 [package]
 name = "shop"
@@ -69,29 +69,27 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       places: shop::<Cart as core::fmt::Display>::fmt/S0
       entries, in the list below: f1
   intent (2 claim(s); a claim is a proof only if it is proved):
-  · i1 `#[change(shop::inner::limit)] fn limit__changed_1()` (.semilla/intent/step.rs:3) (reason = "A limit of 9."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of its scope that nothing else explains (design 102)
-  · i2 `#[change(<shop::Cart as core::fmt::Display>::fmt)] fn limit__changed_2()` (.semilla/intent/step.rs:4) (reason = "An empty cart prints `empty`."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of its scope that nothing else explains (design 102)
+  · i1 `#[change(shop::inner::limit)] fn limit__changed_1()` (.semilla/intent/step.rs:3) (reason = "A limit of 9."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of a file that is not Rust code in its scope that nothing else explains, and on Rust code it is a note that covers no line (R130-1)
+  · i2 `#[change(<shop::Cart as core::fmt::Display>::fmt)] fn limit__changed_2()` (.semilla/intent/step.rs:4) (reason = "An empty cart prints `empty`."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of a file that is not Rust code in its scope that nothing else explains, and on Rust code it is a note that covers no line (R130-1)
   semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
     changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
       MIR changes with no claim: `<shop::Cart as core::fmt::Display>::fmt` (src/lib.rs:15): the full compare: `#[same(<shop::Cart as core::fmt::Display>::fmt)] fn fmt_same() {}`; a difference: `#[change(<shop::Cart as core::fmt::Display>::fmt)] fn fmt_change() -> bool { … }` or `#[different(<shop::Cart as core::fmt::Display>::fmt)] fn fmt_different() -> bool { … }`
       MIR changes with no claim: `shop::inner::limit` (src/lib.rs:2): the full compare: `#[same(shop::inner::limit)] fn limit_same() {}`; a difference: `#[change(shop::inner::limit)] fn limit_change(x: u32) -> bool { … }` or `#[different(shop::inner::limit)] fn limit_different() -> bool { … }`
-  changed lines: 6; stated: 6 (form: 0, sentence only: 6; 2 statements); for Semilla: 0; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); changed nodes: 2 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 12 in entries (0 implicit), 0 in the section of R92.4-1
-  a1 sentence on `shop::inner::limit`: stated, not checked; only it explains 3 changed lines
-  a2 sentence on `<shop::Cart as core::fmt::Display>::fmt`: stated, not checked; only it explains 3 changed lines
+  changed lines: 6; stated: 0 (form: 0, sentence only: 0; 2 statements, 2 explain no line); for Semilla: 6; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 6 (2 statements); no proposal: 0 (0 hunks); changed nodes: 2 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 12 in entries (0 implicit), 0 in the section of R92.4-1
+  a1 note on `shop::inner::limit`: a text states no line of Rust code (R130-1); it shows next to the entries of its place
+  a2 note on `<shop::Cart as core::fmt::Display>::fmt`: a text states no line of Rust code (R130-1); it shows next to the entries of its place
   what each statement proves:
-  s.changed at .semilla/intent/step.rs:3 (group `limit`, a1): stated; only it explains 3 changed line(s): src/lib.rs:3, src/lib.rs:4, src/lib.rs:5
-  check: a sentence (the behavior of existing code can change in each item)
-  judgment: not decided: a sentence has no form check
+  s.changed at .semilla/intent/step.rs:3 (group `limit`, a1): note; only it explains 0 changed line(s)
+  check: a note on the place (the behavior of existing code can change in each item): a text states no line of Rust code (R130-1); state each edit of the place with its form, or with `s.new_construct` when no form exists
   causes: control flow: +1 branch (`x > 9`), +3 arrows, −1 arrow; 0 indirect difference(s) name it as a possible cause
-  s.changed at .semilla/intent/step.rs:4 (group `limit`, a2): stated; only it explains 3 changed line(s): src/lib.rs:16, src/lib.rs:17, src/lib.rs:18
-  check: a sentence (the behavior of existing code can change in each item)
-  judgment: not decided: a sentence has no form check
+  s.changed at .semilla/intent/step.rs:4 (group `limit`, a2): note; only it explains 0 changed line(s)
+  check: a note on the place (the behavior of existing code can change in each item): a text states no line of Rust code (R130-1); state each edit of the place with its form, or with `s.new_construct` when no form exists
   causes: control flow: +1 branch (`self.0 == 0`), +1 call (`Formatter::<'_>::write_str`), +4 arrows, −1 arrow; 0 indirect difference(s) name it as a possible cause
   no proposal: 0 of 6 changed line(s) after the file
   real edits:
   item `shop::<Cart as core::fmt::Display>::fmt`:
   ◆ f1 add (a2, i2; R90.2-3, 7 new MIR elements): added early exit `if self.0 == 0 { return f.write_str("empty"); }` at `shop::<Cart as core::fmt::Display>::fmt/S0` [semantics · code different]
-      stated by a2, not checked (a sentence on a scope); confirms the proposal of Semilla: a new shape of the control flow: the added statement brings `+1 branch (`self.0 == 0`)`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: the added statement brings `+1 branch (`self.0 == 0`)`; to confirm it: `s.changed("shop::<Cart as core::fmt::Display>::fmt", "");`; a note of a2: a text states no line of Rust code (R130-1)
       affected bodies: shop::<Cart as core::fmt::Display>::fmt
       graph: +1 branch (`self.0 == 0`), +1 call (`Formatter::<'_>::write_str`), +4 arrows, −1 arrow
       control flow: + branch `self.0 == 0` (src/lib.rs:16): false → construct `{}`, true → call `Formatter::<'_>::write_str`
@@ -101,7 +99,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       equivalence: MIR changes
   item `shop::inner::limit`:
   ◆ f2 add (a1, i1; R90.2-3, 4 new MIR elements): added early exit `if x > 9 { return 9; }` at `shop::inner::limit/S0` [semantics · code different]
-      stated by a1, not checked (a sentence on a scope); confirms the proposal of Semilla: a new shape of the control flow: the added statement brings `+1 branch (`x > 9`)`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: the added statement brings `+1 branch (`x > 9`)`; to confirm it: `s.changed(after::shop::inner::limit, "");`; a note of a1: a text states no line of Rust code (R130-1)
       affected bodies: shop::inner::limit
       graph: +1 branch (`x > 9`), +3 arrows, −1 arrow
       control flow: + branch `x > 9` (src/lib.rs:3): false → return, true → return
@@ -115,7 +113,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     shop::inner::limit (src/lib.rs:2): graph changes: +1 branch, +3 arrows, −1 arrow; MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 6 changed line(s) with no proposal; 0 proposed by Semilla (0 statements)
+remaining diff: 0 hunk(s), 0 of 6 changed line(s) with no proposal; 6 proposed by Semilla (2 statements)
 === positions
 ◆ f1 add (a2, i2; R90.2-3, 7 new MIR elements): added early exit `if self.0 == 0 { return f.write_str("empty"); }` at `shop::<Cart as core::fmt::Display>::fmt/S0` [semantics · code different]
     lines: src/lib.rs:16-18

@@ -86,7 +86,8 @@ fn the_check_on_a_stored_step_uses_its_configurations_and_a_false_statement_give
     assert_eq!(code, 0, "{good}");
     assert!(!good.contains("error[E0425]") && !good.contains("gated behind"), "{good}");
     assert!(
-        good.contains("s.changed at .semilla/intent/step.rs:3 (group `edits`, a1): stated"),
+        // [R130-1] A text on Rust code is a note.
+        good.contains("s.changed at .semilla/intent/step.rs:3 (group `edits`, a1): note"),
         "{good}"
     );
     // R107.3-1: a second run of the same file gives the same numbers and the same block.

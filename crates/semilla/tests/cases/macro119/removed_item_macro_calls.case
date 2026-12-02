@@ -39,7 +39,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       places: probe::check
       note: Semilla shows `probe::check` as removed: the fact covers no existing code
   intent (1 claim(s); a claim is a proof only if it is proved):
-  · i1 `#[change(probe::check)] fn step__removed_1()` (.semilla/intent/step.rs:3) (reason = "The step removes the check of two values."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of its scope that nothing else explains (design 102)
+  · i1 `#[change(probe::check)] fn step__removed_1()` (.semilla/intent/step.rs:3) (reason = "The step removes the check of two values."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of a file that is not Rust code in its scope that nothing else explains, and on Rust code it is a note that covers no line (R130-1)
   semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
     changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
       MIR changes with no claim: `probe::check` (src/lib.rs:5): a removed body: `#[removed(probe::check)] fn check_removed(a: u32, b: u32) -> bool { let old = before::probe::check(a, b); true }`
@@ -53,7 +53,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `probe::check`:
   ◆ f1 delete (a1; R90.2-3, a body of the old MIR only): removed `probe::check` (the public API changes: a different crate can no longer use the item) [removed · code different]
-      stated by a1: the form holds (s.removed: the step removes `probe::check` (R105.3-8, R119-11))
+      stated by a1: the form holds (s.removed: the step removes `probe::check` (R105.3-8, R119-11)); a note of a1: a text states no line of Rust code (R130-1)
       affected bodies: probe::check
       graph: −1 body, −4 branches (3 implicit), −1 return, −2 panics, −9 arrows (6 implicit)
       control flow: − graph of `probe::check`: 8 points, 9 arrows (semilla expand --step 0)

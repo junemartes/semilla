@@ -37,7 +37,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   ✗ a1 change: `probe::Point.x` "The point gets the field `x`." (false: `probe::Point.x` is in the old tree too: an added thing has no old partner (write `s.changed`) (R105.3-8))
       Semilla sees no edit in `probe::Point.x`
   intent (1 claim(s); a claim is a proof only if it is proved):
-  · i1 `#[change(probe::Point.x)] fn step__added_1()` (.semilla/intent/step.rs:3) (reason = "The point gets the field `x`."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of its scope that nothing else explains (design 102)
+  · i1 `#[change(probe::Point.x)] fn step__added_1()` (.semilla/intent/step.rs:3) (reason = "The point gets the field `x`."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of a file that is not Rust code in its scope that nothing else explains, and on Rust code it is a note that covers no line (R130-1)
   semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
     changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
       MIR changes with no claim: `<probe::Point as core::clone::Clone>::clone` (src/lib.rs:1): the full compare: `#[same(<probe::Point as core::clone::Clone>::clone)] fn clone_same() {}`; a difference: `#[change(<probe::Point as core::clone::Clone>::clone)] fn clone_change() -> bool { … }` or `#[different(<probe::Point as core::clone::Clone>::clone)] fn clone_different() -> bool { … }`

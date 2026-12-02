@@ -48,12 +48,12 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       places: probe::tests::two_is_two/S0/args[0], probe::tests::two_is_two/S0/args[1]
       entries, in the list below: f1, f2
   intent (1 claim(s); a claim is a proof only if it is proved):
-  · i1 `#[change(probe::tests::two_is_two)] fn step__changed_1()` (.semilla/intent/step.rs:3) (reason = "The test adds one on each side."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of its scope that nothing else explains (design 102)
+  · i1 `#[change(probe::tests::two_is_two)] fn step__changed_1()` (.semilla/intent/step.rs:3) (reason = "The test adds one on each side."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of a file that is not Rust code in its scope that nothing else explains, and on Rust code it is a note that covers no line (R130-1)
   semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
     changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
       MIR changes with no claim: `probe::tests::two_is_two` (src/lib.rs:8): no template: test, bench, or example code (the intent crate links the libraries only, design 78)
-  changed lines: 2; stated: 2 (form: 0, sentence only: 2; 1 statement); for Semilla: 0; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 0 open difference(s), 2 copied edit(s) (R119-10); changed nodes: 2 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 7 in entries (7 implicit), 0 in the section of R92.4-1
-  a1 sentence on `probe::tests::two_is_two`: stated, not checked; only it explains 2 changed lines
+  changed lines: 2; stated: 0 (form: 0, sentence only: 0; 1 statement, 1 explain no line); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 0 open difference(s), 2 copied edit(s) (R119-10); changed nodes: 2 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 7 in entries (7 implicit), 0 in the section of R92.4-1
+  a1 note on `probe::tests::two_is_two`: a text states no line of Rust code (R130-1); it shows next to the entries of its place
   the errors of the intent files (the compiler; each statement at an error is false):
   > error[E0433]: cannot find `tests` in `probe`
   >  --> .semilla/intent/step.rs:3:29
@@ -75,15 +75,14 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   >   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
   >   = note: `semilla intent explain S0112`
   what each statement proves:
-  s.changed at .semilla/intent/step.rs:3 (group `step`, a1): stated; only it explains 2 changed line(s): src/lib.rs:9, src/lib.rs:-9
-  check: a sentence (the behavior of existing code can change in each item)
-  judgment: not decided: no compiled form of the fact: the statement names test, bench, or example code: the record of the compiler has the item, and the intent crate links the libraries only (design 78)
+  s.changed at .semilla/intent/step.rs:3 (group `step`, a1): note; only it explains 0 changed line(s)
+  check: a note on the place (the behavior of existing code can change in each item): a text states no line of Rust code (R130-1); state each edit of the place with its form, or with `s.new_construct` when no form exists
   causes: hidden effects: +1 overflow check (implicit), +1 panic (implicit), 1 changed condition (`assert_eq!(super::two(), 2)` → `assert_eq!(super::two() + 1, 3)`, implicit), +3 arrows (implicit), −1 arrow (implicit); 0 indirect difference(s) name it as a possible cause
   no proposal: 0 of 2 changed line(s) after the file
   real edits:
   item `probe::tests::two_is_two`:
   ◆ f1 replace (a1, i1; R90.2-2, 4 changed MIR elements; the compiled code of this entry and of f2 shares a changed MIR element (R106.12-1)): changed expression `super::two()` → `super::two() + 1` at `probe::tests::two_is_two/S0/args[0]` [semantics · code different]
-      stated by a1, not checked (a sentence on a scope); confirms the proposal of Semilla: a new shape of the control flow: 2 point(s) come in (graph: +1 overflow check (implicit), +1 panic (implicit), 1 changed condition (`assert_eq!(super::two(), 2)` → `assert_eq!(super::two() + 1, 3)`, implicit), +3 arrows (implicit), −1 arrow (implicit))
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 2 point(s) come in (graph: +1 overflow check (implicit), +1 panic (implicit), 1 changed condition (`assert_eq!(super::two(), 2)` → `assert_eq!(super::two() + 1, 3)`, implicit), +3 arrows (implicit), −1 arrow (implicit)); to confirm it: `s.changed("probe::tests::two_is_two", "");`; a note of a1: a text states no line of Rust code (R130-1)
       affected bodies: probe::tests::two_is_two (with 1 other edit of this body)
       graph: +1 overflow check (implicit), +1 panic (implicit), 1 changed condition (`assert_eq!(super::two(), 2)` → `assert_eq!(super::two() + 1, 3)`, implicit), +3 arrows (implicit), −1 arrow (implicit)
       control flow: + check `overflow: super::two() + 1` (src/lib.rs:9): ok → branch `assert_eq!(super::two() + 1, 3)`, fail → panic `overflow`
@@ -93,7 +92,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       equivalence: MIR changes alone; the body: MIR changes
       expansion: `assert_eq!(super::two() + 1, 3)` at `probe::tests::two_is_two/S0` (src/lib.rs:9): expansion changed: changed expression `super::two()` → `super::two() + 1` at `expansion/S0/body/S0/scrutinee/elems[0]/operand` [semantics]; changed literal `2` → `3` at `expansion/S0/body/S0/scrutinee/elems[1]/operand` [semantics] (also the change of f2)
   ◆ f2 replace (a1, i1; the same check as f1; the compiled code of this entry and of f1 shares a changed MIR element (R106.12-1)): changed literal `2` → `3` at `probe::tests::two_is_two/S0/args[1]` [semantics · code different]
-      stated by a1, not checked (a sentence on a scope); confirms the proposal of Semilla: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own)
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.changed("probe::tests::two_is_two", "");`; a note of a1: a text states no line of Rust code (R130-1)
       affected bodies: probe::tests::two_is_two (with 1 other edit of this body)
       graph: no graph change of its own
       equivalence: MIR changes alone; the body: MIR changes
@@ -105,7 +104,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     `assert_eq!(super::two() + 1, 3)` at `probe::tests::two_is_two/S0` (src/lib.rs:9): expansion changed: `macro assert_eq` (crate core): changed expression `super::two()` → `super::two() + 1` at `expansion/S0/body/S0/scrutinee/elems[0]/operand` [semantics]; changed literal `2` → `3` at `expansion/S0/body/S0/scrutinee/elems[1]/operand` [semantics]; the input of the call changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 0 proposed by Semilla (0 statements)
+remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 2 proposed by Semilla (1 statement)
 === positions
 ◆ f1 replace (a1, i1; R90.2-2, 4 changed MIR elements; the compiled code of this entry and of f2 shares a changed MIR element (R106.12-1)): changed expression `super::two()` → `super::two() + 1` at `probe::tests::two_is_two/S0/args[0]` [semantics · code different]
     lines: src/lib.rs:9, src/lib.rs:-9

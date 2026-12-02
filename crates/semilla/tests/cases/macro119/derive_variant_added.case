@@ -47,7 +47,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `probe::Shape::Line`:
   ◆ f1 type change (i1; R90.2-4, a changed declaration; the uses with a MIR change are its bodies; 2 nodes): variant `probe::Shape::Line` added: `Line` (the public API can change: a different crate can use the item) [added · code different]
-      stated by i1: the form holds (s.added: the step adds `probe::Shape::Line` (R110.1-4))
+      stated by i1: the form holds (s.added: the step adds `probe::Shape::Line` (R110.1-4)); a note of i1: a text states no line of Rust code (R130-1)
       affected bodies: <probe::Shape as core::fmt::Debug>::fmt
       through: `probe::Shape` (1 body), `probe::Shape::Line` (1 body)
       graph: no graph change of its own

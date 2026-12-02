@@ -1,7 +1,7 @@
 note: design 107 (R107.3-2): the count line counts each statement of the file, also one that explains no line, and says how many explain no line
 option: --intent
 option: .semilla/intent/step.rs
-must_match: stated: 5 \(form: 0, sentence only: 5; 2 statements, 1 explain no line\)
+must_match: stated: 0 \(form: 0, sentence only: 0; 2 statements, 2 explain no line\)
 === both Cargo.toml
 [package]
 name = "shop"
@@ -48,35 +48,33 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       places: shop::pick/S0, shop::pick/tail
       a part of: f1 (below a different fact of the agent), f2 (below a different fact of the agent)
   intent (2 claim(s); a claim is a proof only if it is proved):
-  · i1 `#[change(shop::pick)] fn pick__changed_1()` (.semilla/intent/step.rs:3) (reason = "Pick with unwrap_or."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of its scope that nothing else explains (design 102)
-  · i2 `#[change(src/lib.rs)] fn pick__changed_2()` (.semilla/intent/step.rs:4) (reason = "The file of the code."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of its scope that nothing else explains (design 102)
+  · i1 `#[change(shop::pick)] fn pick__changed_1()` (.semilla/intent/step.rs:3) (reason = "Pick with unwrap_or."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of a file that is not Rust code in its scope that nothing else explains, and on Rust code it is a note that covers no line (R130-1)
+  · i2 `#[change(src/lib.rs)] fn pick__changed_2()` (.semilla/intent/step.rs:4) (reason = "The file of the code."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of a file that is not Rust code in its scope that nothing else explains, and on Rust code it is a note that covers no line (R130-1)
   semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
     changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
       MIR changes with no claim: `shop::pick` (src/lib.rs:1): the full compare: `#[same(shop::pick)] fn pick_same() {}`; a difference: `#[change(shop::pick)] fn pick_change(o: Option<u32>) -> bool { … }` or `#[different(shop::pick)] fn pick_different() -> bool { … }`
-  changed lines: 5; stated: 5 (form: 0, sentence only: 5; 2 statements, 1 explain no line); for Semilla: 0; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); changed nodes: 2 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 7 in entries (0 implicit), 0 in the section of R92.4-1
-  a1 sentence on `shop::pick`: stated, not checked; only it explains 5 changed lines
-  a2 sentence on `src/lib.rs`: stated, not checked; note: the sentence explains no line (each changed line of its scope has another explanation, or the scope has no changed line)
+  changed lines: 5; stated: 0 (form: 0, sentence only: 0; 2 statements, 2 explain no line); for Semilla: 5; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 5 (2 statements); no proposal: 0 (0 hunks); changed nodes: 2 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 7 in entries (0 implicit), 0 in the section of R92.4-1
+  a1 note on `shop::pick`: a text states no line of Rust code (R130-1); it shows next to the entries of its place
+  a2 note on `src/lib.rs`: a text states no line of Rust code (R130-1); it shows next to the entries of its place
   what each statement proves:
-  s.changed at .semilla/intent/step.rs:3 (group `pick`, a1): stated; only it explains 5 changed line(s): src/lib.rs:2, src/lib.rs:-2, src/lib.rs:-3, src/lib.rs:-4, src/lib.rs:-5
-  check: a sentence (the behavior of existing code can change in each item)
-  judgment: not decided: a sentence has no form check
+  s.changed at .semilla/intent/step.rs:3 (group `pick`, a1): note; only it explains 0 changed line(s)
+  check: a note on the place (the behavior of existing code can change in each item): a text states no line of Rust code (R130-1); state each edit of the place with its form, or with `s.new_construct` when no form exists
   causes: control flow: −1 branch (`o`), −3 arrows, +1 call (`Option::<u32>::unwrap_or`), +2 arrows; 0 indirect difference(s) name it as a possible cause
-  s.changed at .semilla/intent/step.rs:4 (group `pick`, a2): stated; only it explains 0 changed line(s)
-  check: a sentence (the behavior of existing code can change in each item)
-  judgment: not decided: a sentence has no form check
+  s.changed at .semilla/intent/step.rs:4 (group `pick`, a2): note; only it explains 0 changed line(s)
+  check: a note on the place (the behavior of existing code can change in each item): a text states no line of Rust code (R130-1); state each edit of the place with its form, or with `s.new_construct` when no form exists
   causes: control flow: −1 branch (`o`), −3 arrows, +1 call (`Option::<u32>::unwrap_or`), +2 arrows; 0 indirect difference(s) name it as a possible cause
   no proposal: 0 of 5 changed line(s) after the file
   real edits:
   item `shop::pick`:
   ◆ f1 delete (a1, a2; R90.2-3, 7 removed MIR elements): deleted statement `match o { Some(v) => v, None => 0, }` at `shop::pick/S0` [semantics · code different]
-      stated by a1, not checked (a sentence on a scope); confirms the proposal of Semilla: a new shape of the control flow: points go away here (−1 branch (`o`), −3 arrows) and other points come in at the same place (f2: +1 call (`Option::<u32>::unwrap_or`), +2 arrows)
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: points go away here (−1 branch (`o`), −3 arrows) and other points come in at the same place (f2: +1 call (`Option::<u32>::unwrap_or`), +2 arrows); to confirm it: `s.changed(after::shop::pick, "");`; a note of a1: a text states no line of Rust code (R130-1)
       affected bodies: shop::pick (with 1 other edit of this body)
       graph: −1 branch (`o`), −3 arrows
       control flow: − branch `o` (src/lib.rs:-2): core::option::Option::None → return, core::option::Option::Some → return
       control flow: − arrow entry (src/lib.rs:-1) → branch `o` (src/lib.rs:-2)
       equivalence: MIR changes
   ◆ f2 add (a1, a2, i1; R90.2-3, 1 new MIR element): added statement `o.unwrap_or(0)` at `shop::pick/tail` [semantics · code different]
-      stated by a1, not checked (a sentence on a scope); confirms the proposal of Semilla: a new shape of the control flow: points come in here (+1 call (`Option::<u32>::unwrap_or`), +2 arrows) and other points go away at the same place (f1: −1 branch (`o`), −3 arrows)
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: points come in here (+1 call (`Option::<u32>::unwrap_or`), +2 arrows) and other points go away at the same place (f1: −1 branch (`o`), −3 arrows); to confirm it: `s.changed(after::shop::pick, "");`; a note of a1: a text states no line of Rust code (R130-1)
       affected bodies: shop::pick (with 1 other edit of this body)
       graph: +1 call (`Option::<u32>::unwrap_or`), +2 arrows
       control flow: + call `Option::<u32>::unwrap_or` (src/lib.rs:2): return → return
@@ -88,7 +86,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     shop::pick (src/lib.rs:1): graph changes: +1 call, −1 branch, +2 arrows, −3 arrows; MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 5 changed line(s) with no proposal; 0 proposed by Semilla (0 statements)
+remaining diff: 0 hunk(s), 0 of 5 changed line(s) with no proposal; 5 proposed by Semilla (2 statements)
 === positions
 ◆ f1 delete (a1, a2; R90.2-3, 7 removed MIR elements): deleted statement `match o { Some(v) => v, None => 0, }` at `shop::pick/S0` [semantics · code different]
     lines: src/lib.rs:-2-5

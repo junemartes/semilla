@@ -16,7 +16,12 @@ impl<'a> StatementEntry<'a> {
             .lines
             .iter()
             // [R123-11] A line that a second entry or statement explains too is not its alone.
-            .filter(|line| !statement.id.is_empty() && line.by == statement.id && !line.shared && matches!(line.group, Group::Form | Group::Sentence))
+            .filter(|line| {
+                !statement.id.is_empty()
+                    && line.by == statement.id
+                    && !line.shared
+                    && matches!(line.group, Group::Form | Group::Sentence | Group::Construct)
+            })
             .collect();
         Self { report, statement, lines }
     }
@@ -69,6 +74,9 @@ impl<'a> StatementEntry<'a> {
         let places = self.places();
         if self.statement.result == "shown" {
             String::new()
+        } else if self.lines.first().is_some_and(|line| line.group == Group::Construct) {
+            // [R130-4] The lines of a new construct are not explained: no form states them.
+            format!("; no form states its {} changed line(s): {}", self.lines.len(), places.join(", "))
         } else if places.is_empty() {
             "; only it explains 0 changed line(s)".to_string()
         } else {

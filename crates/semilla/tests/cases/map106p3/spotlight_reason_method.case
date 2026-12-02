@@ -1,8 +1,8 @@
 note: the reason for the spotlight as a statement of the method form (`s.reason_for`): the same entry as the option `--reason`, and the line is stated
 option: --intent
 option: .semilla/intent/step.rs
-must_match: s.reason_for at .semilla/intent/step.rs:3 .*: stated
-must_match: proposed by Semilla: 0 \(0 statements\)
+must_match: s.reason_for at .semilla/intent/step.rs:3 .*: note
+must_match: proposed by Semilla: 1 \(1 statement\)
 === both Cargo.toml
 [package]
 name = "depot"
@@ -34,17 +34,17 @@ accepted: step 0 "the change" stored in group G1 "the change"
 build check: passes (the build of the compiled check)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed lines: 1; stated: 1 (form: 0, sentence only: 1; 2 statements, 1 explain no line); for Semilla: 0; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 1 open difference(s) (R119-10); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped
+  changed lines: 1; stated: 0 (form: 0, sentence only: 0; 1 statement, 1 explain no line); for Semilla: 1; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 1 (1 statement); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 1 open difference(s) (R119-10); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped
   what each statement proves:
-  s.reason_for at .semilla/intent/step.rs:3 (group `gate`): stated; only it explains 0 changed line(s)
+  s.reason_for at .semilla/intent/step.rs:3 (group `gate`): note; only it explains 0 changed line(s)
   check: the reason of the spotlight `depot::table!#0`: Semilla does not check it
   no proposal: 0 of 1 changed line(s) after the file
   real edits:
   item `depot::table!#0`:
   ◆ f1 replace (Semilla; R123-3, Semilla cannot see if a checked configuration compiles the changed code (the input of `table!` at src/lib.rs:2 has a `cfg` condition), so Semilla did not compare the edit): changed macro call `table!( A = 1, B = 2, )` → `table!( A = 1, #[cfg(windows)] B = 2, )` (made: `pub const A`, `pub const B`; makes: `pub const A`) [declaration · no compare]
-      stated by the reason of the agent: Semilla does not check it (a spotlight with the reason "B exists only on Windows." (R106.4-3))
+      proposed by Semilla, not confirmed by the agent: a spotlight: inactive code: Semilla cannot see if a checked configuration compiles the changed code (the input of `table!` at src/lib.rs:2 has a `cfg` condition), so Semilla did not compare the edit; to confirm it: `s.changed("depot::table!#0", "");`; a note of the reason of the agent: a text states no line of Rust code (R130-1)
       expansion: `table!( A = 1, #[cfg(windows)] B = 2, )` at `depot::table!#0` (src/lib.rs:2): expansion changed: removed `depot::B` (the public API changes: a different crate can no longer use the item) [removed]
-      expanded code: open: it comes from f1, and only a sentence states f1 (Semilla does not check a sentence): `pub const B : u32  =  2 ;` → (no node) in the expanded code of `table!` at src/lib.rs:2 (R119-10)
+      expanded code: open: it comes from f1, and no fact explains f1: `pub const B : u32  =  2 ;` → (no node) in the expanded code of `table!` at src/lib.rs:2 (R119-10)
       note: no compare: no checked configuration compiles `depot::table!#0`
       spotlight: inactive code: Semilla cannot see if a checked configuration compiles the changed code (the input of `table!` at src/lib.rs:2 has a `cfg` condition), so Semilla did not compare the edit; reason: "B exists only on Windows."
   cover: each of the 1 changed line(s) is in a fact
@@ -53,7 +53,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     `table!( A = 1, #[cfg(windows)] B = 2, )` at `depot::table!#0` (src/lib.rs:2): expansion changed: `macro_rules! table` (src/lib.rs:1): removed `depot::B` (the public API changes: a different crate can no longer use the item) [removed]; the input of the call changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 1 changed line(s) with no proposal; 0 proposed by Semilla (0 statements)
+remaining diff: 0 hunk(s), 0 of 1 changed line(s) with no proposal; 1 proposed by Semilla (1 statement)
 === positions
 ◆ f1 replace (Semilla; R123-3, Semilla cannot see if a checked configuration compiles the changed code (the input of `table!` at src/lib.rs:2 has a `cfg` condition), so Semilla did not compare the edit): changed macro call `table!( A = 1, B = 2, )` → `table!( A = 1, #[cfg(windows)] B = 2, )` (made: `pub const A`, `pub const B`; makes: `pub const A`) [declaration · no compare]
     lines: src/lib.rs:4

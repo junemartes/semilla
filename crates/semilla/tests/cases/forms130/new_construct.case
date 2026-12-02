@@ -1,0 +1,57 @@
+note: R130-4: a change that no form can state: the agent marks the place and proposes the construct; the lines are not stated and not checked, and the count line has their own group
+option: --intent
+option: .semilla/intent/step.rs
+must_match: s\.new_construct at \.semilla/intent/step\.rs:3 \(group `limit`, a1\): new construct; no form states its 2 changed line
+must_match: no form \(a new construct is proposed by the agent\): 2; for Semilla: 0;
+must_match: a1 new construct on `shop::LIMIT`: no form states its 2 changed lines; Semilla does not check them \(R130-4\); the construct: the new value of a constant
+=== both Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+=== both .gitignore
+/.semilla/
+=== old src/lib.rs
+pub const LIMIT: u32 = 10;
+=== new src/lib.rs
+pub const LIMIT: u32 = 20;
+=== new .semilla/intent/step.rs
+/// The limit is 20.
+fn limit(s: &mut Step) {
+    s.new_construct("shop::LIMIT", "the new value of a constant: `10` becomes `20`", "The new limit is 20.");
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
+  ✓ a1 change: `shop::LIMIT` "The new limit is 20." (holds: the behavior of existing code can change in each item; covers 1 fact(s) in 1 item(s) with 2 changed line(s))
+      places: shop::LIMIT
+      entries, in the list below: f1
+  intent (1 claim(s); a claim is a proof only if it is proved):
+  · i1 `#[change(shop::LIMIT)] fn limit__new_construct_1()` (.semilla/intent/step.rs:3) (reason = "The new limit is 20."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of a file that is not Rust code in its scope that nothing else explains, and on Rust code it is a note that covers no line (R130-1)
+  semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
+    changed bodies: no changed body
+  changed lines: 2; stated: 0 (form: 0, sentence only: 0; 1 statement); no form (a new construct is proposed by the agent): 2; for Semilla: 0; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped
+  a1 new construct on `shop::LIMIT`: no form states its 2 changed lines; Semilla does not check them (R130-4); the construct: the new value of a constant: `10` becomes `20`
+  what each statement proves:
+  s.new_construct at .semilla/intent/step.rs:3 (group `limit`, a1): new construct; no form states its 2 changed line(s): src/lib.rs:1, src/lib.rs:-1
+  check: the place has an edit (the behavior of existing code can change in each item); no form states its lines, and Semilla does not check them (R130-4); the construct: "the new value of a constant: `10` becomes `20`"
+  judgment: not decided: no form
+  causes: no control-flow change; 0 indirect difference(s) name it as a possible cause
+  no proposal: 0 of 2 changed line(s) after the file
+  real edits:
+  item `shop::LIMIT`:
+  ◆ f1 replace (a1; R120.7-1, a changed declaration with the same type by the compiler; the uses with a MIR change are its bodies): value of `shop::LIMIT` changed: 10 → 20 (the public API can change: a different crate can use the item) [semantics · code equal]
+      proposed by Semilla, not confirmed by the agent: a self-contained edit with no change of the compiled code; to confirm it: `s.changed(after::shop::LIMIT, "");`
+      ! public API: the compare does not cover the code of a different crate
+  cover: each of the 2 changed line(s) is in a fact
+  map check: 0 compiled difference(s): 0 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 0 proposed by Semilla (0 statements)
+=== positions
+◆ f1 replace (a1; R120.7-1, a changed declaration with the same type by the compiler; the uses with a MIR change are its bodies): value of `shop::LIMIT` changed: 10 → 20 (the public API can change: a different crate can use the item) [semantics · code equal]
+    lines: src/lib.rs:1, src/lib.rs:-1

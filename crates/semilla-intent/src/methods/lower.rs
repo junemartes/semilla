@@ -190,13 +190,15 @@ impl Lowering<'_> {
             lines: (0, 0),
             sentence: group.sentence.clone(),
             error: None,
+            construct: String::new(),
         };
         let before = self.reader.findings.len();
         // The count of the arguments: rustc gives the error of a wrong count.
         let expected = match method.as_str() {
             "intent" => 1,
-            "changed" | "added" | "removed" | "reshaped" | "reason_for" => 2,
-            "became" | "moved_code" | "rewritten" => 3,
+            "changed" | "added" | "removed" | "reshaped" | "reason_for" | "dependency_added" | "dependency_removed" | "dependency_changed"
+            | "feature_added" | "feature_removed" | "feature_changed" => 2,
+            "became" | "moved_code" | "rewritten" | "new_construct" => 3,
             "rewritten_in" => 4,
             _ => usize::MAX,
         };
@@ -266,6 +268,10 @@ impl Statement<'_, '_> {
             "rewritten" | "rewritten_in" => self.rewritten(),
             "reshaped" => self.reshaped(),
             "added" | "removed" => self.added_or_removed(),
+            "new_construct" => self.new_construct(),
+            "dependency_added" | "dependency_removed" | "dependency_changed" | "feature_added" | "feature_removed" | "feature_changed" => {
+                self.manifest_fact()
+            }
             // An unknown method: rustc gives the error (E0599).
             _ => None,
         }
@@ -314,6 +320,42 @@ impl Statement<'_, '_> {
             self.reason(),
             self.function_name
         ))
+    }
+
+    /// [R130-4] A new construct for a change that no form can state: the place has the check of
+    /// a place with an edit (`#[change]`), and the text of the construct goes with the call.
+    fn new_construct(&mut self) -> Option<String> {
+        let item = self.reader.item(self.method, &self.args[0], true);
+        let what = self.reader.literal(&self.args[1], "the construct");
+        let why = self.reader.literal(&self.args[2], "`why`");
+        let ((item, what), why) = item.zip(what).zip(why)?;
+        self.entry.why = why;
+        self.entry.construct = what;
+        self.entry.items.push(item.scope());
+        if let ItemArg::Text(text) = &item {
+            self.entry.strings.push(text.clone());
+        }
+        self.entry.kind = "change".into();
+        Some(format!(
+            "#[change({}, {})]\nfn {}() {{}}",
+            item.scope(),
+            self.reason(),
+            self.function_name
+        ))
+    }
+
+    /// [R130-3] A fact of a manifest (`dependency_added("serde", …)`): the place is the manifest
+    /// (`Cargo.toml`, or the file before `: ` in `"crates/shop/Cargo.toml: serde"`), with the check
+    /// of a place with an edit; Semilla checks the fact on the two parsed manifests.
+    fn manifest_fact(&mut self) -> Option<String> {
+        let name = self.reader.literal(&self.args[0], "the name");
+        let why = self.reader.literal(&self.args[1], "`why`");
+        let (name, why) = name.zip(why)?;
+        let file = name.split_once(": ").map_or("Cargo.toml", |(file, _)| file).to_string();
+        self.entry.why = why;
+        self.entry.items.push(format!("{name:?}"));
+        self.entry.kind = "change".into();
+        Some(format!("#[change({file:?}, {})]\nfn {}() {{}}", self.reason(), self.function_name))
     }
 
     fn became(&mut self) -> Option<String> {

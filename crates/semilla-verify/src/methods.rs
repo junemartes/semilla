@@ -502,6 +502,7 @@ fn statements_of(file: &semilla_core::IntentFile) -> Vec<(Call, String)> {
             lines: (0, 0),
             sentence: String::new(),
             error: None,
+            construct: String::new(),
         };
         match item {
             semilla_intent::Item::Intent(_, place) => out.push((blank("intent", "", place.line), "intent!(…)".to_string())),
@@ -726,6 +727,7 @@ pub(crate) fn apply(input: &StepInput, bodies: &impl crate::BodyOracle, outcome:
                 line: call.line,
                 column: call.column,
                 group: call.group.clone(),
+                construct: call.construct.clone(),
                 ..Default::default()
             };
             for (name, old) in &call.one_side {
@@ -747,15 +749,22 @@ pub(crate) fn apply(input: &StepInput, bodies: &impl crate::BodyOracle, outcome:
             // [R106.4-3] The reason for a spotlight: the step reads it as the option `--reason`.
             if call.kind == "reason" {
                 let key = call.strings.first().cloned().unwrap_or_default();
-                let known = report.facts.iter().any(|fact| {
+                let of_key = |fact: &&semilla_core::Fact| {
                     fact.spotlight
                         && (fact.reason_place() == key
                             || fact.reason_item.as_deref() == Some(key.as_str())
                             || key
                                 .strip_prefix(semilla_core::report::KIND_KEY)
                                 .is_some_and(|kind| fact.kind() == Some(kind)))
+                };
+                let known = report.facts.iter().any(|fact| of_key(&fact));
+                // [R130-1] A reason on Rust code is a note: the spotlight stays a proposal.
+                let on_rust = report.facts.iter().filter(of_key).any(|fact| {
+                    fact.positions
+                        .iter()
+                        .any(|position| [input.before, input.after].iter().any(|tree| tree.is_rust_file(&position.file)))
                 });
-                entry.result = "stated".into();
+                entry.result = if on_rust { "note" } else { "stated" }.into();
                 entry.check = format!("the reason of the spotlight `{key}`: Semilla does not check it");
                 if !known {
                     entry.notes.push(format!("note: no spotlight of the step has the key `{key}`"));
@@ -864,9 +873,9 @@ pub(crate) fn apply(input: &StepInput, bodies: &impl crate::BodyOracle, outcome:
                         entry.check = check;
                         entry.judgment = one_side_judgment(call.method == "added");
                     } else if sentence {
-                        entry.result = "stated".into();
-                        entry.check = format!("a sentence ({})", result.trim_start_matches("holds: "));
-                        entry.judgment = "not decided: a sentence has no form check".into();
+                        // [R130-1] A text: a note on Rust code, a statement of a file that is not
+                        // Rust code, a fact of a manifest, or a new construct.
+                        crate::textcover::Text { input, call }.result(&mut report.agent_facts[at], &mut entry, result.trim_start_matches("holds: "));
                     } else {
                         entry.result = "the form holds".into();
                         let id = entry.id.clone();

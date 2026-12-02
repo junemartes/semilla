@@ -94,6 +94,10 @@ pub struct EntryState {
     /// an empty reason.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub statement: String,
+    /// [R130-1] The statement whose text is a note on the place of the entry: it shows here and
+    /// covers no line.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub note: String,
 }
 
 impl EntryState {
@@ -101,6 +105,12 @@ impl EntryState {
     #[must_use]
     pub fn line(&self) -> String {
         let line = self.state_line();
+        // [R130-1] A text on Rust code is a note: it shows next to the entry and states no line.
+        let line = if self.note.is_empty() {
+            line
+        } else {
+            format!("{line}; a note of {}: a text states no line of Rust code (R130-1)", self.note)
+        };
         match self.state {
             // [R106.2-3] A false statement covers no place: the entry is what Semilla gives alone.
             State::Derived | State::Follows | State::Proposed if !self.false_statement.is_empty() => format!(
@@ -161,6 +171,22 @@ impl EntryState {
     }
 }
 
+/// [R130-1] What a statement on a scope covers.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Cover {
+    /// A text of the agent: it covers only the lines of a file that is not Rust code. On Rust
+    /// code it is a note: it covers no line (R130-1).
+    #[default]
+    Text,
+    /// [R130-3] A fact of a manifest that holds (a dependency, a feature): a form that Semilla
+    /// checks on the two parsed manifests. Its lines are stated by a form.
+    Form,
+    /// [R130-4] A new construct that the agent proposes for a change that no form can state:
+    /// its lines are never stated and never checked.
+    Construct,
+}
+
 /// [R102.6-1] A sentence of the agent on a scope: `#[change(SCOPE, reason = "…")]` with no body,
 /// or a `--change 'SCOPE=TEXT'` option. Semilla never checks a sentence.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -176,9 +202,29 @@ pub struct Sentence {
     /// [R122-2] The items that the scope names in the two trees (not the items in them).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub items: Vec<String>,
+    /// [R130-1] What the statement covers.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub cover: Cover,
+    /// [R130-1] The lines of the scope in a Rust file: the text is a note there, and it covers
+    /// none of them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<Position>,
+}
+
+fn is_default<T: Default + PartialEq>(value: &T) -> bool {
+    *value == T::default()
 }
 
 impl Sentence {
+    /// [R130-3] The order of the kinds of cover for one line: a form, a text, a new construct.
+    fn rank(cover: Cover) -> u8 {
+        match cover {
+            Cover::Form => 0,
+            Cover::Text => 1,
+            Cover::Construct => 2,
+        }
+    }
+
     /// The count of the lines of the scope: the narrowest sentence wins (R102.6-1).
     pub fn width(&self) -> usize {
         self.lines.iter().map(Position::lines).sum()
@@ -186,6 +232,13 @@ impl Sentence {
 
     fn holds(&self, line: &Position) -> bool {
         self.lines.iter().any(|range| range.contains(line))
+    }
+
+    /// [R130-1] True if the note of the sentence is on the line (a line of Rust code of its
+    /// scope).
+    #[must_use]
+    pub fn notes(&self, line: &Position) -> bool {
+        self.notes.iter().any(|range| range.contains(line) || line.contains(range))
     }
 }
 
@@ -198,8 +251,12 @@ pub enum Group {
     Derived,
     /// A site of a statement whose form holds.
     Form,
-    /// Only a sentence explains the line: "stated, not checked".
+    /// Only a sentence explains the line: "stated, not checked". [R130-1] A sentence covers only
+    /// a line of a file that is not Rust code.
     Sentence,
+    /// [R130-4] A new construct of the agent has the line: no form states it, and Semilla does
+    /// not check it.
+    Construct,
     /// [R106.4-1] A proposal of Semilla that the agent did not confirm: not explained.
     Proposed,
     /// Nothing explains the line, and Semilla has no proposal for it.
@@ -419,17 +476,23 @@ pub fn explain(step: &StepReport) -> Explained {
             },
             (open, _) => {
                 // [R102.6-1] The narrowest sentence explains a line that nothing else explains.
+                // [R130-3] A fact of a manifest comes first (a form), then a text, then a new
+                // construct (R130-4).
                 let sentence = step
                     .sentences
                     .iter()
                     .filter(|sentence| sentence.holds(&position) && proposals.iter().all(|fact| fact.sentence_explains(&sentence.items)))
-                    .min_by_key(|sentence| (sentence.width(), sentence.id.clone()));
+                    .min_by_key(|sentence| (Sentence::rank(sentence.cover), sentence.width(), sentence.id.clone()));
                 match sentence {
                     Some(sentence) => Line {
                         file: position.file.clone(),
                         old: position.old,
                         line: position.start,
-                        group: Group::Sentence,
+                        group: match sentence.cover {
+                            Cover::Text => Group::Sentence,
+                            Cover::Form => Group::Form,
+                            Cover::Construct => Group::Construct,
+                        },
                         by: sentence.id.clone(),
                         follows: false,
                         shared: false,
@@ -471,7 +534,9 @@ fn plural(count: usize, noun: &str) -> String {
 /// [R106.6-1] The count line of a step (design 106, F6): `changed lines: T; stated: S (form: F,
 /// sentence only: Q; N statements); for Semilla: R; guaranteed by Semilla: G (E entries, J follow
 /// other entries); proposed by Semilla: P (K statements); no proposal: U (H hunks)`. Each changed
-/// line is in exactly one group: T = S + R, S = F + Q, R = G + P + U.
+/// line is in exactly one group: T = S + C + R, S = F + Q, R = G + P + U. [R130-4] The part
+/// `; no form (a new construct is proposed by the agent): C` follows the stated part when C > 0.
+/// [R130-1] Q counts only lines of files that are not Rust code.
 #[must_use]
 pub fn coverage_line(step: &StepReport, explained: &Explained) -> String {
     let total = explained.lines.len();
@@ -482,7 +547,7 @@ pub fn coverage_line(step: &StepReport, explained: &Explained) -> String {
     let remaining = explained.count(Group::Remaining);
     let entries = explained.sources(Group::Derived).len();
     let mut statements = explained.sources(Group::Form);
-    for id in explained.sources(Group::Sentence) {
+    for id in explained.sources(Group::Sentence).into_iter().chain(explained.sources(Group::Construct)) {
         if !statements.contains(&id) {
             statements.push(id);
         }
@@ -515,8 +580,13 @@ pub fn coverage_line(step: &StepReport, explained: &Explained) -> String {
     } else {
         format!(", {follows} follow other entries")
     };
+    // [R130-4] The lines of a new construct: a group of their own, only when it has a line.
+    let construct = match explained.count(Group::Construct) {
+        0 => String::new(),
+        lines => format!("; no form (a new construct is proposed by the agent): {lines}"),
+    };
     format!(
-        "changed lines: {total}; stated: {} (form: {form}, sentence only: {sentence}; {}{silent}); for Semilla: {}; guaranteed by Semilla: {derived} ({}{follows}); proposed by Semilla: {proposed} ({}); no proposal: {remaining} ({}){}",
+        "changed lines: {total}; stated: {} (form: {form}, sentence only: {sentence}; {}{silent}){construct}; for Semilla: {}; guaranteed by Semilla: {derived} ({}{follows}); proposed by Semilla: {proposed} ({}); no proposal: {remaining} ({}){}",
         form + sentence,
         plural(count, "statement"),
         after_intent(explained),
@@ -538,7 +608,7 @@ pub fn proposal_count(explained: &Explained) -> usize {
 /// of a step (design 106). Semilla works on these lines only (`for Semilla: R` of the count line).
 #[must_use]
 pub fn after_intent(explained: &Explained) -> usize {
-    explained.lines.len() - explained.count(Group::Form) - explained.count(Group::Sentence)
+    explained.lines.len() - explained.count(Group::Form) - explained.count(Group::Sentence) - explained.count(Group::Construct)
 }
 
 /// [R106.6-1] The last line of `semilla step` and `semilla fact`: `remaining diff: H hunk(s), U of
@@ -672,11 +742,33 @@ pub fn sentence_lines(step: &StepReport, explained: &Explained) -> Vec<String> {
     step.sentences
         .iter()
         .filter_map(|sentence| {
-            let only = explained.lines.iter().filter(|line| line.group == Group::Sentence && line.by == sentence.id).count();
+            let only = explained
+                .lines
+                .iter()
+                .filter(|line| matches!(line.group, Group::Sentence | Group::Construct) && line.by == sentence.id)
+                .count();
             let form = explained.lines.iter().any(|line| line.group == Group::Form && line.by == sentence.id);
             (only > 0 || !form).then_some((sentence, only))
         })
+        .filter(|(sentence, _)| sentence.cover != Cover::Form)
         .map(|(sentence, only)| {
+            // [R130-4] A new construct: its lines have no form and no check.
+            if sentence.cover == Cover::Construct {
+                return format!(
+                    "{} new construct on `{}`: no form states its {}; Semilla does not check them (R130-4); the construct: {}",
+                    sentence.id,
+                    sentence.scope,
+                    plural(only, "changed line"),
+                    sentence.text
+                );
+            }
+            // [R130-1] A text on Rust code only: a note that covers no line.
+            if only == 0 && sentence.lines.is_empty() && !sentence.notes.is_empty() {
+                return format!(
+                    "{} note on `{}`: a text states no line of Rust code (R130-1); it shows next to the entries of its place",
+                    sentence.id, sentence.scope
+                );
+            }
             // A claim that is not proved is stated, not checked: its scope is its anchors.
             if let Some(word) = sentence.text.strip_prefix("a claim that is ") {
                 return match only {
@@ -821,6 +913,7 @@ mod tests {
                 text: "the module".into(),
                 lines: vec![at(true, 1, 30), at(false, 1, 30)],
                 items: Vec::new(),
+                ..Default::default()
             },
             Sentence {
                 id: "a2".into(),
@@ -828,6 +921,7 @@ mod tests {
                 text: "the item".into(),
                 lines: vec![at(true, 2, 2), at(false, 2, 2)],
                 items: Vec::new(),
+                ..Default::default()
             },
         ];
         let found = explain(&report);
@@ -889,6 +983,7 @@ mod tests {
             text: "t".into(),
             items: Vec::new(),
             lines: vec![at(true, 1, 9), at(false, 1, 9)],
+            ..Default::default()
         }];
         assert_eq!(explain(&stated).count(Group::Proposed), 0);
         // The line below the entry: the proposal, the pairing that Semilla chose, the statement.
@@ -906,6 +1001,75 @@ mod tests {
     }
 
     #[test]
+    fn a_text_covers_no_line_of_rust_code_and_a_construct_and_a_manifest_form_have_their_groups() {
+        // R130-4 (positive): the lines of a new construct have their own group: not stated, not
+        // for Semilla, and the count line names them.
+        let mut report = step(vec![fact("f1", vec![at(true, 2, 3), at(false, 2, 5)], State::Proposed)]);
+        report.sentences = vec![Sentence {
+            id: "a1".into(),
+            scope: "x".into(),
+            text: "a new bound".into(),
+            lines: vec![at(true, 1, 9), at(false, 1, 9)],
+            cover: Cover::Construct,
+            ..Default::default()
+        }];
+        let found = explain(&report);
+        assert_eq!((found.count(Group::Construct), found.count(Group::Proposed)), (6, 0));
+        let line = coverage_line(&report, &found);
+        assert!(
+            line.contains(
+                "stated: 0 (form: 0, sentence only: 0; 1 statement); no form (a new construct is proposed by the agent): 6; for Semilla: 0;"
+            ),
+            "{line}"
+        );
+        assert_eq!(after_intent(&found), 0);
+        let lines = sentence_lines(&report, &found);
+        assert_eq!(
+            lines,
+            ["a1 new construct on `x`: no form states its 6 changed lines; Semilla does not check them (R130-4); the construct: a new bound"]
+        );
+        // R130-3 (positive): a fact of a manifest is a form, and it wins over a text.
+        report.sentences[0].cover = Cover::Form;
+        report.sentences.push(Sentence {
+            id: "a2".into(),
+            lines: vec![at(true, 1, 9), at(false, 1, 9)],
+            ..Default::default()
+        });
+        let found = explain(&report);
+        assert_eq!((found.count(Group::Form), found.count(Group::Sentence)), (6, 0));
+        // R130-4 (negative): with no construct the count line has no such part.
+        assert!(!coverage_line(&report, &found).contains("no form"));
+        // R130-1: a text with only lines of Rust code is a note: no line, and its line says so.
+        let note = Sentence {
+            id: "a3".into(),
+            scope: "shop::total".into(),
+            notes: vec![at(false, 2, 5)],
+            ..Default::default()
+        };
+        assert!(note.notes(&at(false, 3, 3)) && !note.notes(&at(false, 7, 7)));
+        report.sentences = vec![note];
+        let found = explain(&report);
+        assert_eq!((found.count(Group::Sentence), found.count(Group::Proposed)), (0, 6));
+        assert_eq!(
+            sentence_lines(&report, &found),
+            ["a3 note on `shop::total`: a text states no line of Rust code (R130-1); it shows next to the entries of its place"]
+        );
+        let state = EntryState {
+            state: State::Proposed,
+            why: "an edit".into(),
+            note: "a3".into(),
+            ..Default::default()
+        };
+        assert!(
+            state
+                .line()
+                .ends_with("an edit; a note of a3: a text states no line of Rust code (R130-1)"),
+            "{}",
+            state.line()
+        );
+    }
+
+    #[test]
     fn a_sentence_on_a_wider_scope_does_not_explain_a_line_of_moved_code() {
         let sentence = Sentence {
             id: "a1".into(),
@@ -913,6 +1077,7 @@ mod tests {
             text: "t".into(),
             lines: vec![at(true, 1, 9), at(false, 1, 9)],
             items: vec!["k::impl <Big as Roots>".into()],
+            ..Default::default()
         };
         // Positive: under a sentence on the impl block, the lines of a proposal of moved code in a
         // method of the block stay proposed.

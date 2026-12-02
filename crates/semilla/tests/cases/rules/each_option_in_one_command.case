@@ -87,12 +87,12 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     MIR changes with no claim: `depot::wrap` (src/lib.rs:9): the full compare: `#[same(depot::wrap)] fn wrap_same() {}`; a difference: `#[change(depot::wrap)] fn wrap_change(x: u32) -> bool { … }` or `#[different(depot::wrap)] fn wrap_different() -> bool { … }`
     equal MIR: `depot::tests::t_limit` (src/lib.rs:19)
     equal MIR: `depot::uses_limit` (src/lib.rs:12)
-  changed lines: 18; stated: 18 (form: 16, sentence only: 2; 4 statements); for Semilla: 0; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 0 open difference(s), 1 copied edit(s) (R119-10); changed nodes: 3 in 6 entries, 1 real edits, 0 not mapped; control-flow changes: 16 in entries (8 implicit, 10 explained by the check of a transformation), 3 in the section of R92.4-1
-  a4 sentence on `wrap`: stated, not checked; only it explains 2 changed lines
+  changed lines: 18; stated: 16 (form: 16, sentence only: 0; 3 statements); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 0 open difference(s), 1 copied edit(s) (R119-10); changed nodes: 3 in 6 entries, 1 real edits, 0 not mapped; control-flow changes: 16 in entries (8 implicit, 10 explained by the check of a transformation), 3 in the section of R92.4-1
+  a4 note on `wrap`: a text states no line of Rust code (R130-1); it shows next to the entries of its place
   real edits:
   item `depot::wrap`:
   ◆ f4 replace (a4; R90.2-2, 2 changed MIR elements): changed expression `x` → `x + 1` at `depot::wrap/tail` [semantics · code different]
-      stated by a4, not checked (a sentence on a scope); confirms the proposal of Semilla: a new shape of the control flow: 2 point(s) come in (graph: +1 overflow check (implicit), +1 panic (implicit), +3 arrows (implicit), −1 arrow (implicit))
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 2 point(s) come in (graph: +1 overflow check (implicit), +1 panic (implicit), +3 arrows (implicit), −1 arrow (implicit)); to confirm it: `s.changed(after::depot::wrap, "");`; a note of a4: a text states no line of Rust code (R130-1)
       affected bodies: depot::wrap
       graph: +1 overflow check (implicit), +1 panic (implicit), +3 arrows (implicit), −1 arrow (implicit)
       control flow: + check `overflow: x + 1` (src/lib.rs:9): ok → return, fail → panic `overflow`
@@ -138,7 +138,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     `assert_eq!(cap(), 10)` at `depot::tests::t_limit/S0` (src/lib.rs:19): expansion changed: `macro assert_eq` (crate core): changed path `limit` → `cap` at `expansion/S0/body/S0/scrutinee/elems[0]/operand/callee` [semantics]; the input of the call changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 18 changed line(s) with no proposal; 0 proposed by Semilla (0 statements)
+remaining diff: 0 hunk(s), 0 of 18 changed line(s) with no proposal; 2 proposed by Semilla (1 statement)
 === positions
 ◆ f4 replace (a4; R90.2-2, 2 changed MIR elements): changed expression `x` → `x + 1` at `depot::wrap/tail` [semantics · code different]
     lines: src/lib.rs:9, src/lib.rs:-9
