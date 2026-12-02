@@ -758,14 +758,18 @@ pub(crate) fn apply(input: &StepInput, bodies: &impl crate::BodyOracle, outcome:
                                 .is_some_and(|kind| fact.kind() == Some(kind)))
                 };
                 let known = report.facts.iter().any(|fact| of_key(&fact));
-                // [R130-1] A reason on Rust code is a note: the spotlight stays a proposal.
+                // [R130-1] A reason on Rust code is no statement of the language: the result
+                // `removed`, and the spotlight stays a proposal.
                 let on_rust = report.facts.iter().filter(of_key).any(|fact| {
                     fact.positions
                         .iter()
                         .any(|position| [input.before, input.after].iter().any(|tree| tree.is_rust_file(&position.file)))
                 });
-                entry.result = if on_rust { "note" } else { "stated" }.into();
+                entry.result = "stated".into();
                 entry.check = format!("the reason of the spotlight `{key}`: Semilla does not check it");
+                if on_rust {
+                    crate::textcover::Text::removed(&mut entry);
+                }
                 if !known {
                     entry.notes.push(format!("note: no spotlight of the step has the key `{key}`"));
                 }
@@ -836,13 +840,15 @@ pub(crate) fn apply(input: &StepInput, bodies: &impl crate::BodyOracle, outcome:
                         side_cause = match call.method.as_str() {
                             "added" if !new => Some(format!("`{text}` is not in the new tree")),
                             "added" if old => Some(format!(
-                                "`{text}` is in the old tree too: an added thing has no old partner (write `s.changed`)"
+                                "`{text}` is in the old tree too: an added thing has no old partner (state its edit with the form that its proposal prints)"
                             )),
                             "removed" if !old => Some(format!("`{text}` is not in the old tree")),
                             "removed" if new => Some(format!(
-                                "`{text}` is in the new tree too: a removed thing has no new partner (write `s.changed`)"
+                                "`{text}` is in the new tree too: a removed thing has no new partner (state its edit with the form that its proposal prints)"
                             )),
-                            _ if !old && !new => Some(format!("`{text}` names nothing of the two trees")),
+                            // [R130-4] A new construct: the check of its place resolves the
+                            // string and names the candidates.
+                            _ if !old && !new && call.construct.is_empty() => Some(format!("`{text}` names nothing of the two trees")),
                             _ => None,
                         };
                         if side_cause.is_some() {
@@ -868,7 +874,7 @@ pub(crate) fn apply(input: &StepInput, bodies: &impl crate::BodyOracle, outcome:
                         // [R130-1] A text on Rust code is no statement of the language: one result,
                         // no line, and no reject of the step, also when its place has no edit.
                         crate::textcover::Text::removed(&mut entry);
-                    } else if !holds && !call.construct.is_empty() && result.starts_with(crate::agent::KEPT_BEHAVIOR) {
+                    } else if !holds && !call.construct.is_empty() && report.agent_facts[at].kept_only {
                         // [R130-11] A new construct needs only an edit at its place: an edit that
                         // keeps the behavior is an edit too.
                         let agent = &mut report.agent_facts[at];

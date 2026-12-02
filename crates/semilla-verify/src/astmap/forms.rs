@@ -338,7 +338,9 @@ impl<'a> Proposals<'a> {
             crates: &self.crates[side],
         });
         let mut swaps: [BTreeMap<Span, Swap>; 2] = [sides[0].swaps(), sides[1].swaps()];
-        let mut closures = Self::render(&sides, &swaps)?;
+        // A pair of equal code does not say what the edit is (the edit is outside the node, for
+        // example a `;` after a tail expression): the entry has no form.
+        let mut closures = Self::render(&sides, &swaps).filter(|found| found.bodies[0] != found.bodies[1])?;
         let trees = if short { Side::equal_trees(&sides) } else { Vec::new() };
         let _ = trees.into_iter().enumerate().try_for_each(|(at, ranges)| {
             if closures.length() <= SHORT {

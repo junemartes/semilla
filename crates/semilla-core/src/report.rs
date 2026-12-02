@@ -1393,6 +1393,10 @@ pub struct AgentFact {
     pub sentences: Vec<String>,
     /// The check result: true if the tag agrees with the edit that Semilla sees.
     pub holds: bool,
+    /// [R130-11] The check of a place is false only because each edit of an item keeps the
+    /// behavior: each item resolves and has an edit.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub kept_only: bool,
     /// The text of the check result: what holds, or the cause of a false fact.
     pub result: String,
     /// The lines below the result: a note, a candidate, or what Semilla sees in an item.
@@ -1524,23 +1528,30 @@ pub struct Gap {
     pub same: Option<String>,
 }
 
+/// [R130-1] The statement of an edit of Rust code that no option states: a text on Rust code is
+/// not a statement of the language, so the form of the edit (R130-5) states it.
+pub const EDIT_FORM: &str = "the form of the edit that its proposal prints (`to confirm it`; a text on Rust code is not a statement, R130-1)";
+
 impl Gap {
     /// The text after "to state it: " (R71.3-1).
     #[must_use]
     pub fn suggestion(&self) -> String {
-        if !self.undecided {
-            return self.option.clone();
+        match (self.undecided, self.needs_form()) {
+            (false, true) => return EDIT_FORM.to_string(),
+            (false, false) => return self.option.clone(),
+            (true, _) => {}
         }
         let same = match &self.same {
             Some(same) => same.clone(),
             None => "a `--same` fact (rename, move, or rewrite) that explains the edit".to_string(),
         };
-        let change = if self.option.starts_with("--change ") {
-            self.option.clone()
-        } else {
-            format!("--change '{}=TEXT'", self.items.join(","))
-        };
-        format!("the check did not decide if the behavior changes: if it changes, {change}; if it does not change, {same}")
+        format!("the check did not decide if the behavior changes: if it changes, {EDIT_FORM}; if it does not change, {same}")
+    }
+
+    /// True if the line has no option of its own: the form of each edit states it (R130-5).
+    #[must_use]
+    pub fn needs_form(&self) -> bool {
+        self.option.starts_with("--change ")
     }
 }
 

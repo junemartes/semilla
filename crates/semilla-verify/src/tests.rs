@@ -14787,13 +14787,30 @@ fn run_agent(before: &str, after: &str, same: &[&str], change: &[&str]) -> StepR
     .report
 }
 
-/// A step of the syntax pass with the facts of the agent.
-fn agent_step(same: &[&str], change: &[&str]) -> Step {
+/// A step of the syntax pass with the facts of the agent. [R130-4] Each `PLACE=WHY` of `places`
+/// is a new construct of an intent file: the form with the check of a place (the resolution of
+/// a loose path, a module, or a file) on Rust code.
+fn agent_step(same: &[&str], places: &[&str]) -> Step {
     let mut step = step(Vec::new());
     step.syntax_only = true;
+    let calls: String = places
+        .iter()
+        .map(|text| {
+            let (place, why) = text.split_once('=').unwrap_or((text, ""));
+            format!("    s.new_construct({place:?}, \"a construct\", {why:?});\n")
+        })
+        .collect();
     step.agent = semilla_core::AgentFacts {
         same: same.iter().map(std::string::ToString::to_string).collect(),
-        change: change.iter().map(std::string::ToString::to_string).collect(),
+        intent: if places.is_empty() {
+            Vec::new()
+        } else {
+            let written = format!("/// The step.\nfn step(s: &mut Step) {{\n{calls}}}\n");
+            vec![semilla_core::IntentFile {
+                path: "step.rs".into(),
+                text: semilla_intent::methods::full_text("step.rs", &written),
+            }]
+        },
         ..Default::default()
     };
     step
@@ -14963,12 +14980,15 @@ fn a_change_fact_on_a_new_item_gets_a_note_and_no_reject() {
 
 // rule- R54.2-1
 #[test]
-fn a_change_fact_on_an_item_with_no_edit_that_can_change_the_behavior_is_false() {
+fn a_construct_on_an_item_with_only_kept_edits_holds_and_with_no_edit_is_false() {
+    // [R130-11] A new construct needs only an edit at its place: an edit that keeps the behavior
+    // is an edit too. The notes of the check stay.
+    let kept = "holds: the place has an edit";
     // Only a site of a rename: the name changes, the item that the name gives does not.
     let renamed = AGENT_BASE.replace("pub fn b(", "pub fn bee(").replace("b(c) +", "bee(c) +");
     let report = run_agent(AGENT_BASE, &renamed, &[], &["demo::d=d changes"]);
     let fact = agent_fact(&report, "a1");
-    assert!(!report.accepted() && !fact.holds && fact.result == FALSE_CHANGE, "{fact:#?}");
+    assert!(report.accepted() && fact.holds && fact.kept_only && fact.result == kept, "{fact:#?}");
     assert_eq!(
         fact.notes,
         [
@@ -14985,14 +15005,19 @@ fn a_change_fact_on_an_item_with_no_edit_that_can_change_the_behavior_is_false()
     );
     let fact = agent_fact(&report, "a1");
     assert!(
-        !report.accepted() && fact.notes[0] == "Semilla sees only edits that keep the behavior in `demo::idle`:" && fact.notes[1].contains("[docs]"),
+        report.accepted()
+            && fact.result == kept
+            && fact.notes[0] == "Semilla sees only edits that keep the behavior in `demo::idle`:"
+            && fact.notes[1].contains("[docs]"),
         "{fact:#?}"
     );
-    // No edit. The other fact of the step holds.
+    // Negative: no edit. The construct is false and rejects the step (it is not `kept_only`).
+    // The other fact of the step holds.
     let body = AGENT_BASE.replace("c.total + 1", "c.total + 3");
     let report = run_agent(AGENT_BASE, &body, &[], &["demo::a=the fee is 3", "demo::idle=idle changes"]);
     assert!(!report.accepted() && agent_fact(&report, "a1").holds, "{:#?}", report.agent_facts);
     assert_eq!(agent_fact(&report, "a2").notes, ["Semilla sees no edit in `demo::idle`"]);
+    assert!(!agent_fact(&report, "a2").holds && agent_fact(&report, "a2").result == FALSE_CHANGE);
     // Negative: the same step without the false fact is accepted.
     assert!(run_agent(AGENT_BASE, &body, &[], &["demo::a=the fee is 3"]).accepted());
 }

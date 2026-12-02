@@ -130,10 +130,9 @@ enum Command {
         /// fact rejects the step.
         #[arg(long = "same")]
         same: Vec<String>,
-        /// A fact of the agent: the behavior of existing code changes on purpose.
-        /// `ITEM[,ITEM]=TEXT`: the items (a loose path of an item, an `impl`, a module, or a
-        /// file) and one sentence. Semilla checks that each item has an edit that can change
-        /// the behavior. It does not check the sentence.
+        /// A text on a file that is not Rust code: `FILE[,FILE]=TEXT`. Semilla checks that each
+        /// file has an edit. It does not check the sentence. On Rust code the text is not a
+        /// statement (the result `removed`): state each edit with its form in an intent file.
         #[arg(long = "change")]
         change: Vec<String>,
         /// An intent file (design 67): a Rust file of claims outside the production code, for

@@ -985,12 +985,7 @@ fn states(trees: [&Workspace; 2], outcome: &mut StepOutcome, method: Option<bool
                 }
                 // [R130-1] A reason is a text: on Rust code it is a note, and the spotlight stays a
                 // proposal.
-                Some(_)
-                    if fact
-                        .positions
-                        .iter()
-                        .any(|position| trees.iter().any(|tree| tree.is_rust_file(&position.file))) =>
-                {
+                Some(_) if rust_fact(fact) => {
                     let why = fact.spotlight_why.clone().unwrap_or_else(|| "a spotlight".into());
                     state = proposal(format!("a spotlight: {why}"), String::new());
                 }
@@ -1352,7 +1347,13 @@ fn hints<'m>(
     let mut out = Vec::new();
     // [R102.7-2] The option of the line of the gap list of the entry (design 54.4, R71.3-1): a
     // `rewrite` of the concrete pattern, or the two forms of an edit that the check did not decide.
-    for gap in report.gaps.iter().filter(|gap| gap.facts.contains(&fact.id)) {
+    // [R130-1] A line with no option of its own gets no hint here: the form of the edit is a
+    // hint of its own (R130-5).
+    for gap in report
+        .gaps
+        .iter()
+        .filter(|gap| gap.facts.contains(&fact.id) && (gap.undecided || !gap.needs_form()))
+    {
         let others = if gap.places.len() > 1 {
             format!(" (one statement for {} places: {})", gap.places.len(), gap.facts.join(", "))
         } else {

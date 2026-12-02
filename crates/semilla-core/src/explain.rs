@@ -755,16 +755,21 @@ pub fn sentence_lines(step: &StepReport, explained: &Explained) -> Vec<String> {
                     sentence.text
                 );
             }
-            // [R130-1] A text on Rust code only is no statement of the language: it covers no line.
-            if only == 0 && sentence.lines.is_empty() && !sentence.notes.is_empty() {
-                return format!("{} removed: {} (`{}`)", sentence.id, REMOVED_TEXT, sentence.scope);
-            }
+            let rust_only = only == 0 && sentence.lines.is_empty() && !sentence.notes.is_empty();
             // A claim that is not proved is stated, not checked: its scope is its anchors.
+            // [R130-1] It states no line of Rust code.
             if let Some(word) = sentence.text.strip_prefix("a claim that is ") {
+                if rust_only {
+                    return format!("{} `{}` ({word}): a claim that is not proved states no line of Rust code (R130-1)", sentence.id, sentence.scope);
+                }
                 return match only {
                     0 => format!("{} `{}` ({word}): stated, not checked; note: it explains no line (each changed line of its anchors has another explanation)", sentence.id, sentence.scope),
                     _ => format!("{} `{}` ({word}): stated, not checked; only it explains {}", sentence.id, sentence.scope, plural(only, "changed line")),
                 };
+            }
+            // [R130-1] A text on Rust code only is no statement of the language: it covers no line.
+            if rust_only {
+                return format!("{} removed: {} (`{}`)", sentence.id, REMOVED_TEXT, sentence.scope);
             }
             if only == 0 {
                 format!("{} sentence on `{}`: stated, not checked; note: the sentence explains no line (each changed line of its scope has another explanation, or the scope has no changed line)", sentence.id, sentence.scope)

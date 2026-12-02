@@ -663,8 +663,15 @@ fn a_claim_that_is_not_proved_explains_no_body() {
         section.contains("not explained by its claims: `shop::limit` (src/lib.rs:9): MIR changes"),
         "{section}"
     );
-    // A claimed claim explains nothing: its lines are "stated, not checked" (design 102).
-    assert!(text.contains("stated, not checked"), "{text}");
+    // A claimed claim explains nothing. [R130-1] It states no line of Rust code: the edit of
+    // `shop::limit` stays a proposal with its form.
+    assert!(
+        !text.contains("stated, not checked")
+            && text
+                .contains("i2 `#[same(shop::limit)] fn limit_capacity()` (claimed): a claim that is not proved states no line of Rust code (R130-1)")
+            && text.contains("to confirm it: `s.rewritten_in(after::shop::limit, || 1, || 2, \"\");`"),
+        "{text}"
+    );
     // A step with no intent file has no section of the claims: the map of the AST pass and the
     // coverage of the equal-MIR check only (design 84).
     let (_dir3, repo3) = setup();

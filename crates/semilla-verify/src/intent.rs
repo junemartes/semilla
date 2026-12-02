@@ -200,8 +200,9 @@ pub(crate) fn change_facts(files: &[IntentFile]) -> Vec<String> {
 }
 
 /// [R130-1] The `--change` facts of the files that come from a form with a check of its own: a
-/// new construct (R130-4), a fact of a manifest (R130-3), and an item string of `added` or
-/// `removed`. Each other text on Rust code is no statement of the language.
+/// new construct (R130-4), a fact of a manifest (R130-3), an item string of `added` or
+/// `removed`, and a claim with no reason. Each other text on Rust code is no statement of the
+/// language.
 pub(crate) fn form_change_facts(files: &[IntentFile]) -> std::collections::BTreeSet<String> {
     // A call of the method form lowers to the function `GROUP__METHOD_N`: each method but
     // `changed` has a check of its own (an item string of `added`, a construct, a manifest fact).
@@ -209,9 +210,12 @@ pub(crate) fn form_change_facts(files: &[IntentFile]) -> std::collections::BTree
         let (_, call) = function.rsplit_once("__")?;
         Some(call.rsplit_once('_')?.0.to_string())
     };
+    // A claim with no reason has no text of the agent: the claim (a property that the compiled
+    // code checks) keeps the check of its place.
+    let claim = |text: &str, function: &str| text.contains(&format!("=the claim `fn {function}` of the intent file `"));
     change_claims(files)
         .into_iter()
-        .filter(|(_, function)| method(function).is_some_and(|name| name != "changed"))
+        .filter(|(text, function)| method(function).is_some_and(|name| name != "changed") || claim(text, function))
         .map(|(text, _)| text)
         .collect()
 }
