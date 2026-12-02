@@ -176,9 +176,10 @@ fn the_full_list_has_the_lines_of_batch_14b() {
         "{stdout}"
     );
     // [R106.4-3] The spotlight is a proposal. [R130-5] A spotlight of Rust code prints the form
-    // of its edit.
+    // of its edit. [R130-18] It asks for no reason: a text confirms nothing on Rust code.
     assert!(
-        stdout.contains("it needs a reason: --reason 'depot::there/tail=…'")
+        stdout.contains("so Semilla did not compare the edit; the form of its edit confirms it")
+            && !stdout.contains("--reason 'depot::there")
             && stdout.contains("to confirm it: `s.rewritten_in(after::depot::there, || 1, || 2, \"\");`"),
         "{stdout}"
     );

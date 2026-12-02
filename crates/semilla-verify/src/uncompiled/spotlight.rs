@@ -293,6 +293,8 @@ fn new_facts(free: BTreeMap<(Option<String>, String), Vec<String>>, whole_files:
                 item.clone().unwrap_or_else(|| file.clone())
             )),
             spotlight: true,
+            // [R130-18] A file that no checked unit reads: the cause is about the file.
+            file_cause: item.is_none() && whole_files.contains(&file),
             spotlight_why: Some(spotlight_text(&list)),
             ..Default::default()
         };

@@ -116,6 +116,12 @@ fn step(claims: Vec<Claim>) -> Step {
     }
 }
 
+/// [R130-18] True when the report has a spotlight on Rust code with no reason: it shows as a
+/// proposal of Semilla, and it is no open item (a text confirms nothing on Rust code).
+fn rust_spotlight(report: &StepReport) -> bool {
+    report.facts.iter().any(|fact| fact.spotlight && fact.rust_code && fact.reason.is_none()) && !report.open_spotlight()
+}
+
 fn run(before: &str, after: &str, claims: Vec<Claim>, bodies: &[(&str, BodyStatus)], effect: Option<Effect>) -> StepReport {
     let (_d1, old) = load(before);
     let (_d2, new) = load(after);
@@ -470,7 +476,7 @@ fn an_indirect_change_with_no_cause_is_a_fact_in_the_spotlight() {
         fact.spotlight && fact.compare == Compare::CodeDifferent && fact.affected == ["demo::g"],
         "{fact:#?}"
     );
-    assert!(report.open_spotlight(), "the spotlight needs a reason");
+    assert!(rust_spotlight(&report), "the spotlight needs a reason");
     // The claim that owns the edit lists its body.
     assert_eq!(report.claims[0].affected, ["demo::f"]);
     // The `affects` argument is retired: the agent cannot take the body.
@@ -506,7 +512,7 @@ fn the_test_harness_main_is_not_a_body_of_the_user() {
         fact.spotlight && fact.description.starts_with("the test harness of `demo` changed"),
         "{fact:#?}"
     );
-    assert!(report.open_spotlight(), "the spotlight needs a reason");
+    assert!(rust_spotlight(&report), "the spotlight needs a reason");
 }
 
 #[test]
@@ -522,7 +528,7 @@ fn a_main_body_with_no_source_item_is_not_the_test_harness() {
             "{:#?}",
             report.facts
         );
-        assert!(report.open_spotlight());
+        assert!(rust_spotlight(&report));
     }
 }
 
@@ -2180,7 +2186,7 @@ fn a_body_on_one_side_only_needs_an_item_edit() {
         None,
     );
     assert_eq!(unknown_causes(&report), ["demo::f", "demo::g"], "{:#?}", report.facts);
-    assert!(report.open_spotlight());
+    assert!(rust_spotlight(&report));
     // A removed item explains its body.
     let removed = "pub fn g() -> u32 {\n    2\n}\n";
     let report = run(
@@ -2312,7 +2318,8 @@ fn a_spotlight_fact_needs_a_reason() {
     let report = run(src, &after, vec![], &[], None);
     assert_eq!(facts_of(&report), ["qualifiers demo::f/sig/qualifiers"]);
     assert!(report.facts[0].spotlight && report.facts[0].reason.is_none());
-    assert!(report.open_spotlight(), "a spotlight fact without a reason is rejected");
+    // [R130-18] A spotlight of Rust code is a proposal of Semilla, and no open item.
+    assert!(rust_spotlight(&report), "a spotlight of Rust code is no open item");
     // With a reason from the agent (stored with the step), the step is accepted.
     let (_d1, old) = load(src);
     let (_d2, new) = load(&after);
@@ -2330,8 +2337,9 @@ fn a_spotlight_fact_needs_a_reason() {
         &NoOracle,
     )
     .report;
-    assert_eq!(report.facts[0].reason.as_deref(), Some("the caller must check the bounds"));
-    assert!(report.accepted());
+    // [R130-18] The reason is a text on Rust code: the fact keeps none.
+    assert_eq!(report.facts[0].reason.as_deref(), None);
+    assert!(report.accepted() && report.removed_reason("demo::f/sig/qualifiers"));
 }
 
 /// A body oracle with statuses and MIR callee lists.
@@ -2473,7 +2481,7 @@ fn a_removed_argument_with_a_side_effect_is_in_the_spotlight() {
         fact.spotlight && fact.spotlight_why.as_deref().is_some_and(|w| w.contains("demo::q")),
         "{fact:?}"
     );
-    assert!(report.open_spotlight(), "the spotlight needs a reason");
+    assert!(rust_spotlight(&report), "the spotlight needs a reason");
 }
 
 #[test]
@@ -3172,7 +3180,7 @@ fn other_files_are_file_facts() {
         &[("Cargo.toml", MANIFEST_V0), lib, ("build.rs", "fn main() { println!(\"x\"); }\n")],
         &[],
     );
-    assert!(report.facts[0].spotlight && report.open_spotlight(), "{:#?}", report.facts);
+    assert!(report.facts[0].spotlight && rust_spotlight(&report), "{:#?}", report.facts);
 }
 
 #[test]
@@ -3526,7 +3534,7 @@ fn a_hand_written_impl_that_replaces_a_derive_is_not_neutral() {
         imp.spotlight_why.as_deref().is_some_and(|w| w.contains("replaces the derive")),
         "{imp:#?}"
     );
-    assert!(report.open_spotlight());
+    assert!(rust_spotlight(&report));
     assert!(report.errors.is_empty(), "{:?}", report.errors);
     // A new impl with no MIR record of its body: the result is not `code equal`.
     let report = run(before, after, vec![], &[("demo::other", equal("n0"))], None);
@@ -3669,7 +3677,7 @@ fn attributes_use_an_allow_list() {
         let report = run(base, &with(loud), vec![], &bodies, None);
         let fact = &report.facts[0];
         assert!(fact.spotlight && fact.category == Category::Attribute, "{loud}: {fact:#?}");
-        assert!(report.open_spotlight(), "{loud}");
+        assert!(rust_spotlight(&report), "{loud}");
     }
 }
 
@@ -4006,7 +4014,7 @@ fn a_body_from_a_file_that_semilla_does_not_parse_is_in_the_spotlight() {
         source.spotlight && source.spotlight_why.as_deref().is_some_and(|w| w.contains("does not parse")),
         "{source:#?}"
     );
-    assert!(report.open_spotlight());
+    assert!(rust_spotlight(&report));
     assert!(report.errors.is_empty(), "{:?}", report.errors);
 }
 
@@ -4666,7 +4674,7 @@ fn a_rename_with_no_claim_gets_a_derived_proof() {
         &with_hash,
     );
     assert!(
-        report.open_spotlight()
+        rust_spotlight(&report)
             && report.facts[0].spotlight
             && report.facts[0]
                 .spotlight_why
@@ -5294,7 +5302,7 @@ fn a_new_local_const_that_reads_a_file_needs_a_reason() {
                 .is_some_and(|why| why.contains("a file that the code reads at build time: `limit.txt` (`include_str!` in `demo::limit`)")),
         "{fact:#?}"
     );
-    assert!(report.open_spotlight(), "{report:#?}");
+    assert!(rust_spotlight(&report), "{report:#?}");
 }
 
 #[test]
@@ -5327,7 +5335,7 @@ fn a_member_order_of_a_local_type_follows_the_rule_of_a_module_type() {
     let report = run_derived(&derive, &derive.replace("Low, High", "High, Low"), &[("demo::rank", equal("n0"))]);
     let fact = &report.facts[0];
     assert!(
-        fact.spotlight && fact.spotlight_why.as_deref().is_some_and(|why| why.contains("a derive")) && report.open_spotlight(),
+        fact.spotlight && fact.spotlight_why.as_deref().is_some_and(|why| why.contains("a derive")) && rust_spotlight(&report),
         "{fact:#?}"
     );
     // A second change in the same item shows in the text. A new member only is not an order change.
@@ -6003,7 +6011,7 @@ fn an_identifier_with_a_character_outside_ascii_shows_its_escape_form() {
             && renamed.description.contains("\\u{441}harge`)"),
         "{renamed:#?}"
     );
-    assert!(report.open_spotlight(), "the spotlight needs a reason");
+    assert!(rust_spotlight(&report), "the spotlight needs a reason");
     // An ASCII rename has no such spotlight.
     let report = run_derived(before, &before.replace("charge", "charge_fee"), &[]);
     assert!(!report.facts.iter().any(|fact| why(fact).contains(NON_ASCII)), "{:#?}", report.facts);
@@ -7832,7 +7840,7 @@ fn an_edit_in_code_that_no_checked_configuration_compiles_gets_no_compare() {
         assert!(module.contains(old), "{name}");
         let after = module.replacen(old, new, 1);
         let report = run_units(&[manifest, ("src/lib.rs", module)], &[manifest, ("src/lib.rs", &after)], &oracle, &[]);
-        assert!(!report.facts.is_empty() && report.open_spotlight(), "{name}: {report:#?}");
+        assert!(!report.facts.is_empty() && rust_spotlight(&report), "{name}: {report:#?}");
         assert!(report.facts.iter().all(|fact| fact.compare != Compare::CodeEqual), "{name}: {report:#?}");
         let marked: Vec<&semilla_core::report::Fact> = report
             .facts
@@ -7898,7 +7906,7 @@ fn an_edit_in_code_that_no_checked_configuration_compiles_gets_no_compare() {
     };
     let report = run_units(&[manifest, ("src/lib.rs", module)], &[manifest, ("src/lib.rs", &after)], &unknown, &[]);
     assert!(
-        report.open_spotlight() && report.facts.iter().all(|fact| fact.spotlight && fact.compare != Compare::CodeEqual),
+        rust_spotlight(&report) && report.facts.iter().all(|fact| fact.spotlight && fact.compare != Compare::CodeEqual),
         "{report:#?}"
     );
 }
@@ -7969,7 +7977,7 @@ fn an_edit_in_a_macro_input_with_a_condition_is_never_neutral() {
     let report = run_units(&[manifest, ("src/lib.rs", source)], &[manifest, ("src/lib.rs", &after)], &oracle, &[]);
     let fact = report.facts.first().unwrap_or_else(|| panic!("{report:#?}"));
     assert!(
-        report.open_spotlight() && fact.spotlight && fact.compare != Compare::CodeEqual,
+        rust_spotlight(&report) && fact.spotlight && fact.compare != Compare::CodeEqual,
         "{report:#?}"
     );
     assert!(
@@ -7994,7 +8002,7 @@ fn an_identity_in_code_that_no_checked_configuration_compiles_has_no_compare() {
         known: true,
     };
     let report = run_units(&[manifest, ("src/lib.rs", source)], &[manifest, ("src/lib.rs", &after)], &oracle, &[]);
-    assert!(report.open_spotlight() && !report.facts.is_empty(), "{report:#?}");
+    assert!(rust_spotlight(&report) && !report.facts.is_empty(), "{report:#?}");
     // Design 38.10: the derived rename shows, with no compare. The edits keep the spotlight.
     assert!(
         report.facts.iter().all(|fact| fact.compare != Compare::CodeEqual) && report.facts.iter().any(|fact| fact.spotlight),
@@ -8155,38 +8163,22 @@ fn a_reason_with_the_path_of_an_item_covers_each_spotlight_in_the_item() {
         facts_of(&report),
         ["qualifiers demo::m::f/sig/qualifiers", "qualifiers demo::m::g/sig/qualifiers"]
     );
-    assert!(report.open_spotlight());
-    // The path of the function covers the spotlight in it, and no other spotlight.
-    let report = check(&[("demo::m::f", "the caller checks")]);
-    assert_eq!(reason(&report, "demo::m::f"), ("the caller checks".to_string(), "demo::m::f".to_string()));
-    assert_eq!(reason(&report, "demo::m::g"), (String::new(), String::new()));
-    assert!(report.open_spotlight());
-    // Each output shows the reason with the key that the agent gave.
-    assert!(
-        views::text_report(std::slice::from_ref(&report)).contains("; reason (key `demo::m::f`): \"the caller checks\""),
-        "{}",
-        views::text_report(std::slice::from_ref(&report))
-    );
-    // The exact key continues to work, and it goes first.
+    assert!(rust_spotlight(&report));
+    // [R130-18] The spotlights are on Rust code: a reason is a text, and the fact keeps none.
+    // The key of an item, an exact key, and a key that only starts with the path of an item
+    // store no text; the key of an item and an exact key name the spotlights of Rust code.
     let report = check(&[
         ("demo::m::f", "the caller checks"),
         ("demo::m::g/sig/qualifiers", "exact"),
-        ("demo::m::f/sig/qualifiers", "exact f"),
+        ("demo::m::f/sig", "wide"),
     ]);
-    assert_eq!(reason(&report, "demo::m::f"), ("exact f".to_string(), String::new()));
-    assert_eq!(reason(&report, "demo::m::g"), ("exact".to_string(), String::new()));
-    assert!(report.accepted());
-    assert!(views::text_report(std::slice::from_ref(&report)).contains("; reason: \"exact f\""));
-    // A module path and a crate name are not a key of this form. A name that only starts with
-    // the path of an item is not in the item.
-    for key in ["demo::m", "demo", "demo::m::f/sig", "demo::m::", "demo::m::f/"] {
-        let report = check(&[(key, "wide")]);
-        assert_eq!(
-            (reason(&report, "demo::m::f"), reason(&report, "demo::m::g")),
-            ((String::new(), String::new()), (String::new(), String::new())),
-            "{key}"
-        );
-    }
+    assert_eq!(reason(&report, "demo::m::f"), (String::new(), String::new()));
+    assert_eq!(reason(&report, "demo::m::g"), (String::new(), String::new()));
+    assert!(rust_spotlight(&report) && report.accepted());
+    assert!(report.removed_reason("demo::m::f") && report.removed_reason("demo::m::g/sig/qualifiers"));
+    // Negative: a key that names no spotlight is not a removed reason.
+    assert!(!report.removed_reason("demo::m") && !report.removed_reason("demo::m::f/"));
+    assert!(!views::text_report(std::slice::from_ref(&report)).contains("the caller checks"));
     let (_d1, old) = load(src);
     let (_d2, new) = load(&format!(
         "{after}pub struct S;\npub const C: u32 = 1;\npub trait T {{}}\nimpl S {{\n    pub fn new() -> S {{\n        S\n    }}\n}}\n"
@@ -8751,7 +8743,7 @@ fn a_doc_test_attribute_needs_a_reason() {
                     .is_some_and(|why| why.contains("it changes each doc test of the crate")),
                 "{new}: {fact:#?}"
             );
-            assert!(report.open_spotlight(), "{new}");
+            assert!(rust_spotlight(&report), "{new}");
         }
     }
 }
@@ -9718,7 +9710,7 @@ fn a_real_indirect_change_next_to_a_free_declaration_change_keeps_the_spotlight(
         let report = run_derived_with(UNDER_CFG, &UNDER_CFG.replace(old, new), &under_cfg_bodies(&different(false)));
         assert_eq!(unknown_causes(&report), ["demo::S::size"], "{new}: {:#?}", report.facts);
         let fact = report.facts.iter().find(|fact| fact.part == "indirect change").unwrap();
-        assert!(fact.spotlight && fact.reason.is_none() && report.open_spotlight(), "{new}: {fact:#?}");
+        assert!(fact.spotlight && fact.reason.is_none() && rust_spotlight(&report), "{new}: {fact:#?}");
     }
     // A changed constant that the method reads is the cause: the body goes under its fact.
     let after = UNDER_CFG
@@ -9903,7 +9895,7 @@ fn a_macro_call_fact_lists_the_items_that_the_call_makes() {
     let report = macros::run_same_step(&with_str, &changed, vec![macros::eq_body("&str", different(false))]);
     assert_eq!(report.facts.len(), 1, "{report:#?}");
     assert!(
-        report.open_spotlight() && report.facts[0].spotlight && report.facts[0].description.starts_with("changed macro `same`: "),
+        rust_spotlight(&report) && report.facts[0].spotlight && report.facts[0].description.starts_with("changed macro `same`: "),
         "{report:#?}"
     );
 }

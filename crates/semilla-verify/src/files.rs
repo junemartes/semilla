@@ -439,6 +439,20 @@ pub(crate) const DOC_INCLUDE: &str = "a doc attribute includes this file (`#[doc
 /// The spotlight text of a file mode change.
 const MODE_WHY: &str = "a file mode (a tool can run or skip a file by its mode)";
 
+/// The spotlight text of a symbolic link.
+const LINK_WHY: &str = "a symbolic link (the content comes from another path)";
+
+/// The spotlight text of a submodule.
+const SUBMODULE_WHY: &str = "a submodule (the code of another repository)";
+
+/// [R130-18] True when the spotlight `why` of a file fact has a cause about the file and not
+/// about its code: a mode, a symbolic link, a submodule, or a Rust file that no unit reads. No
+/// form states such a cause, so its reason stays valid (R130-2).
+fn file_cause(why: &str) -> bool {
+    why.split("; ")
+        .any(|cause| [MODE_WHY, LINK_WHY, SUBMODULE_WHY, UNNAMED_RUST].contains(&cause))
+}
+
 /// The spotlight of a `.rs` file that the loader does not parse and that no target names.
 pub(crate) const UNNAMED_RUST: &str =
     "Rust code that Semilla does not parse (a `.rs` file that no target of a member package names, or a file that `include!` reads)";
@@ -602,6 +616,7 @@ pub(crate) fn compiled_files(facts: &mut [Fact], before: &Workspace, after: &Wor
         };
         fact.spotlight = false;
         fact.spotlight_why = None;
+        fact.file_cause = false;
         fact.note = Some(unit_note(&names));
     }
 }
@@ -633,10 +648,10 @@ pub(crate) fn file_spotlight(
         causes.push(MODE_WHY.to_string());
     }
     if note.contains("symbolic link") {
-        causes.push("a symbolic link (the content comes from another path)".to_string());
+        causes.push(LINK_WHY.to_string());
     }
     if note.contains("submodule") {
-        causes.push("a submodule (the code of another repository)".to_string());
+        causes.push(SUBMODULE_WHY.to_string());
     }
     // The cause from the content. It applies when the content changed. It also applies when no
     // other cause is known: a file fact of these kinds never goes without a reason.
@@ -729,6 +744,7 @@ pub fn file_facts(
                     _ => Category::File,
                 },
                 spotlight: why.is_some(),
+                file_cause: why.as_deref().is_some_and(file_cause),
                 spotlight_why: why,
                 reason,
                 content: Some(content.clone()),

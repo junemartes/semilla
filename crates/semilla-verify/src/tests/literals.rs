@@ -89,7 +89,7 @@ fn check(after: &str, literal: &str, c: char) {
         "{:#?}",
         marked[0]
     );
-    assert!(report.open_spotlight() && !why(marked[0]).contains(NON_ASCII), "{:#?}", report.facts);
+    assert!(rust_spotlight(&report) && !why(marked[0]).contains(NON_ASCII), "{:#?}", report.facts);
     // One reason makes the step accepted.
     let (_d1, old) = load(base);
     let (_d2, new) = load(after);

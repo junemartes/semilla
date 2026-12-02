@@ -327,6 +327,7 @@ impl<'m> Assign<'m> {
             affected: vec![name.to_string()],
             spotlight: true,
             rust_code: false,
+            file_cause: false,
             spotlight_why: Some(why),
             reason: input.step.reasons.get(&place).cloned(),
             sites: Vec::new(),

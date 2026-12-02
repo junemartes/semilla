@@ -1909,6 +1909,10 @@ impl App {
         let message = if text.trim().is_empty() {
             open.reasons.remove(&key);
             format!("the reason for {key} is removed")
+        } else if key.contains("::") {
+            // [R130-18] A key with a path names an item: a text on Rust code stores nothing.
+            open.reasons.remove(&key);
+            semilla_core::report::removed_reason_line(&key).trim_start().to_string()
         } else {
             open.reasons.insert(key.clone(), text.trim().to_string());
             format!("the reason for {key} is stored; the verifier does not check it, the reviewer reads it")

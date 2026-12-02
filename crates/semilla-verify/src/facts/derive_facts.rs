@@ -539,6 +539,7 @@ impl Derive<'_, '_> {
             affected,
             spotlight: spotlight_why.is_some(),
             rust_code: false,
+            file_cause: false,
             spotlight_why,
             reason: step.reasons.get(&place).cloned(),
             sites: groups,

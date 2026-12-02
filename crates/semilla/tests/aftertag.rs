@@ -169,7 +169,7 @@ fn one_commit_gets_one_step_and_the_reasons_come_later() {
     let out = run(repo, &["tag"], 1);
     let first = out.lines().next().unwrap();
     assert_eq!(
-        first, "result: tagged after the commit · 1 step · 4 facts: 4 code different (1 with a spotlight) · 1 open spotlight",
+        first, "result: tagged after the commit · 1 step · 5 facts: 4 code different, 1 no code (2 with a spotlight) · 1 open spotlight",
         "{out}"
     );
     assert!(
@@ -208,9 +208,15 @@ fn one_commit_gets_one_step_and_the_reasons_come_later() {
             && status.contains("· 1 open spotlight"),
         "{status}"
     );
+    reasons_after_the_commit(repo, &commit, &short);
+}
+
+/// The reasons of a tag after the commit: a reason that belongs to no fact, a false fact, and a
+/// reason on Rust code store nothing; the command of the tag output closes the open item.
+fn reasons_after_the_commit(repo: &Path, commit: &str, short: &str) {
     // A reason that belongs to no fact stores nothing; a false fact stores nothing.
-    let before = note(repo, &commit);
-    let out = run(repo, &["fact", "--commit", &short, "--reason", "shop::nothing=a reason"], 1);
+    let before = note(repo, commit);
+    let out = run(repo, &["fact", "--commit", short, "--reason", "shop::nothing=a reason"], 1);
     assert!(
         out.starts_with(&format!("rejected: nothing is added to the note of commit {short}"))
             && out.contains("the keys of the open spotlights: `ci.sh:`"),
@@ -219,29 +225,29 @@ fn one_commit_gets_one_step_and_the_reasons_come_later() {
     // [R130-1] A false fact of a form (a `--change` text on Rust code is removed, not false).
     let out = run(
         repo,
-        &["fact", "--commit", &short, "--same", "rename shop::cart::price shop::cart::cost"],
+        &["fact", "--commit", short, "--same", "rename shop::cart::price shop::cart::cost"],
         1,
     );
     assert!(out.contains("rejected: nothing is added") && out.contains("is false"), "{out}");
-    assert_eq!(note(repo, &commit), before);
+    assert_eq!(note(repo, commit), before);
     // [R130-18] A reason on Rust code is removed: it stores nothing and rejects nothing.
     let out = run(
         repo,
-        &["fact", "--commit", &short, "--reason", "shop::host=only unix hosts run the shop"],
-        1,
+        &["fact", "--commit", short, "--reason", "shop::host=only unix hosts run the shop"],
+        0,
     );
     assert!(
         out.contains("and 0 new reason(s)") && out.contains(&semilla_core::report::removed_reason_line("shop::host")),
         "{out}"
     );
-    assert_eq!(note(repo, &commit)["steps"][0]["reasons"], before["steps"][0]["reasons"]);
+    assert_eq!(note(repo, commit)["steps"][0]["reasons"], before["steps"][0]["reasons"]);
     // The command of the tag output adds the reason. Then no item is open.
     let out = run(
         repo,
         &[
             "fact",
             "--commit",
-            &short,
+            short,
             "--reason",
             "ci.sh:=the CI runs the tests",
             "--change",
