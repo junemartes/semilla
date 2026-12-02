@@ -4319,7 +4319,10 @@ pub(crate) fn derive_api_note(type_path: &str, before: &Workspace, after: &Works
 /// The public API note of the fact of a new or removed item (design 36.2). An inherent impl
 /// has the note if a different crate can use one of its constants or types. `None` for a
 /// `use` line (its fact has the public names) and for an item that no different crate can use.
-pub(crate) fn item_api_note(workspace: &Workspace, path: &str, added: bool) -> Option<String> {
+/// [R136-2] "The public API changes" needs a proof of the compiler on the two sides: the
+/// effective visibility of the item in its version, and no item with its identity in the
+/// version `other` that a different crate can use.
+pub(crate) fn item_api_note(workspace: &Workspace, other: &Workspace, path: &str, added: bool) -> Option<String> {
     use semilla_syntax::ItemKind;
     let item = workspace.items.get(path)?;
     let reach = match item.kind {
@@ -4337,12 +4340,31 @@ pub(crate) fn item_api_note(workspace: &Workspace, path: &str, added: bool) -> O
         }
         _ => declaration_reach(workspace, path),
     };
+    let reach = match reach {
+        Reach::Yes => other_reach(workspace, other, path),
+        reach => reach,
+    };
     match reach {
         Reach::No | Reach::Waits => None,
         Reach::Yes if added => Some("the public API changes: a different crate can now use the item".into()),
         Reach::Yes => Some("the public API changes: a different crate can no longer use the item".into()),
         Reach::Unseen(cause) => Some(unseen_note(&cause)),
     }
+}
+
+/// [R136-2] The answer for an item that a different crate can use in its version `workspace`,
+/// with the items of the version `other` that have its identity: `Yes` when no such item is
+/// public (the public API changes), `No` when a different crate can use one of them (the API
+/// keeps the item), and the answer of the compiler when it waits or has no definition.
+fn other_reach(workspace: &Workspace, other: &Workspace, path: &str) -> Reach {
+    let answers = identity::same_identity(path, workspace, other)
+        .into_iter()
+        .map(|found| api_reach(other, found));
+    answers.fold(Reach::Yes, |sum, answer| match (sum, answer) {
+        (Reach::No, _) | (_, Reach::Yes) => Reach::No,
+        (_, unknown @ (Reach::Waits | Reach::Unseen(_))) => unknown,
+        (sum, Reach::No) => sum,
+    })
 }
 
 /// The members of an impl block for the text of its fact: `` with: `const ALL`, `fn new` ``.

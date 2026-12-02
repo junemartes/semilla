@@ -31,7 +31,7 @@ use semilla_syntax::{EditKind, ItemKind, Workspace};
 use crate::{BodyOracle, ExprOracle, StepInput, StepOutcome};
 
 mod paths;
-pub(crate) use paths::{OwnPaths, head_change, identity_words, one_item, same_impl_head};
+pub(crate) use paths::{OwnPaths, head_change, identity_words, one_item, same_identity, same_impl_head};
 
 /// [R104.3-4] The rule of a refusal of the agent.
 pub const RULE_REFUSED: &str = "R104.3-4";
@@ -247,13 +247,25 @@ const MAX_RENAME_MOVE: usize = 400;
 
 /// The candidate pairs of a step, and the notes for the limits.
 pub fn candidates(before: &Workspace, after: &Workspace) -> (Vec<Candidate>, Vec<String>) {
-    let (found, notes, _) = candidates_without(before, after, &[]);
-    (found, notes)
+    let search = candidates_without(before, after, &[]);
+    (search.by_identity.into_iter().chain(search.pairs).collect(), search.notes)
+}
+
+/// The result of the search of the candidate pairs.
+struct Search {
+    /// [R110.6-1] [R136-1] The pairs of one item by its identity: no similarity decides them.
+    by_identity: Vec<Candidate>,
+    /// The candidates by the similarity of the texts.
+    pairs: Vec<Candidate>,
+    /// The notes of the limits.
+    notes: Vec<String>,
+    /// The ties of the candidates that need to be the one candidate of their items.
+    ties: Vec<Vec<Candidate>>,
 }
 
 /// The candidate pairs with no item of a stated pair (design 54.11): a stated pair makes the
 /// search smaller. The limits of the search apply to the items that are left.
-fn candidates_without(before: &Workspace, after: &Workspace, stated: &[Candidate]) -> (Vec<Candidate>, Vec<String>, Vec<Vec<Candidate>>) {
+fn candidates_without(before: &Workspace, after: &Workspace, stated: &[Candidate]) -> Search {
     let none = BTreeSet::new();
     let mut removed = only_in(before, after, &none);
     removed.retain(|(path, _)| !stated.iter().any(|pair| pair.old == *path));
@@ -274,9 +286,11 @@ fn candidates_without(before: &Workspace, after: &Workspace, stated: &[Candidate
     let paired = |path: &str| by_path.iter().any(|pair| pair.old == path || pair.new == path);
     removed.retain(|(path, _)| !paired(path));
     added.retain(|(path, _)| !paired(path));
-    let with_paths = |(mut found, notes, ties): (Vec<Candidate>, Vec<String>, Vec<Vec<Candidate>>)| {
-        found.splice(0..0, by_path.iter().cloned());
-        (found, notes, ties)
+    let with_paths = |(pairs, notes, ties): (Vec<Candidate>, Vec<String>, Vec<Vec<Candidate>>)| Search {
+        by_identity: by_path.clone(),
+        pairs,
+        notes,
+        ties,
     };
     let first = pairs_and_ties(before, after, &removed, &added);
     // A new module that is not the new side of a pair: its items can be moved items (batch 5x,
@@ -714,7 +728,12 @@ pub(crate) fn plan(input: &StepInput, relations: bool) -> Plan {
     // The order of the options is not important: the pairs have the order of their paths.
     stated.sort_by(|a, b| (&a.1.old, &a.1.new).cmp(&(&b.1.old, &b.1.new)));
     let hints: Vec<Candidate> = stated.iter().map(|(_, pair)| pair.clone()).collect();
-    let (mut pairs, mut notes, mut limited_ties) = candidates_without(input.before, input.after, &hints);
+    let Search {
+        mut by_identity,
+        mut pairs,
+        mut notes,
+        ties: mut limited_ties,
+    } = candidates_without(input.before, input.after, &hints);
     // [R104.3-4] A pair that the agent refused (`semilla pair refuse`) is no candidate: the two
     // items stay a removal and an addition, with the reason of the agent.
     for refusal in &input.step.agent.refusals {
@@ -726,6 +745,7 @@ pub(crate) fn plan(input: &StepInput, relations: bool) -> Plan {
             ));
         }
         pairs.retain(|pair| !refused(pair));
+        by_identity.retain(|pair| !refused(pair));
         for tie in &mut limited_ties {
             tie.retain(|pair| !refused(pair));
         }
@@ -740,7 +760,7 @@ pub(crate) fn plan(input: &StepInput, relations: bool) -> Plan {
     } else {
         Vec::new()
     };
-    let pairs_before = pairs.len() + limited_ties.iter().map(Vec::len).sum::<usize>();
+    let pairs_before = by_identity.len() + pairs.len() + limited_ties.iter().map(Vec::len).sum::<usize>();
     let relation_owns = |pair: &Candidate| {
         typed.iter().any(|(old, new)| {
             let exact = pair.old == *old && pair.new == *new;
@@ -752,11 +772,12 @@ pub(crate) fn plan(input: &StepInput, relations: bool) -> Plan {
         })
     };
     pairs.retain(|pair| !relation_owns(pair));
+    by_identity.retain(|pair| !relation_owns(pair));
     for tie in &mut limited_ties {
         tie.retain(|pair| !relation_owns(pair));
     }
     limited_ties.retain(|tie| tie.len() > 1);
-    let mut relation_owned = pairs.len() + limited_ties.iter().map(Vec::len).sum::<usize>() < pairs_before;
+    let mut relation_owned = by_identity.len() + pairs.len() + limited_ties.iter().map(Vec::len).sum::<usize>() < pairs_before;
     // [R90.8-1] A use that follows a pair is an anchor of the one map: the paths that the syntax
     // diff of the step changes (no rename map).
     let follows = if pairs.is_empty() {
@@ -764,11 +785,15 @@ pub(crate) fn plan(input: &StepInput, relations: bool) -> Plan {
     } else {
         followed_names(&semilla_syntax::diff(input.before, input.after, &semilla_syntax::Renames::default()))
     };
-    let (own, mut ties) = if pairs.is_empty() {
+    let (mut own, mut ties) = if pairs.is_empty() {
         (Vec::new(), Vec::new())
     } else {
         one_map(input.before, input.after, &pairs, &follows)
     };
+    // [R136-1] A pair of one item by its identity needs no similar text: its new body can have
+    // no part of the old body. Its items are in no candidate of the one map.
+    own.extend(by_identity.iter().cloned());
+    own.sort_by_key(|pair| (depth(&pair.old), pair.old.clone()));
     // The hints first: the checks of the form of a hint need no run.
     let mut map: Vec<Candidate> = own.clone();
     let mut options: BTreeMap<Candidate, usize> = BTreeMap::new();
@@ -875,7 +900,7 @@ pub(crate) fn plan(input: &StepInput, relations: bool) -> Plan {
         notes,
         templates,
         causes,
-        candidates: !pairs.is_empty() || !limited_ties.is_empty(),
+        candidates: !by_identity.is_empty() || !pairs.is_empty() || !limited_ties.is_empty(),
         gates,
         relation_owned,
     }
@@ -1286,12 +1311,18 @@ pub(crate) const NO_EVIDENCE_START: &str = "no reference follows the";
 /// have the limits of the search, so each removed item and each added item of one kind can
 /// pass the check of the map. The evidence is one of these:
 /// - the two declarations pass the similar score of the search;
+/// - the two items are one item by their identity (R136-1);
 /// - a reference follows a rename: a site of the site table that no edit has, or a site in
 ///   an edit whose new text has the new name;
 /// - a reference follows a move: a forced edit that the check of the pair explains (a `use`
 ///   line, a path).
 fn evidence(input: &StepInput, map: &[Candidate], outcome: &StepOutcome, pair: &Candidate) -> bool {
     if similarity(&input.before.items[&pair.old], &input.after.items[&pair.new]) >= crate::PAIR_THRESHOLD {
+        return true;
+    }
+    // [R136-1] One item by its identity of the compiler (an inherent method: its self type and
+    // its name) needs no similar text.
+    if paths::same_identity(&pair.old, input.before, input.after).contains(&pair.new.as_str()) {
         return true;
     }
     // The sites that do not follow: the places with the name in the old text of each edit of

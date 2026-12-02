@@ -1,0 +1,70 @@
+note: design 136 (form 5 of the audit, a known defect): an added variant of an enum; the header of the entry says `type change`, and its tag says `added`
+=== both Cargo.toml
+[package]
+name = "depot"
+version = "0.1.0"
+edition = "2021"
+=== both .gitignore
+/.semilla/
+=== old src/lib.rs
+pub enum Mode {
+    Slow,
+    Fast,
+}
+
+pub fn speed(mode: &Mode) -> u32 {
+    match mode {
+        Mode::Slow => 1,
+        Mode::Fast => 2,
+    }
+}
+=== new src/lib.rs
+pub enum Mode {
+    Slow,
+    Fast,
+    Turbo,
+}
+
+pub fn speed(mode: &Mode) -> u32 {
+    match mode {
+        Mode::Slow => 1,
+        Mode::Fast => 2,
+        Mode::Turbo => 4,
+    }
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
+    MIR changes with no claim: `depot::speed` (src/lib.rs:7): a type of the signature changes (the type `Mode` changes: `depot::Mode`: `enum Mode { }` → `enum Mode { }`): `#[same(depot::speed)] fn speed(mode_before: &before::depot::Mode, mode_after: &after::depot::Mode) -> bool { !(same(mode_before,… (128 characters more; `semilla expand --step 0` shows the full line) … fn speed_change() -> bool { … }` or `#[different(depot::speed)] fn speed_different() -> bool { … }`
+  changed lines: 2; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (2 statements); no proposal: 0 (0 hunks); changed nodes: 3 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 1 in entries (0 implicit), 0 in the section of R92.4-1
+  real edits:
+  item `depot::Mode::Turbo`:
+  ◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies; 2 nodes): variant `depot::Mode::Turbo` added: `Turbo` (the public API can change: a different crate can use the item) [added · code different]
+      proposed by Semilla, not confirmed by the agent: a new shape of the data: a field, a variant, or the members of a type change; Semilla does not derive the relation of the old and the new values; to confirm it: `s.added(after::depot::Mode::Turbo, "");`
+      affected bodies: depot::speed
+      through: `depot::speed` (1 body)
+      graph: +1 arrow
+      control flow: + arrow branch `mode` (src/lib.rs:8) → return (src/lib.rs:13) (depot::Mode::Turbo)
+      ! public API: the compare does not cover the code of a different crate
+  item `depot::speed`:
+  ◆ f2 add (Semilla; R90.2-3, 1 new MIR element): added match arm `Mode::Turbo => 4` at `depot::speed/S0/arm[2].pat` [semantics · code different]
+      proposed by Semilla, not confirmed by the agent: added code with no partner: the entries f1 name it; Semilla found no partner; to confirm it: `s.rewritten_in(after::depot::speed, |mode: &before::depot::Mode| match mode { before::depot::Mode::Slow => 1, before::depot::Mode::Fast => 2, }, |mode: &after::depot::Mode| match mode { after::depot::Mode::Slow => 1, after::depot::Mode::Fast => 2, after::depot::Mode::Turbo => 4, }, "");`
+      affected bodies: depot::speed
+      graph: no graph change of its own
+      equivalence: MIR changes
+  cover: each of the 2 changed line(s) is in a fact
+  map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  control flow: 1 body
+    depot::speed (src/lib.rs:7): graph changes: +1 arrow; MIR changes
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 2 proposed by Semilla (2 statements)
+=== positions
+◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies; 2 nodes): variant `depot::Mode::Turbo` added: `Turbo` (the public API can change: a different crate can use the item) [added · code different]
+    lines: src/lib.rs:4
+◆ f2 add (Semilla; R90.2-3, 1 new MIR element): added match arm `Mode::Turbo => 4` at `depot::speed/S0/arm[2].pat` [semantics · code different]
+    lines: src/lib.rs:11

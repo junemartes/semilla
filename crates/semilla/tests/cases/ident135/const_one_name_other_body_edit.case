@@ -1,0 +1,78 @@
+note: design 136 (form 4 of the audit): `BITS` changes and `bytes` (a use of `Block::BITS` only) changes by its own edit; the entry of `BITS` lists only `word` (no defect in this form)
+=== both Cargo.toml
+[package]
+name = "depot"
+version = "0.1.0"
+edition = "2021"
+=== both .gitignore
+/.semilla/
+=== old src/lib.rs
+pub const BITS: u32 = 8;
+
+pub struct Block;
+
+impl Block {
+    pub const BITS: u32 = 64;
+}
+
+pub fn bytes() -> u32 {
+    Block::BITS / 8
+}
+
+pub fn word() -> u32 {
+    BITS * 2
+}
+=== new src/lib.rs
+pub const BITS: u32 = 16;
+
+pub struct Block;
+
+impl Block {
+    pub const BITS: u32 = 64;
+}
+
+pub fn bytes() -> u32 {
+    Block::BITS / 4
+}
+
+pub fn word() -> u32 {
+    BITS * 2
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
+    MIR changes with no claim: `depot::bytes` (src/lib.rs:9): the full compare: `#[same(depot::bytes)] fn bytes_same() {}`; a difference: `#[change(depot::bytes)] fn bytes_change() -> bool { … }` or `#[different(depot::bytes)] fn bytes_different() -> bool { … }`
+    MIR changes with no claim: `depot::word` (src/lib.rs:13): the full compare: `#[same(depot::word)] fn word_same() {}`; a difference: `#[change(depot::word)] fn word_change() -> bool { … }` or `#[different(depot::word)] fn word_different() -> bool { … }`
+  changed lines: 4; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 4; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 4 (2 statements); no proposal: 0 (0 hunks); changed nodes: 2 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
+  real edits:
+  item `depot::BITS`:
+  ◆ f1 replace (Semilla; R120.7-1, a changed declaration with the same type by the compiler; the uses with a MIR change are its bodies): value of `depot::BITS` changed: 8 → 16 (the public API can change: a different crate can use the item) [semantics · code different]
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.head_changed(after::depot::BITS, "pub const BITS: u32 = 8;", "pub const BITS: u32 = 16;", "");`
+      affected bodies: depot::word
+      through: `depot::BITS` (1 body)
+      graph: same graph (the edit keeps the control flow)
+      ! public API: the compare does not cover the code of a different crate
+  item `depot::bytes`:
+  ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `8` → `4` at `depot::bytes/tail/rhs` [semantics · code different]
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.rewritten_in(after::depot::bytes, || 8, || 4, "");`
+      affected bodies: depot::bytes
+      graph: same graph (the edit keeps the control flow)
+      equivalence: MIR changes
+  cover: each of the 4 changed line(s) is in a fact
+  map check: 2 compiled difference(s): 1 direct, 1 indirect, 0 with no cause in the source; 0 mismatch(es)
+    indirect: `depot::word` (src/lib.rs:13): possible cause f1 (the body names a changed symbol)
+  control flow: 2 bodies
+    depot::bytes (src/lib.rs:9): same graph (the edit keeps the control flow); MIR changes
+    depot::word (src/lib.rs:13): same graph; reads a changed constant: `depot::BITS` (8 → 16); MIR changes
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no proposal; 4 proposed by Semilla (2 statements)
+=== positions
+◆ f1 replace (Semilla; R120.7-1, a changed declaration with the same type by the compiler; the uses with a MIR change are its bodies): value of `depot::BITS` changed: 8 → 16 (the public API can change: a different crate can use the item) [semantics · code different]
+    lines: src/lib.rs:1, src/lib.rs:-1
+◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `8` → `4` at `depot::bytes/tail/rhs` [semantics · code different]
+    lines: src/lib.rs:10, src/lib.rs:-10
