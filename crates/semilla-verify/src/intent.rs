@@ -204,20 +204,42 @@ pub(crate) fn change_facts(files: &[IntentFile]) -> Vec<String> {
 /// `removed`, and a claim with no reason. Each other text on Rust code is no statement of the
 /// language.
 pub(crate) fn form_change_facts(files: &[IntentFile]) -> std::collections::BTreeSet<String> {
-    // A call of the method form lowers to the function `GROUP__METHOD_N`: each method but
-    // `changed` has a check of its own (an item string of `added`, a construct, a manifest fact).
-    let method = |function: &str| {
-        let (_, call) = function.rsplit_once("__")?;
-        Some(call.rsplit_once('_')?.0.to_string())
-    };
     // A claim with no reason has no text of the agent: the claim (a property that the compiled
     // code checks) keeps the check of its place.
     let claim = |text: &str, function: &str| text.contains(&format!("=the claim `fn {function}` of the intent file `"));
     change_claims(files)
         .into_iter()
-        .filter(|(text, function)| method(function).is_some_and(|name| name != "changed") || claim(text, function))
+        .filter(|(text, function)| lowered_method(function).is_some_and(|name| name != "changed") || claim(text, function))
         .map(|(text, _)| text)
         .collect()
+}
+
+/// The method of a call of the method form: the call lowers to the function `GROUP__METHOD_N`.
+/// Each method but `changed` has a check of its own (an item string of `added`, a construct, a
+/// manifest fact).
+fn lowered_method(function: &str) -> Option<&str> {
+    let (_, call) = function.rsplit_once("__")?;
+    Some(call.rsplit_once('_')?.0)
+}
+
+/// The result and the check text of the claim line of a `#[change(P, reason = …)]` claim with no
+/// body. A form with a check of its own (R130-3, R130-4) is a hint: the line of its statement
+/// gives its result.
+fn sentence_check(function: &str) -> (IntentResult, &'static str) {
+    match lowered_method(function) {
+        Some("changed") | None => (
+            IntentResult::Stated,
+            "a sentence on a scope: Semilla does not check it; it explains each changed line of a file that is not Rust code in its scope that nothing else explains, and on Rust code it is not a statement of the language: it covers no line (R130-1)",
+        ),
+        Some("new_construct") => (
+            IntentResult::Hint,
+            "a new construct: Semilla checks that its place has an edit, and no form states its lines (R130-4); the line of its statement gives the result",
+        ),
+        Some(_) => (
+            IntentResult::Hint,
+            "a form with a check of its own: the line of its statement gives the result and the lines that it states",
+        ),
+    }
 }
 
 /// The `--change` fact of each `#[change(ITEM)]` claim, with the function of its claim.
@@ -886,7 +908,8 @@ pub(crate) fn apply(input: &StepInput, bodies: &impl BodyOracle, outcome: &mut S
                         }
                         // [R102.6-1] A sentence on a scope: stated, not checked (design 102).
                         ClaimKind::Change if is_sentence(claim) => {
-                            line(claim.kind.name(), claim.text(), &claim.place, IntentResult::Stated, "a sentence on a scope: Semilla does not check it; it explains each changed line of a file that is not Rust code in its scope that nothing else explains, and on Rust code it is not a statement of the language: it covers no line (R130-1)".into(), options);
+                            let (result, check) = sentence_check(&claim.func.name);
+                            line(claim.kind.name(), claim.text(), &claim.place, result, check.into(), options);
                         }
                         ClaimKind::Same | ClaimKind::Change | ClaimKind::Different => {
                             let at = asked.iter().position(|query| query.id == id);

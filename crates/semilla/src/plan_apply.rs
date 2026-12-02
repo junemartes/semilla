@@ -214,14 +214,13 @@ impl StepLines {
         let wrong = |status: &semilla_core::ClaimStatus| {
             !(status.is_verified() || status.is_pending() || matches!(status, semilla_core::ClaimStatus::NotChecked { .. }))
         };
-        lines.extend(report.agent_facts.iter().filter(|fact| fact.rejects()).map(|fact| {
-            format!(
-                "✗ fact {} of the agent is false: `--{} '{}'`",
-                fact.id,
-                fact.kind,
-                fact.options.join("', '")
-            )
-        }));
+        lines.extend(
+            report
+                .agent_facts
+                .iter()
+                .filter(|fact| fact.rejects())
+                .map(|fact| format!("✗ {}", fact.false_line())),
+        );
         lines.extend(
             report
                 .claims

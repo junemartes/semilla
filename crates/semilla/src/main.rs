@@ -164,7 +164,9 @@ enum Command {
         /// `new-attribute`, `changed-attribute`, `inactive-code`, `indirect-change`,
         /// `changed-macro`, `build-input`, `build-setting`, `manifest-key`, `package-setting`,
         /// `new-dependency`, `dependency-features`, `dependency-setting`, `other-file`. A changed
-        /// file of build code needs its own reason.
+        /// file of build code needs its own reason. A reason states no line of Rust code: on a
+        /// spotlight with a changed line of Rust code it confirms nothing (R130-1), and the form
+        /// of the edit confirms the spotlight.
         #[arg(long = "reason")]
         reasons: Vec<String>,
         /// Also print the change tree.
@@ -186,7 +188,7 @@ enum Command {
         #[arg(long = "early-map")]
         early_map: bool,
     },
-    /// Add facts of the agent to a stored step: `semilla fact --same '…' --change '…'`.
+    /// Add facts of the agent to a stored step: `semilla fact --intent FILE`, `--same '…'`.
     ///
     /// The step is the last stored step, or `--step N`. No build check runs again: the trees
     /// of the step do not change. A false fact stores nothing. With `--commit`, the step is a
@@ -202,14 +204,15 @@ enum Command {
         commit: Option<String>,
         /// The reason for a fact in the spotlight, `KEY=TEXT` (the keys that `semilla step`,
         /// `semilla status`, and `semilla tag` print), for a stored step or for the note of a
-        /// commit. A reason that belongs to no fact stores nothing.
+        /// commit. A reason that belongs to no fact stores nothing. A reason on Rust code
+        /// confirms nothing (R130-1).
         #[arg(long = "reason")]
         reasons: Vec<String>,
         /// `rename OLD NEW`, `move FROM TO`, `rewrite FROM => TO`, `extract BODY CALLEE`, or
         /// `inline BODY CALLEE` (see `semilla step --help`).
         #[arg(long = "same")]
         same: Vec<String>,
-        /// `ITEM[,ITEM]=TEXT` (see `semilla step --help`).
+        /// `FILE[,FILE]=TEXT`: a text on a file that is not Rust code (see `semilla step --help`).
         #[arg(long = "change")]
         change: Vec<String>,
         /// `PLACE[,PLACE]=NAME`: a tag, a name for a part of the step (see `semilla step --help`).

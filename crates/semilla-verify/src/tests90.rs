@@ -219,7 +219,11 @@ fn the_one_list_has_the_real_edits_first_grouped_by_item_and_the_coverage_line()
         "{text}"
     );
     // [R92.5-1] The line below the entry has the mark and the statement that states it.
-    assert!(text.contains("\n      not stated; to state it: --change 'demo::g=TEXT'\n"), "{text}");
+    // [R130-17] An item states its edit with a form: the line names no option `--change`.
+    assert!(
+        text.contains(&format!("\n      not stated; to state it: {}\n", semilla_core::report::EDIT_FORM)) && !text.contains("--change"),
+        "{text}"
+    );
     // A record of an earlier version (no kind) keeps the groups and the line of today.
     let mut old_map = map(1, &["f1"]);
     old_map.entries[0].kind = None;

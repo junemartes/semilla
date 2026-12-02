@@ -8788,8 +8788,12 @@ fn an_edit_in_code_that_no_configuration_compiles_needs_a_reason() {
     let out = run(repo, &["tag"], 0);
     assert!(out.contains("1 fact: 1 no compare (1 with a spotlight)"), "{out}");
 
-    // Negative: a comment in the dead module, and an edit in the file module that a checked
-    // configuration compiles. The step needs no reason.
+    a_comment_and_a_live_edit_need_no_reason(repo, file);
+}
+
+/// Negative: a comment in the dead module, and an edit in the file module that a checked
+/// configuration compiles. The step needs no reason.
+fn a_comment_and_a_live_edit_need_no_reason(repo: &Path, file: &str) {
     let now = std::fs::read_to_string(repo.join("crates/shop-core/src/lib.rs")).unwrap();
     write(
         repo,
@@ -12159,6 +12163,13 @@ fn facts_edits() -> Vec<(String, String)> {
     pairs.iter().map(|(find, replace)| (find.to_string(), replace.to_string())).collect()
 }
 
+/// The intent file of the facts of [`facts_edits`]: a construct for the new statements of
+/// `idle` (no form states an inserted statement) and the form of the new fee.
+const FACTS_INTENT: &str = "/// The idle path.\nfn idle(s: &mut Step) {\n    s.new_construct(\"shop_core::facts::idle\", \"an inserted statement of a body\", \"idle scales the value\");\n}\n\n/// The fee.\nfn fee(s: &mut Step) {\n    s.rewritten_in(after::shop_core::facts::inner::a, |x: u32| x + 1, |x: u32| x + 5, \"the fee is 5\");\n}\n";
+
+/// The group of the last edit of [`facts_edits`]: a `;` after the tail call has no form.
+const FACTS_TAIL: &str = "\n/// The tail.\nfn tail(s: &mut Step) {\n    s.new_construct(\"shop_core::facts::tail\", \"a tail expression that becomes a statement\", \"the tail is a statement\");\n}\n";
+
 /// A repository with the module `shop_core::facts` in the base commit, and the target in the
 /// working tree.
 fn facts_setup() -> common::TestDir {
@@ -12317,59 +12328,46 @@ fn the_fact_command_adds_facts_to_the_stored_step_with_no_second_build_check() {
         "{out}"
     );
     let build = session_steps(repo)[0]["build_check"].clone();
-    // The command `fact` adds facts. The build check does not run again: with a broken tool
-    // chain variable the command still passes, and the stored result of the check stays.
-    let output = semilla_env(
-        repo,
-        &[
-            "fact",
-            "--change",
-            "shop_core::facts::idle=idle scales the value",
-            "--change",
-            "inner=the fee is 5",
-        ],
-        &[("CARGO", "/nonexistent/cargo")],
-    );
+    // The command `fact` adds the statements of an intent file. The build check does not run
+    // again: with a broken tool chain variable the command still passes, and the stored result
+    // of the check stays. [R130-1] A statement is a form that Semilla checks, or a construct.
+    write(repo, ".semilla/intent/step.rs", FACTS_INTENT);
+    let output = semilla_env(repo, &["fact", "--intent", ".semilla/intent/step.rs"], &[("CARGO", "/nonexistent/cargo")]);
     let out = String::from_utf8_lossy(&output.stdout).into_owned();
     assert!(output.status.success(), "{out}{}", String::from_utf8_lossy(&output.stderr));
     assert!(
         out.starts_with(
-            "stored: 2 new fact(s) of the agent in step 0 \"use the method\"; no build check runs again (the trees of the step are the same)\n"
+            "stored: 1 new fact(s) of the agent in step 0 \"use the method\"; no build check runs again (the trees of the step are the same)\n"
         ) && !out.contains("build check:"),
         "{out}"
     );
-    assert!(out.contains("  ✓ a2 change: `shop_core::facts::idle` \"idle scales the value\" (holds: the behavior of existing code can change in each item; covers 2 fact(s) in 1 item(s) with 6 changed line(s))\n      places: shop_core::facts::idle/S0, shop_core::facts::idle/S1\n"), "{out}");
     assert!(
-        out.contains("  ✓ a3 change: `inner` \"the fee is 5\" (holds: ") && out.contains("changed nodes: ") && out.contains("remaining diff: "),
-        "{out}"
-    );
-    // R71.3-1: the one gap line has the two forms, so the output has no one command.
-    assert!(
-        (out.contains("to explain it: the check did not decide if the behavior changes: if it changes, --change 'shop_core::facts::tail=TEXT'")
-            || out.contains("remaining diff: "))
-            && !out.contains("to state them"),
+        out.contains("  s.new_construct at .semilla/intent/step.rs:3 (group `idle`, a1): new construct; no form states its 6 changed line(s): ")
+            && out.contains("  s.rewritten_in at .semilla/intent/step.rs:8 (group `fee`, a2): the form holds; ")
+            && out.contains("remaining diff: 0 hunk(s), 0 of 18 changed line(s) with no proposal; "),
         "{out}"
     );
     let step = session_steps(repo)[0].clone();
     assert_eq!(step["build_check"], build);
-    assert_eq!(
-        step["agent"],
-        serde_json::json!({"same": ["rewrite $a.total => $a.total()"], "change": ["shop_core::facts::idle=idle scales the value", "inner=the fee is 5"]})
+    assert_eq!(step["agent"]["same"], serde_json::json!(["rewrite $a.total => $a.total()"]));
+    assert!(
+        step["agent"]["intent"][0]["text"]
+            .as_str()
+            .is_some_and(|text| text.starts_with(FACTS_INTENT)),
+        "{step}"
     );
-    // Negative: a false fact stores nothing, with the exit code 1 and the cause.
-    let (code, out) = tree_mode(
-        repo,
-        &[
-            "fact",
-            "--change",
-            "shop_core::facts::Cart=the cart changes",
-            "--change",
-            "shop_core::facts::tail=the tail is a statement",
-        ],
-    );
+    // Negative: a false statement stores nothing, with the exit code 1 and the cause.
+    let cart = FACTS_INTENT.replace("shop_core::facts::idle\", \"an", "shop_core::facts::Cart\", \"an");
+    write(repo, ".semilla/intent/step.rs", &cart);
+    let (code, out) = tree_mode(repo, &["fact", "--intent", ".semilla/intent/step.rs"]);
     assert_eq!(code, Some(1), "{out}");
-    assert!(out.starts_with("rejected: no fact is added to step 0 \"use the method\"\n  ✗ fact a4 of the agent is false: `--change 'shop_core::facts::Cart=the cart changes'`\n"), "{out}");
-    assert!(out.contains("      Semilla sees no edit in `shop_core::facts::Cart`\n"), "{out}");
+    // [R130-17] The head names the statement of the intent file, not an option.
+    assert!(
+        out.starts_with("rejected: no fact is added to step 0 \"use the method\"\n  ✗ fact a1 of the agent is false: a statement of an intent file (its line below gives the cause)\n")
+            && out.contains("  s.new_construct at .semilla/intent/step.rs:3 (group `idle`, a1): false")
+            && !out.contains("--change"),
+        "{out}"
+    );
     assert_eq!(session_steps(repo)[0], step);
     // A form that is not valid, a step that does not exist, and a command with no fact: exit code 2.
     for (args, cause) in [
@@ -12377,17 +12375,20 @@ fn the_fact_command_adds_facts_to_the_stored_step_with_no_second_build_check() {
             &["fact", "--same", "swap a b"][..],
             "the forms are `rename OLD NEW`, `move FROM TO`, `rewrite FROM => TO`, `extract BODY CALLEE`, and `inline BODY CALLEE`",
         ),
-        (&["fact", "--step", "4", "--change", "inner=x"][..], "step 4"),
+        (&["fact", "--step", "4", "--intent", ".semilla/intent/step.rs"][..], "step 4"),
         (&["fact"][..], "--same"),
     ] {
         let (code, out) = tree_mode(repo, args);
         assert!(code == Some(2) && out.contains(cause), "{args:?}: {code:?} {out}");
     }
     assert_eq!(session_steps(repo)[0], step);
-    // The last gap: the list is empty.
-    let (code, out) = tree_mode(repo, &["fact", "--change", "shop_core::facts::tail=the tail is a statement"]);
+    // The last edit: a construct on `tail`.
+    write(repo, ".semilla/intent/step.rs", &format!("{FACTS_INTENT}{FACTS_TAIL}"));
+    let (code, out) = tree_mode(repo, &["fact", "--intent", ".semilla/intent/step.rs"]);
     assert!(
-        code == Some(0) && out.contains("changed nodes: ") && !out.contains("\n  f6: not stated ("),
+        code == Some(0)
+            && out.contains("  a3 new construct on `shop_core::facts::tail`: no form states its 2 changed lines; ")
+            && out.contains("remaining diff: 0 hunk(s), 0 of 18 changed line(s) with no proposal; "),
         "{out}"
     );
 
@@ -12399,7 +12400,13 @@ fn the_fact_command_adds_facts_to_the_stored_step_with_no_second_build_check() {
 /// in the same order.
 fn record_has_the_agent_facts(repo: &Path) {
     let (_, status) = tree_mode(repo, &["status"]);
-    assert!(status.contains("  ✓ a1 same: rewrite `$a.total` => `$a.total()` (the form holds: 3 site(s) have exactly this edit. Semilla does not check that the behavior is the same)\n  ✓ a2 change: `shop_core::facts::idle` \"idle scales the value\" (holds: ") && status.contains("\n  remaining diff: ") && !status.contains("  ? "), "{status}");
+    assert!(
+        status.contains("  ✓ a1 change: `shop_core::facts::idle` \"idle scales the value\" (holds: ")
+            && status.contains("  ✓ a4 same: rewrite `$a.total` => `$a.total()` (the form holds: 3 site(s) have exactly this edit. Semilla does not check that the behavior is the same)\n")
+            && status.contains("\n  remaining diff: ")
+            && !status.contains("  ? "),
+        "{status}"
+    );
     // `status --verbose` has the order of design 48.3: the agent facts with the facts below
     // them (origin `stated`), then the facts that Semilla filled in (origin `derived`).
     let (_, verbose) = tree_mode(repo, &["status", "--verbose"]);
@@ -12407,19 +12414,20 @@ fn record_has_the_agent_facts(repo: &Path) {
     assert!(
         at(
             "  facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):"
-        ) < at("  ✓ a1 same: ")
-            && at("  ✓ a1 same: ") < at("      entries, in the list below: f1")
-            && at("      entries, in the list below: f1") < at("  ✓ a2 change: ")
-            && at("  ✓ a2 change: ") < at("  ◆ f1 replace (a1; "),
+        ) < at("  ✓ a1 change: ")
+            && at("  ✓ a1 change: ") < at("      entries, in the list below: f3, f4")
+            && at("      entries, in the list below: f3, f4") < at("  ✓ a4 same: ")
+            && at("  ✓ a4 same: ") < at("      entries, in the list below: f1, f2")
+            && at("      entries, in the list below: f1, f2") < at("  ◆ f1 replace (a4; "),
         "{verbose}"
     );
     // Design 90: one list of the entries, the real edits first, grouped by item.
-    let moved = "  ◆ f6 replace (a4; R90.2-2, 2 changed MIR elements): moved call: `drop(x)` → `drop(x);`";
+    let moved = "  ◆ f6 replace (a3; R90.2-2, 2 changed MIR elements): moved call: `drop(x)` → `drop(x);`";
     assert!(
         at("  real edits:\n") < at(moved) && at(moved) < at("  ◆ f7 replace (Semilla; "),
         "{verbose}"
     );
-    assert!(verbose.contains(&format!("  ◆ f3 add (a2; R90.2-3, 5 new MIR elements): added `let` [1] at `shop_core::facts::idle/S0` [semantics · code different]\n        [1] {LONG_LET}\n")), "{verbose}");
+    assert!(verbose.contains(&format!("  ◆ f3 add (a1; R90.2-3, 5 new MIR elements): added `let` [1] at `shop_core::facts::idle/S0` [semantics · code different]\n        [1] {LONG_LET}\n")), "{verbose}");
     // The review has the same order, with the origin of each fact.
     let md = repo.join(".semilla/review.md");
     tree_mode(repo, &["review", "--md", md.to_str().unwrap()]);
@@ -12437,9 +12445,9 @@ fn record_has_the_agent_facts(repo: &Path) {
     assert!(
         at("#### Facts of the agent (4)")
             < at(
-                "✓ a1 same: rewrite `$a.total` =&gt; `$a.total()` (the form holds: 3 site(s) have exactly this edit. Semilla does not check that the behavior is the same)"
+                "✓ a4 same: rewrite `$a.total` =&gt; `$a.total()` (the form holds: 3 site(s) have exactly this edit. Semilla does not check that the behavior is the same)"
             )
-            && at("f1 replace (a1; ") < at("f7 replace (Semilla; "),
+            && at("f1 replace (a4; ") < at("f7 replace (Semilla; "),
         "{report}"
     );
     // Design 54.12: the HTML export has the same words for the `rewrite` fact, and a `change`
@@ -12459,11 +12467,11 @@ fn record_has_the_agent_facts(repo: &Path) {
     );
     let (code, tag) = tree_mode(repo, &["tag"]);
     assert_eq!(code, Some(0), "{tag}");
-    assert!(tag.contains("  ✓ a1 same: rewrite `$a.total` => `$a.total()` (the form holds: 3 site(s) have exactly this edit. Semilla does not check that the behavior is the same)\n") && tag.contains("  ✓ a4 change: `shop_core::facts::tail` \"the tail is a statement\" (holds: ") && tag.contains("remaining diff: ") && !tag.contains("to state it"), "{tag}");
+    assert!(tag.contains("  ✓ a4 same: rewrite `$a.total` => `$a.total()` (the form holds: 3 site(s) have exactly this edit. Semilla does not check that the behavior is the same)\n") && tag.contains("  ✓ a3 change: `shop_core::facts::tail` \"the tail is a statement\" (holds: ") && tag.contains("remaining diff: ") && !tag.contains("to state it"), "{tag}");
     // The result of the tagged commit comes from the stored record.
     let (_, status) = tree_mode(repo, &["status", "HEAD"]);
     assert!(
-        status.contains("  ✓ a2 change: `shop_core::facts::idle` \"idle scales the value\" (holds: "),
+        status.contains("  ✓ a1 change: `shop_core::facts::idle` \"idle scales the value\" (holds: "),
         "{status}"
     );
 }
@@ -12505,18 +12513,25 @@ fn a_false_fact_of_the_agent_rejects_the_step_and_hides_no_edit() {
     for id in [1, 3, 4, 5, 6, 7] {
         assert_eq!(out.matches(&format!("◆ f{id} ")).count(), 1, "f{id}: {out}");
     }
-    // The command to run again has the fact that holds, and not the false facts.
+    // The command to run again has the fact that holds, and not the false facts. [R130-1] It
+    // has no removed text on Rust code: no printed line names the option `--change`.
     assert!(
         out.trim_end()
-            .ends_with("semilla step 'use the method' --same 'rewrite $a.total => $a.total()'"),
+            .ends_with("semilla step 'use the method' --same 'rewrite $a.total => $a.total()'")
+            && !out.contains("--change"),
         "{out}"
     );
     assert!(
         !repo.join(".semilla/session.json").exists() || session_steps(repo).is_empty(),
         "a rejected step stores nothing"
     );
-    // A path with two matches: the candidates.
-    let (code, out) = tree_mode(repo, &["step", "use the method", "--change", "a=the fee"]);
+    // A path with two matches: the candidates (the place of a construct, R130-13).
+    write(
+        repo,
+        ".semilla/intent/step.rs",
+        "/// The fee.\nfn fee(s: &mut Step) {\n    s.new_construct(\"a\", \"a new fee\", \"the fee\");\n}\n",
+    );
+    let (code, out) = tree_mode(repo, &["step", "use the method", "--intent", ".semilla/intent/step.rs"]);
     assert_eq!(code, Some(1), "{out}");
     assert!(
         out.contains("      `a` names 2 items: give more of the path\n      candidates: `shop_core::facts::a`, `shop_core::facts::inner::a`\n"),
@@ -12541,9 +12556,19 @@ fn a_false_fact_of_the_agent_rejects_the_step_and_hides_no_edit() {
     }
     let (code, out) = tree_mode(repo, &["step", "use the method", "--change", "shop_core::facts::a"]);
     assert!(code == Some(2) && out.contains("ITEM[,ITEM]=TEXT"), "{code:?} {out}");
-    // Negative: the command of the last line is accepted, and a new item gets a note.
+    new_item_of_an_intent_file_is_its_entry(repo);
+}
+
+/// Negative: the command of the last line is accepted, and a new item of an intent file is the
+/// entry of its statement.
+fn new_item_of_an_intent_file_is_its_entry(repo: &Path) {
     let fresh = format!("{}pub fn fresh() -> u32 {{\n    7\n}}\n", facts_target());
     write(repo, "crates/shop-core/src/facts.rs", &fresh);
+    write(
+        repo,
+        ".semilla/intent/step.rs",
+        "/// The new function.\nfn fresh(s: &mut Step) {\n    s.added(after::shop_core::facts::fresh, \"a new function\");\n}\n",
+    );
     let (code, out) = tree_mode(
         repo,
         &[
@@ -12551,14 +12576,17 @@ fn a_false_fact_of_the_agent_rejects_the_step_and_hides_no_edit() {
             "use the method",
             "--same",
             "rewrite $a.total => $a.total()",
-            "--change",
-            "fresh=a new function",
+            "--intent",
+            ".semilla/intent/step.rs",
         ],
     );
     assert_eq!(code, Some(0), "{out}");
-    // [R92.5-1] The new item is a place of the fact: the fact names its entry.
-    assert!(out.contains("  ✓ a2 change: `fresh` \"a new function\" (holds: no reject)\n      places: shop_core::facts::fresh\n      note: Semilla shows `shop_core::facts::fresh` as added: the fact covers no existing code\n"), "{out}");
-    assert!(has_entry(&out, "add", "a2", "added `shop_core::facts::fresh`"), "{out}");
+    // [R92.5-1] The new item is a place of the statement: the statement names its entry.
+    assert!(
+        out.contains("  s.added at .semilla/intent/step.rs:3 (group `fresh`, i1): the form holds; only it explains 3 changed line(s): "),
+        "{out}"
+    );
+    assert!(has_entry(&out, "add", "i1", "added `shop_core::facts::fresh`"), "{out}");
 }
 
 // rule- R54.3-4
@@ -12665,52 +12693,67 @@ fn the_mcp_tools_and_a_plan_step_take_the_facts_of_the_agent() {
     );
     assert_eq!(
         session_steps(repo)[0]["agent"],
-        serde_json::json!({"same": ["rewrite $a.total => $a.total()"], "change": ["shop_core::facts::idle=idle scales the value"]})
+        serde_json::json!({"same": ["rewrite $a.total => $a.total()"]})
     );
 }
 
-/// Writes a replay plan with one step: the edits of `facts_edits`, the fact `same`, and one
-/// `change` fact.
+/// Writes a replay plan with one step: the edits of `facts_edits` and the fact `same`.
 fn write_facts_plan(repo: &Path, same: &str) {
     let edits: Vec<serde_json::Value> = facts_edits()
         .iter()
         .map(|(find, replace)| serde_json::json!({"file": "crates/shop-core/src/facts.rs", "find": find, "replace": replace}))
         .collect();
-    let plan = serde_json::json!({"steps": [{"intent": "use the method", "same": [same], "change": ["shop_core::facts::idle=idle scales the value"], "edits": edits}]});
+    let plan = serde_json::json!({"steps": [{"intent": "use the method", "same": [same], "edits": edits}]});
     std::fs::write(repo.join(".semilla/plan.json"), serde_json::to_string_pretty(&plan).unwrap()).unwrap();
 }
 
-/// The MCP tools `step`, `fact`, and `results` take the facts of the agent.
+/// The MCP tools `step`, `fact`, and `results` take the facts of the agent: the options and the
+/// intent files (`intent_files` of `step`, `intent` of `fact`).
 fn mcp_tools_take_the_facts(repo: &Path) {
     let env = [];
+    let construct = |item: &str| {
+        format!(
+            "/// The edit.\nfn edit(s: &mut Step) {{\n    s.new_construct(\"{item}\", \"an inserted statement of a body\", \"the value changes\");\n}}\n"
+        )
+    };
+    write(repo, ".semilla/intent/cart.rs", &construct("shop_core::facts::Cart"));
+    write(repo, ".semilla/intent/idle.rs", &construct("shop_core::facts::idle"));
     let calls = mcp_calls_env(
         repo,
         &[
             (
                 "step",
-                serde_json::json!({"intent": "use the method", "same": ["rewrite $a.total => $a.total()"], "change": ["facts::Cart=the cart changes"]}),
+                serde_json::json!({"intent": "use the method", "same": ["rewrite $a.total => $a.total()"], "intent_files": [".semilla/intent/cart.rs"]}),
             ),
             (
                 "step",
                 serde_json::json!({"intent": "use the method", "same": ["rewrite $a.total => $a.total()"]}),
             ),
-            ("fact", serde_json::json!({"change": ["shop_core::facts::idle=idle scales the value"]})),
-            (
-                "fact",
-                serde_json::json!({"step": 0, "change": ["shop_core::facts::Cart=the cart changes"]}),
-            ),
+            ("fact", serde_json::json!({"intent": [".semilla/intent/idle.rs"]})),
+            ("fact", serde_json::json!({"step": 0, "intent": [".semilla/intent/cart.rs"]})),
             ("results", serde_json::json!({})),
         ],
         &env,
     );
     assert!(
-        calls[0].1 && calls[0].0.contains("rejected: step 0") && calls[0].0.contains("fact a2 of the agent is false"),
+        calls[0].1
+            && calls[0].0.contains("rejected: step 0")
+            && calls[0]
+                .0
+                .contains("of the agent is false: a statement of an intent file (its line below gives the cause)")
+            && calls[0]
+                .0
+                .contains("s.new_construct at .semilla/intent/cart.rs:3 (group `edit`, a1): false"),
         "{}",
         calls[0].0
     );
     assert!(!calls[1].1 && calls[1].0.contains("accepted: step 0") && calls[1].0.contains("✓ a1 same: rewrite `$a.total` => `$a.total()` (the form holds: 3 site(s) have exactly this edit. Semilla does not check that the behavior is the same)"), "{}", calls[1].0);
     assert!(
-        !calls[2].1 && calls[2].0.contains("stored: 1 new fact(s) of the agent in step 0") && calls[2].0.contains("✓ a2 change: "),
+        !calls[2].1
+            && calls[2].0.contains("stored: 1 new fact(s) of the agent in step 0")
+            && calls[2]
+                .0
+                .contains("s.new_construct at .semilla/intent/idle.rs:3 (group `edit`, a1): new construct; "),
         "{}",
         calls[2].0
     );
@@ -12720,7 +12763,8 @@ fn mcp_tools_take_the_facts(repo: &Path) {
         calls[3].0
     );
     assert!(
-        calls[4].0.contains("✓ a2 change: `shop_core::facts::idle`") && calls[4].0.contains("remaining diff: 0 hunk(s), 0 of 18 changed line(s)"),
+        calls[4].0.contains("change: `shop_core::facts::idle` \"the value changes\" (holds: ")
+            && calls[4].0.contains("remaining diff: 0 hunk(s), 0 of 18 changed line(s)"),
         "{}",
         calls[4].0
     );
@@ -12794,7 +12838,13 @@ fn a_tag_groups_the_facts_of_a_step_and_changes_no_fact() {
     );
     // [R92.5-1] The line "not stated" of an entry is in the group of its tag (design 92).
     let tagged_at = out.find("  tag `method calls` (").unwrap_or_else(|| panic!("{out}"));
-    assert!(out[tagged_at..].split("\n  tag `").next().is_some_and(|group| group.contains("proposed by Semilla, not confirmed by the agent: a new shape of the control flow") || group.contains("; to state it: the check did not decide if the behavior changes: if it changes, --change 'shop_core::facts::a,shop_core::facts::b,shop_core::facts::d=TEXT'; if it does not change, --same 'rewrite $a.total => $a.total()' (one statement for 3 places: f1)\n")), "{out}");
+    assert!(
+        out[tagged_at..]
+            .split("\n  tag `")
+            .next()
+            .is_some_and(|group| group.contains("proposed by Semilla, not confirmed by the agent: a new shape of the control flow")),
+        "{out}"
+    );
     assert!(out.contains("\n  cover: each of the 18 changed line(s) is in a fact\n"), "{out}");
     // A tag does not replace a fact: each fact line and each gap line of the step with no
     // tag is in the output one time, and the stored facts are equal.
@@ -12873,15 +12923,10 @@ fn bad_tags_store_no_step(repo: &Path, file: &str) {
 fn fact_command_adds_a_tag(repo: &Path, file: &str) {
     // `semilla fact --tag` adds a tag to the stored step. A fact of two tags shows in the
     // first tag; the second tag names it.
+    write(repo, ".semilla/intent/step.rs", FACTS_INTENT);
     let (code, out) = tree_mode(
         repo,
-        &[
-            "fact",
-            "--tag",
-            &format!("{file}:+29,1=tail"),
-            "--change",
-            "shop_core::facts::idle=idle scales the value",
-        ],
+        &["fact", "--tag", &format!("{file}:+29,1=tail"), "--intent", ".semilla/intent/step.rs"],
     );
     assert_eq!(code, Some(0), "{out}");
     assert!(

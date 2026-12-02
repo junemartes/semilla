@@ -14791,15 +14791,14 @@ fn run_agent(before: &str, after: &str, same: &[&str], change: &[&str]) -> StepR
 /// is a new construct of an intent file: the form with the check of a place (the resolution of
 /// a loose path, a module, or a file) on Rust code.
 fn agent_step(same: &[&str], places: &[&str]) -> Step {
+    use std::fmt::Write as _;
     let mut step = step(Vec::new());
     step.syntax_only = true;
-    let calls: String = places
-        .iter()
-        .map(|text| {
-            let (place, why) = text.split_once('=').unwrap_or((text, ""));
-            format!("    s.new_construct({place:?}, \"a construct\", {why:?});\n")
-        })
-        .collect();
+    let calls = places.iter().fold(String::new(), |mut calls, text| {
+        let (place, why) = text.split_once('=').unwrap_or((text, ""));
+        let _ = writeln!(calls, "    s.new_construct({place:?}, \"a construct\", {why:?});");
+        calls
+    });
     step.agent = semilla_core::AgentFacts {
         same: same.iter().map(std::string::ToString::to_string).collect(),
         intent: if places.is_empty() {

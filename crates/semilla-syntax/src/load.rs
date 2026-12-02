@@ -597,7 +597,9 @@ impl Workspace {
                     outside: false,
                 };
                 let added: Vec<String> = workspace.parsed_files.difference(&known).cloned().collect();
-                added.iter().for_each(|rel| walk_includes(root, rel, &code, &mut workspace));
+                for rel in &added {
+                    walk_includes(root, rel, &code, &mut workspace);
+                }
             }
         }
         // The other targets (the build scripts) are Rust code that the loader does not parse

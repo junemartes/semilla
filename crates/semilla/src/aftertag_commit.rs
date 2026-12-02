@@ -45,7 +45,7 @@ impl<'a> CommitPlace<'a> {
         let short = self.short;
         if added.is_empty() && tags.is_empty() && reasons.is_empty() {
             bail!(
-                "give a reason, a fact, or a tag: `semilla fact --commit {short} --reason 'KEY=TEXT'`, `--same '…'`, `--change 'ITEM=TEXT'`, or `--tag 'PLACE=NAME'`"
+                "give a reason, a fact, or a tag: `semilla fact --commit {short} --reason 'KEY=TEXT'`, `--same '…'`, `--change 'FILE=TEXT'` (a file that is not Rust code), or `--tag 'PLACE=NAME'`"
             );
         }
         if let Err(message) = semilla_verify::agent::check_form(added) {
@@ -97,15 +97,7 @@ impl<'a> CommitPlace<'a> {
         let mut text = String::new();
         put_line(&mut text, &format!("rejected: nothing is added to the note of commit {}", self.short));
         for fact in false_facts {
-            put_line(
-                &mut text,
-                &format!(
-                    "  ✗ fact {} of the agent is false: `--{} '{}'`",
-                    fact.id,
-                    fact.kind,
-                    fact.options.join("', '")
-                ),
-            );
+            put_line(&mut text, &format!("  ✗ {}", fact.false_line()));
         }
         for line in lines {
             put_line(&mut text, line);

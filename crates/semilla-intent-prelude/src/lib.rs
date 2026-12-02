@@ -54,8 +54,10 @@
 //! (the feature `extra`); `--features extra` on `semilla step` checks it".
 //!
 //! A spotlight (a change that Semilla does not check, such as a build setting) is a proposal: it
-//! never rejects a step. Its reason confirms it: [`Step::reason_for`] in the file, or the option
-//! `--reason 'KEY=TEXT'`, with the key that the output prints after "it needs a reason:".
+//! never rejects a step. A spotlight with a changed line of Rust code prints the form of its
+//! edit: the form confirms it. Each other spotlight (a file mode, a file that is not Rust code)
+//! prints [`Step::reason_for`]: the reason confirms it, in the file or with the option
+//! `--reason 'KEY=TEXT'`. A reason on Rust code confirms nothing (R130-1): it states no line.
 //!
 //! A body holds only these calls. An `if`, a loop, a `let`, a call of a helper, or a macro is an
 //! error (`S0140`): Semilla reads this file and does not run it.

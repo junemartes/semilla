@@ -2092,6 +2092,22 @@ fn wanted_result(form: &str) -> &'static str {
     }
 }
 
+/// [R130-17] A printed command (to run again, to state it, a hint) gives the option `--change`
+/// only for a file that is not Rust code: a text on Rust code is removed (R130-1). A key with a
+/// path (`::`) or a `.rs` file is a printed removed option.
+fn removed_option_problems(output: &str, state: &str) -> Vec<String> {
+    output
+        .split("--change '")
+        .skip(1)
+        .filter_map(|rest| rest.split_once('=').map(|(key, _)| key))
+        .filter(|key| {
+            key.split(',')
+                .any(|part| part.contains("::") || Path::new(part).extension().is_some_and(|ext| ext.eq_ignore_ascii_case("rs")))
+        })
+        .map(|key| format!("{state}: a printed command has a removed option (R130-1): `--change '{key}=…'`"))
+        .collect()
+}
+
 /// [R130-5] Property 17 (the printed forms): each statement that the output prints is pasted,
 /// with a reason, into one intent file, and `semilla remaining --intent FILE --step 0` gives
 /// its wanted result for each one ([`wanted_result`]). No printed statement is a text on Rust
@@ -3334,6 +3350,9 @@ fn check(case: &Case) -> Result<Outcome, String> {
             work.fail("closure_templates", problem);
         }
         for problem in method_hint_problems(&mut work, &first, &output, state, step.code == 0)? {
+            work.fail("templates", problem);
+        }
+        for problem in removed_option_problems(&output, state) {
             work.fail("templates", problem);
         }
         // Property 19 (R102.8-1, R102.7-1): each changed line is in exactly one group, and the

@@ -1397,6 +1397,10 @@ pub struct AgentFact {
     /// behavior: each item resolves and has an edit.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub kept_only: bool,
+    /// [R130-17] The fact is a form of an intent file with a check of its own (a new construct,
+    /// a fact of a manifest, an item string): no option of the command gives it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub from_form: bool,
     /// The text of the check result: what holds, or the cause of a false fact.
     pub result: String,
     /// The lines below the result: a note, a candidate, or what Semilla sees in an item.
@@ -1433,7 +1437,35 @@ pub struct AgentFact {
 /// [R119-6] The start of the result of a fact that Semilla cannot check.
 pub const NOT_CHECKED: &str = "not checked: ";
 
+/// [R130-1] The result of a text on Rust code: it is not a statement of the language.
+pub const REMOVED_FACT: &str = "removed: a text on Rust code is not a statement of the language (R130-1)";
+
 impl AgentFact {
+    /// [R130-1] True for a text on Rust code: it states nothing, and a command to run again
+    /// omits its option.
+    #[must_use]
+    pub fn removed(&self) -> bool {
+        self.result == REMOVED_FACT
+    }
+
+    /// The line of a false fact in the head of a reject: the option that gives the fact, or
+    /// (R130-17) the statement of an intent file, whose own line gives the cause.
+    #[must_use]
+    pub fn false_line(&self) -> String {
+        if self.from_form {
+            format!(
+                "fact {} of the agent is false: a statement of an intent file (its line below gives the cause)",
+                self.id
+            )
+        } else {
+            format!(
+                "fact {} of the agent is false: `--{} '{}'`",
+                self.id,
+                self.kind,
+                self.options.join("', '")
+            )
+        }
+    }
     /// The mark of the fact in an output: `✓` (holds), `…` (its name waits for the front end,
     /// R112.2-5, or it is not checked, R119-6), or `✗` (false).
     #[must_use]
@@ -2191,15 +2223,11 @@ impl StepReport {
                 format!("{}{others}", gap.suggestion())
             }
             (None, Some(template)) => format!("`{template}`"),
-            (None, None) => {
-                let target = fact
-                    .at
-                    .as_ref()
-                    .map(|at| at.item.clone())
-                    .or_else(|| fact.file.clone())
-                    .unwrap_or_default();
-                format!("--change '{}=TEXT'", target.replace('\'', "'\\''"))
-            }
+            // [R130-1] An item states its edit with a form; a text states only a file.
+            (None, None) => match (&fact.at, &fact.file) {
+                (None, Some(file)) => format!("--change '{}=TEXT'", file.replace('\'', "'\\''")),
+                _ => EDIT_FORM.to_string(),
+            },
         };
         Some(format!("not stated{lines}; to state it: {statement}"))
     }

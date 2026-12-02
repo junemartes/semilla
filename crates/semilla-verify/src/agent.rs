@@ -1602,7 +1602,7 @@ impl<'a> Check<'a> {
 }
 
 /// [R130-1] The result of a text on Rust code.
-pub(crate) const REMOVED: &str = "removed: a text on Rust code is not a statement of the language (R130-1)";
+pub(crate) const REMOVED: &str = semilla_core::report::REMOVED_FACT;
 
 /// The result of a fact `change` whose place has only edits that keep the behavior.
 pub(crate) const KEPT_BEHAVIOR: &str = "false: the tag `change` does not agree with the edit that Semilla sees";
@@ -1838,6 +1838,7 @@ pub(crate) fn apply(input: &StepInput, outcome: &mut StepOutcome) {
             text: items.iter().map(|item| format!("`{}`", plain(item))).collect::<Vec<_>>().join(", "),
             sentences: vec![sentence],
             options: vec![text.clone()],
+            from_form: forms.contains(text),
             ..Default::default()
         };
         let mut covered = check.change(&items, &mut result);
