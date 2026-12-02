@@ -64,7 +64,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::store::BASE`:
   ◆ f1 replace (Semilla; R120.7-1, a changed declaration with the same type by the compiler; the uses with a MIR change are its bodies): value of `shop::store::BASE` changed: 1 → 2 (the public API can change: a different crate can use the item) [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.new_construct("shop::store::BASE", "value of 'shop::store::BASE' changed: 1 → 2", "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.head_changed(after::shop::store::BASE, "pub const BASE: u32 = 1;", "pub const BASE: u32 = 2;", "");`
       affected bodies: shop::list::fill
       through: `shop::store::BASE` (1 body)
       graph: same graph (the edit keeps the control flow)
@@ -82,7 +82,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   syntax only:
   item `shop::extern crate alloc`:
   ◆ f5 add, syntax only (Semilla; R90.2-6, no MIR element; the matcher): added `shop::extern crate alloc` [added · no code]
-      proposed by Semilla, not confirmed by the agent: syntax only: no MIR element (added); Semilla found no partner; to confirm it: `s.new_construct("shop::extern crate alloc", "added 'shop::extern crate alloc'", "");`
+      proposed by Semilla, not confirmed by the agent: syntax only: no MIR element (added); Semilla found no partner; to confirm it: `s.added("shop::extern crate alloc", "");`
   item `shop::store::use#0`:
   ◆ f2 delete, syntax only (Semilla; R90.2-6, no MIR element; the matcher): removed `use` line: `pub use std::vec::Vec;` in `shop::store` (the public names are the same) [import · code equal]
       follows the uses of its names: a `use` line that changes only because other entries add or remove the uses of its names (a new form of the `use` lines: each name of the line stays imported in its module)

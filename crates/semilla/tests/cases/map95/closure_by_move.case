@@ -39,7 +39,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: … 1 more (semilla expand --step 0)
       equivalence: equivalent alone (proved by equal MIR); the body: MIR changes
   ◆ f2 replace (Semilla; R90.2-2, 4 changed MIR elements): changed expression `a.wrapping_add(s.len())` → `move |x: usize| x.wrapping_add(s.len())` at `depot::total/S0/init` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 2 point(s) go away and 4 point(s) come in (graph: +1 body, +2 calls moved in, +1 return, −2 calls moved out, +3 arrows, −3 arrows); to confirm it: `s.new_construct("depot::total", "changed expression 'a.wrapping_add(s.len())' → 'move |x: usize| x.wrapping_add(s.len())' at 'depot::total/S0/init'", "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 2 point(s) go away and 4 point(s) come in (graph: +1 body, +2 calls moved in, +1 return, −2 calls moved out, +3 arrows, −3 arrows); to confirm it: `s.body_changed(after::depot::total, "{ let n = a … n …", "{ let part = move |x: usize| x … let n = part(a); n …", "");`
       affected bodies: depot::total (with 2 other edits of this body)
       graph: +1 body, +2 calls moved in, +1 return, −2 calls moved out, +3 arrows, −3 arrows
       control flow: moved call `String::len` (src/lib.rs:-2) to `depot::total::{closure#0}`: return → call `num::<impl usize>::wrapping_add`
@@ -48,7 +48,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: + graph of `depot::total::{closure#0} move |x: usize| x.wrapping_add(s.len())`: 4 points, 3 arrows (semilla expand --step 0)
       equivalence: not checked alone (the variant with only this edit does not compile); the body: MIR changes
   ◆ f3 replace (Semilla; R90.2-2, 3 changed MIR elements): added `let` `let n = part(a);` at `depot::total/S1` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 1 point(s) come in (graph: +1 call (`part`), +2 arrows); to confirm it: `s.new_construct("depot::total", "added 'let' 'let n = part(a);' at 'depot::total/S1'", "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 1 point(s) come in (graph: +1 call (`part`), +2 arrows); to confirm it: `s.inserted_in(after::depot::total, "let n = part(a);", "");`
       affected bodies: depot::total (with 2 other edits of this body)
       graph: +1 call (`part`), +2 arrows
       control flow: + call `part` [closure] (src/lib.rs:3): return → call `num::<impl usize>::rotate_left`

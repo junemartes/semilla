@@ -1,5 +1,6 @@
-note: R130-5: an edit that no form states (a return type) prints `s.new_construct` with the words of its entry (the kind, the old code, and the new code); never `s.changed`
-must_match: to confirm it: `s\.new_construct\("shop::total", "return type of 'shop::total'
+note: R130-5, R132-1, R132-3: a return type prints the head form, and the tail expression of each side prints a run of statements; never `s.changed`
+must_match: to confirm it: `s\.head_changed\(after::shop::total, "pub fn total\(x: u32\) -> u32", "pub fn total\(x: u32\) -> u64", ""\);`
+must_match: to confirm it: `s\.inserted_in\(after::shop::total, "u64::from\(x\)", ""\);`
 === both Cargo.toml
 [package]
 name = "shop"
@@ -27,12 +28,12 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::total`:
   ◆ f2 delete (Semilla; R90.2-3, 1 removed MIR element): deleted statement `x` at `shop::total/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: removed code with no partner: a part of `shop::total`; Semilla found no partner; to confirm it: `s.new_construct("shop::total", "deleted statement 'x' at 'shop::total/tail'", "");`
+      proposed by Semilla, not confirmed by the agent: removed code with no partner: a part of `shop::total`; Semilla found no partner; to confirm it: `s.deleted_in(before::shop::total, "x", "");`
       affected bodies: shop::total (with 2 other edits of this body)
       graph: no graph change of its own
       equivalence: no result alone (the body has 2 edits; the edit adds or removes a node); the body: MIR changes
   ◆ f3 add (Semilla; R90.2-3, 1 new MIR element): added statement `u64::from(x)` at `shop::total/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: added code with no partner: a part of `shop::total`; Semilla found no partner; to confirm it: `s.new_construct("shop::total", "added statement 'u64::from(x)' at 'shop::total/tail'", "");`
+      proposed by Semilla, not confirmed by the agent: added code with no partner: a part of `shop::total`; Semilla found no partner; to confirm it: `s.inserted_in(after::shop::total, "u64::from(x)", "");`
       affected bodies: shop::total (with 2 other edits of this body)
       graph: +1 call (`num::<impl From<u32> for u64>::from`), +2 arrows, −1 arrow
       control flow: + call `num::<impl From<u32> for u64>::from` (src/lib.rs:2): return → return
@@ -40,7 +41,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: − arrow entry (src/lib.rs:-1) → return (src/lib.rs:-3)
       equivalence: no result alone (the body has 2 edits; the edit adds or removes a node); the body: MIR changes
   ◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): return type of `shop::total` `-> u32` → `-> u64` (the public API can change: a different crate can use the item) [declaration · code different]
-      proposed by Semilla, not confirmed by the agent: a changed declaration; the entry has no line of a use; to confirm it: `s.new_construct("shop::total", "return type of 'shop::total' '-> u32' → '-> u64'", "");`
+      proposed by Semilla, not confirmed by the agent: a changed declaration; the entry has no line of a use; to confirm it: `s.head_changed(after::shop::total, "pub fn total(x: u32) -> u32", "pub fn total(x: u32) -> u64", "");`
       affected bodies: shop::total (with 2 other edits of this body)
       graph: no graph change of its own
       equivalence: equivalent alone (proved by equal MIR); the body: MIR changes

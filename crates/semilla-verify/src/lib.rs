@@ -60,6 +60,7 @@ pub mod sites;
 pub mod template;
 mod textcover;
 pub mod transforms;
+mod treeforms;
 pub mod typepair;
 pub use opaque::{KNOWN_TRAITS, KnownTrait};
 use std::fmt::Write as _;

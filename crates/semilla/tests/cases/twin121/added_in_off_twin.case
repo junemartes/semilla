@@ -86,7 +86,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::word#0::slow`:
   ◆ f1 add (Semilla; R123-3, no checked configuration compiles the changed code (`#[cfg(feature = "tables")]` at src/lib.rs:1; `--features tables` checks it), so Semilla did not compare the edit): added `shop::word#0::slow` (the public API is not known: the compiler did not see the code: `cfg(feature = "tables")` is false) [added · no compare]
-      proposed by Semilla, not confirmed by the agent: a spotlight: inactive code: no checked configuration compiles the changed code (`#[cfg(feature = "tables")]` at src/lib.rs:1; `--features tables` checks it), so Semilla did not compare the edit; to confirm it: `s.new_construct("shop::word#0::slow", "added 'shop::word#0::slow'", "");`
+      proposed by Semilla, not confirmed by the agent: a spotlight: inactive code: no checked configuration compiles the changed code (`#[cfg(feature = "tables")]` at src/lib.rs:1; `--features tables` checks it), so Semilla did not compare the edit; to confirm it: `s.added("shop::word#0::slow", "");`
       note: no compare: no checked configuration compiles `shop::word#0::slow`
       ! spotlight: inactive code: no checked configuration compiles the changed code (`#[cfg(feature = "tables")]` at src/lib.rs:1; `--features tables` checks it), so Semilla did not compare the edit; the form of its edit confirms it (`to confirm it` on the line of its proposal; a reason is a text and confirms nothing on Rust code, R130-18)
   cover: each of the 4 changed line(s) is in a fact

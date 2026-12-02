@@ -53,7 +53,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::Shop::load`:
   ◆ f1 delete (Semilla; R90.2-3, 4 removed MIR elements): deleted statement `self.n = self.n.wrapping_mul(3).wrapping_add(1)` at `depot::Shop::load/S1` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: removed code with no partner: a part of `depot::Shop::load`; Semilla found no partner; to confirm it: `s.new_construct("depot::Shop::load", "deleted statement 'self.n = self.n.wrapping_mul(3).wrapping_add(1)' at 'depot::Shop::load/S1'", "");`
+      proposed by Semilla, not confirmed by the agent: removed code with no partner: a part of `depot::Shop::load`; Semilla found no partner; to confirm it: `s.deleted_in(before::depot::Shop::load, "self.n = self.n.wrapping_mul(3).wrapping_add(1);", "");`
       affected bodies: depot::Shop::load
       graph: −2 calls, +1 arrow, −3 arrows
       control flow: − call `num::<impl u32>::wrapping_mul` (src/lib.rs:-8): return → call `num::<impl u32>::wrapping_add`
@@ -63,7 +63,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       equivalence: MIR changes
   item `depot::Shop::save`:
   ◆ f2 add (Semilla; R90.2-3, 4 new MIR elements): added statement `self.n = self.n.wrapping_mul(5).wrapping_add(7)` at `depot::Shop::save/S1` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: added code with no partner: a part of `depot::Shop::save`; Semilla found no partner; to confirm it: `s.new_construct("depot::Shop::save", "added statement 'self.n = self.n.wrapping_mul(5).wrapping_add(7)' at 'depot::Shop::save/S1'", "");`
+      proposed by Semilla, not confirmed by the agent: added code with no partner: a part of `depot::Shop::save`; Semilla found no partner; to confirm it: `s.inserted_in(after::depot::Shop::save, "self.n = self.n.wrapping_mul(5).wrapping_add(7);", "");`
       affected bodies: depot::Shop::save
       graph: +2 calls, +3 arrows, −1 arrow
       control flow: + call `num::<impl u32>::wrapping_mul` (src/lib.rs:13): return → call `num::<impl u32>::wrapping_add`

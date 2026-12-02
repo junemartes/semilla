@@ -45,7 +45,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       affected bodies: depot::total (with 2 other edits of this body)
       graph: no change after the check: the check of the extract explains 3 graph change(s)
   ◆ f2 extract (Semilla; R95.5-2, the MIR of `depot::part` put in at the call is the MIR of the old code (3 element place(s) explained); the callee writes its parameter 1, and the caller does not read `_1` after the call (no copy) (R95.5-2); the compiled code of this entry and of f1, f3, f4 is one extract that Semilla derives (R106.13-1)): added statement `part(a)` at `depot::total/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.new_construct("depot::total", "added statement 'part(a)' at 'depot::total/tail'", "");`
+      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.inserted_in(after::depot::total, "part(a)", "");`
       affected bodies: depot::total (with 2 other edits of this body)
       graph: no change after the check: the check of the extract explains 3 graph change(s)
       equivalence: MIR changes

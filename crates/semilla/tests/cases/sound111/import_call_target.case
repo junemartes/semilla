@@ -54,7 +54,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::seq::<[u32] as Slice>::pick`:
   ◆ f3 delete (Semilla; R90.2-3, a body of the old MIR only): removed `depot::seq::<[u32] as Slice>::pick` (the public API changes: a different crate can no longer use the item) [removed · code different]
-      proposed by Semilla, not confirmed by the agent: removed code with no partner: the item `depot::seq::<[u32] as Slice>::pick`; Semilla found no partner; to confirm it: `s.new_construct("depot::seq::<[u32] as Slice>::pick", "removed 'depot::seq::<[u32] as Slice>::pick'", "");`
+      proposed by Semilla, not confirmed by the agent: removed code with no partner: the item `depot::seq::<[u32] as Slice>::pick`; Semilla found no partner; to confirm it: `s.removed("depot::seq::<[u32] as Slice>::pick", "");`
       affected bodies: depot::choose, depot::seq::<[u32] as Slice>::pick
       through: `<[u32] as depot::seq::Slice>` (1 body), `depot::seq::<[u32] as Slice>::pick` (1 body)
       graph: −1 body, −1 bounds check (implicit), −1 return, −1 panic (implicit), −3 arrows (2 implicit)
@@ -80,11 +80,11 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       ! public API: the compare does not cover the code of a different crate
   item `depot::seq::impl <[u32] as Pick>`:
   ◆ f1 add, syntax only (Semilla; R92.3-1, no MIR element and no partner; a use of its trait reaches it): trait impl `<[u32] as Pick>` added (the public API can change: a different crate can use the item) [added · no code]
-      proposed by Semilla, not confirmed by the agent: syntax only: no MIR element (added); Semilla found no partner; to confirm it: `s.new_construct("depot::seq::impl <[u32] as Pick>", "trait impl '<[u32] as Pick>' added", "");`
+      proposed by Semilla, not confirmed by the agent: syntax only: no MIR element (added); Semilla found no partner; to confirm it: `s.added("depot::seq::impl <[u32] as Pick>", "");`
       ! public API: the compare does not cover the code of a different crate
   item `depot::use#0`:
   ◆ f2 replace, syntax only (Semilla; R92.3-1, no MIR element and no partner; reached from `depot::choose`, `depot::seq::impl <[u32] as Slice>` (the name record); an old node and a new node of one fact: the old node becomes the new node (R92.6-1); 2 nodes; the imports change (R123-8, the name record of the compiler): it no longer gives `Slice` (`depot::seq::Slice`); it gives `Pick` (`depot::seq::Pick`)): changed `use` line: `use crate::seq::Slice;` → `use crate::seq::Pick;` in `depot` [import · no compare]
-      proposed by Semilla, not confirmed by the agent: a changed `use` line, and the compiled code of `depot::choose` that reads it changes (R111.2-2): a name can resolve to another item; to confirm it: `s.new_construct("src/lib.rs", "changed 'use' line: 'use crate::seq::Slice;' → 'use crate::seq::Pick;' in 'depot'", "");`
+      proposed by Semilla, not confirmed by the agent: a changed `use` line, and the compiled code of `depot::choose` that reads it changes (R111.2-2): a name can resolve to another item; to confirm it: `s.head_changed("src/lib.rs", "use crate::seq::Slice;", "use crate::seq::Pick;", "");`
       note: no compare: the entry has no MIR element of its own (R123-1); the compiled code of `depot::choose` that reads it changes; the `use` line changes the target of `pick`: `depot::seq::Slice::pick` → `depot::seq::Pick::pick` (the name record, R123-1)
   cover: each of the 12 changed line(s) is in a fact
   map check: 3 compiled difference(s): 2 direct, 1 indirect, 0 with no cause in the source; 0 mismatch(es)

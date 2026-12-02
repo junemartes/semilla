@@ -48,7 +48,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::total`:
   ◆ f1 add (Semilla; R90.2-3, 4 new MIR elements): added early exit `if x > 100 { return 200; }` at `shop::total/S0` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: the added statement brings `+1 branch (`x > 100`)`; to confirm it: `s.new_construct("shop::total", "added early exit 'if x > 100 { return 200; }' at 'shop::total/S0'", "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: the added statement brings `+1 branch (`x > 100`)`; to confirm it: `s.inserted_in(after::shop::total, "if x > 100 { return 200; }", "");`
       affected bodies: shop::total
       graph: +1 branch (`x > 100`), +3 arrows, −1 arrow
       control flow: + branch `x > 100` (src/lib.rs:2): false → call `num::<impl u32>::wrapping_mul`, true → return

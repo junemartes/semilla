@@ -80,7 +80,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::step`:
   ◆ f2 delete (Semilla; R90.2-3, 1 removed MIR element): deleted statement `let x = x.min(100);` at `depot::step/S0` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a real edit inside the map of code (R104.4-2): after the check, this code differs in `depot::three`; to confirm it: `s.new_construct("depot::step", "deleted statement 'let x = x.min(100);' at 'depot::step/S0'", "");`
+      proposed by Semilla, not confirmed by the agent: a real edit inside the map of code (R104.4-2): after the check, this code differs in `depot::three`; to confirm it: `s.deleted_in(before::depot::step, "let x = x.min(100);", "");`
       affected bodies: depot::step
       graph: −1 call (`impls::<impl Ord for u32>::min`), +1 arrow, −2 arrows
       control flow: − call `impls::<impl Ord for u32>::min` (src/lib.rs:-2): return → call `num::<impl u32>::wrapping_mul`

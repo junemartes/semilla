@@ -191,15 +191,16 @@ impl Lowering<'_> {
             sentence: group.sentence.clone(),
             error: None,
             construct: String::new(),
+            code: Vec::new(),
         };
         let before = self.reader.findings.len();
         // The count of the arguments: rustc gives the error of a wrong count.
         let expected = match method.as_str() {
             "intent" => 1,
             "changed" | "added" | "removed" | "reshaped" | "reason_for" | "dependency_added" | "dependency_removed" | "dependency_changed"
-            | "feature_added" | "feature_removed" | "feature_changed" => 2,
-            "became" | "moved_code" | "rewritten" | "new_construct" => 3,
-            "rewritten_in" => 4,
+            | "feature_added" | "feature_removed" | "feature_changed" | "doc_test_added" | "doc_test_changed" | "doc_test_removed" => 2,
+            "became" | "moved_code" | "rewritten" | "new_construct" | "inserted_in" | "deleted_in" => 3,
+            "rewritten_in" | "head_changed" | "body_changed" => 4,
             _ => usize::MAX,
         };
         if args.len() != expected {
@@ -269,6 +270,9 @@ impl Statement<'_, '_> {
             "reshaped" => self.reshaped(),
             "added" | "removed" => self.added_or_removed(),
             "new_construct" => self.new_construct(),
+            "head_changed" | "body_changed" | "inserted_in" | "deleted_in" | "doc_test_added" | "doc_test_changed" | "doc_test_removed" => {
+                self.tree_form()
+            }
             "dependency_added" | "dependency_removed" | "dependency_changed" | "feature_added" | "feature_removed" | "feature_changed" => {
                 self.manifest_fact()
             }
@@ -331,6 +335,32 @@ impl Statement<'_, '_> {
         let ((item, what), why) = item.zip(what).zip(why)?;
         self.entry.why = why;
         self.entry.construct = what;
+        self.entry.items.push(item.scope());
+        if let ItemArg::Text(text) = &item {
+            self.entry.strings.push(text.clone());
+        }
+        self.entry.kind = "change".into();
+        Some(format!(
+            "#[change({}, {})]\nfn {}() {{}}",
+            item.scope(),
+            self.reason(),
+            self.function_name
+        ))
+    }
+
+    /// [R132-1] [R132-3] A form with a check of its own on the syntax trees (`head_changed`,
+    /// `inserted_in`, `deleted_in`): the place has the check of a place with an edit
+    /// (`#[change]`), and the code strings go with the call. Semilla compares their tokens with
+    /// the two trees.
+    fn tree_form(&mut self) -> Option<String> {
+        let (place, rest) = self.args.split_first()?;
+        let (why, code) = rest.split_last()?;
+        let item = self.reader.item(self.method, place, true);
+        let code: Vec<Option<String>> = code.iter().map(|text| self.reader.literal(text, "the code")).collect();
+        let why = self.reader.literal(why, "`why`");
+        let (item, why) = item.zip(why)?;
+        self.entry.code = code.into_iter().collect::<Option<Vec<String>>>()?;
+        self.entry.why = why;
         self.entry.items.push(item.scope());
         if let ItemArg::Text(text) = &item {
             self.entry.strings.push(text.clone());

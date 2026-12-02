@@ -76,15 +76,15 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::<Dot as Shape>::area`:
   ◆ f3 replace (Semilla; R90.2-2, 1 changed MIR element): deleted statement `self.r.into()` at `shop::<Dot as Shape>::area/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: no graph data: Semilla is not sure that the edit keeps the shape of the control flow; to confirm it: `s.new_construct("shop::<Dot as Shape>::area", "deleted statement 'self.r.into()' at 'shop::<Dot as Shape>::area/tail'", "");`
+      proposed by Semilla, not confirmed by the agent: no graph data: Semilla is not sure that the edit keeps the shape of the control flow; to confirm it: `s.deleted_in("shop::<Dot as Shape>::area", "self.r.into()", "");`
       affected bodies: shop::<Dot as Shape>::area (with 2 other edits of this body)
       equivalence: MIR changes
   ◆ f4 replace (Semilla; R90.2-2, 1 changed MIR element): added `let` `let r: u32 = self.r.into();` at `shop::<Dot as Shape>::area/S0` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: no graph data: Semilla is not sure that the edit keeps the shape of the control flow; to confirm it: `s.new_construct("shop::<Dot as Shape>::area", "added 'let' 'let r: u32 = self.r.into();' at 'shop::<Dot as Shape>::area/S0'", "");`
+      proposed by Semilla, not confirmed by the agent: no graph data: Semilla is not sure that the edit keeps the shape of the control flow; to confirm it: `s.inserted_in("shop::<Dot as Shape>::area", "let r: u32 = self.r.into();", "");`
       affected bodies: shop::<Dot as Shape>::area (with 2 other edits of this body)
       equivalence: MIR changes
   ◆ f5 add (Semilla; R90.2-3, 2 new MIR elements): added statement `r.checked_mul(3).unwrap_or(0)` at `shop::<Dot as Shape>::area/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: added code with no partner: a part of `shop::<Dot as Shape>::area`; Semilla found no partner; to confirm it: `s.new_construct("shop::<Dot as Shape>::area", "added statement 'r.checked_mul(3).unwrap_or(0)' at 'shop::<Dot as Shape>::area/tail'", "");`
+      proposed by Semilla, not confirmed by the agent: added code with no partner: a part of `shop::<Dot as Shape>::area`; Semilla found no partner; to confirm it: `s.inserted_in("shop::<Dot as Shape>::area", "r.checked_mul(3).unwrap_or(0)", "");`
       affected bodies: shop::<Dot as Shape>::area (with 2 other edits of this body)
       graph: +2 calls, +3 arrows, −1 arrow
       control flow: + call `num::<impl u32>::checked_mul` (src/lib.rs:13): return → call `Option::<u32>::unwrap_or`
@@ -94,7 +94,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       equivalence: MIR changes
   item `shop::<Dot as Shape>::name`:
   ◆ f6 add (Semilla; R90.2-3, 6 new MIR elements): added `if` `if self.area() > 2 { 2 } else { 1 }` (inner statements: 1 moved to a different place; 1 not in a deleted statement: `2`) at `shop::<Dot as Shape>::name/S0` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: the added statement brings `+1 branch (`self.area() > 2`)`; to confirm it: `s.new_construct("shop::<Dot as Shape>::name", "added 'if' 'if self.area() > 2 { 2 } else { 1 }' (inner statements: 1 moved to a different place; 1 not in a deleted statement: '2') at 'shop::<Dot as Shape>::name/…", "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: the added statement brings `+1 branch (`self.area() > 2`)`; to confirm it: `s.inserted_in("shop::<Dot as Shape>::name", "if self.area() > 2 { 2 } else { 1 }", "");`
       affected bodies: shop::<Dot as Shape>::name
       graph: +1 call (`<Dot<T> as Shape>::area`), +1 branch (`self.area() > 2`), +4 arrows, −1 arrow
       control flow: + call `<Dot<T> as Shape>::area` (src/lib.rs:17): return → branch `self.area() > 2`
@@ -104,12 +104,12 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       equivalence: no result alone (the body has 2 edits; an edit of the fact adds or removes a node); the body: MIR changes
   item `shop::impl <Dot as Shape>`:
   ◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): generics of `shop::impl <Dot as Shape>`: `impl<T: Copy + Into<u32>> Shape for Dot<T> { }` → `impl<T: Copy + Into<u32> + Default> Shape for Dot<T> { }` (the public API can change: a different crate can use the item) [declaration · code equal]
-      proposed by Semilla, not confirmed by the agent: a changed declaration; the entry has no line of a use; to confirm it: `s.new_construct("shop::impl <Dot as Shape>", "generics of 'shop::impl <Dot as Shape>': 'impl<T: Copy + Into<u32>> Shape for Dot<T> { }' → 'impl<T: Copy + Into<u32> + Default> Shape for Dot<T> { }'", "");`
+      proposed by Semilla, not confirmed by the agent: a changed declaration; the entry has no line of a use; to confirm it: `s.head_changed("shop::impl <Dot as Shape>", "impl<T: Copy + Into<u32>> Shape for Dot<T>", "impl<T: Copy + Into<u32> + Default> Shape for Dot<T>", "");`
       ! public API: the compare does not cover the code of a different crate
   transformations:
   item `shop::<Dot as Shape>::name`:
   ◆ f2 move (Semilla; R111.1-1, equal MIR of the node, and its control dependence changes: it moves from the block `shop::<Dot as Shape>::name` to the block `shop::<Dot as Shape>::name/S0/else`): moved statement `1` from `shop::<Dot as Shape>::name/tail` to `shop::<Dot as Shape>::name/S0/else/tail` [semantics · code equal]
-      proposed by Semilla, not confirmed by the agent: a move under a new control dependence (R111.1-1): it moves from the block `shop::<Dot as Shape>::name` to the block `shop::<Dot as Shape>::name/S0/else`; to confirm it: `s.new_construct("shop::<Dot as Shape>::name", "moved statement '1' from 'shop::<Dot as Shape>::name/tail' to 'shop::<Dot as Shape>::name/S0/else/tail'", "");`
+      proposed by Semilla, not confirmed by the agent: a move under a new control dependence (R111.1-1): it moves from the block `shop::<Dot as Shape>::name` to the block `shop::<Dot as Shape>::name/S0/else`; to confirm it: `s.body_changed("shop::<Dot as Shape>::name", "{ 1 }", "{ if self.area() > 2 { 2 } else { 1 } }", "");`
       equivalence: equivalent alone (proved by equal MIR); the body: MIR changes
   cover: each of the 7 changed line(s) is in a fact
   map check: 2 compiled difference(s): 2 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)

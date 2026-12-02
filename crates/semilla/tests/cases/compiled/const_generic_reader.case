@@ -49,7 +49,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::Grid::ROWS`:
   ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): value of `shop::Grid::ROWS` changed: 2 * core::mem::size_of::<T>() → 3 * core::mem::size_of::<T>() (the public API can change: a different crate can use the item) [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed check (`overflow: 2 * core::mem::size_of::<T>()` → `overflow: 3 * core::mem::size_of::<T>()`, implicit)); to confirm it: `s.new_construct("shop::Grid::ROWS", "value of 'shop::Grid::ROWS' changed: 2 * core::mem::size_of::<T>() → 3 * core::mem::size_of::<T>()", "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed check (`overflow: 2 * core::mem::size_of::<T>()` → `overflow: 3 * core::mem::size_of::<T>()`, implicit)); to confirm it: `s.head_changed(after::shop::Grid::ROWS, "pub const ROWS: usize = 2 * core::mem::size_of::<T>();", "pub const ROWS: usize = 3 * core::mem::size_of::<T>();", "");`
       affected bodies: shop::Grid::ROWS
       graph: same structure: 1 changed check (`overflow: 2 * core::mem::size_of::<T>()` → `overflow: 3 * core::mem::size_of::<T>()`, implicit)
       control flow: ~ check `overflow: 2 * core::mem::size_of::<T>()` → `overflow: 3 * core::mem::size_of::<T>()` (src/lib.rs:-4, src/lib.rs:4)

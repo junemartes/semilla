@@ -44,7 +44,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::T`:
   ◆ f1 replace (Semilla; R90.2-2, 3 changed MIR elements): value of `shop::T` changed: `{ let d = [0u8; if ON { N as usize } else { 1 }]; d.len() }` → `{ let d = [0u8; if ON { M as usize + 1 } else { 1 }]; d.len() }` (the public API can change: a different crate can use the item) [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.new_construct("shop::T", "value of 'shop::T' changed: '{ let d = [0u8; if ON { N as usize } else { 1 }]; d.len() }' → '{ let d = [0u8; if ON { M as usize + 1 } else { 1 }]; d.len() }'", "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.head_changed(after::shop::T, "… { N as usize } …", "… { M as usize + 1 } …", "");`
       affected bodies: shop::T
       graph: same graph (the edit keeps the control flow)
       equivalence: `shop::T`: equivalent (proved by equal MIR)

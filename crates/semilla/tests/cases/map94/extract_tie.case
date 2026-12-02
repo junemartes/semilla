@@ -82,7 +82,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     cause (f2): a tie: 2 candidates for one pair, and no statement decides it
     to explain it: the region is the callee `depot::part`: `#[extract(before::depot::total, into = after::depot::part)] fn total_into_part() {}`
     to explain it: the region is the callee `depot::piece`: `#[extract(before::depot::total, into = after::depot::piece)] fn total_into_piece() {}`
-    to explain it: `s.new_construct("depot::total", "added statement 'part(a, b).min(piece(a, b))' at 'depot::total/tail'", "");`
+    to explain it: `s.inserted_in(after::depot::total, "part(a, b).min(piece(a, b))", "");`
   control flow: 3 bodies
     depot::part (src/lib.rs:5): graph added: 6 points, 5 arrows
     depot::piece (src/lib.rs:9): graph added: 6 points, 5 arrows

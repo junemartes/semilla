@@ -44,7 +44,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `probe::check`:
   ◆ f1 add (Semilla; R90.2-3, 7 new MIR elements): added macro statement `debug_assert!(a > 0);` at `probe::check/S0` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: the added statement brings `+1 panic (`debug_assert!(a > 0)``; to confirm it: `s.new_construct("probe::check", "added macro statement 'debug_assert!(a > 0);' at 'probe::check/S0'", "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: the added statement brings `+1 panic (`debug_assert!(a > 0)``; to confirm it: `s.inserted_in(after::probe::check, "debug_assert!(a > 0);", "");`
       affected bodies: probe::check
       graph: +2 branches (1 implicit), +1 panic (`debug_assert!(a > 0)`, implicit), +5 arrows (3 implicit), −1 arrow (implicit)
       control flow: + branch `debug_assert!(a > 0)` (src/lib.rs:2): false → check `overflow: a + b`, true → branch `a > 0`

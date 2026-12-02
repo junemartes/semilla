@@ -67,7 +67,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::Shop::load`:
   ◆ f1 delete (Semilla; R90.2-3, 4 removed MIR elements): deleted statement `self.n = self.n.wrapping_mul(3).wrapping_add(1)` at `depot::Shop::load/S1` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a possible move of code across methods: the map check finds this code equal in `depot::Shop::load` and `depot::Shop::store` (R104.7-2); Semilla is not sure; to confirm it: `s.new_construct("depot::Shop::load", "deleted statement 'self.n = self.n.wrapping_mul(3).wrapping_add(1)' at 'depot::Shop::load/S1'", "");`
+      proposed by Semilla, not confirmed by the agent: a possible move of code across methods: the map check finds this code equal in `depot::Shop::load` and `depot::Shop::store` (R104.7-2); Semilla is not sure; to confirm it: `s.deleted_in(before::depot::Shop::load, "self.n = self.n.wrapping_mul(3).wrapping_add(1);", "");`
       affected bodies: depot::Shop::load
       graph: −2 calls, +1 arrow, −3 arrows
       control flow: − call `num::<impl u32>::wrapping_mul` (src/lib.rs:-8): return → call `num::<impl u32>::wrapping_add`
@@ -77,7 +77,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       equivalence: MIR changes
   item `depot::Shop::save`:
   ◆ f2 add (Semilla; R90.2-3, 4 new MIR elements; 2 nodes): 2 site(s): added statement `self.n = self.n.wrapping_mul(3).wrapping_add(1)` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a possible move of code across methods: the map check finds this code equal in `depot::Shop::load` and `depot::Shop::save` (R104.7-2); Semilla is not sure; to confirm it: `s.new_construct("depot::Shop::save", "2 site(s): added statement 'self.n = self.n.wrapping_mul(3).wrapping_add(1)'", "");`
+      proposed by Semilla, not confirmed by the agent: a possible move of code across methods: the map check finds this code equal in `depot::Shop::load` and `depot::Shop::save` (R104.7-2); Semilla is not sure; to confirm it: `s.inserted_in(after::depot::Shop::save, "self.n = self.n.wrapping_mul(3).wrapping_add(1);", ""); s.inserted_in(after::depot::Shop::store, "self.n = self.n.wrapping_mul(3).wrapping_add(1);", "");`
       in: depot::Shop::save, depot::Shop::store
       affected bodies: depot::Shop::save, depot::Shop::store
       graph: +4 calls, +6 arrows, −2 arrows

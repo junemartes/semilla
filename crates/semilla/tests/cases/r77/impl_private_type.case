@@ -35,13 +35,13 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::impl <Inner as std::fmt::Display>`:
   ◆ f1 add (Semilla; R90.2-3, a body of the new MIR only; 2 nodes): trait impl `<Inner as std::fmt::Display>` added with: `fn fmt` [added · code different]
-      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `shop::impl <Inner as std::fmt::Display>`; Semilla found no partner; to confirm it: `s.new_construct("shop::impl <Inner as std::fmt::Display>", "trait impl '<Inner as std::fmt::Display>' added with: 'fn fmt'", "");`
+      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `shop::impl <Inner as std::fmt::Display>`; Semilla found no partner; to confirm it: `s.added("shop::impl <Inner as std::fmt::Display>", "");`
       affected bodies: shop::<Inner as std::fmt::Display>::fmt
       graph: +1 body, +1 construct (`{}`, implicit), +1 call (`Formatter::<'_>::write_fmt`, implicit), +1 return, +3 arrows (2 implicit) (the same line for f2)
       control flow: + graph of `<shop::Inner as core::fmt::Display>::fmt`: 4 points, 3 arrows (semilla expand --step 0)
   item `shop::impl <Outer as std::fmt::Display>`:
   ◆ f2 add (Semilla; R90.2-3, a body of the new MIR only; 2 nodes): trait impl `<Outer as std::fmt::Display>` added with: `fn fmt` (the public API can change: a different crate can use the item) [added · code different]
-      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `shop::impl <Outer as std::fmt::Display>`; Semilla found no partner; to confirm it: `s.new_construct("shop::impl <Outer as std::fmt::Display>", "trait impl '<Outer as std::fmt::Display>' added with: 'fn fmt'", "");`
+      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `shop::impl <Outer as std::fmt::Display>`; Semilla found no partner; to confirm it: `s.added("shop::impl <Outer as std::fmt::Display>", "");`
       affected bodies: shop::<Outer as std::fmt::Display>::fmt
       graph: the same line as f1
       control flow: + graph of `<shop::Outer as core::fmt::Display>::fmt`: 4 points, 3 arrows (semilla expand --step 0)

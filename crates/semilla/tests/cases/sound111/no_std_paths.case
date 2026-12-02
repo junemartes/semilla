@@ -87,7 +87,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   syntax only:
   item `depot::extern crate alloc`:
   ◆ f7 add, syntax only (Semilla; R90.2-6, no MIR element; the matcher): added `depot::extern crate alloc` [added · no code]
-      proposed by Semilla, not confirmed by the agent: syntax only: no MIR element (added); Semilla found no partner; to confirm it: `s.new_construct("depot::extern crate alloc", "added 'depot::extern crate alloc'", "");`
+      proposed by Semilla, not confirmed by the agent: syntax only: no MIR element (added); Semilla found no partner; to confirm it: `s.added("depot::extern crate alloc", "");`
   item `depot::impl <Bits as core::ops::BitAnd>`:
   ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): spelling of the head of `depot::impl <Bits as core::ops::BitAnd>`: `impl std::ops::BitAnd for Bits { }` → `impl core::ops::BitAnd for Bits { }`; one head by the record of the compiler: `impl core::ops::bit::BitAnd for depot::Bits` (R122-1) [declaration · code equal]
       guaranteed by Semilla: syntax only: no MIR element (declaration); one head by the record of the compiler (R122-1)

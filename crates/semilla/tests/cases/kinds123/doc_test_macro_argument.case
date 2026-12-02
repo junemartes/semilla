@@ -30,7 +30,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::documented!#0`:
   ◆ f1 replace (Semilla; R90.2-6, no MIR element; the matcher): changed macro call `documented!(Tank, "```\nlet _ = depot::Tank;\n```")` → `documented!(Tank, "```\nlet _tank = depot::Tank;\n```")` (makes: `pub struct Tank`) [declaration · no compare]
-      proposed by Semilla, not confirmed by the agent: an edit with no compare of its compiled code: Semilla does not say that the compiled code is equal; the note gives the cause; to confirm it: `s.new_construct("depot::documented!#0", "changed macro call 'documented!(Tank, \"'''\\nlet _ = depot::Tank;\\n'''\")' → 'documented!(Tank, \"'''\\nlet _tank = depot::Tank;\\n'''\")' (makes: 'pub struct Tank')", "");`
+      proposed by Semilla, not confirmed by the agent: an edit with no compare of its compiled code: Semilla does not say that the compiled code is equal; the note gives the cause; to confirm it: `s.head_changed("depot::documented!#0", "documented!(Tank, \"```\\nlet _ = depot::Tank;\\n```\");", "documented!(Tank, \"```\\nlet _tank = depot::Tank;\\n```\");", "");`
       expansion: `documented!(Tank, "```\nlet _tank = depot::Tank;\n```")` at `depot::documented!#0` (src/lib.rs:7): expansion changed: doc test of `depot::Tank` changed [docs]
       note: no compare: the build check of the step does not compile doc tests (`cargo test --doc` compiles them)
   cover: each of the 2 changed line(s) is in a fact

@@ -57,14 +57,14 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::a`:
   ◆ f2 delete (Semilla; R90.2-3, 1 removed MIR element): deleted statement `x.clone()` at `shop::a/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: removed code with no partner: a part of `shop::a`; Semilla found no partner; to confirm it: `s.new_construct("shop::a", "deleted statement 'x.clone()' at 'shop::a/tail'", "");`
+      proposed by Semilla, not confirmed by the agent: removed code with no partner: a part of `shop::a`; Semilla found no partner; to confirm it: `s.deleted_in(before::shop::a, "x.clone()", "");`
       affected bodies: shop::a (with 1 other edit of this body)
       graph: −1 call (`<Item as Clone>::clone`), −2 arrows
       control flow: − call `<Item as Clone>::clone` (src/lib.rs:-5): return → return
       control flow: − arrow entry (src/lib.rs:-4) → call `<Item as Clone>::clone` (src/lib.rs:-5)
       equivalence: no result alone (the body has 2 edits; the edit adds or removes a node); the body: MIR changes
   ◆ f3 replace (Semilla; R90.2-2, 1 changed MIR element): added statement `Item::default()` at `shop::a/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 1 point(s) come in (graph: +1 call (`<Item as Default>::default`), +2 arrows); to confirm it: `s.new_construct("shop::a", "added statement 'Item::default()' at 'shop::a/tail'", "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 1 point(s) come in (graph: +1 call (`<Item as Default>::default`), +2 arrows); to confirm it: `s.inserted_in(after::shop::a, "Item::default()", "");`
       affected bodies: shop::a (with 1 other edit of this body)
       graph: +1 call (`<Item as Default>::default`), +2 arrows
       control flow: + call `<Item as Default>::default` (src/lib.rs:5): return → return

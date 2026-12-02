@@ -93,7 +93,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::word#1::helper`:
   ◆ f2 add (Semilla; R90.2-3, a body of the new MIR only): added `shop::word#1::helper` (the public API changes: a different crate can now use the item) [added · code different]
-      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `shop::word#1::helper`; Semilla found no partner; to confirm it: `s.new_construct("shop::word#1::helper", "added 'shop::word#1::helper'", "");`
+      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `shop::word#1::helper`; Semilla found no partner; to confirm it: `s.added("shop::word#1::helper", "");`
       affected bodies: shop::word#1::helper
       graph: +1 body, +2 calls, +1 return, +3 arrows
       control flow: + graph of `shop::word::helper`: 4 points, 3 arrows (semilla expand --step 0)

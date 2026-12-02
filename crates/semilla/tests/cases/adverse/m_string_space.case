@@ -51,7 +51,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::list::S`:
   ◆ f1 replace (Semilla; R120.7-1, a changed declaration with the same type by the compiler; the uses with a MIR change are its bodies): value of `depot::list::S` changed: "a b" → "a  b" (the public API can change: a different crate can use the item) [semantics · code equal]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit with no change of the compiled code; to confirm it: `s.new_construct("depot::list::S", "value of 'depot::list::S' changed: \"a b\" → \"a  b\"", "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit with no change of the compiled code; to confirm it: `s.head_changed(after::depot::list::S, "pub const S: &str = \"a b\";", "pub const S: &str = \"a  b\";", "");`
       ! public API: the compare does not cover the code of a different crate
   transformations:
   item `depot::list`:

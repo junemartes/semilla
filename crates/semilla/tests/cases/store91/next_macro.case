@@ -43,12 +43,12 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::twice`:
   ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): deleted statement `double!(a)` at `shop::twice/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.new_construct("shop::twice", "deleted statement 'double!(a)' at 'shop::twice/tail'", "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.deleted_in(before::shop::twice, "double!(a)", "");`
       affected bodies: shop::twice (with 1 other edit of this body)
       graph: no graph change of its own
       equivalence: MIR changes
   ◆ f2 add (Semilla; R90.2-3, 1 new MIR element): added statement `double!(a).wrapping_add(0)` at `shop::twice/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: added code with no partner: a part of `shop::twice`; Semilla found no partner; to confirm it: `s.new_construct("shop::twice", "added statement 'double!(a).wrapping_add(0)' at 'shop::twice/tail'", "");`
+      proposed by Semilla, not confirmed by the agent: added code with no partner: a part of `shop::twice`; Semilla found no partner; to confirm it: `s.inserted_in(after::shop::twice, "double!(a).wrapping_add(0)", "");`
       affected bodies: shop::twice (with 1 other edit of this body)
       graph: +1 call (`num::<impl u32>::wrapping_add`), +2 arrows, −1 arrow
       control flow: + call `num::<impl u32>::wrapping_add` (src/lib.rs:5): return → return

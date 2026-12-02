@@ -47,7 +47,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       graph: no graph change of its own
       equivalence: MIR changes alone; the body: MIR changes
   ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): attributes of `probe::at`: added `#[track_caller]` [attribute · code different]
-      proposed by Semilla, not confirmed by the agent: a spotlight: a changed attribute that can change the behavior: `track_caller`; to confirm it: `s.new_construct("probe::at", "attributes of 'probe::at': added '#[track_caller]'", "");`
+      proposed by Semilla, not confirmed by the agent: a spotlight: a changed attribute that can change the behavior: `track_caller`; to confirm it: `s.body_changed(after::probe::at, "{ value + 1 }", "{ value + 2 }", "");`
       ! the compiled code changes: probe::at
       through: `probe::at` (1 body)
       graph: same structure: 1 changed check (`overflow: value + 1` → `overflow: value + 2`, implicit)

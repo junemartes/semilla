@@ -32,7 +32,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::total`:
   ◆ f1 reorder, the order can matter (Semilla; R94.4-3, two parts that each can panic: `a * 2` and `b * 3`): moved statement `let x = a * 2;` from `depot::total/S0` to `depot::total/S1` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: a reorder whose order can matter (two parts that each can panic: `a * 2` and `b * 3`); to confirm it: `s.new_construct("depot::total", "moved statement 'let x = a * 2;' from 'depot::total/S0' to 'depot::total/S1'", "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: a reorder whose order can matter (two parts that each can panic: `a * 2` and `b * 3`); to confirm it: `s.body_changed(after::depot::total, "{ let x = a * 2; let y = b * 3 …", "{ let y = b * 3; let x = a * 2 …", "");`
       affected bodies: depot::total
       graph: +3 arrows (implicit), −3 arrows (implicit)
       control flow: + arrow entry (src/lib.rs:1) → check `overflow: b * 3` (src/lib.rs:2)

@@ -37,7 +37,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::count`:
   ◆ f1 add (Semilla; R90.2-3, 5 new MIR elements): added early exit `if *x == 0 { break; }` at `depot::count/S1/body/S0` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: the added statement brings `+1 branch (`*x == 0`)`; to confirm it: `s.new_construct("depot::count", "added early exit 'if *x == 0 { break; }' at 'depot::count/S1/body/S0'", "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: the added statement brings `+1 branch (`*x == 0`)`; to confirm it: `s.inserted_in(after::depot::count, "if *x == 0 { break; }", "");`
       affected bodies: depot::count
       graph: +1 branch (`*x == 0`), +3 arrows, −1 arrow
       control flow: + branch `*x == 0` (src/lib.rs:4): false → call `<u32 as AddAssign<&u32>>::add_assign`, true → return

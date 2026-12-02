@@ -60,13 +60,13 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::impl Cart`:
   ◆ f4 add (Semilla; R90.2-3, a body of the new MIR only): added `shop::impl Cart` with: `fn total` [added · code different]
-      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `shop::impl Cart`; Semilla found no partner; to confirm it: `s.new_construct("shop::impl Cart", "added 'shop::impl Cart' with: 'fn total'", "");`
+      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `shop::impl Cart`; Semilla found no partner; to confirm it: `s.added("shop::impl Cart", "");`
       affected bodies: shop::Cart::total
       graph: no graph change of its own
   transformations:
   item `shop::<Cart as Total>::total`:
   ◆ f1 extract (Semilla; R110.6-3, moved code: the body of `shop::<Cart as Total>::total` is now the body of `shop::Cart::total` (R110.6-3, by the syntax: a proposal; the new body of `shop::<Cart as Total>::total` is an entry of its own); the compiled check: a part of the extract of `shop::Cart::total` (R94.1-1); 2 nodes; one change (R92.6-1); the compiled code of this entry and of f2 is one extract that Semilla derives (R106.13-1)): deleted statement `let base: u32 = self.items.iter().sum();` at `shop::<Cart as Total>::total/S0`; added `shop::Cart::total` (the public API changes: a different crate can now use the item) [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.new_construct("shop::<Cart as Total>::total", "deleted statement 'let base: u32 = self.items.iter().sum();' at 'shop::<Cart as Total>::total/S0'; added 'shop::Cart::total'", "");`
+      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.deleted_in("shop::<Cart as Total>::total", "let base: u32 = self.items.iter().sum();", ""); s.new_construct("shop::<Cart as Total>::total", "deleted statement 'let base: u32 = self.items.iter().sum();' at 'shop::<Cart as Total>::total/S0'; added 'shop::Cart::total'", "");`
       affected bodies: shop::<Cart as Total>::total, shop::Cart::total
       graph: no change after the check: the check of the extract explains 20 graph change(s)
       ! public API: the compare does not cover the code of a different crate

@@ -28,7 +28,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::grow`:
   ◆ f1 replace (Semilla; R90.2-2, 2 changed MIR elements): added `let` `let k: u32 = v.iter().map(|x| x.wrapping_mul(3)).sum();` at `shop::grow/S0` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 5 point(s) come in (graph: +3 calls (1 implicit), +1 body, +1 return, +5 arrows (2 implicit), −1 arrow (implicit)); to confirm it: `s.new_construct("shop::grow", "added 'let' 'let k: u32 = v.iter().map(|x| x.wrapping_mul(3)).sum();' at 'shop::grow/S0'", "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 5 point(s) come in (graph: +3 calls (1 implicit), +1 body, +1 return, +5 arrows (2 implicit), −1 arrow (implicit)); to confirm it: `s.inserted_in(after::shop::grow, "let k: u32 = v.iter().map(|x| x.wrapping_mul(3)).sum();", "");`
       affected bodies: shop::grow (with 1 other edit of this body)
       graph: +3 calls (1 implicit), +1 body, +1 return, +5 arrows (2 implicit), −1 arrow (implicit)
       control flow: + call `<Iter<'_, u32> as Iterator>::map::<u32, {closure#0}> (trait default)` (src/lib.rs:2): return → call `<Map<Iter<'_, u32>, {closure#0}> as Iterator>::sum::<u32> (trait default)`

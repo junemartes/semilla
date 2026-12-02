@@ -39,7 +39,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::f`:
   ◆ f1 replace (Semilla; R90.2-2, 3 changed MIR elements; the compiled code of this entry and of f2 shares a changed MIR element (R106.12-1)): moved match arm `3 => 30` from `depot::f/S0/arm[2].pat` to `depot::f/S0/arm[0].pat` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.new_construct("depot::f", "moved match arm '3 => 30' from 'depot::f/S0/arm[2].pat' to 'depot::f/S0/arm[0].pat'", "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.body_changed(after::depot::f, "… 1 => 10 … 3 => 30, …", "… 3 => 30, 1 => 11 … …", "");`
       affected bodies: depot::f (with 1 other edit of this body)
       graph: same graph (the edit keeps the control flow)
       equivalence: equivalent alone (proved by equal MIR); the body: MIR changes

@@ -53,7 +53,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::f`:
   ◆ f1 add (Semilla; R90.2-3, 1 new MIR element): added `let` `let z = x ^ 5;` at `shop::f/S0` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: added code with no partner: a part of `shop::f`; Semilla found no partner; to confirm it: `s.new_construct("shop::f", "added 'let' 'let z = x ^ 5;' at 'shop::f/S0'", "");`
+      proposed by Semilla, not confirmed by the agent: added code with no partner: a part of `shop::f`; Semilla found no partner; to confirm it: `s.inserted_in(after::shop::f, "let z = x ^ 5;", "");`
       affected bodies: shop::f (with 1 other edit of this body)
       graph: same graph (the edit keeps the control flow)
       equivalence: no result alone (the body has 2 edits; an edit of the fact adds or removes a node); the body: MIR changes

@@ -38,7 +38,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::Pair`:
   ◆ f1 reorder, the order can matter (Semilla; R94.4-3, a `#[repr]` of the type fixes the layout: the order of the fields is a part of it): member order of `depot::Pair`: `a, b` → `b, a` [declaration · no compare]
-      proposed by Semilla, not confirmed by the agent: a spotlight: an order change in a type with `#[repr]`, a derive, or an attribute macro (`#[repr]`): the code that it makes reads the members in order; to confirm it: `s.new_construct("depot::Pair", "member order of 'depot::Pair': 'a, b' → 'b, a'", "");`
+      proposed by Semilla, not confirmed by the agent: a spotlight: an order change in a type with `#[repr]`, a derive, or an attribute macro (`#[repr]`): the code that it makes reads the members in order; to confirm it: `s.body_changed(after::depot::Pair, "{ pub a: u32, pub b: u64, }", "{ pub b: u64, pub a: u32, }", "");`
       note: no compare: the MIR bodies do not show each effect of a member order
       ! spotlight: an order change in a type with `#[repr]`, a derive, or an attribute macro (`#[repr]`): the code that it makes reads the members in order; the form of its edit confirms it (`to confirm it` on the line of its proposal; a reason is a text and confirms nothing on Rust code, R130-18)
   cover: each of the 2 changed line(s) is in a fact

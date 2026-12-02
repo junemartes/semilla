@@ -66,13 +66,13 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::cost`:
   ◆ f1 replace (Semilla; R90.2-2, 2 changed MIR elements): deleted statement `fee!(5)` at `shop::cost/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.new_construct("shop::cost", "deleted statement 'fee!(5)' at 'shop::cost/tail'", "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.deleted_in(before::shop::cost, "fee!(5)", "");`
       affected bodies: shop::cost (with 1 other edit of this body)
       graph: same graph (the edit keeps the control flow)
       equivalence: MIR changes
       expanded code: open: a changed definition on its chain (`fee`: the `macro_rules!` definition at src/lib.rs:1 changes): `5  +  1` → (no node) in the expanded code of `fee!` at src/lib.rs:7; a proposal, not a guarantee (R119-10)
   ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): added statement `5` at `shop::cost/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.new_construct("shop::cost", "added statement '5' at 'shop::cost/tail'", "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.inserted_in(after::shop::cost, "5", "");`
       affected bodies: shop::cost (with 1 other edit of this body)
       graph: same graph (the edit keeps the control flow)
       equivalence: MIR changes

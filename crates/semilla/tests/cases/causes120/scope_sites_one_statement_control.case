@@ -77,7 +77,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::m::f`:
   ◆ f1 add (Semilla; R90.2-3, 1 new MIR element; 3 nodes): 3 site(s): added statement `crate::note(x)` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: added code with no partner: a part of `shop::m::f`; Semilla found no partner; to confirm it: `s.new_construct("shop::m::f", "3 site(s): added statement 'crate::note(x)'", "");`
+      proposed by Semilla, not confirmed by the agent: added code with no partner: a part of `shop::m::f`; Semilla found no partner; to confirm it: `s.inserted_in(after::shop::m::f, "crate::note(x);", ""); s.inserted_in(after::shop::m::g, "crate::note(x);", ""); s.inserted_in(after::shop::m::h, "crate::note(x);", "");`
       in: shop::m::f, shop::m::g, shop::m::h
       affected bodies: shop::m::f, shop::m::g, shop::m::h
       graph: +3 calls, +6 arrows, −3 arrows

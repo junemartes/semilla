@@ -67,7 +67,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       docs of `depot::probe`, no edit in this step (src/lib.rs:3): `/// Finds the things.`
       note: Semilla does not check that a comment agrees with the code. A comment with no edit can be out of date.
   ◆ f3 add (Semilla; R90.2-3, 4 new MIR elements): added `if` `if result.file.is_none() { result.file = Some(0); }` at `depot::probe/S1` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: the added statement brings `+1 branch (`result.file.is_none()`)`; to confirm it: `s.new_construct("depot::probe", "added 'if' 'if result.file.is_none() { result.file = Some(0); }' at 'depot::probe/S1'", "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: the added statement brings `+1 branch (`result.file.is_none()`)`; to confirm it: `s.inserted_in(after::depot::probe, "if result.file.is_none() { result.file = Some(0); }", "");`
       affected bodies: depot::probe (with 6 other edits of this body)
       graph: +1 call (`Option::<u32>::is_none`), +1 branch (`result.file.is_none()`), +4 arrows, −1 arrow
       control flow: + call `Option::<u32>::is_none` (src/lib.rs:6): return → branch `result.file.is_none()`
@@ -76,7 +76,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: … 1 more (semilla expand --step 0)
       equivalence: no result alone (the body has 5 edits; an edit of the fact adds or removes a node); the body: MIR changes
   ◆ f4 replace (Semilla; R90.2-2, 3 changed MIR elements; the compiled code of this entry and of f1, f6, f8 shares a changed MIR element (R106.12-1)): added `let` `let d = dir + 1;` at `depot::probe/S2/body/S0` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 2 point(s) come in (graph: +1 overflow check (implicit), +1 panic (implicit), +3 arrows (implicit)); to confirm it: `s.new_construct("depot::probe", "added 'let' 'let d = dir + 1;' at 'depot::probe/S2/body/S0'", "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 2 point(s) come in (graph: +1 overflow check (implicit), +1 panic (implicit), +3 arrows (implicit)); to confirm it: `s.inserted_in(after::depot::probe, "let d = dir + 1;", "");`
       affected bodies: depot::probe (with 6 other edits of this body)
       graph: +1 overflow check (implicit), +1 panic (implicit), +3 arrows (implicit)
       control flow: + check `overflow: dir + 1` (src/lib.rs:11): ok → branch `d > 1`, fail → panic `overflow`
@@ -90,7 +90,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       equivalence: no result alone (the body has 5 edits; the edit adds or removes a node); the body: MIR changes
       comment above the removed code at old line 12, removed in this step: see f2
   ◆ f6 replace (Semilla; R90.2-2, 3 changed MIR elements; the compiled code of this entry and of f1, f4, f8 shares a changed MIR element (R106.12-1)): added `if` `if d > 1 { result.dirs.push(d); }` (each inner statement is a moved statement of the body) at `depot::probe/S2/body/S1` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 1 point(s) come in (graph: +1 branch (`d > 1`), +2 arrows); to confirm it: `s.new_construct("depot::probe", "added 'if' 'if d > 1 { result.dirs.push(d); }' (each inner statement is a moved statement of the body) at 'depot::probe/S2/body/S1'", "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 1 point(s) come in (graph: +1 branch (`d > 1`), +2 arrows); to confirm it: `s.inserted_in(after::depot::probe, "if d > 1 { result.dirs.push(d); }", "");`
       affected bodies: depot::probe (with 6 other edits of this body)
       graph: +1 branch (`d > 1`), +2 arrows
       control flow: + branch `d > 1` (src/lib.rs:12): false → for `dirs()`, true → call `Vec::<u32>::push`
@@ -105,7 +105,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: … 1 more (semilla expand --step 0)
       equivalence: no result alone (the body has 5 edits; the edit adds or removes a node); the body: MIR changes
   ◆ f8 replace (Semilla; R90.2-2, 4 changed MIR elements; the compiled code of this entry and of f1, f4, f6 shares a changed MIR element (R106.12-1)): changed path `dir` → `d` at `depot::probe/S2/body/S1/then/S0/args[0]` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.new_construct("depot::probe", "changed path 'dir' → 'd' at 'depot::probe/S2/body/S1/then/S0/args[0]'", "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.body_changed(after::depot::probe, "… for dir in dirs() { let names = [1, 2, 3]; for name in names.iter() { if dir == *name { … dir); } } … dir); } result }", "… if result.file.is_none() { … 0); } for dir in dirs() { let d = dir + 1; if d > 1 { … d); } } result }", "");`
       affected bodies: depot::probe (with 6 other edits of this body)
       graph: no graph change of its own
       equivalence: equivalent alone (proved by equal MIR); the body: MIR changes

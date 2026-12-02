@@ -48,7 +48,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::a`:
   ◆ f4 add (Semilla; R90.2-3, 2 new MIR elements): added `let` `let _: BTreeSet<u32> = BTreeSet::new();` at `shop::a/S0` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: added code with no partner: a part of `shop::a`; Semilla found no partner; to confirm it: `s.new_construct("shop::a", "added 'let' 'let _: BTreeSet<u32> = BTreeSet::new();' at 'shop::a/S0'", "");`
+      proposed by Semilla, not confirmed by the agent: added code with no partner: a part of `shop::a`; Semilla found no partner; to confirm it: `s.inserted_in(after::shop::a, "let _: BTreeSet<u32> = BTreeSet::new();", "");`
       affected bodies: shop::a
       graph: +1 call (`BTreeSet::<u32>::new`), +1 drop (`alloc::collections::btree::set::BTreeSet<u32>`), +3 arrows, −1 arrow
       control flow: + call `BTreeSet::<u32>::new` (src/lib.rs:5): return → drop `alloc::collections::btree::set::BTreeSet<u32>`
@@ -78,7 +78,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   syntax only:
   item `shop::a`:
   ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): attributes of `shop::a`: added `#[inline]` [attribute · no compare]
-      proposed by Semilla, not confirmed by the agent: syntax only (attribute), and Semilla did not compare its compiled code (`no compare`); to confirm it: `s.new_construct("shop::a", "attributes of 'shop::a': added '#[inline]'", "");`
+      proposed by Semilla, not confirmed by the agent: syntax only (attribute), and Semilla did not compare its compiled code (`no compare`); to confirm it: `s.body_changed(after::shop::a, "{ …", "{ let _: BTreeSet<u32> = BTreeSet::new(); …", "");`
       equivalence: the same line as f4
       note: no compare: the compare of the body of the entry gives no result alone (the body has 2 edits; an edit of the fact adds or removes a node); the body: MIR changes (R123-2)
   item `shop::b`:

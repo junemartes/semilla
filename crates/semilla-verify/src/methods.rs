@@ -503,6 +503,7 @@ fn statements_of(file: &semilla_core::IntentFile) -> Vec<(Call, String)> {
             sentence: String::new(),
             error: None,
             construct: String::new(),
+            code: Vec::new(),
         };
         match item {
             semilla_intent::Item::Intent(_, place) => out.push((blank("intent", "", place.line), "intent!(…)".to_string())),
@@ -853,7 +854,9 @@ pub(crate) fn apply(input: &StepInput, bodies: &impl crate::BodyOracle, outcome:
                             // [R130-4] A new construct: the check of its place resolves the
                             // string and names the candidates. [R130-1] A removed text on Rust code
                             // rejects nothing, also when its place names nothing.
-                            _ if !old && !new && call.construct.is_empty() && !removed => Some(format!("`{text}` names nothing of the two trees")),
+                            _ if !old && !new && !crate::textcover::Text::has_check(call) && !removed => {
+                                Some(format!("`{text}` names nothing of the two trees"))
+                            }
                             _ => None,
                         };
                         if side_cause.is_some() {
@@ -872,14 +875,16 @@ pub(crate) fn apply(input: &StepInput, bodies: &impl crate::BodyOracle, outcome:
                         entry.result = placed_result(cause).into();
                         entry.cause = cause.to_string();
                     } else if report.agent_facts[at].result == crate::agent::REMOVED
-                        && call.construct.is_empty()
-                        && crate::manifest::Statement::kind(&call.method).is_none()
+                        && !crate::textcover::Text::has_check(call)
                         && (crate::textcover::Text { input, call }).on_rust()
                     {
                         // [R130-1] A text on Rust code is no statement of the language: one result,
                         // no line, and no reject of the step, also when its place has no edit.
                         crate::textcover::Text::removed(&mut entry);
-                    } else if !holds && !call.construct.is_empty() && report.agent_facts[at].kept_only {
+                    } else if !holds
+                        && (!call.construct.is_empty() || crate::treeforms::Kind::of(&call.method).is_some())
+                        && report.agent_facts[at].kept_only
+                    {
                         // [R130-11] A new construct needs only an edit at its place: an edit that
                         // keeps the behavior is an edit too.
                         let agent = &mut report.agent_facts[at];

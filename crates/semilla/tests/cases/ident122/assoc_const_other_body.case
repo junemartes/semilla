@@ -59,7 +59,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `k::block::Block::BITS`:
   ◆ f1 replace (Semilla; R120.7-1, a changed declaration with the same type by the compiler; the uses with a MIR change are its bodies): value of `k::block::Block::BITS` changed: 64 → 128 (the public API can change: a different crate can use the item) [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.new_construct("k::block::Block::BITS", "value of 'k::block::Block::BITS' changed: 64 → 128", "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.head_changed(after::k::block::Block::BITS, "pub const BITS: u32 = 64;", "pub const BITS: u32 = 128;", "");`
       affected bodies: k::block::Block::words
       through: `k::block::Block::BITS` (1 body)
       graph: same graph (the edit keeps the control flow)

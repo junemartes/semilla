@@ -222,7 +222,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: − graph of `shop::Core::view`: 2 points, 1 arrow (semilla expand --step 0)
   item `shop::impl View`:
   ◆ f10 delete (Semilla; R90.2-3, 10 removed or changed MIR elements): removed `shop::impl View` with: `fn push_item`, `fn clear_all`, `fn sum_items`, `fn clear_and_push` [removed · code different]
-      proposed by Semilla, not confirmed by the agent: removed code with no partner: the item `shop::impl View`; Semilla found no partner; to confirm it: `s.new_construct("shop::impl View", "removed 'shop::impl View' with: 'fn push_item', 'fn clear_all', 'fn sum_items', 'fn clear_and_push'", "");`
+      proposed by Semilla, not confirmed by the agent: removed code with no partner: the item `shop::impl View`; Semilla found no partner; to confirm it: `s.removed("shop::impl View", "");`
       affected bodies: shop::Core::clear_all, shop::Core::clear_and_push, shop::Core::push_item
       graph: no graph change of its own
       control flow: − instance View::<'_>::push_item

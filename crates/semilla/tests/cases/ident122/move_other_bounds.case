@@ -45,7 +45,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `k::w::more::impl W`:
   ◆ f2 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): generics of `k::w::more::impl W`: `impl<T: Copy> W<T> { }` → `impl<T: Copy + Default> W<T> { }` (the public API can change: a different crate can use the item) [declaration · code equal]
-      proposed by Semilla, not confirmed by the agent: a changed declaration; the entry has no line of a use; to confirm it: `s.new_construct("k::w::more::impl W", "generics of 'k::w::more::impl W': 'impl<T: Copy> W<T> { }' → 'impl<T: Copy + Default> W<T> { }'", "");`
+      proposed by Semilla, not confirmed by the agent: a changed declaration; the entry has no line of a use; to confirm it: `s.head_changed("k::w::more::impl W", "impl<T: Copy> W<T>", "impl<T: Copy + Default> W<T>", "");`
       ! public API: the compare does not cover the code of a different crate
   compiled code that changes with no edit:
   item `k::w::more::W::get`:

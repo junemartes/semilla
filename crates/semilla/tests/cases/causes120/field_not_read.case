@@ -53,7 +53,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::LIMIT`:
   ◆ f1 replace (Semilla; R120.7-1, a changed declaration with the same type by the compiler; the uses with a MIR change are its bodies): value of `depot::LIMIT` changed: 1 → 2 (the public API can change: a different crate can use the item) [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.new_construct("depot::LIMIT", "value of 'depot::LIMIT' changed: 1 → 2", "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.head_changed(after::depot::LIMIT, "pub const LIMIT: u32 = 1;", "pub const LIMIT: u32 = 2;", "");`
       affected bodies: depot::Pair::both
       through: `depot::LIMIT` (1 body)
       graph: same graph (the edit keeps the control flow)

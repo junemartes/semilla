@@ -32,11 +32,13 @@ const FILE: &str = ".semilla/intent/semilla-proposals.rs";
 const ROUNDS: usize = 6;
 
 /// One part of the statement of a proposal: the edits of one item, its forms (the best one
-/// first), the form in use, and the new construct of the part.
+/// first), the form in use, and the new construct of the part. The first `fit` forms are pairs
+/// of code that the fit checks; each later form has a check of its own that holds (R132-1).
 struct Part {
     fact: usize,
     edits: BTreeSet<usize>,
     forms: Vec<String>,
+    fit: usize,
     at: usize,
     construct: String,
 }
@@ -46,9 +48,15 @@ impl Part {
         self.forms.get(self.at).unwrap_or(&self.construct)
     }
 
-    /// Takes the next form, or the new construct after the last round.
+    /// Takes the next form, or after the last round the first form with a check of its own (or
+    /// the new construct).
     fn next(&mut self, last: bool) {
-        self.at = if last { self.forms.len() } else { self.at + 1 };
+        self.at = if last { self.fit } else { self.at + 1 };
+    }
+
+    /// The full pair of code with no scope: the last form that the fit checks.
+    fn full(&self) -> Option<&String> {
+        self.forms[..self.fit].last()
     }
 
     /// The function of the part in the intent file of the check.
@@ -136,18 +144,15 @@ impl<'a> Proposals<'a> {
         let mut count: BTreeMap<String, usize> = BTreeMap::new();
         parts
             .iter()
-            .filter_map(|part| part.forms.last())
+            .filter_map(Part::full)
             .for_each(|form| *count.entry(form.clone()).or_default() += 1);
         let shared = parts.iter_mut().filter_map(|part| {
-            let form = part
-                .forms
-                .last()
-                .filter(|form| count.get(*form).is_some_and(|known| *known > 1))
-                .cloned()?;
+            let form = part.full().filter(|form| count.get(*form).is_some_and(|known| *known > 1)).cloned()?;
             Some((part, form))
         });
         for (part, form) in shared {
             part.forms.insert(0, form);
+            part.fit += 1;
         }
         self.settle(&mut parts);
         let mut out: BTreeMap<usize, Vec<String>> = BTreeMap::new();
@@ -184,27 +189,31 @@ impl<'a> Proposals<'a> {
         for (item, index) in items {
             groups.entry(item).or_default().insert(index);
         }
-        let part = |edits: BTreeSet<usize>, forms: Vec<String>| Part {
+        let part = |edits: BTreeSet<usize>, forms: Vec<String>, tree: Vec<String>| Part {
             fact,
             edits,
-            forms,
+            fit: forms.len(),
+            forms: forms.into_iter().chain(tree).collect(),
             at: 0,
             construct: construct.clone(),
         };
+        // [R132-6] The doc test forms of the fact come after the forms of its nodes.
+        let docs = self.doc_forms(fact);
         if groups.is_empty() {
-            return vec![part(BTreeSet::new(), Vec::new())];
+            return vec![part(BTreeSet::new(), Vec::new(), docs)];
         }
         // [R130-7] The same edit in each item: one form with no scope.
         let full: Vec<Option<Closures>> = groups.values().map(|edits| self.closures(edits, false)).collect();
         if groups.len() > 1 && full.iter().all(|found| found.is_some() && *found == full[0]) {
             let one = full[0].as_ref().map(|closures| closures.statement(None)).into_iter().collect();
-            return vec![part(edits.into_iter().collect(), one)];
+            return vec![part(edits.into_iter().collect(), one, Vec::new())];
         }
         groups
             .into_iter()
             .map(|(item, edits)| {
                 let forms = self.forms(&item, &edits);
-                part(edits, forms)
+                let tree = self.tree_forms(&edits).into_iter().chain(docs.iter().cloned()).collect();
+                part(edits, forms, tree)
             })
             .collect()
     }
@@ -270,7 +279,7 @@ impl<'a> Proposals<'a> {
     /// sites.
     fn settle(&self, parts: &mut [Part]) {
         for round in 1..=ROUNDS {
-            let open: Vec<usize> = (0..parts.len()).filter(|index| parts[*index].at < parts[*index].forms.len()).collect();
+            let open: Vec<usize> = (0..parts.len()).filter(|index| parts[*index].at < parts[*index].fit).collect();
             if open.is_empty() {
                 return;
             }
@@ -610,6 +619,9 @@ impl Side<'_> {
 
 #[path = "forms_types.rs"]
 mod types;
+
+#[path = "forms_tree.rs"]
+mod tree;
 
 #[cfg(test)]
 #[path = "forms_tests.rs"]

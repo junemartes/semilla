@@ -86,7 +86,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       graph: no graph change of its own
       equivalence: MIR changes alone; the body: MIR changes
   ◆ f1 replace (Semilla; R94.3-2, an extracted variable: the MIR is not equal after the normal form, and it is not a new order of the same parts; 2 nodes): extracted variable `code` = `c as u32` (1 use) at `k::lookup/S0` [move · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed condition (`(c as u32) < 10` → `code < 20`)); to confirm it: `s.new_construct("k::lookup", "extracted variable 'code' = 'c as u32' (1 use) at 'k::lookup/S0'", "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed condition (`(c as u32) < 10` → `code < 20`)); to confirm it: `s.body_changed(after::k::lookup, "{ if (c as u32) < 10 …", "{ let code = c as u32; if code < 20 …", "");`
       ! the compiled code changes: k::lookup (with 1 other edit of this body)
       graph: same structure: 1 changed condition (`(c as u32) < 10` → `code < 20`)
       control flow: ~ branch `(c as u32) < 10` → `code < 20` (src/lib.rs:-7, src/lib.rs:8)

@@ -59,7 +59,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::<Cart as Total>::total`:
   ◆ f1 delete (Semilla; R90.2-3, 2 removed MIR elements): deleted statement `let base: u32 = self.items.iter().sum();` at `shop::<Cart as Total>::total/S0` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: removed code with no partner: a part of `shop::<Cart as Total>::total`; Semilla found no partner; to confirm it: `s.new_construct("shop::<Cart as Total>::total", "deleted statement 'let base: u32 = self.items.iter().sum();' at 'shop::<Cart as Total>::total/S0'", "");`
+      proposed by Semilla, not confirmed by the agent: removed code with no partner: a part of `shop::<Cart as Total>::total`; Semilla found no partner; to confirm it: `s.deleted_in("shop::<Cart as Total>::total", "let base: u32 = self.items.iter().sum();", "");`
       affected bodies: shop::<Cart as Total>::total (with 1 other edit of this body)
       graph: −3 calls, −4 arrows
       control flow: − call `<Vec<u32> as Deref>::deref` (src/lib.rs:-12): return → call `slice::<impl [u32]>::iter`
@@ -78,14 +78,14 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       equivalence: MIR changes alone; the body: MIR changes
   item `shop::Cart::total`:
   ◆ f3 add (Semilla; R90.2-3, a body of the new MIR only): added `shop::Cart::total` (the public API changes: a different crate can now use the item) [added · code different]
-      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `shop::Cart::total`; Semilla found no partner; to confirm it: `s.new_construct("shop::Cart::total", "added 'shop::Cart::total'", "");`
+      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `shop::Cart::total`; Semilla found no partner; to confirm it: `s.added("shop::Cart::total", "");`
       affected bodies: shop::Cart::total
       graph: +1 body, +3 calls, +1 overflow check (implicit), +1 return, +1 panic (implicit), +6 arrows (2 implicit)
       control flow: + graph of `shop::Cart::total`: 7 points, 6 arrows (semilla expand --step 0)
       ! public API: the compare does not cover the code of a different crate
   item `shop::impl Cart`:
   ◆ f4 add (Semilla; R90.2-3, a body of the new MIR only): added `shop::impl Cart` with: `fn total` [added · code different]
-      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `shop::impl Cart`; Semilla found no partner; to confirm it: `s.new_construct("shop::impl Cart", "added 'shop::impl Cart' with: 'fn total'", "");`
+      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `shop::impl Cart`; Semilla found no partner; to confirm it: `s.added("shop::impl Cart", "");`
       affected bodies: shop::Cart::total
       graph: no graph change of its own
   cover: each of the 10 changed line(s) is in a fact

@@ -1,7 +1,7 @@
 note: design 107 (R107.4-1), R130-5: with an intent file of the attribute form the statements that confirm a proposal are in the method form: an edit inside a body has no form of its own here (an early exit), so it is a new construct, and an added field is `s.added`
 option: --intent
 option: .semilla/intent/step.rs
-must_match: to confirm it: `s\.new_construct\("shop::pick", "added early exit
+must_match: to confirm it: `s\.inserted_in\(after::shop::pick, "if v > 9 \{ return 9; \}", ""\);`
 must_match: to confirm it: `s\.added\("shop::Cart\.limit", ""\);`
 must_not_match: to explain it: `s\.changed
 === both Cargo.toml
@@ -67,7 +67,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       ! public API: the compare does not cover the code of a different crate
   item `shop::pick`:
   ◆ f2 add (Semilla; R90.2-3, 4 new MIR elements): added early exit `if v > 9 { return 9; }` at `shop::pick/S1` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: the added statement brings `+1 branch (`v > 9`)`; to confirm it: `s.new_construct("shop::pick", "added early exit 'if v > 9 { return 9; }' at 'shop::pick/S1'", "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: the added statement brings `+1 branch (`v > 9`)`; to confirm it: `s.inserted_in(after::shop::pick, "if v > 9 { return 9; }", "");`
       affected bodies: shop::pick
       graph: +1 branch (`v > 9`), +4 arrows, −2 arrows
       control flow: + branch `v > 9` (src/lib.rs:11): false → return, true → return

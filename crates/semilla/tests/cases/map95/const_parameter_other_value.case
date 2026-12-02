@@ -39,14 +39,14 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: + graph of `depot::scaled`: 3 points, 2 arrows (semilla expand --step 0)
   item `depot::total`:
   ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): deleted statement `x.wrapping_mul(4)` at `depot::total/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 1 point(s) go away (graph: −1 call (`num::<impl usize>::wrapping_mul`), −2 arrows); to confirm it: `s.new_construct("depot::total", "deleted statement 'x.wrapping_mul(4)' at 'depot::total/tail'", "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 1 point(s) go away (graph: −1 call (`num::<impl usize>::wrapping_mul`), −2 arrows); to confirm it: `s.deleted_in(before::depot::total, "x.wrapping_mul(4)", "");`
       affected bodies: depot::total (with 1 other edit of this body)
       graph: −1 call (`num::<impl usize>::wrapping_mul`), −2 arrows
       control flow: − call `num::<impl usize>::wrapping_mul` (src/lib.rs:-2): return → return
       control flow: − arrow entry (src/lib.rs:-1) → call `num::<impl usize>::wrapping_mul` (src/lib.rs:-2)
       equivalence: MIR changes
   ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): added statement `scaled::<3>(x)` at `depot::total/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 1 point(s) come in (graph: +1 call (`scaled::<3>`), +2 arrows); to confirm it: `s.new_construct("depot::total", "added statement 'scaled::<3>(x)' at 'depot::total/tail'", "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 1 point(s) come in (graph: +1 call (`scaled::<3>`), +2 arrows); to confirm it: `s.inserted_in(after::depot::total, "scaled::<3>(x)", "");`
       affected bodies: depot::total (with 1 other edit of this body)
       graph: +1 call (`scaled::<3>`), +2 arrows
       control flow: + call `scaled::<3>` (src/lib.rs:2): return → return

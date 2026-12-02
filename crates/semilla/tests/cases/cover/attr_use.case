@@ -32,8 +32,8 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   syntax only:
   item `depot::use#0`:
   ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher; an old node and a new node of one fact: the old node becomes the new node (R92.6-1); 2 nodes): changed `use` line: `/// The old doc. pub use std::fmt::Debug;` → `/// The old doc. #[cfg(all())] pub use std::fmt::Debug;` in `depot` (the public names are the same) [import · code equal]
-      proposed by Semilla, not confirmed by the agent: a spotlight: a new item with an attribute that can change the behavior: `cfg` on `depot::use#0`; to confirm it: `s.new_construct("src/lib.rs", "changed 'use' line: '/// The old doc. pub use std::fmt::Debug;' → '/// The old doc. #[cfg(all())] pub use std::fmt::Debug;' in 'depot' (the public names are the same)", "");`
-      ! spotlight: a new item with an attribute that can change the behavior: `cfg` on `depot::use#0`; the form of its edit confirms it (`to confirm it` on the line of its proposal; a reason is a text and confirms nothing on Rust code, R130-18)
+      proposed by Semilla, not confirmed by the agent: a spotlight: a new item with an attribute that can change the behavior: `cfg` on `depot::use#0`; to confirm it: `s.head_changed("src/lib.rs", "pub use std::fmt::Debug;", "#[cfg(all())] pub use std::fmt::Debug;", "");`
+      ! spotlight: a new item with an attribute that can change the behavior: `cfg` on `depot::use#0`; it needs a reason: --reason 'depot::use#0=…'
       docs of `depot::use#0`, no edit in this step (src/lib.rs:5): `/// The old doc.`
       note: Semilla does not check that a comment agrees with the code. A comment with no edit can be out of date.
   cover: each of the 1 changed line(s) is in a fact

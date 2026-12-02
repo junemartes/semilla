@@ -136,7 +136,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `k::NAMES`:
   ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): value of `k::NAMES` changed: ["a", "b"] → ["a", "c"] (the public API can change: a different crate can use the item) [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.new_construct("k::NAMES", "value of 'k::NAMES' changed: [\"a\", \"b\"] → [\"a\", \"c\"]", "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.head_changed(after::k::NAMES, "pub static NAMES: [&str; 2] = [\"a\", \"b\"];", "pub static NAMES: [&str; 2] = [\"a\", \"c\"];", "");`
       affected bodies: k::NAMES, k::name
       through: `k::NAMES` (1 body)
       graph: same graph (the edit keeps the control flow)
@@ -144,7 +144,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       ! public API: the compare does not cover the code of a different crate
   item `k::TABLE`:
   ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): value of `k::TABLE` changed: [1, 2, 3, 4] → [1, 2, 3, 5] (the public API can change: a different crate can use the item) [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.new_construct("k::TABLE", "value of 'k::TABLE' changed: [1, 2, 3, 4] → [1, 2, 3, 5]", "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.head_changed(after::k::TABLE, "pub const TABLE: [u8; 4] = [1, 2, 3, 4];", "pub const TABLE: [u8; 4] = [1, 2, 3, 5];", "");`
       affected bodies: k::TABLE, k::by_closure, k::look, k::look_inline, k::pick, k::sum, k::tests::first
       through: `k::TABLE` (6 bodies)
       graph: same graph (the edit keeps the control flow)

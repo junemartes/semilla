@@ -58,14 +58,14 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `probe::label`:
   ◆ f1 delete (Semilla; R90.2-3, 1 removed MIR element): deleted statement `n.to_string()` at `probe::label/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: points go away here (−1 call (`<u32 as ToString>::to_string`), −2 arrows) and other points come in at the same place (f2: +1 overflow check (implicit), +1 construct (`{}`, implicit), +1 panic (implicit), +2 calls (implicit), +6 arrows (implicit)); to confirm it: `s.new_construct("probe::label", "deleted statement 'n.to_string()' at 'probe::label/tail'", "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: points go away here (−1 call (`<u32 as ToString>::to_string`), −2 arrows) and other points come in at the same place (f2: +1 overflow check (implicit), +1 construct (`{}`, implicit), +1 panic (implicit), +2 calls (implicit), +6 arrows (implicit)); to confirm it: `s.deleted_in(before::probe::label, "n.to_string()", "");`
       affected bodies: probe::label (with 1 other edit of this body)
       graph: −1 call (`<u32 as ToString>::to_string`), −2 arrows
       control flow: − call `<u32 as ToString>::to_string` (src/lib.rs:-8): return → return
       control flow: − arrow entry (src/lib.rs:-7) → call `<u32 as ToString>::to_string` (src/lib.rs:-8)
       equivalence: MIR changes
   ◆ f2 add (i1; R90.2-3, 3 new MIR elements): added macro statement `format!("{}", twice!(n))` at `probe::label/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: points come in here (+1 overflow check (implicit), +1 construct (`{}`, implicit), +1 panic (implicit), +2 calls (implicit), +6 arrows (implicit)) and other points go away at the same place (f1: −1 call (`<u32 as ToString>::to_string`), −2 arrows); to confirm it: `s.new_construct("probe::label", "added macro statement 'format!(\"{}\", twice!(n))' at 'probe::label/tail'", "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: points come in here (+1 overflow check (implicit), +1 construct (`{}`, implicit), +1 panic (implicit), +2 calls (implicit), +6 arrows (implicit)) and other points go away at the same place (f1: −1 call (`<u32 as ToString>::to_string`), −2 arrows); to confirm it: `s.inserted_in(after::probe::label, "format!(\"{}\", twice!(n))", "");`
       affected bodies: probe::label (with 1 other edit of this body)
       graph: +1 overflow check (implicit), +1 construct (`{}`, implicit), +1 panic (implicit), +2 calls (implicit), +6 arrows (implicit)
       control flow: + check `overflow: n * 2` (src/lib.rs:8): ok → construct `{}`, fail → panic `overflow`

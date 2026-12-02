@@ -55,13 +55,13 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   transformations:
   item `depot::Shop::load`:
   ◆ f1 extract (Semilla; R104.7-1, the map of code of the old `depot::Shop::load` into the new `depot::Shop::save`: 8 element place(s) are moved code (equal under one map of the locals); Semilla derives it alone (the only map that fits); to refuse it: `semilla pair refuse depot::Shop::load depot::Shop::save --reason '…'` (R104.3-4); the compiled code of this entry and of f2 is one extract that Semilla derives (R106.13-1)): deleted statement `self.n = self.n.wrapping_mul(3).wrapping_add(1)` at `depot::Shop::load/S1` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.new_construct("depot::Shop::load", "deleted statement 'self.n = self.n.wrapping_mul(3).wrapping_add(1)' at 'depot::Shop::load/S1'", "");`
+      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.deleted_in(before::depot::Shop::load, "self.n = self.n.wrapping_mul(3).wrapping_add(1);", "");`
       affected bodies: depot::Shop::load
       graph: no change after the check: the check of the extract explains 6 graph change(s)
       equivalence: MIR changes
   item `depot::Shop::save`:
   ◆ f2 extract (Semilla; R104.7-1, the map of code of the old `depot::Shop::load` into the new `depot::Shop::save`: 8 element place(s) are moved code (equal under one map of the locals); Semilla derives it alone (the only map that fits); to refuse it: `semilla pair refuse depot::Shop::load depot::Shop::save --reason '…'` (R104.3-4); the compiled code of this entry and of f1 is one extract that Semilla derives (R106.13-1)): added statement `self.n = self.n.wrapping_mul(3).wrapping_add(1)` at `depot::Shop::save/S1` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.new_construct("depot::Shop::save", "added statement 'self.n = self.n.wrapping_mul(3).wrapping_add(1)' at 'depot::Shop::save/S1'", "");`
+      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.inserted_in(after::depot::Shop::save, "self.n = self.n.wrapping_mul(3).wrapping_add(1);", "");`
       affected bodies: depot::Shop::save
       graph: no change after the check: the check of the extract explains 6 graph change(s)
       equivalence: MIR changes

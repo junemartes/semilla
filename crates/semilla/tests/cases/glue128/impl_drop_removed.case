@@ -39,7 +39,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `k::impl <Gone as Drop>`:
   ◆ f1 delete (Semilla; R90.2-3, a body of the old MIR only; 2 nodes): trait impl `<Gone as Drop>` removed with: `fn drop` (the public API can change: a different crate can use the item) [removed · code different]
-      proposed by Semilla, not confirmed by the agent: a spotlight: an implicit call: the compiler calls `Drop` with no call in the text, so the MIR of the callers does not show the change (a name list of the language decided it (the traits that the compiler calls with no call); the compiled mode: the MIR of the drop glue and of each method call); to confirm it: `s.new_construct("k::impl <Gone as Drop>", "trait impl '<Gone as Drop>' removed with: 'fn drop'", "");`
+      proposed by Semilla, not confirmed by the agent: a spotlight: an implicit call: the compiler calls `Drop` with no call in the text, so the MIR of the callers does not show the change (a name list of the language decided it (the traits that the compiler calls with no call); the compiled mode: the MIR of the drop glue and of each method call); to confirm it: `s.removed("k::impl <Gone as Drop>", "");`
       affected bodies: k::<Gone as Drop>::drop, k::drop_gone
       through: `<k::Gone as core::ops::drop::Drop>` (1 body), `k::<Gone as Drop>::drop` (1 body)
       graph: −1 body, −2 calls (implicit), −1 return, −3 arrows (2 implicit)

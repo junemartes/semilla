@@ -63,6 +63,11 @@ pub struct Call {
     pub error: Option<String>,
     /// [R130-4] The construct that `new_construct` proposes (empty for each other method).
     pub construct: String,
+    /// [R132-1] [R132-3] The code strings of a form with a check of its own on the syntax trees:
+    /// the old head and the new head of `head_changed`, the old body and the new body of
+    /// `body_changed`, the statements of `inserted_in` and `deleted_in` (empty for each other
+    /// method).
+    pub code: Vec<String>,
 }
 
 impl Call {
@@ -818,6 +823,13 @@ mod doc_tests {
             "removed",
             "reason_for",
             "new_construct",
+            "head_changed",
+            "inserted_in",
+            "deleted_in",
+            "body_changed",
+            "doc_test_added",
+            "doc_test_changed",
+            "doc_test_removed",
             "dependency_added",
             "dependency_removed",
             "dependency_changed",

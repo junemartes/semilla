@@ -45,7 +45,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   transformations:
   item `depot::total`:
   ◆ f1 extract (Semilla; R95.1-2, equal MIR after the normal form, under one map of the locals and the blocks; the check reads the region: the other edits of the body are real edits; 2 nodes): extracted variable `s` = `a.wrapping_mul(3) ^ b` (1 use) at `depot::total/S1` [move · code different]
-      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.new_construct("depot::total", "extracted variable 's' = 'a.wrapping_mul(3) ^ b' (1 use) at 'depot::total/S1'", "");`
+      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.body_changed(after::depot::total, "… 5; keep( … …", "… 6; let s = … ; keep(s …", "");`
       ! the compiled code changes: depot::total (with 1 other edit of this body)
       equivalence: no result alone (the body has 2 edits; an edit of the fact adds or removes a node); the body: MIR changes
   cover: each of the 5 changed line(s) is in a fact

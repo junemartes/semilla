@@ -113,7 +113,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       ! public API: the compare does not cover the code of a different crate
   item `shop::offset`:
   ◆ f1 type change (Semilla; R103.4-1, the pair of types that Semilla derives (`(u32, usize)` → `shop::Bits`) holds: `(u32, usize)` → `shop::Bits`; 2 field line(s): 2 maps; 3 node(s) follow in 2 body(ies); equal code under the map: 2 body(ies) (a guarantee for each body: the table has only "maps" lines); 0 use(s) that do more (R103.5-1); the compiled code of this entry and of f2, f3, f5 is one type change that Semilla derives (R106.13-1)): parameter of `shop::offset` `b: &(u32, usize)` → `b: &Bits` (the public API can change: a different crate can use the item) [declaration · code different]
-      proposed by Semilla, not confirmed by the agent: a pair of types that Semilla derives (`(u32, usize)` → `shop::Bits`): each node follows the field map (R103.5-1); pair chosen by Semilla: the pair of types `(u32, usize)` → `shop::Bits`; to confirm it: `s.new_construct("shop::offset", "parameter of 'shop::offset' 'b: &(u32, usize)' → 'b: &Bits'", "");`
+      proposed by Semilla, not confirmed by the agent: a pair of types that Semilla derives (`(u32, usize)` → `shop::Bits`): each node follows the field map (R103.5-1); pair chosen by Semilla: the pair of types `(u32, usize)` → `shop::Bits`; to confirm it: `s.head_changed(after::shop::offset, "pub fn offset(b: &(u32, usize)) -> usize", "pub fn offset(b: &Bits) -> usize", "");`
       field 1 (`shop::Bits.0`): maps `(u32, usize).0`
       field 2 (`shop::Bits.1`): maps `(u32, usize).1`
       follows (R103.3-1): 3 node(s) in 2 body(ies): `shop::offset`, `shop::start`
@@ -130,7 +130,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       graph: same graph (the edit keeps the control flow)
       equivalence: not checked alone (the variant with only this edit does not compile); the body: MIR changes
   ◆ f2 type change (Semilla; R103.4-1, the pair of types that Semilla derives (`(u32, usize)` → `shop::Bits`) holds: `(u32, usize)` → `shop::Bits`; 2 field line(s): 2 maps; 3 node(s) follow in 2 body(ies); equal code under the map: 2 body(ies) (a guarantee for each body: the table has only "maps" lines); 0 use(s) that do more (R103.5-1); the compiled code of this entry and of f1 is one type change that Semilla derives (R106.13-1)): return type of `shop::start` `-> (u32, usize)` → `-> Bits` (the public API can change: a different crate can use the item) [declaration · code different]
-      proposed by Semilla, not confirmed by the agent: a pair of types that Semilla derives (`(u32, usize)` → `shop::Bits`): each node follows the field map (R103.5-1); pair chosen by Semilla: the pair of types `(u32, usize)` → `shop::Bits`; to confirm it: `s.new_construct("shop::start", "return type of 'shop::start' '-> (u32, usize)' → '-> Bits'", "");`
+      proposed by Semilla, not confirmed by the agent: a pair of types that Semilla derives (`(u32, usize)` → `shop::Bits`): each node follows the field map (R103.5-1); pair chosen by Semilla: the pair of types `(u32, usize)` → `shop::Bits`; to confirm it: `s.head_changed(after::shop::start, "pub fn start(input: u32) -> (u32, usize)", "pub fn start(input: u32) -> Bits", "");`
       affected bodies: shop::start (with 1 other edit of this body)
       graph: same graph (the edit keeps the control flow)
       equivalence: equivalent alone (proved by equal MIR); the body: MIR changes

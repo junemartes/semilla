@@ -28,7 +28,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::size`:
   ◆ f1 add (Semilla; R90.2-3, 2 new MIR elements): added `let` `let text = String::from("x");` at `depot::size/S0` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a body that Semilla pairs with low confidence: 5 of the 9 control-flow points of `depot::size` have no pair (the limit: more than 1 of 2); to confirm it: `s.new_construct("depot::size", "added 'let' 'let text = String::from(\"x\");' at 'depot::size/S0'", "");`
+      proposed by Semilla, not confirmed by the agent: a body that Semilla pairs with low confidence: 5 of the 9 control-flow points of `depot::size` have no pair (the limit: more than 1 of 2); to confirm it: `s.inserted_in(after::depot::size, "let text = String::from(\"x\");", "");`
       affected bodies: depot::size (with 1 other edit of this body)
       graph: +1 call (`<String as From<&str>>::from`), +1 drop (`text: alloc::string::String`), +3 arrows, −1 arrow
       control flow: + call `<String as From<&str>>::from` (src/lib.rs:2): return → call `String::len`

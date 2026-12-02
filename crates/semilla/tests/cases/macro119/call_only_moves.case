@@ -58,7 +58,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   transformations:
   item `probe::two`:
   ◆ f1 reorder (Semilla; R94.4-2, the statements in another order; the parts are independent (2 pair(s) of MIR elements change order)): moved statement `let a = pick!(1);` from `probe::two/S0` to `probe::two/S1` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a reorder whose check holds; pair chosen by Semilla: the reorder that the check finds; to confirm it: `s.new_construct("probe::two", "moved statement 'let a = pick!(1);' from 'probe::two/S0' to 'probe::two/S1'", "");`
+      proposed by Semilla, not confirmed by the agent: a reorder whose check holds; pair chosen by Semilla: the reorder that the check finds; to confirm it: `s.body_changed(after::probe::two, "{ let … let b = 2; …", "{ let b = 2; let … …", "");`
       affected bodies: probe::two
       equivalence: MIR changes
   cover: each of the 2 changed line(s) is in a fact

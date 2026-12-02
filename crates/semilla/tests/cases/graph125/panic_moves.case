@@ -57,7 +57,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::tests::first`:
   ◆ f1 add (Semilla; R90.2-3, 1 new MIR element): added `let` `let base = 10;` at `depot::tests::first/S0` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: added code with no partner: a part of `depot::tests::first`; Semilla found no partner; to confirm it: `s.new_construct("depot::tests::first", "added 'let' 'let base = 10;' at 'depot::tests::first/S0'", "");`
+      proposed by Semilla, not confirmed by the agent: added code with no partner: a part of `depot::tests::first`; Semilla found no partner; to confirm it: `s.inserted_in(after::depot::tests::first, "let base = 10;", "");`
       affected bodies: depot::tests::first (with 3 other edits of this body)
       graph: no graph change of its own
       equivalence: no result alone (the body has 4 edits; an edit of the fact adds or removes a node); the body: MIR changes

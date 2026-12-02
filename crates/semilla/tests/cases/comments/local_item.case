@@ -57,7 +57,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::fee`:
   ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): changed item: `/// Gives one tenth. fn part(x: u32) -> u32 { x / 10 }` → `/// Gives one tenth. fn part(x: u32) -> u32 { x / 5 }` at `shop::fee/S0` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.new_construct("shop::fee", "changed item: '/// Gives one tenth. fn part(x: u32) -> u32 { x / 10 }' → '/// Gives one tenth. fn part(x: u32) -> u32 { x / 5 }' at 'shop::fee/S0'", "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.body_changed(after::shop::fee, "… 10 …", "… 5 …", "");`
       affected bodies: shop::fee::part
       graph: same graph (the edit keeps the control flow)
       equivalence: `shop::fee`: MIR changes: the same MIR text; a changed callee: `shop::fee::part`
@@ -77,7 +77,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       equivalence: MIR changes alone; the body: MIR changes
       docs of `shop::price`, no edit in this step (src/lib.rs:1): `/// Gives the price with a tax of 10 percent.`
   ◆ f3 delete (Semilla; R90.2-3, a removed node with no MIR element of its own (R111.2-1): no compare of its own code): deleted statement `use core::cmp::max;` at `shop::price/S1` [semantics · no compare]
-      proposed by Semilla, not confirmed by the agent: removed code with no partner: a part of `shop::price`; Semilla found no partner; to confirm it: `s.new_construct("shop::price", "deleted statement 'use core::cmp::max;' at 'shop::price/S1'", "");`
+      proposed by Semilla, not confirmed by the agent: removed code with no partner: a part of `shop::price`; Semilla found no partner; to confirm it: `s.deleted_in(before::shop::price, "use core::cmp::max;", "");`
       equivalence: no result alone (the body has 2 edits; an edit of the fact adds or removes a node); the body: MIR changes
       note: no compare: the entry has no MIR element of its own (R123-1); the compare of `shop::price` that holds it: no result alone (the body has 2 edits; an edit of the fact adds or removes a node); the body: MIR changes
   transformations:

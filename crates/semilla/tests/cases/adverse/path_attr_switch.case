@@ -68,8 +68,8 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   syntax only:
   item `depot::list`:
   ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): attributes of `depot::list`: changed `#[path = "impl_a.rs"]` → `#[path = "impl_b.rs"]` [attribute · code equal]
-      proposed by Semilla, not confirmed by the agent: a spotlight: a changed attribute that can change the behavior: `path`; to confirm it: `s.new_construct("depot::list", "attributes of 'depot::list': changed '#[path = \"impl_a.rs\"]' → '#[path = \"impl_b.rs\"]'", "");`
-      ! spotlight: a changed attribute that can change the behavior: `path`; the form of its edit confirms it (`to confirm it` on the line of its proposal; a reason is a text and confirms nothing on Rust code, R130-18)
+      proposed by Semilla, not confirmed by the agent: a spotlight: a changed attribute that can change the behavior: `path`; to confirm it: `s.head_changed(after::depot::list, "#[path = \"impl_a.rs\"] pub mod list;", "#[path = \"impl_b.rs\"] pub mod list;", "");`
+      ! spotlight: a changed attribute that can change the behavior: `path`; it needs a reason: --reason 'depot::list=…'
       docs of `depot::list`, no edit in this step (src/impl_b.rs:1-2):
           | //! Tools for lists.
           | //! A second line.

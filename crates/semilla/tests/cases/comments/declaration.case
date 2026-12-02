@@ -29,7 +29,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::price`:
   ◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies; 2 nodes): type `u32` → `u64` in 2 places: parameter `x` of `shop::price`, return type of `shop::price` (the public API can change: a different crate can use the item) [declaration · code different]
-      proposed by Semilla, not confirmed by the agent: a changed declaration; the entry has no line of a use; to confirm it: `s.new_construct("shop::price", "type 'u32' → 'u64' in 2 places: parameter 'x' of 'shop::price', return type of 'shop::price'", "");`
+      proposed by Semilla, not confirmed by the agent: a changed declaration; the entry has no line of a use; to confirm it: `s.head_changed(after::shop::price, "pub fn price(x: u32) -> u32", "pub fn price(x: u64) -> u64", "");`
       affected bodies: shop::price (with 1 other edit of this body)
       through: `shop::price` (1 body)
       graph: same graph (the edit keeps the control flow)

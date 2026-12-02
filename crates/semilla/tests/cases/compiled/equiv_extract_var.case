@@ -26,7 +26,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   transformations:
   item `shop::total`:
   ◆ f1 extract (Semilla; R94.3-1, equal MIR after the normal form (the copy and move chains of a local); 2 nodes): extracted variable `sum` = `n * p` (1 use) at `shop::total/S0` [move · code equal]
-      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.new_construct("shop::total", "extracted variable 'sum' = 'n * p' (1 use) at 'shop::total/S0'", "");`
+      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.body_changed(after::shop::total, "{ n * p + 1 }", "{ let sum = n * p; sum + 1 }", "");`
       graph: no change after the check: the equal MIR at `n0` explains 1 graph change(s)
       equivalence: equivalent (proved by equal MIR)
   cover: each of the 3 changed line(s) is in a fact

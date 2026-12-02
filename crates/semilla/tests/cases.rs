@@ -2179,7 +2179,7 @@ fn method_hint_problems(work: &mut Work, folder: &Path, output: &str, state: &st
 
 /// [R130-5] The methods of the printed statements, each with the count that property 17
 /// pasted and the count that gave the wanted result.
-static PRINTED_FORMS: [(&str, AtomicUsize, AtomicUsize); 16] = [
+static PRINTED_FORMS: [(&str, AtomicUsize, AtomicUsize); 23] = [
     ("s.rewritten_in", AtomicUsize::new(0), AtomicUsize::new(0)),
     ("s.rewritten", AtomicUsize::new(0), AtomicUsize::new(0)),
     ("s.added", AtomicUsize::new(0), AtomicUsize::new(0)),
@@ -2188,6 +2188,13 @@ static PRINTED_FORMS: [(&str, AtomicUsize, AtomicUsize); 16] = [
     ("s.moved_code", AtomicUsize::new(0), AtomicUsize::new(0)),
     ("s.reshaped", AtomicUsize::new(0), AtomicUsize::new(0)),
     ("s.new_construct", AtomicUsize::new(0), AtomicUsize::new(0)),
+    ("s.head_changed", AtomicUsize::new(0), AtomicUsize::new(0)),
+    ("s.body_changed", AtomicUsize::new(0), AtomicUsize::new(0)),
+    ("s.inserted_in", AtomicUsize::new(0), AtomicUsize::new(0)),
+    ("s.deleted_in", AtomicUsize::new(0), AtomicUsize::new(0)),
+    ("s.doc_test_added", AtomicUsize::new(0), AtomicUsize::new(0)),
+    ("s.doc_test_changed", AtomicUsize::new(0), AtomicUsize::new(0)),
+    ("s.doc_test_removed", AtomicUsize::new(0), AtomicUsize::new(0)),
     ("s.changed", AtomicUsize::new(0), AtomicUsize::new(0)),
     ("s.reason_for", AtomicUsize::new(0), AtomicUsize::new(0)),
     ("s.dependency_added", AtomicUsize::new(0), AtomicUsize::new(0)),

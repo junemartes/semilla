@@ -40,7 +40,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::total`:
   ◆ f1 extract, the order can matter (Semilla; R94.3-2, the place where the value is evaluated moves: two parts that each can panic: `v.push(1)` and `v.len() + a as usize`; 2 nodes): extracted variable `s` = `v.len() + a as usize` (1 use) at `depot::total/S0` [move · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: a extract whose order can matter (the place where the value is evaluated moves: two parts that each can panic: `v.push(1)` and `v.len() + a as usize`); to confirm it: `s.new_construct("depot::total", "extracted variable 's' = 'v.len() + a as usize' (1 use) at 'depot::total/S0'", "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: a extract whose order can matter (the place where the value is evaluated moves: two parts that each can panic: `v.push(1)` and `v.len() + a as usize`); to confirm it: `s.body_changed(after::depot::total, "{ v.push(1); keep( … ) }", "{ let s = … ; v.push(1); keep(s) }", "");`
       ! the compiled code changes: depot::total
       graph: 2 moved calls, +3 arrows (2 implicit), −3 arrows (1 implicit)
       control flow: ~ moved call `Vec::<u32>::push` (src/lib.rs:-2, src/lib.rs:3)
