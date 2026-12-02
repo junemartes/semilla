@@ -26,6 +26,11 @@ const LEAST: usize = 8;
 const WORDS: usize = 190;
 /// The fewest characters that the words of a new construct keep, also with a long place.
 const FEWEST: usize = 60;
+/// [R132-9] The most characters of a printed statement: a statement is never cut, and a line of
+/// its own (the lead `to confirm it:` with an indent of six spaces and two backquotes, the
+/// longest lead of a statement line) stays inside the limit of a line of the text output
+/// (design 38.5).
+pub(crate) const STATEMENT: usize = crate::views::LINE_MAX - "      to confirm it: ``".len();
 /// The path of the intent file of the check of the forms: no file of the tree has it.
 const FILE: &str = ".semilla/intent/semilla-proposals.rs";
 /// The most rounds of the check of the forms of a step.
@@ -57,6 +62,40 @@ impl Part {
     /// The full pair of code with no scope: the last form that the fit checks.
     fn full(&self) -> Option<&String> {
         self.forms[..self.fit].last()
+    }
+
+    /// [R132-9] True for a form that a statement can hold. A longer form is no form of its
+    /// part: the next form of the part holds the edit.
+    fn fits(form: &str) -> bool {
+        form.chars().count() <= STATEMENT
+    }
+
+    /// The statement of the parts of one fact: each text once, in the order of the parts.
+    fn joined(parts: &[&mut Part]) -> String {
+        let mut seen = BTreeSet::new();
+        parts
+            .iter()
+            .map(|part| part.text())
+            .filter(|text| seen.insert(*text))
+            .collect::<Vec<&str>>()
+            .join(" ")
+    }
+
+    /// [R132-9] The parts of a fact whose statement is longer than [`STATEMENT`] take their new
+    /// construct, the longest part first, until the statement fits. A part that leaves a form
+    /// frees its nodes, so each form that stays keeps its sites (R130-5). The new construct of
+    /// a fact is one text for each part, so the last statement is the construct alone.
+    fn fit_statement(parts: &mut [&mut Part]) {
+        while Self::joined(parts).chars().count() > STATEMENT {
+            let Some(longest) = parts
+                .iter_mut()
+                .filter(|part| part.at < part.forms.len())
+                .max_by_key(|part| part.text().chars().count())
+            else {
+                return;
+            };
+            longest.at = longest.forms.len();
+        }
     }
 
     /// The function of the part in the intent file of the check.
@@ -155,15 +194,15 @@ impl<'a> Proposals<'a> {
             part.fit += 1;
         }
         self.settle(&mut parts);
-        let mut out: BTreeMap<usize, Vec<String>> = BTreeMap::new();
-        for part in &parts {
-            out.entry(part.fact).or_default().push(part.text().to_string());
+        let mut by_fact: BTreeMap<usize, Vec<&mut Part>> = BTreeMap::new();
+        for part in &mut parts {
+            by_fact.entry(part.fact).or_default().push(part);
         }
-        out.into_iter()
-            .map(|(fact, mut list)| {
-                let mut seen = BTreeSet::new();
-                list.retain(|text| seen.insert(text.clone()));
-                (fact, list.join(" "))
+        by_fact
+            .into_values()
+            .map(|mut list| {
+                Part::fit_statement(&mut list);
+                (list[0].fact, Part::joined(&list))
             })
             .collect()
     }
@@ -189,13 +228,17 @@ impl<'a> Proposals<'a> {
         for (item, index) in items {
             groups.entry(item).or_default().insert(index);
         }
-        let part = |edits: BTreeSet<usize>, forms: Vec<String>, tree: Vec<String>| Part {
-            fact,
-            edits,
-            fit: forms.len(),
-            forms: forms.into_iter().chain(tree).collect(),
-            at: 0,
-            construct: construct.clone(),
+        let short = |form: &String| Part::fits(form);
+        let part = |edits: BTreeSet<usize>, forms: Vec<String>, tree: Vec<String>| {
+            let forms: Vec<String> = forms.into_iter().filter(short).collect();
+            Part {
+                fact,
+                edits,
+                fit: forms.len(),
+                forms: forms.into_iter().chain(tree.into_iter().filter(short)).collect(),
+                at: 0,
+                construct: construct.clone(),
+            }
         };
         // [R132-6] The doc test forms of the fact come after the forms of its nodes.
         let docs = self.doc_forms(fact);
@@ -265,11 +308,20 @@ impl<'a> Proposals<'a> {
         let words = fact.description.split(" (the public API").next().unwrap_or_default().replace('`', "'");
         // A long text of code is cut: the entry above the statement has it in full.
         let most = WORDS.saturating_sub(place.chars().count()).max(FEWEST);
-        let words = match words.char_indices().nth(most) {
+        let words = semilla_core::text::flat_text(&match words.char_indices().nth(most) {
             Some((at, _)) => format!("{}…", &words[..at]),
             None => words,
+        });
+        // [R132-9] The statement of a construct fits a line of its own: the words give way to a
+        // long place.
+        let fixed = format!("s.new_construct({place:?}, \"…\", \"\");").chars().count();
+        let room = STATEMENT.saturating_sub(fixed);
+        let words = if format!("{words:?}").chars().count() > room + 2 {
+            format!("{}…", words.chars().take(room / 2).collect::<String>())
+        } else {
+            words
         };
-        format!("s.new_construct({place:?}, {:?}, \"\");", semilla_core::text::flat_text(&words))
+        format!("s.new_construct({place:?}, {words:?}, \"\");")
     }
 
     /// [R130-5] Checks the forms of the parts together with the statements of the intent files,

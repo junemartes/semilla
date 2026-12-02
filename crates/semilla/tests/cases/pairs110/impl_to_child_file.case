@@ -48,7 +48,8 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   transformations:
   item `shop::a::Shop::total`:
   ◆ f1 move (Semilla; R90.2-5, the pair check holds; equal code (R104.1-3): the compiled code of 1 body(ies) is equal under the name map): moved `shop::a::Shop::total` → `shop::a::b::Shop::total` [move · code equal]
-      proposed by Semilla, not confirmed by the agent: a move whose check holds, with each use; to refuse it: `semilla pair refuse shop::a::Shop::total shop::a::b::Shop::total --reason '…'` (R104.3-4); pair chosen by Semilla: `shop::a::Shop::total` → `shop::a::b::Shop::total` (by identity (R122-1): one self type and one name `shop::a::Shop::total`, and an equal head `impl shop::a::Shop` by the record of the compiler); to confirm it: `s.became(before::shop::a::Shop::total, after::shop::a::b::Shop::total, "");`
+      proposed by Semilla, not confirmed by the agent: a move whose check holds, with each use; to refuse it: `semilla pair refuse shop::a::Shop::total shop::a::b::Shop::total --reason '…'` (R104.3-4); pair chosen by Semilla: `shop::a::Shop::total` → `shop::a::b::Shop::total` (by identity (R122-1): one self type and one name `shop::a::Shop::total`, and an equal head `impl shop::a::Shop` by the record of the compiler)
+      to confirm it: `s.became(before::shop::a::Shop::total, after::shop::a::b::Shop::total, "");`
   syntax only:
   item `shop::a::b::use#0`:
   ◆ f2 add, syntax only (Semilla; R92.3-1, no MIR element and no partner; reached from `shop::a::b::Shop::total`, `shop::a::b::impl Shop` (the name record)): added `use` line: `use super::Shop;` in `shop::a::b` [import · code equal]

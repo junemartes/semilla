@@ -820,6 +820,29 @@ fn equal_label_problems(output: &str) -> Vec<String> {
     problems
 }
 
+/// [R132-9] Property 26: each line that holds a printed statement (after `to confirm it:` or
+/// `to explain it:`) has at most 500 characters (design 38.5), and the statement is whole: its
+/// closing backquote is on the same line.
+fn statement_line_problems(output: &str) -> Vec<String> {
+    output
+        .lines()
+        .filter(|line| line.contains("to confirm it: `s.") || line.contains("to explain it: `s."))
+        .filter(|line| {
+            let whole = [line.split_once("to confirm it: `"), line.split_once("to explain it: `")]
+                .into_iter()
+                .flatten()
+                .all(|(_, statement)| statement.contains(");`"));
+            line.chars().count() > 500 || !whole
+        })
+        .map(|line| {
+            format!(
+                "a line of a statement has {} characters, or its statement is cut: {line}",
+                line.chars().count()
+            )
+        })
+        .collect()
+}
+
 /// Property 25 (design 123, R123-2, R123-3): the tag of an entry and the lines below it come
 /// from one value. No entry has the tag "code equal" with a line that says that its compiled code
 /// differs ("judgment: different", "equivalence: MIR changes", "differs under the name map"), and no entry has
@@ -3339,6 +3362,11 @@ fn check(case: &Case) -> Result<Outcome, String> {
     // R123-2), and code that no checked configuration compiles is never "syntax only" (R123-3).
     for problem in tag_problems(&output) {
         work.fail("tag", problem);
+    }
+
+    // Property 26: a line that holds a printed statement keeps the limit of a line (R132-9).
+    for problem in statement_line_problems(&output) {
+        work.fail("statement_line", problem);
     }
 
     // Property 2: no fact has an old text that is equal to its new text.

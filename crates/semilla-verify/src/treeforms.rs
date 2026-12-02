@@ -80,6 +80,16 @@ pub(crate) struct Stated {
     pub lines: Vec<Position>,
 }
 
+/// The result of a form that does not hold.
+#[derive(Debug)]
+pub(crate) enum Miss {
+    /// The form is false: the cause.
+    False(String),
+    /// [R132-11] The check needs a record that a tree does not have yet: the cause. The form is
+    /// not false, and it states no line.
+    Waits(String),
+}
+
 /// One form of an intent file: its kind, its place, and its code.
 pub(crate) struct TreeForm<'a> {
     pub kind: Kind,
@@ -98,16 +108,20 @@ struct Head<'a> {
 
 impl TreeForm<'_> {
     /// The check of the form on the two trees: the form holds with the lines that it states, or
-    /// the cause of a false form.
-    pub(crate) fn check(&self) -> Result<Stated, String> {
+    /// the cause of a false form, or the cause of a record that a tree does not have yet.
+    pub(crate) fn check(&self) -> Result<Stated, Miss> {
         if self.code.len() != self.kind.codes() {
-            return Err(format!("the form has {} code argument(s), not {}", self.code.len(), self.kind.codes()));
+            return Err(Miss::False(format!(
+                "the form has {} code argument(s), not {}",
+                self.code.len(),
+                self.kind.codes()
+            )));
         }
         match self.kind {
-            Kind::Head => self.head(),
-            Kind::Inserted => self.run(1),
-            Kind::Deleted => self.run(0),
-            Kind::Body => self.body(),
+            Kind::Head => self.head().map_err(Miss::False),
+            Kind::Inserted => self.run(1).map_err(Miss::False),
+            Kind::Deleted => self.run(0).map_err(Miss::False),
+            Kind::Body => self.body().map_err(Miss::False),
             Kind::DocTest(what) => self.doc_test(what),
         }
     }
@@ -340,8 +354,9 @@ impl TreeForm<'_> {
 
     /// [R132-6] The doc tests of the item (or of the inner doc text of the module) of the place
     /// change as the form says, by the doc test record of rustdoc of each tree (R123-13). The form
-    /// states the lines of the doc text of the place in the two trees.
-    fn doc_test(&self, what: What) -> Result<Stated, String> {
+    /// states the lines of the doc text of the place in the two trees. [R132-11] With no record of
+    /// a tree, the form waits for the record with its cause (R123-13): it is never false.
+    fn doc_test(&self, what: What) -> Result<Stated, Miss> {
         let found = [false, true]
             .into_iter()
             .find_map(|inner| Some((inner, DocTests::of(self.trees[0], self.place, self.trees[1], self.place, inner)?)));
@@ -376,13 +391,15 @@ impl TreeForm<'_> {
                     lines: Position::normal(lines),
                 })
             }
-            Some((_, DocTests::Change { what: own, .. })) => {
-                Err(format!("the doc tests of `{place}` are {}, not {} ({RULE_DOC})", own.word(), what.word()))
-            }
-            Some((_, DocTests::Waits(cause))) => Err(format!("the doc tests of `{place}` are not known: {cause} ({RULE_DOC})")),
-            None => Err(format!(
+            Some((_, DocTests::Change { what: own, .. })) => Err(Miss::False(format!(
+                "the doc tests of `{place}` are {}, not {} ({RULE_DOC})",
+                own.word(),
+                what.word()
+            ))),
+            Some((_, DocTests::Waits(cause))) => Err(Miss::Waits(format!("the doc tests of `{place}` are not known: {cause} ({RULE_DOC})"))),
+            None => Err(Miss::False(format!(
                 "`{place}` has the same doc tests in the two trees by the doc test record of rustdoc, or no doc text ({RULE_DOC})"
-            )),
+            ))),
         }
     }
 }

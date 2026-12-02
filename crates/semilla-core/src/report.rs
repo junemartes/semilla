@@ -1493,10 +1493,11 @@ impl AgentFact {
     }
 
     /// [R112.2-5] True for a fact whose name waits for the record of the compiler: it has no
-    /// result yet, so it is not false.
+    /// result yet, so it is not false. [R132-11] A doc test form that waits for the doc test record
+    /// of rustdoc has no result yet too.
     #[must_use]
     pub fn waits(&self) -> bool {
-        !self.holds && crate::front::waits(&self.result)
+        !self.holds && (crate::front::waits(&self.result) || self.result.starts_with(crate::doctests::WAITS))
     }
 
     /// [R119-6] True for a fact that Semilla cannot check: the compiler expands no call of the
@@ -4879,6 +4880,12 @@ mod tests {
         };
         assert!(waiting.waits() && !waiting.rejects(), "{waiting:?}");
         assert_eq!(waiting.mark(), "…");
+        // [R132-11] A doc test form with no doc test record of a tree waits too.
+        let doc = AgentFact {
+            result: format!("{}: the doc tests of `shop::fee` are not known (R132-6)", crate::doctests::WAITS),
+            ..AgentFact::default()
+        };
+        assert!(doc.waits() && !doc.rejects(), "{doc:?}");
         let step = StepReport {
             agent_facts: vec![waiting],
             ..StepReport::default()

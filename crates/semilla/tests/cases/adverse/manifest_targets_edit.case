@@ -65,7 +65,8 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot (bin "tool")::main`:
   ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element; 3 nodes): 3 site(s): changed literal `1` → `2` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed condition (`assert_eq!(depot::list::first(&[1]), 1)` → `assert_eq!(depot::list::first(&[2]), 2)`, implicit), 1 changed panic call (`assert_eq!(depot::list::first(&[1]), 1)` → `assert_eq!(depot::list::first(&[2]), 2)`, implicit)); to confirm it: `s.body_changed("depot (bin \"tool\")::main", "… 1 …", "… 2 …", ""); s.body_changed("depot (test \"list\")::first", "… 1]), 1); }", "… 2]), 2); }", "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed condition (`assert_eq!(depot::list::first(&[1]), 1)` → `assert_eq!(depot::list::first(&[2]), 2)`, implicit), 1 changed panic call (`assert_eq!(depot::list::first(&[1]), 1)` → `assert_eq!(depot::list::first(&[2]), 2)`, implicit))
+      to confirm it: `s.body_changed("depot (bin \"tool\")::main", "… 1 …", "… 2 …", ""); s.body_changed("depot (test \"list\")::first", "… 1]), 1); }", "… 2]), 2); }", "");`
       in: depot (bin "tool")::main, depot (test "list")::first (2)
       affected bodies: depot (bin "tool")::main, depot (test "list")::first (with 1 other edit of this body)
       graph: same structure: 1 changed condition (`assert_eq!(depot::list::first(&[1]), 1)` → `assert_eq!(depot::list::first(&[2]), 2)`, implicit), 1 changed panic call (`assert_eq!(depot::list::first(&[1]), 1)` → `assert_eq!(depot::list::first(&[2]), 2)`, implicit)

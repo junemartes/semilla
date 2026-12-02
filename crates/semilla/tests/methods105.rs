@@ -363,6 +363,62 @@ fn the_kind_of_a_changed_const_waits_for_the_name_record_in_a_fast_step() {
 }
 
 #[test]
+fn an_added_item_named_by_a_string_is_in_the_new_tree_only() {
+    // [R132-5] `s.added("PATH")` holds for an item of the new tree only; an item of the two trees
+    // is false, and the cause names the old tree.
+    let old = "pub fn double(x: u32) -> u32 {\n    x * 2\n}\n";
+    let new = "pub fn double(x: u32) -> u32 {\n    x + x\n}\n\npub fn triple(x: u32) -> u32 {\n    x * 3\n}\n";
+    let step = ["step", "added", "--intent", ".semilla/intent/step.rs"];
+    let intent = |place: &str| format!("/// The item.\nfn item(s: &mut Step) {{\n    s.added(\"{place}\", \"A new item.\");\n}}\n");
+    let dir = common::TestDir::new();
+    let repo = repo_with(dir.path(), [old, new]);
+    write(&repo, ".semilla/intent/step.rs", &intent("shop::triple"));
+    let (code, out) = run_with(&repo, &step, &[]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("a1): the form holds;"), "{out}");
+    let dir = common::TestDir::new();
+    let repo = repo_with(dir.path(), [old, new]);
+    write(&repo, ".semilla/intent/step.rs", &intent("shop::double"));
+    let (code, out) = run_with(&repo, &step, &[]);
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("`shop::double` is in the old tree too"), "{out}");
+}
+
+#[test]
+fn a_doc_test_form_waits_with_no_record_and_holds_with_the_record() {
+    // [R132-11] A tree whose doc run fails has no doc test record of rustdoc: the doc test form
+    // waits for the record with the cause, the step is accepted, and the form is not false.
+    // `cfg(doc)` and `cfg(doctest)` hold only in rustdoc, so the check build passes.
+    let old = "/// Doubles.\npub fn double(x: u32) -> u32 {\n    x.wrapping_mul(2)\n}\n";
+    let new = "/// Doubles.\n///\n/// ```\n/// assert_eq!(shop::double(2), 4);\n/// ```\npub fn double(x: u32) -> u32 {\n    x.wrapping_mul(2)\n}\n";
+    let gap = "#[cfg(any(doc, doctest))]\ncompile_error!(\"no doc run\");\n\n";
+    let intent = "/// The doc test.\nfn docs(s: &mut Step) {\n    s.doc_test_added(after::shop::double, \"A doc test shows the double.\");\n}\n";
+    let step = ["step", "docs", "--intent", ".semilla/intent/step.rs"];
+    let dir = common::TestDir::new();
+    let repo = repo_with(dir.path(), [&format!("{gap}{old}"), &format!("{gap}{new}")]);
+    write(&repo, ".semilla/intent/step.rs", intent);
+    let (code, out) = run_with(&repo, &step, &[]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("a1): waits for the doc test record of rustdoc;"), "{out}");
+    assert!(out.contains("rustdoc has no doc test record for the tree"), "{out}");
+    assert!(!out.contains("a1): false"), "{out}");
+    // The control: the record of the step decides, and the form holds.
+    let dir = common::TestDir::new();
+    let repo = repo_with(dir.path(), [old, new]);
+    write(&repo, ".semilla/intent/step.rs", intent);
+    let (code, out) = run_with(&repo, &step, &[]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("a1): the form holds;"), "{out}");
+    // Negative: the wrong kind is false with the record, and the step is rejected.
+    let dir = common::TestDir::new();
+    let repo = repo_with(dir.path(), [old, new]);
+    write(&repo, ".semilla/intent/step.rs", &intent.replace("doc_test_added", "doc_test_changed"));
+    let (code, out) = run_with(&repo, &step, &[]);
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("are added, not changed"), "{out}");
+}
+
+#[test]
 fn the_doc_tests_of_a_fast_step_wait_for_the_record_or_come_from_the_store() {
     // [R123-12] With `--fast` and no record in the store, the doc tests of a doc edit wait for the
     // doc test record of rustdoc: no guess. After a full step and `semilla undo`, the fast step

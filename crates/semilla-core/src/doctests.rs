@@ -5,6 +5,10 @@
 
 use serde::{Deserialize, Serialize};
 
+/// [R132-11] The result of a statement whose check needs the doc test record of a tree that the
+/// check does not have yet: it is not false, and it does not reject a step.
+pub const WAITS: &str = "waits for the doc test record of rustdoc";
+
 /// One doc test of the record.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct DocTest {

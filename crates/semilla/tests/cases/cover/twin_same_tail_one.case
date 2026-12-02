@@ -117,7 +117,8 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::<Source as Draw>::sample`:
   ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): deleted statement `check(seed)` at `depot::<Source as Draw>::sample/S0` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a spotlight: inactive code: no checked configuration compiles the changed code (`#[cfg(target_pointer_width = "32")]` at src/lib.rs:18; not on this target); no checked configuration compiles the changed code (`#[cfg(not(any(target_pointer_width = "32", target_pointer_width = "64")))]` at src/lib.rs:22; not on this target), so Semilla did not compare the edit; to confirm it: `s.deleted_in("depot::<Source as Draw>::sample", "check(seed);", "");`
+      proposed by Semilla, not confirmed by the agent: a spotlight: inactive code: no checked configuration compiles the changed code (`#[cfg(target_pointer_width = "32")]` at src/lib.rs:18; not on this target); no checked configuration compiles the changed code (`#[cfg(not(any(target_pointer_width = "32", target_pointer_width = "64")))]` at src/lib.rs:22; not on this target), so Semilla did not compare the edit
+      to confirm it: `s.deleted_in("depot::<Source as Draw>::sample", "check(seed);", "");`
       affected bodies: depot::<Source as Draw>::sample (with 1 other edit of this body)
       graph: −1 call (`check`), +1 arrow, −2 arrows
       control flow: − call `check` (src/lib.rs:-14): return → call `Small::new`
@@ -125,7 +126,8 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: − arrow entry (src/lib.rs:-13) → call `check` (src/lib.rs:-14)
       equivalence: MIR changes
   ◆ f3 replace (Semilla; R90.2-2, 2 changed MIR elements): added `const_block` `const { assert!(true); }` at `depot::<Source as Draw>::sample/S0` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a spotlight: inactive code: no checked configuration compiles the changed code (`#[cfg(target_pointer_width = "32")]` at src/lib.rs:18; not on this target); no checked configuration compiles the changed code (`#[cfg(not(any(target_pointer_width = "32", target_pointer_width = "64")))]` at src/lib.rs:22; not on this target), so Semilla did not compare the edit; to confirm it: `s.inserted_in("depot::<Source as Draw>::sample", "const { assert!(true); }", "");`
+      proposed by Semilla, not confirmed by the agent: a spotlight: inactive code: no checked configuration compiles the changed code (`#[cfg(target_pointer_width = "32")]` at src/lib.rs:18; not on this target); no checked configuration compiles the changed code (`#[cfg(not(any(target_pointer_width = "32", target_pointer_width = "64")))]` at src/lib.rs:22; not on this target), so Semilla did not compare the edit
+      to confirm it: `s.inserted_in("depot::<Source as Draw>::sample", "const { assert!(true); }", "");`
       affected bodies: depot::<Source as Draw>::sample (with 1 other edit of this body)
       graph: +1 body, +1 return, +1 arrow
       control flow: + graph of `<depot::Source as depot::Draw<depot::Small>>::sample::{constant#0} { assert!(true); }`: 2 points, 1 arrow (semilla expand --step 0)

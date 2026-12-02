@@ -51,7 +51,7 @@ impl<'a> FactLines<'a> {
         let mut lines: Vec<String> = blocks.iter().map(|line| format!("        {line}")).collect();
         // [R92.5-1] The line "not stated" with the statement that states the entry (design 92).
         if let Some(line) = shared.report.and_then(|report| report.not_stated_line(fact)) {
-            lines.push(format!("      {line}"));
+            lines.extend(Self::state_lines(fact, &line, names));
         }
         // [R97.8-1] The template of the closure form of `#[rewrite]` (design 97), after the gate.
         if let Some(template) = fact.template.as_ref().filter(|text| !text.is_empty()) {
@@ -75,6 +75,20 @@ impl<'a> FactLines<'a> {
             raws,
         };
         (head, state)
+    }
+
+    /// [R132-9] The state line of an entry. A printed statement is never cut: when the line with
+    /// the statement is longer than the limit of a line (design 38.5), the statement is a line of
+    /// its own below the state (the lead `to confirm it:`). The state line keeps each word of its
+    /// cause: a cut can hide the reason of a pair.
+    fn state_lines(fact: &Fact, line: &str, names: bool) -> Vec<String> {
+        let one = format!("      {line}");
+        let statement = fact.state.as_ref().map_or("", |state| state.statement.as_str());
+        let confirm = format!("; to confirm it: `{statement}`");
+        if names || statement.is_empty() || one.chars().count() <= super::LINE_MAX || !one.contains(&confirm) {
+            return vec![one];
+        }
+        vec![one.replacen(&confirm, "", 1), format!("      to confirm it: `{statement}`")]
     }
 
     /// The lines under the first line, and the line of each before its cut.

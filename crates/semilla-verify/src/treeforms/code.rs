@@ -201,6 +201,8 @@ impl Parsed<'_> {
     pub(crate) fn doc_lines(&self, old: bool) -> Vec<Position> {
         let docs = self.node.children_with_tokens().filter(|element| match element {
             NodeOrToken::Token(token) => token.kind() == SyntaxKind::OUTER_DOC_COMMENT,
+            // The parser puts each doc comment (`///`) in a node of its own.
+            NodeOrToken::Node(node) if node.kind() == SyntaxKind::DOC_COMMENT => true,
             NodeOrToken::Node(node) => {
                 node.kind() == SyntaxKind::ATTR
                     && ast::Attr::cast(node.clone())
@@ -276,7 +278,11 @@ impl<'a> Version<'a> {
         ast::SourceFile::parse(text, rs::Edition::Edition2021)
             .syntax_node()
             .children_with_tokens()
-            .filter_map(NodeOrToken::into_token)
+            // The parser puts each doc comment (`//!`) in a node of its own.
+            .filter_map(|element| match element {
+                NodeOrToken::Token(token) => Some(token),
+                NodeOrToken::Node(node) => node.first_token().filter(|_| node.kind() == SyntaxKind::DOC_COMMENT),
+            })
             .filter(|token| token.kind() == SyntaxKind::INNER_DOC_COMMENT)
             .map(|token| Position {
                 file: file.clone(),

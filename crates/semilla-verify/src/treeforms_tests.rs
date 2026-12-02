@@ -32,6 +32,10 @@ fn check(kind: Kind, place: &str, code: &[&str]) -> Result<Stated, String> {
         code: &code,
     }
     .check()
+    .map_err(|miss| match miss {
+        Miss::False(cause) => cause,
+        Miss::Waits(cause) => format!("waits: {cause}"),
+    })
 }
 
 #[test]
@@ -89,6 +93,8 @@ fn a_run_of_statements_holds_where_a_body_has_it_more_times_on_its_side() {
     // A statement of the two bodies, a statement of the other side, and no statement are false.
     let same = check(Kind::Inserted, "shop::total", &["let y = x + 1;"]).unwrap_err();
     assert!(same.contains("as many times in the other tree"), "{same}");
+    let kept = check(Kind::Deleted, "shop::total", &["let y = x + 1;"]).unwrap_err();
+    assert!(kept.contains("as many times in the other tree"), "{kept}");
     let other = check(Kind::Deleted, "shop::total", &["let z = y;"]).unwrap_err();
     assert!(other.contains("no body of `shop::total` in the old tree"), "{other}");
     check(Kind::Inserted, "shop::total", &[""]).unwrap_err();
@@ -109,4 +115,41 @@ fn a_body_form_holds_when_each_hole_takes_the_same_tokens_on_the_two_sides() {
     check(Kind::Body, "shop::total", &["{ … }", "{ … }"]).unwrap_err();
     check(Kind::Body, "shop::total", &["{ let y = x + 2; … }", "{ let y = x + 1; … }"]).unwrap_err();
     check(Kind::Body, "shop::none", &["{ a }", "{ b }"]).unwrap_err();
+}
+
+#[test]
+fn a_doc_test_form_holds_on_the_record_and_waits_with_no_record_of_a_tree() {
+    let plain = "/// The fee.\npub fn fee() {}\n";
+    let block = "/// The fee.\n///\n/// ```\n/// shop::fee();\n/// ```\npub fn fee() {}\n";
+    let ((_old_dir, old), (_new_dir, new)) = (tree(plain), tree(block));
+    let form = |what: What| {
+        TreeForm {
+            kind: Kind::DocTest(what),
+            trees: [&old, &new],
+            place: "shop::fee",
+            code: &[],
+        }
+        .check()
+    };
+    let added = form(What::Added).unwrap();
+    assert_eq!(Position::list(&added.lines), "src/lib.rs:1-5, src/lib.rs:-1", "{added:?}");
+    assert!(matches!(form(What::Changed), Err(Miss::False(cause)) if cause.contains("are added, not changed")));
+    // Equal records: no doc test changes, so each doc test form is false.
+    let (_same_dir, same) = tree(block);
+    let equal = TreeForm {
+        kind: Kind::DocTest(What::Added),
+        trees: [&new, &same],
+        place: "shop::fee",
+        code: &[],
+    }
+    .check();
+    assert!(matches!(equal, Err(Miss::False(cause)) if cause.contains("has the same doc tests")));
+    // With no record of a tree, the form waits with the cause: it is never false.
+    new.doc_tests.set(Some(std::sync::Arc::new(semilla_core::doctests::DocTestState::Waits)));
+    for what in [What::Added, What::Changed, What::Removed] {
+        assert!(
+            matches!(form(what), Err(Miss::Waits(cause)) if cause.contains("wait for the doc test record of rustdoc")),
+            "{what:?}"
+        );
+    }
 }

@@ -101,10 +101,18 @@ impl Text<'_> {
                 entry.lines = stated.lines;
                 entry.judgment = "not decided: a form on the syntax trees has no compare of the compiled code".into();
             }
-            Err(cause) => {
+            Err(crate::treeforms::Miss::False(cause)) => {
                 agent.holds = false;
                 agent.result = format!("false: {cause}");
                 entry.result = "false".into();
+                entry.cause = cause;
+            }
+            // [R132-11] A form that needs a record that a tree does not have yet waits: it is not
+            // false, it states no line, and it does not reject the step.
+            Err(crate::treeforms::Miss::Waits(cause)) => {
+                agent.holds = false;
+                agent.result = format!("{}: {cause}", semilla_core::doctests::WAITS);
+                entry.result = semilla_core::doctests::WAITS.into();
                 entry.cause = cause;
             }
         }
