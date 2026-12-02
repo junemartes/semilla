@@ -283,3 +283,41 @@ fn the_names_of_an_equal_mir_verdict_are_the_changed_callees_or_the_changed_cons
         Vec::<String>::new()
     );
 }
+
+/// [R128-14] An entry "type change" that an indirect difference names as a cause gets the compare
+/// "code different" from "code equal" or "no code"; an entry of a different kind, an entry that
+/// no indirect difference names, and a direct cause keep their compare.
+#[test]
+fn a_type_change_that_an_indirect_difference_names_is_never_code_equal() {
+    use semilla_core::Compare::{CodeDifferent, CodeEqual, NoCode};
+    use semilla_core::report::EntryKind;
+    let fact = |id: &str, kind: EntryKind, compare| Fact {
+        id: id.into(),
+        kind: Some(kind),
+        compare,
+        ..Fact::default()
+    };
+    let mut facts = vec![
+        fact("f1", EntryKind::TypeChange, CodeEqual),
+        fact("f2", EntryKind::TypeChange, NoCode),
+        fact("f3", EntryKind::Replace, CodeEqual),
+        fact("f4", EntryKind::TypeChange, CodeEqual),
+        fact("f5", EntryKind::TypeChange, CodeEqual),
+    ];
+    let difference = |class, causes: &[&str]| CompiledDifference {
+        body: "depot::use_a".into(),
+        class,
+        causes: causes.iter().map(|cause| (*cause).to_string()).collect(),
+        ..CompiledDifference::default()
+    };
+    let compiled = CompiledCauses {
+        differences: vec![
+            difference(CauseClass::Indirect, &["f1", "f2", "f3"]),
+            difference(CauseClass::Direct, &["f5"]),
+        ],
+        ..CompiledCauses::default()
+    };
+    caused_type_changes(&mut facts, compiled);
+    let compares: Vec<semilla_core::Compare> = facts.iter().map(|fact| fact.compare).collect();
+    assert_eq!(compares, vec![CodeDifferent, CodeDifferent, CodeEqual, CodeEqual, CodeEqual]);
+}

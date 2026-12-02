@@ -827,10 +827,17 @@ fn equal_label_problems(output: &str) -> Vec<String> {
 /// entry of code that no checked configuration compiles has the mark "syntax only". [R123-19] No
 /// entry with a line of a changed doc test (its own text, or a line of the code of a macro call
 /// that it owns: the record of rustdoc differs in the doc test) has the mark "syntax only".
+/// [R128-14] No entry "type change" that an indirect line of the map check names as a possible
+/// cause has the tag "code equal" or "no code": the body of that line uses the declaration, and
+/// its compiled code differs.
 fn tag_problems(output: &str) -> Vec<String> {
+    let named = indirect_causes(output);
     facts(output)
         .iter()
         .filter_map(|fact| {
+            let caused = fact.head.split(' ').nth(1).is_some_and(|id| named.contains(id))
+                && fact.head.split(' ').skip(2).take(2).eq(["type", "change"])
+                && (fact.head.contains(" · code equal]") || fact.head.contains(" · no code]"));
             let equal = fact.head.contains(" · code equal]")
                 && fact.subs.iter().any(|sub| {
                     sub.contains("judgment: different") || sub.starts_with("equivalence: MIR changes") || sub.contains("differs under the name map")
@@ -854,11 +861,26 @@ fn tag_problems(output: &str) -> Vec<String> {
                 (different, "the tag \"code different\" and the line of equal MIR"),
                 (inactive, "the mark \"syntax only\" on code that no checked configuration compiles"),
                 (doc_test, "the mark \"syntax only\" on an entry with a changed doc test"),
+                (
+                    caused,
+                    "the tag \"code equal\" or \"no code\" on a type change that an indirect line names as a cause",
+                ),
             ]
             .into_iter()
             .find(|(found, _)| *found)
             .map(|(_, what)| format!("{what}: {}", fact.head))
         })
+        .collect()
+}
+
+/// [R128-14] The entries that an indirect line of the map check names as possible causes:
+/// `indirect: `BODY` (PLACE): possible cause f1, f2 (WORDS)`.
+fn indirect_causes(output: &str) -> BTreeSet<String> {
+    output
+        .lines()
+        .filter(|line| line.trim_start().starts_with("indirect: `"))
+        .filter_map(|line| line.split_once("): possible cause ").map(|(_, rest)| rest))
+        .flat_map(|rest| rest.split(" (").next().unwrap_or("").split(", ").map(str::to_string))
         .collect()
 }
 
