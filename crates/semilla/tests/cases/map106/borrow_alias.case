@@ -62,14 +62,14 @@ build check: passes (the build of the compiled check)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
   facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
-  ✓ a1 same: relation `fn pair` (the pair of types, .semilla/intent/step.rs) (holds: `shop::Pair<'_>` → `shop::Core`, 2 field line(s); 0 node(s) follow in 0 body(ies) (R103.3-1))
+  ✓ a1 same: relation `fn pair` (the pair of types, .semilla/intent/step.rs) (holds: the item tree resolves the two types of `fn pair`, and the syntax relates 3 node(s) to them (R106.20-1, R110.1-3))
       places: shop::Pair, shop::Pair.a, shop::Pair.b
       entries, in the list below: f3
   ✓ a2 same: move shop::Pair::second shop::Core::second (holds: Semilla derives the move from the syntax tree)
       places: shop::Pair::second
       entries, in the list below: f1
   intent (0 claim(s), 2 hint(s); a claim is a proof only if it is proved):
-  · i1 `#[relation()] fn pair(new: &'a after::shop::Core)` (.semilla/intent/step.rs:3): hint: the pair of types holds (fact a1 of the agent: holds: `shop::Pair<'_>` → `shop::Core`, 2 field line(s); 0 node(s) follow in 0 body(ies) (R103.3-1)); the form check reads the field table and the code that follows; it proves nothing alone
+  · i1 `#[relation()] fn pair(new: &'a after::shop::Core)` (.semilla/intent/step.rs:3): hint: the pair of types holds (fact a1 of the agent: holds: the item tree resolves the two types of `fn pair`, and the syntax relates 3 node(s) to them (R106.20-1, R110.1-3)); the form check reads the field table and the code that follows; it proves nothing alone
   · i2 `#[moved(shop::Pair::second, shop::Core::second)] fn second_moved()` (.semilla/intent/step.rs:8): hint: the check of `--same 'move shop::Pair::second shop::Core::second'` holds (fact a2 of the agent: holds: Semilla derives the move from the syntax tree); a hint pairs the old and the new code and explains no body: a claim states the behavior
   semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
     changed bodies: 0 equal MIR, 0 explained by claims, 3 MIR changes with no claim
@@ -79,7 +79,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   changed lines: 11; stated: 5 (form: 5, sentence only: 0; 2 statements, 1 explain no line); for Semilla: 6; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 6 (3 statements); no proposal: 0 (0 hunks); changed nodes: 6 in 5 entries, 2 real edits, 0 not mapped; control-flow changes: 1 in entries (1 implicit), 0 in the section of R92.4-1
   what each statement proves:
   #[relation] fn pair at .semilla/intent/step.rs:3 (a1): the form holds; only it explains 5 changed line(s): src/lib.rs:-5, src/lib.rs:-6, src/lib.rs:-7, src/lib.rs:-8, src/lib.rs:-9
-  check: `shop::Pair<'_>` → `shop::Core`, 2 field line(s); 0 node(s) follow in 0 body(ies) (R103.3-1)
+  check: the item tree resolves the two types of `fn pair`, and the syntax relates 3 node(s) to them (R106.20-1, R110.1-3)
   judgment: equal code under the map for each use that follows (R103.3-1): `shop::Pair<'_>` → `shop::Core`, 2 field line(s), 0 node(s) follow in 0 body(ies); not decided for each other use
   causes: no control-flow change; 0 indirect difference(s) name it as a possible cause
   #[moved(shop::Pair::second, shop::Core::second)] fn second_moved at .semilla/intent/step.rs:8 (a2): the form holds; only it explains 0 changed line(s)
@@ -108,7 +108,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       stated by a2: the form holds (`--same 'move shop::Pair::second shop::Core::second'`)
   syntax only:
   item `shop::Pair`:
-  ◆ f3 delete, syntax only (a1; R92.3-1, no MIR element and no partner; reached from `shop::Core::get` (the name record); 3 nodes): removed `shop::Pair` [removed · no code]
+  ◆ f3 delete, syntax only (a1; R92.3-1, no MIR element and no partner; reached from `shop::Core::get` (the name record); 3 nodes): removed struct `shop::Pair`: `struct Pair<'a> {\n    a: &'a u32,\n    b: &'a u32,\n}`; removed field `shop::Pair.a`: `    a: &'a u32,`; removed field `shop::Pair.b`: `    b: &'a u32,` [removed · no code]
       stated by a1: the form holds (`--same 'relation `fn pair` (the pair of types, .semilla/intent/step.rs)'`)
       field 1 (`shop::Pair.a`): maps `shop::Core.n`, through a borrow (R106.3-2)
       field 2 (`shop::Pair.b`): computed (a second reference to `shop::Core.n`: an alias)
@@ -135,7 +135,7 @@ remaining diff: 0 hunk(s), 0 of 11 changed line(s) with no proposal; 6 proposed 
     lines: src/lib.rs:11, src/lib.rs:-18
 ◆ f1 move (a2; R90.2-5, the pair check holds; a pair with 1 other entries (R104.1-3): f4; the compiled code of 1 of 1 body(ies) differs under the name map): moved `shop::Pair::second` → `shop::Core::second` [move · 1 of 1 bodies differ]
     no position
-◆ f3 delete, syntax only (a1; R92.3-1, no MIR element and no partner; reached from `shop::Core::get` (the name record); 3 nodes): removed `shop::Pair` [removed · no code]
+◆ f3 delete, syntax only (a1; R92.3-1, no MIR element and no partner; reached from `shop::Core::get` (the name record); 3 nodes): removed struct `shop::Pair`: `struct Pair<'a> {\n    a: &'a u32,\n    b: &'a u32,\n}`; removed field `shop::Pair.a`: `    a: &'a u32,`; removed field `shop::Pair.b`: `    b: &'a u32,` [removed · no code]
     lines: src/lib.rs:-5-9
 ◆ f5 delete, syntax only (Semilla; R90.2-6, no MIR element; the matcher): removed `shop::impl Pair` with: `fn second` [removed · code equal]
     lines: src/lib.rs:-16, src/lib.rs:-18

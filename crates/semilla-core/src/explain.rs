@@ -100,6 +100,24 @@ pub struct EntryState {
 }
 
 impl EntryState {
+    /// [R134-4] The label of a tie that the compiled code finds: a proposal names each
+    /// candidate after its cause, and the hunk of a remaining entry gives each candidate as a
+    /// statement that explains it. A statement or a guarantee keeps its line.
+    pub fn label_tie(&mut self, candidates: &[String]) {
+        match self.state {
+            State::Proposed => {
+                self.why = format!(
+                    "{}; the compiled code gives a tie of {} candidate(s) (R134-4): {}",
+                    self.why,
+                    candidates.len(),
+                    candidates.join("; ")
+                );
+            }
+            State::Remaining => self.hints.extend(candidates.iter().cloned()),
+            _ => {}
+        }
+    }
+
     /// The line below an entry: the state, the source, and what Semilla found.
     #[must_use]
     pub fn line(&self) -> String {
@@ -1124,5 +1142,40 @@ mod tests {
         let found = explain(&step(vec![follows]));
         assert_eq!(found.follows(), 2);
         assert_eq!(found.count(Group::Derived), 6);
+    }
+
+    #[test]
+    fn a_tie_of_the_compiled_code_is_a_label_and_keeps_the_state() {
+        // [R134-4] A proposal names the candidates after its cause; a remaining entry gives them
+        // as hints; a statement keeps its line.
+        let candidates = vec!["candidate 1: `a`".to_string(), "candidate 2: `b`".to_string()];
+        let mut proposed = EntryState {
+            state: State::Proposed,
+            why: "added code".into(),
+            ..Default::default()
+        };
+        proposed.label_tie(&candidates);
+        assert_eq!(proposed.state, State::Proposed);
+        assert!(
+            proposed
+                .why
+                .ends_with("a tie of 2 candidate(s) (R134-4): candidate 1: `a`; candidate 2: `b`"),
+            "{}",
+            proposed.why
+        );
+        let mut remaining = EntryState {
+            state: State::Remaining,
+            ..Default::default()
+        };
+        remaining.label_tie(&candidates);
+        assert_eq!(remaining.hints, candidates);
+        let form = EntryState {
+            state: State::Form,
+            why: "a form".into(),
+            ..Default::default()
+        };
+        let mut labeled = form.clone();
+        labeled.label_tie(&candidates);
+        assert_eq!(labeled, form);
     }
 }

@@ -646,6 +646,10 @@ fn member_check(input: &StepInput, call: &Call) -> Option<String> {
     })
 }
 
+/// [R134-3] The check of a claim: pass A places it by its anchors, and the compiled check gives
+/// its result.
+const CLAIM_PLACED: &str = "the anchors of the claim place it (R134-3); the compiled check";
+
 fn one_side(input: &StepInput, item: &str, added: bool) -> Result<String, String> {
     let resolver = crate::astmap::SyntaxClaims::new([input.before, input.after]);
     // [R112.2-1] Before the front end record, the name waits: no tree path places it.
@@ -1008,9 +1012,12 @@ pub(crate) fn apply(input: &StepInput, bodies: &impl crate::BodyOracle, outcome:
                 (None, Some(at)) => {
                     let claim = &mut report.intent_claims[at];
                     let detail = claim.detail.clone();
+                    // [R134-3] A claim has no form on the syntax tree: pass A places it by its
+                    // anchors, so its result is "stated" in each run. The compiled check (the
+                    // compare, the solver, the compile of the intent crate) gives the judgment.
+                    entry.result = "stated".into();
                     match claim.result {
                         IntentResult::Proved => {
-                            entry.result = "the form holds".into();
                             entry.check = format!("the claim is proved ({detail})");
                             entry.judgment = if call.kind == "same" {
                                 format!("equal code (the compare proves the two versions equal: {detail})")
@@ -1019,18 +1026,18 @@ pub(crate) fn apply(input: &StepInput, bodies: &impl crate::BodyOracle, outcome:
                             };
                         }
                         IntentResult::False => {
-                            entry.result = "false".into();
-                            entry.cause.clone_from(&detail);
-                            if call.kind == "same" {
-                                entry.judgment = format!("different: {detail}");
-                            }
+                            entry.check = format!("{CLAIM_PLACED}: the claim is false");
+                            entry.judgment = if call.kind == "same" {
+                                format!("different: {detail}")
+                            } else {
+                                format!("false: {detail}")
+                            };
                         }
                         IntentResult::Error => {
-                            entry.result = "false".into();
-                            entry.cause = detail;
+                            entry.check = format!("{CLAIM_PLACED}: no compiled form of the claim");
+                            entry.judgment = format!("not decided: {detail}");
                         }
                         _ => {
-                            entry.result = "stated".into();
                             entry.check = format!("{}: {detail}", claim.result.word());
                             entry.judgment = "not decided: the claim is not checked".into();
                         }

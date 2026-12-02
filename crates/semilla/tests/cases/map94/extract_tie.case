@@ -35,7 +35,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     MIR changes with no claim: `depot::part` (src/lib.rs:5): an added body: `#[new(depot::part)] fn part_new(a: u32, b: u32) -> bool { let new = after::depot::part(a, b); true }`
     MIR changes with no claim: `depot::piece` (src/lib.rs:9): an added body: `#[new(depot::piece)] fn piece_new(a: u32, b: u32) -> bool { let new = after::depot::piece(a, b); true }`
     MIR changes with no claim: `depot::total` (src/lib.rs:1): the full compare: `#[same(depot::total)] fn total_same() {}`; a difference: `#[change(depot::total)] fn total_change(a: u32, b: u32) -> bool { … }` or `#[different(depot::total)] fn total_different() -> bool { … }`
-  changed lines: 8; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 8; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 6 (2 statements); no proposal: 2 (1 hunk); changed nodes: 4 in 4 entries, 4 real edits, 0 not mapped; control-flow changes: 38 in entries (25 implicit), 0 in the section of R92.4-1
+  changed lines: 8; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 8; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 8 (3 statements); no proposal: 0 (0 hunks); changed nodes: 4 in 4 entries, 4 real edits, 0 not mapped; control-flow changes: 38 in entries (25 implicit), 0 in the section of R92.4-1
   real edits:
   item `depot::part`:
   ◆ f3 add (Semilla; R90.2-3, a body of the new MIR only): added `depot::part` [added · code different]
@@ -51,7 +51,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: + graph of `depot::piece`: 6 points, 5 arrows (semilla expand --step 0)
   item `depot::total`:
   ◆ f1 delete (Semilla; R90.2-3, 4 removed MIR elements): deleted statement `a * 3 + b` at `depot::total/tail` [semantics · code different]
-      remaining: a tie: 2 candidates for one pair, and no statement decides it
+      proposed by Semilla, not confirmed by the agent: a body that Semilla pairs with low confidence: 7 of the 11 control-flow points of `depot::total` have no pair (the limit: more than 1 of 2); the compiled code gives a tie of 2 candidate(s) (R134-4): the region is the callee `depot::part`: `#[extract(before::depot::total, into = after::depot::part)] fn total_into_part() {}`; the region is the callee `depot::piece`: `#[extract(before::depot::total, into = after::depot::piece)] fn total_into_piece() {}`
       affected bodies: depot::total (with 1 other edit of this body)
       graph: −2 overflow checks (implicit), −2 panics (implicit), −5 arrows (implicit)
       control flow: − check `overflow: a * 3` (src/lib.rs:-2): ok → check `overflow: a * 3 + b`, fail → panic `overflow`
@@ -59,7 +59,8 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: − panic `overflow` (src/lib.rs:-2)
       control flow: … 1 more (semilla expand --step 0)
   ◆ f2 add (Semilla; R90.2-3, 3 new MIR elements): added statement `part(a, b).min(piece(a, b))` at `depot::total/tail` [semantics · code different]
-      remaining: a tie: 2 candidates for one pair, and no statement decides it
+      proposed by Semilla, not confirmed by the agent: a body that Semilla pairs with low confidence: 7 of the 11 control-flow points of `depot::total` have no pair (the limit: more than 1 of 2); the compiled code gives a tie of 2 candidate(s) (R134-4): the region is the callee `depot::part`: `#[extract(before::depot::total, into = after::depot::part)] fn total_into_part() {}`; the region is the callee `depot::piece`: `#[extract(before::depot::total, into = after::depot::piece)] fn total_into_piece() {}`
+      to confirm it: `s.inserted_in(after::depot::total, "part(a, b).min(piece(a, b))", "");`
       affected bodies: depot::total (with 1 other edit of this body)
       graph: +3 calls, +4 arrows
       control flow: + call `part` (src/lib.rs:2): return → call `piece`
@@ -69,20 +70,6 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       equivalence: MIR changes
   cover: each of the 8 changed line(s) is in a fact
   map check: 3 compiled difference(s): 3 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
-  remaining diff (nothing explains these lines; each hunk has its cause and a statement that explains it):
-  --- a/src/lib.rs
-  +++ b/src/lib.rs
-  @@ -1,4 +1,6 @@ `depot::total`
-   pub fn total(a: u32, b: u32) -> u32 {
-  +    part(a, b).min(piece(a, b))
-  +}
-   
-   fn part(a: u32, b: u32) -> u32 {
-       a * 3 + b
-    cause (f2): a tie: 2 candidates for one pair, and no statement decides it
-    to explain it: the region is the callee `depot::part`: `#[extract(before::depot::total, into = after::depot::part)] fn total_into_part() {}`
-    to explain it: the region is the callee `depot::piece`: `#[extract(before::depot::total, into = after::depot::piece)] fn total_into_piece() {}`
-    to explain it: `s.inserted_in(after::depot::total, "part(a, b).min(piece(a, b))", "");`
   control flow: 3 bodies
     depot::part (src/lib.rs:5): graph added: 6 points, 5 arrows
     depot::piece (src/lib.rs:9): graph added: 6 points, 5 arrows
@@ -92,7 +79,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   note: the statement of the candidate: template: `#[extract(before::depot::total, into = after::depot::part)] fn total_into_part() {}`
   note: the statement of the candidate: template: `#[extract(before::depot::total, into = after::depot::piece)] fn total_into_piece() {}`
 
-remaining diff: 1 hunk(s), 2 of 8 changed line(s) with no proposal; 6 proposed by Semilla (2 statements) (`semilla remaining --step 0` prints it)
+remaining diff: 0 hunk(s), 0 of 8 changed line(s) with no proposal; 8 proposed by Semilla (3 statements)
 === positions
 ◆ f3 add (Semilla; R90.2-3, a body of the new MIR only): added `depot::part` [added · code different]
     lines: src/lib.rs:4-8

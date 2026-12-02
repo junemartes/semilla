@@ -1,0 +1,92 @@
+note: R134-5: a view (the new value to the old value) has the declarations of the two types as its site in pass A: the statement holds with and with no pass B, and a use that only the compiled conversion relates gets the label of R110.1-6
+option: --intent
+option: .semilla/intent/step.rs
+must_match: \(a1\): the form holds
+must_match: the item tree resolves the two types of `fn pair`, and the syntax relates
+=== both Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+=== old src/lib.rs
+pub struct Core {
+    pub n: u32,
+}
+
+struct Pair<'a> {
+    a: &'a u32,
+}
+
+impl Core {
+    pub fn get(&self) -> u32 {
+        *Pair { a: &self.n }.a + 1
+    }
+}
+=== new src/lib.rs
+pub struct Core {
+    pub n: u32,
+}
+
+impl Core {
+    pub fn get(&self) -> u32 {
+        self.n + 1
+    }
+}
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.rs
+use semilla_intent::prelude::*;
+
+#[relation]
+fn pair<'a>(new: &'a after::shop::Core) -> before::shop::Pair<'a> {
+    before::shop::Pair { a: &new.n }
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
+  ✓ a1 same: relation `fn pair` (the pair of types, .semilla/intent/step.rs) (holds: the item tree resolves the two types of `fn pair`, and the syntax relates 2 node(s) to them (R106.20-1, R110.1-3))
+      places: shop::Pair, shop::Pair.a
+      entries, in the list below: f2
+  intent (0 claim(s), 1 hint(s); a claim is a proof only if it is proved):
+  · i1 `#[relation()] fn pair(new: &'a after::shop::Core)` (.semilla/intent/step.rs:3): hint: the pair of types holds (fact a1 of the agent: holds: the item tree resolves the two types of `fn pair`, and the syntax relates 2 node(s) to them (R106.20-1, R110.1-3)); the form check reads the field table and the code that follows; it proves nothing alone
+  semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
+    changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
+      MIR changes with no claim: `shop::Core::get` (src/lib.rs:6): the full compare: `#[same(shop::Core::get)] fn get_same() {}`; a difference: `#[change(shop::Core::get)] fn get_change(this_before: &before::shop::Core, this_after: &after::shop::Core) -> bool { … }` or `#[different(shop::Core::get)] fn get_different() -> bool { … }`
+  changed lines: 6; stated: 4 (form: 4, sentence only: 0; 1 statement); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); changed nodes: 3 in 2 entries, 1 real edits, 0 not mapped; control-flow changes: 1 in entries (1 implicit), 0 in the section of R92.4-1
+  what each statement proves:
+  #[relation] fn pair at .semilla/intent/step.rs:3 (a1): the form holds; only it explains 4 changed line(s): src/lib.rs:-5, src/lib.rs:-6, src/lib.rs:-7, src/lib.rs:-8
+  check: the item tree resolves the two types of `fn pair`, and the syntax relates 2 node(s) to them (R106.20-1, R110.1-3)
+  judgment: equal code under the map for each use that follows (R103.3-1): `shop::Pair<'_>` → `shop::Core`, 1 field line(s), 0 node(s) follow in 0 body(ies); not decided for each other use
+  causes: no control-flow change; 0 indirect difference(s) name it as a possible cause
+  no proposal: 0 of 6 changed line(s) after the file
+  real edits:
+  item `shop::Core::get`:
+  ◆ f1 replace (Semilla; R90.2-2, 4 changed MIR elements): changed expression `*Pair { a: &self.n }.a` → `self.n` at `shop::Core::get/tail/lhs` [semantics · code different]
+      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed check (`overflow: *Pair { a: &self.n }.a + 1` → `overflow: self.n + 1`, implicit)); to confirm it: `s.rewritten_in(after::shop::Core::get, |this: _| *before::shop::Pair { a: &this.n }.a, |this: _| this.n, "");`
+      affected bodies: shop::Core::get
+      graph: same structure: 1 changed check (`overflow: *Pair { a: &self.n }.a + 1` → `overflow: self.n + 1`, implicit)
+      control flow: ~ check `overflow: *Pair { a: &self.n }.a + 1` → `overflow: self.n + 1` (src/lib.rs:-11, src/lib.rs:7)
+      equivalence: MIR changes
+  syntax only:
+  item `shop::Pair`:
+  ◆ f2 delete, syntax only (a1; R92.3-1, no MIR element and no partner; reached from `shop::Core::get` (the name record); 2 nodes): removed struct `shop::Pair`: `struct Pair<'a> {\n    a: &'a u32,\n}`; removed field `shop::Pair.a`: `    a: &'a u32,` [removed · no code]
+      stated by a1: the form holds (`--same 'relation `fn pair` (the pair of types, .semilla/intent/step.rs)'`)
+      field 1 (`shop::Pair.a`): maps `shop::Core.n`, through a borrow (R106.3-2)
+      follows (R103.3-1): 0 node(s) in 0 body(ies): none
+      uses that do more (R103.3-2): f1 (one more change)
+  cover: each of the 6 changed line(s) is in a fact
+  map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  control flow: 1 body
+    shop::Core::get (src/lib.rs:6): same structure: 1 changed check; MIR changes
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+remaining diff: 0 hunk(s), 0 of 6 changed line(s) with no proposal; 2 proposed by Semilla (1 statement)
+=== positions
+◆ f1 replace (Semilla; R90.2-2, 4 changed MIR elements): changed expression `*Pair { a: &self.n }.a` → `self.n` at `shop::Core::get/tail/lhs` [semantics · code different]
+    lines: src/lib.rs:7, src/lib.rs:-11
+◆ f2 delete, syntax only (a1; R92.3-1, no MIR element and no partner; reached from `shop::Core::get` (the name record); 2 nodes): removed struct `shop::Pair`: `struct Pair<'a> {\n    a: &'a u32,\n}`; removed field `shop::Pair.a`: `    a: &'a u32,` [removed · no code]
+    lines: src/lib.rs:-5-8

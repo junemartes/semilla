@@ -71,7 +71,7 @@ const LITERAL: (&str, &str) = (
 // rule- R90.6-1
 // rule+ R90.2-2
 #[test]
-fn a_node_with_no_unique_alignment_is_not_mapped_and_each_other_node_has_its_kind() {
+fn a_node_with_no_unique_alignment_keeps_the_kind_of_its_edit_and_each_other_node_has_its_kind() {
     let (edits, trees, _dirs) = edits(LITERAL.0, LITERAL.1);
     let edit = edits
         .iter()
@@ -82,7 +82,11 @@ fn a_node_with_no_unique_alignment_is_not_mapped_and_each_other_node_has_its_kin
         doubt: true,
         ..Default::default()
     };
-    assert_eq!(diffmap::node_kind(edit, Some(&doubt), None, trees).kind, EntryKind::NotMapped);
+    // [R134-1] The doubt of the alignment is a judgment of the body: the node keeps the kind of
+    // its edit, as in a run with no compiled code, and it is never "not mapped".
+    let found = diffmap::node_kind(edit, Some(&doubt), None, trees);
+    assert_eq!((found.kind, found.syntax_only, found.rule), (EntryKind::Replace, false, "R134-1"));
+    assert_eq!(found.kind, diffmap::node_kind(edit, None, None, trees).kind);
     let equal = NodeMir {
         equal: true,
         ..Default::default()

@@ -87,3 +87,42 @@ fn an_added_or_a_removed_node_with_no_element_of_its_own_is_never_same_code() {
     let found = kind_of(&removed, EditKind::Deleted);
     assert_eq!((found.kind, found.rule), (EntryKind::Delete, RULE_ADD), "{found:?}");
 }
+
+#[test]
+fn a_moved_node_with_a_new_control_dependence_is_the_same_move_with_and_with_no_compiled_code() {
+    let into = edits(
+        "pub fn f(v: &mut Vec<u32>, w: u32) {\n    v.push(1);\n    v.push(2);\n}\n",
+        "pub fn f(v: &mut Vec<u32>, w: u32) {\n    v.push(1);\n    if w > 0 {\n        v.push(2);\n    }\n}\n",
+    );
+    let edit = into.iter().find(|edit| edit.kind == EditKind::Moved).expect("a moved node");
+    // The kind of the syntax (no MIR element) and the kind of a node with no unique owner.
+    let kinds = [
+        NodeKind::new(EntryKind::Move, true, crate::diffmap::RULE_SYNTAX, "no MIR element; the matcher".into()),
+        NodeKind::new(
+            EntryKind::Move,
+            false,
+            super::RULE_NO_UNIQUE_OWNER,
+            "the kind of the edit by the syntax".into(),
+        ),
+    ]
+    .map(|found| Context { edits: &into }.kind(edit, found));
+    assert!(
+        kinds
+            .iter()
+            .all(|found| (found.kind, found.syntax_only, found.rule) == (EntryKind::Move, false, RULE_CONTROL)),
+        "{kinds:?}"
+    );
+    assert!(
+        kinds[0].check.starts_with("equal tokens of the node, and its control dependence changes"),
+        "{kinds:?}"
+    );
+    // A move in the same block with the same guards keeps the kind of the syntax.
+    let order = edits(
+        "pub fn f(v: &mut Vec<u32>) {\n    v.push(1);\n    v.push(2);\n}\n",
+        "pub fn f(v: &mut Vec<u32>) {\n    v.push(2);\n    v.push(1);\n}\n",
+    );
+    let syntax = NodeKind::new(EntryKind::Move, true, crate::diffmap::RULE_SYNTAX, "no MIR element; the matcher".into());
+    if let Some(edit) = order.iter().find(|edit| edit.kind == EditKind::Moved) {
+        assert_eq!(Context { edits: &order }.kind(edit, syntax.clone()), syntax);
+    }
+}

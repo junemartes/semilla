@@ -318,24 +318,34 @@ pub fn node_kind(edit: &Edit, mir: Option<&NodeMir>, fact: Option<&Fact>, trees:
     }
     // A doc text, a comment, a visibility, and an attribute have no MIR element of their own.
     let no_element = matches!(edit.kind, EditKind::Docs | EditKind::Comment | EditKind::Visibility | EditKind::Attrs);
-    if !no_element {
-        // [R90.6-1] No unique answer: an element that differs with no owner, or no element data.
-        if mir.doubt {
-            return NodeKind::new(EntryKind::NotMapped, false, RULE_OPEN, "the alignment gives no unique answer".into());
-        }
-        // [R90.2-1] Each element of the node aligns with an equal element.
-        if mir.equal {
-            return NodeKind::new(EntryKind::SameCode, false, RULE_SAME, SAME_WORDS.into());
-        }
+    // [R134-1] No unique answer of the alignment (an element that differs with no owner, or no
+    // element data) is a judgment of the body, not of the node: the node keeps the kind of its
+    // edit by the syntax, as in a run with no compiled code. Only the syntax map makes a node
+    // "not mapped".
+    if !no_element && mir.doubt {
+        return NodeKind::new(
+            syntax_kind(edit),
+            false,
+            control::RULE_NO_UNIQUE_OWNER,
+            "the kind of the edit by the syntax; the alignment gives no unique owner of the compiled elements of its body".into(),
+        );
+    }
+    // [R90.2-1] Each element of the node aligns with an equal element.
+    if !no_element && mir.equal {
+        return NodeKind::new(EntryKind::SameCode, false, RULE_SAME, SAME_WORDS.into());
     }
     // [R90.2-6] No MIR element: the matcher of today.
-    let kind = match edit.kind {
+    NodeKind::new(syntax_kind(edit), true, RULE_SYNTAX, "no MIR element; the matcher".into())
+}
+
+/// [R90.2-6] [R134-1] The kind of a node by its edit of the syntax diff.
+fn syntax_kind(edit: &Edit) -> EntryKind {
+    match edit.kind {
         EditKind::ItemAdded | EditKind::Inserted => EntryKind::Add,
         EditKind::ItemRemoved | EditKind::Deleted => EntryKind::Delete,
         EditKind::Moved => EntryKind::Move,
         _ => EntryKind::Replace,
-    };
-    NodeKind::new(kind, true, RULE_SYNTAX, "no MIR element; the matcher".into())
+    }
 }
 
 /// [R90.2-1] Gives each node of the map its kind and its entry, after the AST pass of design 79
@@ -358,12 +368,7 @@ pub(crate) fn nodes(outcome: &StepOutcome, trees: [&Workspace; 2], map: &mut Ast
             outcome,
             *index,
             no_partner(
-                claimed(
-                    context.kind(edit, node_kind(edit, outcome.report.node_mir.get(index), fact, trees)),
-                    entry,
-                    edit,
-                    trees,
-                ),
+                context.kind(edit, node_kind(edit, outcome.report.node_mir.get(index), fact, trees)),
                 entry,
                 edit,
             ),
@@ -384,39 +389,6 @@ pub(crate) fn nodes(outcome: &StepOutcome, trees: [&Workspace; 2], map: &mut Ast
         entry.syntax_only = found.syntax_only;
     }
     open
-}
-
-/// [R90.6-1] A node that an anchor of a claim maps is stated: with no unique alignment, it is a
-/// changed node of the claim ("replace"), not a request.
-/// A node of test, bench, or example code with no unique alignment keeps the state of the
-/// matcher of today (R79.3-2): no claim can name it (the intent crate links the libraries), so
-/// a request could never be met. Its kind comes from the edit.
-fn claimed(found: NodeKind, entry: &AstEntry, edit: &Edit, trees: [&Workspace; 2]) -> NodeKind {
-    if found.kind == EntryKind::NotMapped && entry.state == AstState::Claim {
-        return NodeKind::new(
-            EntryKind::Replace,
-            found.syntax_only,
-            RULE_REPLACE,
-            "a node of a claim with no unique alignment".into(),
-        );
-    }
-    let test = [(&edit.before, 0), (&edit.after, 1)]
-        .iter()
-        .any(|(anchor, side)| anchor.as_ref().is_some_and(|anchor| crate::astmap::test_code(trees[*side], &anchor.item)));
-    if found.kind == EntryKind::NotMapped && entry.state == AstState::Semilla && (entry.rule == crate::astmap::RULE_NO_CODE || test) {
-        let kind = match edit.kind {
-            EditKind::ItemAdded | EditKind::Inserted => EntryKind::Add,
-            EditKind::ItemRemoved | EditKind::Deleted => EntryKind::Delete,
-            _ => EntryKind::Replace,
-        };
-        return NodeKind::new(
-            kind,
-            found.syntax_only,
-            RULE_OPEN,
-            "test code with no unique alignment; no claim names test code (R79.3-2)".into(),
-        );
-    }
-    found
 }
 
 /// [R92.3-1] A syntax-only node that the matcher of today leaves with no partner (the AST pass
@@ -513,12 +485,7 @@ fn node_kinds(outcome: &StepOutcome, trees: [&Workspace; 2], map: &AstMap, indic
             let found = transformed(
                 outcome,
                 *index,
-                claimed(
-                    context.kind(edit, node_kind(edit, outcome.report.node_mir.get(index), fact, trees)),
-                    entry,
-                    edit,
-                    trees,
-                ),
+                context.kind(edit, node_kind(edit, outcome.report.node_mir.get(index), fact, trees)),
             );
             // [R92.3-1] A syntax-only node with no partner: the projection gave its kind and who
             // reaches it.

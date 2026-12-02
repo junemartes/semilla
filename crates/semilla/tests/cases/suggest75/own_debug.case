@@ -55,8 +55,8 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       not explained by its claims: `depot::walk` (src/lib.rs:9): MIR changes
   changed lines: 2; stated: 0 (form: 0, sentence only: 0; 1 statement, 1 explain no line); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
   what each statement proves:
-  #[same(depot::walk)] fn same_0 at .semilla/intent/step.rs:3 (i1): false; only it explains 0 changed line(s)
-  cause: for x = 8: before returns Meters { 4 }, after returns Meters { 2 } (suggested test `semilla_test_walk_10a69b`)
+  #[same(depot::walk)] fn same_0 at .semilla/intent/step.rs:3 (i1): stated; only it explains 0 changed line(s)
+  check: the anchors of the claim place it (R134-3); the compiled check: the claim is false
   judgment: different: for x = 8: before returns Meters { 4 }, after returns Meters { 2 } (suggested test `semilla_test_walk_10a69b`)
   causes: no control-flow change; 0 indirect difference(s) name it as a possible cause
   no proposal: 0 of 2 changed line(s) after the file

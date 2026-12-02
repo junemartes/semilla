@@ -1,0 +1,76 @@
+note: R134-3: a claim has no form on the syntax tree: its result is "stated" with and with no pass B; the compiled check gives the judgment (a difference here)
+option: --intent
+option: .semilla/intent/step.rs
+must_match: #\[same\(depot::half\)\] fn same_0 at \.semilla/intent/step\.rs:3 \(i1\): stated
+must_match: judgment: different: 
+must_match: check: the anchors of the claim place it \(R134-3\); the compiled check: the claim is false
+=== both Cargo.toml
+[package]
+name = "depot"
+version = "0.1.0"
+edition = "2021"
+=== old src/lib.rs
+pub fn half(x: u32) -> u32 {
+    x / 2
+}
+=== new src/lib.rs
+pub fn half(x: u32) -> u32 {
+    x >> 2
+}
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.rs
+use semilla_intent::prelude::*;
+
+#[same(depot::half)]
+fn same_0() {}
+=== expected
+exit: 1
+rejected: step 0 "the change" is not stored
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  ✗ the intent claim i1 `#[same(depot::half)] fn same_0()` (.semilla/intent/step.rs:3): false: for x = 8: before returns 4, after returns 2 (suggested test `semilla_test_half_b35c2f`)
+
+  intent (1 claim(s); a claim is a proof only if it is proved):
+  ✗ i1 `#[same(depot::half)] fn same_0()` (.semilla/intent/step.rs:3): false: for x = 8: before returns 4, after returns 2 (suggested test `semilla_test_half_b35c2f`)
+      the input is an exact input of the two versions: correct the claim or the code
+  semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
+    ✗ false: i1 `#[same(depot::half)] fn same_0()`: for x = 8: before returns 4, after returns 2 (suggested test `semilla_test_half_b35c2f`)
+    changed bodies: 0 equal MIR, 0 explained by claims, 0 MIR changes with no claim, 1 MIR changes that the claims on the item do not explain
+      not explained by its claims: `depot::half` (src/lib.rs:1): MIR changes
+  changed lines: 2; stated: 0 (form: 0, sentence only: 0; 1 statement, 1 explain no line); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
+  what each statement proves:
+  #[same(depot::half)] fn same_0 at .semilla/intent/step.rs:3 (i1): stated; only it explains 0 changed line(s)
+  check: the anchors of the claim place it (R134-3); the compiled check: the claim is false
+  judgment: different: for x = 8: before returns 4, after returns 2 (suggested test `semilla_test_half_b35c2f`)
+  causes: no control-flow change; 0 indirect difference(s) name it as a possible cause
+  no proposal: 0 of 2 changed line(s) after the file
+  real edits:
+  item `depot::half`:
+  ◆ f1 replace (i1; R90.2-2, 2 changed MIR elements): changed operator `x / 2` → `x >> 2` at `depot::half/tail` [semantics · code different]
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.rewritten_in(after::depot::half, |x: u32| x / 2, |x: u32| x >> 2, "");`
+      affected bodies: depot::half
+      graph: same graph (the edit keeps the control flow)
+      equivalence: MIR changes
+  cover: each of the 2 changed line(s) is in a fact
+  map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  control flow: 1 body
+    depot::half (src/lib.rs:1): same graph (the edit keeps the control flow); MIR changes
+  suggested tests: 1 (design 75: each one passes on the old code and fails on the new code; Semilla does not run them)
+    `semilla_test_half_b35c2f`: add it to `src/lib.rs`, in the module of `depot::half` (line 1); run it: `cargo test -p depot semilla_test_half_b35c2f`
+      #[cfg(test)]
+      mod semilla_test_half_b35c2f {
+          // Semilla (design 75): the two versions differ for this input.
+          // The old version returns 4; the new version returns 2.
+          // This test passes on the old code and fails on the new code.
+          #[test]
+          fn old_outcome() {
+              let x = 8;
+              let got = crate::half(x);
+              assert_eq!(got, 4);
+          }
+      }
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+correct the intent file `.semilla/intent/step.rs` (each error and each false statement is above; `semilla intent check .semilla/intent/step.rs` checks the references and the types), then run: semilla step 'the change' --intent '.semilla/intent/step.rs'
+=== positions
+none: the runner has no accepted step for this case

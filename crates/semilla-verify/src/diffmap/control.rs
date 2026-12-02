@@ -21,6 +21,15 @@ pub(crate) const OWN_CODE_WORDS: &str = "no compare of its own code";
 /// [R111.1-1] The words of the check before the change of the control dependence.
 pub(crate) const CONTROL_WORDS: &str = "its control dependence changes: ";
 
+/// [R111.1-1] The words of the check of a node with equal MIR.
+const MIR_WORDS: &str = "equal MIR of the node";
+
+/// [R134-2] The words of the check of a node with equal tokens at a new place.
+const TOKEN_WORDS: &str = "equal tokens of the node";
+
+/// [R134-1] The rule of a changed node whose compiled elements have no unique owner.
+pub(crate) const RULE_NO_UNIQUE_OWNER: &str = "R134-1";
+
 /// [R111.2-1] The node kind of the syntax diff for an item inside a body.
 const INNER_ITEM: &str = "item_stmt";
 
@@ -33,12 +42,17 @@ impl Context<'_> {
     /// The kind of a node after the rules of design 111: a node of the kind "same code" keeps it
     /// only when it has code of its own and its control dependence does not change.
     /// [R123-4] A changed inner item owns no element of the body, so an element of the body
-    /// with no owner is no doubt about this node: the doubt rule (R90.6-1) needs the MIR, and
-    /// the node keeps the kind of R111.2-1 in the run with the compiled code and in the run
-    /// with none (R106.11-1).
+    /// with no owner is no doubt about this node: the node keeps the kind of R111.2-1, not the
+    /// kind of R134-1.
+    /// [R134-2] A node with equal tokens at a new place (a moved node of the syntax diff) whose
+    /// control dependence changes is a move under a new control dependence in each run: the
+    /// syntax gives the kind, and the compiled code gives only the judgment.
     pub(crate) fn kind(&self, edit: &Edit, found: NodeKind) -> NodeKind {
         let inner = [edit.node_before, edit.node_after].contains(&Some(INNER_ITEM));
-        if found.kind != EntryKind::SameCode && !(inner && found.kind == EntryKind::NotMapped) {
+        if found.kind == EntryKind::Move && edit.kind == EditKind::Moved {
+            return self.control(edit).map_or(found, |change| Self::moved(TOKEN_WORDS, &change));
+        }
+        if found.kind != EntryKind::SameCode && !(inner && found.rule == RULE_NO_UNIQUE_OWNER) {
             return found;
         }
         let (kind, side) = match edit.kind {
@@ -54,7 +68,7 @@ impl Context<'_> {
                     format!("a changed inner item with no MIR element of its own ({RULE_NO_OWN_CODE}): {OWN_CODE_WORDS}"),
                 );
             }
-            _ => return self.control(edit).map_or(found, |change| Self::moved(&change)),
+            _ => return self.control(edit).map_or(found, |change| Self::moved(MIR_WORDS, &change)),
         };
         // [R111.2-1] The node owns no element that differs, and it is on one side only: an inner
         // item or a declaration has no element of its own in the body, so the compare of the
@@ -67,14 +81,10 @@ impl Context<'_> {
         )
     }
 
-    /// [R111.1-1] The kind of a node with equal MIR whose control dependence changes.
-    fn moved(change: &str) -> NodeKind {
-        NodeKind::new(
-            EntryKind::Move,
-            false,
-            RULE_CONTROL,
-            format!("equal MIR of the node, and {CONTROL_WORDS}{change}"),
-        )
+    /// [R111.1-1] The kind of a node with equal code (`equal`: the MIR or the tokens) whose
+    /// control dependence changes.
+    fn moved(equal: &str, change: &str) -> NodeKind {
+        NodeKind::new(EntryKind::Move, false, RULE_CONTROL, format!("{equal}, and {CONTROL_WORDS}{change}"))
     }
 
     /// [R111.1-1] The change of the control dependence of a node of the two trees, or `None`. The

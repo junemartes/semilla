@@ -5615,7 +5615,7 @@ fn a_renamed_macro_with_equal_bodies_is_one_rename_fact_with_its_call_sites() {
     );
     assert!(
         text.lines().any(|line| line.contains("◆ f")
-            && line.contains(" not mapped (Semilla; R90.6-1, ")
+            && line.contains(" replace (Semilla; R134-1, ")
             && line.ends_with(
                 "changed macro: `map_either!(a, y => y * 2)` → `map_both!(a, y => y * 3)` at `demo::two/tail` [semantics · code different]"
             )),
