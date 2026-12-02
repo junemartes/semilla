@@ -66,7 +66,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop (test "clamp")::clamp`:
   ◆ f1 add (Semilla; R90.2-3, a body of the new MIR only): added `shop (test "clamp")::clamp` [added · code different]
-      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `shop (test "clamp")::clamp`; Semilla found no partner; to confirm it: `s.new_construct("shop (test \"clamp\")::clamp", "added 'shop (test \"clamp\")::clamp'", "");`
+      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `shop (test "clamp")::clamp`; Semilla found no partner; to confirm it: `s.added("shop (test \"clamp\")::clamp", "");`
       affected bodies: shop (test "clamp")::clamp
       graph: +1 body, +1 call (`clamp`), +1 branch (`assert_eq!(shop::clamp(200), 100)`, implicit), +1 panic (`assert_eq!(shop::clamp(200), 100)`), +1 return, +4 arrows (2 implicit)
       control flow: + graph of `clamp::clamp`: 5 points, 4 arrows (semilla expand --step 0)

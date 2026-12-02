@@ -41,7 +41,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::both`:
   ◆ f1 reorder, the order can matter (Semilla; R94.4-3, two parts with an effect each (a call, a drop, or a write through a reference): `log_a(x)` and `log_b(x)`): moved statement `log_a(x)` from `shop::both/S0/body/S0` to `shop::both/S0/body/S1` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: a reorder whose order can matter (two parts with an effect each (a call, a drop, or a write through a reference): `log_a(x)` and `log_b(x)`); to confirm it: `s.new_construct("shop::both", "moved statement 'log_a(x)' from 'shop::both/S0/body/S0' to 'shop::both/S0/body/S1'", "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: a reorder whose order can matter (two parts with an effect each (a call, a drop, or a write through a reference): `log_a(x)` and `log_b(x)`); to confirm it: `s.body_changed(after::shop::both, "{ unsafe { log_a … log_b …", "{ unsafe { log_b … log_a …", "");`
       affected bodies: shop::both
       graph: 1 moved call (`log_a`), +3 arrows (2 implicit), −3 arrows (1 implicit)
       control flow: ~ moved call `log_a` (src/lib.rs:-8, src/lib.rs:9)

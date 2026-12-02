@@ -68,7 +68,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       ! public API: the compare does not cover the code of a different crate
   item `shop::impl Pos`:
   ◆ f3 add (Semilla; R90.2-3, a body of the new MIR only): added `shop::impl Pos` with: `fn new` [added · code different]
-      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `shop::impl Pos`; Semilla found no partner; to confirm it: `s.new_construct("shop::impl Pos", "added 'shop::impl Pos' with: 'fn new'", "");`
+      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `shop::impl Pos`; Semilla found no partner; to confirm it: `s.added("shop::impl Pos", "");`
       affected bodies: shop::Pos::new
       graph: no graph change of its own
   compiled code that changes with no edit:

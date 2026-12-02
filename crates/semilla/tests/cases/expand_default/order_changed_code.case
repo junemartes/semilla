@@ -73,7 +73,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::Item`:
   ◆ f1 reorder, the order can matter (Semilla; R94.4-3, the MIR of 1 body(ies) reads the order of the fields: `<shop::Item as core::fmt::Debug>::fmt`): member order of `shop::Item`: `a, b` → `b, a` [declaration · code different]
-      proposed by Semilla, not confirmed by the agent: a spotlight: an order change in a type with `#[repr]`, a derive, or an attribute macro (`depot::Marker`, `Debug`): the code that it makes reads the members in order; to confirm it: `s.new_construct("shop::Item", "member order of 'shop::Item': 'a, b' → 'b, a'", "");`
+      proposed by Semilla, not confirmed by the agent: a spotlight: an order change in a type with `#[repr]`, a derive, or an attribute macro (`depot::Marker`, `Debug`): the code that it makes reads the members in order; to confirm it: `s.body_changed(after::shop::Item, "{ pub a: u8, pub b: u32, }", "{ pub b: u32, pub a: u8, }", "");`
       affected bodies: <shop::Item as core::fmt::Debug>::fmt
       through: `shop::Item` (1 body)
       graph: same graph (the edit keeps the control flow)
@@ -85,7 +85,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       ! spotlight: an order change in a type with `#[repr]`, a derive, or an attribute macro (`depot::Marker`, `Debug`): the code that it makes reads the members in order; the form of its edit confirms it (`to confirm it` on the line of its proposal; a reason is a text and confirms nothing on Rust code, R130-18)
   item `shop::Packed`:
   ◆ f2 reorder, the order can matter (Semilla; R94.4-3, a `#[repr]` of the type fixes the layout: the order of the fields is a part of it): member order of `shop::Packed`: `a, b` → `b, a` [declaration · no compare]
-      proposed by Semilla, not confirmed by the agent: a spotlight: an order change in a type with `#[repr]`, a derive, or an attribute macro (`depot::Marker`): the code that it makes reads the members in order; to confirm it: `s.new_construct("shop::Packed", "member order of 'shop::Packed': 'a, b' → 'b, a'", "");`
+      proposed by Semilla, not confirmed by the agent: a spotlight: an order change in a type with `#[repr]`, a derive, or an attribute macro (`depot::Marker`): the code that it makes reads the members in order; to confirm it: `s.body_changed(after::shop::Packed, "{ pub a: u8, pub b: u32, }", "{ pub b: u32, pub a: u8, }", "");`
       note: no compare: the MIR bodies do not show each effect of a member order
       ! spotlight: an order change in a type with `#[repr]`, a derive, or an attribute macro (`depot::Marker`): the code that it makes reads the members in order; the form of its edit confirms it (`to confirm it` on the line of its proposal; a reason is a text and confirms nothing on Rust code, R130-18)
   cover: each of the 4 changed line(s) is in a fact

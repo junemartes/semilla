@@ -39,7 +39,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::run`:
   ◆ f1 add (Semilla; R90.2-3, 1 new MIR element): added `let` `#[cfg(all())] let _b = 2;` at `depot::run/S1` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: added code with no partner: a part of `depot::run`; Semilla found no partner; to confirm it: `s.new_construct("depot::run", "added 'let' '#[cfg(all())] let _b = 2;' at 'depot::run/S1'", "");`
+      proposed by Semilla, not confirmed by the agent: added code with no partner: a part of `depot::run`; Semilla found no partner; to confirm it: `s.inserted_in(after::depot::run, "#[cfg(all())] let _b = 2;", "");`
       affected bodies: depot::run
       graph: same graph (the edit keeps the control flow)
       equivalence: MIR changes

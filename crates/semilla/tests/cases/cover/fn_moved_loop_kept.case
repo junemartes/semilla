@@ -61,7 +61,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::probe`:
   ◆ f2 add (Semilla; R90.2-3, 5 new MIR elements): added `if` `if result.file.is_none() { result.file = Some(0); }` at `depot::probe/S1` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: the added statement brings `+1 branch (`result.file.is_none()`)`; to confirm it: `s.new_construct("depot::probe", "added 'if' 'if result.file.is_none() { result.file = Some(0); }' at 'depot::probe/S1'", "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: the added statement brings `+1 branch (`result.file.is_none()`)`; to confirm it: `s.inserted_in(after::depot::probe, "if result.file.is_none() { result.file = Some(0); }", "");`
       affected bodies: depot::probe (with 3 other edits of this body)
       graph: +1 call (`Option::<u32>::is_none`), +1 branch (`result.file.is_none()`), +4 arrows, −1 arrow
       control flow: + call `Option::<u32>::is_none` (src/lib.rs:6): return → branch `result.file.is_none()`
@@ -78,7 +78,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       equivalence: MIR changes alone; the body: MIR changes
       comment above old line 12, removed in this step: see f1
   ◆ f4 add (Semilla; R90.2-3, 1 new MIR element): added `if` `if names.contains(&dir) { result.file = Some(dir); }` (an inner statement of the deleted `for name in names.iter(▫)`, except: `if dir == *name { result.file = Some(dir); }` → `if names.contains(&dir) { result.file = Some(dir); }`) at `depot::probe/S2/body/S1` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: points come in here (+1 call (`slice::<impl [u32]>::contains`), +1 branch (`names.contains(&dir)`), +4 arrows) and other points go away at the same place (f5: −1 call (`slice::<impl [u32]>::iter`), −1 for (`names.iter()`), −1 branch (`dir == *name`), −6 arrows); to confirm it: `s.new_construct("depot::probe", "added 'if' 'if names.contains(&dir) { result.file = Some(dir); }' (an inner statement of the deleted 'for name in names.iter(▫)', except: 'if dir == *name { result.file = Some(di…", "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: points come in here (+1 call (`slice::<impl [u32]>::contains`), +1 branch (`names.contains(&dir)`), +4 arrows) and other points go away at the same place (f5: −1 call (`slice::<impl [u32]>::iter`), −1 for (`names.iter()`), −1 branch (`dir == *name`), −6 arrows); to confirm it: `s.inserted_in(after::depot::probe, "if names.contains(&dir) { result.file = Some(dir); }", "");`
       affected bodies: depot::probe (with 3 other edits of this body)
       graph: +1 call (`slice::<impl [u32]>::contains`), +1 branch (`names.contains(&dir)`), +4 arrows
       control flow: + call `slice::<impl [u32]>::contains` (src/lib.rs:12): return → branch `names.contains(&dir)`
@@ -86,7 +86,8 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: + arrow for `dirs()` (src/lib.rs:10) → call `slice::<impl [u32]>::contains` (src/lib.rs:12) (next)
       equivalence: the same line as f2
   ◆ f5 delete (Semilla; R90.2-3, 3 removed MIR elements): deleted statement `for name in names.iter() { if dir == *name { result.file = Some(dir); } }` (inner statements: 1 with a change in an added statement) at `depot::probe/S1/body/S1` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: points go away here (−1 call (`slice::<impl [u32]>::iter`), −1 for (`names.iter()`), −1 branch (`dir == *name`), −6 arrows) and other points come in at the same place (f4: +1 call (`slice::<impl [u32]>::contains`), +1 branch (`names.contains(&dir)`), +4 arrows); to confirm it: `s.rewritten_in(after::depot::probe, |e1: _, result: _| for dir in before::depot::dirs() { let names = [1, 2, 3]; for name in names.iter() { if dir == *name { e1 = Some(dir); } } result.dirs.push(dir); }, |e1: _| if e1.is_none() { e1 = Some(0); }, "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: points go away here (−1 call (`slice::<impl [u32]>::iter`), −1 for (`names.iter()`), −1 branch (`dir == *name`), −6 arrows) and other points come in at the same place (f4: +1 call (`slice::<impl [u32]>::contains`), +1 branch (`names.contains(&dir)`), +4 arrows)
+      to confirm it: `s.rewritten_in(after::depot::probe, |e1: _, result: _| for dir in before::depot::dirs() { let names = [1, 2, 3]; for name in names.iter() { if dir == *name { e1 = Some(dir); } } result.dirs.push(dir); }, |e1: _| if e1.is_none() { e1 = Some(0); }, "");`
       affected bodies: depot::probe (with 3 other edits of this body)
       graph: −1 call (`slice::<impl [u32]>::iter`), −1 for (`names.iter()`), −1 branch (`dir == *name`), −6 arrows
       control flow: − call `slice::<impl [u32]>::iter` (src/lib.rs:-13): return → for `names.iter()`

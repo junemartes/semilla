@@ -51,7 +51,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       graph: no change after the check: the check of the extract explains 3 graph change(s)
   item `depot::total`:
   ◆ f1 reorder (Semilla; R95.1-1, the statements in another order; the parts are independent (1 pair(s) of MIR elements change order); the check reads the region: the other edits of the body are real edits): moved statement `let x = a ^ 2;` from `depot::total/S0` to `depot::total/S1` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a reorder whose check holds; pair chosen by Semilla: the reorder that the check finds; to confirm it: `s.new_construct("depot::total", "moved statement 'let x = a ^ 2;' from 'depot::total/S0' to 'depot::total/S1'", "");`
+      proposed by Semilla, not confirmed by the agent: a reorder whose check holds; pair chosen by Semilla: the reorder that the check finds; to confirm it: `s.body_changed(after::depot::total, "{ let x = a ^ 2; let … s = x.wrapping_mul(3) ^ y …", "{ let … x = a ^ 2; let s = part(x, y) …", "");`
       affected bodies: depot::total (with 1 other edit of this body)
       equivalence: equivalent alone (proved by equal MIR); the body: MIR changes
   ◆ f2 extract (Semilla; R94.1-1, the MIR of `depot::part` put in at the call explains 1 element place(s); 2 element place(s) differ: a real edit of its own (R94.1-2); the compiled code of this entry and of f3 is one extract that Semilla derives (R106.13-1)): changed expression `x.wrapping_mul(3) ^ y` → `part(x, y)` at `depot::total/S2/init` [semantics · code different]

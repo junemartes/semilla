@@ -42,7 +42,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       graph: same graph (the edit keeps the control flow)
       equivalence: MIR changes alone; the body: MIR changes
   ◆ f2 replace (Semilla; R90.2-2, 2 changed MIR elements): added `let` `let s = a.wrapping_mul(4) ^ b;` at `depot::total/S1` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.new_construct("depot::total", "added 'let' 'let s = a.wrapping_mul(4) ^ b;' at 'depot::total/S1'", "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.inserted_in(after::depot::total, "let s = a.wrapping_mul(4) ^ b;", "");`
       affected bodies: depot::total (with 2 other edits of this body)
       graph: same graph (the edit keeps the control flow)
       equivalence: no result alone (the body has 3 edits; an edit of the fact adds or removes a node); the body: MIR changes

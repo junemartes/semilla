@@ -37,6 +37,9 @@ impl Text<'_> {
         if Statement::kind(&self.call.method).is_some() {
             return self.manifest(agent, entry);
         }
+        if let Some(kind) = crate::treeforms::Kind::of(&self.call.method) {
+            return self.tree_form(kind, agent, entry);
+        }
         if !self.call.construct.is_empty() {
             entry.result = "new construct".into();
             entry.check = format!(
@@ -62,6 +65,57 @@ impl Text<'_> {
         entry.check = String::new();
         entry.cause = semilla_core::explain::REMOVED_TEXT.into();
         entry.judgment = String::new();
+    }
+
+    /// [R132-1] [R132-3] True for a statement with a check of its own: a new construct, a fact of
+    /// a manifest, or a form with a check on the syntax trees.
+    pub(crate) fn has_check(call: &Call) -> bool {
+        !call.construct.is_empty() || Statement::kind(&call.method).is_some() || crate::treeforms::Kind::of(&call.method).is_some()
+    }
+
+    /// The place of a form: the string of the agent, or the path with no version.
+    fn place(&self) -> String {
+        self.call.strings.first().cloned().unwrap_or_else(|| {
+            let item = self.call.items.first().map_or("", String::as_str);
+            item.strip_prefix("after::")
+                .or_else(|| item.strip_prefix("before::"))
+                .unwrap_or(item)
+                .to_string()
+        })
+    }
+
+    /// [R132-1] [R132-3] The check of a form on the two syntax trees: the form holds and states
+    /// the lines of its code, or the statement is false with the cause.
+    fn tree_form(&self, kind: crate::treeforms::Kind, agent: &mut AgentFact, entry: &mut MethodStatement) {
+        let place = self.place();
+        let form = crate::treeforms::TreeForm {
+            kind,
+            trees: [self.input.before, self.input.after],
+            place: &place,
+            code: &self.call.code,
+        };
+        match form.check() {
+            Ok(stated) => {
+                entry.result = "the form holds".into();
+                entry.check = stated.check;
+                entry.lines = stated.lines;
+                entry.judgment = "not decided: a form on the syntax trees has no compare of the compiled code".into();
+            }
+            Err(crate::treeforms::Miss::False(cause)) => {
+                agent.holds = false;
+                agent.result = format!("false: {cause}");
+                entry.result = "false".into();
+                entry.cause = cause;
+            }
+            // [R132-11] A form that needs a record that a tree does not have yet waits: it is not
+            // false, it states no line, and it does not reject the step.
+            Err(crate::treeforms::Miss::Waits(cause)) => {
+                agent.holds = false;
+                agent.result = format!("{}: {cause}", semilla_core::doctests::WAITS);
+                entry.result = semilla_core::doctests::WAITS.into();
+                entry.cause = cause;
+            }
+        }
     }
 
     /// [R130-3] The check of a fact of a manifest on the two parsed manifests: the form holds

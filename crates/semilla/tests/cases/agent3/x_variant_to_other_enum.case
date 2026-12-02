@@ -144,7 +144,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       graph: same graph (the edit keeps the control flow)
       equivalence: not checked alone (the variant with only this edit does not compile); the body: MIR changes
   ◆ f2 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): return type of `depot::start` `-> Mode` → `-> Other` (the public API can change: a different crate can use the item) [declaration · code different]
-      proposed by Semilla, not confirmed by the agent: a changed declaration; the entry has no line of a use; to confirm it: `s.new_construct("depot::start", "return type of 'depot::start' '-> Mode' → '-> Other'", "");`
+      proposed by Semilla, not confirmed by the agent: a changed declaration; the entry has no line of a use; to confirm it: `s.head_changed(after::depot::start, "pub fn start() -> Mode", "pub fn start() -> Other", "");`
       affected bodies: depot::start (with 1 other edit of this body)
       graph: same graph (the edit keeps the control flow)
       equivalence: equivalent alone (proved by equal MIR); the body: MIR changes

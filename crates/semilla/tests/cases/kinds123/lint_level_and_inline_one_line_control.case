@@ -50,7 +50,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   syntax only:
   item `probe::at`:
   ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): attributes of `probe::at`: added `#[inline]`, added `#[allow(dead_code)]` [attribute · no compare]
-      proposed by Semilla, not confirmed by the agent: syntax only (attribute), and Semilla did not compare its compiled code (`no compare`); to confirm it: `s.new_construct("probe::at", "attributes of 'probe::at': added '#[inline]', added '#[allow(dead_code)]'", "");`
+      proposed by Semilla, not confirmed by the agent: syntax only (attribute), and Semilla did not compare its compiled code (`no compare`); to confirm it: `s.body_changed(after::probe::at, "{ value + 1 }", "{ value + 2 }", "");`
       equivalence: no result alone (the body has 2 edits; an edit of the fact adds or removes a node); the body: MIR changes
       note: no compare: the compare of the body of the entry gives no result alone (the body has 2 edits; an edit of the fact adds or removes a node); the body: MIR changes (R123-2)
   cover: each of the 3 changed line(s) is in a fact

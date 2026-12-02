@@ -26,7 +26,8 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::fill`:
   ◆ f1 delete (Semilla; R90.2-3, 2 removed MIR elements): deleted statement `dst.fill(src.len())` at `depot::fill/S0` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: points go away here (−2 calls, −1 drop (`src: alloc::vec::Vec<usize>`, implicit), −4 arrows (1 implicit)) and other points come in at the same place (f2: +2 calls, +1 for (`dst.iter_mut().zip(src)`), +1 drop (`iter: core::iter::adapters::zip::Zip<core::slice::iter::IterMut<'_, usize>, alloc::vec::into_iter::IntoIter<usize>>`), +6 arrows); to confirm it: `s.new_construct("depot::fill", "deleted statement 'dst.fill(src.len())' at 'depot::fill/S0'", "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: points go away here (−2 calls, −1 drop (`src: alloc::vec::Vec<usize>`, implicit), −4 arrows (1 implicit)) and other points come in at the same place (f2: +2 calls, +1 for (`dst.iter_mut().zip(src)`), +1 drop (`iter: core::iter::adapters::zip::Zip<core::slice::iter::IterMut<'_, usize>, alloc::vec::into_iter::IntoIter<usize>>`), +6 arrows)
+      to confirm it: `s.deleted_in(before::depot::fill, "dst.fill(src.len());", "");`
       affected bodies: depot::fill (with 1 other edit of this body)
       graph: −2 calls, −1 drop (`src: alloc::vec::Vec<usize>`, implicit), −4 arrows (1 implicit)
       control flow: − call `Vec::<usize>::len` (src/lib.rs:-2): return → call `slice::<impl [usize]>::fill`
@@ -35,7 +36,8 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: … 1 more (semilla expand --step 0)
       equivalence: MIR changes
   ◆ f2 add (Semilla; R90.2-3, 11 new MIR elements): added loop `for (a, b) in dst.iter_mut().zip(src) { *a = b; }` at `depot::fill/S0` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: points come in here (+2 calls, +1 for (`dst.iter_mut().zip(src)`), +1 drop (`iter: core::iter::adapters::zip::Zip<core::slice::iter::IterMut<'_, usize>, alloc::vec::into_iter::IntoIter<usize>>`), +6 arrows) and other points go away at the same place (f1: −2 calls, −1 drop (`src: alloc::vec::Vec<usize>`, implicit), −4 arrows (1 implicit)); to confirm it: `s.new_construct("depot::fill", "added loop 'for (a, b) in dst.iter_mut().zip(src) { *a = b; }' at 'depot::fill/S0'", "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: points come in here (+2 calls, +1 for (`dst.iter_mut().zip(src)`), +1 drop (`iter: core::iter::adapters::zip::Zip<core::slice::iter::IterMut<'_, usize>, alloc::vec::into_iter::IntoIter<usize>>`), +6 arrows) and other points go away at the same place (f1: −2 calls, −1 drop (`src: alloc::vec::Vec<usize>`, implicit), −4 arrows (1 implicit))
+      to confirm it: `s.inserted_in(after::depot::fill, "for (a, b) in dst.iter_mut().zip(src) { *a = b; }", "");`
       affected bodies: depot::fill (with 1 other edit of this body)
       graph: +2 calls, +1 for (`dst.iter_mut().zip(src)`), +1 drop (`iter: core::iter::adapters::zip::Zip<core::slice::iter::IterMut<'_, usize>, alloc::vec::into_iter::IntoIter<usize>>`), +6 arrows
       control flow: + call `slice::<impl [usize]>::iter_mut` (src/lib.rs:2): return → call `<IterMut<'_, usize> as Iterator>::zip::<Vec<usize>> (trait default)`

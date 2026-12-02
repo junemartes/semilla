@@ -34,7 +34,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   syntax only:
   item `depot::list`:
   ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): attributes of `depot::list`: added `#[cfg(all())]` [attribute · code equal]
-      proposed by Semilla, not confirmed by the agent: a spotlight: a changed `cfg` attribute (`cfg`); to confirm it: `s.new_construct("depot::list", "attributes of 'depot::list': added '#[cfg(all())]'", "");`
+      proposed by Semilla, not confirmed by the agent: a spotlight: a changed `cfg` attribute (`cfg`); to confirm it: `s.head_changed(after::depot::list, "pub mod list;", "#[cfg(all())] pub mod list;", "");`
       ! spotlight: a changed `cfg` attribute (`cfg`); the form of its edit confirms it (`to confirm it` on the line of its proposal; a reason is a text and confirms nothing on Rust code, R130-18)
       docs of `depot::list`, no edit in this step (src/lib.rs:5): `/// The old doc.`
       note: Semilla does not check that a comment agrees with the code. A comment with no edit can be out of date.

@@ -51,7 +51,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       graph: same graph (the edit keeps the control flow)
       equivalence: MIR changes alone; the body: MIR changes
   ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): parameter of `depot::bump` `n: &mut Block` → `n: &mut usize` (the public API can change: a different crate can use the item) [declaration · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.new_construct("depot::bump", "parameter of 'depot::bump' 'n: &mut Block' → 'n: &mut usize'", "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.head_changed(after::depot::bump, "pub fn bump(n: &mut Block)", "pub fn bump(n: &mut usize)", "");`
       affected bodies: depot::bump (with 1 other edit of this body)
       through: `depot::bump` (1 body)
       graph: same graph (the edit keeps the control flow)

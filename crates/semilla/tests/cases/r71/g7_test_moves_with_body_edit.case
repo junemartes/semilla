@@ -56,7 +56,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::tests::two`:
   ◆ f1 replace (Semilla; R94.3-2, an extracted variable: the MIR is not equal after the normal form, and it is not a new order of the same parts; 2 nodes): extracted variable `x` = `2` (1 use) at `shop::tests::two/S0` [move · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed condition (`assert_eq!(super::add(2), 3)` → `assert_eq!(super::add(x), 3)`, implicit)); to confirm it: `s.new_construct("shop::tests::two", "extracted variable 'x' = '2' (1 use) at 'shop::tests::two/S0'", "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed condition (`assert_eq!(super::add(2), 3)` → `assert_eq!(super::add(x), 3)`, implicit)); to confirm it: `s.body_changed(after::shop::tests::two, "{ … 2 …", "{ let x = 2; … x …", "");`
       ! the compiled code changes: shop::tests::two
       graph: same structure: 1 changed condition (`assert_eq!(super::add(2), 3)` → `assert_eq!(super::add(x), 3)`, implicit)
       control flow: ~ branch `assert_eq!(super::add(2), 3)` → `assert_eq!(super::add(x), 3)` (src/lib.rs:-14, src/lib.rs:16)

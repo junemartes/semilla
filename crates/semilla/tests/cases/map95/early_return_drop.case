@@ -54,7 +54,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: … 1 more (semilla expand --step 0)
       equivalence: not checked alone (the variant with only this edit does not compile); the body: MIR changes
   ◆ f2 delete (Semilla; R90.2-3, 5 removed MIR elements): deleted statement `drop(s)` at `depot::total/S2` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: removed code with no partner: a part of `depot::total`; Semilla found no partner; to confirm it: `s.new_construct("depot::total", "deleted statement 'drop(s)' at 'depot::total/S2'", "");`
+      proposed by Semilla, not confirmed by the agent: removed code with no partner: a part of `depot::total`; Semilla found no partner; to confirm it: `s.deleted_in(before::depot::total, "drop(s);", "");`
       affected bodies: depot::total (with 1 other edit of this body)
       graph: −1 call (`drop::<String>`), +1 arrow, −2 arrows
       control flow: − call `drop::<String>` (src/lib.rs:-4): return → return

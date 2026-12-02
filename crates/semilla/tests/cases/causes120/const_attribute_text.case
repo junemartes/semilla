@@ -36,14 +36,14 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::LOW`:
   ◆ f1 replace (Semilla; R120.7-1, a changed declaration with the same type by the compiler; the uses with a MIR change are its bodies): attributes and value of `depot::LOW`: `const LOW: u32 = 1;` → `#[cfg(all())] const LOW: u32 = 2;` (the public API can change: a different crate can use the item) [declaration · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.new_construct("depot::LOW", "attributes and value of 'depot::LOW': 'const LOW: u32 = 1;' → '#[cfg(all())] const LOW: u32 = 2;'", "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.head_changed(after::depot::LOW, "pub const LOW: u32 = 1;", "#[cfg(all())] pub const LOW: u32 = 2;", "");`
       affected bodies: depot::sum
       through: `depot::LOW` (1 body)
       graph: no graph change of its own
       ! public API: the compare does not cover the code of a different crate
   item `depot::TOP`:
   ◆ f3 replace (Semilla; R120.7-1, a changed declaration with the same type by the compiler; the uses with a MIR change are its bodies): attributes of the declaration of `depot::TOP`: `const TOP: u32 = 9;` → `#[cfg(all())] const TOP: u32 = 9;` (the public API can change: a different crate can use the item) [declaration · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.new_construct("depot::TOP", "attributes of the declaration of 'depot::TOP': 'const TOP: u32 = 9;' → '#[cfg(all())] const TOP: u32 = 9;'", "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.head_changed(after::depot::TOP, "pub const TOP: u32 = 9;", "#[cfg(all())] pub const TOP: u32 = 9;", "");`
       affected bodies: depot::sum
       through: `depot::TOP` (1 body)
       graph: no graph change of its own
@@ -56,12 +56,12 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   syntax only:
   item `depot::LOW`:
   ◆ f2 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): attributes of `depot::LOW`: added `#[cfg(all())]` [attribute · code different]
-      proposed by Semilla, not confirmed by the agent: a spotlight: a changed `cfg` attribute (`cfg`); to confirm it: `s.new_construct("depot::LOW", "attributes of 'depot::LOW': added '#[cfg(all())]'", "");`
+      proposed by Semilla, not confirmed by the agent: a spotlight: a changed `cfg` attribute (`cfg`); to confirm it: `s.head_changed(after::depot::LOW, "pub const LOW: u32 = 1;", "#[cfg(all())] pub const LOW: u32 = 2;", "");`
       ! the compiled code changes: depot::sum
       through: `depot::LOW` (1 body)
   item `depot::TOP`:
   ◆ f4 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): attributes of `depot::TOP`: added `#[cfg(all())]` [attribute · code different]
-      proposed by Semilla, not confirmed by the agent: a spotlight: a changed `cfg` attribute (`cfg`); to confirm it: `s.new_construct("depot::TOP", "attributes of 'depot::TOP': added '#[cfg(all())]'", "");`
+      proposed by Semilla, not confirmed by the agent: a spotlight: a changed `cfg` attribute (`cfg`); to confirm it: `s.head_changed(after::depot::TOP, "pub const TOP: u32 = 9;", "#[cfg(all())] pub const TOP: u32 = 9;", "");`
       ! the compiled code changes: depot::sum
       through: `depot::TOP` (1 body)
       ! spotlight of f2, f4: a changed `cfg` attribute (`cfg`); the form of its edit confirms it (`to confirm it` on the line of its proposal; a reason is a text and confirms nothing on Rust code, R130-18)

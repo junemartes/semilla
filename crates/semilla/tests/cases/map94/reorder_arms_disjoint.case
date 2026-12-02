@@ -35,7 +35,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   transformations:
   item `depot::name`:
   ◆ f1 reorder (Semilla; R94.4-1, the arms in another order; the MIR is equal under one map of the locals and the blocks: the compiled code is the same): moved match arm `0 => 10` from `depot::name/S0/arm[0].pat` to `depot::name/S0/arm[1].pat` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a reorder whose check holds; pair chosen by Semilla: the reorder that the check finds; to confirm it: `s.new_construct("depot::name", "moved match arm '0 => 10' from 'depot::name/S0/arm[0].pat' to 'depot::name/S0/arm[1].pat'", "");`
+      proposed by Semilla, not confirmed by the agent: a reorder whose check holds; pair chosen by Semilla: the reorder that the check finds; to confirm it: `s.body_changed(after::depot::name, "… 0 => 10, … …", "… … 0 => 10, …", "");`
       affected bodies: depot::name
       equivalence: MIR changes
   cover: each of the 2 changed line(s) is in a fact

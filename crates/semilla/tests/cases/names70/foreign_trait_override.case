@@ -49,7 +49,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::<Count as Iterator>::size_hint`:
   ◆ f1 add (Semilla; R90.2-3, a body of the new MIR only): `shop::<Count as Iterator>::size_hint` now overrides the default body of `core::iter::traits::iterator::Iterator::size_hint` (a trait of another crate: Semilla does not show its default body): `fn size_hint(&self) -> (usize, Option<usize>) { (self.0 as usize, Some(self.0 as usize)) }` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `shop::<Count as Iterator>::size_hint`; Semilla found no partner; to confirm it: `s.new_construct("shop::<Count as Iterator>::size_hint", "'shop::<Count as Iterator>::size_hint' now overrides the default body of 'core::iter::traits::iterator::Iterator::size_hint' (a trait of another crate: Se…", "");`
+      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `shop::<Count as Iterator>::size_hint`; Semilla found no partner; to confirm it: `s.added("shop::<Count as Iterator>::size_hint", "");`
       affected bodies: shop::<Count as Iterator>::size_hint
       graph: +1 body, +1 return, +1 arrow
       control flow: + graph of `<shop::Count as core::iter::traits::iterator::Iterator>::size_hint`: 2 points, 1 arrow (semilla expand --step 0)

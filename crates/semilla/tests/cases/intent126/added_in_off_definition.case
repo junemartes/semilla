@@ -113,7 +113,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       equivalence: MIR changes
   item `shop::word#2::slow`:
   ◆ f2 add (Semilla; R123-3, no checked configuration compiles the changed code (`#[cfg(not(feature = "a"))]` at src/lib.rs:16; `--no-default-features` checks it), so Semilla did not compare the edit): added `shop::word#2::slow` (the public API is not known: the compiler did not see the code: `cfg(not(feature = "a"))` is false) [added · no compare]
-      proposed by Semilla, not confirmed by the agent: a spotlight: inactive code: no checked configuration compiles the changed code (`#[cfg(not(feature = "a"))]` at src/lib.rs:16; `--no-default-features` checks it), so Semilla did not compare the edit; to confirm it: `s.new_construct("shop::word#2::slow", "added 'shop::word#2::slow'", "");`
+      proposed by Semilla, not confirmed by the agent: a spotlight: inactive code: no checked configuration compiles the changed code (`#[cfg(not(feature = "a"))]` at src/lib.rs:16; `--no-default-features` checks it), so Semilla did not compare the edit; to confirm it: `s.added("shop::word#2::slow", "");`
       note: no compare: no checked configuration compiles `shop::word#2::slow`
       ! spotlight: inactive code: no checked configuration compiles the changed code (`#[cfg(not(feature = "a"))]` at src/lib.rs:16; `--no-default-features` checks it), so Semilla did not compare the edit (the same text for f2, f3); the form of its edit confirms it (`to confirm it` on the line of its proposal; a reason is a text and confirms nothing on Rust code, R130-18)
   compiled code that changes with no edit:

@@ -31,7 +31,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::P`:
   ◆ f1 reorder, the order can matter (Semilla; R94.4-3, the MIR of 1 body(ies) reads the order of the fields: `<depot::P as core::fmt::Debug>::fmt`): member order of `depot::P`: `a, b` → `b, a` [declaration · code different]
-      proposed by Semilla, not confirmed by the agent: a spotlight: an order change in a type with `#[repr]`, a derive, or an attribute macro (`Debug`): the code that it makes reads the members in order; to confirm it: `s.new_construct("depot::P", "member order of 'depot::P': 'a, b' → 'b, a'", "");`
+      proposed by Semilla, not confirmed by the agent: a spotlight: an order change in a type with `#[repr]`, a derive, or an attribute macro (`Debug`): the code that it makes reads the members in order; to confirm it: `s.body_changed(after::depot::P, "{ pub a: u8, pub b: u32, }", "{ pub b: u32, pub a: u8, }", "");`
       affected bodies: <depot::P as core::fmt::Debug>::fmt
       through: `depot::P` (1 body)
       graph: same graph (the edit keeps the control flow)

@@ -54,7 +54,8 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::show`:
   ◆ f1 delete (Semilla; R90.2-3, 2 removed MIR elements): removed match arm `(Mode::Reset, _) => write!(f, "reset")?` at `depot::show/S0/arm[0].pat` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: removed code with no partner: a part of `depot::show`; Semilla found no partner; to confirm it: `s.rewritten_in(after::depot::show, |mode: &before::depot::Mode, s: &str, f: &mut String| match (mode, s.is_empty()) { (before::depot::Mode::Reset, _) => write!(f, "reset")?, (before::depot::Mode::Bold, true) => f.write_str("bold")?, (_, _) => { f.write_str(s)?; } }, |mode: &after::depot::Mode, s: &str, f: &mut String| match (mode, s.is_empty()) { (after::depot::Mode::Bold, true) => f.write_str("bold")?, (_, _) => { f.write_str("[")?; f.write_str(s.as_ref())?; } }, "");`
+      proposed by Semilla, not confirmed by the agent: removed code with no partner: a part of `depot::show`; Semilla found no partner
+      to confirm it: `s.rewritten_in(after::depot::show, |mode: &before::depot::Mode, s: &str, f: &mut String| match (mode, s.is_empty()) { (before::depot::Mode::Reset, _) => write!(f, "reset")?, (before::depot::Mode::Bold, true) => f.write_str("bold")?, (_, _) => { f.write_str(s)?; } }, |mode: &after::depot::Mode, s: &str, f: &mut String| match (mode, s.is_empty()) { (after::depot::Mode::Bold, true) => f.write_str("bold")?, (_, _) => { f.write_str("[")?; f.write_str(s.as_ref())?; } }, "");`
       affected bodies: depot::show (with 2 other edits of this body)
       graph: −2 calls (implicit), −1 try (`write!(f, "reset")?`), +1 arrow, −6 arrows (3 implicit)
       control flow: − call `Arguments::<'_>::from_str` (src/lib.rs:-11): return → call `<String as Write>::write_fmt (trait default)`
@@ -64,13 +65,13 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       equivalence: no result alone (the body has 3 edits; an edit of the fact adds or removes a node); the body: MIR changes (the same line for f3)
       expanded code: open: it comes from f1, and no fact explains f1: `f  .write_fmt ( format_args!("reset") )` → (no node) in the expanded code of `write!` at src/lib.rs:11 (R119-10)
   ◆ f2 replace (Semilla; R90.2-2, 3 changed MIR elements): changed expression `s` → `"["` at `depot::show/S0/arm[2].body/S0/operand/args[0]` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed `try` point (`f.write_str(s)?` → `f.write_str("[")?`)); to confirm it: `s.new_construct("depot::show", "changed expression 's' → '\"[\"' at 'depot::show/S0/arm[2].body/S0/operand/args[0]'", "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed `try` point (`f.write_str(s)?` → `f.write_str("[")?`)); to confirm it: `s.body_changed(after::depot::show, "… Reset, _) => write!(f, \"reset\")?, (Mode:: … s) …", "… … \"[\")?; f.write_str(s.as_ref()) …", "");`
       affected bodies: depot::show (with 2 other edits of this body)
       graph: same structure: 1 changed `try` point (`f.write_str(s)?` → `f.write_str("[")?`)
       control flow: ~ try `f.write_str(s)?` → `f.write_str("[")?` (src/lib.rs:-14, src/lib.rs:13)
       equivalence: MIR changes alone; the body: MIR changes
   ◆ f3 add (Semilla; R90.2-3, 4 new MIR elements): added statement `f.write_str(s.as_ref())?` at `depot::show/S0/arm[1].body/S1` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: added code with no partner: a part of `depot::show`; Semilla found no partner; to confirm it: `s.new_construct("depot::show", "added statement 'f.write_str(s.as_ref())?' at 'depot::show/S0/arm[1].body/S1'", "");`
+      proposed by Semilla, not confirmed by the agent: added code with no partner: a part of `depot::show`; Semilla found no partner; to confirm it: `s.inserted_in(after::depot::show, "f.write_str(s.as_ref())?;", "");`
       affected bodies: depot::show (with 2 other edits of this body)
       graph: +2 calls, +1 try (`f.write_str(s.as_ref())?`), +5 arrows, −1 arrow
       control flow: + call `<str as AsRef<str>>::as_ref` (src/lib.rs:14): return → call `<String as Write>::write_str`

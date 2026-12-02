@@ -68,7 +68,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop (bench "extra")::x`:
   ◆ f3 add (Semilla; R90.2-3, a body of the new MIR only): added `shop (bench "extra")::x` [added · code different]
-      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `shop (bench "extra")::x`; Semilla found no partner; to confirm it: `s.new_construct("shop (bench \"extra\")::x", "added 'shop (bench \"extra\")::x'", "");`
+      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `shop (bench "extra")::x`; Semilla found no partner; to confirm it: `s.added("shop (bench \"extra\")::x", "");`
       affected bodies: shop (bench "extra")::x
       graph: +1 body, +1 call (`one`), +1 branch (`ck!(shop::one())`, implicit), +1 panic (implicit), +1 return, +4 arrows (2 implicit)
       control flow: + graph of `extra::x`: 5 points, 4 arrows (semilla expand --step 0)

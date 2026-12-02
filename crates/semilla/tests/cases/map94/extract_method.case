@@ -57,7 +57,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       graph: no change after the check: the check of the extract explains 4 graph change(s)
       equivalence: not checked alone (the variant with only this edit does not compile); the body: MIR changes
   ◆ f2 extract (Semilla; R94.1-1, a part of the extract of `depot::Cart::subtotal` (R94.1-1); the compiled code of this entry and of f1 is one extract that Semilla derives (R106.13-1)): deleted statement `let sum: u32 = self.items.iter().sum();` at `depot::Cart::total/S0` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.new_construct("depot::Cart::total", "deleted statement 'let sum: u32 = self.items.iter().sum();' at 'depot::Cart::total/S0'", "");`
+      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.deleted_in(before::depot::Cart::total, "let sum: u32 = self.items.iter().sum();", "");`
       affected bodies: depot::Cart::total (with 1 other edit of this body)
       graph: no change after the check: the check of the extract explains 7 graph change(s)
       equivalence: no result alone (the body has 2 edits; an edit of the fact adds or removes a node); the body: MIR changes

@@ -120,7 +120,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       equivalence: MIR changes alone; the body: MIR changes
   item `probe::tests::helper`:
   ◆ f2 replace (Semilla; R94.3-2, an extracted variable: the MIR is not equal after the normal form, and it is not a new order of the same parts; 2 nodes): extracted variable `value` = `two()` (1 use) at `probe::tests::helper/S0` [move · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.new_construct("probe::tests::helper", "extracted variable 'value' = 'two()' (1 use) at 'probe::tests::helper/S0'", "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.body_changed(after::probe::tests::helper, "{ two() }", "{ let value = two(); value }", "");`
       ! the compiled code changes: probe::tests::helper
       graph: same graph (the edit keeps the control flow)
       equivalence: no result alone (the body has 2 edits; an edit of the fact adds or removes a node); the body: MIR changes (the same line for f1)

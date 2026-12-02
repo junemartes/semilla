@@ -27,7 +27,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::count`:
   ◆ f1 replace (Semilla; R90.2-2, 2 changed MIR elements): added `let` `let step: u64 = n % 7;` at `depot::count/S0` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.new_construct("depot::count", "added 'let' 'let step: u64 = n % 7;' at 'depot::count/S0'", "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.inserted_in(after::depot::count, "let step: u64 = n % 7;", "");`
       affected bodies: depot::count (with 1 other edit of this body)
       graph: no graph change of its own
       equivalence: no result alone (the body has 2 edits; an edit of the fact adds or removes a node); the body: MIR changes

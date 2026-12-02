@@ -53,7 +53,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   syntax only:
   item `shop::Item`:
   ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): attributes of `shop::Item`: `#[depot::tag] #[derive(Debug, Clone)]` → `#[derive(Debug, Clone)] #[depot::tag]` [attribute · code different]
-      proposed by Semilla, not confirmed by the agent: a spotlight: an attribute macro moves across a derive (`#[depot::tag]`, `#[derive(Debug,Clone)]`): the macro gets the item before the derive or after it, so the input of the derive can change; to confirm it: `s.new_construct("shop::Item", "attributes of 'shop::Item': '#[depot::tag] #[derive(Debug, Clone)]' → '#[derive(Debug, Clone)] #[depot::tag]'", "");`
+      proposed by Semilla, not confirmed by the agent: a spotlight: an attribute macro moves across a derive (`#[depot::tag]`, `#[derive(Debug,Clone)]`): the macro gets the item before the derive or after it, so the input of the derive can change; to confirm it: `s.head_changed(after::shop::Item, "#[depot::tag] #[derive(Debug, Clone)] pub struct Item", "#[derive(Debug, Clone)] #[depot::tag] pub struct Item", "");`
       ! the compiled code changes: <shop::Item as core::fmt::Debug>::fmt
       expansion: derived `Debug` of `shop::Item`: expansion changed: attributes of `shop::impl <Item as ::core::fmt::Debug>`: removed `#[allow(dead_code)]` [attribute]
       expansion: derived `Clone` of `shop::Item`: expansion changed: attributes of `shop::impl <Item as ::core::clone::Clone>`: removed `#[allow(dead_code)]` [attribute]

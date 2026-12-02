@@ -111,19 +111,19 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       equivalence: MIR changes alone; the body: MIR changes
   item `k::impl Big`:
   ◆ f9 add (Semilla; R90.2-3, a body of the new MIR only): added `k::impl Big` with: `fn cbrt` [added · code different]
-      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `k::impl Big`; Semilla found no partner; to confirm it: `s.new_construct("k::impl Big", "added 'k::impl Big' with: 'fn cbrt'", "");`
+      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `k::impl Big`; Semilla found no partner; to confirm it: `s.added("k::impl Big", "");`
       affected bodies: k::Big::cbrt
       graph: no graph change of its own
   transformations:
   item `k::<Big as Roots>::cbrt`:
   ◆ f1 extract (Semilla; R110.6-3, moved code: the body of `k::<Big as Roots>::cbrt` is now the body of `k::Big::cbrt` (R110.6-3, by the syntax: a proposal; the new body of `k::<Big as Roots>::cbrt` is an entry of its own); the compiled check: a part of the extract of `k::Big::cbrt` (R95.5-1); 4 nodes; one change (R92.6-1); the compiled code of this entry and of f4 is one extract that Semilla derives (R106.13-1)): deleted statement `let mut r = 0;` at `k::<Big as Roots>::cbrt/S0`; deleted statement `while (r + 1) * (r + 1) * (r + 1) <= self.v { r += 1; }` at `k::<Big as Roots>::cbrt/S1`; deleted statement `r` at `k::<Big as Roots>::cbrt/tail`; added `k::Big::cbrt` (the public API changes: a different crate can now use the item) [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.new_construct("k::<Big as Roots>::cbrt", "deleted statement 'let mut r = 0;' at 'k::<Big as Roots>::cbrt/S0'; deleted statement 'while (r + 1) * (r + 1) * (r + 1) <= self.v { r += 1; }' at 'k::<Big as Roots>::…", "");`
+      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.deleted_in("k::<Big as Roots>::cbrt", "let mut r = 0; while (r + 1) * (r + 1) * (r + 1) <= self.v { r += 1; } r", ""); s.new_construct("k::<Big as Roots>::cbrt", "deleted statement 'let mut r = 0;' at 'k::<Big as Roots>::cbrt/S0'; deleted statement 'while (r + 1) * (r + 1) * (r + 1) <= self.v { r += 1; }' at 'k::<Big as Roots>::…", "");`
       affected bodies: k::<Big as Roots>::cbrt, k::Big::cbrt (with 1 other edit of this body)
       graph: no change after the check: the check of the extract explains 62 graph change(s)
       equivalence: MIR changes
       ! public API: the compare does not cover the code of a different crate
   ◆ f4 extract (Semilla; R95.5-1, the MIR of `k::Big::cbrt` put in at the call is the MIR of the old code (10 element place(s) explained); an early `return`: 1 way(s) out of the callee, 2 write(s) of `()` with no reader (R95.5-1); the callee is public: a different crate can call it; the compiled code of this entry and of f1 is one extract that Semilla derives (R106.13-1)): added statement `Big::cbrt(self)` at `k::<Big as Roots>::cbrt/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.new_construct("k::<Big as Roots>::cbrt", "added statement 'Big::cbrt(self)' at 'k::<Big as Roots>::cbrt/tail'", "");`
+      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.inserted_in("k::<Big as Roots>::cbrt", "Big::cbrt(self)", "");`
       affected bodies: k::<Big as Roots>::cbrt (with 3 other edits of this body)
       graph: no change after the check: the check of the extract explains 3 graph change(s)
       equivalence: MIR changes

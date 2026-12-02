@@ -25,3 +25,31 @@ fn a_form_has_the_parameters_of_each_closure_and_an_empty_reason() {
     assert_eq!(closures.statement(None), "s.rewritten(|x: u32| x * 2, |x: u32, e1: _| x * e1, \"\");");
     assert_eq!(closures.length(), "x * 2".len() + "x * e1".len());
 }
+
+#[test]
+fn the_statement_of_a_fact_fits_a_line_of_its_own() {
+    // [R132-9] Three parts whose forms are short alone and long together: the longest parts take
+    // the new construct of the fact until the statement fits.
+    let construct = "s.new_construct(\"shop::total\", \"type 'u32' → 'u64'\", \"\");".to_string();
+    let form = |name: &str, size: usize| format!("s.head_changed(after::shop::{name}, \"{}\", \"b\", \"\");", "a".repeat(size));
+    let mut parts: Vec<Part> = [("one", 150), ("two", 200), ("three", 120)]
+        .into_iter()
+        .map(|(name, size)| Part {
+            fact: 0,
+            edits: BTreeSet::new(),
+            forms: vec![form(name, size)],
+            fit: 0,
+            at: 0,
+            construct: construct.clone(),
+        })
+        .collect();
+    // A form longer than a statement is no form of its part.
+    assert!(Part::fits(&form("one", 150)) && !Part::fits(&form("one", STATEMENT)));
+    let mut list: Vec<&mut Part> = parts.iter_mut().collect();
+    assert!(Part::joined(&list).chars().count() > STATEMENT);
+    Part::fit_statement(&mut list);
+    let statement = Part::joined(&list);
+    assert!(statement.chars().count() <= STATEMENT, "{statement}");
+    assert!(statement.starts_with(&form("one", 150)) && statement.contains(&construct), "{statement}");
+    assert!(!statement.contains("shop::two"), "{statement}");
+}

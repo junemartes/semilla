@@ -35,12 +35,12 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::talk`:
   ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): deleted statement `7` at `depot::talk/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.new_construct("depot::talk", "deleted statement '7' at 'depot::talk/tail'", "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.deleted_in(before::depot::talk, "7", "");`
       affected bodies: depot::talk (with 1 other edit of this body)
       graph: no graph change of its own
       equivalence: MIR changes
   ◆ f2 add (Semilla; R90.2-3, 1 new MIR element): added statement `s.speak()` at `depot::talk/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: added code with no partner: a part of `depot::talk`; Semilla found no partner; to confirm it: `s.new_construct("depot::talk", "added statement 's.speak()' at 'depot::talk/tail'", "");`
+      proposed by Semilla, not confirmed by the agent: added code with no partner: a part of `depot::talk`; Semilla found no partner; to confirm it: `s.inserted_in(after::depot::talk, "s.speak()", "");`
       affected bodies: depot::talk (with 1 other edit of this body)
       graph: +1 call (`s.speak`), +2 arrows, −1 arrow
       control flow: + call `s.speak` [dyn] (src/lib.rs:6): return → return

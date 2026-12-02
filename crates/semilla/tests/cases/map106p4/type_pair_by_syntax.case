@@ -63,12 +63,12 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::end`:
   ◆ f3 replace (Semilla; R90.2-2, 1 changed MIR element; follows the pair of types of a1 (by the compiled code, R110.1-6): equal code under the map in `shop::end`): changed field: `s.1` → `s.end` at `shop::end/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.new_construct("shop::end", "changed field: 's.1' → 's.end' at 'shop::end/tail'", "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.body_changed(after::shop::end, "{ s.1 }", "{ s.end }", "");`
       affected bodies: shop::end (with 1 other edit of this body)
       graph: same graph (the edit keeps the control flow)
       equivalence: not checked alone (the variant with only this edit does not compile); the body: MIR changes
   ◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies; follows the pair of types of a1 (by the compiled code, R110.1-6): the compiled signature of `shop::end` is equal under the map (R103.3-3)): parameter of `shop::end` `s: &(u32, u32)` → `s: &Span` (the public API can change: a different crate can use the item) [declaration · code different]
-      proposed by Semilla, not confirmed by the agent: a changed declaration; the entry has no line of a use; to confirm it: `s.new_construct("shop::end", "parameter of 'shop::end' 's: &(u32, u32)' → 's: &Span'", "");`
+      proposed by Semilla, not confirmed by the agent: a changed declaration; the entry has no line of a use; to confirm it: `s.head_changed(after::shop::end, "pub fn end(s: &(u32, u32)) -> u32", "pub fn end(s: &Span) -> u32", "");`
       affected bodies: shop::end (with 1 other edit of this body)
       graph: same graph (the edit keeps the control flow)
       equivalence: equivalent alone (proved by equal MIR); the body: MIR changes

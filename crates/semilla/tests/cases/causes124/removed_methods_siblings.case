@@ -104,21 +104,21 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `k::<Sq as Shape>::area`:
   ◆ f4 delete (Semilla; R90.2-3, a body of the old MIR only): `k::<Sq as Shape>::area` is removed: the impl now uses the default body of `k::Shape::area` (a trait of another crate: Semilla does not show its default body); the removed body: `fn area(&self) -> u32 { self.0 * self.0 }` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: removed code with no partner: the item `k::<Sq as Shape>::area`; Semilla found no partner; to confirm it: `s.new_construct("k::<Sq as Shape>::area", "'k::<Sq as Shape>::area' is removed: the impl now uses the default body of 'k::Shape::area' (a trait of another crate: Semilla does not show its default body); the remo…", "");`
+      proposed by Semilla, not confirmed by the agent: removed code with no partner: the item `k::<Sq as Shape>::area`; Semilla found no partner; to confirm it: `s.removed("k::<Sq as Shape>::area", "");`
       affected bodies: k::<Sq as Shape>::area, k::a, k::b, k::c
       through: `<k::Sq as k::Shape>` (3 bodies), `k::<Sq as Shape>::area` (1 body)
       graph: −1 body, −1 overflow check (implicit), −1 return, −1 panic (implicit), −3 arrows (2 implicit)
       control flow: − graph of `<k::Sq as k::Shape>::area`: 4 points, 3 arrows (semilla expand --step 0)
   item `k::<Sq as Shape>::half`:
   ◆ f5 delete (Semilla; R90.2-3, a body of the old MIR only): `k::<Sq as Shape>::half` is removed: the impl now uses the default body of `k::Shape::half` (a trait of another crate: Semilla does not show its default body); the removed body: `fn half(&self) -> u32 { self.0 / 2 }` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: removed code with no partner: the item `k::<Sq as Shape>::half`; Semilla found no partner; to confirm it: `s.new_construct("k::<Sq as Shape>::half", "'k::<Sq as Shape>::half' is removed: the impl now uses the default body of 'k::Shape::half' (a trait of another crate: Semilla does not show its default body); the remo…", "");`
+      proposed by Semilla, not confirmed by the agent: removed code with no partner: the item `k::<Sq as Shape>::half`; Semilla found no partner; to confirm it: `s.removed("k::<Sq as Shape>::half", "");`
       affected bodies: k::<Sq as Shape>::half, k::a, k::b, k::c
       through: `<k::Sq as k::Shape>` (3 bodies), `k::<Sq as Shape>::half` (1 body)
       graph: −1 body, −1 return, −1 arrow
       control flow: − graph of `<k::Sq as k::Shape>::half`: 2 points, 1 arrow (semilla expand --step 0)
   item `k::<Sq as Shape>::round`:
   ◆ f6 delete (Semilla; R90.2-3, a body of the old MIR only): `k::<Sq as Shape>::round` is removed: the impl now uses the default body of `k::Shape::round` (a trait of another crate: Semilla does not show its default body); the removed body: `fn round(&self) -> u32 { self.0 * 4 }` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: removed code with no partner: the item `k::<Sq as Shape>::round`; Semilla found no partner; to confirm it: `s.new_construct("k::<Sq as Shape>::round", "'k::<Sq as Shape>::round' is removed: the impl now uses the default body of 'k::Shape::round' (a trait of another crate: Semilla does not show its default body); the r…", "");`
+      proposed by Semilla, not confirmed by the agent: removed code with no partner: the item `k::<Sq as Shape>::round`; Semilla found no partner; to confirm it: `s.removed("k::<Sq as Shape>::round", "");`
       affected bodies: k::<Sq as Shape>::round, k::a, k::b, k::c
       through: `<k::Sq as k::Shape>` (3 bodies), `k::<Sq as Shape>::round` (1 body)
       graph: −1 body, −1 overflow check (implicit), −1 return, −1 panic (implicit), −3 arrows (2 implicit)
@@ -136,7 +136,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       equivalence: no result alone (the body has 2 edits; an edit of the fact adds or removes a node); the body: MIR changes (the same line for f8 to f12)
       ! public API: the compare does not cover the code of a different crate
   ◆ f10 add (Semilla; R90.2-3, 2 new or changed MIR elements): added `k::Sq::area` (the public API changes: a different crate can now use the item) [added · code different]
-      proposed by Semilla, not confirmed by the agent: added code with no partner: the entries f7 name it; Semilla found no partner; to confirm it: `s.new_construct("k::Sq::area", "added 'k::Sq::area'", "");`
+      proposed by Semilla, not confirmed by the agent: added code with no partner: the entries f7 name it; Semilla found no partner; to confirm it: `s.added("k::Sq::area", "");`
       affected bodies: k::Sq::area, k::a, k::b, k::c
       through: `k::Sq` (3 bodies), `k::Sq::area` (1 body)
       graph: +1 overflow check (implicit), +1 panic (implicit), +3 arrows (implicit)
@@ -157,7 +157,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       equivalence: the same line as f7
       ! public API: the compare does not cover the code of a different crate
   ◆ f11 add (Semilla; R90.2-3, 1 new or changed MIR element): added `k::Sq::half` (the public API changes: a different crate can now use the item) [added · code different]
-      proposed by Semilla, not confirmed by the agent: added code with no partner: the entries f8 name it; Semilla found no partner; to confirm it: `s.new_construct("k::Sq::half", "added 'k::Sq::half'", "");`
+      proposed by Semilla, not confirmed by the agent: added code with no partner: the entries f8 name it; Semilla found no partner; to confirm it: `s.added("k::Sq::half", "");`
       affected bodies: k::Sq::half, k::a, k::b, k::c
       through: `k::Sq` (3 bodies), `k::Sq::half` (1 body)
       graph: no graph change of its own
@@ -176,7 +176,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       equivalence: the same line as f7
       ! public API: the compare does not cover the code of a different crate
   ◆ f12 add (Semilla; R90.2-3, 1 new or changed MIR element): added `k::Sq::round` (the public API changes: a different crate can now use the item) [added · code different]
-      proposed by Semilla, not confirmed by the agent: added code with no partner: the entries f9 name it; Semilla found no partner; to confirm it: `s.new_construct("k::Sq::round", "added 'k::Sq::round'", "");`
+      proposed by Semilla, not confirmed by the agent: added code with no partner: the entries f9 name it; Semilla found no partner; to confirm it: `s.added("k::Sq::round", "");`
       affected bodies: k::Sq::round, k::a, k::b, k::c
       through: `k::Sq` (3 bodies), `k::Sq::round` (1 body)
       graph: +1 overflow check (implicit), +1 panic (implicit), +3 arrows (implicit)
@@ -214,7 +214,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   syntax only:
   item `k::impl Sq`:
   ◆ f13 add, syntax only (Semilla; R92.3-1, no MIR element and no partner; the head of a container: its members reach it): added `k::impl Sq` with: `fn area`, `fn round`, `fn half` [added · code different]
-      proposed by Semilla, not confirmed by the agent: syntax only: no MIR element (added); Semilla found no partner; to confirm it: `s.new_construct("k::impl Sq", "added 'k::impl Sq' with: 'fn area', 'fn round', 'fn half'", "");`
+      proposed by Semilla, not confirmed by the agent: syntax only: no MIR element (added); Semilla found no partner; to confirm it: `s.added("k::impl Sq", "");`
       affected bodies: k::a, k::b, k::c
       through: `k::Sq` (3 bodies)
   cover: each of the 18 changed line(s) is in a fact

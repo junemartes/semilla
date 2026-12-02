@@ -54,7 +54,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::total`:
   ◆ f1 reorder, the order can matter (Semilla; R94.4-3, two parts with an effect each (a call, a drop, or a write through a reference): `load()` and `bump(b)`): moved statement `let x = load();` from `depot::total/S0` to `depot::total/S1` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: a reorder whose order can matter (two parts with an effect each (a call, a drop, or a write through a reference): `load()` and `bump(b)`); to confirm it: `s.new_construct("depot::total", "moved statement 'let x = load();' from 'depot::total/S0' to 'depot::total/S1'", "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: a reorder whose order can matter (two parts with an effect each (a call, a drop, or a write through a reference): `load()` and `bump(b)`); to confirm it: `s.body_changed(after::depot::total, "{ let x = load(); let y = bump(b …", "{ let y = bump(b); let x = load( …", "");`
       affected bodies: depot::total
       graph: +3 arrows, −3 arrows
       control flow: + arrow entry (src/lib.rs:13) → call `bump` (src/lib.rs:14)

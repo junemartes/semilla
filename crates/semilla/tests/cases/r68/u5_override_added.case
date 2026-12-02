@@ -67,7 +67,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::<Dog as Speak>::name`:
   ◆ f1 add (a1; R90.2-3, a body of the new MIR only): `shop::<Dog as Speak>::name` now overrides the default body of `shop::Speak::name`: `fn name(&self) -> u32 { 1 }` → `fn name(&self) -> u32 { 2 }` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `shop::<Dog as Speak>::name`; Semilla found no partner; to confirm it: `s.new_construct("shop::<Dog as Speak>::name", "'shop::<Dog as Speak>::name' now overrides the default body of 'shop::Speak::name': 'fn name(&self) -> u32 { 1 }' → 'fn name(&self) -> u32 { 2 }'", "");`
+      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `shop::<Dog as Speak>::name`; Semilla found no partner; to confirm it: `s.added("shop::<Dog as Speak>::name", "");`
       affected bodies: shop::<Dog as Speak>::name
       graph: +1 body, +1 return, +1 arrow
       control flow: + graph of `<shop::Dog as shop::Speak>::name`: 2 points, 1 arrow (semilla expand --step 0)

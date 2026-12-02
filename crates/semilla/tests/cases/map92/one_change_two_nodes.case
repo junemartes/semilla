@@ -29,13 +29,13 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::total`:
   ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element; the compiled code of this entry and of f2 shares a changed MIR element (R106.12-1)): changed path `a` → `b` at `depot::total/S0/init/lhs` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed check (`overflow: a * 2` → `overflow: b * 3`, implicit)); to confirm it: `s.new_construct("depot::total", "changed path 'a' → 'b' at 'depot::total/S0/init/lhs'", "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed check (`overflow: a * 2` → `overflow: b * 3`, implicit)); to confirm it: `s.body_changed(after::depot::total, "… a * 2 …", "… b * 3 …", "");`
       affected bodies: depot::total (with 1 other edit of this body)
       graph: same structure: 1 changed check (`overflow: a * 2` → `overflow: b * 3`, implicit)
       control flow: ~ check `overflow: a * 2` → `overflow: b * 3` (src/lib.rs:-2, src/lib.rs:2)
       equivalence: MIR changes alone; the body: MIR changes
   ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element; the compiled code of this entry and of f1 shares a changed MIR element (R106.12-1)): changed literal `2` → `3` at `depot::total/S0/init/rhs` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.new_construct("depot::total", "changed literal '2' → '3' at 'depot::total/S0/init/rhs'", "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.body_changed(after::depot::total, "… a * 2 …", "… b * 3 …", "");`
       affected bodies: depot::total (with 1 other edit of this body)
       graph: no graph change of its own
       equivalence: MIR changes alone; the body: MIR changes

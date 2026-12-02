@@ -41,7 +41,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       comment above line 3, no edit in this step (src/lib.rs:2): `// First get the tax.`
       note: Semilla does not check that a comment agrees with the code. A comment with no edit can be out of date.
   ◆ f1 reorder, the order can matter (Semilla; R94.4-3, two parts that each can panic: `x / 10` and `x / 4`): moved statement `let tax = x / 10;` from `shop::price/S0` to `shop::price/S1` [semantics · code equal]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: a reorder whose order can matter (two parts that each can panic: `x / 10` and `x / 4`); to confirm it: `s.new_construct("shop::price", "moved statement 'let tax = x / 10;' from 'shop::price/S0' to 'shop::price/S1'", "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: a reorder whose order can matter (two parts that each can panic: `x / 10` and `x / 4`); to confirm it: `s.body_changed(after::shop::price, "{ let tax = x / 10; let fee = x / 4 …", "{ let fee = x / 8; let tax = x / 10 …", "");`
       equivalence: equivalent alone (proved by equal MIR); the body: MIR changes
   cover: each of the 2 changed line(s) is in a fact
   map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)

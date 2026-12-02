@@ -34,7 +34,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: ~ check `overflow: n + names.len()` → `overflow: n + 1` (src/lib.rs:-3, src/lib.rs:2)
       equivalence: MIR changes alone; the body: MIR changes
   ◆ f2 delete (Semilla; R90.2-3, 2 removed MIR elements): deleted statement `let names: Vec<String> = Vec::new();` at `depot::count/S0` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: removed code with no partner: a part of `depot::count`; Semilla found no partner; to confirm it: `s.new_construct("depot::count", "deleted statement 'let names: Vec<String> = Vec::new();' at 'depot::count/S0'", "");`
+      proposed by Semilla, not confirmed by the agent: removed code with no partner: a part of `depot::count`; Semilla found no partner; to confirm it: `s.deleted_in(before::depot::count, "let names: Vec<String> = Vec::new();", "");`
       affected bodies: depot::count (with 1 other edit of this body)
       graph: −1 call (`Vec::<String>::new`), −1 drop (`names: alloc::vec::Vec<alloc::string::String>`), +2 arrows, −4 arrows
       control flow: − call `Vec::<String>::new` (src/lib.rs:-2): return → call `Vec::<String>::len`

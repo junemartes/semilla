@@ -128,28 +128,28 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::Cart::count`:
   ◆ f2 delete (Semilla; R90.2-3, a body of the old MIR only): removed `shop::Cart::count` (the public API changes: a different crate can no longer use the item) [removed · code different]
-      proposed by Semilla, not confirmed by the agent: removed code with no partner: the item `shop::Cart::count`; Semilla found no partner; to confirm it: `s.new_construct("shop::Cart::count", "removed 'shop::Cart::count'", "");`
+      proposed by Semilla, not confirmed by the agent: removed code with no partner: the item `shop::Cart::count`; Semilla found no partner; to confirm it: `s.removed("shop::Cart::count", "");`
       affected bodies: shop::Cart::count
       graph: −1 body, −1 call (`Vec::<u32>::len`), −1 return, −2 arrows
       control flow: − graph of `shop::Cart::count`: 3 points, 2 arrows (semilla expand --step 0)
       ! public API: the compare does not cover the code of a different crate
   item `shop::Cart::first`:
   ◆ f3 delete (Semilla; R90.2-3, a body of the old MIR only): removed `shop::Cart::first` (the public API changes: a different crate can no longer use the item) [removed · code different]
-      proposed by Semilla, not confirmed by the agent: removed code with no partner: the item `shop::Cart::first`; Semilla found no partner; to confirm it: `s.new_construct("shop::Cart::first", "removed 'shop::Cart::first'", "");`
+      proposed by Semilla, not confirmed by the agent: removed code with no partner: the item `shop::Cart::first`; Semilla found no partner; to confirm it: `s.removed("shop::Cart::first", "");`
       affected bodies: shop::Cart::first
       graph: −1 body, −4 calls, −1 return, −5 arrows
       control flow: − graph of `shop::Cart::first`: 6 points, 5 arrows (semilla expand --step 0)
       ! public API: the compare does not cover the code of a different crate
   item `shop::Cart::last`:
   ◆ f4 delete (Semilla; R90.2-3, a body of the old MIR only): removed `shop::Cart::last` (the public API changes: a different crate can no longer use the item) [removed · code different]
-      proposed by Semilla, not confirmed by the agent: removed code with no partner: the item `shop::Cart::last`; Semilla found no partner; to confirm it: `s.new_construct("shop::Cart::last", "removed 'shop::Cart::last'", "");`
+      proposed by Semilla, not confirmed by the agent: removed code with no partner: the item `shop::Cart::last`; Semilla found no partner; to confirm it: `s.removed("shop::Cart::last", "");`
       affected bodies: shop::Cart::last
       graph: −1 body, −4 calls, −1 return, −5 arrows
       control flow: − graph of `shop::Cart::last`: 6 points, 5 arrows (semilla expand --step 0)
       ! public API: the compare does not cover the code of a different crate
   item `shop::Cart::total`:
   ◆ f5 delete (Semilla; R90.2-3, a body of the old MIR only): removed `shop::Cart::total` (the public API changes: a different crate can no longer use the item) [removed · code different]
-      proposed by Semilla, not confirmed by the agent: removed code with no partner: the item `shop::Cart::total`; Semilla found no partner; to confirm it: `s.new_construct("shop::Cart::total", "removed 'shop::Cart::total'", "");`
+      proposed by Semilla, not confirmed by the agent: removed code with no partner: the item `shop::Cart::total`; Semilla found no partner; to confirm it: `s.removed("shop::Cart::total", "");`
       affected bodies: shop::Cart::total
       graph: −2 bodys, −5 calls, −2 returns, −7 arrows
       control flow: − graph of `shop::Cart::total`: 6 points, 5 arrows (semilla expand --step 0)

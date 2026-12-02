@@ -39,7 +39,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   syntax only:
   item `depot::extern C::depot_b`:
   ◆ f1 delete, syntax only (Semilla; R92.3-1, no MIR element and no partner; a different crate can use it (a public item)): removed `depot::extern C::depot_b` (the public API changes: a different crate can no longer use the item) [removed · no code]
-      proposed by Semilla, not confirmed by the agent: syntax only: no MIR element (removed); Semilla found no partner; to confirm it: `s.new_construct("depot::extern C::depot_b", "removed 'depot::extern C::depot_b'", "");`
+      proposed by Semilla, not confirmed by the agent: syntax only: no MIR element (removed); Semilla found no partner; to confirm it: `s.removed("depot::extern C::depot_b", "");`
       ! public API: the compare does not cover the code of a different crate
   cover: each of the 4 changed line(s) is in a fact
   map check: 0 compiled difference(s): 0 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)

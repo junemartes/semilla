@@ -51,7 +51,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   transformations:
   item `shop::cost`:
   ◆ f1 inline (Semilla; R94.3-1, equal MIR after the normal form (the copy and move chains of a local); 2 nodes): inlined variable `t` = `tier(k)` (1 use) at `shop::cost/S0` [move · no compare]
-      proposed by Semilla, not confirmed by the agent: a inline whose check holds; pair chosen by Semilla: the inline that the check finds; to confirm it: `s.new_construct("shop::cost", "inlined variable 't' = 'tier(k)' (1 use) at 'shop::cost/S0'", "");`
+      proposed by Semilla, not confirmed by the agent: a inline whose check holds; pair chosen by Semilla: the inline that the check finds; to confirm it: `s.body_changed(after::shop::cost, "{ let t = … ; n * t }", "{ n * … }", "");`
       graph: no change after the check: the equal MIR at `n0` explains 1 graph change(s)
       equivalence: MIR changes: the same MIR text; a changed callee: `shop::tier`
       note: no compare: the compare of the body of the entry gives MIR changes: the same MIR text; a changed callee: `shop::tier` (R123-2)

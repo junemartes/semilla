@@ -38,7 +38,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::fetch`:
   ◆ f1 add (Semilla; R90.2-3, 5 new MIR elements): added early exit `if n == 0 { return 0; }` at `depot::fetch/S0` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: the added statement brings `+1 branch (`n == 0`)`; to confirm it: `s.new_construct("depot::fetch", "added early exit 'if n == 0 { return 0; }' at 'depot::fetch/S0'", "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: the added statement brings `+1 branch (`n == 0`)`; to confirm it: `s.inserted_in(after::depot::fetch, "if n == 0 { return 0; }", "");`
       affected bodies: depot::fetch
       graph: +1 branch (`n == 0`), +3 arrows, −1 arrow
       control flow: + branch `n == 0` (src/lib.rs:2): false → check `overflow: n + 1`, true → return

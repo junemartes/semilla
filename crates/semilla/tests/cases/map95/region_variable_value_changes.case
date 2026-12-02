@@ -39,13 +39,13 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::K`:
   ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): value of `depot::K` changed: 3 → 4 [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.new_construct("depot::K", "value of 'depot::K' changed: 3 → 4", "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.head_changed(after::depot::K, "const K: u32 = 3;", "const K: u32 = 4;", "");`
       affected bodies: depot::total
       through: `depot::K` (1 body)
       graph: same graph (the edit keeps the control flow)
   item `depot::total`:
   ◆ f2 replace (Semilla; R94.3-2, an extracted variable: the MIR is not equal after the normal form, and it is not a new order of the same parts; 2 nodes): extracted variable `s` = `a.wrapping_mul(K) ^ b` (1 use) at `depot::total/S0` [move · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.new_construct("depot::total", "extracted variable 's' = 'a.wrapping_mul(K) ^ b' (1 use) at 'depot::total/S0'", "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.body_changed(after::depot::total, "{ keep( … ) }", "{ let s = … ; keep(s) }", "");`
       ! the compiled code changes: depot::total
       graph: same graph (the edit keeps the control flow)
       equivalence: MIR changes

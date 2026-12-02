@@ -65,7 +65,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       ! public API: the compare does not cover the code of a different crate
   item `depot::c::impl Coin`:
   ◆ f8 add (Semilla; R90.2-3, a body of the new MIR only): added `depot::c::impl Coin` with: `fn thrice` [added · code different]
-      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `depot::c::impl Coin`; Semilla found no partner; to confirm it: `s.new_construct("depot::c::impl Coin", "added 'depot::c::impl Coin' with: 'fn thrice'", "");`
+      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `depot::c::impl Coin`; Semilla found no partner; to confirm it: `s.added("depot::c::impl Coin", "");`
       affected bodies: depot::c::Coin::thrice
   transformations:
   item `depot::a::Coin::twice`:
@@ -74,13 +74,13 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   syntax only:
   item `depot::a::impl Coin`:
   ◆ f5 delete, syntax only (Semilla; R92.3-1, no MIR element and no partner; a different crate can use it (a public item)): removed `depot::a::impl Coin` with: `fn twice` [removed · code equal]
-      proposed by Semilla, not confirmed by the agent: syntax only: no MIR element (removed); Semilla found no partner; to confirm it: `s.new_construct("depot::a::impl Coin", "removed 'depot::a::impl Coin' with: 'fn twice'", "");`
+      proposed by Semilla, not confirmed by the agent: syntax only: no MIR element (removed); Semilla found no partner; to confirm it: `s.removed("depot::a::impl Coin", "");`
   item `depot::a::use#0`:
   ◆ f2 delete, syntax only (Semilla; R92.3-1, no MIR element and no partner; reached from `depot::a::Coin::twice` (the name record)): removed `use` line: `use crate::Coin;` in `depot::a` [import · code equal]
       guaranteed by Semilla: syntax only: no MIR element (import)
   item `depot::b::impl Coin`:
   ◆ f6 add, syntax only (Semilla; R90.2-6, no MIR element; the matcher): added `depot::b::impl Coin` with: `fn twice` [added · code equal]
-      proposed by Semilla, not confirmed by the agent: syntax only: no MIR element (added); Semilla found no partner; to confirm it: `s.new_construct("depot::b::impl Coin", "added 'depot::b::impl Coin' with: 'fn twice'", "");`
+      proposed by Semilla, not confirmed by the agent: syntax only: no MIR element (added); Semilla found no partner; to confirm it: `s.added("depot::b::impl Coin", "");`
   item `depot::b::use#0`:
   ◆ f3 add, syntax only (Semilla; R92.3-1, no MIR element and no partner; reached from `depot::b::Coin::twice` (the name record)): added `use` line: `use crate::Coin;` in `depot::b` [import · code equal]
       guaranteed by Semilla: syntax only: no MIR element (import)

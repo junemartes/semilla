@@ -76,7 +76,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
                     unsafe { core::hint::unreachable_unchecked() }
                 }
             }
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: points go away here (−1 branch (`r`), −1 overflow check (implicit), −2 panics (1 implicit), −5 arrows (2 implicit)) and other points come in at the same place (f3: +1 call (`Result::<u32, ()>::unwrap_unchecked`), +2 arrows); to confirm it: `s.new_construct("shop::first", "deleted statement ' match r { Ok(v) => v, Err(_) => { *log += 1; unsafe { core::hint::unreachable_unchecked() } } } ' at 'shop::first/S0'", "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: points go away here (−1 branch (`r`), −1 overflow check (implicit), −2 panics (1 implicit), −5 arrows (2 implicit)) and other points come in at the same place (f3: +1 call (`Result::<u32, ()>::unwrap_unchecked`), +2 arrows); to confirm it: `s.deleted_in(before::shop::first, "match r { Ok(v) => v, Err(_) => { *log += 1; unsafe { core::hint::unreachable_unchecked() } } }", "");`
       affected bodies: shop::first (with 2 other edits of this body)
       graph: −1 branch (`r`), −1 overflow check (implicit), −2 panics (1 implicit), −5 arrows (2 implicit)
       control flow: − branch `r` (src/lib.rs:-2): core::result::Result::Ok → return, core::result::Result::Err → check `overflow: *log += 1`
@@ -86,7 +86,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       equivalence: MIR changes
       ! unsafe code: the changed body has an `unsafe` block
   ◆ f3 add (Semilla; R90.2-3, 1 new MIR element): added `unsafe` `unsafe { r.unwrap_unchecked() }` at `shop::first/S1` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: points come in here (+1 call (`Result::<u32, ()>::unwrap_unchecked`), +2 arrows) and other points go away at the same place (f1: −1 branch (`r`), −1 overflow check (implicit), −2 panics (1 implicit), −5 arrows (2 implicit)); to confirm it: `s.new_construct("shop::first", "added 'unsafe' 'unsafe { r.unwrap_unchecked() }' at 'shop::first/S1'", "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: points come in here (+1 call (`Result::<u32, ()>::unwrap_unchecked`), +2 arrows) and other points go away at the same place (f1: −1 branch (`r`), −1 overflow check (implicit), −2 panics (1 implicit), −5 arrows (2 implicit)); to confirm it: `s.inserted_in(after::shop::first, "unsafe { r.unwrap_unchecked() }", "");`
       affected bodies: shop::first (with 2 other edits of this body)
       graph: +1 call (`Result::<u32, ()>::unwrap_unchecked`), +2 arrows
       control flow: + call `Result::<u32, ()>::unwrap_unchecked` (src/lib.rs:3): return → return
@@ -115,7 +115,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     cause (f2): not mapped: the alignment gives no unique answer (R90.6-1)
     to explain it: the check did not decide if the behavior changes: if it changes, the form of the edit that its proposal prints (`to confirm it`; a text on Rust code is not a statement, R130-1); if it does not change, a `--same` fact (rename, move, or rewrite) that explains the edit (one statement for 3 places: f1, f2, f3)
     to explain it: `#[same(shop::first)] fn first(r: Result<u32, ()>, mut log_before: u32, mut log_after: u32) -> bool { !(same(&log_before, &log_after)) || { let old = before::shop::first(r, &mut log_before); let new = after::shop::first(r, &mut log_after); new == old && same(&log_before, &log_after) } }`
-    to explain it: `s.new_construct("shop::first", "added 'let' 'let _ = log;' at 'shop::first/S0'", "");`
+    to explain it: `s.inserted_in(after::shop::first, "let _ = log;", "");`
   control flow: 1 body
     shop::first (src/lib.rs:1): graph changes: +1 call, −1 branch, −1 check, −2 panics, +2 arrows, −5 arrows; MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`

@@ -63,12 +63,12 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::f`:
   ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): deleted statement `1` at `depot::f/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.new_construct("depot::f", "deleted statement '1' at 'depot::f/tail'", "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.deleted_in(before::depot::f, "1", "");`
       affected bodies: depot::f (with 1 other edit of this body)
       graph: no graph change of its own
       equivalence: MIR changes
   ◆ f4 add (Semilla; R90.2-3, 1 new MIR element): added statement `Local.get()` at `depot::f/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: added code with no partner: a part of `depot::f`; Semilla found no partner; to confirm it: `s.new_construct("depot::f", "added statement 'Local.get()' at 'depot::f/tail'", "");`
+      proposed by Semilla, not confirmed by the agent: added code with no partner: a part of `depot::f`; Semilla found no partner; to confirm it: `s.inserted_in(after::depot::f, "Local.get()", "");`
       affected bodies: depot::f (with 1 other edit of this body)
       graph: +1 call (`<Local as Value>::get`), +2 arrows, −1 arrow
       control flow: + call `<Local as Value>::get` (src/lib.rs:19): return → return
@@ -76,11 +76,11 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: − arrow entry (src/lib.rs:-16) → return (src/lib.rs:-18)
       equivalence: MIR changes
   ◆ f2 add (Semilla; R90.2-3, an added node with no MIR element of its own (R111.2-1): no compare of its own code): added item `use crate::Value;` at `depot::f/S0` [semantics · no compare]
-      proposed by Semilla, not confirmed by the agent: added code with no partner: a part of `depot::f`; Semilla found no partner; to confirm it: `s.new_construct("depot::f", "added item 'use crate::Value;' at 'depot::f/S0'", "");`
+      proposed by Semilla, not confirmed by the agent: added code with no partner: a part of `depot::f`; Semilla found no partner; to confirm it: `s.inserted_in(after::depot::f, "use crate::Value;", "");`
       equivalence: MIR changes
       note: no compare: the entry has no MIR element of its own (R123-1); the compare of `depot::f` that holds it: MIR changes (the same line for f3)
   ◆ f3 add (Semilla; R90.2-3, an added node with no MIR element of its own (R111.2-1): no compare of its own code): added macro statement `make!(Local);` at `depot::f/S1` [semantics · no compare]
-      proposed by Semilla, not confirmed by the agent: added code with no partner: a part of `depot::f`; Semilla found no partner; to confirm it: `s.new_construct("depot::f", "added macro statement 'make!(Local);' at 'depot::f/S1'", "");`
+      proposed by Semilla, not confirmed by the agent: added code with no partner: a part of `depot::f`; Semilla found no partner; to confirm it: `s.inserted_in(after::depot::f, "make!(Local);", "");`
       equivalence: MIR changes
       expanded code: open: it comes from f3, and no fact explains f3: (no node) → `struct Local ;` in the expanded code of `make!` at src/lib.rs:18 (R119-10)
       note: the same line as f2

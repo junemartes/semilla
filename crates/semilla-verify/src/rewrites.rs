@@ -2690,6 +2690,11 @@ pub(crate) fn closure_template(
     } else {
         short.to_lowercase()
     };
+    // [R130-14] A pair of equal code does not say what the edit is (a statement that moves with
+    // an equal text): no template.
+    if texts[0] == texts[1] {
+        return Err("the old code and the new code are equal (R130-14)".to_string());
+    }
     let scope = match scope {
         Some(path) if path.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == ':') => format!("(after::{path})"),
         _ => String::new(),

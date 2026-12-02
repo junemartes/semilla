@@ -1,0 +1,167 @@
+note: R132-7: a body with statements that move under a new condition and new statements between them: the hunk of the remaining diff prints a body form that holds (no template of equal code, R130-14)
+must_match: to explain it: `s\.body_changed\(after::shop::report, "… … … … total }", "… let limit = 100; …
+=== both Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+=== both .gitignore
+/.semilla/
+=== old src/lib.rs
+use std::fmt::Write;
+
+pub fn report(items: &[u32], out: &mut String) -> u32 {
+    let mut total = 0;
+    for item in items {
+        total += item;
+    }
+    let count = items.len();
+    write!(out, "count {count}").unwrap();
+    write!(out, "total {total}").unwrap();
+    total
+}
+=== new src/lib.rs
+use std::fmt::Write;
+
+pub fn report(items: &[u32], out: &mut String) -> u32 {
+    let mut total = 0;
+    let limit = 100;
+    for item in items {
+        if *item > limit {
+            continue;
+        }
+        total += item;
+    }
+    if !items.is_empty() {
+        let count = items.len();
+        write!(out, "count {count}").unwrap();
+        write!(out, "total {total}").unwrap();
+    }
+    out.push('\n');
+    total
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (the build of the compiled check)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+  changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
+    MIR changes with no claim: `shop::report` (src/lib.rs:3): the claim template of the node n4 of the AST map (semilla expand --step 0) [the AST map: 3 node(s) of its item not mapped (complete the intent file)]
+  changed lines: 13; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 13; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 4 (2 statements); no proposal: 9 (1 hunk); changed nodes: 7 in 8 entries, 4 real edits, 3 not mapped; control-flow changes: 16 in entries (0 implicit), 0 in the section of R92.4-1
+    n4 not mapped [R90.6-1]: moved `let` `shop::report/S3/then/S0` (src/lib.rs:13): not mapped in f1: `let count = items.len();` → `let count = items.len();`
+        template: #[same(shop::report)] fn report(items: &[u32], mut out_before: String, mut out_after: String) -> bool { !(same(&out_before, &out_after)) || { let old = before::shop::report(items, &mut out_before); let new = after::shop::report(items, &mut out_after); new == old && same(&out_before, &out_after) } }
+    n5 not mapped [R90.6-1]: moved statement `shop::report/S3/then/S1` (src/lib.rs:14): not mapped in f2: `write!(out, "count {count}").unwrap()` → `write!(out, "count {count}").unwrap()`
+        template: #[same(shop::report)] fn report(items: &[u32], mut out_before: String, mut out_after: String) -> bool { !(same(&out_before, &out_after)) || { let old = before::shop::report(items, &mut out_before); let new = after::shop::report(items, &mut out_after); new == old && same(&out_before, &out_after) } }
+    n6 not mapped [R90.6-1]: moved statement `shop::report/S3/then/S2` (src/lib.rs:15): not mapped in f3: `write!(out, "total {total}").unwrap()` → `write!(out, "total {total}").unwrap()`
+        template: #[same(shop::report)] fn report(items: &[u32], mut out_before: String, mut out_after: String) -> bool { !(same(&out_before, &out_after)) || { let old = before::shop::report(items, &mut out_before); let new = after::shop::report(items, &mut out_after); new == old && same(&out_before, &out_after) } }
+  real edits:
+  item `shop::report`:
+  ◆ f4 add (Semilla; R90.2-3, 1 new MIR element): added `let` `let limit = 100;` at `shop::report/S1` [semantics · code different]
+      proposed by Semilla, not confirmed by the agent: added code with no partner: a part of `shop::report`; Semilla found no partner; to confirm it: `s.inserted_in(after::shop::report, "let limit = 100;", "");`
+      affected bodies: shop::report (with 6 other edits of this body)
+      graph: no graph change of its own
+      equivalence: no result alone (the body has 5 edits; the edit adds or removes a node); the body: MIR changes
+  ◆ f5 add (Semilla; R90.2-3, 4 new MIR elements): added early exit `if *item > limit { continue; }` at `shop::report/S2/body/S0` [semantics · code different]
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: the added statement brings `+1 branch (`*item > limit`)`; to confirm it: `s.rewritten_in(after::shop::report, |items: &[u32]| { let count = items.len(); }, |items: &[u32], limit: _, total: _| for item in items { if *item > limit { continue; } total += item; }, "");`
+      affected bodies: shop::report (with 6 other edits of this body)
+      graph: +1 branch (`*item > limit`), +3 arrows, −1 arrow
+      control flow: + branch `*item > limit` (src/lib.rs:7): false → call `<u32 as AddAssign<&u32>>::add_assign`, true → for `items`
+      control flow: + arrow for `items` (src/lib.rs:6) → branch `*item > limit` (src/lib.rs:7) (next)
+      control flow: − arrow for `items` (src/lib.rs:-5) → call `<u32 as AddAssign<&u32>>::add_assign` (src/lib.rs:-6) (next)
+      equivalence: no result alone (the body has 5 edits; an edit of the fact adds or removes a node); the body: MIR changes
+  ◆ f6 add (Semilla; R90.2-3, 6 new MIR elements): added `if` [1] (each inner statement is a moved statement of the body) at `shop::report/S3` [semantics · code different]
+        [1] if !items.is_empty() {
+                let count = items.len();
+                write!(out, "count {count}").unwrap();
+                write!(out, "total {total}").unwrap();
+            }
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: the added statement brings `+1 branch (`items.is_empty()`)`; to confirm it: `s.inserted_in(after::shop::report, "if !items.is_empty() { let count = items.len(); write!(out, \"count {count}\").unwrap(); write!(out, \"total {total}\").unwrap(); }", "");`
+      affected bodies: shop::report (with 6 other edits of this body)
+      graph: +1 call (`slice::<impl [u32]>::is_empty`), +1 branch (`items.is_empty()`), +4 arrows, −1 arrow
+      control flow: + call `slice::<impl [u32]>::is_empty` (src/lib.rs:12): return → branch `items.is_empty()`
+      control flow: + branch `items.is_empty()` (src/lib.rs:12): false → call `slice::<impl [u32]>::len`, true → call `String::push`
+      control flow: + arrow for `items` (src/lib.rs:6) → call `slice::<impl [u32]>::is_empty` (src/lib.rs:12) (done)
+      control flow: … 1 more (semilla expand --step 0)
+      equivalence: no result alone (the body has 5 edits; the edit adds or removes a node); the body: MIR changes
+  ◆ f7 add (Semilla; R90.2-3, 2 new MIR elements): added statement `out.push('\n')` at `shop::report/S4` [semantics · code different]
+      proposed by Semilla, not confirmed by the agent: added code with no partner: a part of `shop::report`; Semilla found no partner; to confirm it: `s.inserted_in(after::shop::report, "out.push('\\n');", "");`
+      affected bodies: shop::report (with 6 other edits of this body)
+      graph: +1 call (`String::push`), +2 arrows, −1 arrow
+      control flow: + call `String::push` (src/lib.rs:17): return → return
+      control flow: + arrow call `Result::<(), Error>::unwrap` (src/lib.rs:15) → call `String::push` (src/lib.rs:17) (return)
+      control flow: − arrow call `Result::<(), Error>::unwrap` (src/lib.rs:-10) → return (src/lib.rs:-12) (return)
+      equivalence: no result alone (the body has 5 edits; the edit adds or removes a node); the body: MIR changes
+  compiled code that changes with no edit:
+  item `shop::report`:
+  ◆ f8 replace (Semilla; R92.4-1, no node and no changed line of its own): the compiled code of `shop::report` changes with no edit at its place: `item`, `total += item` [indirect · code different]
+      proposed by Semilla, not confirmed by the agent: compiled code that changes with no edit at its place: no changed line of its own (R92.4-1)
+      affected bodies: shop::report
+      graph: no graph change of its own
+      note: lines 6, 10; the cause: the edits of this body at src/lib.rs:5, src/lib.rs:7, src/lib.rs:12, src/lib.rs:13, src/lib.rs:14, src/lib.rs:15, src/lib.rs:17 (the step changes no other input of the body)
+  not mapped:
+  item `shop::report`:
+  ◆ f1 not mapped (Semilla; R90.6-1, the alignment gives no unique answer): moved statement `let count = items.len();` from `shop::report/S2` to `shop::report/S3/then/S0` [semantics · code different]
+      remaining: not mapped: the alignment gives no unique answer (R90.6-1)
+      no template: the old code and the new code are equal (R130-14)
+      affected bodies: shop::report (with 6 other edits of this body)
+      graph: no graph change of its own
+      equivalence: equivalent alone (proved by equal MIR); the body: MIR changes
+  ◆ f2 not mapped (Semilla; R90.6-1, the alignment gives no unique answer): moved statement `write!(out, "count {count}").unwrap()` from `shop::report/S3` to `shop::report/S3/then/S1` [semantics · code different]
+      remaining: not mapped: the alignment gives no unique answer (R90.6-1)
+      no template: a value of the site with no source text (the local `_14`)
+      affected bodies: shop::report (with 6 other edits of this body)
+      graph: no graph change of its own
+      equivalence: equivalent alone (proved by equal MIR); the body: MIR changes
+  ◆ f3 not mapped (Semilla; R90.6-1, the alignment gives no unique answer): moved statement `write!(out, "total {total}").unwrap()` from `shop::report/S4` to `shop::report/S3/then/S2` [semantics · code different]
+      remaining: not mapped: the alignment gives no unique answer (R90.6-1)
+      no template: a value of the site with no source text (the local `_27`)
+      affected bodies: shop::report (with 6 other edits of this body)
+      graph: no graph change of its own
+      equivalence: equivalent alone (proved by equal MIR); the body: MIR changes
+  cover: each of the 13 changed line(s) is in a fact
+  map check: 1 compiled difference(s): 1 direct (1 with an indirect part: f8), 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  remaining diff (nothing explains these lines; each hunk has its cause and a statement that explains it):
+  --- a/src/lib.rs
+  +++ b/src/lib.rs
+  @@ -6,8 +9,11 @@ `shop::report`
+           }
+           total += item;
+       }
+  -    let count = items.len();
+  -    write!(out, "count {count}").unwrap();
+  -    write!(out, "total {total}").unwrap();
+  +    if !items.is_empty() {
+  +        let count = items.len();
+  +        write!(out, "count {count}").unwrap();
+  +        write!(out, "total {total}").unwrap();
+  +    }
+  +    out.push('\n');
+       total
+   }
+    cause (f1): not mapped: the alignment gives no unique answer (R90.6-1)
+    to explain it: the check did not decide if the behavior changes: if it changes, the form of the edit that its proposal prints (`to confirm it`; a text on Rust code is not a statement, R130-1); if it does not change, a `--same` fact (rename, move, or rewrite) that explains the edit (one statement for 7 places: f4, f5, f6, f1, f2, f3, f7)
+    to explain it: `#[same(shop::report)] fn report(items: &[u32], mut out_before: String, mut out_after: String) -> bool { !(same(&out_before, &out_after)) || { let old = before::shop::report(items, &mut out_before); let new = after::shop::report(items, &mut out_after); new == old && same(&out_before, &out_after) } }`
+    to explain it: `s.body_changed(after::shop::report, "… … … … total }", "… let limit = 100; … if *item > limit { continue; } … if !items.is_empty() { … } out.push('\\n'); total }", "");`
+  control flow: 1 body
+    shop::report (src/lib.rs:3): graph changes: +2 branches, +2 calls, +9 arrows, −3 arrows; MIR changes
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+remaining diff: 1 hunk(s), 9 of 13 changed line(s) with no proposal; 4 proposed by Semilla (2 statements) (`semilla remaining --step 0` prints it)
+=== positions
+◆ f4 add (Semilla; R90.2-3, 1 new MIR element): added `let` `let limit = 100;` at `shop::report/S1` [semantics · code different]
+    lines: src/lib.rs:5
+◆ f5 add (Semilla; R90.2-3, 4 new MIR elements): added early exit `if *item > limit { continue; }` at `shop::report/S2/body/S0` [semantics · code different]
+    lines: src/lib.rs:7-9
+◆ f6 add (Semilla; R90.2-3, 6 new MIR elements): added `if` [1] (each inner statement is a moved statement of the body) at `shop::report/S3` [semantics · code different]
+    lines: src/lib.rs:12-16
+◆ f7 add (Semilla; R90.2-3, 2 new MIR elements): added statement `out.push('\n')` at `shop::report/S4` [semantics · code different]
+    lines: src/lib.rs:17
+◆ f8 replace (Semilla; R92.4-1, no node and no changed line of its own): the compiled code of `shop::report` changes with no edit at its place: `item`, `total += item` [indirect · code different]
+    no position
+◆ f1 not mapped (Semilla; R90.6-1, the alignment gives no unique answer): moved statement `let count = items.len();` from `shop::report/S2` to `shop::report/S3/then/S0` [semantics · code different]
+    lines: src/lib.rs:12-17, src/lib.rs:-8-10
+◆ f2 not mapped (Semilla; R90.6-1, the alignment gives no unique answer): moved statement `write!(out, "count {count}").unwrap()` from `shop::report/S3` to `shop::report/S3/then/S1` [semantics · code different]
+    lines: src/lib.rs:12-17, src/lib.rs:-9-10
+◆ f3 not mapped (Semilla; R90.6-1, the alignment gives no unique answer): moved statement `write!(out, "total {total}").unwrap()` from `shop::report/S4` to `shop::report/S3/then/S2` [semantics · code different]
+    lines: src/lib.rs:12-17, src/lib.rs:-10

@@ -78,7 +78,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       graph: no graph change of its own
       equivalence: MIR changes alone; the body: MIR changes
   ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element; 3 nodes; the nodes of other kinds: n1 n2 same code (R106.12-2)): `depot::sum`: renamed local `part` → `base`, 3 edit(s) [rename · code equal]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 3 changed checks (implicit)); to confirm it: `s.new_construct("depot::sum", "'depot::sum': renamed local 'part' → 'base', 3 edit(s)", "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 3 changed checks (implicit)); to confirm it: `s.body_changed(after::depot::sum, "{ let part … part … part * 2 }", "{ let base … base … base * 3 }", "");`
       graph: same structure: 3 changed checks (implicit)
       control flow: ~ check `overflow: part + 1` → `overflow: base + 1` (src/lib.rs:-22, src/lib.rs:22)
       control flow: ~ check `overflow: part * 2` → `overflow: base * 3` (src/lib.rs:-23, src/lib.rs:23)

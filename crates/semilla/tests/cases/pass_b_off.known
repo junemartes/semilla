@@ -6,6 +6,7 @@ compiled/equiv_quote  # owner, entries, remaining
 compiled/expand_attr_one_owner  # owner, entries, remaining
 compiled/reach_chain  # result
 compiled/reach_generic  # result
+forms130/rewrite_whole_body  # owner, entries, remaining
 map101/arm_with_more_edit  # owner, entries, remaining
 map101/if_err_to_call  # owner, entries, remaining
 map102/intent_error_last_line  # result

@@ -34,7 +34,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::report`:
   ◆ f1 delete (Semilla; R90.2-3, 8 removed MIR elements): deleted statement `out.push(format!("middle {} {}", a, b))` at `shop::report/S2` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: removed code with no partner: a part of `shop::report`; Semilla found no partner; to confirm it: `s.new_construct("shop::report", "deleted statement 'out.push(format!(\"middle {} {}\", a, b))' at 'shop::report/S2'", "");`
+      proposed by Semilla, not confirmed by the agent: removed code with no partner: a part of `shop::report`; Semilla found no partner; to confirm it: `s.deleted_in(before::shop::report, "out.push(format!(\"middle {} {}\", a, b));", "");`
       affected bodies: shop::report
       graph: −1 construct (`{}`, implicit), −3 calls (2 implicit), +1 arrow (implicit), −5 arrows (4 implicit)
       control flow: − construct `{}` (src/lib.rs:-4): return → call `format`

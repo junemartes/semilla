@@ -32,7 +32,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::total`:
   ◆ f1 add (Semilla; R90.2-3, 1 new MIR element): added `let` `let part = move |x: u32| x.wrapping_mul(3) ^ b;` at `depot::total/S0` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: the added statement brings `+1 return`; to confirm it: `s.new_construct("depot::total", "added 'let' 'let part = move |x: u32| x.wrapping_mul(3) ^ b;' at 'depot::total/S0'", "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: the added statement brings `+1 return`; to confirm it: `s.inserted_in(after::depot::total, "let part = move |x: u32| x.wrapping_mul(3) ^ b;", "");`
       affected bodies: depot::total (with 1 other edit of this body)
       graph: +1 body, +1 call (`num::<impl u32>::wrapping_mul`), +1 return, +2 arrows
       control flow: + graph of `depot::total::{closure#0} move |x: u32| x.wrapping_mul(3) ^ b`: 3 points, 2 arrows (semilla expand --step 0)

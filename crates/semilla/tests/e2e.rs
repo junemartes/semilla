@@ -10965,7 +10965,7 @@ fn the_symbol_links_give_each_changed_body_to_the_edit_of_its_symbol() {
     // `undo`, then the step with the reason in the first call.
     assert_eq!(code, 0, "{out}");
     assert!(
-        out.contains("s.new_construct(\"shop_core::links::impl <G as Drop>\", \"trait impl '<G as Drop>' added with: 'fn drop'\", \"\")"),
+        out.contains("to confirm it: `s.added(\"shop_core::links::impl <G as Drop>\", \"\");`"),
         "{out}"
     );
     run(repo, &["undo"], 0);
@@ -12287,7 +12287,8 @@ fn a_step_with_no_agent_fact_is_valid_and_prints_the_gap_list_with_one_command()
     assert!(out.contains(&format!("  {FACTS_F2}\n")), "{out}");
     // [R106.5-1] A proposal has the statement that confirms it, not a hint of the remaining diff.
     assert!(
-        out.contains("to confirm it: `s.new_construct(\"shop_core::facts::idle\", \"added 'let' ") && !out.contains("to explain it"),
+        out.contains("to confirm it: `s.inserted_in(after::shop_core::facts::idle, \"let scaled_total_with_a_long_name = ")
+            && !out.contains("to explain it"),
         "{out}"
     );
     // A line whose check did not decide has the two forms, and the command does not have it

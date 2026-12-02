@@ -50,7 +50,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::width`:
   ◆ f1 replace (Semilla; R90.2-2, 2 changed MIR elements): added `let` `let wide: Block = b * 2;` at `shop::width/S0` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 2 point(s) come in (graph: +1 overflow check (implicit), +1 panic (implicit), +3 arrows (implicit), −1 arrow (implicit)); to confirm it: `s.new_construct("shop::width", "added 'let' 'let wide: Block = b * 2;' at 'shop::width/S0'", "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 2 point(s) come in (graph: +1 overflow check (implicit), +1 panic (implicit), +3 arrows (implicit), −1 arrow (implicit)); to confirm it: `s.inserted_in(after::shop::width, "let wide: Block = b * 2;", "");`
       affected bodies: shop::width (with 1 other edit of this body)
       graph: +1 overflow check (implicit), +1 panic (implicit), +3 arrows (implicit), −1 arrow (implicit)
       control flow: + check `overflow: b * 2` (src/lib.rs:13): ok → check `overflow: wide + 1`, fail → panic `overflow`

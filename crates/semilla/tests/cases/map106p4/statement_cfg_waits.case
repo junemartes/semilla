@@ -54,7 +54,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::extra`:
   ◆ f1 add (i1; R90.2-3, 4 new MIR elements): added early exit `if x > 9 { return 9; }` at `shop::extra/S0` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: the added statement brings `+1 branch (`x > 9`)`; to confirm it: `s.new_construct("shop::extra", "added early exit 'if x > 9 { return 9; }' at 'shop::extra/S0'", "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: the added statement brings `+1 branch (`x > 9`)`; to confirm it: `s.inserted_in(after::shop::extra, "if x > 9 { return 9; }", "");`
       affected bodies: shop::extra
       graph: +1 branch (`x > 9`), +3 arrows, −1 arrow
       control flow: + branch `x > 9` (src/lib.rs:3): false → return, true → return

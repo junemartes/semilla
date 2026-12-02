@@ -57,7 +57,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::<Cart as core::fmt::Display>::fmt`:
   ◆ f1 add (i1; R90.2-3, 7 new MIR elements): added early exit `if self.0 == 0 { return f.write_str("empty"); }` at `shop::<Cart as core::fmt::Display>::fmt/S0` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: the added statement brings `+1 branch (`self.0 == 0`)`; to confirm it: `s.new_construct("shop::<Cart as core::fmt::Display>::fmt", "added early exit 'if self.0 == 0 { return f.write_str(\"empty\"); }' at 'shop::<Cart as core::fmt::Display>::fmt/S0'", "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: the added statement brings `+1 branch (`self.0 == 0`)`; to confirm it: `s.inserted_in("shop::<Cart as core::fmt::Display>::fmt", "if self.0 == 0 { return f.write_str(\"empty\"); }", "");`
       affected bodies: shop::<Cart as core::fmt::Display>::fmt
       graph: +1 branch (`self.0 == 0`), +1 call (`Formatter::<'_>::write_str`), +4 arrows, −1 arrow
       control flow: + branch `self.0 == 0` (src/lib.rs:5): false → construct `{}`, true → call `Formatter::<'_>::write_str`

@@ -57,7 +57,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::tests::first`:
   ◆ f1 add (Semilla; R90.2-3, 1 new MIR element): added `let` `let base = 10;` at `depot::tests::first/S0` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: added code with no partner: a part of `depot::tests::first`; Semilla found no partner; to confirm it: `s.new_construct("depot::tests::first", "added 'let' 'let base = 10;' at 'depot::tests::first/S0'", "");`
+      proposed by Semilla, not confirmed by the agent: added code with no partner: a part of `depot::tests::first`; Semilla found no partner; to confirm it: `s.inserted_in(after::depot::tests::first, "let base = 10;", "");`
       affected bodies: depot::tests::first (with 3 other edits of this body)
       graph: no graph change of its own
       equivalence: no result alone (the body has 4 edits; an edit of the fact adds or removes a node); the body: MIR changes
@@ -74,7 +74,8 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       graph: no graph change of its own
       equivalence: MIR changes alone; the body: MIR changes
   ◆ f4 replace (Semilla; R90.2-2, 2 changed MIR elements): changed literal `"five"` → `"five and one"` at `depot::tests::first/S2/args[2]` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed condition (`assert_eq!(super::next(5), 6, "five")` → `assert_eq!(super::next(5), 6, "five and one")`, implicit), 1 changed panic call (`assert_eq!(super::next(5), 6, "five")` → `assert_eq!(super::next(5), 6, "five and one")`, implicit)); to confirm it: `s.rewritten_in(after::depot::tests::first, || assert_eq!(super::next(5), 6, "five"), || assert_eq!(super::next(5), 6, "five and one"), "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed condition (`assert_eq!(super::next(5), 6, "five")` → `assert_eq!(super::next(5), 6, "five and one")`, implicit), 1 changed panic call (`assert_eq!(super::next(5), 6, "five")` → `assert_eq!(super::next(5), 6, "five and one")`, implicit))
+      to confirm it: `s.rewritten_in(after::depot::tests::first, || assert_eq!(super::next(5), 6, "five"), || assert_eq!(super::next(5), 6, "five and one"), "");`
       affected bodies: depot::tests::first (with 3 other edits of this body)
       graph: same structure: 1 changed condition (`assert_eq!(super::next(5), 6, "five")` → `assert_eq!(super::next(5), 6, "five and one")`, implicit), 1 changed panic call (`assert_eq!(super::next(5), 6, "five")` → `assert_eq!(super::next(5), 6, "five and one")`, implicit)
       control flow: ~ branch `assert_eq!(super::next(5), 6, "five")` → `assert_eq!(super::next(5), 6, "five and one")` (src/lib.rs:-11, src/lib.rs:12)

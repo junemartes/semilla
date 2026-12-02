@@ -119,7 +119,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::Cart`:
   ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): attributes of `shop::Cart`: changed `#[level(3)]` → `#[level(4)]` [attribute · code different]
-      proposed by Semilla, not confirmed by the agent: a spotlight: a changed attribute that can change the behavior: `level`; to confirm it: `s.new_construct("shop::Cart", "attributes of 'shop::Cart': changed '#[level(3)]' → '#[level(4)]'", "");`
+      proposed by Semilla, not confirmed by the agent: a spotlight: a changed attribute that can change the behavior: `level`; to confirm it: `s.head_changed(after::shop::Cart, "#[derive(depot::Level)] #[level(3)] pub struct Cart;", "#[derive(depot::Level)] #[level(4)] pub struct Cart;", "");`
       ! the compiled code changes: shop::Cart::level
       graph: same graph (the edit keeps the control flow)
       expansion: derived `depot::Level` of `shop::Cart`: expansion changed: change condition `3` → `4` at `shop::Cart::level/S0/cond/rhs` [semantics]

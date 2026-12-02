@@ -326,7 +326,11 @@ pub fn old<T>(value: T) -> T {
 /// | a dependency of a manifest is new, gone, or changed | [`Step::dependency_added`], [`Step::dependency_removed`], [`Step::dependency_changed`] |
 /// | a feature of a manifest is new, gone, or changed | [`Step::feature_added`], [`Step::feature_removed`], [`Step::feature_changed`] |
 /// | a file that is not Rust code changes | [`Step::changed`] with the file |
-/// | a change that no form can state: a parameter type, a return type, a bound, a lifetime, a constant value, an attribute, a visibility, a `use` line, a type alias, an impl head, the rules of a `macro_rules!`, the input of a macro call | [`Step::new_construct`] |
+/// | the head of an item changes (the item with no body): a parameter, a return type, generics, a bound, a lifetime, an attribute, a visibility, a constant value, a type alias, an impl head, a `use` line | [`Step::head_changed`] |
+/// | a body gets statements, or loses statements | [`Step::inserted_in`], [`Step::deleted_in`] |
+/// | a body is rewritten as a whole (statements move under a new condition, and new statements come between them) | [`Step::body_changed`] |
+/// | the doc tests of an item are new, gone, or changed | [`Step::doc_test_added`], [`Step::doc_test_removed`], [`Step::doc_test_changed`] |
+/// | a change that no form can state: the rules of a `macro_rules!`, the input of a macro call | [`Step::new_construct`] |
 ///
 /// Semilla guarantees only same code of an item of the two trees, a syntax-only edit with a
 /// compare (layout, comments), and a line that follows another entry. Each other entry is a
@@ -810,7 +814,7 @@ impl Step {
     /// that the language needs (R130-4).
     ///
     /// **What it means.** The place `item` has an edit that no method of this list can state (for
-    /// example a new bound, a new attribute, a new visibility). `what` says what the new form must
+    /// example the rules of a `macro_rules!`, the input of a macro call). `what` says what the new form must
     /// be able to say. The proposals are the input for the next forms of the language.
     ///
     /// **What Semilla checks.** The place is present in a tree and has an edit (else `false`).
@@ -823,19 +827,214 @@ impl Step {
     /// ```
     /// # extern crate semilla_intent_prelude as semilla_intent;
     /// # use semilla_intent::prelude::*;
-    /// # mod after { pub mod shop { pub fn total<T: Clone>(x: T) -> T { x } } }
-    /// /// The total needs a clone of its input.
-    /// fn bound(s: &mut Step) {
+    /// /// The macro takes a second form.
+    /// fn rules(s: &mut Step) {
     ///     s.new_construct(
-    ///         "shop::total",
-    ///         "a new bound of a generic parameter: `T: Clone` on `shop::total`",
-    ///         "The total keeps a copy of its input.",
+    ///         "shop::square",
+    ///         "a new rule of a `macro_rules!`: `($x:expr, $y:expr) => …` in `shop::square!`",
+    ///         "The macro squares two values.",
     ///     );
     /// }
     /// # fn main() {}
     /// ```
     pub fn new_construct<Item>(&mut self, item: Item, what: &str, why: &str) {
         let _ = (item, what, why);
+    }
+
+    /// The head of the item `item` changes from `old` to `new` (R132-1).
+    ///
+    /// **What it means.** The head of an item is the item with no body and no doc comment: the
+    /// attributes, the visibility, and the signature of a function (no block); the head of a
+    /// struct, an enum, a trait, an impl block, or a module (no fields, variants, or items); the
+    /// full item when it has no body (a constant with its value, a static, a type alias, a `use`
+    /// line). `old` and `new` are the two heads as Rust code in a string. A `…` in a head is a
+    /// hole: it stands for a run of tokens that is the same on the two sides.
+    ///
+    /// **What Semilla checks.** The tokens of `old` are the tokens of the head of the item in the
+    /// old tree, and the tokens of `new` are the tokens of its head in the new tree (space,
+    /// comments, and a comma before a closing bracket do not count). Each hole takes the same
+    /// tokens on the two sides. `item` is a path, or a string: an item path of the tree (also of a
+    /// test target: `"shop (test \"api\")::check"`), a file, or a module; for a file or a module,
+    /// the item can have another path in the two trees (a `use` line), and its old head is not in
+    /// the new tree. Else the statement is `false`, with the heads of the item.
+    ///
+    /// **What the output shows.** The two heads, the result, and the lines of the two heads as
+    /// lines stated by a form.
+    ///
+    /// ```
+    /// # extern crate semilla_intent_prelude as semilla_intent;
+    /// # use semilla_intent::prelude::*;
+    /// # mod after { pub mod shop { pub fn total(x: u64) -> u64 { x } } }
+    /// /// The total takes a wide value.
+    /// fn wide(s: &mut Step) {
+    ///     s.head_changed(after::shop::total, "pub fn total(x: u32) -> u32", "pub fn total(x: u64) -> u64", "A cart can hold more items.");
+    ///     s.head_changed("src/lib.rs", "use std::fmt;", "use std::{fmt, io};", "The cart writes to a stream.");
+    /// }
+    /// # fn main() {}
+    /// ```
+    pub fn head_changed<Item>(&mut self, item: Item, old: &str, new: &str, why: &str) {
+        let _ = (item, old, new, why);
+    }
+
+    /// A body of `scope` gets the statements `code` (R132-3).
+    ///
+    /// **What it means.** A run of statements (and the tail expression of a block, if it is the
+    /// last part of the run) that a body of the new tree has more times than the same body of the
+    /// old tree. `scope` is an item, a file, or a module: one statement states the same new
+    /// statements in each body of the scope. `code` is the statements as Rust code in a string.
+    ///
+    /// **What Semilla checks.** The tokens of `code` are the tokens of a run of statements of one
+    /// block of a body of the scope in the new tree, and the same item of the old tree has that
+    /// run fewer times (a new item is [`Step::added`]). Else `false`, with the cause.
+    ///
+    /// **What the output shows.** The bodies, the result, and the lines of each new run as lines
+    /// stated by a form.
+    ///
+    /// ```
+    /// # extern crate semilla_intent_prelude as semilla_intent;
+    /// # use semilla_intent::prelude::*;
+    /// # mod after { pub mod shop { pub fn total(x: u32) -> u32 { x } } }
+    /// /// The total logs its input.
+    /// fn log(s: &mut Step) {
+    ///     s.inserted_in(after::shop::total, "log::debug!(\"total of {x}\");", "The log shows each total.");
+    /// }
+    /// # fn main() {}
+    /// ```
+    pub fn inserted_in<Scope>(&mut self, scope: Scope, code: &str, why: &str) {
+        let _ = (scope, code, why);
+    }
+
+    /// A body of `scope` loses the statements `code` (R132-3).
+    ///
+    /// **What it means.** The reverse of [`Step::inserted_in`]: a run of statements that a body of
+    /// the old tree has more times than the same body of the new tree.
+    ///
+    /// **What Semilla checks.** The tokens of `code` are the tokens of a run of statements of a
+    /// body of the scope in the old tree, and the same item of the new tree has that run fewer
+    /// times (a removed item is [`Step::removed`]). Else `false`, with the cause.
+    ///
+    /// **What the output shows.** The bodies, the result, and the lines of each run in the old
+    /// tree.
+    ///
+    /// ```
+    /// # extern crate semilla_intent_prelude as semilla_intent;
+    /// # use semilla_intent::prelude::*;
+    /// # mod before { pub mod shop { pub fn total(x: u32) -> u32 { x } } }
+    /// /// The total does not log.
+    /// fn quiet(s: &mut Step) {
+    ///     s.deleted_in(before::shop::total, "println!(\"{x}\");", "The log was noise.");
+    /// }
+    /// # fn main() {}
+    /// ```
+    pub fn deleted_in<Scope>(&mut self, scope: Scope, code: &str, why: &str) {
+        let _ = (scope, code, why);
+    }
+
+    /// The body of the item `item` changes from `old` to `new` (R132-7).
+    ///
+    /// **What it means.** The body of an item (the block of a function; the fields, variants, or
+    /// items of a type, a trait, an impl block, or a module) as Rust code in a string, in the two
+    /// trees. A `…` is a hole: it stands for a run of tokens that is the same on the two sides,
+    /// so a statement that keeps its text under a new condition is a hole. Use it when the pair of
+    /// code of [`Step::rewritten_in`] cannot state the edit (a large rewrite).
+    ///
+    /// **What Semilla checks.** The item has the same path in the two trees; the tokens of `old`
+    /// are the tokens of its old body and the tokens of `new` are the tokens of its new body (space
+    /// and comments do not count); hole k takes the same tokens on the two sides. Else `false`.
+    ///
+    /// **What the output shows.** The result and the lines of the two bodies as lines stated by a
+    /// form.
+    ///
+    /// ```
+    /// # extern crate semilla_intent_prelude as semilla_intent;
+    /// # use semilla_intent::prelude::*;
+    /// # mod after { pub mod shop { pub fn total(x: &[u32]) -> u32 { x.iter().sum() } } }
+    /// /// The total of an empty cart is not written.
+    /// fn guard(s: &mut Step) {
+    ///     s.body_changed(
+    ///         after::shop::total,
+    ///         "{ let total = … ; write!(out, \"{total}\").unwrap(); total }",
+    ///         "{ let total = … ; if total > 0 { write!(out, \"{total}\").unwrap(); } total }",
+    ///         "An empty cart writes nothing.",
+    ///     );
+    /// }
+    /// # fn main() {}
+    /// ```
+    pub fn body_changed<Item>(&mut self, item: Item, old: &str, new: &str, why: &str) {
+        let _ = (item, old, new, why);
+    }
+
+    /// The doc text of `item` gets doc tests (R132-6).
+    ///
+    /// **What it means.** A doc test is code of a code block of a doc comment that `cargo test
+    /// --doc` compiles and runs. `item` is an item, or a module for its inner doc text (`//!`).
+    ///
+    /// **What Semilla checks.** The doc test record of rustdoc of each tree (R123-13): the item has
+    /// doc tests in the new tree only. Else `false`, with what the record shows.
+    ///
+    /// **What the output shows.** The result and the doc lines of the item as lines stated by a
+    /// form.
+    ///
+    /// ```
+    /// # extern crate semilla_intent_prelude as semilla_intent;
+    /// # use semilla_intent::prelude::*;
+    /// # mod after { pub mod shop { pub fn total(x: u32) -> u32 { x } } }
+    /// /// The total has an example.
+    /// fn example(s: &mut Step) {
+    ///     s.doc_test_added(after::shop::total, "The example shows the total of one item.");
+    /// }
+    /// # fn main() {}
+    /// ```
+    pub fn doc_test_added<Item>(&mut self, item: Item, why: &str) {
+        let _ = (item, why);
+    }
+
+    /// The doc tests of `item` change (R132-6).
+    ///
+    /// **What it means.** A doc test of the item has another code or other attributes in the new
+    /// tree (a doc test that only moves is the same doc test).
+    ///
+    /// **What Semilla checks.** The doc test record of rustdoc of each tree: the item has doc
+    /// tests in the two trees, and they differ. Else `false`.
+    ///
+    /// **What the output shows.** The result and the doc lines of the item.
+    ///
+    /// ```
+    /// # extern crate semilla_intent_prelude as semilla_intent;
+    /// # use semilla_intent::prelude::*;
+    /// # mod after { pub mod shop { pub fn total(x: u32) -> u32 { x } } }
+    /// /// The example uses the new name.
+    /// fn example(s: &mut Step) {
+    ///     s.doc_test_changed(after::shop::total, "The example calls the new function.");
+    /// }
+    /// # fn main() {}
+    /// ```
+    pub fn doc_test_changed<Item>(&mut self, item: Item, why: &str) {
+        let _ = (item, why);
+    }
+
+    /// The doc text of `item` loses its doc tests (R132-6).
+    ///
+    /// **What it means.** The reverse of [`Step::doc_test_added`]: the item has doc tests only in
+    /// the old tree.
+    ///
+    /// **What Semilla checks.** The doc test record of rustdoc of each tree: the item has doc
+    /// tests in the old tree only. Else `false`.
+    ///
+    /// **What the output shows.** The result and the doc lines of the item.
+    ///
+    /// ```
+    /// # extern crate semilla_intent_prelude as semilla_intent;
+    /// # use semilla_intent::prelude::*;
+    /// # mod after { pub mod shop { pub fn total(x: u32) -> u32 { x } } }
+    /// /// The example goes to the guide.
+    /// fn example(s: &mut Step) {
+    ///     s.doc_test_removed(after::shop::total, "The guide has the example now.");
+    /// }
+    /// # fn main() {}
+    /// ```
+    pub fn doc_test_removed<Item>(&mut self, item: Item, why: &str) {
+        let _ = (item, why);
     }
 
     /// The dependency `name` is new in a manifest of the step (R130-3).

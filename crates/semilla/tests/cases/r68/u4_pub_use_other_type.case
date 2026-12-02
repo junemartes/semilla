@@ -70,7 +70,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       graph: same graph (the edit keeps the control flow)
   item `shop::make`:
   ◆ f2 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): return type of `shop::make` `-> u8` → `-> u16` (the public API can change: a different crate can use the item) [declaration · code different]
-      proposed by Semilla, not confirmed by the agent: a changed declaration; the entry has no line of a use; to confirm it: `s.new_construct("shop::make", "return type of 'shop::make' '-> u8' → '-> u16'", "");`
+      proposed by Semilla, not confirmed by the agent: a changed declaration; the entry has no line of a use; to confirm it: `s.head_changed(after::shop::make, "pub fn make() -> u8", "pub fn make() -> u16", "");`
       affected bodies: shop::make
       through: `shop::make` (1 body)
       graph: same graph (the edit keeps the control flow)

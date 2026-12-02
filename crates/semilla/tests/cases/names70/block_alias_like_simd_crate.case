@@ -189,7 +189,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       note: Semilla does not check that a comment agrees with the code. A comment with no edit can be out of date.
   item `shop::Bits::with_capacity_and_blocks`:
   ◆ f4 add (Semilla; R90.2-3, 1 new MIR element): added `let` `let first: Block = 0;` at `shop::Bits::with_capacity_and_blocks/S1` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: added code with no partner: a part of `shop::Bits::with_capacity_and_blocks`; Semilla found no partner; to confirm it: `s.new_construct("shop::Bits::with_capacity_and_blocks", "added 'let' 'let first: Block = 0;' at 'shop::Bits::with_capacity_and_blocks/S1'", "");`
+      proposed by Semilla, not confirmed by the agent: added code with no partner: a part of `shop::Bits::with_capacity_and_blocks`; Semilla found no partner; to confirm it: `s.inserted_in(after::shop::Bits::with_capacity_and_blocks, "let first: Block = 0;", "");`
       affected bodies: shop::Bits::with_capacity_and_blocks (with 1 other edit of this body)
       graph: no graph change of its own
       equivalence: no result alone (the body has 2 edits; an edit of the fact adds or removes a node); the body: MIR changes
@@ -205,7 +205,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   transformations:
   item `shop::Bits::blocks`:
   ◆ f2 extract (Semilla; R94.3-1, equal MIR after the normal form (the copy and move chains of a local); 2 nodes): extracted variable `count` = `self.data.len()` (1 use) at `shop::Bits::blocks/S0` [move · code equal]
-      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.new_construct("shop::Bits::blocks", "extracted variable 'count' = 'self.data.len()' (1 use) at 'shop::Bits::blocks/S0'", "");`
+      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.body_changed(after::shop::Bits::blocks, "{ … …", "{ let count = … ; count …", "");`
       graph: no change after the check: the equal MIR at `n0` explains 1 graph change(s)
       equivalence: equivalent (proved by equal MIR)
   item `shop::Bits::get_unchecked`:

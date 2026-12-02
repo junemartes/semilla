@@ -1178,12 +1178,8 @@ pub(crate) fn proposal_statement(
         }
         // [R130-5] An item of one tree only, by the resolver of the check of `added` and
         // `removed` (R110.1-4): a path that the other tree resolves is no added or removed item.
-        (EntryKind::Add, _) if whole && trees[1].items.contains_key(item) && one_side(trees, item, 1) => {
-            Some(format!("s.added({}, \"\");", statement_item(item, "after", true)))
-        }
-        (EntryKind::Delete, _) if whole && trees[0].items.contains_key(item) && one_side(trees, item, 0) => {
-            Some(format!("s.removed({}, \"\");", statement_item(item, "before", true)))
-        }
+        (EntryKind::Add, _) if whole && let Some(place) = one_tree(trees, item, 1) => Some(format!("s.added({place}, \"\");")),
+        (EntryKind::Delete, _) if whole && let Some(place) = one_tree(trees, item, 0) => Some(format!("s.removed({place}, \"\");")),
         // [R119-11] A member (a field, a variant) of one tree only, with no pair and no line in
         // another item: `added` or `removed`.
         _ if !pair
@@ -1235,6 +1231,25 @@ fn manifest_statements(fact: &Fact, facts: &[crate::manifest::Fact], text: Strin
 /// [R130-5] True for a path that a statement can write as a Rust path (no target in it).
 fn rust_path(path: &str) -> bool {
     !path.is_empty() && path.chars().all(|c| c.is_alphanumeric() || c == '_' || c == ':')
+}
+
+/// [R110.1-4] [R132-5] The argument of `added` or `removed` for an item of the tree `side` only:
+/// the path with its version when the resolver of the compiler names it in this tree only, else
+/// the item path as a string when the item tree has it in this tree only (an impl block, an item
+/// of a test target, a twin, code that no checked unit compiles): the check of a string is the
+/// item tree (R105.3-8). A `use` line is no item of a statement.
+fn one_tree(trees: [&Workspace; 2], item: &str, side: usize) -> Option<String> {
+    let version = if side == 1 { "after" } else { "before" };
+    let tree_only = trees[side]
+        .items
+        .get(item)
+        .is_some_and(|found| found.kind != semilla_syntax::ItemKind::Use)
+        && !trees[1 - side].items.contains_key(item);
+    if trees[side].items.contains_key(item) && one_side(trees, item, side) {
+        Some(statement_item(item, version, true))
+    } else {
+        tree_only.then(|| format!("{item:?}"))
+    }
 }
 
 /// [R110.1-4] True when the path of an item resolves in the tree `side` and not in the other

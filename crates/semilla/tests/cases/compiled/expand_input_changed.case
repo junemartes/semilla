@@ -40,7 +40,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       expansion: `scale!(v + 2)` at `shop::f/tail` (src/lib.rs:4): expansion changed: changed literal `1` → `2` at `expansion/lhs/rhs` [semantics]
   item `shop::g`:
   ◆ f2 replace (Semilla; R90.2-2, 2 changed MIR elements): deleted statement `other!(v)` at `shop::g/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 2 point(s) go away (graph: −1 overflow check (implicit), −1 panic (implicit), +1 arrow (implicit), −3 arrows (implicit)); to confirm it: `s.new_construct("shop::g", "deleted statement 'other!(v)' at 'shop::g/tail'", "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 2 point(s) go away (graph: −1 overflow check (implicit), −1 panic (implicit), +1 arrow (implicit), −3 arrows (implicit)); to confirm it: `s.deleted_in(before::shop::g, "other!(v)", "");`
       affected bodies: shop::g (with 1 other edit of this body)
       graph: −1 overflow check (implicit), −1 panic (implicit), +1 arrow (implicit), −3 arrows (implicit)
       control flow: − check `overflow: v + 1` (src/lib.rs:-5): ok → return, fail → panic `overflow`
@@ -50,7 +50,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       equivalence: MIR changes
       expanded code: open: a changed definition on its chain (`other`: the `macro_rules!` definition in `src/lib.rs` changes (the new version calls it nowhere)): `v   +  1` → (no node) in the expanded code of `other!` at src/lib.rs:5; a proposal, not a guarantee (R119-10)
   ◆ f3 replace (Semilla; R90.2-2, 1 changed MIR element): added statement `v` at `shop::g/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.new_construct("shop::g", "added statement 'v' at 'shop::g/tail'", "");`
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.inserted_in(after::shop::g, "v", "");`
       affected bodies: shop::g (with 1 other edit of this body)
       graph: no graph change of its own
       equivalence: MIR changes

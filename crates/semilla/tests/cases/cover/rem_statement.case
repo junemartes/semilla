@@ -39,7 +39,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::run`:
   ◆ f1 delete (Semilla; R90.2-3, 1 removed MIR element): deleted statement `#[cfg(all())] let _b = 2;` at `depot::run/S1` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: removed code with no partner: a part of `depot::run`; Semilla found no partner; to confirm it: `s.new_construct("depot::run", "deleted statement '#[cfg(all())] let _b = 2;' at 'depot::run/S1'", "");`
+      proposed by Semilla, not confirmed by the agent: removed code with no partner: a part of `depot::run`; Semilla found no partner; to confirm it: `s.deleted_in(before::depot::run, "#[cfg(all())] let _b = 2;", "");`
       affected bodies: depot::run
       graph: same graph (the edit keeps the control flow)
       equivalence: MIR changes

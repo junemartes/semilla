@@ -67,7 +67,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   syntax only:
   item `k::extern crate alloc`:
   ◆ f4 add, syntax only (Semilla; R90.2-6, no MIR element; the matcher): added `k::extern crate alloc` [added · no code]
-      proposed by Semilla, not confirmed by the agent: syntax only: no MIR element (added); Semilla found no partner; to confirm it: `s.new_construct("k::extern crate alloc", "added 'k::extern crate alloc'", "");`
+      proposed by Semilla, not confirmed by the agent: syntax only: no MIR element (added); Semilla found no partner; to confirm it: `s.added("k::extern crate alloc", "");`
   item `k::use#0`:
   ◆ f2 delete, syntax only (Semilla; R90.2-6, no MIR element; the matcher): removed `use` line: `use std::vec::Vec;` in `k` [import · code equal]
       follows the uses of its names: a `use` line that changes only because other entries add or remove the uses of its names (a new form of the `use` lines: each name of the line stays imported in its module)

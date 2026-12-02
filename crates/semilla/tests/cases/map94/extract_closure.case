@@ -31,16 +31,16 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   transformations:
   item `depot::total`:
   ◆ f1 extract (Semilla; R95.6-1, the MIR of `depot::total::{closure#0}` put in at the call is the MIR of the old code (3 element place(s) explained); the closure with 1 capture(s), 1 by reference, called in the body (R95.6-1); the compiled code of this entry and of f3 is one extract that Semilla derives (R106.13-1)): changed pattern `s` → `part` at `depot::total/S0/pat` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.new_construct("depot::total", "changed pattern 's' → 'part' at 'depot::total/S0/pat'", "");`
+      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.body_changed(after::depot::total, "{ let s = a … s + 1 }", "{ let part = |x: u32| x … let s = part(a); s + 1 }", "");`
       affected bodies: depot::total (with 2 other edits of this body)
       equivalence: equivalent alone (proved by equal MIR); the body: MIR changes
   ◆ f2 extract (Semilla; R95.6-1, a part of the extract of `depot::total::{closure#0}` (R95.6-1); the compiled code of this entry and of f3 shares a changed MIR element (R106.12-1); the compiled code of this entry and of f3 is one extract that Semilla derives (R106.13-1)): changed expression `a * 3 + b` → `|x: u32| x * 3 + b` at `depot::total/S0/init` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.new_construct("depot::total", "changed expression 'a * 3 + b' → '|x: u32| x * 3 + b' at 'depot::total/S0/init'", "");`
+      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.body_changed(after::depot::total, "{ let s = a … s + 1 }", "{ let part = |x: u32| x … let s = part(a); s + 1 }", "");`
       affected bodies: depot::total (with 2 other edits of this body)
       graph: no change after the check: the check of the extract explains 20 graph change(s)
       equivalence: not checked alone (the variant with only this edit does not compile); the body: MIR changes
   ◆ f3 extract (Semilla; R95.6-1, the MIR of `depot::total::{closure#0}` put in at the call is the MIR of the old code (3 element place(s) explained); the closure with 1 capture(s), 1 by reference, called in the body (R95.6-1); the compiled code of this entry and of f2 shares a changed MIR element (R106.12-1); the compiled code of this entry and of f1, f2 is one extract that Semilla derives (R106.13-1)): added `let` `let s = part(a);` at `depot::total/S1` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.new_construct("depot::total", "added 'let' 'let s = part(a);' at 'depot::total/S1'", "");`
+      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.inserted_in(after::depot::total, "let s = part(a);", "");`
       affected bodies: depot::total (with 2 other edits of this body)
       graph: no change after the check: the check of the extract explains 3 graph change(s)
       equivalence: no result alone (the body has 3 edits; an edit of the fact adds or removes a node); the body: MIR changes

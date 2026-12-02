@@ -24,7 +24,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::level`:
   ◆ f1 replace (Semilla; R90.2-6, no MIR element; the matcher): doc test of `depot::level` changed [docs · no compare]
-      proposed by Semilla, not confirmed by the agent: an edit with no compare of its compiled code: Semilla does not say that the compiled code is equal; the note gives the cause; to confirm it: `s.new_construct("depot::level", "doc test of 'depot::level' changed", "");`
+      proposed by Semilla, not confirmed by the agent: an edit with no compare of its compiled code: Semilla does not say that the compiled code is equal; the note gives the cause; to confirm it: `s.doc_test_changed(after::depot::level, "");`
       note: no compare: the build check of the step does not compile doc tests (`cargo test --doc` compiles them)
       changed doc lines (`-` old, `+` new):
         - # [cfg_attr (all () , doc = "```\nlet _ = depot::level(1);\n```")]

@@ -32,7 +32,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       graph: same graph (the edit keeps the control flow)
       equivalence: not checked alone (the variant with only this edit does not compile); the body: MIR changes
   ◆ f1 add (Semilla; R90.2-3, an added node with no MIR element of its own (R111.2-1): no compare of its own code): added item `const ROTATE: u32 = 20;` at `depot::mix/S0` [semantics · no compare]
-      proposed by Semilla, not confirmed by the agent: added code with no partner: a part of `depot::mix`; Semilla found no partner; to confirm it: `s.new_construct("depot::mix", "added item 'const ROTATE: u32 = 20;' at 'depot::mix/S0'", "");`
+      proposed by Semilla, not confirmed by the agent: added code with no partner: a part of `depot::mix`; Semilla found no partner; to confirm it: `s.inserted_in(after::depot::mix, "const ROTATE: u32 = 20;", "");`
       equivalence: no result alone (the body has 2 edits; an edit of the fact adds or removes a node); the body: MIR changes
       note: no compare: the entry has no MIR element of its own (R123-1); the compare of `depot::mix` that holds it: no result alone (the body has 2 edits; an edit of the fact adds or removes a node); the body: MIR changes
   cover: each of the 3 changed line(s) is in a fact

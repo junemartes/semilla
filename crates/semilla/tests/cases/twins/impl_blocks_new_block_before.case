@@ -53,7 +53,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       ! public API: the compare does not cover the code of a different crate
   item `depot::impl Cart#0`:
   ◆ f2 add (Semilla; R90.2-3, a body of the new MIR only): added `depot::impl Cart#0` with: `fn zero` [added · code different]
-      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `depot::impl Cart#0`; Semilla found no partner; to confirm it: `s.new_construct("depot::impl Cart#0", "added 'depot::impl Cart#0' with: 'fn zero'", "");`
+      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `depot::impl Cart#0`; Semilla found no partner; to confirm it: `s.added("depot::impl Cart#0", "");`
       affected bodies: depot::Cart::zero
       graph: no graph change of its own
   cover: each of the 5 changed line(s) is in a fact

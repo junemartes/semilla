@@ -90,7 +90,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop::h`:
   ◆ f1 add (i2; R90.2-3, 1 new MIR element): added statement `crate::note(x)` at `shop::h/S0` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: added code with no partner: a part of `shop::h`; Semilla found no partner; to confirm it: `s.new_construct("shop::h", "added statement 'crate::note(x)' at 'shop::h/S0'", "");`
+      proposed by Semilla, not confirmed by the agent: added code with no partner: a part of `shop::h`; Semilla found no partner; to confirm it: `s.inserted_in(after::shop::h, "crate::note(x);", "");`
       affected bodies: shop::h
       graph: +1 call (`note`), +2 arrows, −1 arrow
       control flow: + call `note` (src/lib.rs:19): return → check `overflow: x + 3`
@@ -99,7 +99,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       equivalence: MIR changes
   item `shop::m::f`:
   ◆ f2 add (Semilla; R90.2-3, 1 new MIR element; 2 nodes): 2 site(s): added statement `crate::note(x)` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: added code with no partner: a part of `shop::m::f`; Semilla found no partner; to confirm it: `s.new_construct("shop::m::f", "2 site(s): added statement 'crate::note(x)'", "");`
+      proposed by Semilla, not confirmed by the agent: added code with no partner: a part of `shop::m::f`; Semilla found no partner; to confirm it: `s.inserted_in(after::shop::m::f, "crate::note(x);", ""); s.inserted_in(after::shop::m::g, "crate::note(x);", "");`
       in: shop::m::f, shop::m::g
       affected bodies: shop::m::f, shop::m::g
       graph: +2 calls, +4 arrows, −2 arrows

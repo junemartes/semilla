@@ -25,7 +25,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::level`:
   ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): deleted statement `x + 1` (an inner statement of the added `if cfg!(▫)`, except: `x + 1` → `x + 2`) at `depot::level/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a body that Semilla pairs with low confidence: 5 of the 9 control-flow points of `depot::level` have no pair (the limit: more than 1 of 2); to confirm it: `s.new_construct("depot::level", "deleted statement 'x + 1' (an inner statement of the added 'if cfg!(▫)', except: 'x + 1' → 'x + 2') at 'depot::level/tail'", "");`
+      proposed by Semilla, not confirmed by the agent: a body that Semilla pairs with low confidence: 5 of the 9 control-flow points of `depot::level` have no pair (the limit: more than 1 of 2); to confirm it: `s.deleted_in(before::depot::level, "x + 1", "");`
       affected bodies: depot::level (with 1 other edit of this body)
       graph: −1 overflow check (implicit), −1 panic (implicit), −3 arrows (implicit)
       control flow: − check `overflow: x + 1` (src/lib.rs:-2): ok → return, fail → panic `overflow`
@@ -33,7 +33,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: − arrow entry (src/lib.rs:-1) → check `overflow: x + 1` (src/lib.rs:-2)
       equivalence: MIR changes
   ◆ f2 add (Semilla; R90.2-3, 4 new MIR elements): added `if` `if cfg!(test) { x } else { x + 2 }` (inner statements: 1 with a change in a deleted statement; 1 not in a deleted statement: `x`) at `depot::level/S0` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a body that Semilla pairs with low confidence: 5 of the 9 control-flow points of `depot::level` have no pair (the limit: more than 1 of 2); to confirm it: `s.new_construct("depot::level", "added 'if' 'if cfg!(test) { x } else { x + 2 }' (inner statements: 1 with a change in a deleted statement; 1 not in a deleted statement: 'x') at 'depot::level/S0'", "");`
+      proposed by Semilla, not confirmed by the agent: a body that Semilla pairs with low confidence: 5 of the 9 control-flow points of `depot::level` have no pair (the limit: more than 1 of 2); to confirm it: `s.inserted_in(after::depot::level, "if cfg!(test) { x } else { x + 2 }", "");`
       affected bodies: depot::level (with 1 other edit of this body)
       graph: +1 branch (`cfg!(test)`), +1 overflow check (implicit), +1 panic (implicit), +5 arrows (2 implicit)
       control flow: + branch `cfg!(test)` (src/lib.rs:2): false → check `overflow: x + 2`, true → return

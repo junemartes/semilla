@@ -27,7 +27,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `depot::count`:
   ◆ f1 add (Semilla; R90.2-3, 2 new MIR elements): added `let` `let names: Vec<String> = Vec::new();` at `depot::count/S0` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: added code with no partner: a part of `depot::count`; Semilla found no partner; to confirm it: `s.new_construct("depot::count", "added 'let' 'let names: Vec<String> = Vec::new();' at 'depot::count/S0'", "");`
+      proposed by Semilla, not confirmed by the agent: added code with no partner: a part of `depot::count`; Semilla found no partner; to confirm it: `s.inserted_in(after::depot::count, "let names: Vec<String> = Vec::new();", "");`
       affected bodies: depot::count (with 1 other edit of this body)
       graph: +1 call (`Vec::<String>::new`), +1 drop (`names: alloc::vec::Vec<alloc::string::String>`), +4 arrows, −2 arrows
       control flow: + call `Vec::<String>::new` (src/lib.rs:2): return → call `Vec::<String>::len`

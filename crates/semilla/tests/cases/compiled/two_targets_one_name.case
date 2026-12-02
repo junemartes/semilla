@@ -81,7 +81,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   real edits:
   item `shop (bench "probe")::hash`:
   ◆ f1 add (Semilla; R90.2-3, 4 new MIR elements): added early exit `if x == 0 { return 1; }` at `shop (bench "probe")::hash/S0` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: the added statement brings `+1 branch (`x == 0`)`; to confirm it: `s.new_construct("shop (bench \"probe\")::hash", "added early exit 'if x == 0 { return 1; }' at 'shop (bench \"probe\")::hash/S0'", "");`
+      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: the added statement brings `+1 branch (`x == 0`)`; to confirm it: `s.inserted_in("shop (bench \"probe\")::hash", "if x == 0 { return 1; }", "");`
       affected bodies: shop (bench "probe")::hash
       graph: +1 branch (`x == 0`), +3 arrows, −1 arrow
       control flow: + branch `x == 0` (benches/probe.rs:2): false → call `num::<impl u64>::wrapping_mul`, true → return
