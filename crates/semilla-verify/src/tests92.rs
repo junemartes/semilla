@@ -503,7 +503,7 @@ fn a_transformation_joins_no_entries_and_is_a_label() {
 }
 
 #[test]
-fn a_node_that_is_not_mapped_makes_its_entry_not_mapped() {
+fn a_node_with_no_unique_owner_of_its_compiled_elements_keeps_the_kind_of_its_edit() {
     let old = "pub fn a(x: u32) -> u32 {\n    x + 2\n}\npub fn b(x: u32) -> u32 {\n    x + 2\n}\n";
     let new = old.replace("x + 2", "x + 3");
     let one = labeled(old, &new, &|place| {
@@ -521,6 +521,8 @@ fn a_node_that_is_not_mapped_makes_its_entry_not_mapped() {
     });
     assert_eq!(one.report.facts.len(), 1, "{:#?}", one.report.facts);
     let fact = &one.report.facts[0];
-    assert_eq!(fact.kind, Some(EntryKind::NotMapped), "{fact:#?}");
-    assert!(fact.check.contains("n1 replace (R106.12-2)"), "{fact:#?}");
+    // [R134-1] The doubt of the alignment is a judgment: the second node keeps the kind of its
+    // edit, so the entry is a replace and not "not mapped".
+    assert_eq!(fact.kind, Some(EntryKind::Replace), "{fact:#?}");
+    assert!(fact.check.contains("2 nodes"), "{fact:#?}");
 }

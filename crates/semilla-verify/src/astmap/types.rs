@@ -33,6 +33,9 @@ struct Pair {
     fields: BTreeMap<String, String>,
     /// The tokens of the body of the conversion.
     body: Vec<Tok>,
+    /// [R134-5] A conversion from the new value to the old value (a view, R106.3-3): its site
+    /// is the declarations of the two types only.
+    view: bool,
 }
 
 /// [R106.20-1] The site of one stated pair of types in pass A.
@@ -80,7 +83,8 @@ fn joined(list: Vec<Vec<Tok>>) -> Vec<Tok> {
 
 impl Pair {
     /// [R106.20-1] The pairs of types of the files, in the order of the statements. A
-    /// conversion from the new value to the old value (a view, R106.3-3) has no site in pass A.
+    /// conversion from the new value to the old value (a view, R106.3-3) has the declarations of
+    /// the two types as its site (R134-5).
     /// The item tree resolves each type path to its definition; a type with no item (a `cfg`
     /// condition, a name through a macro) waits for pass B (R106.15-1).
     fn of_files(files: &[IntentFile], resolver: &SyntaxClaims<'_>) -> Vec<Result<Pair, (String, String)>> {
@@ -144,18 +148,38 @@ impl Pair {
             .collect();
         let Tok::Group(_, param) = &tokens[open] else { return None };
         let colon = param.iter().position(|token| matches!(token, Tok::Word(mark) if mark == ":"))?;
+        let body = tokens[open..].iter().position(|token| matches!(token, Tok::Group('{', _)))? + open;
+        let result = match &tokens[open + 1..body] {
+            [Tok::Word(arrow), Tok::Path(segments), ..] if arrow == "->" => Some(segments),
+            _ => None,
+        }?;
+        let version = |segments: &[String], name: &str| segments.first().is_some_and(|first| first == name);
+        // [R134-5] A view: the parameter is the new type (or a reference to it), and the result
+        // is the old type.
+        let referenced = param[colon + 1..].iter().find_map(|token| match token {
+            Tok::Path(segments) => Some(segments),
+            _ => None,
+        });
+        if let Some(segments) = referenced.filter(|segments| version(segments, "after") && version(result, "before")) {
+            return Some(Pair {
+                name: (String::new(), name.to_string()),
+                old: Shape::Named(own_path(result)),
+                new: own_path(segments),
+                generics,
+                fields: BTreeMap::new(),
+                body: Vec::new(),
+                view: true,
+            });
+        }
         let old = match &param[colon + 1..] {
             [Tok::Group('(', inner)] => Shape::Tuple(inner.clone()),
-            [Tok::Path(segments), ..] if segments.first().is_some_and(|first| first == "before") => Shape::Named(own_path(segments)),
+            [Tok::Path(segments), ..] if version(segments, "before") => Shape::Named(own_path(segments)),
             _ => return None,
         };
-        let body = tokens[open..].iter().position(|token| matches!(token, Tok::Group('{', _)))? + open;
-        let new = match &tokens[open + 1..body] {
-            [Tok::Word(arrow), Tok::Path(segments), ..] if arrow == "->" && segments.first().is_some_and(|first| first == "after") => {
-                own_path(segments)
-            }
-            _ => return None,
-        };
+        if !version(result, "after") {
+            return None;
+        }
+        let new = own_path(result);
         let Tok::Group(_, inner) = &tokens[body] else { return None };
         let fields = Self::field_map(inner, &param[..colon]);
         Some(Pair {
@@ -165,6 +189,7 @@ impl Pair {
             generics,
             fields,
             body: inner.clone(),
+            view: false,
         })
     }
 
@@ -468,6 +493,9 @@ impl Pair {
     /// place (one item and one path) whose code follows.
     fn nodes(&self, trees: [&Workspace; 2], edits: &[Edit], open: &[usize]) -> BTreeSet<usize> {
         let mut found: BTreeSet<usize> = open.iter().copied().filter(|index| self.declared(&edits[*index])).collect();
+        if self.view {
+            return found;
+        }
         for index in open {
             let edit = &edits[*index];
             if edit.text_before.is_some() && edit.text_before == edit.text_after {

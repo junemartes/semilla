@@ -1211,6 +1211,27 @@ fn the_nodes_of_a_stated_pair_of_types_come_from_the_syntax_and_are_one_entry() 
 }
 
 #[test]
+fn a_view_from_the_new_type_to_the_old_type_has_the_declarations_as_its_site() {
+    // [R134-5] A view (the new value to the old value) has no field map of plain fields, so its
+    // site in pass A is each changed node of a declaration of the two types: the removed struct
+    // and its fields join one entry. A use (the new body of `get`) keeps its entry.
+    let old = "pub struct Core {\n    pub n: u32,\n}\n\nstruct Pair<'a> {\n    a: &'a u32,\n}\n\nimpl Core {\n    pub fn get(&self) -> u32 {\n        *Pair { a: &self.n }.a\n    }\n}\n";
+    let new = "pub struct Core {\n    pub n: u32,\n}\n\nimpl Core {\n    pub fn get(&self) -> u32 {\n        self.n\n    }\n}\n";
+    let statement = "use semilla_intent::prelude::*;\n#[relation]\nfn pair<'a>(new: &'a after::demo::Core) -> before::demo::Pair<'a> {\n    before::demo::Pair { a: &new.n }\n}\n";
+    let run = run79(&files(&lib(old)), &files(&lib(new)), Some(statement), None, false);
+    let declaration = run.fact_at("demo::Pair");
+    assert_eq!(run.fact_at("demo::Pair.a"), declaration, "{:#?}", run.map().entries);
+    assert_ne!(run.fact_at("demo::Core::get/tail"), declaration, "{:#?}", run.map().entries);
+    assert!(
+        agent_one(&run)
+            .result
+            .starts_with("holds: the item tree resolves the two types of `fn pair`"),
+        "{:#?}",
+        agent_one(&run)
+    );
+}
+
+#[test]
 fn a_joined_entry_of_a_pair_of_types_keeps_the_public_api_note_of_each_fact() {
     // [R106.21-1] The entry of the declaration joins the facts of the public items `Bits` and
     // `make`. Its text comes from its nodes again, and it keeps the note of a public API change

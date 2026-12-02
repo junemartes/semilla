@@ -55,15 +55,13 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       the input is an exact input of the two versions: correct the claim or the code
   semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
     ✗ false: i1 `#[rewrite()] fn err_is_unreachable()`: the check of `--same 'rewrite fn err_is_unreachable in .semilla/intent/step.rs'` fails (fact a1 of the agent: false: no site by the syntax (R110.1-1): the old closure fits `shop::check` (src/lib.rs:-2), and the new code at this place does not fit the new closure: `shop::check` (src/lib.rs:3): the closure ends where the code has `}` (R129-2))
-      n2 not mapped [R79.5-1]: added `let` `shop::check/S0` (src/lib.rs:2): not mapped in f2: `let result = r;`
-          template: #[same(shop::check)] fn check(r: Result<(), u8>) -> bool { after::shop::check(r) == before::shop::check(r) }
     changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
-      MIR changes with no claim: `shop::check` (src/lib.rs:1): the claim template of the node n2 of the AST map (semilla expand --step 0) [the AST map: 1 node(s) of its item not mapped (complete the intent file)]
-  changed lines: 5; stated: 0 (form: 0, sentence only: 0; 1 statement, 1 explain no line); for Semilla: 5; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 4 (2 statements); no proposal: 1 (1 hunk); changed nodes: 3 in 3 entries, 2 real edits, 1 not mapped; control-flow changes: 10 in entries (0 implicit), 0 in the section of R92.4-1
+      MIR changes with no claim: `shop::check` (src/lib.rs:1): the full compare: `#[same(shop::check)] fn check_same() {}`; a difference: `#[change(shop::check)] fn check_change(r: Result<(), u8>) -> bool { … }` or `#[different(shop::check)] fn check_different() -> bool { … }`
+  changed lines: 5; stated: 0 (form: 0, sentence only: 0; 1 statement, 1 explain no line); for Semilla: 5; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 5 (3 statements); no proposal: 0 (0 hunks); changed nodes: 3 in 3 entries, 3 real edits, 0 not mapped; control-flow changes: 10 in entries (0 implicit), 0 in the section of R92.4-1
   what each statement proves:
   #[rewrite] fn err_is_unreachable at .semilla/intent/step.rs:3 (a1): false; only it explains 0 changed line(s)
   cause: no site by the syntax (R110.1-1): the old closure fits `shop::check` (src/lib.rs:-2), and the new code at this place does not fit the new closure: `shop::check` (src/lib.rs:3): the closure ends where the code has `}` (R129-2)
-  no proposal: 1 of 5 changed line(s) after the file
+  no proposal: 0 of 5 changed line(s) after the file
   real edits:
   item `shop::check`:
   ◆ f1 delete (Semilla; R90.2-3, 4 removed MIR elements): deleted statement `if r.is_err() { unsafe { core::hint::unreachable_unchecked() } }` at `shop::check/S0` [semantics · code different]
@@ -76,6 +74,12 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: … 1 more (semilla expand --step 0)
       equivalence: MIR changes
       ! unsafe code: the changed body has an `unsafe` block
+  ◆ f2 add (Semilla; R134-1, the kind of the edit by the syntax; the alignment gives no unique owner of the compiled elements of its body): added `let` `let result = r;` at `shop::check/S0` [semantics · code different]
+      proposed by Semilla, not confirmed by the agent: added code with no partner: a part of `shop::check`; Semilla found no partner; to confirm it: `s.inserted_in(after::shop::check, "let result = r;", "");`
+      affected bodies: shop::check (with 2 other edits of this body)
+      graph: no graph change of its own
+      equivalence: MIR changes
+      ! unsafe code: the changed body has an `unsafe` block
   ◆ f3 add (Semilla; R90.2-3, 1 new MIR element): added `unsafe` `unsafe { result.unwrap_unchecked() }` at `shop::check/S1` [semantics · code different]
       proposed by Semilla, not confirmed by the agent: a new shape of the control flow: points come in here (+1 call (`Result::<(), u8>::unwrap_unchecked`), +2 arrows) and other points go away at the same place (f1: −1 call (`Result::<(), u8>::is_err`), −1 branch (`r.is_err()`), −1 panic, −4 arrows); to confirm it: `s.inserted_in(after::shop::check, "unsafe { result.unwrap_unchecked() };", "");`
       affected bodies: shop::check (with 2 other edits of this body)
@@ -84,29 +88,8 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       control flow: + arrow entry (src/lib.rs:1) → call `Result::<(), u8>::unwrap_unchecked` (src/lib.rs:3)
       equivalence: MIR changes
       ! unsafe code: the changed body has an `unsafe` block
-  not mapped:
-  item `shop::check`:
-  ◆ f2 not mapped (Semilla; R90.6-1, the alignment gives no unique answer): added `let` `let result = r;` at `shop::check/S0` [semantics · code different]
-      remaining: not mapped: the alignment gives no unique answer (R90.6-1)
-      no template: the node has no MIR element inside it or around it on each side (a pattern or a binding is not an expression of the closure form)
-      affected bodies: shop::check (with 2 other edits of this body)
-      graph: no graph change of its own
-      equivalence: MIR changes
-      ! unsafe code: the changed body has an `unsafe` block
   cover: each of the 5 changed line(s) is in a fact
   map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
-  remaining diff (nothing explains these lines; each hunk has its cause and a statement that explains it):
-  --- a/src/lib.rs
-  +++ b/src/lib.rs
-  @@ -1,3 +1,4 @@ `shop::check`
-   pub fn check(r: Result<(), u8>) {
-  +    let result = r;
-       unsafe { result.unwrap_unchecked() };
-   }
-    cause (f2): not mapped: the alignment gives no unique answer (R90.6-1)
-    to explain it: the check did not decide if the behavior changes: if it changes, the form of the edit that its proposal prints (`to confirm it`; a text on Rust code is not a statement, R130-1); if it does not change, a `--same` fact (rename, move, or rewrite) that explains the edit (one statement for 3 places: f1, f2, f3)
-    to explain it: `#[same(shop::check)] fn check(r: Result<(), u8>) -> bool { after::shop::check(r) == before::shop::check(r) }`
-    to explain it: `s.inserted_in(after::shop::check, "let result = r;", "");`
   control flow: 1 body
     shop::check (src/lib.rs:1): graph changes: +1 call, −1 branch, −1 call, −1 panic, +2 arrows, −4 arrows; MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`

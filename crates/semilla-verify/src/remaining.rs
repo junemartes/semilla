@@ -277,6 +277,10 @@ pub(crate) fn apply(input: &StepInput, outcome: &mut StepOutcome) {
 struct Tie {
     items: BTreeSet<String>,
     candidates: Vec<String>,
+    /// [R134-4] True for a tie that the compiled code finds (a region of the compiled code, the
+    /// bindings of the compiled closures, the field maps of a pair from the compiled
+    /// signatures): it is a label of the entry, not its state.
+    compiled: bool,
 }
 
 /// The texts in back quotes of a line.
@@ -312,7 +316,10 @@ fn ties(report: &StepReport) -> Vec<Tie> {
             }
             out.push(tie);
         } else if let Some((head, rest)) = note.split_once(" show(s) as real edits: a tie of ") {
-            let mut tie = Tie::default();
+            let mut tie = Tie {
+                compiled: true,
+                ..Tie::default()
+            };
             if let Some(body) = rest
                 .split_once("one region of `")
                 .and_then(|(_, rest)| rest.split_once('`'))
@@ -337,7 +344,10 @@ fn ties(report: &StepReport) -> Vec<Tie> {
             // [R103.5-2] A tie of a pair of types: each candidate with its `#[relation]`.
             let parts = quoted(head);
             let [old, new] = parts.as_slice() else { continue };
-            let mut tie = Tie::default();
+            let mut tie = Tie {
+                compiled: true,
+                ..Tie::default()
+            };
             tie.items.insert(new.split('<').next().unwrap_or(new).to_string());
             for number in 1.. {
                 let marker = format!("the pair of types `{old}` → `{new}`: the statement of candidate {number} (");
@@ -354,7 +364,10 @@ fn ties(report: &StepReport) -> Vec<Tie> {
             let (Some(statement), Some(item)) = (parts.first(), parts.get(1)) else {
                 continue;
             };
-            let mut tie = Tie::default();
+            let mut tie = Tie {
+                compiled: true,
+                ..Tie::default()
+            };
             tie.items.insert(item.to_string());
             let template = template_of(&|other| other.contains(&format!("`{statement}`: the statement of the tie at `{item}`")));
             tie.candidates
@@ -747,7 +760,12 @@ fn states(trees: [&Workspace; 2], outcome: &mut StepOutcome, method: Option<bool
             ..Default::default()
         };
         let item = item_of(fact).map(str::to_string);
-        let tie = item.as_ref().and_then(|item| ties.iter().find(|tie| tie.items.contains(item)));
+        let tie = item
+            .as_ref()
+            .and_then(|item| ties.iter().find(|tie| !tie.compiled && tie.items.contains(item)));
+        let compiled_tie = item
+            .as_ref()
+            .and_then(|item| ties.iter().find(|tie| tie.compiled && tie.items.contains(item)));
         let mut state = if let Some((id, why, form)) = form_source(fact, &outcome.report, trees, lists.get(&index).map_or(&[], Vec::as_slice)) {
             EntryState {
                 state: form,
@@ -975,6 +993,11 @@ fn states(trees: [&Workspace; 2], outcome: &mut StepOutcome, method: Option<bool
                 },
             }
         };
+        // [R134-4] A tie of the compiled code is a label of the entry: the entry keeps the state of
+        // pass A, and the label names each candidate.
+        if let Some(tie) = compiled_tie {
+            state.label_tie(&tie.candidates);
+        }
         // [R106.4-3] A spotlight is a proposal with its cause; its reason confirms it only off Rust
         // code (R130-18: a spotlight of Rust code keeps no reason).
         if fact.spotlight && matches!(state.state, State::Derived | State::Proposed | State::Follows) {

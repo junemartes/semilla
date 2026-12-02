@@ -26,26 +26,21 @@ build check: passes (the build of the compiled check)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
   changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
-    MIR changes with no claim: `shop::quote` (src/lib.rs:1): the claim template of the node n1 of the AST map (semilla expand --step 0) [the AST map: 1 node(s) of its item not mapped (complete the intent file)]
-  changed lines: 4; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 4; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 2 (1 hunk); changed nodes: 4 in 3 entries, 1 real edits, 1 not mapped; control-flow changes: 2 in entries (1 implicit, 1 explained by the check of a transformation), 0 in the section of R92.4-1
-    n1 not mapped [R90.6-1]: changed expression `shop::quote/S0/pat` (src/lib.rs:2): not mapped in f1: `t` → `total`
-        template: #[same(shop::quote)] fn quote(n: u32, p: u32) -> bool { after::shop::quote(n, p) == before::shop::quote(n, p) }
+    MIR changes with no claim: `shop::quote` (src/lib.rs:1): the full compare: `#[same(shop::quote)] fn quote_same() {}`; a difference: `#[change(shop::quote)] fn quote_change(n: u32, p: u32) -> bool { … }` or `#[different(shop::quote)] fn quote_different() -> bool { … }`
+  changed lines: 4; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 4; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 4 (2 statements); no proposal: 0 (0 hunks); changed nodes: 4 in 3 entries, 2 real edits, 0 not mapped; control-flow changes: 2 in entries (1 implicit, 1 explained by the check of a transformation), 0 in the section of R92.4-1
   real edits:
   item `shop::quote`:
+  ◆ f1 replace (Semilla; R134-1, the kind of the edit by the syntax; the alignment gives no unique owner of the compiled elements of its body): changed pattern `t` → `total` at `shop::quote/S0/pat` [semantics · code different]
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.rewritten_in(after::shop::quote, |n: u32, p: u32| { let t = n * p; }, |n: u32, p: u32| { let total = n * p; }, "");`
+      affected bodies: shop::quote (with 1 other edit of this body)
+      graph: no graph change of its own
+      equivalence: equivalent alone (proved by equal MIR); the body: MIR changes
   ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): change condition `t > 100` → `total >= 100` at `shop::quote/S1/cond` [semantics · code different]
       proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed condition (`t > 100` → `total >= 100`)); to confirm it: `s.rewritten_in(after::shop::quote, |t: _| t > 100, |total: _| total >= 100, "");`
       affected bodies: shop::quote (with 1 other edit of this body)
       graph: same structure: 1 changed condition (`t > 100` → `total >= 100`)
       control flow: ~ branch `t > 100` → `total >= 100` (src/lib.rs:-3, src/lib.rs:3)
       equivalence: MIR changes alone; the body: MIR changes
-  not mapped:
-  item `shop::quote`:
-  ◆ f1 not mapped (Semilla; R90.6-1, the alignment gives no unique answer): changed pattern `t` → `total` at `shop::quote/S0/pat` [semantics · code different]
-      remaining: not mapped: the alignment gives no unique answer (R90.6-1)
-      no template: the node has no MIR element inside it or around it on each side (a pattern or a binding is not an expression of the closure form)
-      affected bodies: shop::quote (with 1 other edit of this body)
-      graph: no graph change of its own
-      equivalence: equivalent alone (proved by equal MIR); the body: MIR changes
   transformations:
   item `shop::quote`:
   ◆ f3 same code (Semilla; R90.2-1, equal MIR; 2 nodes): 2 site(s): changed path `t` → `total` [semantics · code equal]
@@ -55,28 +50,15 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       equivalence: equivalent alone (proved by equal MIR); the body: MIR changes
   cover: each of the 4 changed line(s) is in a fact
   map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
-  remaining diff (nothing explains these lines; each hunk has its cause and a statement that explains it):
-  --- a/src/lib.rs
-  +++ b/src/lib.rs
-  @@ -1,4 +1,4 @@ `shop::quote`
-   pub fn quote(n: u32, p: u32) -> u32 {
-  -    let t = n * p;
-  +    let total = n * p;
-       if total >= 100 { total - 5 } else { total }
-   }
-    cause (f1): not mapped: the alignment gives no unique answer (R90.6-1)
-    to explain it: the check did not decide if the behavior changes: if it changes, the form of the edit that its proposal prints (`to confirm it`; a text on Rust code is not a statement, R130-1); if it does not change, --same 'rewrite t > 100 => total >= 100', and a `--same` fact (rename, move, or rewrite) that explains each other edit (one statement for 2 places: f1, f2)
-    to explain it: `#[same(shop::quote)] fn quote(n: u32, p: u32) -> bool { after::shop::quote(n, p) == before::shop::quote(n, p) }`
-    to explain it: `s.rewritten_in(after::shop::quote, |n: u32, p: u32| { let t = n * p; }, |n: u32, p: u32| { let total = n * p; }, "");`
   control flow: 1 body
     shop::quote (src/lib.rs:1): same structure: 1 changed condition (`t > 100` → `total >= 100`); explained by f3 (1 graph change); MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 1 hunk(s), 2 of 4 changed line(s) with no proposal; 2 proposed by Semilla (1 statement) (`semilla remaining --step 0` prints it)
+remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no proposal; 4 proposed by Semilla (2 statements)
 === positions
+◆ f1 replace (Semilla; R134-1, the kind of the edit by the syntax; the alignment gives no unique owner of the compiled elements of its body): changed pattern `t` → `total` at `shop::quote/S0/pat` [semantics · code different]
+    lines: src/lib.rs:2, src/lib.rs:-2
 ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): change condition `t > 100` → `total >= 100` at `shop::quote/S1/cond` [semantics · code different]
     lines: src/lib.rs:3, src/lib.rs:-3
-◆ f1 not mapped (Semilla; R90.6-1, the alignment gives no unique answer): changed pattern `t` → `total` at `shop::quote/S0/pat` [semantics · code different]
-    lines: src/lib.rs:2, src/lib.rs:-2
 ◆ f3 same code (Semilla; R90.2-1, equal MIR; 2 nodes): 2 site(s): changed path `t` → `total` [semantics · code equal]
     lines: src/lib.rs:3, src/lib.rs:-3

@@ -1940,6 +1940,10 @@ impl PassB {
             })
             .collect();
         self.failing.insert(case.to_string(), kinds.join(", "));
+        // A case of the known list prints its differences, so that a run of the case shows them.
+        if known {
+            println!("{case}: property 20 (known):\n    {}", differences.join("\n    "));
+        }
         (!known && !write).then(|| {
             format!(
                 "pass B changes pass A (R106.11-1; the step with `--fast` against the step):\n    {}",
@@ -2475,8 +2479,8 @@ fn checked_entries(output: &str, state: &str, problems: &mut Vec<String>) -> BTr
                 || rest.starts_with(&format!("{kind}, syntax only ("))
                 || rest.starts_with(&format!("{kind}, the order can matter ("))
         });
-        // [R92.4-1] [R92.3-1] [R94.1-1] [R95.1-1] [R97.3-1] [R103.4-1] [R110.6-3] [R120.7-1] [R123-3] The rules of
-        // designs 92, 94, 95, 97, 103, 110, 120, and 123 check an entry too.
+        // [R92.4-1] [R92.3-1] [R94.1-1] [R95.1-1] [R97.3-1] [R103.4-1] [R110.6-3] [R120.7-1] [R123-3] [R134-1] The rules
+        // of designs 92, 94, 95, 97, 103, 110, 120, 123, and 134 check an entry too.
         let checked = rest.split_once("): ").is_some_and(|(head, _)| {
             head.contains("; R90.")
                 || head.contains("; R92.")
@@ -2489,6 +2493,7 @@ fn checked_entries(output: &str, state: &str, problems: &mut Vec<String>) -> BTr
                 || head.contains("; R111.")
                 || head.contains("; R120.")
                 || head.contains("; R123-")
+                || head.contains("; R134-")
                 || head.split_once("; the same check as ").is_some_and(|(_, id)| {
                     named.insert(id.split([';', ' ']).next().unwrap_or("").to_string());
                     true

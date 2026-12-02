@@ -82,7 +82,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   changed lines: 10; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 10; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 10 (2 statements); no proposal: 0 (0 hunks); changed nodes: 1 in 3 entries, 1 real edits, 0 not mapped; control-flow changes: 11 in entries (8 implicit), 0 in the section of R92.4-1
   real edits:
   item `depot::list::extra`:
-  ◆ f2 replace (Semilla; R90.6-1, test code with no unique alignment; no claim names test code (R79.3-2)): changed literal `40` → `41` at `depot::list::extra/S0/init/rhs` [semantics · code different]
+  ◆ f2 replace (Semilla; R134-1, the kind of the edit by the syntax; the alignment gives no unique owner of the compiled elements of its body): changed literal `40` → `41` at `depot::list::extra/S0/init/rhs` [semantics · code different]
       proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 6 point(s) come in (graph: +1 body, +2 overflow checks (implicit), +2 panics (implicit), +1 return, +5 arrows (4 implicit)); to confirm it: `s.rewritten(|| 40, || 41, "");`
       affected bodies: depot::list::extra
       graph: +1 body, +2 overflow checks (implicit), +2 panics (implicit), +1 return, +5 arrows (4 implicit)
@@ -103,7 +103,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
 
 remaining diff: 0 hunk(s), 0 of 10 changed line(s) with no proposal; 10 proposed by Semilla (2 statements)
 === positions
-◆ f2 replace (Semilla; R90.6-1, test code with no unique alignment; no claim names test code (R79.3-2)): changed literal `40` → `41` at `depot::list::extra/S0/init/rhs` [semantics · code different]
+◆ f2 replace (Semilla; R134-1, the kind of the edit by the syntax; the alignment gives no unique owner of the compiled elements of its body): changed literal `40` → `41` at `depot::list::extra/S0/init/rhs` [semantics · code different]
     lines: benches/list.rs:-7, src/list.rs:17
 ◆ f3 move (Semilla; R92.4-1, a line of the public API of a pair; the pair check holds (R90.2-5)): public API: a different crate can now use `depot::list::extra` [move · no code]
     no position

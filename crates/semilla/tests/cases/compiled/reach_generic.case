@@ -76,11 +76,11 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       MIR changes with no claim: `<shop::Food as shop::Tax>::rate` (src/lib.rs:8): the full compare: `#[same(<shop::Food as shop::Tax>::rate)] fn rate_same() {}`; a difference: `#[change(<shop::Food as shop::Tax>::rate)] fn rate_change() -> bool { … }` or `#[different(<shop::Food as shop::Tax>::rate)] fn rate_different() -> bool { … }`
   changed lines: 2; stated: 0 (form: 0, sentence only: 0; 2 statements, 2 explain no line); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
   what each statement proves:
-  #[same(shop::charge)] fn same_0 at .semilla/intent/step.rs:3 (i1): the form holds; only it explains 0 changed line(s)
+  #[same(shop::charge)] fn same_0 at .semilla/intent/step.rs:3 (i1): stated; only it explains 0 changed line(s)
   check: the claim is proved (equivalent by equal MIR)
   judgment: equal code (the compare proves the two versions equal: equivalent by equal MIR)
-  #[same(shop::food_bill)] fn same_1 at .semilla/intent/step.rs:6 (i2): false; only it explains 0 changed line(s)
-  cause: for n = 1: before returns 5, after returns 6 (suggested test `semilla_test_food_bill_3f08e7`)
+  #[same(shop::food_bill)] fn same_1 at .semilla/intent/step.rs:6 (i2): stated; only it explains 0 changed line(s)
+  check: the anchors of the claim place it (R134-3); the compiled check: the claim is false
   judgment: different: for n = 1: before returns 5, after returns 6 (suggested test `semilla_test_food_bill_3f08e7`)
   no proposal: 0 of 2 changed line(s) after the file
   real edits:

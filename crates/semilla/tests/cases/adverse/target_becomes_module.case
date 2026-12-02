@@ -53,7 +53,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   changed lines: 9; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 9; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 9 (3 statements); no proposal: 0 (0 hunks); changed nodes: 2 in 4 entries, 1 real edits, 0 not mapped; control-flow changes: 3 in entries (0 implicit), 0 in the section of R92.4-1
   real edits:
   item `depot::extra::value`:
-  ◆ f2 replace (Semilla; R90.6-1, test code with no unique alignment; no claim names test code (R79.3-2)): changed literal `1` → `2` at `depot::extra::value/tail/rhs` [semantics · code different]
+  ◆ f2 replace (Semilla; R134-1, the kind of the edit by the syntax; the alignment gives no unique owner of the compiled elements of its body): changed literal `1` → `2` at `depot::extra::value/tail/rhs` [semantics · code different]
       proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 2 point(s) come in (graph: +1 body, +1 return, +1 arrow); to confirm it: `s.rewritten(|| 1, || 2, "");`
       affected bodies: depot::extra::value
       graph: +1 body, +1 return, +1 arrow
@@ -81,7 +81,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
 
 remaining diff: 0 hunk(s), 0 of 9 changed line(s) with no proposal; 9 proposed by Semilla (3 statements)
 === positions
-◆ f2 replace (Semilla; R90.6-1, test code with no unique alignment; no claim names test code (R79.3-2)): changed literal `1` → `2` at `depot::extra::value/tail/rhs` [semantics · code different]
+◆ f2 replace (Semilla; R134-1, the kind of the edit by the syntax; the alignment gives no unique owner of the compiled elements of its body): changed literal `1` → `2` at `depot::extra::value/tail/rhs` [semantics · code different]
     lines: src/extra.rs:3, tests/extra.rs:-3
 ◆ f4 move (Semilla; R92.4-1, a line of the public API of a pair; the pair check holds (R90.2-5)): public API: a different crate can now use `depot::extra::value` [move · no code]
     no position

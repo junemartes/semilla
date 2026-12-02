@@ -58,12 +58,12 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
       not explained by its claims: `depot::pick` (src/lib.rs:1): MIR changes
   changed lines: 4; stated: 0 (form: 0, sentence only: 0; 2 statements, 2 explain no line); for Semilla: 4; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 4 (2 statements); no proposal: 0 (0 hunks); changed nodes: 2 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 9 in entries (5 implicit), 0 in the section of R92.4-1
   what each statement proves:
-  #[same(depot::pick)] fn same_0 at .semilla/intent/step.rs:3 (i1): false; only it explains 0 changed line(s)
-  cause: for x = 4: before returns Some(4), after returns None (suggested test `semilla_test_pick_186e34`)
+  #[same(depot::pick)] fn same_0 at .semilla/intent/step.rs:3 (i1): stated; only it explains 0 changed line(s)
+  check: the anchors of the claim place it (R134-3); the compiled check: the claim is false
   judgment: different: for x = 4: before returns Some(4), after returns None (suggested test `semilla_test_pick_186e34`)
   causes: control flow: 1 changed condition (`x > 3` → `x > 4`); 0 indirect difference(s) name it as a possible cause
-  #[same(depot::add)] fn same_1 at .semilla/intent/step.rs:6 (i2): false; only it explains 0 changed line(s)
-  cause: in dev: for a = 23, b = 4294967275: before panics (overflow add), after returns 2 (suggested test `semilla_test_add_ca9b2b`)
+  #[same(depot::add)] fn same_1 at .semilla/intent/step.rs:6 (i2): stated; only it explains 0 changed line(s)
+  check: the anchors of the claim place it (R134-3); the compiled check: the claim is false
   judgment: different: in dev: for a = 23, b = 4294967275: before panics (overflow add), after returns 2 (suggested test `semilla_test_add_ca9b2b`)
   causes: hidden effects: −1 overflow check (implicit), −1 panic (implicit), −3 arrows (implicit); control flow: +1 call (`num::<impl u32>::wrapping_add`), +2 arrows; 0 indirect difference(s) name it as a possible cause
   no proposal: 0 of 4 changed line(s) after the file

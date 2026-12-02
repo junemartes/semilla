@@ -43,32 +43,21 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
     ✗ false: i1 `#[rewrite(shop::f)] fn swap()`: the check of `--same 'rewrite fn swap in .semilla/intent/step.rs'` fails (fact a1 of the agent: false: no site by the syntax (R110.1-1): the old closure fits no changed node of the scope; nearest: `shop::f` (src/lib.rs:-2): the tokens of the closure fit in order, and its nodes do not fit (R129-2))
     changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
       MIR changes with no claim: `shop::f` (src/lib.rs:1): the full compare: `#[same(shop::f)] fn f_same() {}`; a difference: `#[change(shop::f)] fn f_change(x: u32, y: u32) -> bool { … }` or `#[different(shop::f)] fn f_different() -> bool { … }`
-  changed lines: 2; stated: 0 (form: 0, sentence only: 0; 1 statement, 1 explain no line); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 0 (0 statements); no proposal: 2 (1 hunk); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
+  changed lines: 2; stated: 0 (form: 0, sentence only: 0; 1 statement, 1 explain no line); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
   what each statement proves:
   #[rewrite(shop::f)] fn swap at .semilla/intent/step.rs:3 (a1): false; only it explains 0 changed line(s)
   cause: no site by the syntax (R110.1-1): the old closure fits no changed node of the scope; nearest: `shop::f` (src/lib.rs:-2): the tokens of the closure fit in order, and its nodes do not fit (R129-2)
-  no proposal: 2 of 2 changed line(s) after the file
+  no proposal: 0 of 2 changed line(s) after the file
   real edits:
   item `shop::f`:
   ◆ f1 replace (Semilla; R90.2-2, 2 changed MIR elements): changed expression `(x ^ y).rotate_left(3)` → `(y ^ x).rotate_left(3) | 1` at `shop::f/tail` [semantics · code different]
-      remaining: a tie: 1 candidates for one pair, and no statement decides it
+      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); the compiled code gives a tie of 1 candidate(s) (R134-4): two bindings of `#[rewrite] fn swap` fit one site of `shop::f`: `#[rewrite(after::shop::f)] fn f_rewrite() { (|x: u32, y: u32| (x ^ y), |x: u32, y: u32| (y ^ x)) }`
+      to confirm it: `s.rewritten_in(after::shop::f, |x: u32, y: u32| (x ^ y).rotate_left(3), |y: u32, x: u32| (y ^ x).rotate_left(3) | 1, "");`
       affected bodies: shop::f
       graph: same graph (the edit keeps the control flow)
       equivalence: MIR changes
   cover: each of the 2 changed line(s) is in a fact
   map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
-  remaining diff (nothing explains these lines; each hunk has its cause and a statement that explains it):
-  --- a/src/lib.rs
-  +++ b/src/lib.rs
-  @@ -1,3 +1,3 @@ `shop::f`
-   pub fn f(x: u32, y: u32) -> u32 {
-  -    (x ^ y).rotate_left(3)
-  +    (y ^ x).rotate_left(3) | 1
-   }
-    cause (f1): a tie: 1 candidates for one pair, and no statement decides it
-    nearest statement: i1 `#[rewrite(shop::f)] fn swap()`: false (a claim that is not proved does not state the entry)
-    to explain it: two bindings of `#[rewrite] fn swap` fit one site of `shop::f`: `#[rewrite(after::shop::f)] fn f_rewrite() { (|x: u32, y: u32| (x ^ y), |x: u32, y: u32| (y ^ x)) }`
-    to explain it: `s.rewritten_in(after::shop::f, |x: u32, y: u32| (x ^ y).rotate_left(3), |y: u32, x: u32| (y ^ x).rotate_left(3) | 1, "");`
   control flow: 1 body
     shop::f (src/lib.rs:1): same graph (the edit keeps the control flow); MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
