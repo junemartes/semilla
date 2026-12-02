@@ -2,4 +2,3 @@
 # (`semilla step --fast`), the entries, the owners, or the remaining diff differ. Only a
 # write run adds a case; a case that passes must leave the list. After `#`: the kinds of
 # the differences (the count of the nodes, the owners, the entries, the remaining diff).
-map102/intent_error_last_line  # result
