@@ -21,9 +21,8 @@ impl Reversed {
 
     fn entry(&mut self, entry: &Entry) -> Entry {
         match entry {
-            Entry::Files { paths, to, line, body } => Entry::Files {
+            Entry::Files { paths, line, body } => Entry::Files {
                 paths: paths.clone(),
-                to: to.clone(),
                 line: *line,
                 body: self.list(body),
             },
@@ -98,6 +97,12 @@ impl Reversed {
             Op::AddFile { path, body: Some(body) } => Op::AddFile {
                 path,
                 body: Some(self.list(&body)),
+            },
+            Op::MoveFile { from, to, changed, inner } => Op::MoveFile {
+                from,
+                to,
+                changed,
+                inner: self.list(&inner),
             },
             other => other,
         }

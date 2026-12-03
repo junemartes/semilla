@@ -84,7 +84,7 @@ impl Eval<'_> {
             Some((target.new_file.clone(), Scope::of_range(self.new_src(target)?, lo, hi)))
         });
         let target = target?;
-        let named = into.last().map_or_else(String::new, |name| format!("{} {}", name.kind, name.name.trim()));
+        let named = into.last().map_or_else(String::new, ScopeName::text);
         let (file, scope) = twin.ok_or_else(|| {
             format!(
                 "the new tree has no node of the moved code in {named}: the moved code with the edits of its inner statements must be one node there"
@@ -344,7 +344,7 @@ impl Eval<'_> {
         path.push(ScopeName::plain(&name.kind, &name.name));
         let found = Eval::path_items(src, scope, &path);
         let [one] = found.as_slice() else {
-            let shown: Vec<String> = path.iter().rev().map(|name| format!("{} {}", name.kind, name.name.trim())).collect();
+            let shown: Vec<String> = path.iter().rev().map(ScopeName::text).collect();
             return Err(format!(
                 "the new tree has {} items `{}` in \"{}\"; one is needed",
                 found.len(),
@@ -387,7 +387,8 @@ impl Eval<'_> {
                 })
             })
             .collect();
-        let shown: Vec<String> = path.iter().map(|name| format!("{} {}", name.kind, name.name.trim())).collect();
+        // The chain in the order of the statement: the target first, then its scopes.
+        let shown: Vec<String> = path.iter().rev().map(ScopeName::text).collect();
         match found.as_slice() {
             [one] => Ok(one.clone()),
             _ => Err(format!(

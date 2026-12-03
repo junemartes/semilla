@@ -174,6 +174,24 @@ impl Origin {
 
     /// True if two origins share a token of the new tree that both statements write: a node
     /// inside a range that the other statement leaves open for a move is no shared node.
+    /// The reason why a statement that adds this node is false when statement `other` adds
+    /// node `outer` that overlaps it. A node inside a node that a statement adds whole is no
+    /// site of a second `add`.
+    pub(crate) fn twin_text(&self, outer: &Origin, other: usize) -> String {
+        let inside = outer.lo <= self.lo && self.hi <= outer.hi && (outer.lo, outer.hi) != (self.lo, self.hi);
+        if inside {
+            format!(
+                "its node of new line {} lies inside the node of new line {} that statement {other} adds whole, and a node inside an added node is no site of an `add`: leave this statement out, or add the outer node in parts",
+                self.line, outer.line
+            )
+        } else {
+            format!(
+                "it adds the node of new line {} that statement {other} adds too; one statement must add it",
+                self.line
+            )
+        }
+    }
+
     pub(crate) fn overlaps(&self, other: &Origin) -> bool {
         let open = |a: &Origin, b: &Origin| a.open.iter().any(|(lo, hi)| *lo <= b.lo && b.hi <= *hi);
         self.file == other.file && self.lo < other.hi && other.lo < self.hi && !open(self, other) && !open(other, self)

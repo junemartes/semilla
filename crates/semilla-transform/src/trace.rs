@@ -112,17 +112,21 @@ pub(crate) struct Build<'a> {
 
 impl Build<'_> {
     pub(crate) fn map(&self) -> Map {
-        let rust = |files: &Files| -> BTreeMap<String, Source> {
+        // A source that the apply parsed from the same text is taken as it is.
+        let rust = |files: &Files, parsed: &BTreeMap<String, Source>| -> BTreeMap<String, Source> {
             files
                 .texts
                 .iter()
                 .filter(|(path, _)| FileDiff::is_rust(path))
-                .map(|(path, text)| (path.clone(), Source::parse(text)))
+                .map(|(path, text)| {
+                    let source = parsed.get(path).filter(|source| source.tokens.text == *text);
+                    (path.clone(), source.map_or_else(|| Source::parse(text), Source::clone))
+                })
                 .collect()
         };
         let mut map = Map {
-            old: rust(self.old),
-            new: rust(self.new),
+            old: rust(self.old, &self.outcome.sources.0),
+            new: rust(self.new, &self.outcome.sources.1),
             toks: BTreeMap::new(),
             images: BTreeMap::new(),
             deleters: BTreeMap::new(),

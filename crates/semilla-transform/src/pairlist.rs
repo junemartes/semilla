@@ -49,6 +49,9 @@ pub struct Pair {
     pub changed: bool,
     /// For a changed pair: true when tokens outside its child elements change.
     pub own: bool,
+    /// For a moved pair whose file only gets a new path: the number of the statement
+    /// `file "A" => "B"` or `folder "A" => "B"` that moves the file.
+    pub with_file: Option<usize>,
     /// True when the pair has a removed element and an added element with equal tokens under
     /// two parents, below the limit of a pair across parents.
     pub small: bool,
@@ -114,6 +117,7 @@ impl Pairs {
             kind: record.kind,
             changed: record.changed,
             own: record.own,
+            with_file: record.with_file,
             small: self.small.iter().any(|(old, new)| record.old.contains(old) || record.new.contains(new)),
             depth,
             statements: record

@@ -37,6 +37,12 @@ pub(crate) struct Trees {
     /// The paths of each file of the old tree and of the new tree.
     pub(crate) old_files: BTreeSet<String>,
     pub(crate) new_files: BTreeSet<String>,
+    /// The statement of each old file that a `file "A" => "B"` or a `folder` statement moves.
+    pub(crate) file_moves: BTreeMap<String, usize>,
+    /// The old folder, the new folder, and the statement of each `folder` statement.
+    pub(crate) folders: Vec<(String, String, usize)>,
+    /// The files that `remove file` names: a folder move does not move them.
+    pub(crate) removed_files: BTreeSet<String>,
 }
 
 /// One site of a statement: the file and the line.
@@ -159,7 +165,7 @@ impl<'a> Eval<'a> {
     fn entry(&mut self, entry: &Entry, ctx: &[Place]) {
         match entry {
             Entry::Files { paths, line, body, .. } => self.files(paths, *line, body),
-            Entry::In { scope, line, body } => match self.find_in(scope, ctx) {
+            Entry::In { scope, line, body } => match self.narrow(&scope.within, ctx).and_then(|places| self.find_in(scope, &places)) {
                 Ok(places) => self.entries(body, &places),
                 Err(message) => self.fail_all(
                     body,
@@ -173,6 +179,8 @@ impl<'a> Eval<'a> {
     }
 
     fn files(&mut self, paths: &[String], line: usize, body: &[Entry]) {
+        let paths: Vec<String> = paths.iter().map(|path| self.trees.old_path(path).to_string()).collect();
+        let paths = paths.as_slice();
         if paths.iter().all(|path| self.trees.added.contains(path)) {
             self.deferred.push((paths.to_vec(), line, body.to_vec()));
             return;
@@ -232,9 +240,15 @@ impl<'a> Eval<'a> {
         if let Some(outer) = self.outer.last() {
             self.parents.insert(stmt.id, *outer);
         }
-        self.outer.push(stmt.id);
+        // A file move is the scope of its inner statements, not a hole around them.
+        let scope_only = matches!(stmt.op, crate::intent::Op::MoveFile { .. });
+        if !scope_only {
+            self.outer.push(stmt.id);
+        }
         let done = self.edits_of(stmt, ctx);
-        self.outer.pop();
+        if !scope_only {
+            self.outer.pop();
+        }
         match done {
             Ok((edits, sites)) => {
                 self.record(stmt, Outcome::Sites(sites));

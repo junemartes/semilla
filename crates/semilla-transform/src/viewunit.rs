@@ -202,8 +202,10 @@ impl View<'_> {
 
     /// The diff of a file that is not Rust that a statement names.
     pub(crate) fn not_rust(&mut self, stmt: &Stmt, indent: usize) {
-        let (Op::ChangeFile(path) | Op::RemoveFile(path) | Op::AddFile { path, .. }) = &stmt.op else {
-            return;
+        let (path, to) = match &stmt.op {
+            Op::ChangeFile(path) | Op::RemoveFile(path) | Op::AddFile { path, .. } => (path, path),
+            Op::MoveFile { from, to, changed: true, .. } => (from, to),
+            _ => return,
         };
         let rust = self.review.pairs.map.old.contains_key(path) || self.review.pairs.map.new.contains_key(path);
         if rust {
@@ -212,7 +214,7 @@ impl View<'_> {
         self.files.insert(path.clone());
         let empty = Vec::new();
         let a = self.lines.get(&(true, path.clone())).unwrap_or(&empty);
-        let b = self.lines.get(&(false, path.clone())).unwrap_or(&empty);
+        let b = self.lines.get(&(false, to.clone())).unwrap_or(&empty);
         let hunks = LineDiff { old: (a, 1), new: (b, 1) }.hunks();
         self.counts.changed.0 += hunks.iter().filter(|line| line.is_change('-')).count();
         self.counts.changed.1 += hunks.iter().filter(|line| line.is_change('+')).count();

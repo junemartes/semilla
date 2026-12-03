@@ -32,6 +32,8 @@ pub(crate) struct Measure {
     /// The removed elements with an equal added element under a different parent, below the
     /// limit of tokens of a pair across parents.
     pub(crate) small: usize,
+    /// The units that move only with their file (`file "A" => "B"`, `folder`).
+    pub(crate) with_file: usize,
 }
 
 impl Kind {
@@ -71,6 +73,7 @@ impl Pairs {
             Kind::Group => measure.groups.push((record.old.len(), record.new.len())),
             Kind::Added => measure.added += 1,
             Kind::Removed => measure.removed += 1,
+            Kind::Moved if record.with_file.is_some() => measure.with_file += 1,
             Kind::Moved => measure.moved += 1,
             Kind::Copied => measure.copied += 1,
             Kind::Kept => {}
@@ -165,7 +168,11 @@ impl Measure {
             self.uncovered,
             self.coarse.0,
             self.coarse.1
-        ) + &if self.small > 0 {
+        ) + &if self.with_file > 0 {
+            format!("{} units move only with their file\n", self.with_file)
+        } else {
+            String::new()
+        } + &if self.small > 0 {
             format!(
                 "{} small elements are removed and added with equal tokens; say `move` where the code moved\n",
                 self.small
@@ -180,7 +187,8 @@ impl Measure {
 pub(crate) struct PairText;
 
 impl PairText {
-    /// One line for each pair; a run of kept pairs under the same two parents is one line.
+    /// One line for each pair; a run of kept pairs under the same two parents is one line, and
+    /// so is a run of pairs that move only with their file by the same statements.
     pub(crate) fn of(pairs: &[Pair]) -> String {
         let mut out = String::new();
         let mut kept: Option<(usize, Pair)> = None;
@@ -192,8 +200,10 @@ impl PairText {
     }
 
     fn line(pair: &Pair, (kept, out): (&mut Option<(usize, Pair)>, &mut String)) {
-        if pair.kind == Kind::Kept {
-            let joins = kept.as_ref().is_some_and(|(_, run)| PairText::parents(run) == PairText::parents(pair));
+        if pair.kind == Kind::Kept || pair.with_file.is_some() {
+            let joins = kept.as_ref().is_some_and(|(_, run)| {
+                PairText::parents(run) == PairText::parents(pair) && run.with_file == pair.with_file && run.statements == pair.statements
+            });
             if let (true, Some((count, run))) = (joins, kept.as_mut()) {
                 *count += 1;
                 run.old.extend(pair.old.clone());
@@ -222,6 +232,9 @@ impl PairText {
     /// One line: the kind, the two sides, the statements.
     fn describe(pair: &Pair, count: usize) -> String {
         let mut head = pair.kind.word().to_string();
+        if pair.with_file.is_some() {
+            head.push_str(" with its file");
+        }
         if count > 1 {
             let _ = write!(head, " x{count}");
         }

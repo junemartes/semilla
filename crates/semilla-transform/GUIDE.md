@@ -64,10 +64,10 @@ step "Why the change is made." {                 // a step holds statements for 
     comment "part of the old text" => "// the new text"       // a whole comment; "" removes it
     move comment "part" to before { fn b … }    // the one plain comment that holds it, whole
     file "src/a.rs", "src/b.rs" { … }            // the statements apply in these files only
-    in fn get { … }   in impl { D for G } { … }   in macro m { … }   in file "P" { … }   // a scope
+    in fn get { … }   in fn f in impl { D for G } { … }   in macro m { … }   in file "P" { … }   // a scope
 }
 add file "src/new.rs"      remove file "src/old.rs"      file "src/a.rs" => "src/b.rs" { … }
-file "Cargo.toml" changed                         // a changed file that is not Rust
+file "Cargo.toml" changed   file "a/G.md" => "b/G.md" changed   folder "a" => "b"   // not Rust; each file under a/
 ```
 
 - A target, and an item of `remove`, `replace`, `doc`, `inline`, `copy`, `move fn`, takes scopes
@@ -140,7 +140,8 @@ file "Cargo.toml" changed                         // a changed file that is not 
   that code (a note says so); if each site is such code, the statement is false ("no effect").
 - In an extract, the head of the new item comes from the new tree and its body is the moved
   run; inner statements change it. In a scope that `add` makes (`add impl`), the run fills it.
-- A move whose code stays is false. `add file "P"` and a `move` into P conflict. Order never counts.
+- A move whose code stays is false. `add file "P"` and a `move` into P conflict. Order never counts. A new file that a statement names (`in file "P"`, a target `… in file "P"`, `doc file "P"`) starts empty.
+  A file in a moved folder keeps its own statements: name it by its old path or its new path.
 - A new statement in the body that an extract fills in a new impl: `add { S } after { OLD }`.
 
 ## How to read `check`

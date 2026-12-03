@@ -42,6 +42,15 @@ pub(crate) struct ScopeName {
 }
 
 impl ScopeName {
+    /// The kind and the name as a statement writes them: `fn x`, `impl { H }`.
+    pub(crate) fn text(&self) -> String {
+        if self.kind == "impl" {
+            format!("impl {{ {} }}", self.name.trim())
+        } else {
+            format!("{} {}", self.kind, self.name.trim())
+        }
+    }
+
     /// A name with no scopes.
     pub(crate) fn plain(kind: &str, name: &str) -> ScopeName {
         ScopeName {
@@ -139,6 +148,19 @@ pub(crate) enum Op {
     },
     /// A file that is not Rust and that changed.
     ChangeFile(String),
+    /// A file that gets a new path: `file "A" => "B" { inner }`. The inner statements apply in
+    /// the file; a file that is not Rust takes `changed` in place of them when its bytes change.
+    MoveFile {
+        from: String,
+        to: String,
+        changed: bool,
+        inner: Vec<Entry>,
+    },
+    /// Each file under folder A gets the same path under folder B: `folder "A" => "B"`.
+    MoveFolder {
+        from: String,
+        to: String,
+    },
     /// A rename of each name token in the scope; with a kind, only the tokens whose place
     /// can name that kind (`rename mod x => y`).
     Rename {
@@ -178,10 +200,9 @@ pub(crate) struct Stmt {
 /// One entry of an intent file.
 #[derive(Clone, Debug)]
 pub(crate) enum Entry {
-    /// The statements of `body` apply in each file of `paths`. `to` renames the one file.
+    /// The statements of `body` apply in each file of `paths`.
     Files {
         paths: Vec<String>,
-        to: Option<String>,
         line: usize,
         body: Vec<Entry>,
     },
@@ -233,7 +254,8 @@ impl Op {
             | Op::Wrap { inner, .. }
             | Op::Copy { inner, .. }
             | Op::Extract { inner, .. }
-            | Op::Inline { inner, .. } => inner,
+            | Op::Inline { inner, .. }
+            | Op::MoveFile { inner, .. } => inner,
             Op::AddFile { body: Some(body), .. } => body,
             _ => &[],
         }
@@ -241,7 +263,7 @@ impl Op {
 }
 
 const STARTS: &[&str] = &[
-    "file", "in", "step", "replace", "rewrite", "remove", "add", "move", "rename", "comment", "copy", "text", "inline", "doc", "wrap",
+    "file", "folder", "in", "step", "replace", "rewrite", "remove", "add", "move", "rename", "comment", "copy", "text", "inline", "doc", "wrap",
 ];
 pub(crate) const KINDS: &[&str] = &[
     "fn", "struct", "enum", "union", "trait", "mod", "const", "static", "type", "macro", "impl",
@@ -416,6 +438,7 @@ impl Parser {
         let word = self.src.tokens.toks[i].text.clone();
         match word.as_str() {
             "file" => self.file(i + 1),
+            "folder" => self.stmt(i, word),
             "in" if self.is(i + 1, "file") => self.file(i + 2),
             "in" => self.scope(i + 1),
             "step" => {
@@ -442,13 +465,37 @@ impl Parser {
             let span = self.span(i, next + 1);
             return Ok((Entry::Stmt(Stmt { id, line, word, op, span }), next + 1));
         }
-        let (to, next) = match self.arrow(next) {
-            Ok(after) if paths.len() == 1 => self.string(after).map(|(to, end)| (Some(to), end))?,
-            Ok(_) => return Err("a rename `file \"A\" => \"B\"` takes one file".to_string()),
-            Err(_) => (None, next),
-        };
+        if let Ok(after) = self.arrow(next) {
+            let [from] = paths.as_slice() else {
+                return Err("a move `file \"A\" => \"B\"` takes one file".to_string());
+            };
+            return self.move_file(i, from.clone(), after);
+        }
         let (body, end) = self.body(next)?;
-        Ok((Entry::Files { paths, to, line, body }, end))
+        Ok((Entry::Files { paths, line, body }, end))
+    }
+
+    /// The statement `file "A" => "B"` after its `=>`: a block of inner statements, the word
+    /// `changed`, or nothing. Its number comes before the numbers of its inner statements.
+    fn move_file(&mut self, i: usize, from: String, after: usize) -> Parsed<Entry> {
+        let line = self.line(i);
+        let id = self.next_id;
+        self.next_id += 1;
+        let parsed = self.string(after).and_then(|(to, next)| {
+            if self.is(next, "changed") {
+                return Ok((to, true, Vec::new(), next + 1));
+            }
+            let (inner, end) = self.inner(next)?;
+            Ok((to, false, inner, end))
+        });
+        if parsed.is_err() {
+            self.next_id = id;
+        }
+        let (to, changed, inner, end) = parsed?;
+        let op = Op::MoveFile { from, to, changed, inner };
+        let span = self.span(i.saturating_sub(1), end);
+        let word = "file move".to_string();
+        Ok((Entry::Stmt(Stmt { id, line, word, op, span }), end))
     }
 
     /// One or more paths: `"a.rs", "b.rs"`.
@@ -513,15 +560,19 @@ impl Parser {
         }
     }
 
+    /// One scope after an `in`: `file "P"` or a target.
+    fn outer(&self, i: usize) -> Parsed<ScopeName> {
+        if self.is(i, "file") {
+            self.string(i + 1).map(|(path, end)| (ScopeName::plain("file", &path), end))
+        } else {
+            self.target(i)
+        }
+    }
+
     /// The scopes after the target that starts at token `i` and ends before token `next`.
     fn within(&self, mut target: ScopeName, (i, mut next): (usize, usize)) -> Parsed<ScopeName> {
         while self.is(next, "in") {
-            let file = self.is(next + 1, "file");
-            let (outer, end) = if file {
-                self.string(next + 2).map(|(path, end)| (ScopeName::plain("file", &path), end))?
-            } else {
-                self.target(next + 1)?
-            };
+            let (outer, end) = self.outer(next + 1)?;
             if self.is(end, "{") && self.line(next) != self.line(i) {
                 break;
             }
@@ -531,8 +582,15 @@ impl Parser {
         Ok((target, next))
     }
 
+    /// An `in` entry: a target with the same chain of scopes as the target of a statement
+    /// (`in fn f in impl { T } { … }`), then its block.
     fn scope(&mut self, i: usize) -> Parsed<Entry> {
-        let (scope, next) = self.target(i)?;
+        let (mut scope, mut next) = self.target(i)?;
+        while self.is(next, "in") {
+            let (outer, end) = self.outer(next + 1)?;
+            scope.within.insert(0, outer);
+            next = end;
+        }
         let (body, end) = self.body(next)?;
         let line = self.line(i);
         Ok((Entry::In { scope, line, body }, end))
@@ -616,11 +674,7 @@ impl Parser {
                 let (to, mut next) = self.name(self.word(next, "to")?)?;
                 let mut within = Vec::new();
                 while self.is(next, "in") {
-                    let (outer, end) = if self.is(next + 1, "file") {
-                        self.string(next + 2).map(|(path, end)| (ScopeName::plain("file", &path), end))?
-                    } else {
-                        self.target(next + 1)?
-                    };
+                    let (outer, end) = self.outer(next + 1)?;
                     if self.is(end, "{") {
                         break;
                     }
@@ -634,6 +688,11 @@ impl Parser {
                 let (from, next) = self.string(i)?;
                 let (to, end) = self.string(self.arrow(next)?)?;
                 Ok((Op::Text { from, to }, end))
+            }
+            "folder" => {
+                let (from, next) = self.string(i)?;
+                let (to, end) = self.string(self.arrow(next)?)?;
+                Ok((Op::MoveFolder { from, to }, end))
             }
             "rename" => {
                 let text = |k: usize| self.src.tokens.toks.get(k).map_or("", |tok| tok.text.as_str());

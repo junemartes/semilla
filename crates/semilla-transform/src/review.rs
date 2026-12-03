@@ -163,10 +163,9 @@ impl View<'_> {
         let pad = "  ".repeat(depth);
         let (head, body) = match entry {
             Entry::Step { text, body } => (format!("\n{pad}step \"{text}\""), body),
-            Entry::Files { paths, to, body, .. } => {
+            Entry::Files { paths, body, .. } => {
                 let paths: Vec<String> = paths.iter().map(|path| format!("\"{path}\"")).collect();
-                let to = to.as_ref().map_or_else(String::new, |to| format!(" => \"{to}\""));
-                (format!("{pad}file {}{to}", paths.join(", ")), body)
+                (format!("{pad}file {}", paths.join(", ")), body)
             }
             Entry::In { scope, body, .. } => (format!("{pad}in {}", Review::scope_text(scope)), body),
             Entry::Stmt(stmt) => return self.stmt(stmt, depth),
