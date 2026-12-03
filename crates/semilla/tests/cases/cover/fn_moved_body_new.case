@@ -1,3 +1,4 @@
+command: verify
 === both Cargo.toml
 [package]
 name = "depot"
@@ -48,108 +49,282 @@ pub fn probe() -> Found {
 pub fn helper() -> u32 { 7 }
 
 pub struct Found { pub file: Option<u32>, pub dirs: Vec<u32> }
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "Move probe before its helpers, set a first file, and push only the next values that are larger than 1." {
+    move { pub fn helper … pub struct Found … } to after { pub fn probe … }
+    in fn probe {
+        add { if result.file.is_none() { result.file = Some(0); } } after { let mut result = $e; }
+        remove { let names = [1, 2, 3]; }
+        remove { for name in names.iter() { … } }
+        add { let d = dir + 1; } after { for name in names.iter() { … } }
+        wrap { result.dirs.push(dir); } => { if d > 1 { … } }
+        replace { push(dir) } => { push(d) }
+    }
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
-    MIR changes with no claim: `depot::probe` (src/lib.rs:4): the full compare: `#[same(depot::probe)] fn probe_same() {}`; a difference: `#[change(depot::probe)] fn probe_change() -> bool { … }` or `#[different(depot::probe)] fn probe_different() -> bool { … }`
-  changed lines: 23; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 23; guaranteed by Semilla: 1 (1 entry); proposed by Semilla: 22 (6 statements); no proposal: 0 (0 hunks); changed nodes: 8 in 10 entries, 7 real edits, 0 not mapped; control-flow changes: 24 in entries (5 implicit), 0 in the section of R92.4-1
-  real edits:
-  item `depot::probe`:
-  ◆ f1 replace (Semilla; R90.2-2, 4 changed MIR elements; the compiled code of this entry and of f4, f6, f8 shares a changed MIR element (R106.12-1)): moved statement `result.dirs.push(dir)` from `depot::probe/S1/body/S2` to `depot::probe/S2/body/S1/then/S0` (a pair by similarity (0.89)) [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.rewritten(|result: _, dir: _| result.dirs.push(dir), |result: _, d: _| result.dirs.push(d), "");`
-      affected bodies: depot::probe (with 6 other edits of this body)
-      graph: no graph change of its own
-      equivalence: equivalent alone (proved by equal MIR); the body: MIR changes
-      docs of `depot::probe`, no edit in this step (src/lib.rs:3): `/// Finds the things.`
-      note: Semilla does not check that a comment agrees with the code. A comment with no edit can be out of date.
-  ◆ f3 add (Semilla; R90.2-3, 4 new MIR elements): added `if` `if result.file.is_none() { result.file = Some(0); }` at `depot::probe/S1` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: the added statement brings `+1 branch (`result.file.is_none()`)`; to confirm it: `s.inserted_in(after::depot::probe, "if result.file.is_none() { result.file = Some(0); }", "");`
-      affected bodies: depot::probe (with 6 other edits of this body)
-      graph: +1 call (`Option::<u32>::is_none`), +1 branch (`result.file.is_none()`), +4 arrows, −1 arrow
-      control flow: + call `Option::<u32>::is_none` (src/lib.rs:6): return → branch `result.file.is_none()`
-      control flow: + branch `result.file.is_none()` (src/lib.rs:6): false → call `dirs`, true → call `dirs`
-      control flow: + arrow call `Vec::<u32>::new` (src/lib.rs:5) → call `Option::<u32>::is_none` (src/lib.rs:6) (return)
-      control flow: … 1 more (semilla expand --step 0)
-      equivalence: no result alone (the body has 5 edits; an edit of the fact adds or removes a node); the body: MIR changes
-  ◆ f4 replace (Semilla; R90.2-2, 3 changed MIR elements; the compiled code of this entry and of f1, f6, f8 shares a changed MIR element (R106.12-1)): added `let` `let d = dir + 1;` at `depot::probe/S2/body/S0` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 2 point(s) come in (graph: +1 overflow check (implicit), +1 panic (implicit), +3 arrows (implicit)); to confirm it: `s.inserted_in(after::depot::probe, "let d = dir + 1;", "");`
-      affected bodies: depot::probe (with 6 other edits of this body)
-      graph: +1 overflow check (implicit), +1 panic (implicit), +3 arrows (implicit)
-      control flow: + check `overflow: dir + 1` (src/lib.rs:11): ok → branch `d > 1`, fail → panic `overflow`
-      control flow: + panic `overflow` (src/lib.rs:11)
-      control flow: + arrow for `dirs()` (src/lib.rs:10) → check `overflow: dir + 1` (src/lib.rs:11) (next)
-      equivalence: no result alone (the body has 5 edits; the edit adds or removes a node); the body: MIR changes
-  ◆ f5 delete (Semilla; R90.2-3, 2 removed MIR elements; the compiled code of this entry and of f7 shares a changed MIR element (R106.12-1)): deleted statement `let names = [1, 2, 3];` at `depot::probe/S1/body/S0` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: removed code with no partner: a part of `depot::probe`; Semilla found no partner; to confirm it: `s.rewritten_in(after::depot::probe, |e1: _, result: _| for dir in before::depot::dirs() { let names = [1, 2, 3]; for name in names.iter() { if dir == *name { e1 = Some(dir); } } result.dirs.push(dir); }, |e1: _| if e1.is_none() { e1 = Some(0); }, "");`
-      affected bodies: depot::probe (with 6 other edits of this body)
-      graph: no graph change of its own
-      equivalence: no result alone (the body has 5 edits; the edit adds or removes a node); the body: MIR changes
-      comment above the removed code at old line 12, removed in this step: see f2
-  ◆ f6 replace (Semilla; R90.2-2, 3 changed MIR elements; the compiled code of this entry and of f1, f4, f8 shares a changed MIR element (R106.12-1)): added `if` `if d > 1 { result.dirs.push(d); }` (each inner statement is a moved statement of the body) at `depot::probe/S2/body/S1` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 1 point(s) come in (graph: +1 branch (`d > 1`), +2 arrows); to confirm it: `s.inserted_in(after::depot::probe, "if d > 1 { result.dirs.push(d); }", "");`
-      affected bodies: depot::probe (with 6 other edits of this body)
-      graph: +1 branch (`d > 1`), +2 arrows
-      control flow: + branch `d > 1` (src/lib.rs:12): false → for `dirs()`, true → call `Vec::<u32>::push`
-      equivalence: no result alone (the body has 5 edits; the edit adds or removes a node); the body: MIR changes
-  ◆ f7 delete (Semilla; R90.2-3, 4 removed MIR elements; the compiled code of this entry and of f5 shares a changed MIR element (R106.12-1)): deleted statement `for name in names.iter() { if dir == *name { result.file = Some(dir); } }` at `depot::probe/S1/body/S1` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: the removed statement takes `−1 branch (`dir == *name`)`; to confirm it: `s.rewritten_in(after::depot::probe, |e1: _, result: _| for dir in before::depot::dirs() { let names = [1, 2, 3]; for name in names.iter() { if dir == *name { e1 = Some(dir); } } result.dirs.push(dir); }, |e1: _| if e1.is_none() { e1 = Some(0); }, "");`
-      affected bodies: depot::probe (with 6 other edits of this body)
-      graph: −1 call (`slice::<impl [u32]>::iter`), −1 for (`names.iter()`), −1 branch (`dir == *name`), −6 arrows
-      control flow: − call `slice::<impl [u32]>::iter` (src/lib.rs:-13): return → for `names.iter()`
-      control flow: − for `names.iter()` (src/lib.rs:-13): done → call `Vec::<u32>::push`, next → branch `dir == *name`
-      control flow: − branch `dir == *name` (src/lib.rs:-14): false → for `names.iter()`, true → for `names.iter()`
-      control flow: … 1 more (semilla expand --step 0)
-      equivalence: no result alone (the body has 5 edits; the edit adds or removes a node); the body: MIR changes
-  ◆ f8 replace (Semilla; R90.2-2, 4 changed MIR elements; the compiled code of this entry and of f1, f4, f6 shares a changed MIR element (R106.12-1)): changed path `dir` → `d` at `depot::probe/S2/body/S1/then/S0/args[0]` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.body_changed(after::depot::probe, "… for dir in dirs() { let names = [1, 2, 3]; for name in names.iter() { if dir == *name { … dir); } } … dir); } result }", "… if result.file.is_none() { … 0); } for dir in dirs() { let d = dir + 1; if d > 1 { … d); } } result }", "");`
-      affected bodies: depot::probe (with 6 other edits of this body)
-      graph: no graph change of its own
-      equivalence: equivalent alone (proved by equal MIR); the body: MIR changes
-  compiled code that changes with no edit:
-  item `depot::probe`:
-  ◆ f9 replace (Semilla; R92.4-1, no node and no changed line of its own): the compiled code of `depot::probe` changes with no edit at its place: `dirs()` [indirect · code different]
-      proposed by Semilla, not confirmed by the agent: compiled code that changes with no edit at its place: no changed line of its own (R92.4-1)
-      affected bodies: depot::probe
-      graph: no graph change of its own
-      note: lines 10; the cause: the edits of this body at src/lib.rs:6, src/lib.rs:11, src/lib.rs:-12, src/lib.rs:12, src/lib.rs:-13, src/lib.rs:13 (the step changes no other input of the body)
-  transformations:
-  file `src/lib.rs`:
-  ◆ f10 reorder (Semilla; R94.4-1, the items in another order with equal tokens; the compiled code is the same): layout of `src/lib.rs`: 5 changed lines with equal tokens; 4 changed lines of 2 items with equal tokens at a new place [layout · no code]
-      proposed by Semilla, not confirmed by the agent: a reorder whose check holds; pair chosen by Semilla: the reorder that the check finds; to confirm it: `s.new_construct("src/lib.rs", "layout of 'src/lib.rs': 5 changed lines with equal tokens; 4 changed lines of 2 items with equal tokens at a new place", "");`
-  syntax only:
-  item `depot::probe`:
-  ◆ f2 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): removed comment `// an old comment` [docs · no code]
-      guaranteed by Semilla: syntax only: no MIR element (docs)
-  cover: each of the 23 changed line(s) is in a fact
-  map check: 1 compiled difference(s): 1 direct (1 with an indirect part: f9), 0 indirect, 0 with no cause in the source; 0 mismatch(es)
-  control flow: 1 body
-    depot::probe (src/lib.rs:4): graph changes: +2 branches, +1 call, +1 check, +1 panic, −1 branch, −1 call, −1 for, +9 arrows, −7 arrows; MIR changes
-  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
-  comments: 1 comment(s) of the changed items have no edit in this step
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 7 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 3 (own tokens 1); groups 0; added 3; removed 2; moved 2; copied 0
+  changed lines by unit: added 5, one to one 3, removed 6; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
-remaining diff: 0 hunk(s), 0 of 23 changed line(s) with no proposal; 22 proposed by Semilla (6 statements)
-=== positions
-◆ f1 replace (Semilla; R90.2-2, 4 changed MIR elements; the compiled code of this entry and of f4, f6, f8 shares a changed MIR element (R106.12-1)): moved statement `result.dirs.push(dir)` from `depot::probe/S1/body/S2` to `depot::probe/S2/body/S1/then/S0` (a pair by similarity (0.89)) [semantics · code different]
-    lines: src/lib.rs:12-13, src/lib.rs:-18
-◆ f3 add (Semilla; R90.2-3, 4 new MIR elements): added `if` `if result.file.is_none() { result.file = Some(0); }` at `depot::probe/S1` [semantics · code different]
-    lines: src/lib.rs:6-9
-◆ f4 replace (Semilla; R90.2-2, 3 changed MIR elements; the compiled code of this entry and of f1, f6, f8 shares a changed MIR element (R106.12-1)): added `let` `let d = dir + 1;` at `depot::probe/S2/body/S0` [semantics · code different]
-    lines: src/lib.rs:11
-◆ f5 delete (Semilla; R90.2-3, 2 removed MIR elements; the compiled code of this entry and of f7 shares a changed MIR element (R106.12-1)): deleted statement `let names = [1, 2, 3];` at `depot::probe/S1/body/S0` [semantics · code different]
-    lines: src/lib.rs:-12
-◆ f6 replace (Semilla; R90.2-2, 3 changed MIR elements; the compiled code of this entry and of f1, f4, f8 shares a changed MIR element (R106.12-1)): added `if` `if d > 1 { result.dirs.push(d); }` (each inner statement is a moved statement of the body) at `depot::probe/S2/body/S1` [semantics · code different]
-    lines: src/lib.rs:12-13
-◆ f7 delete (Semilla; R90.2-3, 4 removed MIR elements; the compiled code of this entry and of f5 shares a changed MIR element (R106.12-1)): deleted statement `for name in names.iter() { if dir == *name { result.file = Some(dir); } }` at `depot::probe/S1/body/S1` [semantics · code different]
-    lines: src/lib.rs:-13-16
-◆ f8 replace (Semilla; R90.2-2, 4 changed MIR elements; the compiled code of this entry and of f1, f4, f6 shares a changed MIR element (R106.12-1)): changed path `dir` → `d` at `depot::probe/S2/body/S1/then/S0/args[0]` [semantics · code different]
-    lines: src/lib.rs:13, src/lib.rs:-18
-◆ f9 replace (Semilla; R92.4-1, no node and no changed line of its own): the compiled code of `depot::probe` changes with no edit at its place: `dirs()` [indirect · code different]
-    no position
-◆ f10 reorder (Semilla; R94.4-1, the items in another order with equal tokens; the compiled code is the same): layout of `src/lib.rs`: 5 changed lines with equal tokens; 4 changed lines of 2 items with equal tokens at a new place [layout · no code]
-    lines: src/lib.rs:16, src/lib.rs:19-22, src/lib.rs:-3-6
-◆ f2 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): removed comment `// an old comment` [docs · no code]
-    lines: src/lib.rs:-11
+review view:
+review: 1 files; 7 statements (add 2, move 1, remove 2, replace 1, wrap 1); lines: new 4, removed 7, changed -1 +3, moved 2, copied 0
+flags: none
+
+contents:
+step "Move probe before its helpers, set a first file, and push only the next values that are larger than 1."
+  [1] move { pub fn helper … pub struct Found … } to after { pub fn probe … }  (moved 2)
+  [2] add { if result.file.is_none() { result.file = Some(0); } } after { let mut resu …  (new 3)
+  [3] remove { let names = [1, 2, 3]; }  (removed 2)
+  [4] remove { for name in names.iter() { … } }  (removed 5)
+  [5] add { let d = dir + 1; } after { for name in names.iter() { … } }  (new 1)
+  [6] wrap { result.dirs.push(dir); } => { if d > 1 { … } }  (changed -1 +3)
+  [7] replace { push(dir) } => { push(d) }  (see [6])
+
+step "Move probe before its helpers, set a first file, and push only the next values that are larger than 1."
+  [1] move { pub fn helper … pub struct Found … } to after { pub fn probe … }
+      moved src/lib.rs:3 fn helper -> src/lib.rs:20 fn helper
+          20  pub fn helper() -> u32 { 7 }
+      moved src/lib.rs:5 struct Found -> src/lib.rs:22 struct Found
+          22  pub struct Found { pub file: Option<u32>, pub dirs: Vec<u32> }
+  in fn probe
+    [2] add { if result.file.is_none() { result.file = Some(0); } } after { let mut result = $e; }
+        + src/lib.rs:6-8 fn probe
+        +    6  if result.file.is_none() {
+        +    7      result.file = Some(0);
+        +    8  }
+    [3] remove { let names = [1, 2, 3]; }
+        - src/lib.rs:11-12 fn probe
+        -   11  // an old comment
+        -   12  let names = [1, 2, 3];
+    [4] remove { for name in names.iter() { … } }
+        - src/lib.rs:13-17 fn probe
+        -   13  for name in names.iter() {
+        -   14      if dir == *name {
+        -   15          result.file = Some(dir);
+        -   16      }
+        -   17  }
+    [5] add { let d = dir + 1; } after { for name in names.iter() { … } }
+        + src/lib.rs:11 fn probe
+        +   11  let d = dir + 1;
+    [6] wrap { result.dirs.push(dir); } => { if d > 1 { … } }
+        by [6], [7]
+        src/lib.rs:18 -> 12-14 fn probe
+        -   18  result.dirs.push(dir);
+        +   12  if d > 1 {
+        +   13      result.dirs.push(d);
+        +   14  }
+    [7] replace { push(dir) } => { push(d) }
+        see [6]: src/lib.rs:12-14
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 7 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 7 statements (add 2, move 1, remove 2, replace 1, wrap 1); lines: new 4, removed 7, changed -1 +3, moved 2, copied 0
+  flags: none
+  contents:
+  step "Move probe before its helpers, set a first file, and push only the next values that are larger than 1."
+    [1] move { pub fn helper … pub struct Found … } to after { pub fn probe … }  (moved 2)
+    [2] add { if result.file.is_none() { result.file = Some(0); } } after { let mut resu …  (new 3)
+    [3] remove { let names = [1, 2, 3]; }  (removed 2)
+    [4] remove { for name in names.iter() { … } }  (removed 5)
+    [5] add { let d = dir + 1; } after { for name in names.iter() { … } }  (new 1)
+    [6] wrap { result.dirs.push(dir); } => { if d > 1 { … } }  (changed -1 +3)
+    [7] replace { push(dir) } => { push(d) }  (see [6])
+  remaining diff: 0 hunk(s), 0 of 23 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 1 body: 1 with equal compiled code, 0 with a compiled difference
+        equal: `depot::helper` (src/lib.rs:20): equal MIR text at n0
+    [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `depot::probe` (src/lib.rs:4): graph changes: +2 branches, +1 call, +1 check, +1 panic, −1 branch, −1 call, −1 for, +9 arrows, −7 arrows; MIR changes
+              + call `core::option::Option::<u32>::is_none` (src/lib.rs:6)
+              + arrow call `core::option::Option::<u32>::is_none` (src/lib.rs:6) → branch `result.file.is_none()` (src/lib.rs:6) (return)
+              + branch `result.file.is_none()` (src/lib.rs:6)
+              + arrow branch `result.file.is_none()` (src/lib.rs:6) → call `depot::dirs` (src/lib.rs:10) (false)
+              + arrow branch `result.file.is_none()` (src/lib.rs:6) → call `depot::dirs` (src/lib.rs:10) (true)
+              + check `overflow: dir + 1` (src/lib.rs:11)
+              + arrow check `overflow: dir + 1` (src/lib.rs:11) → branch `d > 1` (src/lib.rs:12) (ok)
+              + arrow check `overflow: dir + 1` (src/lib.rs:11) → panic `overflow` (src/lib.rs:11) (fail)
+              + branch `d > 1` (src/lib.rs:12)
+              + arrow branch `d > 1` (src/lib.rs:12) → for `dirs()` (src/lib.rs:10) (false)
+              + arrow branch `d > 1` (src/lib.rs:12) → call `alloc::vec::Vec::<u32>::push` (src/lib.rs:13) (true)
+              + panic `overflow` (src/lib.rs:11)
+              − call `core::slice::<impl [u32]>::iter` (src/lib.rs:-13)
+              − arrow call `core::slice::<impl [u32]>::iter` (src/lib.rs:-13) → for `names.iter()` (src/lib.rs:-13) (return)
+              − for `names.iter()` (src/lib.rs:-13); callees `<core::slice::iter::Iter<'_, u32> as core::iter::traits::collect::IntoIterator>::into_iter`, `<core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::next`
+              − arrow for `names.iter()` (src/lib.rs:-13) → call `alloc::vec::Vec::<u32>::push` (src/lib.rs:-18) (done)
+              − arrow for `names.iter()` (src/lib.rs:-13) → branch `dir == *name` (src/lib.rs:-14) (next)
+              − branch `dir == *name` (src/lib.rs:-14)
+              − arrow branch `dir == *name` (src/lib.rs:-14) → for `names.iter()` (src/lib.rs:-13) (false)
+              − arrow branch `dir == *name` (src/lib.rs:-14) → for `names.iter()` (src/lib.rs:-13) (true)
+              + arrow call `alloc::vec::Vec::<u32>::new` (src/lib.rs:5) → call `core::option::Option::<u32>::is_none` (src/lib.rs:6) (return)
+              + arrow for `dirs()` (src/lib.rs:10) → check `overflow: dir + 1` (src/lib.rs:11) (next)
+              − arrow call `alloc::vec::Vec::<u32>::new` (src/lib.rs:-9) → call `depot::dirs` (src/lib.rs:-10) (return)
+              − arrow for `dirs()` (src/lib.rs:-10) → call `core::slice::<impl [u32]>::iter` (src/lib.rs:-13) (next)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+    [3] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `depot::probe` (src/lib.rs:4): graph changes: +2 branches, +1 call, +1 check, +1 panic, −1 branch, −1 call, −1 for, +9 arrows, −7 arrows; MIR changes
+              + call `core::option::Option::<u32>::is_none` (src/lib.rs:6)
+              + arrow call `core::option::Option::<u32>::is_none` (src/lib.rs:6) → branch `result.file.is_none()` (src/lib.rs:6) (return)
+              + branch `result.file.is_none()` (src/lib.rs:6)
+              + arrow branch `result.file.is_none()` (src/lib.rs:6) → call `depot::dirs` (src/lib.rs:10) (false)
+              + arrow branch `result.file.is_none()` (src/lib.rs:6) → call `depot::dirs` (src/lib.rs:10) (true)
+              + check `overflow: dir + 1` (src/lib.rs:11)
+              + arrow check `overflow: dir + 1` (src/lib.rs:11) → branch `d > 1` (src/lib.rs:12) (ok)
+              + arrow check `overflow: dir + 1` (src/lib.rs:11) → panic `overflow` (src/lib.rs:11) (fail)
+              + branch `d > 1` (src/lib.rs:12)
+              + arrow branch `d > 1` (src/lib.rs:12) → for `dirs()` (src/lib.rs:10) (false)
+              + arrow branch `d > 1` (src/lib.rs:12) → call `alloc::vec::Vec::<u32>::push` (src/lib.rs:13) (true)
+              + panic `overflow` (src/lib.rs:11)
+              − call `core::slice::<impl [u32]>::iter` (src/lib.rs:-13)
+              − arrow call `core::slice::<impl [u32]>::iter` (src/lib.rs:-13) → for `names.iter()` (src/lib.rs:-13) (return)
+              − for `names.iter()` (src/lib.rs:-13); callees `<core::slice::iter::Iter<'_, u32> as core::iter::traits::collect::IntoIterator>::into_iter`, `<core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::next`
+              − arrow for `names.iter()` (src/lib.rs:-13) → call `alloc::vec::Vec::<u32>::push` (src/lib.rs:-18) (done)
+              − arrow for `names.iter()` (src/lib.rs:-13) → branch `dir == *name` (src/lib.rs:-14) (next)
+              − branch `dir == *name` (src/lib.rs:-14)
+              − arrow branch `dir == *name` (src/lib.rs:-14) → for `names.iter()` (src/lib.rs:-13) (false)
+              − arrow branch `dir == *name` (src/lib.rs:-14) → for `names.iter()` (src/lib.rs:-13) (true)
+              + arrow call `alloc::vec::Vec::<u32>::new` (src/lib.rs:5) → call `core::option::Option::<u32>::is_none` (src/lib.rs:6) (return)
+              + arrow for `dirs()` (src/lib.rs:10) → check `overflow: dir + 1` (src/lib.rs:11) (next)
+              − arrow call `alloc::vec::Vec::<u32>::new` (src/lib.rs:-9) → call `depot::dirs` (src/lib.rs:-10) (return)
+              − arrow for `dirs()` (src/lib.rs:-10) → call `core::slice::<impl [u32]>::iter` (src/lib.rs:-13) (next)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+    [4] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `depot::probe` (src/lib.rs:4): graph changes: +2 branches, +1 call, +1 check, +1 panic, −1 branch, −1 call, −1 for, +9 arrows, −7 arrows; MIR changes
+              + call `core::option::Option::<u32>::is_none` (src/lib.rs:6)
+              + arrow call `core::option::Option::<u32>::is_none` (src/lib.rs:6) → branch `result.file.is_none()` (src/lib.rs:6) (return)
+              + branch `result.file.is_none()` (src/lib.rs:6)
+              + arrow branch `result.file.is_none()` (src/lib.rs:6) → call `depot::dirs` (src/lib.rs:10) (false)
+              + arrow branch `result.file.is_none()` (src/lib.rs:6) → call `depot::dirs` (src/lib.rs:10) (true)
+              + check `overflow: dir + 1` (src/lib.rs:11)
+              + arrow check `overflow: dir + 1` (src/lib.rs:11) → branch `d > 1` (src/lib.rs:12) (ok)
+              + arrow check `overflow: dir + 1` (src/lib.rs:11) → panic `overflow` (src/lib.rs:11) (fail)
+              + branch `d > 1` (src/lib.rs:12)
+              + arrow branch `d > 1` (src/lib.rs:12) → for `dirs()` (src/lib.rs:10) (false)
+              + arrow branch `d > 1` (src/lib.rs:12) → call `alloc::vec::Vec::<u32>::push` (src/lib.rs:13) (true)
+              + panic `overflow` (src/lib.rs:11)
+              − call `core::slice::<impl [u32]>::iter` (src/lib.rs:-13)
+              − arrow call `core::slice::<impl [u32]>::iter` (src/lib.rs:-13) → for `names.iter()` (src/lib.rs:-13) (return)
+              − for `names.iter()` (src/lib.rs:-13); callees `<core::slice::iter::Iter<'_, u32> as core::iter::traits::collect::IntoIterator>::into_iter`, `<core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::next`
+              − arrow for `names.iter()` (src/lib.rs:-13) → call `alloc::vec::Vec::<u32>::push` (src/lib.rs:-18) (done)
+              − arrow for `names.iter()` (src/lib.rs:-13) → branch `dir == *name` (src/lib.rs:-14) (next)
+              − branch `dir == *name` (src/lib.rs:-14)
+              − arrow branch `dir == *name` (src/lib.rs:-14) → for `names.iter()` (src/lib.rs:-13) (false)
+              − arrow branch `dir == *name` (src/lib.rs:-14) → for `names.iter()` (src/lib.rs:-13) (true)
+              + arrow call `alloc::vec::Vec::<u32>::new` (src/lib.rs:5) → call `core::option::Option::<u32>::is_none` (src/lib.rs:6) (return)
+              + arrow for `dirs()` (src/lib.rs:10) → check `overflow: dir + 1` (src/lib.rs:11) (next)
+              − arrow call `alloc::vec::Vec::<u32>::new` (src/lib.rs:-9) → call `depot::dirs` (src/lib.rs:-10) (return)
+              − arrow for `dirs()` (src/lib.rs:-10) → call `core::slice::<impl [u32]>::iter` (src/lib.rs:-13) (next)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+    [5] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `depot::probe` (src/lib.rs:4): graph changes: +2 branches, +1 call, +1 check, +1 panic, −1 branch, −1 call, −1 for, +9 arrows, −7 arrows; MIR changes
+              + call `core::option::Option::<u32>::is_none` (src/lib.rs:6)
+              + arrow call `core::option::Option::<u32>::is_none` (src/lib.rs:6) → branch `result.file.is_none()` (src/lib.rs:6) (return)
+              + branch `result.file.is_none()` (src/lib.rs:6)
+              + arrow branch `result.file.is_none()` (src/lib.rs:6) → call `depot::dirs` (src/lib.rs:10) (false)
+              + arrow branch `result.file.is_none()` (src/lib.rs:6) → call `depot::dirs` (src/lib.rs:10) (true)
+              + check `overflow: dir + 1` (src/lib.rs:11)
+              + arrow check `overflow: dir + 1` (src/lib.rs:11) → branch `d > 1` (src/lib.rs:12) (ok)
+              + arrow check `overflow: dir + 1` (src/lib.rs:11) → panic `overflow` (src/lib.rs:11) (fail)
+              + branch `d > 1` (src/lib.rs:12)
+              + arrow branch `d > 1` (src/lib.rs:12) → for `dirs()` (src/lib.rs:10) (false)
+              + arrow branch `d > 1` (src/lib.rs:12) → call `alloc::vec::Vec::<u32>::push` (src/lib.rs:13) (true)
+              + panic `overflow` (src/lib.rs:11)
+              − call `core::slice::<impl [u32]>::iter` (src/lib.rs:-13)
+              − arrow call `core::slice::<impl [u32]>::iter` (src/lib.rs:-13) → for `names.iter()` (src/lib.rs:-13) (return)
+              − for `names.iter()` (src/lib.rs:-13); callees `<core::slice::iter::Iter<'_, u32> as core::iter::traits::collect::IntoIterator>::into_iter`, `<core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::next`
+              − arrow for `names.iter()` (src/lib.rs:-13) → call `alloc::vec::Vec::<u32>::push` (src/lib.rs:-18) (done)
+              − arrow for `names.iter()` (src/lib.rs:-13) → branch `dir == *name` (src/lib.rs:-14) (next)
+              − branch `dir == *name` (src/lib.rs:-14)
+              − arrow branch `dir == *name` (src/lib.rs:-14) → for `names.iter()` (src/lib.rs:-13) (false)
+              − arrow branch `dir == *name` (src/lib.rs:-14) → for `names.iter()` (src/lib.rs:-13) (true)
+              + arrow call `alloc::vec::Vec::<u32>::new` (src/lib.rs:5) → call `core::option::Option::<u32>::is_none` (src/lib.rs:6) (return)
+              + arrow for `dirs()` (src/lib.rs:10) → check `overflow: dir + 1` (src/lib.rs:11) (next)
+              − arrow call `alloc::vec::Vec::<u32>::new` (src/lib.rs:-9) → call `depot::dirs` (src/lib.rs:-10) (return)
+              − arrow for `dirs()` (src/lib.rs:-10) → call `core::slice::<impl [u32]>::iter` (src/lib.rs:-13) (next)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+    [6] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `depot::probe` (src/lib.rs:4): graph changes: +2 branches, +1 call, +1 check, +1 panic, −1 branch, −1 call, −1 for, +9 arrows, −7 arrows; MIR changes
+              + call `core::option::Option::<u32>::is_none` (src/lib.rs:6)
+              + arrow call `core::option::Option::<u32>::is_none` (src/lib.rs:6) → branch `result.file.is_none()` (src/lib.rs:6) (return)
+              + branch `result.file.is_none()` (src/lib.rs:6)
+              + arrow branch `result.file.is_none()` (src/lib.rs:6) → call `depot::dirs` (src/lib.rs:10) (false)
+              + arrow branch `result.file.is_none()` (src/lib.rs:6) → call `depot::dirs` (src/lib.rs:10) (true)
+              + check `overflow: dir + 1` (src/lib.rs:11)
+              + arrow check `overflow: dir + 1` (src/lib.rs:11) → branch `d > 1` (src/lib.rs:12) (ok)
+              + arrow check `overflow: dir + 1` (src/lib.rs:11) → panic `overflow` (src/lib.rs:11) (fail)
+              + branch `d > 1` (src/lib.rs:12)
+              + arrow branch `d > 1` (src/lib.rs:12) → for `dirs()` (src/lib.rs:10) (false)
+              + arrow branch `d > 1` (src/lib.rs:12) → call `alloc::vec::Vec::<u32>::push` (src/lib.rs:13) (true)
+              + panic `overflow` (src/lib.rs:11)
+              − call `core::slice::<impl [u32]>::iter` (src/lib.rs:-13)
+              − arrow call `core::slice::<impl [u32]>::iter` (src/lib.rs:-13) → for `names.iter()` (src/lib.rs:-13) (return)
+              − for `names.iter()` (src/lib.rs:-13); callees `<core::slice::iter::Iter<'_, u32> as core::iter::traits::collect::IntoIterator>::into_iter`, `<core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::next`
+              − arrow for `names.iter()` (src/lib.rs:-13) → call `alloc::vec::Vec::<u32>::push` (src/lib.rs:-18) (done)
+              − arrow for `names.iter()` (src/lib.rs:-13) → branch `dir == *name` (src/lib.rs:-14) (next)
+              − branch `dir == *name` (src/lib.rs:-14)
+              − arrow branch `dir == *name` (src/lib.rs:-14) → for `names.iter()` (src/lib.rs:-13) (false)
+              − arrow branch `dir == *name` (src/lib.rs:-14) → for `names.iter()` (src/lib.rs:-13) (true)
+              + arrow call `alloc::vec::Vec::<u32>::new` (src/lib.rs:5) → call `core::option::Option::<u32>::is_none` (src/lib.rs:6) (return)
+              + arrow for `dirs()` (src/lib.rs:10) → check `overflow: dir + 1` (src/lib.rs:11) (next)
+              − arrow call `alloc::vec::Vec::<u32>::new` (src/lib.rs:-9) → call `depot::dirs` (src/lib.rs:-10) (return)
+              − arrow for `dirs()` (src/lib.rs:-10) → call `core::slice::<impl [u32]>::iter` (src/lib.rs:-13) (next)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+    [7] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `depot::probe` (src/lib.rs:4): graph changes: +2 branches, +1 call, +1 check, +1 panic, −1 branch, −1 call, −1 for, +9 arrows, −7 arrows; MIR changes
+              + call `core::option::Option::<u32>::is_none` (src/lib.rs:6)
+              + arrow call `core::option::Option::<u32>::is_none` (src/lib.rs:6) → branch `result.file.is_none()` (src/lib.rs:6) (return)
+              + branch `result.file.is_none()` (src/lib.rs:6)
+              + arrow branch `result.file.is_none()` (src/lib.rs:6) → call `depot::dirs` (src/lib.rs:10) (false)
+              + arrow branch `result.file.is_none()` (src/lib.rs:6) → call `depot::dirs` (src/lib.rs:10) (true)
+              + check `overflow: dir + 1` (src/lib.rs:11)
+              + arrow check `overflow: dir + 1` (src/lib.rs:11) → branch `d > 1` (src/lib.rs:12) (ok)
+              + arrow check `overflow: dir + 1` (src/lib.rs:11) → panic `overflow` (src/lib.rs:11) (fail)
+              + branch `d > 1` (src/lib.rs:12)
+              + arrow branch `d > 1` (src/lib.rs:12) → for `dirs()` (src/lib.rs:10) (false)
+              + arrow branch `d > 1` (src/lib.rs:12) → call `alloc::vec::Vec::<u32>::push` (src/lib.rs:13) (true)
+              + panic `overflow` (src/lib.rs:11)
+              − call `core::slice::<impl [u32]>::iter` (src/lib.rs:-13)
+              − arrow call `core::slice::<impl [u32]>::iter` (src/lib.rs:-13) → for `names.iter()` (src/lib.rs:-13) (return)
+              − for `names.iter()` (src/lib.rs:-13); callees `<core::slice::iter::Iter<'_, u32> as core::iter::traits::collect::IntoIterator>::into_iter`, `<core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::next`
+              − arrow for `names.iter()` (src/lib.rs:-13) → call `alloc::vec::Vec::<u32>::push` (src/lib.rs:-18) (done)
+              − arrow for `names.iter()` (src/lib.rs:-13) → branch `dir == *name` (src/lib.rs:-14) (next)
+              − branch `dir == *name` (src/lib.rs:-14)
+              − arrow branch `dir == *name` (src/lib.rs:-14) → for `names.iter()` (src/lib.rs:-13) (false)
+              − arrow branch `dir == *name` (src/lib.rs:-14) → for `names.iter()` (src/lib.rs:-13) (true)
+              + arrow call `alloc::vec::Vec::<u32>::new` (src/lib.rs:5) → call `core::option::Option::<u32>::is_none` (src/lib.rs:6) (return)
+              + arrow for `dirs()` (src/lib.rs:10) → check `overflow: dir + 1` (src/lib.rs:11) (next)
+              − arrow call `alloc::vec::Vec::<u32>::new` (src/lib.rs:-9) → call `depot::dirs` (src/lib.rs:-10) (return)
+              − arrow for `dirs()` (src/lib.rs:-10) → call `core::slice::<impl [u32]>::iter` (src/lib.rs:-13) (next)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+  map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+result: accepted · 1 step · 7 statements
+
+~ workspace   (4 other)
+└─ ~ crate depot   (4 other)
+   └─ ~ fn probe   (4 other)
+      ├─ + S1: if result . file . is_none () { result . file = S…   (2 other)
+      │  └─ ~ body: { let names = [1 , 2 , 3] ; for name in names . i…   (2 other)
+      │     ├─ − S0: let names = [1 , 2 , 3] ;
+      │     └─ − S1: for name in names . iter () { if dir == * name { …
+      └─ ~ S2: for dir in dirs () { let d = dir + 1 ; if d > 1 {…   (2 other)
+         └─ ~ body: { let d = dir + 1 ; if d > 1 { result . dirs . pu…   (2 other)
+            ├─ + S0: let d = dir + 1 ;
+            └─ + S1: if d > 1 { result . dirs . push (d) ; }   (1 other)
+               └─ ~ then: { result . dirs . push (d) ; }   (1 other)
+                  └─ → S0: result . dirs . push (d) ;   (1 other)
+                     └─ ~ args[0]: d   ⟦dir⟧→⟦d⟧
+

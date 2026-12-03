@@ -1,8 +1,5 @@
-note: a struct under a built-in derive loses a field and moves below a function in its file; the statement `removed` holds and states the entry of the field; each generated difference is a consequence
-must_match: \(group `step`, a1\): the form holds
-must_match: expanded code: consequence: follows from f
-option: --intent
-option: .semilla/intent/step.rs
+note: a struct under a built-in derive loses a field, and the function below it moves above it; the derive output belongs to the statement that removes the field
+command: verify
 === both Cargo.toml
 [package]
 name = "probe"
@@ -29,87 +26,93 @@ pub struct Visitor {
 }
 === both .gitignore
 /.semilla/
-=== new .semilla/intent/step.rs
-/// The step.
-fn step(s: &mut Step) {
-    s.removed("probe::Visitor.expecting", "The visitor loses its text.");
-    s.rewritten(|count: u32| before::probe::Visitor { expecting: "a text", count }, |count: u32| after::probe::Visitor { count }, "The literal has no text.");
+=== new .semilla/intent/step.intent
+step "The visitor loses its text, and `make` goes above the struct." {
+    remove { pub expecting: &'static str }
+    move { pub fn make … } to before { pub struct Visitor … } {
+        remove { expecting: "a text" }
+    }
 }
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
-  ✓ a1 change: `probe::Visitor.expecting` "The visitor loses its text." (holds: no reject)
-      places: probe::Visitor.expecting
-      note: Semilla shows `probe::Visitor.expecting` as removed: the fact covers no existing code
-  ✓ a2 same: rewrite `fn step__rewritten_2` (the closure form, .semilla/intent/step.rs) (holds: the closure pair fits 1 site(s) by the syntax, each with one binding (R110.1-1): `probe::make` (src/lib.rs:-8))
-      places: probe::make/tail
-      entries, in the list below: f2
-  intent (1 claim(s), 1 hint(s); a claim is a proof only if it is proved):
-  · i1 `#[change(probe::Visitor.expecting)] fn step__removed_1()` (.semilla/intent/step.rs:3) (reason = "The visitor loses its text."): hint: a form with a check of its own: the line of its statement gives the result and the lines that it states
-  · i2 `#[rewrite()] fn step__rewritten_2()` (.semilla/intent/step.rs:4): hint: the check of `--same 'rewrite fn step__rewritten_2 in .semilla/intent/step.rs'` holds (fact a2 of the agent: holds: the closure pair fits 1 site(s) by the syntax, each with one binding (R110.1-1): `probe::make` (src/lib.rs:-8)); a hint pairs the old and the new code and explains no body: a claim states the behavior
-  semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
-    changed bodies: 0 equal MIR, 0 explained by claims, 4 MIR changes with no claim
-      MIR changes with no claim: `<probe::Visitor as core::clone::Clone>::clone` (src/lib.rs:5): the full compare: `#[same(<probe::Visitor as core::clone::Clone>::clone)] fn clone_same() {}`; a difference: `#[change(<probe::Visitor as core::clone::Clone>::clone)] fn clone_change() -> bool { … }` or `#[different(<probe::Visitor as core::clone::Clone>::clone)] fn clone_different() -> bool { … }`
-      MIR changes with no claim: `<probe::Visitor as core::fmt::Debug>::fmt` (src/lib.rs:5): the full compare: `#[same(<probe::Visitor as core::fmt::Debug>::fmt)] fn fmt_same() {}`; a difference: `#[change(<probe::Visitor as core::fmt::Debug>::fmt)] fn fmt_change() -> bool { … }` or `#[different(<probe::Visitor as core::fmt::Debug>::fmt)] fn fmt_different() -> bool { … }`
-      MIR changes with no claim: `probe::make` (src/lib.rs:1): a type of the signature changes (the type `Visitor` changes: `probe::Visitor`: − `expecting: & 'static str`): `#[same(probe::make)] fn make(count: u32) -> bool { let old = before::probe::make(count); let new = after::probe::make(count); true }`; a difference: `#[change(probe::make)] fn make_change() -> bool { … }` or `#[different(probe::make)] fn make_different() -> bool { … }`
-      MIR changes with no claim: `dyn core::fmt::Debug` (no place): no result of the equivalence check; no template: `dyn core::fmt::Debug` is no item of the syntax tree and no definition of the name record (a body that the compiler makes)
-  changed lines: 9; stated: 9 (form: 9, sentence only: 0; 2 statements); for Semilla: 0; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); expanded code: 2 consequence(s), 0 open difference(s) (R119-10); changed nodes: 3 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 4 in entries (0 implicit), 1 in the section of R92.4-1
-  what each statement proves:
-  s.removed at .semilla/intent/step.rs:3 (group `step`, a1): the form holds; only it explains 2 changed line(s): src/lib.rs:-3, src/lib.rs:-9
-  check: the step removes `probe::Visitor.expecting` (R105.3-8, R119-11)
-  judgment: not decided: removed code with no new partner
-  causes: control flow: −1 call (`impls::<impl Clone for &str>::clone`), +1 arrow, −2 arrows; 2 indirect difference(s) name it as a possible cause
-  s.rewritten at .semilla/intent/step.rs:4 (group `step`, a2): the form holds; only it explains 5 changed line(s): src/lib.rs:1, src/lib.rs:2, src/lib.rs:3, src/lib.rs:-7, src/lib.rs:-8
-  check: the closure pair fits 1 site(s) by the syntax, each with one binding (R110.1-1): `probe::make` (src/lib.rs:-8); at the first site the parameter `count` binds to `count`; case table: 1 changed
-  judgment: different: f2: case 1 (each input): changed (the result: `adt Visitor fields {Visitor.count: count, Visitor.expecting: "a text"}` → `adt Visitor fields {Visitor.count: count}`)
-  causes: no control-flow change; 0 indirect difference(s) name it as a possible cause
-  no proposal: 0 of 9 changed line(s) after the file
-  real edits:
-  item `probe::Visitor.expecting`:
-  ◆ f1 type change (a1; R90.2-4, a changed declaration; the uses with a MIR change are its bodies; 2 nodes): field `probe::Visitor.expecting` removed: `& 'static str` (the public API can change: a different crate can use the item) [removed · code different]
-      stated by a1: the form holds (s.removed: the step removes `probe::Visitor.expecting` (R105.3-8, R119-11))
-      affected bodies: <probe::Visitor as core::clone::Clone>::clone, <probe::Visitor as core::fmt::Debug>::fmt
-      through: `probe::Visitor` (2 bodies), `probe::Visitor.expecting` (1 body)
-      graph: −1 call (`impls::<impl Clone for &str>::clone`), +1 arrow, −2 arrows
-      control flow: − call `impls::<impl Clone for &str>::clone` (src/lib.rs:-1): return → call `impls::<impl Clone for u32>::clone`
-      control flow: + arrow entry (src/lib.rs:5) → call `impls::<impl Clone for u32>::clone` (src/lib.rs:5)
-      control flow: − arrow entry (src/lib.rs:-1) → call `impls::<impl Clone for &str>::clone` (src/lib.rs:-1)
-      equivalence: MIR changes
-      expansion: derived `Clone` of `probe::Visitor`: expansion changed: changed struct: `Visitor { expecting: ::core::clone::Clone::clone(&self.expecting), count: ::core::clone::Clone::clone(&self.count), }` → `Visitor { count: ::core::clone::Clone::clone(&self.count) }` at `probe::<Visitor as ::core::clone::Clone>::clone/tail` [semantics]
-      expansion: derived `Debug` of `probe::Visitor`: expansion changed: changed call: `::core::fmt::Formatter::debug_struct_field2_finish(f, "Visitor", "expecting", &self.expecting, "count", &&self.count)` → `::core::fmt::Formatter::debug_struct_field1_finish(f, "Visitor", "count", &&self.count)` at `probe::<Visitor as ::core::fmt::Debug>::fmt/tail` [semantics]
-      expanded code: consequence: follows from f1 (the definition of each macro on its chain is equal): `Visitor  { … expecting :   ::core ::clone ::Clone ::clone  ( &  self  .expecting   ) ,` → `Visitor  { … (no line)` in the expanded code of `derive!` at src/lib.rs:5; pass B for the 2 body(ies) of the expansions at src/lib.rs:5: the compiled code differs (R119-10)
-      expanded code: consequence: follows from f1 (the definition of each macro on its chain is equal): `::core ::fmt ::Formatter ::debug_struct_field2_finish  ( f  ,` → `::core ::fmt ::Formatter ::debug_struct_field1_finish  ( f  ,` in the expanded code of `derive!` at src/lib.rs:5; pass B for the 2 body(ies) of the expansions at src/lib.rs:5: the compiled code differs (R119-10)
-      ! public API: the compare does not cover the code of a different crate
-  item `probe::make`:
-  ◆ f2 replace (a2; R97.3-1, the form of `fn step__rewritten_2` holds at 1 site(s): `probe::make` (src/lib.rs:8); 1 case(s): 1 changed (form); at the first site the parameter `count` binds to `count`; a real edit that the statement states (statement 1)): changed statement `probe::make/tail`: `Visitor { expecting : "a text" , count }` → `Visitor { count }` [removed · code different]
-      stated by a2: the form holds (`--same 'rewrite `fn step__rewritten_2` (the closure form, .semilla/intent/step.rs)'`)
-      case 1 (each input): changed (the result: `adt Visitor fields {Visitor.count: count, Visitor.expecting: "a text"}` → `adt Visitor fields {Visitor.count: count}`)
-      affected bodies: probe::make
-      graph: same graph (the edit keeps the control flow)
-  compiled code that changes with no edit:
-  body `<probe::Visitor as core::fmt::Debug>::fmt` (src/lib.rs:5): graph: 1 changed call target (`Formatter::<'_>::debug_struct_field2_finish` → `Formatter::<'_>::debug_struct_field1_finish`) (no entry: no changed node, R98.4-1); the compiled code of the body is in the list of f1
-      control flow: ~ call `Formatter::<'_>::debug_struct_field2_finish` → `Formatter::<'_>::debug_struct_field1_finish` (src/lib.rs:-1, src/lib.rs:5)
-  cover: each of the 9 changed line(s) is in a fact
-  map check: 3 compiled difference(s): 1 direct, 2 indirect, 0 with no cause in the source; 0 mismatch(es)
-    indirect: `<probe::Visitor as core::clone::Clone>::clone` (src/lib.rs:5): possible cause f1 (the body names a changed symbol; the input of the macro call changes; the expansion of a macro call)
-    indirect: `<probe::Visitor as core::fmt::Debug>::fmt` (src/lib.rs:5): possible cause f1 (the body names a changed symbol; the expansion of a macro call)
-  control flow: 4 bodies
-    <probe::Visitor as core::clone::Clone>::clone (src/lib.rs:5): graph changes: −1 call, +1 arrow, −2 arrows; no edit in the body; MIR changes; the expansion of derive `Clone` changes (semilla expand src/lib.rs:5 --step 0)
-    <probe::Visitor as core::fmt::Debug>::fmt (src/lib.rs:5): same structure: 1 changed call target; no edit in the body; MIR changes; the expansion of derive `Debug` changes (semilla expand src/lib.rs:5 --step 0)
-    probe::make (src/lib.rs:1): same graph (the edit keeps the control flow); MIR changes
-    dyn core::fmt::Debug (no place): the candidates of a call through `dyn core::fmt::Debug`: −`&str`
-  expansions: 2 changed
-    derive `Clone` at `probe::Visitor` (src/lib.rs:5): expansion changed: `derive Clone` (crate core): changed struct: `Visitor { expecting: ::core::clone::Clone::clone(&self.expecting), count: ::core::clone::Clone::clone(&self.count), }` → `Visitor { count: ::core::clone::Clone::clone(&self.count) }` at `probe::<Visitor as ::core::clone::Clone>::clone/tail` [semantics]; the input of the call changes
-    derive `Debug` at `probe::Visitor` (src/lib.rs:5): expansion changed: `derive Debug` (crate core): changed call: `::core::fmt::Formatter::debug_struct_field2_finish(f, "Visitor", "expecting", &self.expecting, "count", &&self.count)` → `::core::fmt::Formatter::debug_struct_field1_finish(f, "Visitor", "count", &&self.count)` at `probe::<Visitor as ::core::fmt::Debug>::fmt/tail` [semantics]; the input of the call changes
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 3 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 2 (own tokens 2); groups 0; added 0; removed 1; moved 1; copied 0
+  changed lines by unit: one to one 2; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 3 statements (move 1, remove 2); lines: new 0, removed 0, changed -2 +1, moved 3, copied 0
+flags: none
+
+contents:
+step "The visitor loses its text, and `make` goes above the struct."
+  [1] remove { pub expecting: &'static str }  (changed -1 +0)
+  [2] move { pub fn make … } to before { pub struct Visitor … }  (changed -1 +1, moved 3)
+    [3] remove { expecting: "a text" }  (see [2])
+
+step "The visitor loses its text, and `make` goes above the struct."
+  [1] remove { pub expecting: &'static str }
+      src/lib.rs:1-5 -> 5-8 struct Visitor
+           5  #[derive(Clone, Debug)]
+           6  pub struct Visitor {
+      -    3      pub expecting: &'static str,
+           7      pub count: u32,
+           8  }
+  [2] move { pub fn make … } to before { pub struct Visitor … } {
+      by [2], [3]
+      moved src/lib.rs:7-9 fn make -> src/lib.rs:1-3 fn make
+           1  pub fn make(count: u32) -> Visitor {
+      -    8      Visitor { expecting: "a text", count }
+      +    2      Visitor { count }
+           3  }
+      [3] remove { expecting: "a text" }
+          see [2]: src/lib.rs:1-3
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 3 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 3 statements (move 1, remove 2); lines: new 0, removed 0, changed -2 +1, moved 3, copied 0
+  flags: none
+  contents:
+  step "The visitor loses its text, and `make` goes above the struct."
+    [1] remove { pub expecting: &'static str }  (changed -1 +0)
+    [2] move { pub fn make … } to before { pub struct Visitor … }  (changed -1 +1, moved 3)
+      [3] remove { expecting: "a text" }  (see [2])
+  remaining diff: 0 hunk(s), 0 of 9 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 2 bodies: 0 with equal compiled code, 2 with a compiled difference
+        differs: `<probe::Visitor as core::clone::Clone>::clone` (src/lib.rs:5): graph changes: −1 call, +1 arrow, −2 arrows; no edit in the body; MIR changes; the expansion of derive `Clone` changes (semilla expand src/lib.rs:5 --step 0)
+              − call `core::clone::impls::<impl core::clone::Clone for &str>::clone` (src/lib.rs:-1)
+              − arrow call `core::clone::impls::<impl core::clone::Clone for &str>::clone` (src/lib.rs:-1) → call `core::clone::impls::<impl core::clone::Clone for u32>::clone` (src/lib.rs:-1) (return)
+              + arrow entry (src/lib.rs:5) → call `core::clone::impls::<impl core::clone::Clone for u32>::clone` (src/lib.rs:5)
+              − arrow entry (src/lib.rs:-1) → call `core::clone::impls::<impl core::clone::Clone for &str>::clone` (src/lib.rs:-1)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+        differs: `<probe::Visitor as core::fmt::Debug>::fmt` (src/lib.rs:5): same structure: 1 changed call target; no edit in the body; MIR changes; the expansion of derive `Debug` changes (semilla expand src/lib.rs:5 --step 0)
+              ~ call `core::fmt::Formatter::<'_>::debug_struct_field2_finish` → `core::fmt::Formatter::<'_>::debug_struct_field1_finish` (src/lib.rs:-1, src/lib.rs:5)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+        expansion changed `derive `Clone`` (src/lib.rs:5): changed struct: `Visitor { expecting: ::core::clone::Clone::clone(&self.expecting), count: ::core::clone::Clone::clone(&self.count), }` → `Visitor { count: ::core::clone::Clone::clone(&self.count) }` at `probe::<Visitor as ::core::clone::Clone>::clone/tail` [semantics]
+        expansion changed `derive `Debug`` (src/lib.rs:5): changed call: `::core::fmt::Formatter::debug_struct_field2_finish(f, "Visitor", "expecting", &self.expecting, "count", &&self.count)` → `::core::fmt::Formatter::debug_struct_field1_finish(f, "Visitor", "count", &&self.count)` at `probe::<Visitor as ::core::fmt::Debug>::fmt/tail` [semantics]
+    [2] no code: no pair of the statement is in Rust code
+    [3] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `probe::make` (src/lib.rs:1): same graph (the edit keeps the control flow); MIR changes
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+  map check: 3 compiled difference(s): 3 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 9 changed line(s) with no proposal; 0 proposed by Semilla (0 statements)
-=== positions
-◆ f1 type change (a1; R90.2-4, a changed declaration; the uses with a MIR change are its bodies; 2 nodes): field `probe::Visitor.expecting` removed: `& 'static str` (the public API can change: a different crate can use the item) [removed · code different]
-    lines: src/lib.rs:4, src/lib.rs:-3, src/lib.rs:-6, src/lib.rs:-9
-◆ f2 replace (a2; R97.3-1, the form of `fn step__rewritten_2` holds at 1 site(s): `probe::make` (src/lib.rs:8); 1 case(s): 1 changed (form); at the first site the parameter `count` binds to `count`; a real edit that the statement states (statement 1)): changed statement `probe::make/tail`: `Visitor { expecting : "a text" , count }` → `Visitor { count }` [removed · code different]
-    lines: src/lib.rs:1-4, src/lib.rs:-6-8
+result: accepted · 1 step · 3 statements
+
+~ workspace   (3 other)
+└─ ~ crate probe   (3 other)
+   ├─ ~ struct Visitor
+   ├─ − field Visitor.expecting
+   └─ ~ fn make   (1 other)
+      └─ ~ tail: Visitor { count }   ⟦Visitor { expecting: "a text", count }⟧→⟦Visitor { count }⟧
+

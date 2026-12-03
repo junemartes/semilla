@@ -1,3 +1,4 @@
+command: verify
 === both Cargo.toml
 [package]
 name = "depot"
@@ -39,24 +40,59 @@ pub fn larger(a: u32, b: u32) -> u32 {
     let m = max(a, b);
     m
 }
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "Add `list/mod.rs` next to `list.rs`, with a changed index in `first`." {
+}
+add file "src/list/mod.rs"
 === expected
-exit: 0
-accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
-base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed lines: 14; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 14; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 14 (1 statement); no proposal: 0 (0 hunks); changed nodes: 0 in 1 entries, 1 real edits, 0 not mapped
-  real edits:
-  file `src/list/mod.rs`:
-  ◆ f1 add (Semilla; R90.3-2, a file edit (no tree)): src/list/mod.rs: added [file · no compare]
-      proposed by Semilla, not confirmed by the agent: a spotlight: Rust code that Semilla does not parse (a `.rs` file that no target of a member package names, or a file that `include!` reads); to confirm it: `s.new_construct("src/list/mod.rs", "src/list/mod.rs: added", "");`
-      note: no compare: not parsed: the file is in the member package at `.` (cargo metadata), and no module of its targets that Semilla reads is the file (a file that `include!` reads, or a file that no module names)
-      ! spotlight: Rust code that Semilla does not parse (a `.rs` file that no target of a member package names, or a file that `include!` reads); the form of its edit confirms it (`to confirm it` on the line of its proposal; a reason is a text and confirms nothing on Rust code, R130-18)
-  cover: each of the 14 changed line(s) is in a fact
-  map check: 0 compiled difference(s): 0 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
-  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+exit: 1
+rejected: step 0 "the change" is not stored
+  ✗ build check: fails (<TIME>): after the step, the targets `depot` (lib test), `depot` (lib) do not build
 
-remaining diff: 0 hunk(s), 0 of 14 changed line(s) with no proposal; 14 proposed by Semilla (1 statement)
-=== positions
-◆ f1 add (Semilla; R90.3-2, a file edit (no tree)): src/list/mod.rs: added [file · no compare]
-    lines: src/list/mod.rs:1-14
+    error[E0761]: file for module `list` found at both "src/list.rs" and "src/list/mod.rs"
+     --> src/lib.rs:3:1
+      |
+    3 | pub mod list;
+      | ^^^^^^^^^^^^^
+      |
+      = help: delete or rename one of them to remove the ambiguity
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 0 (own tokens 0); groups 0; added 5; removed 0; moved 0; copied 0
+  changed lines by unit: added 10; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 1 statements (add 1); lines: new 11, removed 0, changed -0 +0, moved 0, copied 0
+flags: none
+
+contents:
+step "Add `list/mod.rs` next to `list.rs`, with a changed index in `first`."
+  [1] add file "src/list/mod.rs"  (new 11)
+
+step "Add `list/mod.rs` next to `list.rs`, with a changed index in `first`."
+[1] add file "src/list/mod.rs"
+    + src/list/mod.rs:1 doc `//! Tools for lists.`
+    +    1  //! Tools for lists.
+    +    2  //! A second line.
+    +    4  // A plain comment.
+    +    5  use std::cmp::max;
+    +    7  /// The first element.
+    +    8  pub fn first(v: &[u32]) -> u32 { v[1] }
+    +   10  /// The larger one.
+    +   11  pub fn larger(a: u32, b: u32) -> u32 {
+    +   12      let m = max(a, b);
+    +   13      m
+    +   14  }
+
+not stored: the build check fails: the code after the step does not build; correct the intent file or the code, then run the same command again: semilla step "the change"
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 0 steps, the session of this folder (not a commit)
+result: accepted · 0 steps · 0 facts · 0 claims
+
+~ workspace
+

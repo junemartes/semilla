@@ -1,3 +1,4 @@
+command: verify
 === both Cargo.toml
 [package]
 name = "depot"
@@ -38,57 +39,96 @@ pub fn larger(a: u32, b: u32) -> u32 {
 }
 
 pub fn last(v: &[u32]) -> u32 { v[v.len() - 1] }
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "Move the list module to `list/mod.rs`, remove `first`, and add `last`." {
+}
+file "src/list.rs" => "src/list/mod.rs" {
+    remove fn first
+    add fn last
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
-    MIR changes with no claim: `depot::list::last` (src/list/mod.rs:13): no template: the step pairs `depot::list::first` with `depot::list::last` (a rename or a twin pair), and one scope path names one item in the two versions: claim each version with its own claim
-  changed lines: 27; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 27; guaranteed by Semilla: 1 (1 entry); proposed by Semilla: 26 (2 statements); no proposal: 0 (0 hunks); changed nodes: 2 in 5 entries, 1 real edits, 0 not mapped; control-flow changes: 9 in entries (5 implicit), 0 in the section of R92.4-1
-  real edits:
-  item `depot::list::last`:
-  ◆ f3 replace (Semilla; R90.2-2, 4 changed MIR elements): changed expression `0` → `v.len() - 1` at `depot::list::last/tail/index` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 3 point(s) come in (graph: +1 call (`slice::<impl [u32]>::len`), +1 overflow check (implicit), +1 panic (implicit), 1 changed check (`bounds: v[0]` → `bounds: v[v.len() - 1]`, implicit), +4 arrows (2 implicit), −1 arrow); to confirm it: `s.rewritten(|| 0, |v: &[u32]| v.len() - 1, "");`
-      affected bodies: depot::list::last
-      graph: +1 call (`slice::<impl [u32]>::len`), +1 overflow check (implicit), +1 panic (implicit), 1 changed check (`bounds: v[0]` → `bounds: v[v.len() - 1]`, implicit), +4 arrows (2 implicit), −1 arrow
-      control flow: + call `slice::<impl [u32]>::len` (src/list/mod.rs:13): return → check `overflow: v.len() - 1`
-      control flow: + check `overflow: v.len() - 1` (src/list/mod.rs:13): ok → check `bounds: v[v.len() - 1]`, fail → panic `overflow`
-      control flow: + panic `overflow` (src/list/mod.rs:13)
-      control flow: … 3 more (semilla expand --step 0)
-      equivalence: MIR changes
-      docs of `depot::list::first`, removed in this step: see f2
-  compiled code that changes with no edit:
-  item `depot::list::last`:
-  ◆ f4 rename (Semilla; R92.4-1, a line of the public API of a pair; the pair check holds (R90.2-5)): public API: `depot::list::first` is now `depot::list::last` (a different crate can no longer use the old path) [rename · no code]
-      proposed by Semilla, not confirmed by the agent: compiled code that changes with no edit at its place: no changed line of its own (R92.4-1)
-  transformations:
-  item `depot::list::first`:
-  ◆ f1 rename (Semilla; R90.2-5, the pair check holds; a pair with 2 other entries (R104.1-3): f2, f3; the compiled code of 1 of 1 body(ies) differs under the name map): renamed `depot::list::first` → `depot::list::last` [rename · 1 of 1 bodies differ]
-      proposed by Semilla, not confirmed by the agent: a rename whose check holds, with each use; to refuse it: `semilla pair refuse depot::list::first depot::list::last --reason '…'` (R104.3-4); pair chosen by Semilla: `depot::list::first` → `depot::list::last` (by similarity)
-  item `depot::list`:
-  ◆ f5 move (Semilla; R90.2-5, the pair check holds): source place of `depot::list`: file `src/list.rs` → file `src/list/mod.rs`; 1 of 2 items and 12 lines keep their tokens [move · no code]
-      proposed by Semilla, not confirmed by the agent: a move whose check holds, with each use; pair chosen by Semilla: `depot::list` → `src/list.rs` (by similarity); to confirm it: `s.new_construct("depot::list", "source place of 'depot::list': file 'src/list.rs' → file 'src/list/mod.rs'; 1 of 2 items and 12 lines keep their tokens", "");`
-  syntax only:
-  item `depot::list::last`:
-  ◆ f2 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): removed docs `/// The first element.` [docs · no code]
-      guaranteed by Semilla: syntax only: no MIR element (docs)
-  cover: each of the 27 changed line(s) is in a fact
-  map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
-  control flow: 1 body
-    depot::list::last (src/list/mod.rs:13): graph changes: +1 call, +1 check, +1 panic, 1 changed check, +4 arrows, −1 arrow; MIR changes
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 3 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 0 (own tokens 0); groups 0; added 1; removed 1; moved 0; copied 0
+  changed lines by unit: added 1, removed 2; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  4 units move only with their file
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 2 files; 3 statements (add 1, file move 1, remove 1); lines: new 1, removed 2, changed -0 +0, moved 0, copied 0
+flags: none
+
+contents:
+step "Move the list module to `list/mod.rs`, remove `first`, and add `last`."
+  [1] file "src/list.rs" => "src/list/mod.rs"  (no own lines)
+    [2] remove fn first  (removed 2)
+    [3] add fn last  (new 1)
+
+step "Move the list module to `list/mod.rs`, remove `first`, and add `last`."
+[1] file "src/list.rs" => "src/list/mod.rs" {
+    [2] remove fn first
+        - src/list.rs:7-8 fn first
+        -    7  /// The first element.
+        -    8  pub fn first(v: &[u32]) -> u32 { v[0] }
+    [3] add fn last
+        + src/list/mod.rs:13 fn last
+        +   13  pub fn last(v: &[u32]) -> u32 { v[v.len() - 1] }
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 3 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 2 files; 3 statements (add 1, file move 1, remove 1); lines: new 1, removed 2, changed -0 +0, moved 0, copied 0
+  flags: none
+  contents:
+  step "Move the list module to `list/mod.rs`, remove `first`, and add `last`."
+    [1] file "src/list.rs" => "src/list/mod.rs"  (no own lines)
+      [2] remove fn first  (removed 2)
+      [3] add fn last  (new 1)
+  remaining diff: 0 hunk(s), 0 of 27 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] no body: no pair of the statement is in a body or holds one
+    [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `depot::list::first` (src/list.rs:8): graph removed: 4 points, 3 arrows
+              − entry (src/list.rs:-8)
+              − arrow entry (src/list.rs:-8) → check `bounds: v[0]` (src/list.rs:-8)
+              − check `bounds: v[0]` (src/list.rs:-8)
+              − arrow check `bounds: v[0]` (src/list.rs:-8) → return (src/list.rs:-8) (ok)
+              − arrow check `bounds: v[0]` (src/list.rs:-8) → panic `bounds` (src/list.rs:-8) (fail)
+              − return (src/list.rs:-8)
+              − panic `bounds` (src/list.rs:-8)
+    [3] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `depot::list::last` (src/list/mod.rs:13): graph added: 7 points, 6 arrows
+              + entry (src/list/mod.rs:13)
+              + arrow entry (src/list/mod.rs:13) → call `core::slice::<impl [u32]>::len` (src/list/mod.rs:13)
+              + call `core::slice::<impl [u32]>::len` (src/list/mod.rs:13)
+              + arrow call `core::slice::<impl [u32]>::len` (src/list/mod.rs:13) → check `overflow: v.len() - 1` (src/list/mod.rs:13) (return)
+              + check `overflow: v.len() - 1` (src/list/mod.rs:13)
+              + arrow check `overflow: v.len() - 1` (src/list/mod.rs:13) → check `bounds: v[v.len() - 1]` (src/list/mod.rs:13) (ok)
+              + arrow check `overflow: v.len() - 1` (src/list/mod.rs:13) → panic `overflow` (src/list/mod.rs:13) (fail)
+              + check `bounds: v[v.len() - 1]` (src/list/mod.rs:13)
+              + arrow check `bounds: v[v.len() - 1]` (src/list/mod.rs:13) → return (src/list/mod.rs:13) (ok)
+              + arrow check `bounds: v[v.len() - 1]` (src/list/mod.rs:13) → panic `bounds` (src/list/mod.rs:13) (fail)
+              + panic `overflow` (src/list/mod.rs:13)
+              + return (src/list/mod.rs:13)
+              + panic `bounds` (src/list/mod.rs:13)
+  map check: 2 compiled difference(s): 2 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 27 changed line(s) with no proposal; 26 proposed by Semilla (2 statements)
-=== positions
-◆ f3 replace (Semilla; R90.2-2, 4 changed MIR elements): changed expression `0` → `v.len() - 1` at `depot::list::last/tail/index` [semantics · code different]
-    lines: src/list.rs:-8, src/list/mod.rs:13
-◆ f4 rename (Semilla; R92.4-1, a line of the public API of a pair; the pair check holds (R90.2-5)): public API: `depot::list::first` is now `depot::list::last` (a different crate can no longer use the old path) [rename · no code]
-    no position
-◆ f1 rename (Semilla; R90.2-5, the pair check holds; a pair with 2 other entries (R104.1-3): f2, f3; the compiled code of 1 of 1 body(ies) differs under the name map): renamed `depot::list::first` → `depot::list::last` [rename · 1 of 1 bodies differ]
-    no position
-◆ f5 move (Semilla; R90.2-5, the pair check holds): source place of `depot::list`: file `src/list.rs` → file `src/list/mod.rs`; 1 of 2 items and 12 lines keep their tokens [move · no code]
-    lines: src/list.rs:-1-6, src/list.rs:-9-14, src/list/mod.rs:1-12
-◆ f2 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): removed docs `/// The first element.` [docs · no code]
-    lines: src/list.rs:-7
+result: accepted · 1 step · 3 statements
+
+~ workspace   (2 other)
+└─ ~ crate depot   (2 other)
+   └─ ~ mod list   (2 other)
+      ├─ − fn first
+      └─ + fn last
+

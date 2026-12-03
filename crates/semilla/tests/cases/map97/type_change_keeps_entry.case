@@ -1,9 +1,6 @@
 note: a variant gets a field, and a rewrite changes a body that builds an other variant: the nodes of the type change keep their own entries
 rule-: R97.3-1
-option: --intent
-option: .semilla/intent/step.rs
-must_match: holds: the closure pair fits 1 site\(s\)
-must_match: ◆ f\d+ type change \(Semilla
+command: verify
 === both Cargo.toml
 [package]
 name = "shop"
@@ -33,67 +30,80 @@ pub struct Error(pub Kind);
 pub fn err(input: &str, bounds: core::ops::Range<usize>) -> Error {
     Error(Kind::Group { group: 4, len: bounds.len() - 3 })
 }
-=== new .semilla/intent/step.rs
-use semilla_intent::prelude::*;
-
-#[rewrite(after::shop::err)]
-fn bounds_len() {
-    (|s: &str, b: core::ops::Range<usize>| s.len(), |s: &str, b: core::ops::Range<usize>| b.len())
+=== new .semilla/intent/step.intent
+step "Give the variant Other a text, and compute the length from the bounds." {
+    replace { Other } => { Other(&'static str) }
+    replace { input.len() } => { bounds.len() }
 }
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
-  ✓ a1 same: rewrite `fn bounds_len` (the closure form, .semilla/intent/step.rs) (holds: the closure pair fits 1 site(s) by the syntax, each with one binding (R110.1-1): `shop::err` (src/lib.rs:-9))
-      places: shop::err/tail/args[0]/fields[len]/lhs/recv
-      entries, in the list below: f3
-  intent (0 claim(s), 1 hint(s); a claim is a proof only if it is proved):
-  · i1 `#[rewrite(shop::err)] fn bounds_len()` (.semilla/intent/step.rs:3): hint: the check of `--same 'rewrite fn bounds_len in .semilla/intent/step.rs'` holds (fact a1 of the agent: holds: the closure pair fits 1 site(s) by the syntax, each with one binding (R110.1-1): `shop::err` (src/lib.rs:-9)); a hint pairs the old and the new code and explains no body: a claim states the behavior
-  semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
-    changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
-      MIR changes with no claim: `shop::Kind::Other` (src/lib.rs:2): the full compare: `#[same(shop::Kind::Other)] fn other_same() {}`; a difference: `#[change(shop::Kind::Other)] fn other_change() -> bool { … }` or `#[different(shop::Kind::Other)] fn other_different() -> bool { … }`
-      MIR changes with no claim: `shop::err` (src/lib.rs:8): the full compare: `#[same(shop::err)] fn err_same() {}`; a difference: `#[change(shop::err)] fn err_change(input: &str, bounds: core::ops::Range<usize>) -> bool { … }` or `#[different(shop::err)] fn err_different() -> bool { … }`
-  changed lines: 4; stated: 2 (form: 2, sentence only: 0; 1 statement); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); changed nodes: 4 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 2 in entries (1 implicit), 3 in the section of R92.4-1
-  what each statement proves:
-  #[rewrite(shop::err)] fn bounds_len at .semilla/intent/step.rs:3 (a1): the form holds; only it explains 2 changed line(s): src/lib.rs:9, src/lib.rs:-9
-  check: the closure pair fits 1 site(s) by the syntax, each with one binding (R110.1-1): `shop::err` (src/lib.rs:-9); at the first site the parameter `s` binds to `input`; case table: 1 changed
-  judgment: not decided: the form cannot decide; the old code calls `PtrMetadata`, and the new code calls `len` (f3: case 1)
-  causes: hidden effects: 1 changed check (`overflow: input.len() - 3` → `overflow: bounds.len() - 3`, implicit); 0 indirect difference(s) name it as a possible cause
-  no proposal: 0 of 4 changed line(s) after the file
-  real edits:
-  item `shop::Kind::Other`:
-  ◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies; 3 nodes; one change (R92.6-1)): the tuple fields of `shop::Kind::Other` changed: `()` → `(& 'static str)` (the public API can change: a different crate can use the item); changed macro or signature `Other` → `Other( )` [declaration · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the data: a field, a variant, or the members of a type change; Semilla does not derive the relation of the old and the new values; to confirm it: `s.new_construct("shop::Kind::Other", "the tuple fields of 'shop::Kind::Other' changed: '()' → '(& 'static str)'", "");`
-      affected bodies: shop::Kind::Other, shop::err
-      through: `shop::err` (1 body)
-      graph: same structure: 1 changed call target (`str::<impl str>::len` → `<Range<usize> as ExactSizeIterator>::len (trait default)`)
-      control flow: ~ call `str::<impl str>::len` → `<Range<usize> as ExactSizeIterator>::len (trait default)` (src/lib.rs:-9, src/lib.rs:9)
-      ! public API: the compare does not cover the code of a different crate
-  item `shop::err`:
-  ◆ f3 replace (a1; R97.3-1, the form of `fn bounds_len` holds at 1 site(s): `shop::err` (src/lib.rs:9); 1 case(s): 1 changed (form); at the first site the parameter `s` binds to `input`; a real edit that the statement states (statement 1)): changed path `input` → `bounds` at `shop::err/tail/args[0]/fields[len]/lhs/recv` [semantics · code different]
-      stated by a1: the form holds (`--same 'rewrite `fn bounds_len` (the closure form, .semilla/intent/step.rs)'`)
-      case 1 (each input): changed (the result: `PtrMetadata(&shared (*s) as &[u8] (Transmute))` → `<Range<usize> as ExactSizeIterator>::len(&shared b)`; the effects: none → call `<Range<usize> as ExactSizeIterator>::len(&shared b)`)
-      affected bodies: shop::err
-      graph: same structure: 1 changed check (`overflow: input.len() - 3` → `overflow: bounds.len() - 3`, implicit); see the case table
-      control flow: ~ check `overflow: input.len() - 3` → `overflow: bounds.len() - 3` (src/lib.rs:-9, src/lib.rs:9)
-      equivalence: MIR changes
-  compiled code that changes with no edit:
-  body `shop::Kind::Other` (src/lib.rs:2): graph: +1 body (implicit), +1 return (implicit), +1 arrow (implicit) (no entry: no changed node, R98.4-1); the compiled code of the body is in the list of f1
-      control flow: + entry (src/lib.rs:2): → return
-      control flow: + return (src/lib.rs:2)
-  cover: each of the 4 changed line(s) is in a fact
-  map check: 2 compiled difference(s): 2 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
-  control flow: 2 bodies
-    shop::Kind::Other (src/lib.rs:2): graph added: 2 points, 1 arrow
-    shop::err (src/lib.rs:8): same structure: 1 changed call target, 1 changed check; MIR changes
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 4 (own tokens 2); groups 0; added 1; removed 0; moved 0; copied 0
+  changed lines by unit: added 1, one to one 3; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 2 statements (replace 2); lines: new 0, removed 0, changed -2 +2, moved 0, copied 0
+flags: none
+
+contents:
+step "Give the variant Other a text, and compute the length from the bounds."
+  [1] replace { Other } => { Other(&'static str) }  (changed -1 +1)
+  [2] replace { input.len() } => { bounds.len() }  (changed -1 +1)
+
+step "Give the variant Other a text, and compute the length from the bounds."
+  [1] replace { Other } => { Other(&'static str) }
+      src/lib.rs:2 -> 2 enum Kind
+      -    2  Other,
+      +    2  Other(&'static str),
+  [2] replace { input.len() } => { bounds.len() }
+      src/lib.rs:9 -> 9 fn err
+      -    9  Error(Kind::Group { group: 4, len: input.len() - 3 })
+      +    9  Error(Kind::Group { group: 4, len: bounds.len() - 3 })
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 2 statements (replace 2); lines: new 0, removed 0, changed -2 +2, moved 0, copied 0
+  flags: none
+  contents:
+  step "Give the variant Other a text, and compute the length from the bounds."
+    [1] replace { Other } => { Other(&'static str) }  (changed -1 +1)
+    [2] replace { input.len() } => { bounds.len() }  (changed -1 +1)
+  remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `shop::Kind::Other` (src/lib.rs:2): graph added: 2 points, 1 arrow
+              + entry (src/lib.rs:2)
+              + arrow entry (src/lib.rs:2) → return (src/lib.rs:2)
+              + return (src/lib.rs:2)
+    [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `shop::err` (src/lib.rs:8): same structure: 1 changed call target, 1 changed check; MIR changes
+              ~ call `core::str::<impl str>::len` → `<core::ops::range::Range<usize> as core::iter::traits::exact_size::ExactSizeIterator>::len (trait default)` (src/lib.rs:-9, src/lib.rs:9)
+              ~ check `overflow: input.len() - 3` → `overflow: bounds.len() - 3` (src/lib.rs:-9, src/lib.rs:9)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+  map check: 2 compiled difference(s): 2 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no proposal; 2 proposed by Semilla (1 statement)
-=== positions
-◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies; 3 nodes; one change (R92.6-1)): the tuple fields of `shop::Kind::Other` changed: `()` → `(& 'static str)` (the public API can change: a different crate can use the item); changed macro or signature `Other` → `Other( )` [declaration · code different]
-    lines: src/lib.rs:2, src/lib.rs:-2
-◆ f3 replace (a1; R97.3-1, the form of `fn bounds_len` holds at 1 site(s): `shop::err` (src/lib.rs:9); 1 case(s): 1 changed (form); at the first site the parameter `s` binds to `input`; a real edit that the statement states (statement 1)): changed path `input` → `bounds` at `shop::err/tail/args[0]/fields[len]/lhs/recv` [semantics · code different]
-    lines: src/lib.rs:9, src/lib.rs:-9
+result: accepted · 1 step · 2 statements
+
+~ workspace   (3 other)
+└─ ~ crate shop   (3 other)
+   ├─ ~ enum Kind   (2 other)
+   │  ├─ ~ variant Other
+   │  └─ + field Other.0
+   └─ ~ fn err   (1 other)
+      └─ ~ tail: Error (Kind :: Group { group : 4 , len : bounds .…   (1 other)
+         └─ ~ args[0]: Kind :: Group { group : 4 , len : bounds . len ()…   (1 other)
+            └─ ~ fields[len]: bounds . len () - 3   (1 other)
+               └─ ~ lhs: bounds . len ()   (1 other)
+                  └─ ~ recv: bounds   ⟦input⟧→⟦bounds⟧
+

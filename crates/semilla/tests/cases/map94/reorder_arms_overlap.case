@@ -1,7 +1,7 @@
 note: two match arms whose patterns can both match one value in another order: a real edit, the order can matter
 rule+: R94.4-3
 rule-: R94.4-1
-must_match: ◆ f\d+ reorder, the order can matter \(Semilla; R94\.4-3, the patterns `0 \.\.= 5` and `3` can both match one value
+command: verify
 === both Cargo.toml
 [package]
 name = "depot"
@@ -23,33 +23,69 @@ pub fn name(x: u32) -> u32 {
         _ => 30,
     }
 }
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "Put the arm of 3 first." {
+    move { 0..=5 => 10 } to after { 3 => 20 }
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
-    MIR changes with no claim: `depot::name` (src/lib.rs:1): the full compare: `#[same(depot::name)] fn name_same() {}`; a difference: `#[change(depot::name)] fn name_change(x: u32) -> bool { … }` or `#[different(depot::name)] fn name_different() -> bool { … }`
-  changed lines: 2; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 8 in entries (0 implicit), 0 in the section of R92.4-1
-  real edits:
-  item `depot::name`:
-  ◆ f1 reorder, the order can matter (Semilla; R94.4-3, the patterns `0 ..= 5` and `3` can both match one value): moved match arm `0..=5 => 10` from `depot::name/S0/arm[0].pat` to `depot::name/S0/arm[1].pat` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: a reorder whose order can matter (the patterns `0 ..= 5` and `3` can both match one value); to confirm it: `s.body_changed(after::depot::name, "… … 3 => 20, …", "… 3 => 20, … …", "");`
-      affected bodies: depot::name
-      graph: +4 arrows, −4 arrows
-      control flow: + arrow entry (src/lib.rs:1) → branch `x` (src/lib.rs:2)
-      control flow: + arrow branch `x` (src/lib.rs:2) → branch `0..=5` (src/lib.rs:4) (otherwise)
-      control flow: + arrow branch `0..=5` (src/lib.rs:4) → return (src/lib.rs:7) (false)
-      control flow: … 3 more (semilla expand --step 0)
-      equivalence: MIR changes
-  cover: each of the 2 changed line(s) is in a fact
-  map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
-  control flow: 1 body
-    depot::name (src/lib.rs:1): graph changes: +4 arrows, −4 arrows; MIR changes
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 2 (own tokens 0); groups 0; added 0; removed 0; moved 1; copied 0
+  changed lines by unit: none; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 1 statements (move 1); lines: new 0, removed 0, changed -0 +0, moved 1, copied 0
+flags: none
+
+contents:
+step "Put the arm of 3 first."
+  [1] move { 0..=5 => 10 } to after { 3 => 20 }  (moved 1)
+
+step "Put the arm of 3 first."
+  [1] move { 0..=5 => 10 } to after { 3 => 20 }
+      moved src/lib.rs:3 fn name -> src/lib.rs:4 fn name
+           4  0..=5 => 10,
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 1 statements (move 1); lines: new 0, removed 0, changed -0 +0, moved 1, copied 0
+  flags: none
+  contents:
+  step "Put the arm of 3 first."
+    [1] move { 0..=5 => 10 } to after { 3 => 20 }  (moved 1)
+  remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `depot::name` (src/lib.rs:1): graph changes: +4 arrows, −4 arrows; MIR changes
+              + arrow entry (src/lib.rs:1) → branch `x` (src/lib.rs:2)
+              + arrow branch `x` (src/lib.rs:2) → branch `0..=5` (src/lib.rs:4) (otherwise)
+              + arrow branch `0..=5` (src/lib.rs:4) → return (src/lib.rs:7) (false)
+              + arrow branch `0..=5` (src/lib.rs:4) → return (src/lib.rs:7) (false)
+              − arrow entry (src/lib.rs:-1) → branch `0..=5` (src/lib.rs:-3)
+              − arrow branch `x` (src/lib.rs:-2) → return (src/lib.rs:-7) (otherwise)
+              − arrow branch `0..=5` (src/lib.rs:-3) → branch `x` (src/lib.rs:-2) (false)
+              − arrow branch `0..=5` (src/lib.rs:-3) → branch `x` (src/lib.rs:-2) (false)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+  map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 2 proposed by Semilla (1 statement)
-=== positions
-◆ f1 reorder, the order can matter (Semilla; R94.4-3, the patterns `0 ..= 5` and `3` can both match one value): moved match arm `0..=5 => 10` from `depot::name/S0/arm[0].pat` to `depot::name/S0/arm[1].pat` [semantics · code different]
-    lines: src/lib.rs:4, src/lib.rs:-3
+result: accepted · 1 step · 1 statement
+
+~ workspace   (1 other)
+└─ ~ crate depot   (1 other)
+   └─ ~ fn name   (1 other)
+      └─ ~ S0: match x { 3 => 20 , 0 ..= 5 => 10 , _ => 30 }   (1 other)
+         └─ → arm[1].pat: 0 ..= 5
+

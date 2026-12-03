@@ -1,8 +1,5 @@
-note: a struct under a built-in derive loses a field, stated by `removed` with the field closure of the old version: the statement holds, and each generated difference is a consequence (R119-11, G2)
-must_match: \(group `step`, a1\): the form holds
-must_match: expanded code: consequence: follows from f1
-option: --intent
-option: .semilla/intent/step.rs
+note: a struct under a built-in derive loses a field, stated by `remove`: the derive output belongs to the statement
+command: verify
 === both Cargo.toml
 [package]
 name = "probe"
@@ -21,56 +18,63 @@ pub struct Point {
 }
 === both .gitignore
 /.semilla/
-=== new .semilla/intent/step.rs
-/// The step.
-fn step(s: &mut Step) {
-    s.removed(|p: &before::probe::Point| p.y, "The point loses the field `y`.");
+=== new .semilla/intent/step.intent
+step "The point loses the field `y`." {
+    remove { pub y: i32 }
 }
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
-  ✓ a1 change: `probe::Point.y` "The point loses the field `y`." (holds: no reject)
-      places: probe::Point.y
-      note: Semilla shows `probe::Point.y` as removed: the fact covers no existing code
-  intent (1 claim(s); a claim is a proof only if it is proved):
-  · i1 `#[change(probe::Point.y)] fn step__removed_1()` (.semilla/intent/step.rs:3) (reason = "The point loses the field `y`."): hint: a form with a check of its own: the line of its statement gives the result and the lines that it states
-  semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
-    changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
-      MIR changes with no claim: `<probe::Point as core::clone::Clone>::clone` (src/lib.rs:1): the full compare: `#[same(<probe::Point as core::clone::Clone>::clone)] fn clone_same() {}`; a difference: `#[change(<probe::Point as core::clone::Clone>::clone)] fn clone_change() -> bool { … }` or `#[different(<probe::Point as core::clone::Clone>::clone)] fn clone_different() -> bool { … }`
-  changed lines: 1; stated: 1 (form: 1, sentence only: 0; 1 statement); for Semilla: 0; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); expanded code: 1 consequence(s), 0 open difference(s) (R119-10); changed nodes: 2 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 4 in entries (0 implicit), 0 in the section of R92.4-1
-  what each statement proves:
-  s.removed at .semilla/intent/step.rs:3 (group `step`, a1): the form holds; only it explains 1 changed line(s): src/lib.rs:-4
-  check: the step removes `probe::Point.y` (R105.3-8, R119-11)
-  judgment: not decided: removed code with no new partner
-  causes: control flow: −1 call (`impls::<impl Clone for i32>::clone`), +1 arrow, −2 arrows; 1 indirect difference(s) name it as a possible cause
-  no proposal: 0 of 1 changed line(s) after the file
-  real edits:
-  item `probe::Point.y`:
-  ◆ f1 type change (a1; R90.2-4, a changed declaration; the uses with a MIR change are its bodies; 2 nodes): field `probe::Point.y` removed: `i32` (the public API can change: a different crate can use the item) [removed · code different]
-      stated by a1: the form holds (s.removed: the step removes `probe::Point.y` (R105.3-8, R119-11))
-      affected bodies: <probe::Point as core::clone::Clone>::clone
-      through: `probe::Point` (1 body), `probe::Point.y` (1 body)
-      graph: −1 call (`impls::<impl Clone for i32>::clone`), +1 arrow, −2 arrows
-      control flow: − call `impls::<impl Clone for i32>::clone` (src/lib.rs:-1): return → return
-      control flow: + arrow call `impls::<impl Clone for i32>::clone` (src/lib.rs:1) → return (src/lib.rs:1) (return)
-      control flow: − arrow call `impls::<impl Clone for i32>::clone` (src/lib.rs:-1) → call `impls::<impl Clone for i32>::clone` (src/lib.rs:-1) (return)
-      expansion: derived `Clone` of `probe::Point`: expansion changed: changed struct: `Point { x: ::core::clone::Clone::clone(&self.x), y: ::core::clone::Clone::clone(&self.y), }` → `Point { x: ::core::clone::Clone::clone(&self.x) }` at `probe::<Point as ::core::clone::Clone>::clone/tail` [semantics]
-      expanded code: consequence: follows from f1 (the definition of each macro on its chain is equal): `Point  { … y :   ::core ::clone ::Clone ::clone  ( &  self  .y   ) ,` → `Point  { … (no line)` in the expanded code of `derive!` at src/lib.rs:1; pass B for the 1 body(ies) of the expansions at src/lib.rs:1: the compiled code differs (R119-10)
-      ! public API: the compare does not cover the code of a different crate
-  cover: each of the 1 changed line(s) is in a fact
-  map check: 1 compiled difference(s): 0 direct, 1 indirect, 0 with no cause in the source; 0 mismatch(es)
-    indirect: `<probe::Point as core::clone::Clone>::clone` (src/lib.rs:1): possible cause f1 (the body names a changed symbol; the input of the macro call changes; the expansion of a macro call)
-  control flow: 1 body
-    <probe::Point as core::clone::Clone>::clone (src/lib.rs:1): graph changes: −1 call, +1 arrow, −2 arrows; no edit in the body; MIR changes; the expansion of derive `Clone` changes (semilla expand src/lib.rs:1 --step 0)
-  expansions: 1 changed
-    derive `Clone` at `probe::Point` (src/lib.rs:1): expansion changed: `derive Clone` (crate core): changed struct: `Point { x: ::core::clone::Clone::clone(&self.x), y: ::core::clone::Clone::clone(&self.y), }` → `Point { x: ::core::clone::Clone::clone(&self.x) }` at `probe::<Point as ::core::clone::Clone>::clone/tail` [semantics]; the input of the call changes
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 1 (own tokens 1); groups 0; added 0; removed 1; moved 0; copied 0
+  changed lines by unit: one to one 1, removed 1; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 1 statements (remove 1); lines: new 0, removed 1, changed -0 +0, moved 0, copied 0
+flags: none
+
+contents:
+step "The point loses the field `y`."
+  [1] remove { pub y: i32 }  (removed 1)
+
+step "The point loses the field `y`."
+  [1] remove { pub y: i32 }
+      - src/lib.rs:4 struct Point
+      -    4  pub y: i32,
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 1 statements (remove 1); lines: new 0, removed 1, changed -0 +0, moved 0, copied 0
+  flags: none
+  contents:
+  step "The point loses the field `y`."
+    [1] remove { pub y: i32 }  (removed 1)
+  remaining diff: 0 hunk(s), 0 of 1 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `<probe::Point as core::clone::Clone>::clone` (src/lib.rs:1): graph changes: −1 call, +1 arrow, −2 arrows; no edit in the body; MIR changes; the expansion of derive `Clone` changes (semilla expand src/lib.rs:1 --step 0)
+              − call `core::clone::impls::<impl core::clone::Clone for i32>::clone` (src/lib.rs:-1)
+              − arrow call `core::clone::impls::<impl core::clone::Clone for i32>::clone` (src/lib.rs:-1) → return (src/lib.rs:-1) (return)
+              + arrow call `core::clone::impls::<impl core::clone::Clone for i32>::clone` (src/lib.rs:1) → return (src/lib.rs:1) (return)
+              − arrow call `core::clone::impls::<impl core::clone::Clone for i32>::clone` (src/lib.rs:-1) → call `core::clone::impls::<impl core::clone::Clone for i32>::clone` (src/lib.rs:-1) (return)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+        expansion changed `derive `Clone`` (src/lib.rs:1): changed struct: `Point { x: ::core::clone::Clone::clone(&self.x), y: ::core::clone::Clone::clone(&self.y), }` → `Point { x: ::core::clone::Clone::clone(&self.x) }` at `probe::<Point as ::core::clone::Clone>::clone/tail` [semantics]
+  map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 1 changed line(s) with no proposal; 0 proposed by Semilla (0 statements)
-=== positions
-◆ f1 type change (a1; R90.2-4, a changed declaration; the uses with a MIR change are its bodies; 2 nodes): field `probe::Point.y` removed: `i32` (the public API can change: a different crate can use the item) [removed · code different]
-    lines: src/lib.rs:-4
+result: accepted · 1 step · 1 statement
+
+~ workspace   (2 other)
+└─ ~ crate probe   (2 other)
+   ├─ ~ struct Point
+   └─ − field Point.y
+

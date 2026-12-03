@@ -1,3 +1,4 @@
+command: verify
 === both Cargo.toml
 [package]
 name = "depot"
@@ -45,22 +46,97 @@ pub fn larger(a: u32, b: u32) -> u32 {
     let m = max(a, b);
     m
 }
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "Move the inline module to its own file." {
+    move { use std::cmp::max; } to file "src/list.rs"
+    move { pub fn first … } to file "src/list.rs"
+    move { pub fn larger … } to file "src/list.rs"
+    replace { pub mod list { … } } => { pub mod list; }
+    doc file "src/list.rs"
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed lines: 31; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 31; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 31 (1 statement); no proposal: 0 (0 hunks); changed nodes: 0 in 1 entries, 0 real edits, 0 not mapped
-  transformations:
-  item `depot::list`:
-  ◆ f1 move (Semilla; R90.2-5, the pair check holds): source place of `depot::list`: a block in `src/lib.rs` → file `src/list.rs`; 2 of 2 items and 16 old lines and 14 new lines keep their tokens [move · no code]
-      proposed by Semilla, not confirmed by the agent: a move whose check holds, with each use; pair chosen by Semilla: `depot::list` → `src/lib.rs` (by similarity); to confirm it: `s.new_construct("depot::list", "source place of 'depot::list': a block in 'src/lib.rs' → file 'src/list.rs'; 2 of 2 items and 16 old lines and 14 new lines keep their tokens", "");`
-  cover: each of the 31 changed line(s) is in a fact
-  map check: 0 compiled difference(s): 0 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 5 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 0 (own tokens 0); groups 0; added 3; removed 1; moved 3; copied 0
+  changed lines by unit: added 3, removed 4; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 2 files; 5 statements (doc 1, move 3, replace 1); lines: new 3, removed 6, changed -0 +0, moved 9, copied 0
+flags: none
+
+contents:
+step "Move the inline module to its own file."
+  [1] move { use std::cmp::max; } to file "src/list.rs"  (removed 6, moved 2)
+  [2] move { pub fn first … } to file "src/list.rs"  (moved 2)
+  [3] move { pub fn larger … } to file "src/list.rs"  (moved 5)
+  [4] replace { pub mod list { … } } => { pub mod list; }  (new 1)
+  [5] doc file "src/list.rs"  (new 2)
+
+step "Move the inline module to its own file."
+  [1] move { use std::cmp::max; } to file "src/list.rs"
+      by [1], [2], [3], [4]
+      - src/lib.rs:3-18 mod list
+      -    3  pub mod list {
+      -    4      //! Tools for lists.
+      -    5      //! A second line.
+      -    6  
+      -    7      // A plain comment.
+             … 10 lines, moved to src/list.rs:5-14 …
+      -   18  }
+      moved src/lib.rs:7-8 mod list -> src/list.rs:4-5 item `use std::cmp: …`
+           4  // A plain comment.
+           5  use std::cmp::max;
+  [2] move { pub fn first … } to file "src/list.rs"
+      moved src/lib.rs:10-11 mod list > fn first -> src/list.rs:7-8 fn first
+           7  /// The first element.
+           8  pub fn first(v: &[u32]) -> u32 { v[0] }
+      see [1]: src/lib.rs:3-18
+  [3] move { pub fn larger … } to file "src/list.rs"
+      moved src/lib.rs:13-17 mod list > fn larger -> src/list.rs:10-14 fn larger
+      see [1]: src/lib.rs:3-18
+  [4] replace { pub mod list { … } } => { pub mod list; }
+      + src/lib.rs:3 mod list
+      +    3  pub mod list;
+      see [1]: src/lib.rs:3-18
+  [5] doc file "src/list.rs"
+      + src/list.rs:1 doc `//! Tools for lists.`
+      +    1  //! Tools for lists.
+      +    2  //! A second line.
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 5 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 2 files; 5 statements (doc 1, move 3, replace 1); lines: new 3, removed 6, changed -0 +0, moved 9, copied 0
+  flags: none
+  contents:
+  step "Move the inline module to its own file."
+    [1] move { use std::cmp::max; } to file "src/list.rs"  (removed 6, moved 2)
+    [2] move { pub fn first … } to file "src/list.rs"  (moved 2)
+    [3] move { pub fn larger … } to file "src/list.rs"  (moved 5)
+    [4] replace { pub mod list { … } } => { pub mod list; }  (new 1)
+    [5] doc file "src/list.rs"  (new 2)
+  remaining diff: 0 hunk(s), 0 of 31 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] no body: no pair of the statement is in a body or holds one
+    [2] no body: no pair of the statement is in a body or holds one
+    [3] no body: no pair of the statement is in a body or holds one
+    [4] no body: no pair of the statement is in a body or holds one
+    [5] no code: no pair of the statement is in Rust code
+  map check: 0 compiled difference(s): 0 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 31 changed line(s) with no proposal; 31 proposed by Semilla (1 statement)
-=== positions
-◆ f1 move (Semilla; R90.2-5, the pair check holds): source place of `depot::list`: a block in `src/lib.rs` → file `src/list.rs`; 2 of 2 items and 16 old lines and 14 new lines keep their tokens [move · no code]
-    lines: src/lib.rs:3, src/lib.rs:-3-18, src/list.rs:1-14
+result: accepted · 1 step · 5 statements
+
+~ workspace
+

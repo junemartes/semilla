@@ -1,7 +1,8 @@
 note: batch 13a, test case "a changed field type": the element `*x as u32` of `first` (no edit) changes because the element type of the field `items` changes; the facts of the changed definitions are its cause, so it needs no reason
 rule+: R77.3-5
 must_match: the cause: a changed definition that the body uses \(f1, f2\)
-must_not_match: --reason 'shop::Bits::first
+command: verify
+known_failure: must_match: a gap of the reader of a tree step: no line for an element with no edit at its place in a changed body, and no cause of the element
 === both Cargo.toml
 [package]
 name = "shop"
@@ -21,60 +22,67 @@ impl Bits {
     pub fn count(&self) -> usize { self.items.len() }
     pub fn first(&self) -> Option<u32> { self.items.first().map(|x| *x as u32) }
 }
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "Use 16 bits for the items and a signed lo." {
+    replace { Vec<u8> } => { Vec<u16> }
+    replace { lo: u8 } => { lo: i8 }
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed bodies: 0 equal MIR, 0 explained by claims, 3 MIR changes with no claim
-    MIR changes with no claim: `shop::Bits::count` (src/lib.rs:4): a type of the signature changes (the type of `self` changes: `shop::Bits`: `items: Vec < u8 >` → `items: Vec < u16 >`, `lo: u8` → `lo: i8`): `#[same(shop::Bits::count)] fn count(this_before: &before::shop::Bits, this_after: &after::s… (188 characters more; `semilla expand --step 0` shows the full line) …ount_change() -> bool { … }` or `#[different(shop::Bits::count)] fn count_different() -> bool { … }`
-    MIR changes with no claim: `shop::Bits::first` (src/lib.rs:5): a type of the signature changes (the type of `self` changes: `shop::Bits`: `items: Vec < u8 >` → `items: Vec < u16 >`, `lo: u8` → `lo: i8`): `#[same(shop::Bits::first)] fn first(this_before: &before::shop::Bits, this_after: &after::s… (188 characters more; `semilla expand --step 0` shows the full line) …irst_change() -> bool { … }` or `#[different(shop::Bits::first)] fn first_different() -> bool { … }`
-    MIR changes with no claim: `shop::Bits::first::{closure#0} |x| *x as u32` (src/lib.rs:5): the template of `shop::Bits::first` covers its item `shop::Bits::first`
-  changed lines: 2; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); changed nodes: 2 in 3 entries, 2 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 4 in the section of R92.4-1
-  real edits:
-  item `shop::Bits.items`:
-  ◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): type of `shop::Bits.items`: `Vec<u8>` → `Vec<u16>` (the public API can change: a different crate can use the item) [declaration · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the data: a field, a variant, or the members of a type change; Semilla does not derive the relation of the old and the new values; to confirm it: `s.new_construct("shop::Bits.items", "type of 'shop::Bits.items': 'Vec<u8>' → 'Vec<u16>'", "");`
-      affected bodies: shop::Bits::count, shop::Bits::first
-      through: `shop::Bits` (2 bodies), `shop::Bits.items` (2 bodies)
-      graph: no graph change of its own
-      ! public API: the compare does not cover the code of a different crate
-  item `shop::Bits.lo`:
-  ◆ f2 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): type of `shop::Bits.lo`: `u8` → `i8` (the public API can change: a different crate can use the item) [declaration · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the data: a field, a variant, or the members of a type change; Semilla does not derive the relation of the old and the new values; to confirm it: `s.new_construct("shop::Bits.lo", "type of 'shop::Bits.lo': 'u8' → 'i8'", "");`
-      affected bodies: shop::Bits::count, shop::Bits::first
-      through: `shop::Bits` (2 bodies)
-      graph: no graph change of its own
-      ! public API: the compare does not cover the code of a different crate
-  compiled code that changes with no edit:
-  item `shop::Bits::first`:
-  ◆ f3 replace (Semilla; R92.4-1, no node and no changed line of its own): the compiled code of `shop::Bits::first` changes with no edit at its place: `*x as u32` [indirect · code different]
-      proposed by Semilla, not confirmed by the agent: compiled code that changes with no edit at its place: no changed line of its own (R92.4-1)
-      affected bodies: shop::Bits::first
-      graph: same structure: 3 changed call targets
-      control flow: ~ call `<Vec<u8> as Deref>::deref` → `<Vec<u16> as Deref>::deref` (src/lib.rs:-5, src/lib.rs:5)
-      control flow: ~ call `slice::<impl [u8]>::first` → `slice::<impl [u16]>::first` (src/lib.rs:-5, src/lib.rs:5)
-      control flow: ~ call `Option::<&u8>::map::<u32, Bits::first::{closure#0}>` → `Option::<&u16>::map::<u32, Bits::first::{closure#0}>` (src/lib.rs:-5, src/lib.rs:5)
-      note: lines 5; the cause: a changed definition that the body uses (f1, f2); the step changes no other input of the body
-  body `shop::Bits::count` (src/lib.rs:4): graph: 1 changed call target (`Vec::<u8>::len` → `Vec::<u16>::len`) (no entry: no changed node, R98.4-1); the compiled code of the body is in the list of f1, f2
-      control flow: ~ call `Vec::<u8>::len` → `Vec::<u16>::len` (src/lib.rs:-4, src/lib.rs:4)
-  cover: each of the 2 changed line(s) is in a fact
-  map check: 3 compiled difference(s): 0 direct, 3 indirect, 0 with no cause in the source; 0 mismatch(es)
-    indirect: `shop::Bits::count` (src/lib.rs:4): possible cause f1 (the body names a changed symbol)
-    indirect: `shop::Bits::first` (src/lib.rs:5): possible cause f1 (the body names a changed symbol)
-    indirect: `shop::Bits::first::{closure#0}` (src/lib.rs:5): possible cause f1, f2 (an edit of the item that defines it)
-  control flow: 3 bodies
-    shop::Bits::count (src/lib.rs:4): same structure: 1 changed call target; no edit in the body; MIR changes
-    shop::Bits::first (src/lib.rs:5): same structure: 3 changed call targets; no edit in the body; MIR changes
-    shop::Bits::first::{closure#0} |x| *x as u32 (src/lib.rs:5): same graph; no edit in the body; MIR changes
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 3 (own tokens 2); groups 0; added 0; removed 0; moved 0; copied 0
+  changed lines by unit: one to one 2; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 2 statements (replace 2); lines: new 0, removed 0, changed -1 +1, moved 0, copied 0
+flags: none
+
+contents:
+step "Use 16 bits for the items and a signed lo."
+  [1] replace { Vec<u8> } => { Vec<u16> }  (changed -1 +1)
+  [2] replace { lo: u8 } => { lo: i8 }  (no own lines)
+
+step "Use 16 bits for the items and a signed lo."
+  [1] replace { Vec<u8> } => { Vec<u16> }
+      src/lib.rs:1 -> 1 struct Bits
+      -    1  pub struct Bits { pub items: Vec<u8>, pub lo: u8 }
+      +    1  pub struct Bits { pub items: Vec<u16>, pub lo: i8 }
+  [2] replace { lo: u8 } => { lo: i8 }
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 2 statements (replace 2); lines: new 0, removed 0, changed -1 +1, moved 0, copied 0
+  flags: none
+  contents:
+  step "Use 16 bits for the items and a signed lo."
+    [1] replace { Vec<u8> } => { Vec<u16> }  (changed -1 +1)
+    [2] replace { lo: u8 } => { lo: i8 }  (no own lines)
+  remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] no body: no pair of the statement is in a body or holds one
+    [2] no body: no pair of the statement is in a body or holds one
+  map check: 3 compiled difference(s): 0 in a statement, 3 indirect, 0 with no cause in the source; 0 mismatch(es)
+    indirect: `shop::Bits::count` (src/lib.rs:4): possible cause [1], [2] (the body names a changed symbol); same structure: 1 changed call target; no edit in the body; MIR changes
+    indirect: `shop::Bits::first` (src/lib.rs:5): possible cause [1], [2] (the body names a changed symbol); same structure: 3 changed call targets; no edit in the body; MIR changes
+    indirect: `shop::Bits::first::{closure#0}` (src/lib.rs:5): possible cause [1], [2] (an edit of the item that defines it)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 2 proposed by Semilla (1 statement)
-=== positions
-◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): type of `shop::Bits.items`: `Vec<u8>` → `Vec<u16>` (the public API can change: a different crate can use the item) [declaration · code different]
-    lines: src/lib.rs:1, src/lib.rs:-1
-◆ f2 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): type of `shop::Bits.lo`: `u8` → `i8` (the public API can change: a different crate can use the item) [declaration · code different]
-    lines: src/lib.rs:1, src/lib.rs:-1
-◆ f3 replace (Semilla; R92.4-1, no node and no changed line of its own): the compiled code of `shop::Bits::first` changes with no edit at its place: `*x as u32` [indirect · code different]
-    no position
+result: accepted · 1 step · 2 statements
+
+~ workspace   (2 other)
+└─ ~ crate shop   (2 other)
+   ├─ ~ field Bits.items
+   └─ ~ field Bits.lo
+

@@ -1,4 +1,4 @@
-known_failure: full_text: the compiled check of 2fde4bf cuts the expansion line of `assert_eq!`, and `semilla expand --step 0` has no full line for it (a defect of the compiled mode; batch 14a changes no result)
+command: verify
 === both Cargo.toml
 [package]
 name = "depot"
@@ -44,38 +44,78 @@ fn check() {
     );
     assert_eq!(v.len(), 3);
 }
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "Sum copies of the items in a test assertion, and give the assertion a message." {
+    in fn check {
+        replace { v.iter().sum::<u32>(), 6 } => { v.iter().copied().sum::<u32>(), 6, "the sum" }
+    }
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
-    MIR changes with no claim: `depot::check` (src/lib.rs:10): no template: test, bench, or example code (the intent crate links the libraries only, design 78)
-  changed lines: 10; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 10; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 10 (1 statement); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 1 open difference(s), 1 copied edit(s) (R119-10); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 8 in entries (3 implicit), 0 in the section of R92.4-1
-  real edits:
-  item `depot::check`:
-  ◆ f1 replace (Semilla; R90.2-2, 5 changed MIR elements): replace macro input `assert_eq!( v.iter().sum::<u32>(), 6 );` → `assert_eq!( v.iter().copied().sum::<u32>(), 6, "the sum" );` at `depot::check/S1` [macro · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 1 point(s) come in (graph: +1 call (`<Iter<'_, u32> as Iterator>::copied::<'_, u32> (trait default)`), 1 changed call target (`<Iter<'_, u32> as Iterator>::sum::<u32> (trait default)` → `<Copied<Iter<'_, u32>> as Iterator>::sum::<u32> (trait default)`), 2 changed conditions (implicit), 1 changed panic call (`assert_eq!( v.iter().sum::<u32>(), 6 )` → `assert_eq!( v.iter().copied().sum::<u32>(), 6, "the sum" )`, implicit), +2 arrows, −1 arrow)
-      to confirm it: `s.rewritten_in(after::depot::check, || assert_eq!( v.iter().sum::<u32>(), 6 ), || assert_eq!( v.iter().copied().sum::<u32>(), 6, "the sum" ), "");`
-      affected bodies: depot::check
-      graph: +1 call (`<Iter<'_, u32> as Iterator>::copied::<'_, u32> (trait default)`), 1 changed call target (`<Iter<'_, u32> as Iterator>::sum::<u32> (trait default)` → `<Copied<Iter<'_, u32>> as Iterator>::sum::<u32> (trait default)`), 2 changed conditions (implicit), 1 changed panic call (`assert_eq!( v.iter().sum::<u32>(), 6 )` → `assert_eq!( v.iter().copied().sum::<u32>(), 6, "the sum" )`, implicit), +2 arrows, −1 arrow
-      control flow: + call `<Iter<'_, u32> as Iterator>::copied::<'_, u32> (trait default)` (src/lib.rs:13): return → call `<Copied<Iter<'_, u32>> as Iterator>::sum::<u32> (trait default)`
-      control flow: ~ call `<Iter<'_, u32> as Iterator>::sum::<u32> (trait default)` → `<Copied<Iter<'_, u32>> as Iterator>::sum::<u32> (trait default)` (src/lib.rs:-13, src/lib.rs:13)
-      control flow: ~ branch `assert_eq!( v.iter().sum::<u32>(), 6 )` → `assert_eq!( v.iter().copied().sum::<u32>(), 6, "the sum" )` (src/lib.rs:-12, src/lib.rs:12)
-      control flow: … 4 more (semilla expand --step 0)
-      equivalence: MIR changes
-      expansion: `assert_eq!( v.iter().copied().sum::<u32>(), 6, "the sum" )` at `depot::check/S1` (src/lib.rs:12): expansion changed: changed expression `v.iter()` → `v.iter().copied()` at `expansion/S0/body/S0/scrutinee/elems[0]/operand/recv` [semantics]; changed expression `::core::option::Option::None` → `::core::option::Option::Some(format_args!("the sum"))` at `expansion/S0/body/S0/arm[0].body/S0/then/S1/args[3]` [semantics]
-      expanded code: open: it comes from f1, and no fact explains f1: `::core ::option ::Option ::None` → `::core ::option ::Option ::Some  ( format_args!("the sum") )` in the expanded code of `test!` at src/lib.rs:9 (R119-10)
-  cover: each of the 10 changed line(s) is in a fact
-  map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
-  control flow: 1 body
-    depot::check (src/lib.rs:10): graph changes: +1 call, 2 changed conditions, 1 changed call target, 1 changed panic call, +2 arrows, −1 arrow; MIR changes
-  expansions: 1 changed, 2 equal
-    `assert_eq!( v.iter().copied().sum::<u32>(), 6, "the sum" )` at `depot::check/S1` (src/lib.rs:12): expansion changed: `macro assert_eq` (crate core): changed expression `v.iter()` → `v.iter().copied()` at `expansion/S0/body/S0/scrutinee/elems[0]/operand/recv` [semantics]; changed expression `::c… (131 characters more; `semilla expand --step 0` shows the full line) …1/args[3]` [semantics]; the input of the call changes; the two calls are a pair by similarity (0.82)
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 2 (own tokens 1); groups 0; added 0; removed 0; moved 0; copied 0
+  changed lines by unit: one to one 5; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 1 statements (replace 1); lines: new 0, removed 0, changed -2 +3, moved 0, copied 0
+flags: none
+
+contents:
+step "Sum copies of the items in a test assertion, and give the assertion a message."
+  [1] replace { v.iter().sum::<u32>(), 6 } => { v.iter().copied().sum::<u32>(), 6, "th …  (changed -2 +3)
+
+step "Sum copies of the items in a test assertion, and give the assertion a message."
+  in fn check
+    [1] replace { v.iter().sum::<u32>(), 6 } => { v.iter().copied().sum::<u32>(), 6, "the sum" }
+        src/lib.rs:12-15 -> 12-16 fn check
+            12  assert_eq!(
+        -   13      v.iter().sum::<u32>(),
+        -   14      6
+        +   13      v.iter().copied().sum::<u32>(),
+        +   14      6,
+        +   15      "the sum"
+            16  );
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 1 statements (replace 1); lines: new 0, removed 0, changed -2 +3, moved 0, copied 0
+  flags: none
+  contents:
+  step "Sum copies of the items in a test assertion, and give the assertion a message."
+    [1] replace { v.iter().sum::<u32>(), 6 } => { v.iter().copied().sum::<u32>(), 6, "th …  (changed -2 +3)
+  remaining diff: 0 hunk(s), 0 of 10 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `depot::check` (src/lib.rs:10): graph changes: +1 call, 2 changed conditions, 1 changed call target, 1 changed panic call, +2 arrows, −1 arrow; MIR changes
+              + call `<core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::copied::<'_, u32> (trait default)` (src/lib.rs:13)
+              + arrow call `<core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::copied::<'_, u32> (trait default)` (src/lib.rs:13) → call `<core::iter::adapters::copied::Copied<core::slice::iter::Iter<'_, u32>> as core::iter::traits::iterator::Iterator>::sum::<u32> (trait default)` (src/lib.rs:13) (return)
+              ~ call `<core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::sum::<u32> (trait default)` → `<core::iter::adapters::copied::Copied<core::slice::iter::Iter<'_, u32>> as core::iter::traits::iterator::Iterator>::sum::<u32> (trait default)` (src/lib.rs:-13, src/lib.rs:13)
+              ~ branch `assert_eq!( v.iter().sum::<u32>(), 6 )` → `assert_eq!( v.iter().copied().sum::<u32>(), 6, "the sum" )` (src/lib.rs:-12, src/lib.rs:12)
+              ~ panic `assert_eq!( v.iter().sum::<u32>(), 6 )` → `assert_eq!( v.iter().copied().sum::<u32>(), 6, "the sum" )` (src/lib.rs:-12, src/lib.rs:12); callees +`core::fmt::Arguments::<'_>::from_str`
+              ~ branch `assert_eq!( v.len(), 3 )` → `assert_eq!(v.len(), 3)` (src/lib.rs:-16, src/lib.rs:17)
+              + arrow call `core::slice::<impl [u32]>::iter` (src/lib.rs:13) → call `<core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::copied::<'_, u32> (trait default)` (src/lib.rs:13) (return)
+              − arrow call `core::slice::<impl [u32]>::iter` (src/lib.rs:-13) → call `<core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::sum::<u32> (trait default)` (src/lib.rs:-13) (return)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+        expansion changed ``assert_eq!( v.iter().copied().sum::<u32>(), 6, "the sum" )`` (src/lib.rs:12): changed expression `v.iter()` → `v.iter().copied()` at `expansion/S0/body/S0/scrutinee/elems[0]/operand/recv` [semantics]; changed expression `::core::option::Option::None` → `::core::option::Option::Some(format_args!("the sum"))` at `expansion/S0/body/S0/arm[0].body/S0/then/S1/args[3]` [semantics]
+  map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 10 changed line(s) with no proposal; 10 proposed by Semilla (1 statement)
-=== positions
-◆ f1 replace (Semilla; R90.2-2, 5 changed MIR elements): replace macro input `assert_eq!( v.iter().sum::<u32>(), 6 );` → `assert_eq!( v.iter().copied().sum::<u32>(), 6, "the sum" );` at `depot::check/S1` [macro · code different]
-    lines: src/lib.rs:13-15, src/lib.rs:17, src/lib.rs:-13-18
+result: accepted · 1 step · 1 statement
+
+~ workspace   (1 other)
+└─ ~ crate depot   (1 other)
+   └─ ~ fn check   (1 other)
+      └─ ~ S1: assert_eq ! (v . iter () . copied () . sum :: < u…   ⟦assert_eq ! (v . iter () . sum :: < u32 > () , 6) ;⟧→⟦assert_eq ! (v . iter () . copied () . sum :: < u32 > () , 6 , "the sum") ;⟧
+

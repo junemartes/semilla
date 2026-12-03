@@ -1,7 +1,6 @@
 note: an extract of a callee that writes its parameter, when the caller does not read the argument after the call
 rule+: R95.5-2
-refactor: yes
-must_match: ◆ f\d+ extract \(Semilla; R95\.5-2
+command: verify
 === both Cargo.toml
 [package]
 name = "depot"
@@ -23,50 +22,83 @@ fn part(mut a: u32) -> u32 {
     a = a.wrapping_add(1);
     a.wrapping_mul(2)
 }
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "Move the body into a helper." {
+    move { a = a.wrapping_add(1); a.wrapping_mul(2) } => { part(a) } to fn part
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
-    MIR changes with no claim: `depot::part` (src/lib.rs:6): an added body: `#[new(depot::part)] fn part_new(a: u32) -> bool { let new = after::depot::part(a); true }`
-    MIR changes with no claim: `depot::total` (src/lib.rs:2): the full compare: `#[same(depot::total)] fn total_same() {}`; a difference: `#[change(depot::total)] fn total_change(a: u32) -> bool { … }` or `#[different(depot::total)] fn total_different() -> bool { … }`
-  changed lines: 4; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 4; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 4 (2 statements); no proposal: 0 (0 hunks); changed nodes: 4 in 4 entries, 0 real edits, 0 not mapped; control-flow changes: 15 in entries (0 implicit, 15 explained by the check of a transformation), 0 in the section of R92.4-1
-  transformations:
-  item `depot::part`:
-  ◆ f4 extract (Semilla; R95.5-2, the new callee of the extract in `depot::total`; the compiled code of this entry and of f2 is one extract that Semilla derives (R106.13-1)): added `depot::part` [added · code different]
-      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.new_construct("depot::part", "added 'depot::part'", "");`
-      affected bodies: depot::part
-      graph: no change after the check: the check of the extract explains 7 graph change(s)
-  item `depot::total`:
-  ◆ f1 extract (Semilla; R95.5-2, a part of the extract of `depot::part` (R95.5-2); the compiled code of this entry and of f2 is one extract that Semilla derives (R106.13-1)): deleted statement `a = a.wrapping_add(1)` at `depot::total/S0` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds
-      affected bodies: depot::total (with 2 other edits of this body)
-      graph: no change after the check: the check of the extract explains 3 graph change(s)
-  ◆ f2 extract (Semilla; R95.5-2, the MIR of `depot::part` put in at the call is the MIR of the old code (3 element place(s) explained); the callee writes its parameter 1, and the caller does not read `_1` after the call (no copy) (R95.5-2); the compiled code of this entry and of f1, f3, f4 is one extract that Semilla derives (R106.13-1)): added statement `part(a)` at `depot::total/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.inserted_in(after::depot::total, "part(a)", "");`
-      affected bodies: depot::total (with 2 other edits of this body)
-      graph: no change after the check: the check of the extract explains 3 graph change(s)
-      equivalence: MIR changes
-  ◆ f3 extract (Semilla; R95.5-2, a part of the extract of `depot::part` (R95.5-2); the compiled code of this entry and of f2 is one extract that Semilla derives (R106.13-1)): deleted statement `a.wrapping_mul(2)` at `depot::total/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds
-      affected bodies: depot::total (with 2 other edits of this body)
-      graph: no change after the check: the check of the extract explains 2 graph change(s)
-  cover: each of the 4 changed line(s) is in a fact
-  map check: 2 compiled difference(s): 2 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
-  control flow: 2 bodies
-    depot::part (src/lib.rs:6): graph added: 4 points, 3 arrows; explained by f4 (7 graph changes)
-    depot::total (src/lib.rs:2): graph changes: explained by f2, f1, f3 (8 graph changes); MIR changes
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 1 (own tokens 0); groups 0; added 3; removed 0; moved 2; copied 0
+  changed lines by unit: added 3; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 1 statements (move 1); lines: new 3, removed 0, changed -0 +0, moved 0, copied 0
+flags: none
+
+contents:
+step "Move the body into a helper."
+  [1] move { a = a.wrapping_add(1); a.wrapping_mul(2) } => { part(a) } to fn part  (new 3)
+
+step "Move the body into a helper."
+  [1] move { a = a.wrapping_add(1); a.wrapping_mul(2) } => { part(a) } to fn part
+      + src/lib.rs:3 fn total
+      +    3  part(a)
+      + src/lib.rs:6-9 fn part
+      +    6  fn part(mut a: u32) -> u32 {
+             … 2 lines, moved from src/lib.rs:3-4; now inside a new function at src/lib.rs:6 …
+      +    9  }
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 1 statements (move 1); lines: new 3, removed 0, changed -0 +0, moved 0, copied 0
+  flags: none
+  contents:
+  step "Move the body into a helper."
+    [1] move { a = a.wrapping_add(1); a.wrapping_mul(2) } => { part(a) } to fn part  (new 3)
+  remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 2 bodies: 0 with equal compiled code, 2 with a compiled difference
+        differs: `depot::part` (src/lib.rs:6): graph added: 4 points, 3 arrows; explained by f4 (7 graph changes)
+              + entry (src/lib.rs:6)
+              + arrow entry (src/lib.rs:6) → call `core::num::<impl u32>::wrapping_add` (src/lib.rs:7)
+              + call `core::num::<impl u32>::wrapping_add` (src/lib.rs:7)
+              + arrow call `core::num::<impl u32>::wrapping_add` (src/lib.rs:7) → call `core::num::<impl u32>::wrapping_mul` (src/lib.rs:8) (return)
+              + call `core::num::<impl u32>::wrapping_mul` (src/lib.rs:8)
+              + arrow call `core::num::<impl u32>::wrapping_mul` (src/lib.rs:8) → return (src/lib.rs:9) (return)
+              + return (src/lib.rs:9)
+        differs: `depot::total` (src/lib.rs:2): graph changes: explained by f2, f1, f3 (8 graph changes); MIR changes
+            graph changes: +1 call, −2 calls, +2 arrows, −3 arrows
+              + call `depot::part` (src/lib.rs:3)
+              + arrow call `depot::part` (src/lib.rs:3) → return (src/lib.rs:4) (return)
+              − call `core::num::<impl u32>::wrapping_add` (src/lib.rs:-3)
+              − arrow call `core::num::<impl u32>::wrapping_add` (src/lib.rs:-3) → call `core::num::<impl u32>::wrapping_mul` (src/lib.rs:-4) (return)
+              − call `core::num::<impl u32>::wrapping_mul` (src/lib.rs:-4)
+              − arrow call `core::num::<impl u32>::wrapping_mul` (src/lib.rs:-4) → return (src/lib.rs:-5) (return)
+              + arrow entry (src/lib.rs:2) → call `depot::part` (src/lib.rs:3)
+              − arrow entry (src/lib.rs:-2) → call `core::num::<impl u32>::wrapping_add` (src/lib.rs:-3)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+  map check: 2 compiled difference(s): 2 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no proposal; 4 proposed by Semilla (2 statements)
-=== positions
-◆ f4 extract (Semilla; R95.5-2, the new callee of the extract in `depot::total`; the compiled code of this entry and of f2 is one extract that Semilla derives (R106.13-1)): added `depot::part` [added · code different]
-    lines: src/lib.rs:5-6
-◆ f1 extract (Semilla; R95.5-2, a part of the extract of `depot::part` (R95.5-2); the compiled code of this entry and of f2 is one extract that Semilla derives (R106.13-1)): deleted statement `a = a.wrapping_add(1)` at `depot::total/S0` [semantics · code different]
-    no position
-◆ f2 extract (Semilla; R95.5-2, the MIR of `depot::part` put in at the call is the MIR of the old code (3 element place(s) explained); the callee writes its parameter 1, and the caller does not read `_1` after the call (no copy) (R95.5-2); the compiled code of this entry and of f1, f3, f4 is one extract that Semilla derives (R106.13-1)): added statement `part(a)` at `depot::total/tail` [semantics · code different]
-    lines: src/lib.rs:3-4
-◆ f3 extract (Semilla; R95.5-2, a part of the extract of `depot::part` (R95.5-2); the compiled code of this entry and of f2 is one extract that Semilla derives (R106.13-1)): deleted statement `a.wrapping_mul(2)` at `depot::total/tail` [semantics · code different]
-    no position
+result: accepted · 1 step · 1 statement
+
+~ workspace   (3 other)
+└─ ~ crate depot   (3 other)
+   ├─ ~ fn total   (2 other)
+   │  ├─ − S0: a = a . wrapping_add (1) ;
+   │  └─ + tail: part (a)
+   └─ + fn part
+

@@ -1,3 +1,5 @@
+known_failure: compiled_level: the graph compare of the twin body `depot::T::a` pairs its points by the edits of the syntax diff of Semilla: with the tree intent file the compare has the removed and added points, with no intent file it has none (design 141, definition 7 is not complete)
+command: verify
 === both Cargo.toml
 [package]
 name = "depot"
@@ -19,38 +21,97 @@ impl T {
     #[cfg(unix)]
     pub fn a(&self) -> u32 { 2 }
 }
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "Swap the `cfg` conditions of the two twins of `a`." {
+    replace { #[cfg(unix)] } => { #[cfg(windows)] }
+    replace { #[cfg(windows)] } => { #[cfg(unix)] }
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
+  ! build check: not built: the check did not build the changed code under `#[cfg(windows)]` at src/lib.rs:3 (changed lines: src/lib.rs:4): the target of the check (`x86_64-unknown-linux-gnu`) makes the condition false
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
-    MIR changes with no claim: `depot::T::a` (src/lib.rs:6): the full compare: `#[same(depot::T::a)] fn a_same() {}`; a difference: `#[change(depot::T::a)] fn a_change(this_before: &before::depot::T, this_after: &after::depot::T) -> bool { … }` or `#[different(depot::T::a)] fn a_different() -> bool { … }`
-  changed lines: 4; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 4; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 4 (2 statements); no proposal: 0 (0 hunks); changed nodes: 2 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
-  real edits:
-  item `depot::T::a#0`:
-  ◆ f1 replace (Semilla; R123-3, no checked configuration compiles the changed code (`#[cfg(windows)]` at src/lib.rs:3; not on this target), so Semilla did not compare the edit): changed literal `2` → `1` at `depot::T::a#0/tail` [semantics · no compare]
-      proposed by Semilla, not confirmed by the agent: a spotlight: inactive code: no checked configuration compiles the changed code (`#[cfg(windows)]` at src/lib.rs:3; not on this target), so Semilla did not compare the edit; to confirm it: `s.rewritten(|| 2, || 1, "");`
-      note: no compare: no checked configuration compiles `depot::T::a#0`
-      ! spotlight: inactive code: no checked configuration compiles the changed code (`#[cfg(windows)]` at src/lib.rs:3; not on this target), so Semilla did not compare the edit; the form of its edit confirms it (`to confirm it` on the line of its proposal; a reason is a text and confirms nothing on Rust code, R130-18)
-  item `depot::T::a#1`:
-  ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `1` → `2` at `depot::T::a#1/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: no graph data: Semilla is not sure that the edit keeps the shape of the control flow; to confirm it: `s.rewritten(|| 1, || 2, "");`
-      affected bodies: depot::T::a#1
-      equivalence: MIR changes
-  cover: each of the 4 changed line(s) is in a fact
-  map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
-  control flow: 1 body
-    depot::T::a (src/lib.rs:6): same graph (the edit keeps the control flow); MIR changes
-  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
-  ! spotlight: inactive code: depot::T::a#0/tail (no checked configuration compiles `depot::T::a#0`)
-  note: twins: `depot::T::a#0` of the old tree and `depot::T::a#1` of the new tree are one pair (a pair by its identity); the facts name the pair `depot::T::a#1`
-  note: twins: `depot::T::a#1` of the old tree and `depot::T::a#0` of the new tree are one pair (a pair by its identity); the facts name the pair `depot::T::a#0`
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 5 (own tokens 2); groups 0; added 0; removed 0; moved 0; copied 0
+  changed lines by unit: one to one 4; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
-remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no proposal; 4 proposed by Semilla (2 statements)
-=== positions
-◆ f1 replace (Semilla; R123-3, no checked configuration compiles the changed code (`#[cfg(windows)]` at src/lib.rs:3; not on this target), so Semilla did not compare the edit): changed literal `2` → `1` at `depot::T::a#0/tail` [semantics · no compare]
-    lines: src/lib.rs:4
-◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `1` → `2` at `depot::T::a#1/tail` [semantics · code different]
-    lines: src/lib.rs:5, src/lib.rs:-3-4
+review view:
+review: 1 files; 2 statements (replace 2); lines: new 0, removed 0, changed -2 +2, moved 0, copied 0
+flags:
+  [1] a `cfg` condition changes: #[cfg(unix)] -> #[cfg(windows)] on src/lib.rs impl T > fn a
+  [2] a `cfg` condition changes: #[cfg(windows)] -> #[cfg(unix)] on src/lib.rs impl T > fn a
+
+contents:
+step "Swap the `cfg` conditions of the two twins of `a`."
+  [1] replace { #[cfg(unix)] } => { #[cfg(windows)] }  (changed -1 +1)
+  [2] replace { #[cfg(windows)] } => { #[cfg(unix)] }  (changed -1 +1)
+
+step "Swap the `cfg` conditions of the two twins of `a`."
+  [1] replace { #[cfg(unix)] } => { #[cfg(windows)] }
+      src/lib.rs:3 -> 3 impl T > fn a
+      -    3  #[cfg(unix)]
+      +    3  #[cfg(windows)]
+      ! a `cfg` condition changes: #[cfg(unix)] -> #[cfg(windows)] on src/lib.rs impl T > fn a
+  [2] replace { #[cfg(windows)] } => { #[cfg(unix)] }
+      src/lib.rs:5 -> 5 impl T > fn a
+      -    5  #[cfg(windows)]
+      +    5  #[cfg(unix)]
+      ! a `cfg` condition changes: #[cfg(windows)] -> #[cfg(unix)] on src/lib.rs impl T > fn a
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+! `cfg` conditions that Semilla did not check: `unix` (not on this target), `windows` (not on this target)
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 2 statements (replace 2); lines: new 0, removed 0, changed -2 +2, moved 0, copied 0
+  flags:
+    [1] a `cfg` condition changes: #[cfg(unix)] -> #[cfg(windows)] on src/lib.rs impl T > fn a
+    [2] a `cfg` condition changes: #[cfg(windows)] -> #[cfg(unix)] on src/lib.rs impl T > fn a
+  contents:
+  step "Swap the `cfg` conditions of the two twins of `a`."
+    [1] replace { #[cfg(unix)] } => { #[cfg(windows)] }  (changed -1 +1)
+    [2] replace { #[cfg(windows)] } => { #[cfg(unix)] }  (changed -1 +1)
+  remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `depot::T::a` (src/lib.rs:6): graph removed: 2 points, 1 arrow (in dev; 1 more result(s) in other configurations: semilla expand --step 0)
+              − entry (src/lib.rs:-4)
+              − arrow entry (src/lib.rs:-4) → return (src/lib.rs:-4)
+              − return (src/lib.rs:-4)
+            graph added: 2 points, 1 arrow
+              + entry (src/lib.rs:6)
+              + arrow entry (src/lib.rs:6) → return (src/lib.rs:6)
+              + return (src/lib.rs:6)
+        spotlight: inactive code: no checked configuration compiles the changed code (`#[cfg(windows)]` at src/lib.rs:3; not on this target), so Semilla did not compare the edit (src/lib.rs:4-4)
+    [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `depot::T::a` (src/lib.rs:6): graph removed: 2 points, 1 arrow (in dev; 1 more result(s) in other configurations: semilla expand --step 0)
+              − entry (src/lib.rs:-4)
+              − arrow entry (src/lib.rs:-4) → return (src/lib.rs:-4)
+              − return (src/lib.rs:-4)
+            graph added: 2 points, 1 arrow
+              + entry (src/lib.rs:6)
+              + arrow entry (src/lib.rs:6) → return (src/lib.rs:6)
+              + return (src/lib.rs:6)
+        spotlight: inactive code: no checked configuration compiles the changed code (`#[cfg(windows)]` at src/lib.rs:3; not on this target), so Semilla did not compare the edit (src/lib.rs:4-4)
+  map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+result: accepted · 1 step · 2 statements
+  ! spotlight (step 0): inactive code: depot::T::a#0/tail (no checked configuration compiles `depot::T::a#0`)
+
+~ workspace   (2 other)
+└─ ~ crate depot   (2 other)
+   └─ ~ struct T   (2 other)
+      ├─ ~ fn a#0   (1 other)
+      │  └─ ~ tail: 1   ⟦2⟧→⟦1⟧
+      └─ ~ fn a#1   (1 other)
+         └─ ~ tail: 2   ⟦1⟧→⟦2⟧
+

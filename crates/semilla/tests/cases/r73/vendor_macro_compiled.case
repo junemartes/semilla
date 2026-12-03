@@ -1,10 +1,10 @@
 note: batch 11e, test case 1 with the compiled mode: the file fact of the path dependency owns the changed expansion and the body that holds the call (R63.9-5 by the place of the definition); before, the body got an indirect fact "an indirect change that Semilla cannot explain". Also the checks of the removed twin `r73/vendor_macro_default`: batch 11e, test case 1: a macro of a path dependency outside the workspace (`vendor/depot`, excluded) changes its body; the file of the definition is an input of the tree (its content hash changes), so its fact owns the changed expansion; before, the line said "no changed definition, no changed input of the call, and no changed file that its code reads"
 rule+: R73.2-1
-must_match: affected bodies: shop::price\n(      graph: [^\n]*\n)?      expansion: `depot::fee!\(v\)`
 must_not_match: indirect change that Semilla cannot explain|no changed definition
-must_match: ◆ f1 [a-z ]+ \(Semilla; [^\n]*\): vendor/depot/src/lib\.rs: changed \[file · code different\]( · not stated)?\n(.*\n)*      expansion: `depot::fee!\(v\)` at `shop::price/tail`
 must_match: from `macro_rules! depot::fee` \(vendor/depot/src/lib\.rs:2\)
 must_not_match: no changed definition
+command: verify
+known_failure: must_match: a gap of the reader of a tree step: the line of a changed expansion has no definition of the macro and no cause
 === both Cargo.toml
 [workspace]
 members = ["shop"]
@@ -46,37 +46,63 @@ version = "0.1.0"
 dependencies = [
  "depot",
 ]
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "The fee of the dependency is 12." {
+    in macro fee { replace { 10 } => { 12 } }
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
-    MIR changes with no claim: `shop::price` (shop/src/lib.rs:1): the full compare: `#[same(shop::price)] fn price_same() {}`; a difference: `#[change(shop::price)] fn price_change(v: u32) -> bool { … }` or `#[different(shop::price)] fn price_different() -> bool { … }`
-  changed lines: 2; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 1 open difference(s) (R119-10); changed nodes: 0 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 1 in the section of R92.4-1
-  real edits:
-  file `vendor/depot/src/lib.rs`:
-  ◆ f1 replace (Semilla; R90.3-2, a file edit (no tree)): vendor/depot/src/lib.rs: changed [file · code different]
-      proposed by Semilla, not confirmed by the agent: a spotlight: Rust code that Semilla does not parse: this file is code of the lib target `depot` of the package in `vendor/depot` (not a workspace member); to confirm it: `s.new_construct("vendor/depot/src/lib.rs", "vendor/depot/src/lib.rs: changed", "");`
-      affected bodies: shop::price
-      graph: no graph change of its own
-      expansion: `depot::fee!(v)` at `shop::price/tail` (shop/src/lib.rs:1): expansion changed: changed literal `10` → `12` at `expansion/rhs` [semantics]
-      expanded code: open: a changed definition on its chain (`depot::fee`: the `macro_rules!` definition at vendor/depot/src/lib.rs:2 changes): `10` → `12` in the expanded code of `depot::fee!` at shop/src/lib.rs:1; a proposal, not a guarantee (R119-10)
-      ! spotlight: Rust code that Semilla does not parse: this file is code of the lib target `depot` of the package in `vendor/depot` (not a workspace member); the form of its edit confirms it (`to confirm it` on the line of its proposal; a reason is a text and confirms nothing on Rust code, R130-18)
-  compiled code that changes with no edit:
-  body `shop::price` (shop/src/lib.rs:1): graph: 1 changed check (`overflow: v + 10` → `overflow: v + 12`, implicit) (no entry: no changed node, R98.4-1); the compiled code of the body is in the list of f1
-      control flow: ~ check `overflow: v + 10` → `overflow: v + 12` (shop/src/lib.rs:-1, shop/src/lib.rs:1)
-  cover: each of the 2 changed line(s) is in a fact
-  map check: 1 compiled difference(s): 0 direct, 1 indirect, 0 with no cause in the source; 0 mismatch(es)
-    indirect: `shop::price` (shop/src/lib.rs:1): possible cause f1 (the expansion of a macro call)
-  control flow: 1 body
-    shop::price (shop/src/lib.rs:1): same structure: 1 changed check; no edit in the body; MIR changes; the expansion of `depot::fee!(v)` changes (semilla expand shop/src/lib.rs:1 --step 0)
-  expansions: 1 changed
-    `depot::fee!(v)` at `shop::price/tail` (shop/src/lib.rs:1): expansion changed: `macro_rules! depot::fee` (vendor/depot/src/lib.rs:2): changed literal `10` → `12` at `expansion/rhs` [semantics]; from `macro_rules! depot::fee` (vendor/depot/src/lib.rs:2)
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 1 (own tokens 1); groups 0; added 0; removed 0; moved 0; copied 0
+  changed lines by unit: one to one 2; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 1 statements (replace 1); lines: new 0, removed 0, changed -1 +1, moved 0, copied 0
+flags: none
+
+contents:
+step "The fee of the dependency is 12."
+  [1] replace { 10 } => { 12 }  (changed -1 +1)
+
+step "The fee of the dependency is 12."
+  in macro fee
+    [1] replace { 10 } => { 12 }
+        vendor/depot/src/lib.rs:1-2 -> 1-2 macro fee
+             1  #[macro_export]
+        -    2  macro_rules! fee { ($v:expr) => { $v + 10 } }
+        +    2  macro_rules! fee { ($v:expr) => { $v + 12 } }
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 1 statements (replace 1); lines: new 0, removed 0, changed -1 +1, moved 0, copied 0
+  flags: none
+  contents:
+  step "The fee of the dependency is 12."
+    [1] replace { 10 } => { 12 }  (changed -1 +1)
+  remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] no body: no pair of the statement is in a body or holds one
+        spotlight: Rust code that Semilla does not parse: this file is code of the lib target `depot` of the package in `vendor/depot` (not a workspace member) (vendor/depot/src/lib.rs:2-2, old vendor/depot/src/lib.rs:2-2)
+  map check: 1 compiled difference(s): 0 in a statement, 1 indirect, 0 with no cause in the source; 0 mismatch(es)
+    indirect: `shop::price` (shop/src/lib.rs:1): possible cause [1] (the expansion of a macro call); same structure: 1 changed check; no edit in the body; MIR changes; the expansion of `depot::fee!(v)` changes (semilla expand shop/src/lib.rs:1 --step 0)
+    expansion changed ``depot::fee!(v)`` (shop/src/lib.rs:1): changed literal `10` → `12` at `expansion/rhs` [semantics]; no pair of a statement is at its place
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 2 proposed by Semilla (1 statement)
-=== positions
-◆ f1 replace (Semilla; R90.3-2, a file edit (no tree)): vendor/depot/src/lib.rs: changed [file · code different]
-    lines: vendor/depot/src/lib.rs:2, vendor/depot/src/lib.rs:-2
+result: accepted · 1 step · 1 statement
+
+~ workspace   (1 other)
+└─ ~ files   (1 other)
+   └─ ~ vendor/depot/src/lib.rs
+

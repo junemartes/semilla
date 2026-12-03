@@ -1,8 +1,6 @@
 note: U5: a new impl with a method, and a new method of an existing impl for a trait method with no default body (a new trait method in the same step): each one stays an added item
 rule-: R70.2-1
-must_match: added `shop::impl <Cat as Speak>`|trait impl `<Cat as Speak>` added
-must_match: added `shop::<Dog as Speak>::id`
-must_not_match: overrides the default body
+command: verify
 === both Cargo.toml
 [package]
 name = "shop"
@@ -44,51 +42,100 @@ impl Speak for Cat {
         8
     }
 }
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "Add the required method id, its impl for Dog, and the impl for Cat." {
+    add { fn id(&self) -> u32; }
+    in impl { Speak for Dog } { add fn id }
+    add impl { Speak for Cat }
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed bodies: 0 equal MIR, 0 explained by claims, 3 MIR changes with no claim
-    MIR changes with no claim: `<shop::Cat as shop::Speak>::id` (src/lib.rs:21): an added body: `#[new(<shop::Cat as shop::Speak>::id)] fn id_new() -> bool { … }`
-    MIR changes with no claim: `<shop::Cat as shop::Speak>::name` (src/lib.rs:18): an added body: `#[new(<shop::Cat as shop::Speak>::name)] fn name_new() -> bool { … }`
-    MIR changes with no claim: `<shop::Dog as shop::Speak>::id` (src/lib.rs:12): an added body: `#[new(<shop::Dog as shop::Speak>::id)] fn id_new_2() -> bool { … }`
-  changed lines: 16; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 16; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 16 (3 statements); no proposal: 0 (0 hunks); changed nodes: 5 in 3 entries, 2 real edits, 0 not mapped; control-flow changes: 9 in entries (0 implicit), 0 in the section of R92.4-1
-  real edits:
-  item `shop::<Dog as Speak>::id`:
-  ◆ f2 add (Semilla; R90.2-3, a body of the new MIR only): added `shop::<Dog as Speak>::id` (the public API changes: a different crate can now use the item) [added · code different]
-      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `shop::<Dog as Speak>::id`; Semilla found no partner; to confirm it: `s.added("shop::<Dog as Speak>::id", "");`
-      affected bodies: shop::<Dog as Speak>::id
-      graph: +1 body, +1 return, +1 arrow
-      control flow: + graph of `<shop::Dog as shop::Speak>::id`: 2 points, 1 arrow (semilla expand --step 0)
-      ! public API: the compare does not cover the code of a different crate
-  item `shop::impl <Cat as Speak>`:
-  ◆ f1 add (Semilla; R90.2-3, a body of the new MIR only; 3 nodes): trait impl `<Cat as Speak>` added with: `fn name`, `fn id` (the public API can change: a different crate can use the item) [added · code different]
-      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `shop::impl <Cat as Speak>`; Semilla found no partner; to confirm it: `s.added("shop::impl <Cat as Speak>", "");`
-      affected bodies: shop::<Cat as Speak>::id, shop::<Cat as Speak>::name
-      graph: +2 bodys, +2 returns, +2 arrows
-      control flow: + graph of `<shop::Cat as shop::Speak>::id`: 2 points, 1 arrow (semilla expand --step 0)
-      control flow: + graph of `<shop::Cat as shop::Speak>::name`: 2 points, 1 arrow (semilla expand --step 0)
-      ! public API: the compare does not cover the code of a different crate
-  syntax only:
-  item `shop::Speak::id`:
-  ◆ f3 add, syntax only (Semilla; R90.2-6, no MIR element; the matcher): added `shop::Speak::id` (the public API changes: a different crate can now use the item) [added · no code]
-      proposed by Semilla, not confirmed by the agent: syntax only: no MIR element (added); Semilla found no partner; to confirm it: `s.added(after::shop::Speak::id, "");`
-      ! public API: the compare does not cover the code of a different crate
-  cover: each of the 16 changed line(s) is in a fact
-  map check: 3 compiled difference(s): 3 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
-  control flow: 3 bodies
-    <shop::Cat as shop::Speak>::id (src/lib.rs:21): graph added: 2 points, 1 arrow
-    <shop::Cat as shop::Speak>::name (src/lib.rs:18): graph added: 2 points, 1 arrow
-    <shop::Dog as shop::Speak>::id (src/lib.rs:12): graph added: 2 points, 1 arrow
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 3 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 2 (own tokens 0); groups 0; added 3; removed 0; moved 0; copied 0
+  changed lines by unit: added 12; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 3 statements (add 3); lines: new 12, removed 0, changed -0 +0, moved 0, copied 0
+flags: none
+
+contents:
+step "Add the required method id, its impl for Dog, and the impl for Cat."
+  [1] add { fn id(&self) -> u32; }  (new 1)
+  [2] add fn id  (new 3)
+  [3] add impl { Speak for Cat }  (new 8)
+
+step "Add the required method id, its impl for Dog, and the impl for Cat."
+  [1] add { fn id(&self) -> u32; }
+      + src/lib.rs:5 trait Speak > fn id
+      +    5  fn id(&self) -> u32;
+  in impl {  Speak for Dog  }
+    [2] add fn id
+        + src/lib.rs:12-14 impl Speak for Dog > fn id
+        +   12  fn id(&self) -> u32 {
+        +   13      7
+        +   14  }
+  [3] add impl { Speak for Cat }
+      + src/lib.rs:17-24 impl Speak for Cat
+      +   17  impl Speak for Cat {
+      +   18      fn name(&self) -> u32 {
+      +   19          3
+      +   20      }
+      +   21      fn id(&self) -> u32 {
+      +   22          8
+      +   23      }
+      +   24  }
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 3 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 3 statements (add 3); lines: new 12, removed 0, changed -0 +0, moved 0, copied 0
+  flags: none
+  contents:
+  step "Add the required method id, its impl for Dog, and the impl for Cat."
+    [1] add { fn id(&self) -> u32; }  (new 1)
+    [2] add fn id  (new 3)
+    [3] add impl { Speak for Cat }  (new 8)
+  remaining diff: 0 hunk(s), 0 of 16 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] no body: no pair of the statement is in a body or holds one
+    [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `<shop::Dog as shop::Speak>::id` (src/lib.rs:12): graph added: 2 points, 1 arrow
+              + entry (src/lib.rs:12)
+              + arrow entry (src/lib.rs:12) → return (src/lib.rs:14)
+              + return (src/lib.rs:14)
+    [3] 2 bodies: 0 with equal compiled code, 2 with a compiled difference
+        differs: `<shop::Cat as shop::Speak>::id` (src/lib.rs:21): graph added: 2 points, 1 arrow
+              + entry (src/lib.rs:21)
+              + arrow entry (src/lib.rs:21) → return (src/lib.rs:23)
+              + return (src/lib.rs:23)
+        differs: `<shop::Cat as shop::Speak>::name` (src/lib.rs:18): graph added: 2 points, 1 arrow
+              + entry (src/lib.rs:18)
+              + arrow entry (src/lib.rs:18) → return (src/lib.rs:20)
+              + return (src/lib.rs:20)
+  map check: 3 compiled difference(s): 3 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 16 changed line(s) with no proposal; 16 proposed by Semilla (3 statements)
-=== positions
-◆ f2 add (Semilla; R90.2-3, a body of the new MIR only): added `shop::<Dog as Speak>::id` (the public API changes: a different crate can now use the item) [added · code different]
-    lines: src/lib.rs:11-15, src/lib.rs:-10
-◆ f1 add (Semilla; R90.2-3, a body of the new MIR only; 3 nodes): trait impl `<Cat as Speak>` added with: `fn name`, `fn id` (the public API can change: a different crate can use the item) [added · code different]
-    lines: src/lib.rs:16-24
-◆ f3 add, syntax only (Semilla; R90.2-6, no MIR element; the matcher): added `shop::Speak::id` (the public API changes: a different crate can now use the item) [added · no code]
-    lines: src/lib.rs:5
+result: accepted · 1 step · 3 statements
+
+~ workspace   (5 other)
+└─ ~ crate shop   (5 other)
+   ├─ ~ <Cat as Speak>   (2 other)
+   │  ├─ + fn id
+   │  └─ + fn name
+   ├─ ~ <Dog as Speak>   (1 other)
+   │  └─ + fn id
+   ├─ ~ trait Speak   (1 other)
+   │  └─ + fn id
+   └─ + impl <Cat as Speak>
+

@@ -1,3 +1,4 @@
+command: verify
 === both Cargo.toml
 [package]
 name = "depot"
@@ -22,27 +23,63 @@ pub fn first_item() -> u32 { 0 }
 pub use std::fmt::Debug;
 
 pub fn last_item() -> u32 { 0 }
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "Add a cfg attribute to a use line." {
+    add { #[cfg(all())] }
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed lines: 1; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 1; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 1 (1 statement); no proposal: 0 (0 hunks); changed nodes: 2 in 1 entries, 0 real edits, 0 not mapped
-  syntax only:
-  item `depot::use#0`:
-  ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher; an old node and a new node of one fact: the old node becomes the new node (R92.6-1); 2 nodes): changed `use` line: `/// The old doc. pub use std::fmt::Debug;` → `/// The old doc. #[cfg(all())] pub use std::fmt::Debug;` in `depot` (the public names are the same) [import · code equal]
-      proposed by Semilla, not confirmed by the agent: a spotlight: a new item with an attribute that can change the behavior: `cfg` on `depot::use#0`; to confirm it: `s.head_changed("src/lib.rs", "pub use std::fmt::Debug;", "#[cfg(all())] pub use std::fmt::Debug;", "");`
-      ! spotlight: a new item with an attribute that can change the behavior: `cfg` on `depot::use#0`; the form of its edit confirms it (`to confirm it` on the line of its proposal; a reason is a text and confirms nothing on Rust code, R130-18)
-      docs of `depot::use#0`, no edit in this step (src/lib.rs:5): `/// The old doc.`
-      note: Semilla does not check that a comment agrees with the code. A comment with no edit can be out of date.
-  cover: each of the 1 changed line(s) is in a fact
-  map check: 0 compiled difference(s): 0 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
-  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
-  comments: 1 comment(s) of the changed items have no edit in this step
-  ! spotlight: cfg attribute: depot::use#0
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 1 (own tokens 0); groups 0; added 1; removed 0; moved 0; copied 0
+  changed lines by unit: added 1; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
-remaining diff: 0 hunk(s), 0 of 1 changed line(s) with no proposal; 1 proposed by Semilla (1 statement)
-=== positions
-◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher; an old node and a new node of one fact: the old node becomes the new node (R92.6-1); 2 nodes): changed `use` line: `/// The old doc. pub use std::fmt::Debug;` → `/// The old doc. #[cfg(all())] pub use std::fmt::Debug;` in `depot` (the public names are the same) [import · code equal]
-    lines: src/lib.rs:6
+review view:
+review: 1 files; 1 statements (add 1); lines: new 1, removed 0, changed -0 +0, moved 0, copied 0
+flags:
+  [1] a `cfg` condition is added: #[cfg(all())] on src/lib.rs item `/// The old doc. #[cfg(all …`
+
+contents:
+step "Add a cfg attribute to a use line."
+  [1] add { #[cfg(all())] }  (new 1)
+
+step "Add a cfg attribute to a use line."
+  [1] add { #[cfg(all())] }
+      + src/lib.rs:6 attr `#[cfg(all( …`
+      +    6  #[cfg(all())]
+      ! a `cfg` condition is added: #[cfg(all())] on src/lib.rs item `/// The old doc. #[cfg(all …`
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+! `cfg` conditions that Semilla did not check: `all()` (no option of Semilla switches it)
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 1 statements (add 1); lines: new 1, removed 0, changed -0 +0, moved 0, copied 0
+  flags:
+    [1] a `cfg` condition is added: #[cfg(all())] on src/lib.rs item `/// The old doc. #[cfg(all …`
+  contents:
+  step "Add a cfg attribute to a use line."
+    [1] add { #[cfg(all())] }  (new 1)
+  remaining diff: 0 hunk(s), 0 of 1 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] no body: no pair of the statement is in a body or holds one
+        spotlight: a new item with an attribute that can change the behavior: `cfg` on `depot::use#0` (src/lib.rs:6-6)
+  map check: 0 compiled difference(s): 0 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+result: accepted · 1 step · 1 statement
+  ! spotlight (step 0): cfg attribute: depot::use#0
+
+~ workspace   (1 other)
+└─ ~ crate depot   (1 other)
+   └─ ~ use use#0   ⟦/// The old doc. pub use std::fmt::Debug;⟧→⟦/// The old doc. #[cfg(all())] pub use std::fmt::Debug;⟧
+

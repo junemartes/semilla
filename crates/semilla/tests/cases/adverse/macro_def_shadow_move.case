@@ -1,3 +1,4 @@
+command: verify
 === both Cargo.toml
 [package]
 name = "depot"
@@ -19,47 +20,57 @@ macro_rules! two { () => { 3 } }
 pub fn a() -> u32 { two!() }
 
 pub fn b() -> u32 { two!() }
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "Move the second `two` macro before `a`, so `a` uses it." {
+    move { macro_rules! two { () => { 3 } } } to before { pub fn a … }
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
-    MIR changes with no claim: `depot::a` (src/lib.rs:5): the full compare: `#[same(depot::a)] fn a_same() {}`; a difference: `#[change(depot::a)] fn a_change() -> bool { … }` or `#[different(depot::a)] fn a_different() -> bool { … }`
-  changed lines: 4; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 4; guaranteed by Semilla: 2 (1 entry); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 1 open difference(s) (R119-10); changed nodes: 0 in 3 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
-  real edits:
-  item `depot::a`:
-  ◆ f2 reorder, the order can matter (Semilla; R94.4-3, the items in another order): moved `depot::a` past 1 item that can give a macro: `depot::two!#1`; a macro has a textual scope: a macro call in `depot::a` can have a new meaning [macro · no code]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: a reorder whose order can matter (an item gets a new order to an item that can give a macro: a macro call can get a different definition (design 54.2)); to confirm it: `s.new_construct("depot::a", "moved 'depot::a' past 1 item that can give a macro: 'depot::two!#1'; a macro has a textual scope: a macro call in 'depot::a' can have a new meaning", "");`
-      expansion: `two!()` at `depot::a/tail` (src/lib.rs:5): expansion changed: changed literal `2` → `3` at `expansion` [semantics]
-  compiled code that changes with no edit:
-  item `depot::a`:
-  ◆ f1 replace (Semilla; R92.4-1, no node and no changed line of its own): the compiled code of `depot::a` changes with no edit at its place: `two!()` [indirect · code different]
-      proposed by Semilla, not confirmed by the agent: a spotlight: an indirect change that Semilla cannot explain: give the cause as the reason
-      affected bodies: depot::a
-      graph: same graph (the edit keeps the control flow)
-      note: lines 5
-      ! spotlight: an indirect change that Semilla cannot explain: give the cause as the reason
-  transformations:
-  file `src/lib.rs`:
-  ◆ f3 same code (Semilla; R90.3-2, equal tokens (a new layout)): layout of `src/lib.rs`: 2 changed lines with equal tokens [layout · no code]
-      guaranteed by Semilla: same code
-  cover: each of the 4 changed line(s) is in a fact
-  map check: 1 compiled difference(s): 0 direct, 1 indirect, 0 with no cause in the source; 0 mismatch(es)
-    indirect: `depot::a` (src/lib.rs:5): possible cause f2 (the expansion of a macro call)
-  control flow: 1 body
-    depot::a (src/lib.rs:5): same graph; no edit in the body; MIR changes; the expansion of `two!()` changes (semilla expand src/lib.rs:5 --step 0)
-  expansions: 1 changed, 1 equal
-    `two!()` at `depot::a/tail` (src/lib.rs:5): expansion changed: `macro_rules! two` (src/lib.rs:3): changed literal `2` → `3` at `expansion` [semantics]; the input of the call changes
-  expanded code with no entry: open: a changed definition on its chain (`two`: the `macro_rules!` definition at src/lib.rs:3 changes): `2` → `3` in the expanded code of `two!` at src/lib.rs:5; a proposal, not a guarantee (R119-10)
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 0 (own tokens 0); groups 0; added 0; removed 0; moved 1; copied 0
+  changed lines by unit: none; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 1 statements (move 1); lines: new 0, removed 0, changed -0 +0, moved 1, copied 0
+flags: none
+
+contents:
+step "Move the second `two` macro before `a`, so `a` uses it."
+  [1] move { macro_rules! two { () => { 3 } } } to before { pub fn a … }  (moved 1)
+
+step "Move the second `two` macro before `a`, so `a` uses it."
+  [1] move { macro_rules! two { () => { 3 } } } to before { pub fn a … }
+      moved src/lib.rs:5 macro two -> src/lib.rs:3 macro two
+           3  macro_rules! two { () => { 3 } }
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 1 statements (move 1); lines: new 0, removed 0, changed -0 +0, moved 1, copied 0
+  flags: none
+  contents:
+  step "Move the second `two` macro before `a`, so `a` uses it."
+    [1] move { macro_rules! two { () => { 3 } } } to before { pub fn a … }  (moved 1)
+  remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] no body: no pair of the statement is in a body or holds one
+  map check: 1 compiled difference(s): 0 in a statement, 0 indirect, 0 with no cause in the source; 1 mismatch(es)
+    ! map check mismatch: `depot::a` (src/lib.rs:5): no pair of the intent file holds a cause that the dependence data names
+    expansion changed ``two!()`` (src/lib.rs:5): changed literal `2` → `3` at `expansion` [semantics]; no pair of a statement is at its place
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no proposal; 2 proposed by Semilla (1 statement)
-=== positions
-◆ f2 reorder, the order can matter (Semilla; R94.4-3, the items in another order): moved `depot::a` past 1 item that can give a macro: `depot::two!#1`; a macro has a textual scope: a macro call in `depot::a` can have a new meaning [macro · no code]
-    lines: src/lib.rs:5, src/lib.rs:-3
-◆ f1 replace (Semilla; R92.4-1, no node and no changed line of its own): the compiled code of `depot::a` changes with no edit at its place: `two!()` [indirect · code different]
-    no position
-◆ f3 same code (Semilla; R90.3-2, equal tokens (a new layout)): layout of `src/lib.rs`: 2 changed lines with equal tokens [layout · no code]
-    lines: src/lib.rs:6, src/lib.rs:-4
+result: accepted · 1 step · 1 statement
+
+~ workspace
+

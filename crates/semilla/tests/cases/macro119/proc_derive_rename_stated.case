@@ -1,8 +1,6 @@
-note: a struct under the built-in derive `Debug` gets a new name, stated by `became`: no edit of pass A holds the name (the pair changes it), so the entry of the rename holds the input of the derive call, and each difference follows from the stated rename (R119-2, R119-12)
-must_match: expanded code: consequence: follows from f[0-9]+ .*in the expanded code of `derive!` at src/lib.rs:1
+note: a struct under the built-in derive `Debug` gets a new name, stated by `rename`: the derive output follows the rename
 must_not_match: no source edit
-option: --intent
-option: .semilla/intent/step.rs
+command: verify
 === both Cargo.toml
 [package]
 name = "probe"
@@ -24,61 +22,76 @@ pub fn label() -> String {
 }
 === both .gitignore
 /.semilla/
-=== new .semilla/intent/step.rs
-/// The step.
-fn step(s: &mut Step) {
-    s.became(before::probe::Tagged, after::probe::Label, "The struct gets the name `Label`.");
+=== new .semilla/intent/step.intent
+step "The struct gets the name `Label`." {
+    rename Tagged => Label
 }
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
-  ✓ a1 same: rename probe::Tagged probe::Label (holds: Semilla derives the rename from the syntax tree)
-      places: probe::Tagged, probe::Label
-      entries, in the list below: f1, f2
-  intent (0 claim(s), 1 hint(s); a claim is a proof only if it is proved):
-  · i1 `#[rename(probe::Tagged, probe::Label)] fn step__became_1()` (.semilla/intent/step.rs:3): hint: the check of `--same 'rename probe::Tagged probe::Label'` holds (fact a1 of the agent: holds: Semilla derives the rename from the syntax tree); a hint pairs the old and the new code and explains no body: a claim states the behavior
-  semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
-    changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
-      MIR changes with no claim: `<probe::Label as core::fmt::Debug>::fmt` (src/lib.rs:1): no template: error[S0112]: the scope path `before::probe::Label::fmt` names no item of the version
-  changed lines: 4; stated: 4 (form: 4, sentence only: 0; 1 statement); for Semilla: 0; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); expanded code: 4 consequence(s), 0 open difference(s), 1 copied edit(s) (R119-10); changed nodes: 0 in 2 entries, 0 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
-  what each statement proves:
-  s.became at .semilla/intent/step.rs:3 (group `step`, a1): the form holds; only it explains 4 changed line(s): src/lib.rs:2, src/lib.rs:5, src/lib.rs:-2, src/lib.rs:-5
-  check: Semilla derives the rename from the syntax tree
-  judgment: equal code (no other difference, and the pair has no compiled body)
-  causes: no control-flow change; 1 indirect difference(s) name it as a possible cause
-  no proposal: 0 of 4 changed line(s) after the file
-  compiled code that changes with no edit:
-  item `probe::Label`:
-  ◆ f2 rename (a1; R92.4-1, a line of the public API of a pair; the pair check holds (R90.2-5)): public API: `probe::Tagged` is now `probe::Label` (a different crate can no longer use the old path) [rename · no code]
-      stated by a1: the form holds (`--same 'rename probe::Tagged probe::Label'`)
-  transformations:
-  item `probe::Tagged`:
-  ◆ f1 rename (a1; R90.2-5, the pair check holds; equal code (R104.1-3): no other difference, and the pair has no compiled body): renamed `probe::Tagged` → `probe::Label` [rename · code different]
-      stated by a1: the form holds (`--same 'rename probe::Tagged probe::Label'`)
-      ! the compiled code changes: <probe::Label as core::fmt::Debug>::fmt
-      expansion: derived `Debug` of `probe::Label`: expansion changed: trait impl `<Tagged as ::core::fmt::Debug>` removed with: `fn fmt` (the public API can change: a different crate can use the item) [removed]; trait impl `<Label as ::core::fmt::Debug>` added with: `fn fmt` (the public API can change: a different crate can use the item) [added]
-      expansion: `format!("{:?}", Label)` at `probe::label/tail` (src/lib.rs:5): expansion changed: changed path `Tagged` → `Label` at `expansion/args[0]/body/tail/args[0]/args[1]` [semantics]
-      expanded code: consequence: follows from f1 (the definition of each macro on its chain is equal): `#[inline ]` → (no node) in the expanded code of `derive!` at src/lib.rs:1; pass B for the 1 body(ies) of the expansions at src/lib.rs:1: the compiled code differs (R119-10)
-      expanded code: consequence: follows from f1 (the definition of each macro on its chain is equal): `impl ::core ::fmt ::Debug  for Tagged` → (no node) in the expanded code of `derive!` at src/lib.rs:1; pass B for the 1 body(ies) of the expansions at src/lib.rs:1: the compiled code differs (R119-10)
-      expanded code: consequence: follows from f1 (the definition of each macro on its chain is equal): (no node) → `#[inline ]` in the expanded code of `derive!` at src/lib.rs:1; pass B for the 1 body(ies) of the expansions at src/lib.rs:1: the compiled code differs (R119-10)
-      expanded code: … 1 more (semilla expand --macros --step 0)
-  cover: each of the 4 changed line(s) is in a fact
-  map check: 1 compiled difference(s): 0 direct, 1 indirect, 0 with no cause in the source; 0 mismatch(es)
-    indirect: `<probe::Label as core::fmt::Debug>::fmt` (src/lib.rs:1): possible cause f1 (the body names a changed symbol; the expansion of a macro call)
-  control flow: 1 body
-    <probe::Label as core::fmt::Debug>::fmt (src/lib.rs:1): same graph; no edit in the body; MIR changes; the expansion of derive `Debug` changes (semilla expand src/lib.rs:1 --step 0)
-  expansions: 2 changed
-    derive `Debug` at `probe::Label` (src/lib.rs:1): expansion changed: `derive Debug` (crate core): trait impl `<Tagged as ::core::fmt::Debug>` removed with: `fn fmt` (the public API can change: a different crate can use the item) [removed]; trait impl `<Label as ::core::fmt::Debug>` added with: `fn fmt` (the public API can change: a different crate can use the item) [added]; the input of the call changes
-    `format!("{:?}", Label)` at `probe::label/tail` (src/lib.rs:5): expansion changed: `macro format` (crate alloc): changed path `Tagged` → `Label` at `expansion/args[0]/body/tail/args[0]/args[1]` [semantics]; the input of the call changes
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 3 (own tokens 2); groups 0; added 0; removed 0; moved 0; copied 0
+  changed lines by unit: one to one 4; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 1 statements (rename 1); lines: new 0, removed 0, changed -2 +2, moved 0, copied 0
+flags: none
+
+contents:
+step "The struct gets the name `Label`."
+  [1] rename Tagged => Label  (changed -2 +2)
+
+step "The struct gets the name `Label`."
+  [1] rename Tagged => Label
+      src/lib.rs:1-2 struct Tagged -> src/lib.rs:1-2 struct Label
+           1  #[derive(Debug)]
+      -    2  pub struct Tagged;
+      +    2  pub struct Label;
+      src/lib.rs:5 -> 5 fn label
+      -    5  format!("{:?}", Tagged)
+      +    5  format!("{:?}", Label)
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 1 statements (rename 1); lines: new 0, removed 0, changed -2 +2, moved 0, copied 0
+  flags: none
+  contents:
+  step "The struct gets the name `Label`."
+    [1] rename Tagged => Label  (changed -2 +2)
+  remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 2 bodies: 0 with equal compiled code, 2 with a compiled difference
+        differs: `<probe::Label as core::fmt::Debug>::fmt` (src/lib.rs:1): same graph; no edit in the body; MIR changes
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+        differs: `probe::label` (src/lib.rs:4): same structure: 1 changed `construct` point; MIR changes
+              ~ construct `{:?}` (src/lib.rs:-5, src/lib.rs:5): callees −`core::fmt::rt::Argument::<'_>::new_debug::<probe::Tagged>` +`core::fmt::rt::Argument::<'_>::new_debug::<probe::Label>`
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+        expansion added `derive `Debug`` (src/lib.rs:1): makes `impl ::core::fmt::Debug for Label`
+        expansion changed ``format!("{:?}", Label)`` (src/lib.rs:5): changed path `Tagged` → `Label` at `expansion/args[0]/body/tail/args[0]/args[1]` [semantics]
+        expansion removed `derive `Debug`` (src/lib.rs:-1): made `impl ::core::fmt::Debug for Tagged`
+  map check: 2 compiled difference(s): 2 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no proposal; 0 proposed by Semilla (0 statements)
-=== positions
-◆ f2 rename (a1; R92.4-1, a line of the public API of a pair; the pair check holds (R90.2-5)): public API: `probe::Tagged` is now `probe::Label` (a different crate can no longer use the old path) [rename · no code]
-    no position
-◆ f1 rename (a1; R90.2-5, the pair check holds; equal code (R104.1-3): no other difference, and the pair has no compiled body): renamed `probe::Tagged` → `probe::Label` [rename · code different]
-    lines: src/lib.rs:2, src/lib.rs:5, src/lib.rs:-2, src/lib.rs:-5
+result: accepted · 1 step · 1 statement
+  ! pair: `probe::Tagged` (removed) and `probe::Label` (added) are 100% similar: they can be one item with a new name and a second change. Semilla does not derive one item: no name map of the step has this pair
+      if the two items are really different, run `semilla pair refuse 'probe::Tagged' 'probe::Label' --reason "…"` (in a replay plan: add it to `refusals`)
+
+~ workspace   (1 changed · 3 other)
+├─ ~ crate probe   (3 other)
+│  ├─ − struct Tagged
+│  ├─ ~ fn label   (1 other)
+│  │  └─ ~ tail: format ! ("{:?}" , Label)   (1 other)
+│  │     └─ ~ args[1]: Label   ⟦Tagged⟧→⟦Label⟧
+│  └─ + struct Label
+└─ ~ crate <probe::Label as core::fmt::Debug>   (1 changed)
+   └─ → fmt → fmt   [move]
+

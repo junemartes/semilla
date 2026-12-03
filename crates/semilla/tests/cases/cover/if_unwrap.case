@@ -1,3 +1,4 @@
+command: verify
 === both Cargo.toml
 [package]
 name = "depot"
@@ -39,46 +40,73 @@ pub fn total(v: &[u32], live: bool) -> u32 {
     n += 1;
     n
 }
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "Count the values also when the list is not live." {
+    replace { if live { $..b } } => { $..b }
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
-    MIR changes with no claim: `depot::total` (src/lib.rs:9): the full compare: `#[same(depot::total)] fn total_same() {}`; a difference: `#[change(depot::total)] fn total_change(v: &[u32], live: bool) -> bool { … }` or `#[different(depot::total)] fn total_different() -> bool { … }`
-  changed lines: 8; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 8; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 8 (1 statement); no proposal: 0 (0 hunks); changed nodes: 3 in 3 entries, 2 real edits, 0 not mapped; control-flow changes: 5 in entries (0 implicit), 0 in the section of R92.4-1
-  real edits:
-  item `depot::total`:
-  ◆ f1 replace (Semilla; R90.2-2, 4 changed MIR elements): moved statement `for x in v { n += x; }` from `depot::total/S1/then/S0` to `depot::total/S1` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.body_changed(after::depot::total, "… if live { … } n }", "… … n }", "");`
-      affected bodies: depot::total (with 1 other edit of this body)
-      graph: no graph change of its own
-      equivalence: equivalent alone (proved by equal MIR); the body: MIR changes
-  ◆ f3 delete (Semilla; R90.2-3, 2 removed MIR elements): deleted statement `if live { for x in v { n += x; } n += 1; }` (each inner statement is a moved statement of the body) at `depot::total/S1` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: the removed statement takes `−1 branch (`live`)`; to confirm it: `s.deleted_in(before::depot::total, "if live { for x in v { n += x; } n += 1; }", "");`
-      affected bodies: depot::total (with 1 other edit of this body)
-      graph: −1 branch (`live`), +1 arrow, −3 arrows
-      control flow: − branch `live` (src/lib.rs:-11): false → return, true → for `v`
-      control flow: + arrow entry (src/lib.rs:9) → for `v` (src/lib.rs:11)
-      control flow: − arrow entry (src/lib.rs:-9) → branch `live` (src/lib.rs:-11)
-      equivalence: no result alone (the body has 3 edits; an edit of the fact adds or removes a node); the body: MIR changes
-  transformations:
-  item `depot::total`:
-  ◆ f2 move (Semilla; R111.1-1, equal MIR of the node, and its control dependence changes: it moves from the block `depot::total/S1/then` to the block `depot::total`): moved statement `n += 1` from `depot::total/S1/then/S1` to `depot::total/S2` [semantics · code equal]
-      proposed by Semilla, not confirmed by the agent: a move under a new control dependence (R111.1-1): it moves from the block `depot::total/S1/then` to the block `depot::total`; to confirm it: `s.body_changed(after::depot::total, "… if live { … } n }", "… … n }", "");`
-      equivalence: equivalent alone (proved by equal MIR); the body: MIR changes
-  cover: each of the 8 changed line(s) is in a fact
-  map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
-  control flow: 1 body
-    depot::total (src/lib.rs:9): graph changes: −1 branch, +1 arrow, −3 arrows; MIR changes
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 1 (own tokens 0); groups 0; added 0; removed 1; moved 2; copied 0
+  changed lines by unit: removed 2; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 1 statements (replace 1); lines: new 0, removed 2, changed -0 +0, moved 4, copied 0
+flags: none
+
+contents:
+step "Count the values also when the list is not live."
+  [1] replace { if live { $..b } } => { $..b }  (removed 2, moved 4)
+
+step "Count the values also when the list is not live."
+  [1] replace { if live { $..b } } => { $..b }
+      - src/lib.rs:11-16 fn total
+      -   11  if live {
+             … 4 lines, kept at src/lib.rs:11-14 …
+      -   16  }
+      moved src/lib.rs:12-14 fn total -> src/lib.rs:11-13 fn total
+          11  for x in v {
+          12      n += x;
+          13  }
+          14  n += 1;
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 1 statements (replace 1); lines: new 0, removed 2, changed -0 +0, moved 4, copied 0
+  flags: none
+  contents:
+  step "Count the values also when the list is not live."
+    [1] replace { if live { $..b } } => { $..b }  (removed 2, moved 4)
+  remaining diff: 0 hunk(s), 0 of 8 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `depot::total` (src/lib.rs:9): graph changes: −1 branch, +1 arrow, −3 arrows; MIR changes
+              − branch `live` (src/lib.rs:-11)
+              − arrow branch `live` (src/lib.rs:-11) → return (src/lib.rs:-18) (false)
+              − arrow branch `live` (src/lib.rs:-11) → for `v` (src/lib.rs:-12) (true)
+              + arrow entry (src/lib.rs:9) → for `v` (src/lib.rs:11)
+              − arrow entry (src/lib.rs:-9) → branch `live` (src/lib.rs:-11)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+  map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 8 changed line(s) with no proposal; 8 proposed by Semilla (1 statement)
-=== positions
-◆ f1 replace (Semilla; R90.2-2, 4 changed MIR elements): moved statement `for x in v { n += x; }` from `depot::total/S1/then/S0` to `depot::total/S1` [semantics · code different]
-    lines: src/lib.rs:11-12, src/lib.rs:14, src/lib.rs:-11-15
-◆ f3 delete (Semilla; R90.2-3, 2 removed MIR elements): deleted statement `if live { for x in v { n += x; } n += 1; }` (each inner statement is a moved statement of the body) at `depot::total/S1` [semantics · code different]
-    lines: src/lib.rs:-11-15
-◆ f2 move (Semilla; R111.1-1, equal MIR of the node, and its control dependence changes: it moves from the block `depot::total/S1/then` to the block `depot::total`): moved statement `n += 1` from `depot::total/S1/then/S1` to `depot::total/S2` [semantics · code equal]
-    lines: src/lib.rs:14, src/lib.rs:-11-15
+result: accepted · 1 step · 1 statement
+
+~ workspace   (2 other)
+└─ ~ crate depot   (2 other)
+   └─ ~ fn total   (2 other)
+      ├─ − S1: if live { for x in v { n += x ; } n += 1 ; }
+      └─ → S2: n += 1 ;
+

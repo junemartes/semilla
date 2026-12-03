@@ -1,8 +1,8 @@
 note: a renamed local in a condition changes the text of the branch, and its MIR elements are equal: the changed text is a changed point (R98.6-2), and the equal MIR of the body explains it (R98.6-1)
 rule+: R98.6-2
 rule+: R98.1-2
-refactor: yes
-must_match: graph: no change after the check: the equal MIR at `n0` explains 1 graph change
+must_match: equal: `depot::tax` \(src/lib.rs:1\): equivalent \(proved by equal MIR\)
+command: verify
 === both Cargo.toml
 [package]
 name = "depot"
@@ -18,28 +18,72 @@ pub fn tax(w: u32) -> u32 {
     let level = w ^ 5;
     if level > 3 { level / 2 } else { level }
 }
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "Rename the local w2 to level." {
+    rename w2 => level
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed bodies: 1 equal MIR, 0 explained by claims, 0 MIR changes with no claim
-    equal MIR: `depot::tax` (src/lib.rs:1)
-  changed lines: 4; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 4; guaranteed by Semilla: 4 (1 entry); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); changed nodes: 4 in 1 entries, 0 real edits, 0 not mapped; control-flow changes: 1 in entries (0 implicit, 1 explained by the check of a transformation), 0 in the section of R92.4-1
-  transformations:
-  item `depot::tax`:
-  ◆ f1 same code (Semilla; R90.2-1, equal MIR; 4 nodes): `depot::tax`: renamed local `w2` → `level`, 4 edit(s) [rename · code equal]
-      guaranteed by Semilla: same code
-      graph: no change after the check: the equal MIR at `n0` explains 1 graph change(s)
-      equivalence: equivalent (proved by equal MIR)
-  cover: each of the 4 changed line(s) is in a fact
-  map check: 0 compiled difference(s): 0 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
-  control flow: 1 body
-    depot::tax (src/lib.rs:1): same structure: explained by f1 (1 graph change); equivalent (proved by equal MIR)
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 5 (own tokens 4); groups 0; added 0; removed 0; moved 0; copied 0
+  changed lines by unit: one to one 4; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 1 statements (rename 1); lines: new 0, removed 0, changed -2 +2, moved 0, copied 0
+flags: none
+
+contents:
+step "Rename the local w2 to level."
+  [1] rename w2 => level  (changed -2 +2)
+
+step "Rename the local w2 to level."
+  [1] rename w2 => level
+      src/lib.rs:2 -> 2 fn tax
+      -    2  let w2 = w ^ 5;
+      +    2  let level = w ^ 5;
+      src/lib.rs:3 -> 3 fn tax
+      -    3  if w2 > 3 { w2 / 2 } else { w2 }
+      +    3  if level > 3 { level / 2 } else { level }
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 1 statements (rename 1); lines: new 0, removed 0, changed -2 +2, moved 0, copied 0
+  flags: none
+  contents:
+  step "Rename the local w2 to level."
+    [1] rename w2 => level  (changed -2 +2)
+  remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 1 body: 1 with equal compiled code, 0 with a compiled difference
+        equal: `depot::tax` (src/lib.rs:1): equivalent (proved by equal MIR)
+  map check: 0 compiled difference(s): 0 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no proposal; 0 proposed by Semilla (0 statements)
-=== positions
-◆ f1 same code (Semilla; R90.2-1, equal MIR; 4 nodes): `depot::tax`: renamed local `w2` → `level`, 4 edit(s) [rename · code equal]
-    lines: src/lib.rs:2-3, src/lib.rs:-2-3
+result: accepted · 1 step · 1 statement
+
+~ workspace   (4 other)
+└─ ~ crate depot   (4 other)
+   └─ ~ fn tax   (4 other)
+      ├─ ~ S0: let level = w ^ 5 ;   (1 other)
+      │  └─ ~ pat: level   ⟦w2⟧→⟦level⟧
+      └─ ~ S1: if level > 3 { level / 2 } else { level }   (3 other)
+         ├─ ~ cond: level > 3   (1 other)
+         │  └─ ~ lhs: level   ⟦w2⟧→⟦level⟧
+         ├─ ~ then: { level / 2 }   (1 other)
+         │  └─ ~ tail: level / 2   (1 other)
+         │     └─ ~ lhs: level   ⟦w2⟧→⟦level⟧
+         └─ ~ else: { level }   (1 other)
+            └─ ~ tail: level   ⟦w2⟧→⟦level⟧
+

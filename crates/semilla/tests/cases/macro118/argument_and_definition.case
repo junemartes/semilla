@@ -1,7 +1,6 @@
 note: macro data: one call whose argument and definition change in the same step
-option: --intent
-option: .semilla/intent/step.rs
 command: expand --macros --step 0
+command: verify
 === both Cargo.toml
 [package]
 name = "probe"
@@ -35,62 +34,45 @@ pub fn arms() -> u32 {
 }
 === both .gitignore
 /.semilla/
-=== new .semilla/intent/step.rs
-/// The step.
-fn step(s: &mut Step) {
-    s.intent("The first arm adds 20 and the first call passes 5.");
+=== new .semilla/intent/step.intent
+step "The first arm adds 20 and the first call passes 5." {
+    in macro pick { replace { $$a + 10 } => { $a + 20 } }
+    replace { pick!(1) } => { pick!(5) }
 }
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  intent (0 claim(s); a claim is a proof only if it is proved):
-  · i1 "The first arm adds 20 and the first call passes 5." (.semilla/intent/step.rs:8): shown
-  semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
-    intent: "The first arm adds 20 and the first call passes 5."
-    changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
-      MIR changes with no claim: `probe::arms` (src/lib.rs:10): the full compare: `#[same(probe::arms)] fn arms_same() {}`; a difference: `#[change(probe::arms)] fn arms_change() -> bool { … }` or `#[different(probe::arms)] fn arms_different() -> bool { … }`
-  changed lines: 4; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 4; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 4 (2 statements); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 3 open difference(s) (R119-10); changed nodes: 2 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
-  what each statement proves:
-  s.intent at .semilla/intent/step.rs:3 (group `step`): shown
-  check: the intent of the step: Semilla does not check it
-  no proposal: 0 of 4 changed line(s) after the file
-  real edits:
-  item `probe::arms`:
-  ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element; the compiled code of this entry and of f2 shares a changed MIR element (R106.12-1)): replace macro input `pick!(1)` → `pick!(5)` at `probe::arms/tail/lhs/lhs` [macro · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.rewritten_in(after::probe::arms, || pick!(1), || pick!(5), "");`
-      affected bodies: probe::arms
-      graph: same graph (the edit keeps the control flow)
-      equivalence: MIR changes
-      expanded code: open: a changed definition on its chain (`pick`: the `macro_rules!` definition at src/lib.rs:1 changes): `1` → `5` in the expanded code of `pick!` at src/lib.rs:11; a proposal, not a guarantee (R119-10)
-      expanded code: open: a changed definition on its chain (`pick`: the `macro_rules!` definition at src/lib.rs:1 changes): `10` → `20` in the expanded code of `pick!` at src/lib.rs:11; a proposal, not a guarantee (R119-10) (the same line for f2)
-  item `probe::pick!`:
-  ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element; the compiled code of this entry and of f1 shares a changed MIR element (R106.12-1)): changed macro `pick`: [1] → [2] [declaration · code different]
-        [1] macro_rules! pick { ($a:expr) => { $a + 10 }; ($a:expr, $b:expr) => { $a * $b }; }
-        [2] macro_rules! pick { ($a:expr) => { $a + 20 }; ($a:expr, $b:expr) => { $a * $b }; }
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.new_construct("probe::pick!", "changed macro 'pick': ' macro_rules! pick { ($a:expr) => { $a + 10 }; ($a:expr, $b:expr) => { $a * $b }; } ' → ' macro_rules! pick { ($a:expr) => { $a + 20 }; ($a:expr, $b:expr) …", "");`
-      affected bodies: probe::arms
-      graph: same graph (the edit keeps the control flow)
-      expansion: `pick!(5)` at `probe::arms/tail/lhs/lhs` (src/lib.rs:11): expansion changed: changed literal `1` → `5` at `expansion/lhs` [semantics]; changed literal `10` → `20` at `expansion/rhs` [semantics] (also the change of f1)
-      expansion: `pick!(2)` at `probe::arms/tail/lhs/rhs` (src/lib.rs:11): expansion changed: changed literal `10` → `20` at `expansion/rhs` [semantics] (also the change of f1)
-      expanded code: the same line as f1
-  cover: each of the 4 changed line(s) is in a fact
-  map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
-  control flow: 1 body
-    probe::arms (src/lib.rs:10): same graph (the edit keeps the control flow); MIR changes
-  expansions: 2 changed, 1 equal
-    `pick!(5)` at `probe::arms/tail/lhs/lhs` (src/lib.rs:11): expansion changed: `macro_rules! pick` (src/lib.rs:1): changed literal `1` → `5` at `expansion/lhs` [semantics]; changed literal `10` → `20` at `expansion/rhs` [semantics]; from `macro_rules! pick` (src/lib.rs:1); the input of the call changes; the two calls are a pair by similarity (0.80)
-    `pick!(2)` at `probe::arms/tail/lhs/rhs` (src/lib.rs:11): expansion changed: `macro_rules! pick` (src/lib.rs:1): changed literal `10` → `20` at `expansion/rhs` [semantics]; from `macro_rules! pick` (src/lib.rs:1); the input of the call changes
-  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 3 (own tokens 2); groups 0; added 0; removed 0; moved 0; copied 0
+  changed lines by unit: one to one 4; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
-remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no proposal; 4 proposed by Semilla (2 statements)
-=== positions
-◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element; the compiled code of this entry and of f2 shares a changed MIR element (R106.12-1)): replace macro input `pick!(1)` → `pick!(5)` at `probe::arms/tail/lhs/lhs` [macro · code different]
-    lines: src/lib.rs:11, src/lib.rs:-11
-◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element; the compiled code of this entry and of f1 shares a changed MIR element (R106.12-1)): changed macro `pick`: [1] → [2] [declaration · code different]
-    lines: src/lib.rs:3, src/lib.rs:-3
+review view:
+review: 1 files; 2 statements (replace 2); lines: new 0, removed 0, changed -2 +2, moved 0, copied 0
+flags: none
+
+contents:
+step "The first arm adds 20 and the first call passes 5."
+  [1] replace { $$a + 10 } => { $a + 20 }  (changed -1 +1)
+  [2] replace { pick!(1) } => { pick!(5) }  (changed -1 +1)
+
+step "The first arm adds 20 and the first call passes 5."
+  in macro pick
+    [1] replace { $$a + 10 } => { $a + 20 }
+        src/lib.rs:1-8 -> 1-8 macro pick
+             1  macro_rules! pick {
+             2      ($a:expr) => {
+        -    3          $a + 10
+        +    3          $a + 20
+             4      };
+             5      ($a:expr, $b:expr) => {
+  [2] replace { pick!(1) } => { pick!(5) }
+      src/lib.rs:11 -> 11 fn arms
+      -   11  pick!(1) + pick!(2) + pick!(3, 4)
+      +   11  pick!(5) + pick!(2) + pick!(3, 4)
 === command semilla expand --macros --step 0
 exit: 0
 Macro calls with a difference of expanded code: 2 (design 118: data only; no result of the step reads it)
@@ -124,3 +106,38 @@ Macro calls with a difference of expanded code: 2 (design 118: data only; no res
 
 Changed definitions:
   `pick` (src/lib.rs:1): the `macro_rules!` definition at src/lib.rs:1 changes
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 2 statements (replace 2); lines: new 0, removed 0, changed -2 +2, moved 0, copied 0
+  flags: none
+  contents:
+  step "The first arm adds 20 and the first call passes 5."
+    [1] replace { $$a + 10 } => { $a + 20 }  (changed -1 +1)
+    [2] replace { pick!(1) } => { pick!(5) }  (changed -1 +1)
+  remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] no body: no pair of the statement is in a body or holds one
+    [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `probe::arms` (src/lib.rs:10): same graph (the edit keeps the control flow); MIR changes
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+        expansion changed ``pick!(5)`` (src/lib.rs:11): changed literal `1` → `5` at `expansion/lhs` [semantics]; changed literal `10` → `20` at `expansion/rhs` [semantics]
+        expansion changed ``pick!(2)`` (src/lib.rs:11): changed literal `10` → `20` at `expansion/rhs` [semantics]
+  map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+result: accepted · 1 step · 2 statements
+
+~ workspace   (2 other)
+└─ ~ crate probe   (2 other)
+   ├─ ~ fn arms   (1 other)
+   │  └─ ~ tail: pick ! (5) + pick ! (2) + pick ! (3 , 4)   (1 other)
+   │     └─ ~ lhs: pick ! (5) + pick ! (2)   (1 other)
+   │        └─ ~ lhs: pick ! (5)   ⟦pick!(1)⟧→⟦pick!(5)⟧
+   └─ ~ macro pick!
+

@@ -1,9 +1,5 @@
-note: a new variant under `Debug`, and a new `match` arm in a different function: the variant node is one entry that `added` states, the arm is an entry of its own; the derive output follows from the variant (R119-15, R119-11, G2)
-must_match: s.added at .semilla/intent/step.rs:3 \(group `step`, i1\): the form holds
-must_match: expanded code: consequence: follows from f1
-must_match: expanded code: [1-9] consequence\(s\), 0 open difference\(s\)
-option: --intent
-option: .semilla/intent/step.rs
+note: a new variant under `Debug`, and a new `match` arm in a different function: two `add` statements; the derive output belongs to the statement of the variant
+command: verify
 === both Cargo.toml
 [package]
 name = "probe"
@@ -35,74 +31,84 @@ pub fn size(shape: &Shape) -> u32 {
 }
 === both .gitignore
 /.semilla/
-=== new .semilla/intent/step.rs
-/// The step.
-fn step(s: &mut Step) {
-    s.added(after::probe::Shape::Line, "A shape can be a line.");
-    s.changed(after::probe::size, "A line has the size 1.");
+=== new .semilla/intent/step.intent
+step "A shape can be a line, and a line has the size 1." {
+    add { Line }
+    add { Shape::Line => 1 }
 }
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
-  · a1 change: `probe::size` "A line has the size 1." (removed: a text on Rust code is not a statement of the language (R130-1))
-  intent (2 claim(s); a claim is a proof only if it is proved):
-  ? i1 `#[new(probe::Shape::Line)] fn step__added_1()` (.semilla/intent/step.rs:3) (reason = "A shape can be a line."): claimed: the check of `#[new]` comes in batch 13d
-  · i2 `#[change(probe::size)] fn step__changed_2()` (.semilla/intent/step.rs:4) (reason = "A line has the size 1."): stated, not checked: a sentence on a scope: Semilla does not check it; it explains each changed line of a file that is not Rust code in its scope that nothing else explains, and on Rust code it is not a statement of the language: it covers no line (R130-1)
-  semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
-    changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
-      MIR changes with no claim: `<probe::Shape as core::fmt::Debug>::fmt` (src/lib.rs:1): the full compare: `#[same(<probe::Shape as core::fmt::Debug>::fmt)] fn fmt_same() {}`; a difference: `#[change(<probe::Shape as core::fmt::Debug>::fmt)] fn fmt_change() -> bool { … }` or `#[different(<probe::Shape as core::fmt::Debug>::fmt)] fn fmt_different() -> bool { … }`
-      MIR changes with no claim: `probe::size` (src/lib.rs:7): a type of the signature changes (the type `Shape` changes: `probe::Shape`: `enum Shape { }` → `enum Shape { }`): `#[same(probe::size)] fn size(shape_before: &before::probe::Shape, shape_after: &after::probe::Shape) -> bool { !(same(shape… (133 characters more; `semilla expand --step 0` shows the full line) …e)] fn size_change() -> bool { … }` or `#[different(probe::size)] fn size_different() -> bool { … }`
-  changed lines: 2; stated: 1 (form: 1, sentence only: 0; 2 statements, 1 explain no line); for Semilla: 1; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 1 (1 statement); no proposal: 0 (0 hunks); expanded code: 1 consequence(s), 0 open difference(s) (R119-10); changed nodes: 3 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 5 in entries (0 implicit), 5 in the section of R92.4-1
-  a1 removed: a text on Rust code is not a statement of the language (R130-1): it states no line and Semilla does not check it; state each edit with its form (the statement that the proposal of the place prints), or with `s.new_construct` when no form exists; a text states only a file that is not Rust code (R130-2) (`probe::size`)
-  what each statement proves:
-  s.added at .semilla/intent/step.rs:3 (group `step`, i1): the form holds; only it explains 1 changed line(s): src/lib.rs:4
-  check: the step adds `probe::Shape::Line` (R110.1-4)
-  judgment: not decided: new code with no old partner
-  causes: no control-flow change; 1 indirect difference(s) name it as a possible cause
-  s.changed at .semilla/intent/step.rs:4 (group `step`, a1): removed; only it explains 0 changed line(s)
-  cause: a text on Rust code is not a statement of the language (R130-1): it states no line and Semilla does not check it; state each edit with its form (the statement that the proposal of the place prints), or with `s.new_construct` when no form exists; a text states only a file that is not Rust code (R130-2)
-  no proposal: 0 of 2 changed line(s) after the file
-  real edits:
-  item `probe::Shape::Line`:
-  ◆ f1 type change (i1; R90.2-4, a changed declaration; the uses with a MIR change are its bodies; 2 nodes): variant `probe::Shape::Line` added: `Line` (the public API can change: a different crate can use the item) [added · code different]
-      stated by i1: the form holds (s.added: the step adds `probe::Shape::Line` (R110.1-4))
-      affected bodies: <probe::Shape as core::fmt::Debug>::fmt, probe::size
-      through: `probe::Shape` (2 bodies), `probe::Shape::Line` (1 body), `probe::size` (1 body)
-      graph: no graph change of its own
-      expansion: derived `Debug` of `probe::Shape`: expansion changed: changed match: `"Dot"` → `match self { Shape::Dot => "Dot", Shape::Line => "Line", }` at `probe::<Shape as ::core::fmt::Debug>::fmt/tail/args[1]` [semantics]
-      expanded code: consequence: follows from f1 (the definition of each macro on its chain is equal): `"Dot"` → `match  self   {` in the expanded code of `derive!` at src/lib.rs:1; pass B for the 1 body(ies) of the expansions at src/lib.rs:1: the compiled code differs (R119-10)
-      ! public API: the compare does not cover the code of a different crate
-  item `probe::size`:
-  ◆ f2 add (i2; R90.2-3, 3 new MIR elements): added match arm `Shape::Line => 1` at `probe::size/S0/arm[1].pat` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: the added statement brings `+1 branch (`shape`)`; to confirm it: `s.rewritten_in(after::probe::size, |shape: &before::probe::Shape| match shape { before::probe::Shape::Dot => 0, }, |shape: &after::probe::Shape| match shape { after::probe::Shape::Dot => 0, after::probe::Shape::Line => 1, }, "");`
-      affected bodies: probe::size
-      graph: +1 branch (`shape`), +3 arrows, −1 arrow
-      control flow: + branch `shape` (src/lib.rs:8): probe::Shape::Dot → return, probe::Shape::Line → return
-      control flow: + arrow entry (src/lib.rs:7) → branch `shape` (src/lib.rs:8)
-      control flow: − arrow entry (src/lib.rs:-6) → return (src/lib.rs:-10)
-      equivalence: MIR changes
-  compiled code that changes with no edit:
-  body `<probe::Shape as core::fmt::Debug>::fmt` (src/lib.rs:1): graph: +1 branch (`Debug`), +3 arrows, −1 arrow (no entry: no changed node, R98.4-1); the compiled code of the body is in the list of f1
-      control flow: + branch `Debug` (src/lib.rs:1): probe::Shape::Dot → call `Formatter::<'_>::write_str`, probe::Shape::Line → call `Formatter::<'_>::write_str`
-      control flow: + arrow entry (src/lib.rs:1) → branch `Debug` (src/lib.rs:1)
-      control flow: − arrow entry (src/lib.rs:-1) → call `Formatter::<'_>::write_str` (src/lib.rs:-1)
-  cover: each of the 2 changed line(s) is in a fact
-  map check: 2 compiled difference(s): 1 direct, 1 indirect, 0 with no cause in the source; 0 mismatch(es)
-    indirect: `<probe::Shape as core::fmt::Debug>::fmt` (src/lib.rs:1): possible cause f1 (the body names a changed symbol; the expansion of a macro call)
-  control flow: 2 bodies
-    <probe::Shape as core::fmt::Debug>::fmt (src/lib.rs:1): graph changes: +1 branch, +3 arrows, −1 arrow; no edit in the body; MIR changes; the expansion of derive `Debug` changes (semilla expand src/lib.rs:1 --step 0)
-    probe::size (src/lib.rs:7): graph changes: +1 branch, +3 arrows, −1 arrow; MIR changes
-  expansions: 1 changed
-    derive `Debug` at `probe::Shape` (src/lib.rs:1): expansion changed: `derive Debug` (crate core): changed match: `"Dot"` → `match self { Shape::Dot => "Dot", Shape::Line => "Line", }` at `probe::<Shape as ::core::fmt::Debug>::fmt/tail/args[1]` [semantics]; the input of the call changes
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 4 (own tokens 1); groups 0; added 2; removed 0; moved 0; copied 0
+  changed lines by unit: added 2; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 2 statements (add 2); lines: new 1, removed 0, changed -0 +1, moved 0, copied 0
+flags: none
+
+contents:
+step "A shape can be a line, and a line has the size 1."
+  [1] add { Line }  (changed -0 +1)
+  [2] add { Shape::Line => 1 }  (new 1)
+
+step "A shape can be a line, and a line has the size 1."
+  [1] add { Line }
+      src/lib.rs:1-4 -> 1-5 enum Shape
+           2  pub enum Shape {
+           3      Dot,
+      +    4      Line,
+           5  }
+  [2] add { Shape::Line => 1 }
+      + src/lib.rs:10 fn size
+      +   10  Shape::Line => 1,
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 2 statements (add 2); lines: new 1, removed 0, changed -0 +1, moved 0, copied 0
+  flags: none
+  contents:
+  step "A shape can be a line, and a line has the size 1."
+    [1] add { Line }  (changed -0 +1)
+    [2] add { Shape::Line => 1 }  (new 1)
+  remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `<probe::Shape as core::fmt::Debug>::fmt` (src/lib.rs:1): graph changes: +1 branch, +3 arrows, −1 arrow; no edit in the body; MIR changes; the expansion of derive `Debug` changes (semilla expand src/lib.rs:1 --step 0)
+              + branch `Debug` (src/lib.rs:1)
+              + arrow branch `Debug` (src/lib.rs:1) → call `core::fmt::Formatter::<'_>::write_str` (src/lib.rs:1) (probe::Shape::Dot)
+              + arrow branch `Debug` (src/lib.rs:1) → call `core::fmt::Formatter::<'_>::write_str` (src/lib.rs:1) (probe::Shape::Line)
+              + arrow entry (src/lib.rs:1) → branch `Debug` (src/lib.rs:1)
+              − arrow entry (src/lib.rs:-1) → call `core::fmt::Formatter::<'_>::write_str` (src/lib.rs:-1)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+        expansion changed `derive `Debug`` (src/lib.rs:1): changed match: `"Dot"` → `match self { Shape::Dot => "Dot", Shape::Line => "Line", }` at `probe::<Shape as ::core::fmt::Debug>::fmt/tail/args[1]` [semantics]
+    [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `probe::size` (src/lib.rs:7): graph changes: +1 branch, +3 arrows, −1 arrow; MIR changes
+              + branch `shape` (src/lib.rs:8)
+              + arrow branch `shape` (src/lib.rs:8) → return (src/lib.rs:12) (probe::Shape::Dot)
+              + arrow branch `shape` (src/lib.rs:8) → return (src/lib.rs:12) (probe::Shape::Line)
+              + arrow entry (src/lib.rs:7) → branch `shape` (src/lib.rs:8)
+              − arrow entry (src/lib.rs:-6) → return (src/lib.rs:-10)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+  map check: 2 compiled difference(s): 2 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 1 proposed by Semilla (1 statement)
-=== positions
-◆ f1 type change (i1; R90.2-4, a changed declaration; the uses with a MIR change are its bodies; 2 nodes): variant `probe::Shape::Line` added: `Line` (the public API can change: a different crate can use the item) [added · code different]
-    lines: src/lib.rs:4
-◆ f2 add (i2; R90.2-3, 3 new MIR elements): added match arm `Shape::Line => 1` at `probe::size/S0/arm[1].pat` [semantics · code different]
-    lines: src/lib.rs:10
+result: accepted · 1 step · 2 statements
+
+~ workspace   (2 other)
+└─ ~ crate probe   (2 other)
+   ├─ ~ enum Shape   (1 other)
+   │  └─ + variant Line
+   └─ ~ fn size   (1 other)
+      └─ ~ S0: match shape { Shape :: Dot => 0 , Shape :: Line =…   (1 other)
+         └─ + arm[1].pat: Shape :: Line
+

@@ -1,7 +1,6 @@
 note: U4: a `pub use` line names `b::Block`; the field of the private type `a::Block` changes its type: no line "the public API can change"; the public function `make` keeps its line
 rule+: R70.2-1
-must_not_match: type of `shop::a::Block.x`: `u8` → `u16` \(the public API
-must_match: return type of `shop::make` `-> u8` → `-> u16` \(the public API can change: a different crate can use the item\)
+command: verify
 === both Cargo.toml
 [package]
 name = "shop"
@@ -51,43 +50,71 @@ pub use b::Block;
 pub fn make() -> u16 {
     a::Block::new().x
 }
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "Use 16 bits for the field x and for the result of make." {
+    rewrite { u8 } => { u16 }
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
-    MIR changes with no claim: `shop::a::Block::new` (src/lib.rs:7): a type of the signature changes (the type `Block` changes: `shop::a::Block`: `x: u8` → `x: u16`): `#[same(shop::a::Block::new)] fn new() -> bool { let old = before::shop::a::Block::new(); let new = after::shop::a::Block::new(); true }`; a difference: `#[change(shop::a::Block::new)] fn new_change() -> bool { … }` or `#[different(shop::a::Block::new)] fn new_different() -> bool { … }`
-    MIR changes with no claim: `shop::make` (src/lib.rs:19): the signature changes (`fn make () -> u8` → `fn make () -> u16`): `#[same(shop::make)] fn make() -> bool { let old = before::shop::make(); let new = after::shop::make(); true }`; a difference: `#[change(shop::make)] fn make_change() -> bool { … }` or `#[different(shop::make)] fn make_different() -> bool { … }`
-  changed lines: 4; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 4; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 4 (2 statements); no proposal: 0 (0 hunks); changed nodes: 2 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
-  real edits:
-  item `shop::a::Block.x`:
-  ◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): type of `shop::a::Block.x`: `u8` → `u16` [declaration · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the data: a field, a variant, or the members of a type change; Semilla does not derive the relation of the old and the new values; to confirm it: `s.new_construct("shop::a::Block.x", "type of 'shop::a::Block.x': 'u8' → 'u16'", "");`
-      affected bodies: shop::a::Block::new, shop::make
-      through: `shop::a::Block` (2 bodies), `shop::a::Block.x` (2 bodies), `shop::a::Block::new` (2 bodies)
-      graph: same graph (the edit keeps the control flow)
-  item `shop::make`:
-  ◆ f2 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): return type of `shop::make` `-> u8` → `-> u16` (the public API can change: a different crate can use the item) [declaration · code different]
-      proposed by Semilla, not confirmed by the agent: a changed declaration; the entry has no line of a use; to confirm it: `s.head_changed(after::shop::make, "pub fn make() -> u8", "pub fn make() -> u16", "");`
-      affected bodies: shop::make
-      through: `shop::make` (1 body)
-      graph: same graph (the edit keeps the control flow)
-      equivalence: MIR changes
-      ! public API: the compare does not cover the code of a different crate
-  cover: each of the 4 changed line(s) is in a fact
-  map check: 2 compiled difference(s): 0 direct, 2 indirect, 0 with no cause in the source; 0 mismatch(es)
-    indirect: `shop::a::Block::new` (src/lib.rs:7): possible cause f1 (the body names a changed symbol)
-    indirect: `shop::make` (src/lib.rs:19): possible cause f1, f2 (the body names a changed symbol)
-  control flow: 2 bodies
-    shop::a::Block::new (src/lib.rs:7): same graph; no edit in the body; MIR changes
-    shop::make (src/lib.rs:19): same graph; no edit in the body; MIR changes
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 4 (own tokens 2); groups 0; added 0; removed 0; moved 0; copied 0
+  changed lines by unit: one to one 4; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 1 statements (rewrite 1); lines: new 0, removed 0, changed -2 +2, moved 0, copied 0
+flags: none
+
+contents:
+step "Use 16 bits for the field x and for the result of make."
+  [1] rewrite { u8 } => { u16 }  (changed -2 +2)
+
+step "Use 16 bits for the field x and for the result of make."
+  [1] rewrite { u8 } => { u16 }
+      src/lib.rs:3 -> 3 mod a > struct Block
+      -    3  pub x: u8,
+      +    3  pub x: u16,
+      src/lib.rs:19-21 -> 19-21 fn make
+      -   19  pub fn make() -> u8 {
+      +   19  pub fn make() -> u16 {
+          20      a::Block::new().x
+          21  }
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 1 statements (rewrite 1); lines: new 0, removed 0, changed -2 +2, moved 0, copied 0
+  flags: none
+  contents:
+  step "Use 16 bits for the field x and for the result of make."
+    [1] rewrite { u8 } => { u16 }  (changed -2 +2)
+  remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 2 bodies: 0 with equal compiled code, 2 with a compiled difference
+        differs: `shop::a::Block::new` (src/lib.rs:7): same graph; no edit in the body; MIR changes
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+        differs: `shop::make` (src/lib.rs:19): same graph; no edit in the body; MIR changes
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+  map check: 2 compiled difference(s): 2 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no proposal; 4 proposed by Semilla (2 statements)
-=== positions
-◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): type of `shop::a::Block.x`: `u8` → `u16` [declaration · code different]
-    lines: src/lib.rs:3, src/lib.rs:-3
-◆ f2 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): return type of `shop::make` `-> u8` → `-> u16` (the public API can change: a different crate can use the item) [declaration · code different]
-    lines: src/lib.rs:19, src/lib.rs:-19
+result: accepted · 1 step · 1 statement
+
+~ workspace   (2 other)
+└─ ~ crate shop   (2 other)
+   ├─ ~ mod a   (1 other)
+   │  └─ ~ field Block.x
+   └─ ~ fn make   (1 other)
+      └─ ~ sig: fn make () -> u16   (1 other)
+         └─ ~ ret: -> u16
+

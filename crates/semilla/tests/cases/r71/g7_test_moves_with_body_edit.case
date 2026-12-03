@@ -1,8 +1,9 @@
 note: batch 11c, G7: two tests move one line down, and one of them has an edit in its body: the expansion of `#[test]` changes only by the place of the item (each changed value moves with the call), so no line goes under the fact of the edit, and the step section has one line for the two calls of the macro
 rule+: R71.1-1
-must_match: 2 calls: expansion changed: `attribute macro test` \(crate core\): only the context of the call changes
+must_match: expansion changed ``#\[test\]`` \(src/lib.rs:8\): only the context of the call changes
 must_not_match: expansion: `#\[test\]`
 must_not_match: changed code `13usize
+command: verify
 === both Cargo.toml
 [package]
 name = "shop"
@@ -44,42 +45,91 @@ mod tests {
         assert_eq!(super::add(x), 3);
     }
 }
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "Add a comment to add, and use a variable in the test two." {
+    add comment "// a comment" before { a + 1 }
+    in fn two {
+        add { let x = 2; } before { assert_eq!(super::add(2), 3); }
+        replace { 2 } => { x }
+    }
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
-    MIR changes with no claim: `shop::tests::two` (src/lib.rs:14): no template: test, bench, or example code (the intent crate links the libraries only, design 78)
-  changed lines: 4; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 4; guaranteed by Semilla: 1 (1 entry); proposed by Semilla: 3 (1 statement); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 2 open difference(s), 1 copied edit(s) (R119-10); changed nodes: 3 in 2 entries, 1 real edits, 0 not mapped; control-flow changes: 1 in entries (1 implicit), 0 in the section of R92.4-1
-  real edits:
-  item `shop::tests::two`:
-  ◆ f1 replace (Semilla; R94.3-2, an extracted variable: the MIR is not equal after the normal form, and it is not a new order of the same parts; 2 nodes): extracted variable `x` = `2` (1 use) at `shop::tests::two/S0` [move · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed condition (`assert_eq!(super::add(2), 3)` → `assert_eq!(super::add(x), 3)`, implicit)); to confirm it: `s.body_changed(after::shop::tests::two, "{ … 2 …", "{ let x = 2; … x …", "");`
-      ! the compiled code changes: shop::tests::two
-      graph: same structure: 1 changed condition (`assert_eq!(super::add(2), 3)` → `assert_eq!(super::add(x), 3)`, implicit)
-      control flow: ~ branch `assert_eq!(super::add(2), 3)` → `assert_eq!(super::add(x), 3)` (src/lib.rs:-14, src/lib.rs:16)
-      equivalence: MIR changes
-      expansion: `assert_eq!(super::add(x), 3)` at `shop::tests::two/S1` (src/lib.rs:16): expansion changed: changed expression `2` → `x` at `expansion/S0/body/S0/scrutinee/elems[0]/operand/args[0]` [semantics]
-      expanded code: open: it comes from f1 or from the move of the call from src/lib.rs:12 to src/lib.rs:13 (the macro makes the node), and no fact explains f1: `pub static two : test ::TestDescAndFn  = … start_line :  13usize ,` → `pub static two : test ::TestDescAndFn  = … start_line :  14usize ,` in the expanded code of `test!` at src/lib.rs:13 (R119-10)
-  syntax only:
-  item `shop::add`:
-  ◆ f2 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): added comment `// a comment` [docs · no code]
-      guaranteed by Semilla: syntax only: no MIR element (docs)
-  cover: each of the 4 changed line(s) is in a fact
-  map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
-  control flow: 1 body
-    shop::tests::two (src/lib.rs:14): same structure: 1 changed condition; MIR changes
-  expansions: 3 changed, 1 equal
-    2 calls: expansion changed: `attribute macro test` (crate core): only the context of the call changes: a value that the macro makes at the call (`#[test]`); the context of the call changes: `shop::tests::one`, `shop::tests::two` (semilla expand --step 0)
-    `assert_eq!(super::add(x), 3)` at `shop::tests::two/S1` (src/lib.rs:16): expansion changed: `macro assert_eq` (crate core): changed expression `2` → `x` at `expansion/S0/body/S0/scrutinee/elems[0]/operand/args[0]` [semantics]; the input of the call changes
-  expanded code with no entry: open: no source edit: the call moves from src/lib.rs:7 to src/lib.rs:8, and code that the compiler makes at a call can hold the place of the call (R119-13; chain: #[test] (crate `core`)): `pub static one : test ::TestDescAndFn  = … start_line :  8usize ,` → `pub static one : test ::TestDescAndFn  = … start_line :  9usize ,` in the expanded code of `test!` at src/lib.rs:8 (R119-10)
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 3 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 5 (own tokens 1); groups 0; added 1; removed 0; moved 0; copied 0
+  changed lines by unit: added 1, one to one 2; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 3 statements (add 2, replace 1); lines: new 1, removed 0, changed -1 +1, moved 0, copied 0
+flags: none
+
+contents:
+step "Add a comment to add, and use a variable in the test two."
+  [1] add comment "// a comment" before { a + 1 }  (no own lines)
+  [2] add { let x = 2; } before { assert_eq!(super::add(2), 3); }  (new 1)
+  [3] replace { 2 } => { x }  (changed -1 +1)
+
+step "Add a comment to add, and use a variable in the test two."
+  [1] add comment "// a comment" before { a + 1 }
+  in fn two
+    [2] add { let x = 2; } before { assert_eq!(super::add(2), 3); }
+        + src/lib.rs:15 mod tests > fn two
+        +   15  let x = 2;
+    [3] replace { 2 } => { x }
+        src/lib.rs:14 -> 16 mod tests > fn two
+        -   14  assert_eq!(super::add(2), 3);
+        +   16  assert_eq!(super::add(x), 3);
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 3 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 3 statements (add 2, replace 1); lines: new 1, removed 0, changed -1 +1, moved 0, copied 0
+  flags: none
+  contents:
+  step "Add a comment to add, and use a variable in the test two."
+    [1] add comment "// a comment" before { a + 1 }  (no own lines)
+    [2] add { let x = 2; } before { assert_eq!(super::add(2), 3); }  (new 1)
+    [3] replace { 2 } => { x }  (changed -1 +1)
+  remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 1 body: 1 with equal compiled code, 0 with a compiled difference
+        equal: `shop::add` (src/lib.rs:1): equal MIR text at n0
+    [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `shop::tests::two` (src/lib.rs:14): same structure: 1 changed condition; MIR changes
+              ~ branch `assert_eq!(super::add(2), 3)` → `assert_eq!(super::add(x), 3)` (src/lib.rs:-14, src/lib.rs:16)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+        expansion changed ``#[test]`` (src/lib.rs:8): only the context of the call changes: a value that the macro makes at the call (`#[test]`)
+        expansion changed ``#[test]`` (src/lib.rs:13): only the context of the call changes: a value that the macro makes at the call (`#[test]`)
+    [3] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `shop::tests::two` (src/lib.rs:14): same structure: 1 changed condition; MIR changes
+              ~ branch `assert_eq!(super::add(2), 3)` → `assert_eq!(super::add(x), 3)` (src/lib.rs:-14, src/lib.rs:16)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+        expansion changed ``#[test]`` (src/lib.rs:8): only the context of the call changes: a value that the macro makes at the call (`#[test]`)
+        expansion changed ``#[test]`` (src/lib.rs:13): only the context of the call changes: a value that the macro makes at the call (`#[test]`)
+        expansion changed ``assert_eq!(super::add(x), 3)`` (src/lib.rs:16): changed expression `2` → `x` at `expansion/S0/body/S0/scrutinee/elems[0]/operand/args[0]` [semantics]
+  map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no proposal; 3 proposed by Semilla (1 statement)
-=== positions
-◆ f1 replace (Semilla; R94.3-2, an extracted variable: the MIR is not equal after the normal form, and it is not a new order of the same parts; 2 nodes): extracted variable `x` = `2` (1 use) at `shop::tests::two/S0` [move · code different]
-    lines: src/lib.rs:15-16, src/lib.rs:-14
-◆ f2 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): added comment `// a comment` [docs · no code]
-    lines: src/lib.rs:2
+result: accepted · 1 step · 3 statements
+
+~ workspace   (3 other)
+└─ ~ crate shop   (3 other)
+   ├─ ~ fn add
+   └─ ~ mod tests   (2 other)
+      └─ ~ fn two   (2 other)
+         ├─ + S0: let x = 2 ;
+         └─ ~ S1: assert_eq ! (super :: add (x) , 3) ;   (1 other)
+            └─ ~ args[0]: super :: add (x)   (1 other)
+               └─ ~ args[0]: x   ⟦2⟧→⟦x⟧
+

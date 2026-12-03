@@ -1,3 +1,4 @@
+command: verify
 === both Cargo.toml
 [package]
 name = "depot"
@@ -21,44 +22,83 @@ pub fn assist(n: u32) -> u32 {
     let k = n * 2;
     k + 1
 }
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "Rename the shared helper to `assist`." {
+    rename fn helper => assist
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed lines: 4; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 4; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 4 (1 statement); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 0 open difference(s), 1 copied edit(s) (R119-10); changed nodes: 0 in 4 entries, 0 real edits, 0 not mapped
-  compiled code that changes with no edit:
-  item `depot (bin "depot")::util::assist`:
-  ◆ f3 rename (Semilla; R92.4-1, a line of the public API of a pair; the pair check holds (R90.2-5)): public API: `depot (bin "depot")::util::helper` is now `depot (bin "depot")::util::assist` (a different crate can no longer use the old path) [rename · no code]
-      proposed by Semilla, not confirmed by the agent: compiled code that changes with no edit at its place: no changed line of its own (R92.4-1)
-  item `depot::util::assist`:
-  ◆ f4 rename (Semilla; R92.4-1, a line of the public API of a pair; the pair check holds (R90.2-5)): public API: `depot::util::helper` is now `depot::util::assist` (a different crate can no longer use the old path) [rename · no code]
-      proposed by Semilla, not confirmed by the agent: compiled code that changes with no edit at its place: no changed line of its own (R92.4-1)
-  transformations:
-  item `depot (bin "depot")::util::helper`:
-  ◆ f1 rename (Semilla; R90.2-5, the pair check holds; equal code (R104.1-3): the compiled code of 1 body(ies) is equal under the name map): renamed `depot (bin "depot")::util::helper` → `depot (bin "depot")::util::assist` [rename · code equal]
-      proposed by Semilla, not confirmed by the agent: a rename whose check holds, with each use; to refuse it: `semilla pair refuse depot (bin "depot")::util::helper depot (bin "depot")::util::assist --reason '…'` (R104.3-4); pair chosen by Semilla: `depot (bin "depot")::util::helper` → `depot (bin "depot")::util::assist` (by similarity)
-      to confirm it: `s.new_construct("depot (bin \"depot\")::util::helper", "renamed 'depot (bin \"depot\")::util::helper' → 'depot (bin \"depot\")::util::assist'", "");`
-      expansion: `println!("{}", util::assist(1))` at `depot (bin "depot")::main/S0` (src/main.rs:2): expansion changed: changed path `util::helper` → `util::assist` at `expansion/S0/body/S0/args[0]/args[1]/callee` [semantics]
-      note: 1 site(s) by name (the syntax tree does not give the type of the receiver or the target of the path)
-  item `depot::util::helper`:
-  ◆ f2 rename (Semilla; R90.2-5, the pair check holds; equal code (R104.1-3): no other difference, and the pair has no compiled body): renamed `depot::util::helper` → `depot::util::assist` [rename · no compare]
-      proposed by Semilla, not confirmed by the agent: a rename whose check holds, with each use; to refuse it: `semilla pair refuse depot::util::helper depot::util::assist --reason '…'` (R104.3-4); pair chosen by Semilla: `depot::util::helper` → `depot::util::assist` (by similarity)
-      note: no compare: no checked configuration compiles `depot::util::assist`; 1 site(s) by name (the syntax tree does not give the type of the receiver or the target of the path)
-  cover: each of the 4 changed line(s) is in a fact
-  map check: 0 compiled difference(s): 0 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
-  expansions: 1 changed
-    `println!("{}", util::assist(1))` at `depot (bin "depot")::main/S0` (src/main.rs:2): expansion changed: `macro println` (crate std): changed path `util::helper` → `util::assist` at `expansion/S0/body/S0/args[0]/args[1]/callee` [semantics]; the input of the call changes
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 3 (own tokens 2); groups 0; added 0; removed 0; moved 0; copied 0
+  changed lines by unit: one to one 4; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 2 files; 1 statements (rename 1); lines: new 0, removed 0, changed -2 +2, moved 0, copied 0
+flags: none
+
+contents:
+step "Rename the shared helper to `assist`."
+  [1] rename fn helper => assist  (changed -2 +2)
+
+step "Rename the shared helper to `assist`."
+  [1] rename fn helper => assist
+      src/main.rs:2 -> 2 fn main
+      -    2  fn main() { println!("{}", util::helper(1)); }
+      +    2  fn main() { println!("{}", util::assist(1)); }
+      src/util.rs:1-4 fn helper -> src/util.rs:1-4 fn assist
+      -    1  pub fn helper(n: u32) -> u32 {
+      +    1  pub fn assist(n: u32) -> u32 {
+           2      let k = n * 2;
+           3      k + 1
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 2 files; 1 statements (rename 1); lines: new 0, removed 0, changed -2 +2, moved 0, copied 0
+  flags: none
+  contents:
+  step "Rename the shared helper to `assist`."
+    [1] rename fn helper => assist  (changed -2 +2)
+  remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 2 bodies: 2 with equal compiled code, 0 with a compiled difference
+        equal: `depot::main` (src/main.rs:2): equivalent (proved by equal MIR)
+        equal: `depot::util::assist` (src/util.rs:1): equivalent (proved by equal MIR)
+        expansion changed ``println!("{}", util::assist(1))`` (src/main.rs:2): changed path `util::helper` → `util::assist` at `expansion/S0/body/S0/args[0]/args[1]/callee` [semantics]
+  map check: 0 compiled difference(s): 0 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no proposal; 4 proposed by Semilla (1 statement)
-=== positions
-◆ f3 rename (Semilla; R92.4-1, a line of the public API of a pair; the pair check holds (R90.2-5)): public API: `depot (bin "depot")::util::helper` is now `depot (bin "depot")::util::assist` (a different crate can no longer use the old path) [rename · no code]
-    no position
-◆ f4 rename (Semilla; R92.4-1, a line of the public API of a pair; the pair check holds (R90.2-5)): public API: `depot::util::helper` is now `depot::util::assist` (a different crate can no longer use the old path) [rename · no code]
-    no position
-◆ f1 rename (Semilla; R90.2-5, the pair check holds; equal code (R104.1-3): the compiled code of 1 body(ies) is equal under the name map): renamed `depot (bin "depot")::util::helper` → `depot (bin "depot")::util::assist` [rename · code equal]
-    lines: src/main.rs:2, src/main.rs:-2, src/util.rs:1, src/util.rs:-1
-◆ f2 rename (Semilla; R90.2-5, the pair check holds; equal code (R104.1-3): no other difference, and the pair has no compiled body): renamed `depot::util::helper` → `depot::util::assist` [rename · no compare]
-    no position
+result: accepted · 1 step · 1 statement
+  ! spotlight (step 0): inactive code: depot (bin "depot")::util::helper (no checked configuration compiles `depot (bin "depot")::util::helper`)
+  ! spotlight (step 0): inactive code: depot::util::assist (no checked configuration compiles `depot::util::assist`)
+  ! spotlight (step 0): inactive code: depot::util::helper (no checked configuration compiles `depot::util::helper`)
+  ! pair: `depot (bin "depot")::util::helper` (removed) and `depot (bin "depot")::util::assist` (added) are 100% similar: they can be one item with a new name and a second change. Semilla does not derive one item: no name map of the step has this pair
+      if the two items are really different, run `semilla pair refuse 'depot (bin "depot")::util::helper' 'depot (bin "depot")::util::assist' --reason "…"` (in a replay plan: add it to `refusals`)
+  ! pair: `depot::util::helper` (removed) and `depot::util::assist` (added) are 100% similar: they can be one item with a new name and a second change. Semilla does not derive one item: no name map of the step has this pair
+      if the two items are really different, run `semilla pair refuse 'depot::util::helper' 'depot::util::assist' --reason "…"` (in a replay plan: add it to `refusals`)
+
+~ workspace   (1 changed · 4 other)
+├─ ~ crate depot (bin "depot")   (3 other)
+│  ├─ ~ fn main   (1 other)
+│  │  └─ ~ S0: println ! ("{}" , util :: assist (1)) ;   (1 other)
+│  │     └─ ~ args[1]: util :: assist (1)   (1 other)
+│  │        └─ ~ callee: util :: assist   ⟦util::helper⟧→⟦util::assist⟧
+│  └─ ~ mod util   (2 other)
+│     ├─ − fn helper
+│     └─ + fn assist
+└─ ~ crate depot   (1 changed · 1 other)
+   └─ ~ mod util   (1 changed · 1 other)
+      ├─ − fn helper
+      └─ + helper → fn assist   [rename]
+

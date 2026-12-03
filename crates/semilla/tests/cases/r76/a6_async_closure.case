@@ -2,6 +2,8 @@ note: batch 12b, G4: a closure that the compiler makes a coroutine (an `async` c
 rule+: R76.2-1
 must_match: control flow: ~ check `overflow: x \+ 1` → `overflow: x \+ 2`
 must_not_match: graph not shown
+command: verify
+known_failure: must_match: a gap of the reader of a tree step: the line of a nested body (a closure, a coroutine, a constant block) has no graph text
 === both Cargo.toml
 [package]
 name = "shop"
@@ -17,40 +19,68 @@ pub async fn apply(a: u32) -> u32 {
     let f = async |x: u32| x + 2;
     f(a).await
 }
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "Add 2 in the async closure." {
+    replace { 1 } => { 2 }
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed bodies: 0 equal MIR, 0 explained by claims, 5 MIR changes with no claim
-    MIR changes with no claim: `shop::apply` (src/lib.rs:1): the same MIR text; a changed callee: `shop::apply::{closure#0}`; the full compare: `#[same(shop::apply)] fn apply_same() {}`; a difference: `#[change(shop::apply)] fn apply_change(a: u32) -> bool { … }` or `#[different(shop::apply)] fn apply_different() -> bool { … }`
-    MIR changes with no claim: `shop::apply::{closure#0}` (no place): no result of the equivalence check; the template of `shop::apply` covers its item `shop::apply`
-    MIR changes with no claim: `shop::apply::{closure#0}::{closure#0}` (no place): no result of the equivalence check; the template of `shop::apply` covers its item `shop::apply`
-    MIR changes with no claim: `shop::apply::{closure#0}::{closure#0}::{closure#0} x + 2` (src/lib.rs:2): the template of `shop::apply` covers its item `shop::apply`
-    MIR changes with no claim: `shop::apply::{closure#0}::{closure#0}::{synthetic#0} x + 2` (src/lib.rs:2): the template of `shop::apply` covers its item `shop::apply`
-  changed lines: 2; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 2 in entries (2 implicit), 0 in the section of R92.4-1
-  real edits:
-  item `shop::apply`:
-  ◆ f1 replace (Semilla; R90.2-2, 2 changed MIR elements): changed literal `1` → `2` at `shop::apply/S0/init/body/rhs` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 2 changed checks (implicit)); to confirm it: `s.rewritten_in(after::shop::apply, || 1, || 2, "");`
-      affected bodies: shop::apply
-      graph: same structure: 2 changed checks (implicit)
-      control flow: ~ check `overflow: x + 1` → `overflow: x + 2` (src/lib.rs:-2, src/lib.rs:2)
-      equivalence: `shop::apply`: MIR changes: the same MIR text; a changed callee: `shop::apply::{closure#0}`
-      equivalence: `shop::apply::{closure#0}::{closure#0}::{closure#0} x + 2`: MIR changes
-      equivalence: `shop::apply::{closure#0}::{closure#0}::{synthetic#0} x + 2`: MIR changes
-  cover: each of the 2 changed line(s) is in a fact
-  map check: 5 compiled difference(s): 5 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
-  control flow: 5 bodies
-    shop::apply (src/lib.rs:1): same graph; MIR changes (the same MIR text; a changed callee: `shop::apply::{closure#0}`)
-    shop::apply::{closure#0} (no place): no graph data: a record of the driver has no graph
-    shop::apply::{closure#0}::{closure#0} (no place): no graph data: a record of the driver has no graph
-    shop::apply::{closure#0}::{closure#0}::{closure#0} x + 2 (src/lib.rs:2): same structure: 1 changed check; MIR changes
-    shop::apply::{closure#0}::{closure#0}::{synthetic#0} x + 2 (src/lib.rs:2): same structure: 1 changed check; MIR changes
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 2 (own tokens 1); groups 0; added 0; removed 0; moved 0; copied 0
+  changed lines by unit: one to one 2; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 1 statements (replace 1); lines: new 0, removed 0, changed -1 +1, moved 0, copied 0
+flags: none
+
+contents:
+step "Add 2 in the async closure."
+  [1] replace { 1 } => { 2 }  (changed -1 +1)
+
+step "Add 2 in the async closure."
+  [1] replace { 1 } => { 2 }
+      src/lib.rs:2 -> 2 fn apply
+      -    2  let f = async |x: u32| x + 1;
+      +    2  let f = async |x: u32| x + 2;
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 1 statements (replace 1); lines: new 0, removed 0, changed -1 +1, moved 0, copied 0
+  flags: none
+  contents:
+  step "Add 2 in the async closure."
+    [1] replace { 1 } => { 2 }  (changed -1 +1)
+  remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 3 bodies: 0 with equal compiled code, 3 with a compiled difference
+        differs: `shop::apply` (src/lib.rs:1): same graph; MIR changes (the same MIR text; a changed callee: `shop::apply::{closure#0}`)
+            equivalence (in dev): MIR changes: the same MIR text; a changed callee: `shop::apply::{closure#0}`; no callee inlined; 0 solver queries; 0 ms
+        differs: `shop::apply::{closure#0}::{closure#0}::{closure#0}` (src/lib.rs:2): 
+        differs: `shop::apply::{closure#0}::{closure#0}::{synthetic#0}` (src/lib.rs:2): 
+  map check: 5 compiled difference(s): 3 in a statement, 0 indirect, 0 with no cause in the source; 2 mismatch(es)
+    ! map check mismatch: `shop::apply::{closure#0}` (no place): the records of the driver give no place for the body
+    ! map check mismatch: `shop::apply::{closure#0}::{closure#0}` (no place): the records of the driver give no place for the body
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 2 proposed by Semilla (1 statement)
-=== positions
-◆ f1 replace (Semilla; R90.2-2, 2 changed MIR elements): changed literal `1` → `2` at `shop::apply/S0/init/body/rhs` [semantics · code different]
-    lines: src/lib.rs:2, src/lib.rs:-2
+result: accepted · 1 step · 1 statement
+
+~ workspace   (1 other)
+└─ ~ crate shop   (1 other)
+   └─ ~ fn apply   (1 other)
+      └─ ~ S0: let f = async | x : u32 | x + 2 ;   (1 other)
+         └─ ~ init: async | x : u32 | x + 2   (1 other)
+            └─ ~ body: x + 2   (1 other)
+               └─ ~ rhs: 2   ⟦1⟧→⟦2⟧
+

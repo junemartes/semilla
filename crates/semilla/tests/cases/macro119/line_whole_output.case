@@ -1,8 +1,8 @@
 note: macro data, limit (d): `line!()` as the whole output of a macro; the driver records the literal as the region of the call, so a call that moves one line has one difference; design 128 (R128-16): the body changes only by the place of the call ("no cause in the source")
+known_failure: must_match: a tree step gives the body `at` to the statement `add comment` whose pair is in the lines of the item, so the class "no cause in the source" of its difference does not show (the judgment of design 138 runs the rule of a pair in the body before the class)
 must_match: no cause in the source: `probe::at` \(src/lib.rs:8\): only the position changes
-option: --intent
-option: .semilla/intent/step.rs
 command: expand --macros --step 0
+command: verify
 === both Cargo.toml
 [package]
 name = "probe"
@@ -31,53 +31,31 @@ pub fn at() -> u32 {
 }
 === both .gitignore
 /.semilla/
-=== new .semilla/intent/step.rs
-/// The step.
-fn step(s: &mut Step) {
-    s.intent("A comment before `at`.");
+=== new .semilla/intent/step.intent
+step "A comment before `at`." {
+    add comment "// The line of the call." before { pub fn at … }
 }
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  intent (0 claim(s); a claim is a proof only if it is proved):
-  · i1 "A comment before `at`." (.semilla/intent/step.rs:8): shown
-  semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
-    intent: "A comment before `at`."
-    changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
-      MIR changes with no claim: `probe::at` (src/lib.rs:8): the full compare: `#[same(probe::at)] fn at_same() {}`; a difference: `#[change(probe::at)] fn at_change() -> bool { … }` or `#[different(probe::at)] fn at_different() -> bool { … }`
-  changed lines: 1; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 1; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 1 (1 statement); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 1 open difference(s) (R119-10); changed nodes: 0 in 2 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
-  what each statement proves:
-  s.intent at .semilla/intent/step.rs:3 (group `step`): shown
-  check: the intent of the step: Semilla does not check it
-  no proposal: 0 of 1 changed line(s) after the file
-  real edits:
-  file `src/lib.rs`:
-  ◆ f2 replace (Semilla; R90.3-2, no changed node (the fact of today)): comment in `src/lib.rs`: added `// The line of the call.` [docs · no code]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit with no change of the compiled code; to confirm it: `s.new_construct("src/lib.rs", "comment in 'src/lib.rs': added '// The line of the call.'", "");`
-  compiled code that changes with no edit:
-  item `probe::at`:
-  ◆ f1 replace (Semilla; R92.4-1, no node and no changed line of its own): the compiled code of `probe::at` changes with no edit at its place: `here!()` [indirect · code different]
-      proposed by Semilla, not confirmed by the agent: compiled code that changes with no edit at its place: no changed line of its own (R92.4-1)
-      affected bodies: probe::at
-      graph: same graph (the edit keeps the control flow)
-      note: lines 9; the cause: only the position changes: each changed element comes from a macro call that moves, and the compiler makes the place of the call in its code (R128-16)
-  cover: each of the 1 changed line(s) is in a fact
-  map check: 1 compiled difference(s): 0 direct, 0 indirect, 1 with no cause in the source; 0 mismatch(es)
-    no cause in the source: `probe::at` (src/lib.rs:8): only the position changes: each changed element comes from a macro call that moves, and the compiler makes the place of the call in its code (R128-16)
-  control flow: 1 body
-    probe::at (src/lib.rs:8): same graph; no edit in the body; MIR changes
-  expanded code with no entry: open: no source edit: the call moves from src/lib.rs:8 to src/lib.rs:9, and code that the compiler makes at a call can hold the place of the call (R119-13; chain: here! (src/lib.rs:1)): `8u32` → `9u32` in the expanded code of `here!` at src/lib.rs:9 (R119-10)
-  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 1 (own tokens 0); groups 0; added 0; removed 0; moved 0; copied 0
+  changed lines by unit: none; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
-remaining diff: 0 hunk(s), 0 of 1 changed line(s) with no proposal; 1 proposed by Semilla (1 statement)
-=== positions
-◆ f2 replace (Semilla; R90.3-2, no changed node (the fact of today)): comment in `src/lib.rs`: added `// The line of the call.` [docs · no code]
-    lines: src/lib.rs:7
-◆ f1 replace (Semilla; R92.4-1, no node and no changed line of its own): the compiled code of `probe::at` changes with no edit at its place: `here!()` [indirect · code different]
-    no position
+review view:
+review: 0 files; 1 statements (add 1); lines: new 0, removed 0, changed -0 +0, moved 0, copied 0
+flags: none
+
+contents:
+step "A comment before `at`."
+  [1] add comment "// The line of the call." before { pub fn at … }  (no own lines)
+
+step "A comment before `at`."
+  [1] add comment "// The line of the call." before { pub fn at … }
 === command semilla expand --macros --step 0
 exit: 0
 Macro calls with a difference of expanded code: 1 (design 118: data only; no result of the step reads it)
@@ -91,3 +69,28 @@ Macro calls with a difference of expanded code: 1 (design 118: data only; no res
     chain: here! (src/lib.rs:1)
     changed definitions: none
     changed inputs: none
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 0 files; 1 statements (add 1); lines: new 0, removed 0, changed -0 +0, moved 0, copied 0
+  flags: none
+  contents:
+  step "A comment before `at`."
+    [1] add comment "// The line of the call." before { pub fn at … }  (no own lines)
+  remaining diff: 0 hunk(s), 0 of 1 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `probe::at` (src/lib.rs:8): same graph; no edit in the body; MIR changes
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+  map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+result: accepted · 1 step · 1 statement
+
+~ workspace
+

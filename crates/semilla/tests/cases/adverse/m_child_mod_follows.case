@@ -1,3 +1,4 @@
+command: verify
 === both Cargo.toml
 [package]
 name = "depot"
@@ -51,35 +52,71 @@ pub fn value() -> u32 {
     let k = 4;
     k + 2
 }
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "Move the list module to `list/mod.rs` and change the child module." {
+    file "src/list/sub.rs" { replace { k + 1 } => { k + 2 } }
+}
+file "src/list.rs" => "src/list/mod.rs" { }
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
-    MIR changes with no claim: `depot::list::sub::value` (src/list/sub.rs:1): the full compare: `#[same(depot::list::sub::value)] fn value_same() {}`; a difference: `#[change(depot::list::sub::value)] fn value_change() -> bool { … }` or `#[different(depot::list::sub::value)] fn value_different() -> bool { … }`
-  changed lines: 32; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 32; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 32 (2 statements); no proposal: 0 (0 hunks); changed nodes: 1 in 2 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
-  real edits:
-  item `depot::list::sub::value`:
-  ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `1` → `2` at `depot::list::sub::value/tail/rhs` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.rewritten_in(after::depot::list::sub::value, || 1, || 2, "");`
-      affected bodies: depot::list::sub::value
-      graph: same graph (the edit keeps the control flow)
-      equivalence: MIR changes
-  transformations:
-  item `depot::list`:
-  ◆ f2 move (Semilla; R90.2-5, the pair check holds): source place of `depot::list`: file `src/list.rs` → file `src/list/mod.rs`; 2 of 2 items and 15 lines keep their tokens [move · no code]
-      proposed by Semilla, not confirmed by the agent: a move whose check holds, with each use; pair chosen by Semilla: `depot::list` → `src/list.rs` (by similarity); to confirm it: `s.new_construct("depot::list", "source place of 'depot::list': file 'src/list.rs' → file 'src/list/mod.rs'; 2 of 2 items and 15 lines keep their tokens", "");`
-  cover: each of the 32 changed line(s) is in a fact
-  map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
-  control flow: 1 body
-    depot::list::sub::value (src/list/sub.rs:1): same graph (the edit keeps the control flow); MIR changes
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 2 (own tokens 1); groups 0; added 0; removed 0; moved 0; copied 0
+  changed lines by unit: one to one 2; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  6 units move only with their file
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 2 statements (file move 1, replace 1); lines: new 0, removed 0, changed -1 +1, moved 0, copied 0
+flags: none
+
+contents:
+step "Move the list module to `list/mod.rs` and change the child module."
+  [1] replace { k + 1 } => { k + 2 }  (changed -1 +1)
+  [2] file "src/list.rs" => "src/list/mod.rs" { }  (no own lines)
+
+step "Move the list module to `list/mod.rs` and change the child module."
+  file "src/list/sub.rs"
+    [1] replace { k + 1 } => { k + 2 }
+        src/list/sub.rs:3 -> 3 fn value
+        -    3  k + 1
+        +    3  k + 2
+[2] file "src/list.rs" => "src/list/mod.rs" { }
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 2 statements (file move 1, replace 1); lines: new 0, removed 0, changed -1 +1, moved 0, copied 0
+  flags: none
+  contents:
+  step "Move the list module to `list/mod.rs` and change the child module."
+    [1] replace { k + 1 } => { k + 2 }  (changed -1 +1)
+    [2] file "src/list.rs" => "src/list/mod.rs" { }  (no own lines)
+  remaining diff: 0 hunk(s), 0 of 32 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `depot::list::sub::value` (src/list/sub.rs:1): same graph (the edit keeps the control flow); MIR changes
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+    [2] no body: no pair of the statement is in a body or holds one
+  map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 32 changed line(s) with no proposal; 32 proposed by Semilla (2 statements)
-=== positions
-◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `1` → `2` at `depot::list::sub::value/tail/rhs` [semantics · code different]
-    lines: src/list/sub.rs:3, src/list/sub.rs:-3
-◆ f2 move (Semilla; R90.2-5, the pair check holds): source place of `depot::list`: file `src/list.rs` → file `src/list/mod.rs`; 2 of 2 items and 15 lines keep their tokens [move · no code]
-    lines: src/list.rs:-1-15, src/list/mod.rs:1-15
+result: accepted · 1 step · 2 statements
+
+~ workspace   (1 other)
+└─ ~ crate depot   (1 other)
+   └─ ~ mod list   (1 other)
+      └─ ~ mod sub   (1 other)
+         └─ ~ fn value   (1 other)
+            └─ ~ tail: k + 2   (1 other)
+               └─ ~ rhs: 2   ⟦1⟧→⟦2⟧
+

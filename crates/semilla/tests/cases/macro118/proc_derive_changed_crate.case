@@ -1,8 +1,7 @@
 note: macro data: a derive of a proc macro of the workspace whose crate changes (open: a changed definition)
-must_match: the compiled code differs at `probe::Tagged::name`
-option: --intent
-option: .semilla/intent/step.rs
+must_match: map check mismatch: `probe::Tagged::name`
 command: expand --macros --step 0
+command: verify
 === both Cargo.toml
 [workspace]
 members = ["probe", "pm"]
@@ -71,82 +70,38 @@ fn main() {
 }
 === both .gitignore
 /.semilla/
-=== new .semilla/intent/step.rs
-/// The step.
-fn step(s: &mut Step) {
-    s.intent("The derive adds a mark to the name.");
+=== new .semilla/intent/step.intent
+step "The derive adds a mark to the name." {
+    file "pm/src/lib.rs" {
+        replace { "impl {name} {{ pub fn name() -> &'static str {{ \"{name}\" }} }}" } => { "impl {name} {{ pub fn name() -> &'static str {{ \"{name}!\" }} }}" }
+    }
 }
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  ! build code changed in step 0: pm/src/lib.rs. It runs in the sandbox during each check, and it can change each result from step 0 on. Each result `code equal` and each verified claim that depends on it has the mark (with the build code of step 0).
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  ! build code changed in this step; read this change first
-  ◆ f2 replace (Semilla; R90.3-2, no changed node (the fact of today)): pm/src/lib.rs: changed [build code · no code]
-      proposed by Semilla, not confirmed by the agent: a spotlight: build code: this file is a file of a host package (a proc macro crate, or a crate that a proc macro crate or a build script uses). The compiler runs this code during each build, and it can change the code and the result of the build
-      ! spotlight: build code: this file is a file of a host package (a proc macro crate, or a crate that a proc macro crate or a build script uses). The compiler runs this code during each build, and it can change the code and the result of the build
-      diff:
-        @@ line 14 @@
-        -     format!("impl {name} {{ pub fn name() -> &'static str {{ \"{name}\" }} }}").parse().unwrap()
-        +     format!("impl {name} {{ pub fn name() -> &'static str {{ \"{name}!\" }} }}").parse().unwrap()
-  ◆ f1 replace (Semilla; R90.2-2, 4 changed MIR elements): changed literal `"impl {name} {{ pub fn name() -> &'static str {{ \"{name}\" }} }}"` → `"impl {name} {{ pub fn name() -> &'static str {{ \"{name}!\" }} }}"` at `pm::named/tail/recv/recv/args[0]` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed `construct` point (`{name}`, implicit)); to confirm it: `s.rewritten_in(after::pm::named, || format!("impl {name} {{ pub fn name() -> &'static str {{ \"{name}\" }} }}"), || format!("impl {name} {{ pub fn name() -> &'static str {{ \"{name}!\" }} }}"), "");`
-      affected bodies: pm::named
-      graph: same structure: 1 changed `construct` point (`{name}`, implicit)
-      control flow: ~ construct `{name}` (pm/src/lib.rs:-14, pm/src/lib.rs:14): callees −`Arguments::<'_>::new::<54, 1>` +`Arguments::<'_>::new::<55, 1>`
-      equivalence: `pm::named`: MIR changes
-      equivalence: `pm::named::{closure#0} |tree| match tree { TokenTree::Ident(wo…`: equivalent (proved by equal MIR)
-      equivalence: `pm::named::{closure#1} |word| word != "struct"`: equivalent (proved by equal MIR)
-      expansion: `format!("impl {name} {{ pub fn name() -> &'static str {{ \"{name}!\" }} }}")` at `pm::named/tail/recv/recv` (pm/src/lib.rs:14): expansion changed: changed literal `"impl {0} {{ pub fn name() -> &\'static str {{ \"{0}\" }} }}"` → `"impl {0} {{ pub fn name() -> &\'static str {{ \"{0}!\" }} }}"` at `expansion/args[0]/body/tail/args[0]/args[0]` [semantics]
-      expansion: derived `pm::Named` of `probe (bin "probe")::Tagged`: expansion changed: changed literal `"Tagged"` → `"Tagged!"` at `probe::Tagged::name/tail` [semantics]
-      expanded code: open: it comes from f1, and no fact explains f1: `format_args!("impl {0} {{ pub fn name() -> &\'static str {{ \"{0}\" }} }}",` → `format_args!("impl {0} {{ pub fn name() -> &\'static str {{ \"{0}!\" }} }}",` in the expanded code of `format!` at pm/src/lib.rs:14 (R119-10)
-  intent (0 claim(s); a claim is a proof only if it is proved):
-  · i1 "The derive adds a mark to the name." (.semilla/intent/step.rs:8): shown
-  semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
-    intent: "The derive adds a mark to the name."
-    changed bodies: 2 equal MIR, 0 explained by claims, 2 MIR changes with no claim
-      MIR changes with no claim: `pm::named` (pm/src/lib.rs:4): no template: error[S0112]: the scope path `before::pm::named` names no item of the version
-      MIR changes with no claim: `probe::Tagged::name` (probe/src/main.rs:1): no template: `probe::Tagged::name` is no item of the syntax tree (a body that the compiler makes)
-      equal MIR: `pm::named::{closure#0} |tree| match tree { TokenTree::Ident(wo…` (pm/src/lib.rs:7)
-      equal MIR: `pm::named::{closure#1} |word| word != "struct"` (pm/src/lib.rs:11)
-  changed lines: 2; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 2 open difference(s) (R119-10); changed nodes: 1 in 3 entries, 2 real edits, 0 not mapped; control-flow changes: 1 in entries (1 implicit), 0 in the section of R92.4-1
-  what each statement proves:
-  s.intent at .semilla/intent/step.rs:3 (group `step`): shown
-  check: the intent of the step: Semilla does not check it
-  no proposal: 0 of 2 changed line(s) after the file
-  compiled code that changes with no edit:
-  item `probe::Tagged::name`:
-  ◆ f3 replace (Semilla; R92.4-1, no node and no changed line of its own): the compiled code of `probe::Tagged::name` changes with no edit at its place: `(pm::Named)` [indirect · code different]
-      proposed by Semilla, not confirmed by the agent: a spotlight: an indirect change that Semilla cannot explain: give the cause as the reason
-      affected bodies: probe::Tagged::name
-      graph: same graph (the edit keeps the control flow)
-      note: lines 1 (with the build code of step 0)
-      ! spotlight: an indirect change that Semilla cannot explain: give the cause as the reason
-  cover: each of the 2 changed line(s) is in a fact
-  map check: 2 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 1 mismatch(es)
-  the map check finds 1 mismatch(es) (an alarm: the compiled diff does not match the map; the map is not complete, and the step is not rejected):
-  ! map check mismatch (part 1, a defect of Semilla): the compiled code differs at `probe::Tagged::name` (probe/src/main.rs:1), and the map has no entry there
-  control flow: 4 bodies
-    pm::named (pm/src/lib.rs:4): same structure: 1 changed `construct` point; MIR changes
-    pm::named::{closure#0} |tree| match tree { TokenTree::Ident(wo… (pm/src/lib.rs:7): same graph (the edit keeps the control flow); equivalent (proved by equal MIR)
-    pm::named::{closure#1} |word| word != "struct" (pm/src/lib.rs:11): same graph (the edit keeps the control flow); equivalent (proved by equal MIR)
-    probe::Tagged::name (probe/src/main.rs:1): same graph; no edit in the body; MIR changes
-  expansions: 2 changed, 1 equal
-    `format!("impl {name} {{ pub fn name() -> &'static str {{ \"{name}!\" }} }}")` at `pm::named/tail/recv/recv` (pm/src/lib.rs:14): expansion changed: `macro format` (crate alloc): changed literal `"impl {0} {{ pub fn name() -> &\'static str {{ \"{0}\" }} }}"` → `"impl {0} {{ pub fn name() -> &\'static str {{ \"{0}!\" }} }}"` at `expansion/args[0]/body/tail/args[0]/args[0]` [semantics]; the input of the call changes
-    derive `pm::Named` at `probe (bin "probe")::Tagged` (probe/src/main.rs:1): expansion changed: `derive pm::Named` (pm/src/lib.rs:4): changed literal `"Tagged"` → `"Tagged!"` at `probe::Tagged::name/tail` [semantics]; from `proc macro pm::Named` (pm/src/lib.rs:4)
-  expanded code with no entry: open: a changed definition on its chain (`pm::Named`: proc macro crate `pm`: the step changes `pm/src/lib.rs`): `"Tagged"` → `"Tagged!"` in the expanded code of `derive!` at probe/src/main.rs:1; a proposal, not a guarantee (R119-10)
-  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 2 (own tokens 1); groups 0; added 0; removed 0; moved 0; copied 0
+  changed lines by unit: one to one 2; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
-remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 2 proposed by Semilla (1 statement); the map is not complete: 1 mismatch(es) of the map check
-=== positions
-◆ f2 replace (Semilla; R90.3-2, no changed node (the fact of today)): pm/src/lib.rs: changed [build code · no code]
-    no position
-◆ f1 replace (Semilla; R90.2-2, 4 changed MIR elements): changed literal `"impl {name} {{ pub fn name() -> &'static str {{ \"{name}\" }} }}"` → `"impl {name} {{ pub fn name() -> &'static str {{ \"{name}!\" }} }}"` at `pm::named/tail/recv/recv/args[0]` [semantics · code different]
-    lines: pm/src/lib.rs:14, pm/src/lib.rs:-14
-◆ f3 replace (Semilla; R92.4-1, no node and no changed line of its own): the compiled code of `probe::Tagged::name` changes with no edit at its place: `(pm::Named)` [indirect · code different]
-    no position
+review view:
+review: 1 files; 1 statements (replace 1); lines: new 0, removed 0, changed -1 +1, moved 0, copied 0
+flags: none
+
+contents:
+step "The derive adds a mark to the name."
+  [1] replace { "impl {name} {{ pub fn name() -> &'static str {{ \"{name}\" }} }}" } = …  (changed -1 +1)
+
+step "The derive adds a mark to the name."
+  file "pm/src/lib.rs"
+    [1] replace { "impl {name} {{ pub fn name() -> &'static str {{ \"{name}\" }} }}" } => { "impl {name} {{
+        pub fn name() -> &'static str {{ \"{name}!\" }} }}" }
+        pm/src/lib.rs:14 -> 14 fn named
+        -   14  format!("impl {name} {{ pub fn name() -> &'static str {{ \"{name}\" }} }}").parse().unwrap()
+        +   14  format!("impl {name} {{ pub fn name() -> &'static str {{ \"{name}!\" }} }}").parse().unwrap()
 === command semilla expand --macros --step 0
 exit: 0
 Macro calls with a difference of expanded code: 2 (design 118: data only; no result of the step reads it)
@@ -175,3 +130,39 @@ Macro calls with a difference of expanded code: 2 (design 118: data only; no res
 
 Changed definitions:
   `pm::Named` (pm/src/lib.rs:4): proc macro crate `pm`: the step changes `pm/src/lib.rs`
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+! build code changed in step 0 (pm/src/lib.rs). The check ran it in the sandbox. It can change each result from step 0 on. Read that change first. Each result `code equal` and each verified claim that depends on it has the mark (with the build code of step 0).
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 1 statements (replace 1); lines: new 0, removed 0, changed -1 +1, moved 0, copied 0
+  flags: none
+  contents:
+  step "The derive adds a mark to the name."
+    [1] replace { "impl {name} {{ pub fn name() -> &'static str {{ \"{name}\" }} }}" } = …  (changed -1 +1)
+  remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `pm::named` (pm/src/lib.rs:4): same structure: 1 changed `construct` point; MIR changes
+              ~ construct `{name}` (pm/src/lib.rs:-14, pm/src/lib.rs:14): callees −`core::fmt::Arguments::<'_>::new::<54, 1>` +`core::fmt::Arguments::<'_>::new::<55, 1>`
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+        expansion changed ``format!("impl {name} {{ pub fn name() -> &'static str {{ \"{name}!\" }} }}")`` (pm/src/lib.rs:14): changed literal `"impl {0} {{ pub fn name() -> &\'static str {{ \"{0}\" }} }}"` → `"impl {0} {{ pub fn name() -> &\'static str {{ \"{0}!\" }} }}"` at `expansion/args[0]/body/tail/args[0]/args[0]` [semantics]
+  map check: 2 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 1 mismatch(es)
+    ! map check mismatch: `probe::Tagged::name` (probe/src/main.rs:1): no edit in the body, and the dependence data names no entry and no build input
+    expansion changed `derive `pm::Named`` (probe/src/main.rs:1): changed literal `"Tagged"` → `"Tagged!"` at `probe::Tagged::name/tail` [semantics]; no pair of a statement is at its place
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+result: accepted · 1 step · 1 statement · build code changed from step 0
+
+~ workspace   (1 other)
+└─ ~ crate pm   (1 other)
+   └─ ~ fn named   (1 other)
+      └─ ~ tail: format ! ("impl {name} {{ pub fn name() -> &'stat… (`"impl {name} {{ pub fn name() -> &'stat\u{2026}`)   (1 other)
+         └─ ~ recv: format ! ("impl {name} {{ pub fn name() -> &'stat… (`"impl {name} {{ pub fn name() -> &'stat\u{2026}`)   (1 other)
+            └─ ~ recv: format ! ("impl {name} {{ pub fn name() -> &'stat… (`"impl {name} {{ pub fn name() -> &'stat\u{2026}`)   (1 other)
+               └─ ~ args[0]: "impl {name} {{ pub fn name() -> &'static str {{ … (`"impl {name} {{ pub fn name() -> &'static str {{ \u{2026}`)   ⟦"impl {name} {{ pub fn name() -> &'static str {{ \"{name}\" }} }}"⟧→⟦"impl {name} {{ pub fn name() -> &'static str {{ \"{name}!\" }} }}"⟧
+

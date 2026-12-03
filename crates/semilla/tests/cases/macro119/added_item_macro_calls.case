@@ -1,7 +1,5 @@
-note: an added function with two `debug_assert` calls, stated by `added`: the expanded code of the calls is a part of the entry that adds the function, as its source text is; no line of expanded code
-must_match: \(group `step`, a1\): the form holds
-option: --intent
-option: .semilla/intent/step.rs
+note: an added function with two `debug_assert` calls, stated by `add fn`: the expanded code of the calls belongs to the statement that adds the function
+command: verify
 === both Cargo.toml
 [package]
 name = "probe"
@@ -23,51 +21,79 @@ pub fn check(a: u32, b: u32) -> u32 {
 }
 === both .gitignore
 /.semilla/
-=== new .semilla/intent/step.rs
-/// The step.
-fn step(s: &mut Step) {
-    s.added("probe::check", "The step adds a check of two values.");
+=== new .semilla/intent/step.intent
+step "The step adds a check of two values." {
+    add fn check
 }
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
-  ✓ a1 change: `probe::check` "The step adds a check of two values." (holds: no reject)
-      places: probe::check
-      note: Semilla shows `probe::check` as added: the fact covers no existing code
-  intent (1 claim(s); a claim is a proof only if it is proved):
-  · i1 `#[change(probe::check)] fn step__added_1()` (.semilla/intent/step.rs:3) (reason = "The step adds a check of two values."): hint: a form with a check of its own: the line of its statement gives the result and the lines that it states
-  semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
-    changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
-      MIR changes with no claim: `probe::check` (src/lib.rs:5): an added body: `#[new(probe::check)] fn check_new(a: u32, b: u32) -> bool { let new = after::probe::check(a, b); true }`
-  changed lines: 6; stated: 6 (form: 6, sentence only: 0; 1 statement); for Semilla: 0; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 17 in entries (9 implicit), 0 in the section of R92.4-1
-  what each statement proves:
-  s.added at .semilla/intent/step.rs:3 (group `step`, a1): the form holds; only it explains 6 changed line(s): src/lib.rs:4, src/lib.rs:5, src/lib.rs:6, src/lib.rs:7, src/lib.rs:8, src/lib.rs:9
-  check: the step adds `probe::check` (R105.3-8, R119-11)
-  judgment: not decided: new code with no old partner
-  causes: hidden effects: +3 branches (implicit), +6 arrows (implicit); control flow: +1 body, +1 return, +1 branch (`a > 0`), +2 panics, +3 arrows; 0 indirect difference(s) name it as a possible cause
-  no proposal: 0 of 6 changed line(s) after the file
-  real edits:
-  item `probe::check`:
-  ◆ f1 add (a1; R90.2-3, a body of the new MIR only): added `probe::check` (the public API changes: a different crate can now use the item) [added · code different]
-      stated by a1: the form holds (s.added: the step adds `probe::check` (R105.3-8, R119-11))
-      affected bodies: probe::check
-      graph: +1 body, +4 branches (3 implicit), +1 return, +2 panics, +9 arrows (6 implicit)
-      control flow: + graph of `probe::check`: 8 points, 9 arrows (semilla expand --step 0)
-      ! public API: the compare does not cover the code of a different crate
-  cover: each of the 6 changed line(s) is in a fact
-  map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
-  control flow: 1 body
-    probe::check (src/lib.rs:5): graph added: 8 points, 9 arrows
-  expansions: 2 added
-    `debug_assert_eq!(a, b, "the two values differ")` at `probe::check/S0` (src/lib.rs:6): expansion added: `macro debug_assert_eq` (crate core): 14 line(s) of code; the step adds the call or its input
-    `debug_assert!(a > 0)` at `probe::check/S1` (src/lib.rs:7): expansion added: `macro debug_assert` (crate core): 3 line(s) of code; the step adds the call or its input
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 0 (own tokens 0); groups 0; added 1; removed 0; moved 0; copied 0
+  changed lines by unit: added 5; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 1 statements (add 1); lines: new 5, removed 0, changed -0 +0, moved 0, copied 0
+flags: none
+
+contents:
+step "The step adds a check of two values."
+  [1] add fn check  (new 5)
+
+step "The step adds a check of two values."
+  [1] add fn check
+      + src/lib.rs:5-9 fn check
+      +    5  pub fn check(a: u32, b: u32) -> u32 {
+      +    6      debug_assert_eq!(a, b, "the two values differ");
+      +    7      debug_assert!(a > 0);
+      +    8      a
+      +    9  }
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 1 statements (add 1); lines: new 5, removed 0, changed -0 +0, moved 0, copied 0
+  flags: none
+  contents:
+  step "The step adds a check of two values."
+    [1] add fn check  (new 5)
+  remaining diff: 0 hunk(s), 0 of 6 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `probe::check` (src/lib.rs:5): graph added: 8 points, 9 arrows
+              + entry (src/lib.rs:5)
+              + arrow entry (src/lib.rs:5) → branch `debug_assert_eq!(a, b, "the two values differ")` (src/lib.rs:6)
+              + branch `debug_assert_eq!(a, b, "the two values differ")` (src/lib.rs:6)
+              + arrow branch `debug_assert_eq!(a, b, "the two values differ")` (src/lib.rs:6) → branch `debug_assert!(a > 0)` (src/lib.rs:7) (false)
+              + arrow branch `debug_assert_eq!(a, b, "the two values differ")` (src/lib.rs:6) → branch `debug_assert_eq!(a, b, "the two values differ")` (src/lib.rs:6) (true)
+              + branch `debug_assert!(a > 0)` (src/lib.rs:7)
+              + arrow branch `debug_assert!(a > 0)` (src/lib.rs:7) → return (src/lib.rs:9) (false)
+              + arrow branch `debug_assert!(a > 0)` (src/lib.rs:7) → branch `a > 0` (src/lib.rs:7) (true)
+              + branch `debug_assert_eq!(a, b, "the two values differ")` (src/lib.rs:6)
+              + arrow branch `debug_assert_eq!(a, b, "the two values differ")` (src/lib.rs:6) → panic `debug_assert_eq!(a, b, "the two values differ")` (src/lib.rs:6) (false)
+              + arrow branch `debug_assert_eq!(a, b, "the two values differ")` (src/lib.rs:6) → branch `debug_assert!(a > 0)` (src/lib.rs:7) (true)
+              + return (src/lib.rs:9)
+              + branch `a > 0` (src/lib.rs:7)
+              + arrow branch `a > 0` (src/lib.rs:7) → panic `debug_assert!(a > 0)` (src/lib.rs:7) (false)
+              + arrow branch `a > 0` (src/lib.rs:7) → return (src/lib.rs:9) (true)
+              + panic `debug_assert_eq!(a, b, "the two values differ")` (src/lib.rs:6); callees `core::fmt::Arguments::<'_>::from_str`, `core::panicking::assert_failed::<u32, u32>`
+              + panic `debug_assert!(a > 0)` (src/lib.rs:7); callees `core::panicking::panic`
+        expansion added ``debug_assert_eq!(a, b, "the two values differ")`` (src/lib.rs:6): 14 line(s) of code
+        expansion added ``debug_assert!(a > 0)`` (src/lib.rs:7): 3 line(s) of code
+  map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 6 changed line(s) with no proposal; 0 proposed by Semilla (0 statements)
-=== positions
-◆ f1 add (a1; R90.2-3, a body of the new MIR only): added `probe::check` (the public API changes: a different crate can now use the item) [added · code different]
-    lines: src/lib.rs:4-9
+result: accepted · 1 step · 1 statement
+
+~ workspace   (1 other)
+└─ ~ crate probe   (1 other)
+   └─ + fn check
+

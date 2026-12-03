@@ -1,3 +1,4 @@
+command: verify
 === both Cargo.toml
 [package]
 name = "depot"
@@ -89,67 +90,130 @@ impl Tool {
         self.n
     }
 }
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "Move the type Tool to the end of the file, change size and grow, and keep an equal value as the best in beta." {
+    move { pub struct Tool … impl Tool … } to after { pub fn gamma … } {
+        in fn size {
+            replace { self.n } => { self.n + 0 }
+        }
+        replace { self.n += by; } => { self.n += by + 1; }
+    }
+    replace { *x > best } => { *x >= best }
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed bodies: 0 equal MIR, 0 explained by claims, 3 MIR changes with no claim
-    MIR changes with no claim: `depot::Tool::grow` (src/lib.rs:34): the full compare: `#[same(depot::Tool::grow)] fn grow_same() {}`; a difference: `#[change(depot::Tool::grow)] fn grow_change(mut this_before: before::depot::Tool, mut this_after: after::depot::Tool, by: u32) -> bool { … }` or `#[different(depot::Tool::grow)] fn grow_different() -> bool { … }`
-    MIR changes with no claim: `depot::Tool::size` (src/lib.rs:30): the full compare: `#[same(depot::Tool::size)] fn size_same() {}`; a difference: `#[change(depot::Tool::size)] fn size_change(this_before: &before::depot::Tool, this_after: &after::depot::Tool) -> bool { … }` or `#[different(depot::Tool::size)] fn size_different() -> bool { … }`
-    MIR changes with no claim: `depot::beta` (src/lib.rs:9): the full compare: `#[same(depot::beta)] fn beta_same() {}`; a difference: `#[change(depot::beta)] fn beta_change(v: &[u32]) -> bool { … }` or `#[different(depot::beta)] fn beta_different() -> bool { … }`
-  changed lines: 40; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 40; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 40 (4 statements); no proposal: 0 (0 hunks); changed nodes: 3 in 4 entries, 3 real edits, 0 not mapped; control-flow changes: 14 in entries (13 implicit), 0 in the section of R92.4-1
-  real edits:
-  item `depot::Tool::grow`:
-  ◆ f1 replace (Semilla; R90.2-2, 3 changed MIR elements): changed expression `by` → `by + 1` at `depot::Tool::grow/S0/else/S0/rhs` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 2 point(s) come in (graph: +1 overflow check (implicit), +1 panic (implicit), 1 changed check (`overflow: self.n += by` → `overflow: self.n += by + 1`, implicit), +3 arrows (implicit), −1 arrow (implicit)); to confirm it: `s.rewritten_in(after::depot::Tool::grow, |by: u32| by, |by: u32| by + 1, "");`
-      affected bodies: depot::Tool::grow
-      graph: +1 overflow check (implicit), +1 panic (implicit), 1 changed check (`overflow: self.n += by` → `overflow: self.n += by + 1`, implicit), +3 arrows (implicit), −1 arrow (implicit)
-      control flow: + check `overflow: by + 1` (src/lib.rs:38): ok → check `overflow: self.n += by + 1`, fail → panic `overflow`
-      control flow: + panic `overflow` (src/lib.rs:38)
-      control flow: ~ check `overflow: self.n += by` → `overflow: self.n += by + 1` (src/lib.rs:-14, src/lib.rs:38)
-      control flow: … 2 more (semilla expand --step 0)
-      equivalence: MIR changes
-  item `depot::Tool::size`:
-  ◆ f2 replace (Semilla; R90.2-2, 3 changed MIR elements): changed expression `self.n` → `self.n + 0` at `depot::Tool::size/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 2 point(s) come in (graph: +1 overflow check (implicit), +1 panic (implicit), +3 arrows (implicit), −1 arrow (implicit)); to confirm it: `s.rewritten_in(after::depot::Tool::size, |this: _| this.n, |this: _| this.n + 0, "");`
-      affected bodies: depot::Tool::size
-      graph: +1 overflow check (implicit), +1 panic (implicit), +3 arrows (implicit), −1 arrow (implicit)
-      control flow: + check `overflow: self.n + 0` (src/lib.rs:31): ok → return, fail → panic `overflow`
-      control flow: + panic `overflow` (src/lib.rs:31)
-      control flow: + arrow entry (src/lib.rs:30) → check `overflow: self.n + 0` (src/lib.rs:31)
-      control flow: … 1 more (semilla expand --step 0)
-      equivalence: MIR changes
-      docs of `depot::Tool::size`, no edit in this step (src/lib.rs:28): `/// The size.`
-      note: Semilla does not check that a comment agrees with the code. A comment with no edit can be out of date.
-  item `depot::beta`:
-  ◆ f3 replace (Semilla; R90.2-2, 1 changed MIR element): changed operator `*x > best` → `*x >= best` at `depot::beta/S1/body/S0/cond` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed condition (`*x > best` → `*x >= best`)); to confirm it: `s.rewritten_in(after::depot::beta, |x: _, best: _| *x > best, |x: _, best: _| *x >= best, "");`
-      affected bodies: depot::beta
-      graph: same structure: 1 changed condition (`*x > best` → `*x >= best`)
-      control flow: ~ branch `*x > best` → `*x >= best` (src/lib.rs:-31, src/lib.rs:12)
-      equivalence: MIR changes
-  transformations:
-  file `src/lib.rs`:
-  ◆ f4 reorder (Semilla; R94.4-1, the items in another order with equal tokens; the compiled code is the same): layout of `src/lib.rs`: 2 changed lines of 1 item with equal tokens at a new place [layout · no code]
-      proposed by Semilla, not confirmed by the agent: a reorder whose check holds; pair chosen by Semilla: the reorder that the check finds; to confirm it: `s.new_construct("src/lib.rs", "layout of 'src/lib.rs': 2 changed lines of 1 item with equal tokens at a new place", "");`
-  cover: each of the 40 changed line(s) is in a fact
-  map check: 3 compiled difference(s): 3 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
-  control flow: 3 bodies
-    depot::Tool::grow (src/lib.rs:34): graph changes: +1 check, +1 panic, 1 changed check, +3 arrows, −1 arrow; MIR changes
-    depot::Tool::size (src/lib.rs:30): graph changes: +1 check, +1 panic, +3 arrows, −1 arrow; MIR changes
-    depot::beta (src/lib.rs:9): same structure: 1 changed condition; MIR changes
-  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
-  comments: 1 comment(s) of the changed items have no edit in this step
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 4 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 7 (own tokens 2); groups 1 (1 to 1); added 0; removed 0; moved 2; copied 0
+  changed lines by unit: group 2, one to one 4; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
-remaining diff: 0 hunk(s), 0 of 40 changed line(s) with no proposal; 40 proposed by Semilla (4 statements)
-=== positions
-◆ f1 replace (Semilla; R90.2-2, 3 changed MIR elements): changed expression `by` → `by + 1` at `depot::Tool::grow/S0/else/S0/rhs` [semantics · code different]
-    lines: src/lib.rs:34-42, src/lib.rs:-10-19
-◆ f2 replace (Semilla; R90.2-2, 3 changed MIR elements): changed expression `self.n` → `self.n + 0` at `depot::Tool::size/tail` [semantics · code different]
-    lines: src/lib.rs:24, src/lib.rs:26-33, src/lib.rs:-2-9
-◆ f3 replace (Semilla; R90.2-2, 1 changed MIR element): changed operator `*x > best` → `*x >= best` at `depot::beta/S1/body/S0/cond` [semantics · code different]
-    lines: src/lib.rs:12, src/lib.rs:-31
-◆ f4 reorder (Semilla; R94.4-1, the items in another order with equal tokens; the compiled code is the same): layout of `src/lib.rs`: 2 changed lines of 1 item with equal tokens at a new place [layout · no code]
-    lines: src/lib.rs:25, src/lib.rs:-1
+review view:
+review: 1 files; 4 statements (move 1, replace 3); lines: new 0, removed 0, changed -3 +3, moved 17, copied 0
+flags: none
+
+contents:
+step "Move the type Tool to the end of the file, change size and grow, and keep an equal value as the best in beta."
+  [1] move { pub struct Tool … impl Tool … } to after { pub fn gamma … }  (changed -2 +2, moved 17)
+    [2] replace { self.n } => { self.n + 0 }  (see [1])
+    [3] replace { self.n += by; } => { self.n += by + 1; }  (see [1])
+  [4] replace { *x > best } => { *x >= best }  (changed -1 +1)
+
+step "Move the type Tool to the end of the file, change size and grow, and keep an equal value as the best in beta."
+  [1] move { pub struct Tool … impl Tool … } to after { pub fn gamma … } {
+      moved src/lib.rs:1 struct Tool -> src/lib.rs:25 struct Tool
+          25  pub struct Tool { n: u32 }
+      by [1], [2], [3]
+      moved src/lib.rs:3-18 impl Tool -> src/lib.rs:27-42 impl Tool
+          29  #[inline]
+          30  pub fn size(&self) -> u32 {
+      -    7      self.n
+      +   31      self.n + 0
+          32  }
+          33  
+             …
+          36          return self.n;
+          37      } else {
+      -   14          self.n += by;
+      +   38          self.n += by + 1;
+          39      }
+          40      self.n
+      in fn size
+        [2] replace { self.n } => { self.n + 0 }
+            see [1]: src/lib.rs:27-42
+      [3] replace { self.n += by; } => { self.n += by + 1; }
+          see [1]: src/lib.rs:27-42
+  [4] replace { *x > best } => { *x >= best }
+      src/lib.rs:31-33 -> 12-14 fn beta
+      -   31  if *x > best {
+      +   12  if *x >= best {
+          13      best = *x;
+          14  }
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 4 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 4 statements (move 1, replace 3); lines: new 0, removed 0, changed -3 +3, moved 17, copied 0
+  flags: none
+  contents:
+  step "Move the type Tool to the end of the file, change size and grow, and keep an equal value as the best in beta."
+    [1] move { pub struct Tool … impl Tool … } to after { pub fn gamma … }  (changed -2 +2, moved 17)
+      [2] replace { self.n } => { self.n + 0 }  (see [1])
+      [3] replace { self.n += by; } => { self.n += by + 1; }  (see [1])
+    [4] replace { *x > best } => { *x >= best }  (changed -1 +1)
+  remaining diff: 0 hunk(s), 0 of 40 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] no body: no pair of the statement is in a body or holds one
+    [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `depot::Tool::size` (src/lib.rs:30): graph changes: +1 check, +1 panic, +3 arrows, −1 arrow; MIR changes
+              + check `overflow: self.n + 0` (src/lib.rs:31)
+              + arrow check `overflow: self.n + 0` (src/lib.rs:31) → return (src/lib.rs:32) (ok)
+              + arrow check `overflow: self.n + 0` (src/lib.rs:31) → panic `overflow` (src/lib.rs:31) (fail)
+              + panic `overflow` (src/lib.rs:31)
+              + arrow entry (src/lib.rs:30) → check `overflow: self.n + 0` (src/lib.rs:31)
+              − arrow entry (src/lib.rs:-6) → return (src/lib.rs:-8)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+    [3] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `depot::Tool::grow` (src/lib.rs:34): graph changes: +1 check, +1 panic, 1 changed check, +3 arrows, −1 arrow; MIR changes
+              + check `overflow: by + 1` (src/lib.rs:38)
+              + arrow check `overflow: by + 1` (src/lib.rs:38) → check `overflow: self.n += by + 1` (src/lib.rs:38) (ok)
+              + arrow check `overflow: by + 1` (src/lib.rs:38) → panic `overflow` (src/lib.rs:38) (fail)
+              + panic `overflow` (src/lib.rs:38)
+              ~ check `overflow: self.n += by` → `overflow: self.n += by + 1` (src/lib.rs:-14, src/lib.rs:38)
+              + arrow branch `by == 0` (src/lib.rs:35) → check `overflow: by + 1` (src/lib.rs:38) (false)
+              − arrow branch `by == 0` (src/lib.rs:-11) → check `overflow: self.n += by` (src/lib.rs:-14) (false)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+    [4] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `depot::beta` (src/lib.rs:9): same structure: 1 changed condition; MIR changes
+              ~ branch `*x > best` → `*x >= best` (src/lib.rs:-31, src/lib.rs:12)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+  map check: 3 compiled difference(s): 3 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+result: accepted · 1 step · 4 statements
+
+~ workspace   (3 other)
+└─ ~ crate depot   (3 other)
+   ├─ ~ struct Tool   (2 other)
+   │  ├─ ~ fn grow   (1 other)
+   │  │  └─ ~ S0: if by == 0 { return self . n ; } else { self . n …   (1 other)
+   │  │     └─ ~ else: { self . n += by + 1 ; }   (1 other)
+   │  │        └─ ~ S0: self . n += by + 1 ;   (1 other)
+   │  │           └─ ~ rhs: by + 1   ⟦by⟧→⟦by + 1⟧
+   │  └─ ~ fn size   (1 other)
+   │     └─ ~ tail: self . n + 0   ⟦self.n⟧→⟦self.n + 0⟧
+   └─ ~ fn beta   (1 other)
+      └─ ~ S1: for x in v { if * x >= best { best = * x ; } }   (1 other)
+         └─ ~ body: { if * x >= best { best = * x ; } }   (1 other)
+            └─ ~ S0: if * x >= best { best = * x ; }   (1 other)
+               └─ ~ cond: * x >= best   *x ⟦>⟧→⟦>=⟧ best
+
