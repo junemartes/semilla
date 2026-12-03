@@ -19,6 +19,7 @@ semilla-intent = { path = "../semilla-intent" }
 semilla-normal = { path = "../semilla-normal" }
 semilla-smt = { path = "../semilla-smt" }
 semilla-syntax = { path = "../semilla-syntax" }
+semilla-transform = { path = "../semilla-transform" }
 semilla-ui = { path = "../semilla-ui" }
 semilla-verify = { path = "../semilla-verify" }
 serde = { version = "1", features = ["derive"] }

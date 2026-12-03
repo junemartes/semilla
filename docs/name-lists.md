@@ -129,3 +129,22 @@ The decisions of batch 10n for each list of the audit are in design 65.3 and 65.
 | `crates/semilla/src/onestep.rs` | `const STORED_CLAIMS` | tool | the names of the stored claims of the one-step command (its own options) |
 | `crates/semilla/src/plan.rs` | `fn collapse_expression_claims "replace-expression"` | tool | the names of the claim operations of Semilla (its own options) |
 | `crates/semilla/src/relocate.rs` | `const NO_PLACE` | tool | the members of the body record of the Semilla driver with no place (its own record format, design 99.8) |
+| `crates/semilla-transform/src/addsite.rs` | `fn open_list "{"` | language | the open brackets of Rust (`{`, `(`, `[`), where an added node goes into an empty list |
+| `crates/semilla-transform/src/files.rs` | `fn item_head "#"` | language | the tokens of Rust before the kind of an item (attributes, visibility, qualifiers); the kind and the name of an added item come after them |
+| `crates/semilla-transform/src/intent.rs` | `const KINDS` | language | the item kinds of Rust that a target of the tree intent file names (`fn`, `struct`, `enum`, …; the grammar of design 137) |
+| `crates/semilla-transform/src/intent.rs` | `const STARTS` | tool | the words that start a statement of the tree intent file (the own language of Semilla, design 137) |
+| `crates/semilla-transform/src/lex.rs` | `const OPS` | language | the operators of Rust with more than one character (the Rust reference) |
+| `crates/semilla-transform/src/lex.rs` | `fn is_close ")"` | language | the close delimiters of Rust |
+| `crates/semilla-transform/src/main.rs` | `fn parse "check"` | tool | the commands of the binary `spike-transform` (its own options) |
+| `crates/semilla-transform/src/pattern.rs` | `fn depth "("` | language | the open delimiters of Rust, for the count of open groups |
+| `crates/semilla-transform/src/pattern.rs` | `fn depth ")"` | language | the close delimiters of Rust, for the count of open groups |
+| `crates/semilla-transform/src/pattern.rs` | `fn trailing ")"` | language | the close delimiters of Rust, before which a `,` does not count |
+| `crates/semilla-transform/src/place.rs` | `fn join ","` | language | the `,` and the close delimiters of Rust after an insertion point |
+| `crates/semilla-transform/src/renames.rs` | `const PATHS` | language | the item kinds of Rust that a path segment before `::` can name |
+| `crates/semilla-transform/src/renames.rs` | `const VALUES` | language | the kinds of a Rust value (`fn`, method, `const`, `static`, `let`) |
+| `crates/semilla-transform/src/source.rs` | `fn end_commas ")"` | language | the close delimiters of Rust, before which a `,` ends a list |
+| `crates/semilla-transform/src/tests_review2.rs` | `const NAMES` | tool | test data: the text of a Rust file in a test of the review view, not a list of the code |
+| `crates/semilla-transform/src/viewfold.rs` | `const MARKS` | tool | the tokens that the review view of the tree form shows in a folded node (its own data: a reviewer must not miss them) |
+| `crates/semilla-transform/src/viewmove.rs` | `const CONTROL` | language | the Rust tokens whose meaning depends on the loop, closure, or function around them |
+| `crates/semilla-transform/src/viewmove.rs` | `const HEADS` | language | the first tokens of the head of a Rust function, loop, or closure |
+| `crates/semilla-transform/src/viewtable.rs` | `fn tables "["` | language | the open delimiters of Rust in a table of list elements |

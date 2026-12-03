@@ -43,15 +43,15 @@ pub(super) struct StepRun<'r> {
 }
 
 /// The session at the start of a step command, and the tree of the working files.
-struct StepTrees {
+pub(super) struct StepTrees {
     /// The session for the step.
-    session: Session,
+    pub(super) session: Session,
     background: Option<crate::background::StoredReport>,
     /// The commit of the tagged change set that the step closes.
-    closed: Option<String>,
+    pub(super) closed: Option<String>,
     /// The session before the command.
-    previous: Session,
-    tree: String,
+    pub(super) previous: Session,
+    pub(super) tree: String,
 }
 
 /// The claims, the reasons, and their keys of a step request.
@@ -66,6 +66,10 @@ struct StepInput {
 impl App {
     /// The work of [`App::step_once`].
     pub(super) fn step_once_with(&mut self, request: &StepRequest) -> Result<(String, bool)> {
+        // [R137-2] A step with a tree intent file has its own path (design 137).
+        if let Some(file) = self.tree_intent(request)? {
+            return self.tree_step(request, file);
+        }
         let mut run = self.step_start(request)?;
         // [R96.8-1] A step with no compiled build always runs the build check with its own
         // `cargo check` (design 53), and the check of the step does not read it: it starts now.
@@ -166,7 +170,7 @@ impl App {
 
     /// Checks the state of the session for a new step, writes the tree of the working files, and
     /// finds the tree before the step.
-    fn step_trees(&mut self, request: &StepRequest) -> Result<(StepTrees, String)> {
+    pub(super) fn step_trees(&mut self, request: &StepRequest) -> Result<(StepTrees, String)> {
         if request.intent.trim().is_empty() {
             bail!("the intent has no text. The reviewer reads the intent: say what the step does, for example `semilla step \"rename the field\"`");
         }

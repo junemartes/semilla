@@ -23,6 +23,8 @@ mod fact;
 mod reject;
 #[path = "onestep_run.rs"]
 mod run;
+#[path = "onestep_tree.rs"]
+mod tree;
 
 /// The claims that stay (design 24.2, rule 5, and design 35.3). Each other op is retired as a
 /// claim.

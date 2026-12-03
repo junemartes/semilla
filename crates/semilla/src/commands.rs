@@ -304,8 +304,10 @@ impl App {
                 println!("suggest-claims is retired: Semilla derives a fact for each change (design 24). Run `semilla step \"<intent>\"`.");
             }
             Command::Index => println!("{}", self.index()?),
-            Command::Intent { action: IntentAction::Doc } => {
-                print!("{}", semilla_intent::methods::documentation());
+            Command::Intent {
+                action: IntentAction::Doc { tree },
+            } => {
+                print!("{}", crate::IntentAction::doc(tree));
             }
             Command::Intent {
                 action: IntentAction::Explain { code },

@@ -521,7 +521,12 @@ enum IntentAction {
     /// The documentation of the method form of the intent file (design 105): the guide, the type
     /// `Behavior`, and each method of `Step` with its meaning, its check, its output, and an
     /// example. Plain text: no network and no browser.
-    Doc,
+    Doc {
+        /// [R137-4] Print the guide of the tree intent file (`.semilla/intent/step.intent`, a
+        /// list of transformations of the old syntax tree, design 137).
+        #[arg(long)]
+        tree: bool,
+    },
     /// The long text of a code: a code of Semilla (`S0107`) or of rustc (`E0425`).
     Explain {
         /// The code.
@@ -753,6 +758,18 @@ fn removed_option(command: &Command) -> Option<String> {
     }
 }
 
+impl IntentAction {
+    /// The text of `semilla intent doc`: the guide of the tree intent file with `--tree`, else
+    /// the documentation of the method form.
+    fn doc(tree: bool) -> String {
+        if tree {
+            semilla_transform::GUIDE.to_string()
+        } else {
+            semilla_intent::methods::documentation()
+        }
+    }
+}
+
 /// True if the command line has the old option.
 fn has_old_option(command: &Command) -> bool {
     matches!(
@@ -794,8 +811,11 @@ fn run(cli: Cli) -> Result<ExitCode> {
         anyhow::bail!("{line}");
     }
     // [R105.2-1] The documentation of the method form needs no repository.
-    if matches!(cli.command, Command::Intent { action: IntentAction::Doc }) {
-        print!("{}", semilla_intent::methods::documentation());
+    if let Command::Intent {
+        action: IntentAction::Doc { tree },
+    } = &cli.command
+    {
+        print!("{}", IntentAction::doc(*tree));
         return Ok(ExitCode::SUCCESS);
     }
     if matches!(cli.command, Command::Mcp) {

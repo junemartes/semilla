@@ -1,0 +1,94 @@
+note: a statement that pairs elements with equal tokens is coarse: `replace fn price` where one line changes rejects the step, with the finer form
+must_match: COARSE: it pairs
+exit: 1
+=== both Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+=== both .gitignore
+/.semilla/
+=== old src/lib.rs
+pub fn total(a: u32, b: u32) -> u32 {
+    a.checked_add(b).unwrap()
+}
+
+pub fn price(base: u32) -> u32 {
+    let tax = base / 10;
+    let fee = 2;
+    base + tax + fee
+}
+
+pub fn limit() -> u32 {
+    10
+}
+=== new src/lib.rs
+pub fn total(a: u32, b: u32) -> u32 {
+    a.checked_add(b).unwrap_or(0)
+}
+
+pub fn price(base: u32) -> u32 {
+    let tax = base / 10;
+    let fee = 3;
+    base + tax + fee
+}
+
+pub fn limit() -> u32 {
+    20
+}
+=== new .semilla/intent/step.intent
+step "Saturate the total, and raise the fee and the limit." {
+    rewrite { $e.unwrap() } => { $e.unwrap_or(0) }
+    replace fn price
+    in fn limit { replace { 10 } => { 20 } }
+}
+=== expected
+exit: 1
+rejected: step 0 "the change" is not stored
+build check: passes (<TIME>)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: COARSE: 3 statements, 0 false, 1 coarse; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 5 (own tokens 2); groups 1 (4 to 4); added 0; removed 0; moved 0; copied 0
+  changed lines by unit: group 8, one to one 6; tokens outside a unit that is not kept: 0; coarse units 1 (unique alignment 1)
+  2 small elements are removed and added with equal tokens; say `move` where the code moved
+  statement 2 (intent line 3) replace: true at "src/lib.rs" line 5
+      COARSE: it pairs 4 old element(s) (src/lib.rs:5-8 param `base: u32` … expr `base + tax + fee`) with 4 new element(s) (src/lib.rs:5-8 param `base: u32` … expr `base + tax + fee`), and 3 of them have equal tokens on the two sides:
+          keep: old line 5 = new line 5: `base: u32`
+          keep: old line 6 = new line 6: `let tax = base / 10;`
+          keep: old line 8 = new line 8: `base + tax + fee`
+        a finer form (the check accepts it in place of this statement):
+          in fn price {
+                  replace { let fee = 2; } => { let fee = 3; }
+          }
+  note: the compiled level (the compare of the compiled code and the map of pass A) is not connected to a tree intent file in this version: the step checks the mapping of the two syntax trees and the build
+
+review view:
+review: 1 files; 3 statements (replace 2, rewrite 1); lines: new 0, removed 0, changed -3 +3, moved 0, copied 0
+flags: none
+
+contents:
+step "Saturate the total, and raise the fee and the limit."
+  [1] rewrite { $e.unwrap() } => { $e.unwrap_or(0) }  (changed -1 +1)
+  [2] replace fn price  (changed -1 +1)
+  [3] replace { 10 } => { 20 }  (changed -1 +1)
+
+step "Saturate the total, and raise the fee and the limit."
+  [1] rewrite { $e.unwrap() } => { $e.unwrap_or(0) }
+      src/lib.rs:2 -> 2 fn total
+      -    2  a.checked_add(b).unwrap()
+      +    2  a.checked_add(b).unwrap_or(0)
+  [2] replace fn price
+      src/lib.rs:5-8 -> 5-8 fn price
+           5  pub fn price(base: u32) -> u32 {
+           6      let tax = base / 10;
+      -    7      let fee = 2;
+      +    7      let fee = 3;
+           8      base + tax + fee
+  in fn limit
+    [3] replace { 10 } => { 20 }
+        src/lib.rs:12 -> 12 fn limit
+        -   12  10
+        +   12  20
+
+not stored: the check of the intent file does not give `EQUAL`; correct the intent file or the code, then run the same command again: semilla step "the change"

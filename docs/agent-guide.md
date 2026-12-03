@@ -567,6 +567,34 @@ Each field line says "maps, through a borrow". A moved method whose only differe
 
 **Generated code.** The bodies that one macro call makes are in the scope of that call: an added or a changed call is the cause of their compiled code. A body of generated code with no known cause gets a spotlight; one reason with the key `kind:indirect-change` covers each such spotlight of the step.
 
+### The tree intent file (design 137)
+
+A second form of the intent file is a list of transformations of the old syntax tree. Put it
+in `.semilla/intent/step.intent`. `semilla intent doc --tree` prints its guide.
+
+```
+step "Saturate on overflow." {
+    rewrite { $e.unwrap() } => { $e.unwrap_or(u32::MAX) }
+    move { pub fn label … } to file "src/util.rs"
+}
+```
+
+- When the file is there, `semilla step "<intent>"` reads it with no option. The old tree is
+  the end of the last step (or `HEAD`). The new tree is the working tree.
+- Semilla applies the statements to the old tree and compares the result with the new tree.
+  The step is accepted only when the check gives `EQUAL` and the build check passes:
+  - each statement is true,
+  - each changed line has a statement (else a file `DIFFERS`),
+  - no statement pairs code that does not change (else `COARSE`, with a finer form).
+- The output has the result line, the measure, each `FALSE`, `COARSE`, and `DIFFERS` answer
+  in full, and the review view. Exit 0: stored. Exit 1: not stored. Exit 2: an error of
+  the file (a syntax error), and nothing is stored.
+- A step with this file has no typed statement, no `s.new_construct`, and no proposal of
+  Semilla. Do not give `--same`, `--change`, `--claim`, `--reason`, or `--tag` with it.
+- `step.rs` and `step.intent` together are an error: a step has one form of the intent file.
+- Not connected yet: the compiled level (the compare of the compiled code, the map of pass
+  A) does not read this file. The MCP tools and the local UI have no view of it.
+
 ## Optional: claims of behavior (the proof layer)
 
 A claim states behavior: outputs, effects, and panics as a function of the inputs. Semilla checks a claim with the solver. A claim is optional: the loop above needs none. A proved claim explains the lines of its item (the state `stated by iN: the form holds (the claim is proved: …)`); a claim that is not proved explains the lines of its anchors with the state "stated, not checked".
