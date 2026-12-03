@@ -1,4 +1,5 @@
 note: R120.9-1, positive: the constant `TOP` gets only a `cfg` attribute, and the constant `LOW` gets a `cfg` attribute and a new value; the head of each one has the same type, so the text of the declaration names the attributes (and the value), not the type
+command: verify
 === both Cargo.toml
 [package]
 name = "depot"
@@ -24,63 +25,78 @@ pub const LOW: u32 = 2;
 pub fn sum() -> u32 {
     TOP + LOW
 }
+=== new .semilla/intent/step.intent
+step "The constants get a cfg attribute, and LOW is 2." {
+    add { #[cfg(all())] }
+    replace { 1 } => { 2 }
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
-    MIR changes with no claim: `depot::sum` (src/lib.rs:7): the full compare: `#[same(depot::sum)] fn sum_same() {}`; a difference: `#[change(depot::sum)] fn sum_change() -> bool { … }` or `#[different(depot::sum)] fn sum_different() -> bool { … }`
-  changed lines: 4; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 4; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 4 (3 statements); no proposal: 0 (0 hunks); changed nodes: 4 in 4 entries, 2 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 6 in the section of R92.4-1
-  real edits:
-  item `depot::LOW`:
-  ◆ f1 replace (Semilla; R120.7-1, a changed declaration with the same type by the compiler; the uses with a MIR change are its bodies): attributes and value of `depot::LOW`: `const LOW: u32 = 1;` → `#[cfg(all())] const LOW: u32 = 2;` (the public API can change: a different crate can use the item) [declaration · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.head_changed(after::depot::LOW, "pub const LOW: u32 = 1;", "#[cfg(all())] pub const LOW: u32 = 2;", "");`
-      affected bodies: depot::sum
-      through: `depot::LOW` (1 body)
-      graph: no graph change of its own
-      ! public API: the compare does not cover the code of a different crate
-  item `depot::TOP`:
-  ◆ f3 replace (Semilla; R120.7-1, a changed declaration with the same type by the compiler; the uses with a MIR change are its bodies): attributes of the declaration of `depot::TOP`: `const TOP: u32 = 9;` → `#[cfg(all())] const TOP: u32 = 9;` (the public API can change: a different crate can use the item) [declaration · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.head_changed(after::depot::TOP, "pub const TOP: u32 = 9;", "#[cfg(all())] pub const TOP: u32 = 9;", "");`
-      affected bodies: depot::sum
-      through: `depot::TOP` (1 body)
-      graph: no graph change of its own
-      ! public API: the compare does not cover the code of a different crate
-  compiled code that changes with no edit:
-  body `depot::sum` (src/lib.rs:7): graph: +1 overflow check (implicit), +1 panic (implicit), +3 arrows (implicit), −1 arrow (implicit) (no entry: no changed node, R98.4-1); the compiled code of the body is in the list of f1, f2, f3, f4
-      control flow: + check `overflow: TOP + LOW` (src/lib.rs:8): ok → return, fail → panic `overflow`
-      control flow: + panic `overflow` (src/lib.rs:8)
-      control flow: + arrow entry (src/lib.rs:7) → check `overflow: TOP + LOW` (src/lib.rs:8)
-  syntax only:
-  item `depot::LOW`:
-  ◆ f2 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): attributes of `depot::LOW`: added `#[cfg(all())]` [attribute · code different]
-      proposed by Semilla, not confirmed by the agent: a spotlight: a changed `cfg` attribute (`cfg`); to confirm it: `s.head_changed(after::depot::LOW, "pub const LOW: u32 = 1;", "#[cfg(all())] pub const LOW: u32 = 2;", "");`
-      ! the compiled code changes: depot::sum
-      through: `depot::LOW` (1 body)
-  item `depot::TOP`:
-  ◆ f4 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): attributes of `depot::TOP`: added `#[cfg(all())]` [attribute · code different]
-      proposed by Semilla, not confirmed by the agent: a spotlight: a changed `cfg` attribute (`cfg`); to confirm it: `s.head_changed(after::depot::TOP, "pub const TOP: u32 = 9;", "#[cfg(all())] pub const TOP: u32 = 9;", "");`
-      ! the compiled code changes: depot::sum
-      through: `depot::TOP` (1 body)
-      ! spotlight of f2, f4: a changed `cfg` attribute (`cfg`); the form of its edit confirms it (`to confirm it` on the line of its proposal; a reason is a text and confirms nothing on Rust code, R130-18)
-  cover: each of the 4 changed line(s) is in a fact
-  map check: 1 compiled difference(s): 0 direct, 1 indirect, 0 with no cause in the source; 0 mismatch(es)
-    indirect: `depot::sum` (src/lib.rs:7): possible cause f1, f2, f3, f4 (the body names a changed symbol)
-  control flow: 1 body
-    depot::sum (src/lib.rs:7): graph changes: +1 check, +1 panic, +3 arrows, −1 arrow; no edit in the body; reads a changed constant: `depot::LOW` (1 → 2); MIR changes
-  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
-  ! spotlight: cfg attribute: depot::LOW
-  ! spotlight: cfg attribute: depot::TOP
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 2 (own tokens 1); groups 0; added 2; removed 0; moved 0; copied 0
+  changed lines by unit: added 2, one to one 2; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
-remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no proposal; 4 proposed by Semilla (3 statements)
-=== positions
-◆ f1 replace (Semilla; R120.7-1, a changed declaration with the same type by the compiler; the uses with a MIR change are its bodies): attributes and value of `depot::LOW`: `const LOW: u32 = 1;` → `#[cfg(all())] const LOW: u32 = 2;` (the public API can change: a different crate can use the item) [declaration · code different]
-    lines: src/lib.rs:5, src/lib.rs:-3
-◆ f3 replace (Semilla; R120.7-1, a changed declaration with the same type by the compiler; the uses with a MIR change are its bodies): attributes of the declaration of `depot::TOP`: `const TOP: u32 = 9;` → `#[cfg(all())] const TOP: u32 = 9;` (the public API can change: a different crate can use the item) [declaration · code different]
-    lines: src/lib.rs:1
-◆ f2 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): attributes of `depot::LOW`: added `#[cfg(all())]` [attribute · code different]
-    lines: src/lib.rs:4
-◆ f4 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): attributes of `depot::TOP`: added `#[cfg(all())]` [attribute · code different]
-    lines: src/lib.rs:1
+review view:
+review: 1 files; 2 statements (add 1, replace 1); lines: new 2, removed 0, changed -1 +2, moved 0, copied 0
+flags:
+  [1] a `cfg` condition is added: #[cfg(all())] on src/lib.rs const TOP
+  [1] a `cfg` condition is added: #[cfg(all())] on src/lib.rs const LOW
+
+contents:
+step "The constants get a cfg attribute, and LOW is 2."
+  [1] add { #[cfg(all())] }  (new 2)
+  [2] replace { 1 } => { 2 }  (changed -1 +2)
+
+step "The constants get a cfg attribute, and LOW is 2."
+  [1] add { #[cfg(all())] }
+      + src/lib.rs:1 const TOP
+      +    1  #[cfg(all())]
+      ! a `cfg` condition is added: #[cfg(all())] on src/lib.rs const TOP
+      + src/lib.rs:4 const LOW
+      +    4  #[cfg(all())]
+      ! a `cfg` condition is added: #[cfg(all())] on src/lib.rs const LOW
+  [2] replace { 1 } => { 2 }
+      by [1], [2]
+      src/lib.rs:3 -> 4-5 const LOW
+      -    3  pub const LOW: u32 = 1;
+      +    4  #[cfg(all())]
+      +    5  pub const LOW: u32 = 2;
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+! `cfg` conditions that Semilla did not check: `all()` (no option of Semilla switches it)
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 2 statements (add 1, replace 1); lines: new 2, removed 0, changed -1 +2, moved 0, copied 0
+  flags:
+    [1] a `cfg` condition is added: #[cfg(all())] on src/lib.rs const TOP
+    [1] a `cfg` condition is added: #[cfg(all())] on src/lib.rs const LOW
+  contents:
+  step "The constants get a cfg attribute, and LOW is 2."
+    [1] add { #[cfg(all())] }  (new 2)
+    [2] replace { 1 } => { 2 }  (changed -1 +2)
+  remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] code different (4 facts); no compiled difference in its bodies
+    [2] code different (2 facts); no compiled difference in its bodies
+  map check: 1 compiled difference(s): 0 in a statement, 1 indirect, 0 with no cause in the source; 0 mismatch(es)
+    indirect: `depot::sum` (src/lib.rs:7): possible cause [1], [2] (the body names a changed symbol)
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+result: accepted · 1 step · 0 facts · 0 claims
+  ! spotlight (step 0): cfg attribute: depot::LOW
+  ! spotlight (step 0): cfg attribute: depot::TOP
+
+~ workspace   (2 other)
+└─ ~ crate depot   (2 other)
+   ├─ ~ const LOW
+   └─ ~ const TOP
+

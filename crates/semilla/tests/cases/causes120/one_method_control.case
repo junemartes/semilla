@@ -1,4 +1,5 @@
 note: R120.1-1, negative (control): the receiver of one method changes (`&self` to `self`); the body `use_a` has no edit and calls it: the entry of the method is its one possible cause, as before
+command: verify
 === both Cargo.toml
 [package]
 name = "depot"
@@ -44,35 +45,62 @@ impl Tool {
 pub fn use_a(t: Tool) -> u32 {
     t.a()
 }
+=== new .semilla/intent/step.intent
+step "The method a takes the tool by value." {
+    in fn a { replace { &self } => { self } }
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
-    MIR changes with no claim: `depot::Tool::a` (src/lib.rs:7): the signature changes (`fn a (& self) -> u32` → `fn a (self) -> u32`): a difference: `#[change(depot::Tool::a)] fn a_change() -> bool { … }` or `#[different(depot::Tool::a)] fn a_different() -> bool { … }`
-    MIR changes with no claim: `depot::use_a` (src/lib.rs:16): the full compare: `#[same(depot::use_a)] fn use_a_same() {}`; a difference: `#[change(depot::use_a)] fn use_a_change(t_before: before::depot::Tool, t_after: after::depot::Tool) -> bool { … }` or `#[different(depot::use_a)] fn use_a_different() -> bool { … }`
-  changed lines: 2; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
-  real edits:
-  item `depot::Tool::a`:
-  ◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): parameter of `depot::Tool::a` `&self` → `self` (the public API can change: a different crate can use the item) [declaration · code different]
-      proposed by Semilla, not confirmed by the agent: a changed declaration; the entry has no line of a use; to confirm it: `s.head_changed(after::depot::Tool::a, "pub fn a(&self) -> u32", "pub fn a(self) -> u32", "");`
-      affected bodies: depot::Tool::a, depot::use_a
-      through: `depot::Tool::a` (2 bodies)
-      graph: same graph (the edit keeps the control flow)
-      equivalence: MIR changes
-      ! public API: the compare does not cover the code of a different crate
-  cover: each of the 2 changed line(s) is in a fact
-  map check: 2 compiled difference(s): 0 direct, 2 indirect, 0 with no cause in the source; 0 mismatch(es)
-    indirect: `depot::Tool::a` (src/lib.rs:7): possible cause f1 (the body names a changed symbol)
-    indirect: `depot::use_a` (src/lib.rs:16): possible cause f1 (the body names a changed symbol)
-  control flow: 2 bodies
-    depot::Tool::a (src/lib.rs:7): same graph; no edit in the body; MIR changes
-    depot::use_a (src/lib.rs:16): same graph; no edit in the body; MIR changes
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 3 (own tokens 1); groups 0; added 0; removed 0; moved 0; copied 0
+  changed lines by unit: one to one 2; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 1 statements (replace 1); lines: new 0, removed 0, changed -1 +1, moved 0, copied 0
+flags: none
+
+contents:
+step "The method a takes the tool by value."
+  [1] replace { &self } => { self }  (changed -1 +1)
+
+step "The method a takes the tool by value."
+  in fn a
+    [1] replace { &self } => { self }
+        src/lib.rs:7 -> 7 impl Tool > fn a
+        -    7  pub fn a(&self) -> u32 {
+        +    7  pub fn a(self) -> u32 {
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 1 statements (replace 1); lines: new 0, removed 0, changed -1 +1, moved 0, copied 0
+  flags: none
+  contents:
+  step "The method a takes the tool by value."
+    [1] replace { &self } => { self }  (changed -1 +1)
+  remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] code different (1 fact); compiled differences in 1 body:
+        `depot::Tool::a` (src/lib.rs:7): same graph; no edit in the body; MIR changes
+  map check: 2 compiled difference(s): 1 in a statement, 1 indirect, 0 with no cause in the source; 0 mismatch(es)
+    indirect: `depot::use_a` (src/lib.rs:16): possible cause [1] (the body names a changed symbol)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 2 proposed by Semilla (1 statement)
-=== positions
-◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): parameter of `depot::Tool::a` `&self` → `self` (the public API can change: a different crate can use the item) [declaration · code different]
-    lines: src/lib.rs:7, src/lib.rs:-7
+result: accepted · 1 step · 0 facts · 0 claims
+
+~ workspace   (1 other)
+└─ ~ crate depot   (1 other)
+   └─ ~ struct Tool   (1 other)
+      └─ ~ fn a   (1 other)
+         └─ ~ sig: fn a (self) -> u32   (1 other)
+            └─ ~ param[self]: self
+

@@ -1,6 +1,5 @@
 note: R120.7-2, positive: an `impl` block moves into a module with a changed literal in its method; the compare has the method body on each side only, so its nodes are in a body of one MIR side only: the entry of the literal has the kind of its edit, a change, not "add"
-must_match: ◆ f[0-9]+ replace \(Semilla; R90.2-2, 1 changed MIR element\): changed literal `1` → `2`
-must_match: moved `depot::Tool::b` → `depot::ops::super::Tool::b` \[move · 1 of 1 bodies differ\]
+command: verify
 === both Cargo.toml
 [package]
 name = "depot"
@@ -30,46 +29,88 @@ mod ops {
         }
     }
 }
+=== new .semilla/intent/step.intent
+step "The impl of Tool goes into the module ops, and b adds 2." {
+    wrap { impl Tool … } => { mod ops { … } }
+    in impl { Tool } {
+        replace { Tool } => { super::Tool }
+        replace { 1 } => { 2 }
+    }
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
-    MIR changes with no claim: `depot::ops::<impl depot::Tool>::b` (src/lib.rs:7): the full compare: `#[same(depot::Tool::b)] fn b_same() {}`; a difference: `#[change(depot::Tool::b)] fn b_change(this_before: &before::depot::Tool, this_after: &after::depot::Tool) -> bool { … }` or `#[different(depot::Tool::b)] fn b_different() -> bool { … }`
-  changed lines: 8; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 8; guaranteed by Semilla: 1 (1 entry); proposed by Semilla: 7 (3 statements); no proposal: 0 (0 hunks); changed nodes: 3 in 4 entries, 2 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
-  real edits:
-  item `depot::ops::super::Tool::b`:
-  ◆ f3 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `1` → `2` at `depot::ops::super::Tool::b/tail/args[0]` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: no graph data: Semilla is not sure that the edit keeps the shape of the control flow; to confirm it: `s.rewritten(|| 1, || 2, "");`
-      affected bodies: depot::ops::super::Tool::b
-      equivalence: MIR changes
-  item `depot::ops`:
-  ◆ f4 add (Semilla; R90.2-3, 1 new or changed MIR element): added `depot::ops` [added · code different]
-      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `depot::ops`; Semilla found no partner; to confirm it: `s.added(after::depot::ops, "");`
-      affected bodies: depot::ops::super::Tool::b
-  transformations:
-  item `depot::Tool::b`:
-  ◆ f1 move (Semilla; R90.2-5, the pair check holds; a pair with 1 other entries (R104.1-3): f3; the compiled code of 1 of 1 body(ies) differs under the name map): moved `depot::Tool::b` → `depot::ops::super::Tool::b` [move · 1 of 1 bodies differ]
-      proposed by Semilla, not confirmed by the agent: a move whose check holds, with each use; to refuse it: `semilla pair refuse depot::Tool::b depot::ops::super::Tool::b --reason '…'` (R104.3-4); pair chosen by Semilla: `depot::Tool::b` → `depot::ops::super::Tool::b` (by identity (R122-1): one self type and one name `depot::Tool::b`, and an equal head `impl depot::Tool` by the record of the compiler); to confirm it: `s.became(before::depot::Tool::b, after::depot::ops::super::Tool::b, "");`
-  syntax only:
-  item `depot::ops::impl super::Tool`:
-  ◆ f2 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): spelling of the head of `depot::ops::impl super::Tool`: `impl Tool { }` → `impl super::Tool { }`; one head by the record of the compiler: `impl depot::Tool` (R122-1) [declaration · code equal]
-      guaranteed by Semilla: syntax only: no MIR element (declaration); one head by the record of the compiler (R122-1)
-  cover: each of the 8 changed line(s) is in a fact
-  map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
-  control flow: 1 body
-    depot::ops::<impl depot::Tool>::b (src/lib.rs:7): same graph (the edit keeps the control flow); MIR changes
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 3 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 3 (own tokens 3); groups 0; added 1; removed 0; moved 1; copied 0
+  changed lines by unit: added 1, one to one 5; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 3 statements (replace 2, wrap 1); lines: new 0, removed 0, changed -2 +4, moved 0, copied 0
+flags: none
+
+contents:
+step "The impl of Tool goes into the module ops, and b adds 2."
+  [1] wrap { impl Tool … } => { mod ops { … } }  (changed -2 +4)
+  [2] replace { Tool } => { super::Tool }  (see [1])
+  [3] replace { 1 } => { 2 }  (see [1])
+
+step "The impl of Tool goes into the module ops, and b adds 2."
+  [1] wrap { impl Tool … } => { mod ops { … } }
+      by [1], [2], [3]
+      src/lib.rs:5-9 impl Tool -> src/lib.rs:5-11 mod ops
+      -    5  impl Tool {
+      +    5  mod ops {
+      +    6      impl super::Tool {
+           7          pub fn b(&self) -> u32 {
+      -    7          self.n.wrapping_add(1)
+      +    8              self.n.wrapping_add(2)
+      +    9          }
+          10      }
+          11  }
+  in impl {  Tool  }
+    [2] replace { Tool } => { super::Tool }
+        see [1]: src/lib.rs:5-11
+    [3] replace { 1 } => { 2 }
+        see [1]: src/lib.rs:7-9
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 3 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 3 statements (replace 2, wrap 1); lines: new 0, removed 0, changed -2 +4, moved 0, copied 0
+  flags: none
+  contents:
+  step "The impl of Tool goes into the module ops, and b adds 2."
+    [1] wrap { impl Tool … } => { mod ops { … } }  (changed -2 +4)
+    [2] replace { Tool } => { super::Tool }  (see [1])
+    [3] replace { 1 } => { 2 }  (see [1])
+  remaining diff: 0 hunk(s), 0 of 8 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] code different (2 facts), code equal (2 facts); compiled differences in 1 body:
+        `depot::ops::<impl depot::Tool>::b` (src/lib.rs:7): same graph (the edit keeps the control flow); MIR changes
+    [2] code different (2 facts), code equal (2 facts); no compiled difference in its bodies
+    [3] code different (2 facts), code equal (2 facts); compiled differences in 1 body:
+        `depot::ops::<impl depot::Tool>::b` (src/lib.rs:7): same graph (the edit keeps the control flow); MIR changes
+  map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 8 changed line(s) with no proposal; 7 proposed by Semilla (3 statements)
-=== positions
-◆ f3 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `1` → `2` at `depot::ops::super::Tool::b/tail/args[0]` [semantics · code different]
-    lines: src/lib.rs:8, src/lib.rs:-7
-◆ f4 add (Semilla; R90.2-3, 1 new or changed MIR element): added `depot::ops` [added · code different]
-    lines: src/lib.rs:5-9
-◆ f1 move (Semilla; R90.2-5, the pair check holds; a pair with 1 other entries (R104.1-3): f3; the compiled code of 1 of 1 body(ies) differs under the name map): moved `depot::Tool::b` → `depot::ops::super::Tool::b` [move · 1 of 1 bodies differ]
-    lines: src/lib.rs:-6
-◆ f2 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): spelling of the head of `depot::ops::impl super::Tool`: `impl Tool { }` → `impl super::Tool { }`; one head by the record of the compiler: `impl depot::Tool` (R122-1) [declaration · code equal]
-    lines: src/lib.rs:6, src/lib.rs:-5
+result: accepted · 1 step · 0 facts · 0 claims
+
+~ workspace   (2 other)
+└─ ~ crate depot   (2 other)
+   └─ + mod ops   (2 other)
+      ├─ ~ super   (1 other)
+      │  └─ ~ Tool   (1 other)
+      │     └─ → b → fn b   [move]   (1 other)
+      │        └─ ~ tail: self . n . wrapping_add (2)   (1 other)
+      │           └─ ~ args[0]: 2   ⟦1⟧→⟦2⟧
+      └─ ~ impl super   (1 other)
+         └─ ~ impl Tool
+
