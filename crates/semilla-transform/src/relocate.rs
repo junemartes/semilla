@@ -137,7 +137,7 @@ impl Eval<'_> {
         let hole = hole.unwrap_or(whole);
         let lo = src.snap_start(found.site.lo, found.site.hi);
         let hi = src.snap_end(lo, found.site.hi);
-        let comma = src.in_comma_list(lo, hi).then_some(false);
+        let comma = src.in_comma_list(lo, hi).then_some(src.tokens.toks[hi - 1].text == ",");
         let cross = target.file != place.file;
         let (cut, moved) = if cross {
             (vec![Part::Export(hole.0, hole.1)], Part::Import(id))

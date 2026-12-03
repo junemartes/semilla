@@ -30,7 +30,7 @@ form only when its check accepts that form; else it names the kind of statement 
 - A swap, an item that leaves its file or goes into a new item, and equal removed and added
   items or statement runs (10 tokens or more, one equal partner on each side, not code that a
   statement carries) under other parents are a `move`; a run that goes into a new block is a
-  `wrap`; the body of a removed fn at its call is an `inline`. An equal `///` line is layout.
+  `wrap` (also one statement: a `replace` that writes it again is coarse); the body of a removed fn at its call is an `inline`. An equal `///` line is layout.
   `check` counts smaller equal elements that are removed and added: say `move` where they moved.
 
 ## The statements

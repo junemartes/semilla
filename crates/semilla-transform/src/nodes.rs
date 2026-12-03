@@ -312,10 +312,43 @@ impl Source {
             .map_or(end, |comment| comment.end)
     }
 
-    /// True if the run `lo..hi` is an element of a comma list.
+    /// The first byte of the `,` before the element `lo..hi` of a token tree (the input of a
+    /// macro or of an attribute, where a `,` at the end counts in the compare), when the element
+    /// is the last one: no `,` follows it, and the `,` before it is a separator of the list.
+    /// Only spaces lie between that `,` and `start`, the first byte of the element. In each other
+    /// list a `,` at the end does not count, so the element keeps it.
+    pub(crate) fn sep_before(&self, (lo, hi): (usize, usize), start: usize) -> Option<usize> {
+        let toks = &self.tokens.toks;
+        let comma = |i: usize| toks.get(i).is_some_and(|tok| tok.text == ",");
+        let list = self
+            .list_of(lo, hi)
+            .filter(|list| list.kind() == SyntaxKind::TOKEN_TREE && !comma(hi) && !comma(hi - 1))?;
+        let k = toks.partition_point(|tok| tok.end <= start).checked_sub(1).filter(|k| comma(*k))?;
+        let sep = list
+            .children_with_tokens()
+            .any(|child| child.as_token().is_some_and(|tok| usize::from(tok.text_range().start()) == toks[k].start));
+        (sep && self.tokens.text[toks[k].end..start].trim().is_empty()).then_some(toks[k].start)
+    }
+
+    /// True if token `k` ends a match arm whose body is a block (`_ => { … }`, `_ => if c { … }`).
+    pub(crate) fn ends_block_arm(&self, k: usize) -> bool {
+        let NodeOrToken::Token(tok) = self.covering(k, k + 1) else {
+            return false;
+        };
+        std::iter::successors(tok.parent(), SyntaxNode::parent)
+            .find_map(<semilla_syntax::rs::ast::MatchArm as semilla_syntax::rs::AstNode>::cast)
+            .filter(|arm| self.tok_range(&NodeOrToken::Node(semilla_syntax::rs::AstNode::syntax(arm).clone())).1 == k + 1)
+            .and_then(|arm| arm.expr())
+            .is_some_and(|expr| expr.is_block_like())
+    }
+
+    /// True if the run `lo..hi` is an element of a comma list: a `,` follows it or comes before
+    /// it, or it is a match arm that ends with its own `,`.
     pub(crate) fn in_comma_list(&self, lo: usize, hi: usize) -> bool {
         let comma = |i: usize| self.tokens.toks.get(i).is_some_and(|tok| tok.text == ",");
-        self.list_of(lo, hi).is_some() && (comma(hi) || lo.checked_sub(1).is_some_and(comma))
+        let list = self.list_of(lo, hi);
+        let arm = || list.as_ref().is_some_and(|list| list.kind() == SyntaxKind::MATCH_ARM_LIST) && comma(hi - 1);
+        list.is_some() && (comma(hi) || lo.checked_sub(1).is_some_and(comma) || arm())
     }
 
     /// Each node in a token range with a kind and its token range.

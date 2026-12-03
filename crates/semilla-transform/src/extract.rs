@@ -28,7 +28,7 @@ pub(crate) struct Extract<'a> {
 
 impl Source {
     /// The open and the close brace of the body at the end of the item `lo..hi`.
-    fn body_braces(&self, (lo, hi): (usize, usize)) -> Option<(usize, usize)> {
+    pub(crate) fn body_braces(&self, (lo, hi): (usize, usize)) -> Option<(usize, usize)> {
         let toks = &self.tokens.toks;
         let close = (lo..hi).rev().find(|i| toks[*i].text == "}")?;
         let open = (lo..close).find(|i| toks[*i].text == "{" && self.tokens.tree_end[*i] == close + 1)?;

@@ -824,3 +824,51 @@ Worse, or lost:
 - **A moved run that a new node splits:** when the new tree has the first and the last element of
   a moved run in one list with a different element between them, the answer is "the run is split
   at new line N (`…`): each part needs its own `move`".
+
+## Part 13
+
+- **One image for each new node.** The rules of the image map give each old node that is no
+  body a claim on a new node: the node at the image of its first token (the head), else the
+  new element of the pair of its list element, else the smallest node that holds each image of
+  its tokens. An element of a group has no claim. When old nodes claim one new node, the
+  stronger rule wins (head, then pair, then hold); of two claims by one rule, the old node at
+  the nesting depth of the new node wins (the count of its ancestors of its own kind). Each other
+  claimer has no image: the statements that remove its tokens remove it. So when a statement
+  removes the inner of two nested closures (`|a, b| { call(a, b).map(|x| Wrap { x }) }` to
+  `|a, b| { call(a, b).map(Wrap::new) }`), the outer closure keeps the new closure, and the inner
+  one is removed; when a statement removes the outer one (`|a| { |x| x + 1 }` to `|x| x + 1`),
+  the inner one keeps it by its head. The same holds for a function in a function and a module
+  in a module. A body follows its owner.
+- **An inlined function** (`Fate::Inlined { into, statement }`): a function whose body text is a
+  hole of an edit outside the function has no image. Its body goes into `into`, the smallest new
+  node with a body (a function, a closure, a constant, a static) that holds each image of the
+  tokens of its body; `statement` is the statement of that edit. Its body has the same fate.
+- **An extracted function** (`Origin::Extracted { from, statement }`): a new node that is no
+  image, whose first token a statement writes, and which holds old tokens that the same
+  statement moves, comes from `from`, the smallest old node with a body that holds the first
+  of those tokens. Its body has the same origin. A function that `add fn` makes and a `move`
+  fills is `Added` by the two statements.
+- **A copy** (`Origin::Copy { source, statement }`) is unchanged: a new node whose first token a
+  `copy` carries comes from the old node of the same kind there.
+- The property of the test harness also asks that the node of an inline is a new node and the
+  source of an extract is an old node.
+- **The separators of a moved or removed element.** A `,` is a separator of a list when it is a
+  child of the list node; a match arm ends with its own `,`. The text that a `move` takes is the
+  element with its own `,`; the delete takes the separator after it. In a token tree (the input
+  of a macro or an attribute), where a `,` at the end counts in the compare, the last element
+  with no `,` after it takes the separator before it, so the list keeps no `,` at its end
+  (`move { Debug } to before { Clone }` in `derive(Clone, Debug)`, and `remove { Debug }`). At the
+  place of the element, a `,` goes before it unless the old token before is a `,`, an open
+  bracket, or the end of a match arm whose body is a block; a `,` goes after it unless it ends
+  with its own `,` or the next old token is a `,` or a close bracket; at the end of a list with
+  an end `,`, a `,` goes after it, so the list keeps its end `,`. A pair of two elements that
+  differ only by a last `,` that one side has at the end of its list is kept.
+- **One equal statement in a new block is coarse.** A unit of one statement (old elements that
+  it removes and new elements that it writes, also under a pair of changed elements) is coarse
+  when an old statement, item, or block tail of it and a new one of it have equal tokens: the
+  statement pairs more code than what changes. Code that one statement removes and writes
+  again is no chance, so this has no size limit; the limit of 10 tokens stays
+  for equal code under two statements. So `replace { v.push(1); } => { if w > 0 { v.push(1); } }`
+  is coarse with the finer form `wrap { v.push(1); } => { if w > 0 { … } }`, and the reverse
+  edit is coarse with the form `rewrite { if w > 0 { $s } } => { $s }`. A statement that changes
+  inside the new block is no equal node, so its `replace` is right.

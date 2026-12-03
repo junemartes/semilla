@@ -391,7 +391,9 @@ impl Eval<'_> {
             return (src.tokens.bytes(site.lo, site.hi), None);
         }
         let start = src.lead_of(lo, hi);
-        ((start, src.trail(hi, comma)), Some((start, src.trail(hi, false))))
+        // The last element of a list takes the `,` before it, so the list keeps no `,` at its end.
+        let cut = comma.then(|| src.sep_before((lo, hi), start)).flatten().unwrap_or(start);
+        ((cut, src.trail(hi, comma)), Some((start, src.trail(hi, false))))
     }
 
     fn replace_item(&mut self, id: usize, name: &ScopeName, ctx: &[Place]) -> Result<Done, String> {

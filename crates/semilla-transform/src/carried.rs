@@ -200,10 +200,12 @@ impl Pairs {
     /// [`MOVED_RUN_TOKENS`] tokens or more. A part of a head (a parameter, a generic, an
     /// attribute, a `use` leaf) and an expression inside a statement never are. A group (old
     /// elements that one statement replaces with new elements) counts on each side, so a run
-    /// of statements that goes into a new block is such code (a `wrap` says it).
+    /// of statements that goes into a new block is such code (a `wrap` says it). A changed
+    /// unit counts too: one statement that goes into a new block under a pair of statements
+    /// is such code, at each size, when the statement of the unit writes it again.
     pub(crate) fn moved_inside(&mut self) {
-        let olds = self.below_units(&[Kind::Removed, Kind::Group], true);
-        let news = self.below_units(&[Kind::Added, Kind::Group], false);
+        let olds = self.below_units(&[Kind::Removed, Kind::Group, Kind::Changed], true);
+        let news = self.below_units(&[Kind::Added, Kind::Group, Kind::Changed], false);
         let known: BTreeSet<usize> = self.coarse.iter().map(|coarse| coarse.stmt).collect();
         let hits = news.iter().fold(Vec::new(), |hits, (n, stmt)| self.hit(&olds, (&news, n, *stmt), hits));
         self.small = hits.iter().filter(|(stmt, _)| *stmt == SMALL).map(|(_, pair)| pair.clone()).collect();
@@ -283,8 +285,7 @@ impl Pairs {
         let runs = candidates.map(|o| {
             let step = |pair: &(At, At)| {
                 let next = (self.sibling(&pair.0, true)?, self.sibling(&pair.1, false)?);
-                (olds.contains_key(&next.0) && news.get(&next.1) == Some(&stmt) && class == Stand::Stmt && self.equal(&next.0, &next.1))
-                    .then_some(next)
+                (olds.contains_key(&next.0) && news.get(&next.1) == Some(&stmt) && class == Stand::Stmt && old_fits(&next.0, &next.1)).then_some(next)
             };
             std::iter::successors(Some((o.clone(), n.clone())), step).collect::<Vec<(At, At)>>()
         });
@@ -295,7 +296,10 @@ impl Pairs {
             .iter()
             .map(|(_, (file, i))| self.new_els[file].list[*i].hi - self.new_els[file].list[*i].lo)
             .sum();
-        if tokens >= MOVED_RUN_TOKENS && best.iter().all(one_to_one) {
+        // Code that one statement removes and writes again with equal tokens is no chance: the
+        // statement pairs more code than what changes, at each size.
+        let own = !best.is_empty() && best.iter().all(|(o, _)| olds.get(o) == Some(&stmt));
+        if (tokens >= MOVED_RUN_TOKENS || own) && best.iter().all(one_to_one) {
             hits.extend(best.into_iter().map(|pair| (stmt, pair)));
         } else if tokens < MOVED_RUN_TOKENS {
             hits.extend(best.into_iter().map(|pair| (SMALL, pair)));

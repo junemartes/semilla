@@ -11,16 +11,19 @@
 //!   statements of the unit remove it.
 //! - Else the image is the new node of the same kind that starts at the image of its first
 //!   token, else the smallest new node of the same kind that holds each image of its tokens.
+//! - Of old nodes with one image, the stronger rule wins, then the nesting depth of the new node
+//!   (see `imagefate`).
+//! - A function that an `inline` removes has no image: it goes into the node of its call.
 //! - A new node that is no image is made by a `copy` when its first token is copied (its source
-//!   is the old node of the same kind there), else the statements that write its tokens add it.
+//!   is the old node of the same kind there), by an extract when the statement that writes its
+//!   first token moves old code into it, else the statements that write its tokens add it.
 
 use std::collections::BTreeMap;
 
 use semilla_syntax::rs::{AstNode as _, SyntaxKind, SyntaxNode, ast};
 
-use crate::pairs::{At, Kind, Pairs};
+use crate::pairs::At;
 use crate::source::Source;
-use crate::trace::{Carry, Prov};
 
 /// The kind of a node of the image map.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -54,6 +57,9 @@ pub enum Fate {
     Image(Node),
     /// The statements that remove the node (or replace it in a group), by number.
     Removed(Vec<usize>),
+    /// A function that an `inline` removes: the new node that its body goes into (the smallest
+    /// new node with a body that holds each image of its body), and the statement.
+    Inlined { into: Node, statement: usize },
 }
 
 /// Where a new node comes from.
@@ -65,6 +71,9 @@ pub enum Origin {
     Added(Vec<usize>),
     /// A node that a `copy` makes: its source and the statement.
     Copy { source: Node, statement: usize },
+    /// A node that an extract makes: the old node with a body that its moved code comes from,
+    /// and the statement.
+    Extracted { from: Node, statement: usize },
 }
 
 /// The image map of the files that the check reads: each old node with its fate and each new
@@ -75,20 +84,21 @@ pub struct NodeMap {
     pub new: Vec<(Node, Origin)>,
 }
 
-/// A node with its syntax node and its token range.
-struct Found {
-    node: Node,
-    syntax: SyntaxNode,
-    toks: (usize, usize),
+/// A node with its syntax node, its token range, and the count of its ancestors of its kind.
+pub(crate) struct Found {
+    pub(crate) node: Node,
+    pub(crate) syntax: SyntaxNode,
+    pub(crate) toks: (usize, usize),
+    pub(crate) depth: usize,
 }
 
 /// The nodes of each file of one side, by file and first token.
-struct Side {
-    nodes: BTreeMap<String, Vec<Found>>,
+pub(crate) struct Side {
+    pub(crate) nodes: BTreeMap<String, Vec<Found>>,
 }
 
 impl Side {
-    fn of(sources: &BTreeMap<String, Source>) -> Side {
+    pub(crate) fn of(sources: &BTreeMap<String, Source>) -> Side {
         let nodes = sources.iter().map(|(file, src)| (file.clone(), Side::file_nodes(file, src))).collect();
         Side { nodes }
     }
@@ -113,6 +123,7 @@ impl Side {
                         kind,
                     },
                     toks: src.tokens.range_of(bytes.0, bytes.1),
+                    depth: syntax.ancestors().skip(1).filter(|up| up.kind() == syntax.kind()).count(),
                     syntax,
                 }
             })
@@ -120,21 +131,41 @@ impl Side {
     }
 
     /// The node of a kind that starts at a token.
-    fn at(&self, (file, tok): &At, kind: NodeKind) -> Option<&Found> {
+    pub(crate) fn at(&self, (file, tok): &At, kind: NodeKind) -> Option<&Found> {
         self.nodes.get(file)?.iter().find(|found| found.node.kind == kind && found.toks.0 == *tok)
     }
 
     /// The node of a kind with a syntax node.
-    fn of_syntax(&self, file: &str, syntax: &SyntaxNode, kind: NodeKind) -> Option<&Found> {
+    pub(crate) fn of_syntax(&self, file: &str, syntax: &SyntaxNode, kind: NodeKind) -> Option<&Found> {
         self.nodes
             .get(file)?
             .iter()
             .find(|found| found.node.kind == kind && found.syntax == *syntax)
     }
+
+    /// The smallest node of a kind that `kind` accepts and that holds each token of `images`
+    /// (all in one file).
+    pub(crate) fn smallest(&self, images: &[&At], kind: impl Fn(NodeKind) -> bool) -> Option<&Found> {
+        let (file, _) = images.first()?;
+        let all = |other: &&Found| images.iter().all(|(f, tok)| f == file && other.toks.0 <= *tok && *tok < other.toks.1);
+        self.nodes
+            .get(file)?
+            .iter()
+            .filter(|other| kind(other.node.kind))
+            .filter(all)
+            .min_by_key(|other| other.toks.1 - other.toks.0)
+    }
+}
+
+impl NodeKind {
+    /// A function, a closure, a constant, or a static: a node with a body.
+    pub(crate) fn has_body(self) -> bool {
+        matches!(self, NodeKind::Fn | NodeKind::Closure | NodeKind::Const | NodeKind::Static)
+    }
 }
 
 impl NodeMap {
-    fn kind_of(kind: SyntaxKind) -> Option<NodeKind> {
+    pub(crate) fn kind_of(kind: SyntaxKind) -> Option<NodeKind> {
         match kind {
             SyntaxKind::FN => Some(NodeKind::Fn),
             SyntaxKind::CLOSURE_EXPR => Some(NodeKind::Closure),
@@ -147,7 +178,7 @@ impl NodeMap {
     }
 
     /// The body of a function, a closure, a constant, or a static.
-    fn body_of(node: &SyntaxNode) -> Option<SyntaxNode> {
+    pub(crate) fn body_of(node: &SyntaxNode) -> Option<SyntaxNode> {
         let function = || ast::Fn::cast(node.clone())?.body().map(|body| body.syntax().clone());
         let closure = || ast::ClosureExpr::cast(node.clone())?.body().map(|body| body.syntax().clone());
         let constant = || ast::Const::cast(node.clone())?.body().map(|body| body.syntax().clone());
@@ -156,191 +187,11 @@ impl NodeMap {
     }
 }
 
-impl Pairs {
-    /// The image map of the files of the token map.
-    pub(crate) fn node_map(&self) -> NodeMap {
-        let (old, new) = (Side::of(&self.map.old), Side::of(&self.map.new));
-        let records = self.records_by_old();
-        let fates: Vec<(Node, Fate)> = old
-            .nodes
-            .values()
-            .flatten()
-            .map(|found| {
-                let fate = Fates {
-                    pairs: self,
-                    old: &old,
-                    new: &new,
-                    records: &records,
-                }
-                .fate(found);
-                (found.node.clone(), fate)
-            })
-            .collect();
-        let images: BTreeMap<&Node, &Node> = fates
-            .iter()
-            .filter_map(|(node, fate)| match fate {
-                Fate::Image(image) => Some((image, node)),
-                Fate::Removed(_) => None,
-            })
-            .collect();
-        let origins = new
-            .nodes
-            .values()
-            .flatten()
-            .map(|found| {
-                let origin = images.get(&found.node).map_or_else(
-                    || self.origin(found, (&old, &new), &|node: &Node| images.contains_key(node)),
-                    |source| Origin::Image((*source).clone()),
-                );
-                (found.node.clone(), origin)
-            })
-            .collect();
-        NodeMap { old: fates, new: origins }
-    }
-
-    /// The index of each record of one old element and one new element by its old element,
-    /// and of each removed element or group element; a copy names no image.
-    fn records_by_old(&self) -> BTreeMap<At, usize> {
-        self.records
-            .iter()
-            .enumerate()
-            .filter(|(_, record)| record.kind != Kind::Copied)
-            .flat_map(|(i, record)| record.old.iter().map(move |at| (at.clone(), i)))
-            .collect()
-    }
-
-    /// The origin of a new node that is no image: a copy, or the statements that write or carry
-    /// a token of it outside the nodes in it that are images (`image`).
-    fn origin(&self, found: &Found, (old, new): (&Side, &Side), image: &impl Fn(&Node) -> bool) -> Origin {
-        let file = &found.node.file;
-        let provs = &self.map.toks[file].0[found.toks.0..found.toks.1];
-        let inner: Vec<(usize, usize)> = new.nodes[file]
-            .iter()
-            .filter(|other| found.toks.0 <= other.toks.0 && other.toks.1 <= found.toks.1 && image(&other.node))
-            .map(|other| other.toks)
-            .collect();
-        let own = |k: &usize| !inner.iter().any(|(lo, hi)| *lo <= found.toks.0 + k && found.toks.0 + k < *hi);
-        let copied = provs.first().and_then(|prov| match prov {
-            Prov::Old {
-                file,
-                index,
-                carry: Carry::Copy(stmt),
-            } => Some((old.at(&(file.clone(), *index), found.node.kind)?, *stmt)),
-            _ => None,
-        });
-        if let Some((source, statement)) = copied {
-            return Origin::Copy {
-                source: source.node.clone(),
-                statement,
-            };
-        }
-        let mut stmts: Vec<usize> = provs
-            .iter()
-            .enumerate()
-            .filter(|(k, _)| own(k))
-            .filter_map(|(_, prov)| match prov {
-                Prov::Made(stmt) if *stmt != 0 => Some(*stmt),
-                prov => Pairs::carrier(prov),
-            })
-            .collect();
-        stmts.sort_unstable();
-        stmts.dedup();
-        Origin::Added(stmts)
-    }
-}
-
-/// The inputs of the fate of an old node.
-struct Fates<'a> {
-    pairs: &'a Pairs,
-    old: &'a Side,
-    new: &'a Side,
-    records: &'a BTreeMap<At, usize>,
-}
-
-impl Fates<'_> {
-    fn fate(&self, found: &Found) -> Fate {
-        let file = &found.node.file;
-        if found.node.kind == NodeKind::Body {
-            return self.body_fate(found);
-        }
-        let els = &self.pairs.old_els[file];
-        let element = els.list.iter().position(|el| el.node.as_ref() == Some(&found.syntax));
-        let record = element
-            .and_then(|e| self.records.get(&(file.clone(), e)))
-            .map(|i| &self.pairs.records[*i]);
-        match record {
-            Some(record) if record.old.len() == 1 && record.new.len() == 1 => {
-                let n = &record.new[0];
-                let syntax = self.pairs.new_els[&n.0].list[n.1].node.as_ref();
-                let image = syntax.and_then(|syntax| self.new.of_syntax(&n.0, syntax, found.node.kind));
-                image.map_or_else(|| self.removed(found), |image| Fate::Image(image.node.clone()))
-            }
-            Some(record) => Fate::Removed(record.stmts.iter().copied().filter(|stmt| *stmt != 0).collect()),
-            None => self.by_tokens(found),
-        }
-    }
-
-    /// The body of the image of the owner.
-    fn body_fate(&self, found: &Found) -> Fate {
-        let owner = found.syntax.parent().and_then(|parent| {
-            let kind = NodeMap::kind_of(parent.kind())?;
-            self.old.of_syntax(&found.node.file, &parent, kind)
-        });
-        let image = owner.map(|owner| self.fate(owner));
-        let body = |node: &Node| {
-            let owner = self.new.nodes[&node.file].iter().find(|other| other.node == *node)?;
-            let syntax = NodeMap::body_of(&owner.syntax)?;
-            self.new.of_syntax(&node.file, &syntax, NodeKind::Body)
-        };
-        match image {
-            Some(Fate::Image(node)) => body(&node).map_or_else(|| self.removed(found), |body| Fate::Image(body.node.clone())),
-            _ => self.removed(found),
-        }
-    }
-
-    /// The new node of the same kind at the image of the first token, else the smallest one
-    /// that holds each image of its tokens.
-    fn by_tokens(&self, found: &Found) -> Fate {
-        let images: Vec<&(String, usize)> = self.pairs.map.images[&found.node.file].0[found.toks.0..found.toks.1]
-            .iter()
-            .flatten()
-            .collect();
-        let first = self.pairs.map.images[&found.node.file].0.get(found.toks.0).cloned().flatten();
-        let at_head = first.and_then(|head| self.new.at(&head, found.node.kind));
-        let holds = || {
-            let (file, _) = images.first()?;
-            let all = |other: &&Found| images.iter().all(|(f, tok)| f == file && other.toks.0 <= *tok && *tok < other.toks.1);
-            self.new
-                .nodes
-                .get(file)?
-                .iter()
-                .filter(|other| other.node.kind == found.node.kind)
-                .filter(all)
-                .min_by_key(|other| other.toks.1 - other.toks.0)
-        };
-        at_head
-            .or_else(holds)
-            .map_or_else(|| self.removed(found), |image| Fate::Image(image.node.clone()))
-    }
-
-    /// The statements that remove a token of the node.
-    fn removed(&self, found: &Found) -> Fate {
-        let mut stmts: Vec<usize> = self.pairs.map.deleters[&found.node.file].0[found.toks.0..found.toks.1]
-            .iter()
-            .flatten()
-            .copied()
-            .filter(|stmt| *stmt != 0)
-            .collect();
-        stmts.sort_unstable();
-        stmts.dedup();
-        Fate::Removed(stmts)
-    }
-}
-
 impl NodeMap {
     /// The property of the map: the image of an old node has its kind and is a new node of the
     /// map, no two old nodes have one image, and a new node names an old node as its source only
-    /// when it is the image of that node. The error names the first node that breaks it.
+    /// when it is the image of that node. The node that an inlined function goes into is a new
+    /// node, and the source of an extract is an old node. The error names the first node that breaks it.
     ///
     /// # Errors
     /// The first node that breaks the property, with its fate or its origin.
@@ -349,8 +200,10 @@ impl NodeMap {
         let olds: BTreeMap<&Node, &Fate> = self.old.iter().map(|(node, fate)| (node, fate)).collect();
         let mut seen: BTreeMap<&Node, &Node> = BTreeMap::new();
         self.old.iter().try_for_each(|(node, fate)| {
-            let Fate::Image(image) = fate else {
-                return Ok(());
+            let image = match fate {
+                Fate::Image(image) => image,
+                Fate::Inlined { into, .. } if !news.contains_key(into) => return Err(format!("{node:?} goes into {into:?}, which is no new node")),
+                Fate::Inlined { .. } | Fate::Removed(_) => return Ok(()),
             };
             let back = news.get(image).copied();
             match seen.insert(image, node) {
@@ -364,6 +217,7 @@ impl NodeMap {
             Origin::Image(source) if olds.get(source).copied() != Some(&Fate::Image(node.clone())) => {
                 Err(format!("{node:?} names {source:?}, whose fate is {:?}", olds.get(source)))
             }
+            Origin::Extracted { from, .. } if !olds.contains_key(from) => Err(format!("{node:?} comes from {from:?}, which is no old node")),
             _ => Ok(()),
         })
     }

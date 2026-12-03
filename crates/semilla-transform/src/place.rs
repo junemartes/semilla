@@ -378,7 +378,9 @@ impl Eval<'_> {
     /// The parts of an element of a comma list at a point of the old text: a `,` before it
     /// unless the old token before the point is a `,` or an open bracket, and a `,` after it
     /// unless the old token after the point is a `,` or a close bracket, or the element ends
-    /// with its own `,` (a match arm). `comma` is `None` outside a comma list, else
+    /// with its own `,` (a match arm; it needs no `,` before it after an arm whose body is a
+    /// block). At the end of a list with an end `,`, the element gets a
+    /// `,` after it, so the list keeps its end `,`. `comma` is `None` outside a comma list, else
     /// `Some(own)`.
     pub(crate) fn join(old: &Source, point: usize, comma: Option<bool>, part: Part) -> Vec<Part> {
         let Some(own) = comma else {
@@ -386,13 +388,17 @@ impl Eval<'_> {
         };
         let toks = &old.tokens.toks;
         let after = toks.partition_point(|tok| tok.start < point);
-        let before = toks[..after].iter().rev().find(|tok| tok.end <= point);
-        let open = before.is_none_or(|tok| matches!(tok.text.as_str(), "," | "(" | "[" | "{" | "<" | "|"));
+        let k = toks[..after].iter().rposition(|tok| tok.end <= point);
+        let before = k.map(|k| &toks[k]);
+        // A match arm needs no `,` after an arm whose body is a block.
+        let open = before.is_none_or(|tok| matches!(tok.text.as_str(), "," | "(" | "[" | "{" | "<" | "|"))
+            || (own && k.is_some_and(|k| old.ends_block_arm(k)));
         let close = toks
             .get(after)
             .is_none_or(|tok| matches!(tok.text.as_str(), "," | ")" | "]" | "}" | ">" | "|"));
         let lead = (!open).then(|| Part::Text(",".to_string()));
-        let tail = (!close && !own).then(|| Part::Text(",".to_string()));
+        let end = close && before.is_some_and(|tok| tok.text == ",");
+        let tail = ((!close || end) && !own).then(|| Part::Text(",".to_string()));
         lead.into_iter().chain([part]).chain(tail).collect()
     }
 

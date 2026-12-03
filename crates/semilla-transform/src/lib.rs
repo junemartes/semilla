@@ -14,6 +14,7 @@ mod eval;
 mod extract;
 mod filemoves;
 mod files;
+mod imagefate;
 mod imagemap;
 mod inlet;
 mod intent;
@@ -70,6 +71,10 @@ mod tests_part10;
 mod tests_part11;
 #[cfg(test)]
 mod tests_part12;
+#[cfg(test)]
+mod tests_part13;
+#[cfg(test)]
+mod tests_part13b;
 #[cfg(test)]
 mod tests_part5b;
 #[cfg(test)]
