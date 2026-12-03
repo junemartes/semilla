@@ -1,5 +1,6 @@
 note: B2 of the brief: a block gets a new place on its line, and its content changes: the old line `unsafe {` has equal tokens in the pairs of the tree
 rule+: R59.2-2
+command: verify
 === both Cargo.toml
 [package]
 name = "depot"
@@ -19,40 +20,76 @@ pub fn read(p: *const u32) -> u32 {
     let n = check(p);
     unsafe { n.wrapping_add(2) }
 }
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "The read takes the value out of the unsafe block and adds two." {
+    in fn read {
+        replace { unsafe { check(p).wrapping_add(1) } } => { let n = check(p); unsafe { n.wrapping_add(2) } }
+    }
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
-    MIR changes with no claim: `depot::read` (src/lib.rs:2): the full compare: `#[same(depot::read)] fn read_same() {}`; a difference: `#[change(depot::read)] fn read_change() -> bool { … }` or `#[different(depot::read)] fn read_different() -> bool { … }`
-  changed lines: 6; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 6; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 6 (2 statements); no proposal: 0 (0 hunks); changed nodes: 3 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
-  real edits:
-  item `depot::read`:
-  ◆ f2 replace (Semilla; R90.2-2, 2 changed MIR elements): changed literal `1` → `2` at `depot::read/S0/body/tail/args[0]` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.rewritten_in(after::depot::read, || 1, || 2, "");`
-      affected bodies: depot::read (with 1 other edit of this body)
-      graph: same graph (the edit keeps the control flow)
-      equivalence: MIR changes alone; the body: MIR changes
-      ! unsafe code: the changed body has an `unsafe` block
-  ◆ f1 replace (Semilla; R94.3-2, an extracted variable: the MIR is not equal after the normal form, and it is not a new order of the same parts; 2 nodes): extracted variable `n` = `check(p)` (1 use) at `depot::read/S0` [move · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.body_changed(after::depot::read, "{ unsafe { … .wrapping_add(1) } }", "{ let n = … ; unsafe { n.wrapping_add(2) } }", "");`
-      ! the compiled code changes: depot::read (with 1 other edit of this body)
-      graph: same graph (the edit keeps the control flow)
-      equivalence: no result alone (the body has 2 edits; an edit of the fact adds or removes a node); the body: MIR changes
-      ! unsafe code: the changed body has an `unsafe` block
-  cover: each of the 6 changed line(s) is in a fact
-  map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
-  control flow: 1 body
-    depot::read (src/lib.rs:2): same graph (the edit keeps the control flow); MIR changes
-  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
-  ! spotlight: unsafe code: depot::read/S1/body/tail/args[0]
-  ! spotlight: unsafe code: depot::read/S1/body/tail/recv
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 1 (own tokens 0); groups 1 (1 to 2); added 0; removed 0; moved 0; copied 0
+  changed lines by unit: group 6; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
-remaining diff: 0 hunk(s), 0 of 6 changed line(s) with no proposal; 6 proposed by Semilla (2 statements)
-=== positions
-◆ f2 replace (Semilla; R90.2-2, 2 changed MIR elements): changed literal `1` → `2` at `depot::read/S0/body/tail/args[0]` [semantics · code different]
-    lines: src/lib.rs:4, src/lib.rs:-5-6
-◆ f1 replace (Semilla; R94.3-2, an extracted variable: the MIR is not equal after the normal form, and it is not a new order of the same parts; 2 nodes): extracted variable `n` = `check(p)` (1 use) at `depot::read/S0` [move · code different]
-    lines: src/lib.rs:3-4, src/lib.rs:-3-4
+review view:
+review: 1 files; 1 statements (replace 1); lines: new 0, removed 0, changed -4 +2, moved 0, copied 0
+flags: none
+
+contents:
+step "The read takes the value out of the unsafe block and adds two."
+  [1] replace { unsafe { check(p).wrapping_add(1) } } => { let n = check(p); unsafe {  …  (changed -4 +2)
+
+step "The read takes the value out of the unsafe block and adds two."
+  in fn read
+    [1] replace { unsafe { check(p).wrapping_add(1) } } => { let n = check(p); unsafe { n.wrapping_add(2) }
+        }
+        src/lib.rs:3-6 -> 3-4 fn read
+        -    3  unsafe {
+        -    4      check(p)
+        -    5          .wrapping_add(1)
+        -    6  }
+        +    3  let n = check(p);
+        +    4  unsafe { n.wrapping_add(2) }
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 1 statements (replace 1); lines: new 0, removed 0, changed -4 +2, moved 0, copied 0
+  flags: none
+  contents:
+  step "The read takes the value out of the unsafe block and adds two."
+    [1] replace { unsafe { check(p).wrapping_add(1) } } => { let n = check(p); unsafe {  …  (changed -4 +2)
+  remaining diff: 0 hunk(s), 0 of 6 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `depot::read` (src/lib.rs:2): same graph (the edit keeps the control flow); MIR changes
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+  map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+result: accepted · 1 step · 1 statement
+  ! spotlight (step 0): unsafe code: depot::read/S1/body/tail/args[0]
+  ! spotlight (step 0): unsafe code: depot::read/S1/body/tail/recv
+
+~ workspace   (3 other)
+└─ ~ crate depot   (3 other)
+   └─ ~ fn read   (3 other)
+      ├─ + S0: let n = check (p) ;
+      └─ ~ S1: unsafe { n . wrapping_add (2) }   (2 other)
+         └─ ~ body: { n . wrapping_add (2) }   (2 other)
+            └─ ~ tail: n . wrapping_add (2)   (2 other)
+               ├─ ~ args[0]: 2   ⟦1⟧→⟦2⟧
+               └─ ~ recv: n   ⟦check(p)⟧→⟦n⟧
+

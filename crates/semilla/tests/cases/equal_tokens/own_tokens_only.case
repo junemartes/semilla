@@ -1,5 +1,6 @@
 note: negative of B-a: the fact of the own tokens of a node with a block shows `{▫}` for the block: its position has the lines of the own tokens only, and the edit in the block has its own fact
 rule-: R59.2-1
+command: verify
 === both Cargo.toml
 [package]
 name = "depot"
@@ -17,41 +18,70 @@ pub fn run() -> impl std::future::Future<Output = u32> {
         2
     }
 }
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "The future gives two and does not move." {
+    in fn run {
+        replace { async move { 1 } } => { async { 2 } }
+    }
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
-    MIR changes with no claim: `depot::run` (src/lib.rs:1): the same MIR text; a changed callee: `depot::run::{closure#0}`; the full compare: `#[same(depot::run)] fn run_same() {}`; a difference: `#[change(depot::run)] fn run_change() -> bool { … }` or `#[different(depot::run)] fn run_different() -> bool { … }`
-    MIR changes with no claim: `depot::run::{closure#0} async { 2 }` (src/lib.rs:2): the template of `depot::run` covers its item `depot::run`
-  changed lines: 4; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 4; guaranteed by Semilla: 2 (1 entry); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); changed nodes: 2 in 2 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
-  real edits:
-  item `depot::run`:
-  ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `1` → `2` at `depot::run/tail/body/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.rewritten_in(after::depot::run, || 1, || 2, "");`
-      affected bodies: depot::run
-      graph: same graph (the edit keeps the control flow)
-      equivalence: `depot::run`: no result alone (the body has 2 edits); the body: MIR changes: the same MIR text; a changed callee: `depot::run::{closure#0}` (the same line for f1)
-      equivalence: `depot::run::{closure#0} async { 2 }`: MIR changes alone; the body: MIR changes
-  transformations:
-  item `depot::run`:
-  ◆ f1 same code (Semilla; R90.2-1, the edit keeps the MIR text; a body of the entry changes through a definition that its text names (its `equivalence:` line)): changed async: `async move {▫}` → `async {▫}` at `depot::run/tail` [semantics · code equal]
-      guaranteed by Semilla: same code
-      equivalence: the same line as f2
-      equivalence: `depot::run::{closure#0} async { 2 }`: equivalent alone (proved by equal MIR); the body: MIR changes
-  cover: each of the 4 changed line(s) is in a fact
-  map check: 2 compiled difference(s): 2 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
-  control flow: 2 bodies
-    depot::run (src/lib.rs:1): same graph (the edit keeps the control flow); MIR changes (the same MIR text; a changed callee: `depot::run::{closure#0}`)
-    depot::run::{closure#0} async { 2 } (src/lib.rs:2): same graph (the edit keeps the control flow); MIR changes
-  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
-  note: `▫` is in place of a child of the node (a condition, a block, an argument). It is not a cut: each edit in the child has its own fact.
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 3 (own tokens 2); groups 0; added 0; removed 0; moved 0; copied 0
+  changed lines by unit: one to one 6; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
-remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no proposal; 2 proposed by Semilla (1 statement)
-=== positions
-◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `1` → `2` at `depot::run/tail/body/tail` [semantics · code different]
-    lines: src/lib.rs:3, src/lib.rs:-3
-◆ f1 same code (Semilla; R90.2-1, the edit keeps the MIR text; a body of the entry changes through a definition that its text names (its `equivalence:` line)): changed async: `async move {▫}` → `async {▫}` at `depot::run/tail` [semantics · code equal]
-    lines: src/lib.rs:2, src/lib.rs:-2
+review view:
+review: 1 files; 1 statements (replace 1); lines: new 0, removed 0, changed -2 +2, moved 0, copied 0
+flags: none
+
+contents:
+step "The future gives two and does not move."
+  [1] replace { async move { 1 } } => { async { 2 } }  (changed -2 +2)
+
+step "The future gives two and does not move."
+  in fn run
+    [1] replace { async move { 1 } } => { async { 2 } }
+        src/lib.rs:2-4 -> 2-4 fn run
+        -    2  async move {
+        -    3      1
+        +    2  async {
+        +    3      2
+             4  }
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 1 statements (replace 1); lines: new 0, removed 0, changed -2 +2, moved 0, copied 0
+  flags: none
+  contents:
+  step "The future gives two and does not move."
+    [1] replace { async move { 1 } } => { async { 2 } }  (changed -2 +2)
+  remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 2 bodies: 0 with equal compiled code, 2 with a compiled difference
+        differs: `depot::run` (src/lib.rs:1): same graph (the edit keeps the control flow); MIR changes (the same MIR text; a changed callee: `depot::run::{closure#0}`)
+            equivalence (in dev): MIR changes: the same MIR text; a changed callee: `depot::run::{closure#0}`; no callee inlined; 0 solver queries; 0 ms
+        differs: `depot::run::{closure#0}` (src/lib.rs:2): 
+  map check: 2 compiled difference(s): 2 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+result: accepted · 1 step · 1 statement
+
+~ workspace   (1 other)
+└─ ~ crate depot   (1 other)
+   └─ ~ fn run   (1 other)
+      └─ ~ tail: async { 2 }   ⟦async move {▫}⟧→⟦async {▫}⟧   (1 other)
+         └─ ~ body: { 2 }   (1 other)
+            └─ ~ tail: 2   ⟦1⟧→⟦2⟧
+
