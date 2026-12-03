@@ -3325,8 +3325,12 @@ fn tree_case(work: &mut Work, case: &Case, (first, step): (&Path, &Run), mut tex
         }
         let mut tree = casetree::TreeCase { work: &mut *work, first };
         let (readers, compiled) = (tree.reader_problems()?, tree.compiled_problems()?);
-        readers.into_iter().for_each(|problem| work.fail("typed_reader", problem));
-        compiled.into_iter().for_each(|problem| work.fail("compiled_level", problem));
+        for problem in readers {
+            work.fail("typed_reader", problem);
+        }
+        for problem in compiled {
+            work.fail("compiled_level", problem);
+        }
     }
     if !case.next.is_empty() && step.code == 0 {
         case.next.iter().try_for_each(|(path, bytes)| {

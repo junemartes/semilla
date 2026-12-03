@@ -139,5 +139,5 @@ fn the_reader_property_finds_each_typed_line() {
     let found = TreeCase::typed_lines(text);
     assert_eq!(found.len(), 2, "{found:?}");
     // Negative: a field or a method of a value whose name ends with `s` is no statement.
-    assert!(TreeCase::typed_lines("items.len()\nfacts.push(x)\n").is_empty());
+    assert_eq!(TreeCase::typed_lines("items.len()\nfacts.push(x)\n"), Vec::<String>::new());
 }

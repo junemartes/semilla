@@ -125,7 +125,7 @@ impl Judge<'_> {
                     .iter()
                     .filter(|difference| difference.class == CauseClass::Direct && difference.statements.contains(&number))
                     .map(|difference| {
-                        let line = lines.get(difference.body.as_str()).map(|line| format!(": {line}")).unwrap_or_default();
+                        let line = lines.get(difference.body.as_str()).map_or_default(|line| format!(": {line}"));
                         format!("`{}` ({}){line}", difference.body, difference.place)
                     })
                     .collect(),
@@ -192,11 +192,7 @@ impl Judge<'_> {
 
     /// One compiled difference with its statements.
     fn difference(&self, difference: &CompiledDifference) -> TreeDifference {
-        let direct = self
-            .bodies
-            .get(&difference.place)
-            .map(|lines| self.statements_inside(lines))
-            .unwrap_or_default();
+        let direct = self.bodies.get(&difference.place).map_or_default(|lines| self.statements_inside(lines));
         let causes: BTreeSet<usize> = match difference.class {
             CauseClass::Indirect => self.facts(&difference.causes).flat_map(|fact| self.statements_of(fact)).collect(),
             _ => BTreeSet::new(),

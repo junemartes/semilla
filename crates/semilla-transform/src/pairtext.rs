@@ -184,7 +184,9 @@ impl PairText {
     pub(crate) fn of(pairs: &[Pair]) -> String {
         let mut out = String::new();
         let mut kept: Option<(usize, Pair)> = None;
-        pairs.iter().for_each(|pair| PairText::line(pair, (&mut kept, &mut out)));
+        for pair in pairs {
+            PairText::line(pair, (&mut kept, &mut out));
+        }
         PairText::flush(&mut kept, &mut out);
         out
     }

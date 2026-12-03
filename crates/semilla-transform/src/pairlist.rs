@@ -93,7 +93,9 @@ impl Frame<'_> {
             }
             Entry::Error { .. } => return,
         };
-        body.iter().for_each(|inner| self.walk(inner, step, out));
+        for inner in body {
+            self.walk(inner, step, out);
+        }
     }
 }
 
