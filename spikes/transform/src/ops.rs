@@ -64,6 +64,7 @@ impl Eval<'_> {
                     kind: from.kind.clone(),
                     name: to.clone(),
                     within: within.clone(),
+                    pick: crate::renames::Pick::Any,
                 };
                 self.copy(id, (from, &to, inner), ctx)
             }
@@ -71,6 +72,7 @@ impl Eval<'_> {
             Op::ChangeFile(path) => self.change_file(path),
             Op::Rename { kind, from, to } => self.rename(id, (kind.as_deref(), from, to), ctx),
             Op::Comment { from, to } => self.comment(id, (from, to), ctx),
+            Op::MoveComment { from, at, line } => self.move_comment(id, (from, at, *line), ctx),
             Op::AddFile { path, body } => self.add_file(path, body.as_deref()),
             Op::RemoveFile(path) => self.remove_file(path),
         }
@@ -223,8 +225,11 @@ impl Eval<'_> {
 
     /// The place of one site of the old tree, for inner statements.
     pub(crate) fn site_place(&self, place: &Place, site: &Site) -> Place {
+        // A site that starts after the docs of its item holds them: an inner `doc` or `text`
+        // finds them.
+        let src = self.old_src(place);
         Place {
-            old: Scope::of_range(self.old_src(place), site.lo, site.hi),
+            old: Scope::of_range(src, src.docs_above(site.lo), site.hi),
             new: None,
             ..place.clone()
         }
@@ -398,7 +403,12 @@ impl Eval<'_> {
         }
         match found.len() {
             1 => Ok(found.remove(0)),
-            0 => Err(format!("the old tree has no {} `{}` in the scope", name.kind, name.name.trim())),
+            0 => Err(format!(
+                "the old tree has no {} `{}` in the scope{}",
+                name.kind,
+                name.name.trim(),
+                self.new_name_hint(name)
+            )),
             n => {
                 let lines: Vec<String> = found
                     .iter()
@@ -514,37 +524,6 @@ impl Eval<'_> {
             )),
             _ => None,
         }
-    }
-
-    fn comment(&self, id: usize, (from, to): (&String, &String), ctx: &[Place]) -> Result<Done, String> {
-        let hits: Vec<(usize, (usize, usize))> = ctx
-            .iter()
-            .enumerate()
-            .flat_map(|(k, place)| {
-                let src = self.old_src(place);
-                let (start, end) = place.old.outer;
-                src.tokens
-                    .comment_units()
-                    .into_iter()
-                    .filter(move |(lo, hi)| *lo >= start && *hi <= end && src.tokens.text[*lo..*hi].contains(from.as_str()))
-                    .map(move |unit| (k, unit))
-            })
-            .collect();
-        if hits.is_empty() {
-            return Err(format!("no plain comment with the text \"{from}\" in the scope"));
-        }
-        let edits = hits
-            .iter()
-            .map(|(k, range)| Edit {
-                parts: vec![Part::Text(to.clone())],
-                ..Eval::cut(&ctx[*k], *range, id)
-            })
-            .collect();
-        let sites = hits
-            .iter()
-            .map(|(k, range)| (ctx[*k].file.clone(), self.old_src(&ctx[*k]).tokens.line(range.0)))
-            .collect();
-        Ok((edits, sites))
     }
 
     fn add_file(&mut self, path: &str, body: Option<&[Entry]>) -> Result<Done, String> {

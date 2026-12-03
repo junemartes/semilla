@@ -23,6 +23,41 @@ pub(crate) struct Slot {
     pub(crate) hi: usize,
     /// The text of the target for a message.
     pub(crate) target: String,
+    /// For a move into an old item: its edits at the place among old neighbors, or the reason
+    /// why that place is not found. They apply when no statement adds code that holds the slot.
+    pub(crate) unplaced: Option<Result<Vec<Edit>, String>>,
+}
+
+/// The edit that holds a slot and the byte of the new text where its first text part starts.
+type Holder = Option<(usize, usize)>;
+
+/// The node of the new tree that the NEW of a `wrap` fits, and the text of the new tree from
+/// its start to the wrapped code: a move fills a slot there.
+#[derive(Clone, Debug)]
+pub(crate) struct WrapNode {
+    pub(crate) stmt: usize,
+    pub(crate) file: String,
+    pub(crate) lo: usize,
+    pub(crate) hi: usize,
+    pub(crate) before: String,
+}
+
+impl Slot {
+    /// The edits of a slot that no statement holds, or its statement and the reason why it is
+    /// false.
+    fn alone(&self) -> Result<(usize, Vec<Edit>), (usize, String)> {
+        match &self.unplaced {
+            Some(Ok(edits)) => Ok((self.stmt, edits.clone())),
+            Some(Err(message)) => Err((self.stmt, message.clone())),
+            None => Err((
+                self.stmt,
+                format!(
+                    "no statement adds {}; write `add {}`: the add leaves the moved code open, and this move fills it",
+                    self.target, self.target
+                ),
+            )),
+        }
+    }
 }
 
 impl Eval<'_> {
@@ -63,42 +98,53 @@ impl Eval<'_> {
         if let Some(decl) = self.declared(&target) {
             return Ok(self.body_of_decl(id, (&place, &found), &decl, lines));
         }
-        if self.old_side(&target, into).is_none() {
-            let (whole, hole) = Eval::elem_bytes(src, &found.site, true);
-            let hole = hole.unwrap_or(whole);
-            self.slots.push(Slot {
-                stmt: id,
-                file,
-                lo: scope.lo,
-                hi: scope.hi,
-                target: named,
-            });
-            let delete = Edit {
-                file: place.file.clone(),
-                start: whole.0,
-                end: whole.1,
-                stmt: id,
-                parts: vec![Part::Export(hole.0, hole.1)],
-                order: None,
-                origin: None,
-                claim: None,
-            };
-            return Ok((vec![delete], lines));
-        }
-        let target = Place {
-            old: self.old_side(&target, into).unwrap_or(target.old),
-            ..target
+        let slot = Slot {
+            stmt: id,
+            file,
+            lo: scope.lo,
+            hi: scope.hi,
+            target: named.clone(),
+            unplaced: None,
         };
-        let (point, partner) = self.moved_place(&target, new_src, (scope.lo, scope.hi))?;
-        let mut done = self.move_parts(id, (&place, &found), (&target, point, None));
-        if let (Some(insert), Some(last)) = (done.0.get_mut(1), into.last()) {
-            insert.claim = Some(crate::neighbors::Claim {
-                anchor: partner.map(|(range, _, _)| range),
-                want: crate::neighbors::Want::Inside(last.kind.clone(), crate::scope::ItemScope::normal_name(&last.kind, &last.name)),
-                shown: format!("in {named}"),
-            });
-        }
-        Ok(done)
+        let Some(old_item) = self.old_side(&target, into) else {
+            return Ok(self.slot_move(slot, (&place, &found), lines));
+        };
+        let target = Place { old: old_item, ..target };
+        let placed = self.moved_place(&target, new_src, (scope.lo, scope.hi)).map(|(point, partner)| {
+            let mut done = self.move_parts(id, (&place, &found), (&target, point, None));
+            if let (Some(insert), Some(last)) = (done.0.get_mut(1), into.last()) {
+                insert.claim = Some(crate::neighbors::Claim {
+                    anchor: partner.map(|(range, _, _)| range),
+                    want: crate::neighbors::Want::Inside(last.kind.clone(), crate::scope::ItemScope::normal_name(&last.kind, &last.name)),
+                    shown: format!("in {named}"),
+                });
+            }
+            done.0
+        });
+        let slot = Slot {
+            unplaced: Some(placed),
+            ..slot
+        };
+        Ok(self.slot_move(slot, (&place, &found), lines))
+    }
+
+    /// The edits of a move whose node of the new tree a different statement adds: the moved
+    /// code leaves its old place, and `fill_slots` puts it into the text of that statement.
+    pub(crate) fn slot_move(&mut self, slot: Slot, (place, found): (&Place, &Found), lines: Vec<(String, usize)>) -> Done {
+        let (whole, hole) = Eval::elem_bytes(self.old_src(place), &found.site, true);
+        let hole = hole.unwrap_or(whole);
+        let delete = Edit {
+            file: place.file.clone(),
+            start: whole.0,
+            end: whole.1,
+            stmt: slot.stmt,
+            parts: vec![Part::Export(hole.0, hole.1)],
+            order: None,
+            origin: None,
+            claim: None,
+        };
+        self.slots.push(slot);
+        (vec![delete], lines)
     }
 
     /// The old declaration that a target fn of the new tree gives a body: the one old fn with
@@ -367,78 +413,99 @@ impl Eval<'_> {
         Some(*one)
     }
 
-    /// Each slot goes into the insert of the statement that adds its target: the text of the
-    /// new tree there becomes the text that the move exports. A move whose target no
-    /// statement adds is false.
+    /// Each slot goes into the text of the statement that writes the node of the new tree
+    /// around it (see `holder`): the text of the new tree there becomes the text that the move
+    /// exports. A slot with no such statement takes the edits of its move at an old place, or
+    /// its statement is false.
     pub(crate) fn fill_slots(&mut self) {
         let slots = std::mem::take(&mut self.slots);
-        let holders: Vec<Option<usize>> = slots.iter().map(|slot| self.holder(slot)).collect();
-        let fails: Vec<(usize, String)> = slots
-            .iter()
-            .zip(&holders)
-            .filter(|(_, holder)| holder.is_none())
-            .map(|(slot, _)| {
-                let message = format!(
-                    "no statement adds {}; write `add {}`: the add leaves the moved code open, and this move fills it",
-                    slot.target, slot.target
-                );
-                (slot.stmt, message)
-            })
-            .collect();
-        let edits: std::collections::BTreeSet<usize> = holders.iter().flatten().copied().collect();
-        let mut fails = fails;
-        for i in edits {
-            let mine: Vec<&Slot> = slots
-                .iter()
-                .zip(&holders)
-                .filter(|(_, holder)| **holder == Some(i))
-                .map(|(slot, _)| slot)
-                .collect();
-            let copy = self.edits[i].parts.iter().any(|part| matches!(part, Part::Copy(..)));
-            let filled = if copy { self.split_copy(i, &mine) } else { self.split(i, &mine) };
-            if !filled {
-                let holder = self.edits[i].stmt;
-                fails.extend(mine.iter().map(|slot| {
-                    (
-                        slot.stmt,
-                        format!(
-                            "the moved code has no place in {}, which statement {holder} makes: the tool cannot put it there",
-                            slot.target
-                        ),
-                    )
-                }));
-            }
-        }
-        for (stmt, message) in fails {
+        let holders: Vec<Holder> = slots.iter().map(|slot| self.holder(slot)).collect();
+        let edits: std::collections::BTreeSet<(usize, usize)> = holders.iter().flatten().copied().collect();
+        let mut fails: Vec<(usize, String)> = edits.into_iter().flat_map(|holder| self.fill(holder, (&slots, &holders))).collect();
+        let alone = slots.iter().zip(&holders).filter(|(_, holder)| holder.is_none()).map(|(slot, _)| slot);
+        let (placed, unplaced): (Vec<_>, Vec<_>) = alone.map(Slot::alone).partition(Result::is_ok);
+        fails.extend(unplaced.into_iter().filter_map(Result::err));
+        placed.into_iter().flatten().for_each(|(stmt, edits)| {
             self.edits.retain(|edit| edit.stmt != stmt);
-            self.results
-                .iter_mut()
-                .filter(|result| result.id == stmt)
-                .for_each(|result| result.outcome = crate::eval::Outcome::Fail(message.clone()));
+            self.edits.extend(edits);
+        });
+        for (stmt, message) in fails {
+            self.fail_slot(stmt, &message);
         }
     }
 
-    /// The index of the smallest insert of a different statement whose node of the new tree
-    /// holds the slot.
-    fn holder(&self, slot: &Slot) -> Option<usize> {
-        self.edits
+    /// Makes the statement of a slot false: its edits go away.
+    fn fail_slot(&mut self, stmt: usize, message: &str) {
+        self.edits.retain(|edit| edit.stmt != stmt);
+        self.results
+            .iter_mut()
+            .filter(|result| result.id == stmt)
+            .for_each(|result| result.outcome = crate::eval::Outcome::Fail(message.to_string()));
+    }
+
+    /// Puts each slot of one holder into the text of its edit. The statements whose slot has
+    /// no place there, with the message.
+    fn fill(&mut self, (i, base): (usize, usize), (slots, holders): (&[Slot], &[Holder])) -> Vec<(usize, String)> {
+        let mine: Vec<&Slot> = slots
+            .iter()
+            .zip(holders)
+            .filter(|(_, holder)| **holder == Some((i, base)))
+            .map(|(slot, _)| slot)
+            .collect();
+        // The NEW of a wrap takes the text of the new tree before its `…`, where the slot is.
+        let stmt = self.edits[i].stmt;
+        if let (Some(wrap), Some(first)) = (self.wraps.iter().find(|wrap| wrap.stmt == stmt), self.edits[i].parts.first_mut()) {
+            *first = Part::Text(wrap.before.clone());
+        }
+        let copy = self.edits[i].parts.iter().any(|part| matches!(part, Part::Copy(..)));
+        let filled = if copy { self.split_copy(i, &mine) } else { self.split((i, base), &mine) };
+        let holder = self.edits[i].stmt;
+        let message = |slot: &&Slot| {
+            format!(
+                "the moved code has no place in {}, which statement {holder} makes: the tool cannot put it there",
+                slot.target
+            )
+        };
+        if filled {
+            Vec::new()
+        } else {
+            mine.iter().map(|slot| (slot.stmt, message(slot))).collect()
+        }
+    }
+
+    /// The smallest node of the new tree that a different statement writes and that holds
+    /// the slot: an insert of a node of the new tree, or the NEW of a `wrap`. The index of the
+    /// edit and the byte of the new text where its first text part starts.
+    fn holder(&self, slot: &Slot) -> Option<(usize, usize)> {
+        let new = self.trees.new.get(&slot.file)?;
+        let holds = |file: &str, lo: usize, hi: usize| file == slot.file && lo <= slot.lo && slot.hi <= hi;
+        let inserts = self
+            .edits
             .iter()
             .enumerate()
             .filter(|(_, edit)| edit.stmt != slot.stmt)
             .filter_map(|(i, edit)| {
                 let origin = edit.origin.as_ref()?;
-                (origin.file == slot.file && origin.lo <= slot.lo && slot.hi <= origin.hi).then_some((origin.hi - origin.lo, i))
-            })
-            .min()
-            .map(|(_, i)| i)
+                holds(&origin.file, origin.lo, origin.hi).then(|| (origin.hi - origin.lo, i, new.lead_of(origin.lo, origin.hi)))
+            });
+        let wraps = self
+            .wraps
+            .iter()
+            .filter(|wrap| wrap.stmt != slot.stmt && holds(&wrap.file, wrap.lo, wrap.hi))
+            .filter_map(|wrap| {
+                let i = self.edits.iter().position(|edit| edit.stmt == wrap.stmt)?;
+                Some((wrap.hi - wrap.lo, i, new.tokens.toks[wrap.lo].start))
+            });
+        inserts.chain(wraps).min().map(|(_, i, base)| (i, base))
     }
 
-    /// Cuts the ranges of the slots out of the text of the new tree in insert `i`, and puts
-    /// the import of each move there.
-    fn split(&mut self, i: usize, slots: &[&Slot]) -> bool {
-        let Some(origin) = self.edits[i].origin.clone() else { return false };
-        let Some(new) = self.trees.new.get(&origin.file) else { return false };
-        let base = new.lead_of(origin.lo, origin.hi);
+    /// Cuts the ranges of the slots out of the text of the new tree in edit `i`, whose first
+    /// text part starts at byte `base` of the new text, and puts the import of each move
+    /// there. False when a slot is not inside that text part.
+    fn split(&mut self, (i, base): (usize, usize), slots: &[&Slot]) -> bool {
+        let Some(new) = slots.first().and_then(|slot| self.trees.new.get(&slot.file)) else {
+            return false;
+        };
         let mut cuts: Vec<(usize, usize, usize)> = slots
             .iter()
             .map(|slot| (new.lead_of(slot.lo, slot.hi) - base, new.tokens.toks[slot.hi - 1].end - base, slot.stmt))
@@ -451,6 +518,9 @@ impl Eval<'_> {
         let Part::Text(text) = self.edits[i].parts[k].clone() else {
             return false;
         };
+        if cuts.iter().any(|(_, hi, _)| *hi > text.len()) {
+            return false;
+        }
         let (mut parts, at) = cuts.iter().fold((Vec::new(), 0), |(mut parts, at), (lo, hi, stmt)| {
             parts.push(Part::Text(text.get(at..*lo).unwrap_or_default().to_string()));
             parts.push(Part::Import(*stmt));

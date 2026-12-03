@@ -319,6 +319,7 @@ impl Trees {
             whole_adds: BTreeSet::new(),
             made_items: BTreeSet::new(),
             moved_items: BTreeSet::new(),
+            item_renames: Vec::new(),
             old_files: old.texts.keys().cloned().collect(),
             new_files: new.texts.keys().cloned().collect(),
         };
@@ -409,6 +410,7 @@ impl Trees {
                 self.scan(inner);
             }
             Op::Replace { inner, .. } | Op::Rewrite { inner, .. } | Op::Wrap { inner, .. } | Op::Inline { inner, .. } => self.scan(inner),
+            Op::Rename { kind, from, to } => self.item_renames.push((kind.clone(), from.clone(), to.clone())),
             _ => {}
         }
     }
@@ -457,6 +459,7 @@ impl Trees {
             kind: kind.to_string(),
             name: name.text.clone(),
             within: Vec::new(),
+            pick: crate::renames::Pick::Any,
         })
     }
 }

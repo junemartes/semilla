@@ -85,8 +85,9 @@ fn a_run_goes_into_a_function_of_a_new_impl() {
         .not_equal("no statement adds impl { D for K }, which holds the new item: write `add impl { D for K }`");
     case("add impl { D for K }\nmove { let a = 1 + 2; … b + 1 } => { K.s(c) } to fn s").not_equal("FALSE");
     case("add impl { D for K }\nmove { let a = 1 + 2; … b + 1 } => { K.s(c) } to fn s in impl { D for P }").not_equal("FALSE");
-    // A move of the run (with no call) also finds the run in the new function.
-    case("add impl { D for K }\nmove { let a = 1 + 2; … b + 1 } to fn s in impl { D for K }\nadd { K.s(c) }").not_equal("add: FALSE");
+    // A move of the run (with no call) also finds the run in the new function, and the call
+    // takes the one gap of the block that the run leaves.
+    case("add impl { D for K }\nmove { let a = 1 + 2; … b + 1 } to fn s in impl { D for K }\nadd { K.s(c) }").equal();
 }
 
 const NAMES_OLD: &str = "pub struct Core;\npub struct RefMut;\n\nimpl Core {\n    pub fn swap(&mut self, a: usize) {\n        self.other(a);\n    }\n\n    fn other(&mut self, _a: usize) {}\n}\n\nimpl RefMut {\n    pub fn swap(&mut self, a: usize) {\n        let x = a + 1;\n        drop(x);\n    }\n}\n\nfn reserve(n: usize) -> usize {\n    n + 1\n}\n\nimpl RefMut {\n    fn reserve(&self) -> usize {\n        reserve(2)\n    }\n}\n";

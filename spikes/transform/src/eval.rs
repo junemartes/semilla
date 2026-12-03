@@ -32,6 +32,8 @@ pub(crate) struct Trees {
     /// The kind and the normal name of each item that a statement moves: its name is free
     /// at its old place, so a new item of that name there is no change of it.
     pub(crate) moved_items: BTreeSet<(String, String)>,
+    /// The kind (if the statement names one), the old name, and the new name of each `rename`.
+    pub(crate) item_renames: Vec<(Option<String>, String, String)>,
     /// The paths of each file of the old tree and of the new tree.
     pub(crate) old_files: BTreeSet<String>,
     pub(crate) new_files: BTreeSet<String>,
@@ -89,6 +91,9 @@ pub(crate) struct Eval<'a> {
     pub(crate) binds: BTreeMap<usize, Vec<String>>,
     /// The ranges of the new tree that a move into a new item fills.
     pub(crate) slots: Vec<crate::into::Slot>,
+    /// The node of the new tree that the NEW of each `wrap` writes: a move can fill a slot in
+    /// its text (a condition that comes back around the wrapped code).
+    pub(crate) wraps: Vec<crate::into::WrapNode>,
     /// The places that a move to a different file makes: the old range of the moved node and
     /// its range in the new file. A statement that names the new file finds the node there.
     pub(crate) made: Vec<Place>,
@@ -110,6 +115,7 @@ impl<'a> Eval<'a> {
             binds: BTreeMap::new(),
             hints: BTreeMap::new(),
             slots: Vec::new(),
+            wraps: Vec::new(),
             made: Vec::new(),
             deferred: Vec::new(),
         }
@@ -285,23 +291,60 @@ impl<'a> Eval<'a> {
     /// The places of the items of `name` in each place of `ctx`. The new side of the k-th item
     /// of a place is the k-th item of that name in the new side of the place.
     fn find_in(&self, name: &ScopeName, ctx: &[Place]) -> Result<Vec<Place>, String> {
-        let found: Vec<Place> = ctx.iter().flat_map(|place| self.items_of(place, name)).collect();
+        let mut found: Vec<Place> = ctx.iter().flat_map(|place| self.items_of(place, name)).collect();
+        // Inside a move or a copy, the scope can name the moved item itself.
+        if found.is_empty() {
+            found = ctx.iter().filter(|place| self.is_scope_item(place, name)).cloned().collect();
+        }
         if found.is_empty() {
             return Err(format!(
-                "no {} `{}`; the candidates: {}",
+                "no {} `{}`; the candidates: {}{}",
                 name.kind,
                 name.name.trim(),
-                self.candidates(name, ctx)
+                self.candidates(name, ctx),
+                self.new_name_hint(name)
             ));
         }
+        name.picked("in")?;
         Ok(found)
+    }
+
+    /// The name that a `rename` with the kind of the item gives to an old item: `rename fn
+    /// new => with_seed`. A plain rename can be the rename of a local name in one scope.
+    pub(crate) fn renamed(&self, name: &ScopeName) -> Option<ScopeName> {
+        let old = name.name.trim();
+        self.trees
+            .item_renames
+            .iter()
+            .find(|(kind, from, _)| from == old && kind.as_ref() == Some(&name.kind))
+            .map(|(_, _, to)| ScopeName {
+                name: to.clone(),
+                ..name.clone()
+            })
+    }
+
+    /// A hint for a name that a `rename` gives: a scope names the old item by its old name.
+    pub(crate) fn new_name_hint(&self, name: &ScopeName) -> String {
+        let shown = name.name.trim();
+        self.trees
+            .item_renames
+            .iter()
+            .find(|(kind, _, to)| to == shown && kind.as_ref() == Some(&name.kind))
+            .map_or_else(String::new, |(_, from, _)| {
+                format!(
+                    "; `{shown}` is the new name that a `rename` gives to `{} {from}`: name the old item by its old name",
+                    name.kind
+                )
+            })
     }
 
     /// The pairs of the old and the new items of `name` in one place.
     pub(crate) fn items_of(&self, place: &Place, name: &ScopeName) -> Vec<Place> {
         let old = Eval::items(self.old_src(place), &place.old, name);
+        // The new side of an old item that a `rename` renames is the item of the new name.
+        let new_name = self.renamed(name).unwrap_or_else(|| name.clone());
         let new = match (self.new_src(place), &place.new) {
-            (Some(src), Some(scope)) => Eval::items(src, scope, name),
+            (Some(src), Some(scope)) => Eval::items(src, scope, &new_name),
             _ => Vec::new(),
         };
         old.into_iter()

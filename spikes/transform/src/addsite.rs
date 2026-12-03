@@ -87,9 +87,29 @@ impl Eval<'_> {
                     kind: item.kind.to_string(),
                     name: item.name.clone(),
                     within: Vec::new(),
+                    pick: crate::renames::Pick::Any,
                 };
                 let made = (name.kind.clone(), ItemScope::normal_name(&name.kind, &name.name));
                 self.trees.made_items.contains(&made) && Eval::items(old, &place.old, &name).is_empty()
             })
+    }
+
+    /// The byte after the open bracket of the old partner of a new list, when the new list
+    /// holds only the added node (`alone`) or the old list is empty: `fn new() {}` takes
+    /// `let m = 1;` in its `{ }`, and more added nodes there take their order from the new tree.
+    pub(crate) fn open_list(
+        &self,
+        place: &Place,
+        new: &crate::source::Source,
+        (list, alone): (&semilla_syntax::rs::SyntaxNode, bool),
+    ) -> Option<usize> {
+        let old = self.old_src(place);
+        let (lo, hi) = self.old_partner(place, new, list)?;
+        let open = old
+            .tokens
+            .toks
+            .get(lo)
+            .filter(|tok| hi > lo + 1 && matches!(tok.text.as_str(), "{" | "(" | "["))?;
+        (alone || hi == lo + 2).then_some(open.end)
     }
 }

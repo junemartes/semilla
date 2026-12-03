@@ -37,6 +37,8 @@ pub(crate) struct ScopeName {
     /// `impl { D for K }`. A scope of the kind `file` is a file path: the item is at the top
     /// level of that file.
     pub(crate) within: Vec<ScopeName>,
+    /// The word `old` or `new` before the kind of a scope or of a `doc` (see `Pick`).
+    pub(crate) pick: crate::renames::Pick,
 }
 
 impl ScopeName {
@@ -46,6 +48,7 @@ impl ScopeName {
             kind: kind.to_string(),
             name: name.to_string(),
             within: Vec::new(),
+            pick: crate::renames::Pick::Any,
         }
     }
 }
@@ -146,6 +149,13 @@ pub(crate) enum Op {
     Comment {
         from: String,
         to: String,
+    },
+    /// `move comment "PART" to after { … }`: the one plain comment that holds PART goes to the
+    /// anchor, with its whole text.
+    MoveComment {
+        from: String,
+        at: Anchor,
+        line: usize,
     },
     AddFile {
         path: String,
@@ -444,6 +454,12 @@ impl Parser {
 
     /// A kind and a name: `fn get`, `impl { Display for Gauge }`.
     fn target(&self, i: usize) -> Parsed<ScopeName> {
+        let pick = match self.src.tokens.toks.get(i).map(|tok| tok.text.as_str()) {
+            Some("old") if self.src.tokens.toks.get(i + 1).is_some_and(|tok| KINDS.contains(&tok.text.as_str())) => crate::renames::Pick::Old,
+            Some("new") if self.src.tokens.toks.get(i + 1).is_some_and(|tok| KINDS.contains(&tok.text.as_str())) => crate::renames::Pick::New,
+            _ => crate::renames::Pick::Any,
+        };
+        let i = i + usize::from(pick != crate::renames::Pick::Any);
         let (kind, next) = self.name(i)?;
         if !KINDS.contains(&kind.as_str()) {
             return Err(format!("a kind expected ({}), found {}", KINDS.join(", "), self.found(i)));
@@ -458,6 +474,7 @@ impl Parser {
                 kind,
                 name,
                 within: Vec::new(),
+                pick,
             },
             end,
         ))
@@ -469,7 +486,25 @@ impl Parser {
     /// the name, the `{` opens the inner statements. An `in` with no `{` after it is a scope on
     /// each line.
     fn scoped(&self, i: usize) -> Parsed<ScopeName> {
-        let (mut target, mut next) = self.target(i)?;
+        let (target, next) = self.target(i)?;
+        self.within(target, (i, next))
+    }
+
+    /// The target of a `doc`: an item, `variant NAME` or `field NAME` with scopes, or
+    /// `file "P"` for the inner docs (`//!`) at the top of a file.
+    fn doc_target(&self, i: usize) -> Parsed<ScopeName> {
+        match self.src.tokens.toks.get(i).map(|tok| tok.text.as_str()) {
+            Some(kind @ ("variant" | "field")) => {
+                let (name, next) = self.name(i + 1)?;
+                self.within(ScopeName::plain(kind, &name), (i, next))
+            }
+            Some("file") => self.string(i + 1).map(|(path, end)| (ScopeName::plain("file", &path), end)),
+            _ => self.scoped(i),
+        }
+    }
+
+    /// The scopes after the target that starts at token `i` and ends before token `next`.
+    fn within(&self, mut target: ScopeName, (i, mut next): (usize, usize)) -> Parsed<ScopeName> {
         while self.is(next, "in") {
             let file = self.is(next + 1, "file");
             let (outer, end) = if file {
@@ -558,7 +593,7 @@ impl Parser {
                 let (inner, end) = self.inner(next)?;
                 Ok((Op::Wrap { old, new, inner }, end))
             }
-            "doc" => self.scoped(i).map(|(name, end)| (Op::Doc(name), end)),
+            "doc" => self.doc_target(i).map(|(name, end)| (Op::Doc(name), end)),
             "inline" if self.is(i, "let") => self.name(i + 1).map(|(name, end)| (Op::InlineLet(name), end)),
             "inline" => {
                 let (item, next) = self.scoped(i)?;
@@ -667,6 +702,12 @@ impl Parser {
     }
 
     fn move_op(&mut self, i: usize) -> Parsed<Op> {
+        if self.is(i, "comment") {
+            let (from, next) = self.string(i + 1)?;
+            let (at, end) = self.anchor(self.word(next, "to")?)?;
+            let line = self.line(i);
+            return Ok((Op::MoveComment { from, at, line }, end));
+        }
         if !self.is(i, "{") {
             let (name, next) = self.scoped(i)?;
             return self.move_into(Moved::Item(name), self.word(next, "to")?);

@@ -20,14 +20,10 @@ side. It also shows when a file differs. It names the equal elements, and it sho
 form only when its check accepts that form; else it names the kind of statement to write:
 
 ```
-statement 1 replace: true at "src/lib.rs" line 13
     COARSE: it pairs 3 old element(s) (…) with 4 new element(s) (…), and 1 of them have equal tokens …:
         keep: old line 14 = new line 14: `let b = a * 2;`
       a finer form (the check accepts it in place of this statement):
-        in fn depot {
-                replace { let a = g.level + 1; } => { let a = g.level + 7; }
-                replace { $keep1:stmt b } => { $keep1 let c = b; c }
-        }
+        in fn depot { replace { let a = g.level + 1; } => { let a = g.level + 7; } }
 ```
 
 - Keep equal code with a hole, also at a new depth: `rewrite { { let g = $e; $..b } } => { let g = $e; $..b }`.
@@ -63,9 +59,10 @@ step "Why the change is made." {                 // a step holds statements for 
     inline fn sum in file "src/a.rs" into { sum(v) } { inner }   // the body of old fn sum at the call
     inline let a                                 // `let a = E; f(a);` becomes `f(E);` (one use)
     rename old_name => new_name   rename fn x => y   // each name token; with a kind: the tokens that can name it
-    text "20 bits" => "26 bits"                  // a part of each comment and doc comment that holds it
-    doc fn level                                 // its doc lines become those of the new tree; equal lines stay
+    text "20 bits" => "26 bits"     // a part of each comment and doc that holds it; a line break fits a line end
+    doc fn level   doc variant A   doc field f   doc file "P"   // the doc lines (`//!` of a file) as in the new tree
     comment "part of the old text" => "// the new text"       // a whole comment; "" removes it
+    move comment "part" to before { fn b … }    // the one plain comment that holds it, whole
     file "src/a.rs", "src/b.rs" { … }            // the statements apply in these files only
     in fn get { … }   in impl { D for G } { … }   in macro m { … }   in file "P" { … }   // a scope
 }
@@ -75,6 +72,8 @@ file "Cargo.toml" changed                         // a changed file that is not 
 
 - A target, and an item of `remove`, `replace`, `doc`, `inline`, `copy`, `move fn`, takes scopes
   after its name: `fn s in impl { D for K } in file "src/b.rs"` (a target scope can be new).
+- A scope and a `doc` name an old item by its old name (`in old fn new` says it when a statement
+  adds a new `fn new`); its new side is the item of its `rename fn new => x`.
   `in file "P"` keeps the item at the top level of P when P has twins of the name.
 - With no `file`, a statement applies in each Rust file of the new tree. `replace`, `remove`,
   `move`, `copy` fit one site; `rewrite`, `add`, `rename`, `text`, `comment` fit each site.
@@ -96,6 +95,8 @@ file "Cargo.toml" changed                         // a changed file that is not 
   moves fill, an `add` takes its place from the new tree; `in` and an anchor name a moved node by its new place.
 - A trait fn that the old tree declares with `;` takes a body: `add { { … } }` in its scope, or
   `move { BODY } to fn a in trait I` (the same head, or the one decl of the name; it can move).
+- A move whose code the new tree has in code that a different statement writes (an `add` from
+  the new tree, a `wrap` NEW) fills it there. An `add` into an empty body takes its one gap.
 
 ## Patterns
 
@@ -142,9 +143,5 @@ file "Cargo.toml" changed                         // a changed file that is not 
 
 ## How to read `check`
 
-```
-statement 6 (intent line 14) add: FALSE: the node of new line 40 is at a wrong place: …   "no effect at": a site is gone
-file "src/raw.rs" DIFFERS: first token that differs: the new tree has `let` (line 1663) …
-```
-
+- `statement 6 … add: FALSE: the node of new line 40 is at a wrong place: …`; "no effect at": a site is gone.
 - "fits N sites": add tokens or narrow the scope. "DIFFERS": the result is not the new tree.
