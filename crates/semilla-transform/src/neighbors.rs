@@ -28,6 +28,9 @@ pub(crate) struct Origin {
     /// The token ranges of the node that the statement leaves open for a move (a slot): the
     /// moved code fills them, so the statement does not write them.
     pub(crate) open: Vec<(usize, usize)>,
+    /// The keys of the other elements of its list in the new tree (shared: an origin is
+    /// copied with each edit of each round).
+    pub(crate) list: std::sync::Arc<[Key]>,
 }
 
 /// The key of a list element: the token texts that name it, and its text for a message.
@@ -102,11 +105,22 @@ impl Source {
     /// The keys of the neighbors of the run of whole elements `lo..hi`, or `None` when the
     /// run is not whole elements of a list.
     pub(crate) fn neighbors(&self, lo: usize, hi: usize) -> Option<(Option<Key>, Option<Key>)> {
+        self.neighbors_in_list(lo, hi).map(|(prev, next, _)| (prev, next))
+    }
+
+    /// The keys of the neighbors of the run `lo..hi` and the keys of the other elements of
+    /// its list.
+    pub(crate) fn neighbors_in_list(&self, lo: usize, hi: usize) -> Option<(Option<Key>, Option<Key>, Vec<Key>)> {
         let list = self.list_of(lo, hi)?;
         let elems = self.elems(&list);
         let prev = elems.iter().rev().find(|elem| elem.hi <= lo).map(|elem| elem.key.clone());
         let next = elems.iter().find(|elem| elem.lo >= hi).map(|elem| elem.key.clone());
-        Some((prev, next))
+        let others = elems
+            .into_iter()
+            .filter(|elem| elem.hi <= lo || elem.lo >= hi)
+            .map(|elem| elem.key)
+            .collect();
+        Some((prev, next, others))
     }
 
     /// The run of whole list elements in a byte range of a result text: the range without a
@@ -135,7 +149,16 @@ impl Origin {
             ));
         };
         let (prev, next) = result.neighbors(lo, hi)?;
-        if (prev.as_ref(), next.as_ref()) == (self.prev.as_ref(), self.next.as_ref()) {
+        // Two neighbors with different keys are one element whose code differs (a different
+        // statement changes it, or a false statement does not) when the result list does not
+        // hold the neighbor of the new tree and the new list does not hold the neighbor of the
+        // result: that is no fact of the place. The edge of a list is in each list.
+        let list = result.list_of(lo, hi)?;
+        let keys: Vec<Key> = result.elems(&list).into_iter().map(|elem| elem.key).collect();
+        let in_result = |key: Option<&Key>| key.is_none_or(|key| keys.contains(key));
+        let in_new = |key: Option<&Key>| key.is_none_or(|key| self.list.contains(key));
+        let fits = |got: Option<&Key>, want: Option<&Key>| got == want || !(in_result(want) || in_new(got));
+        if fits(prev.as_ref(), self.prev.as_ref()) && fits(next.as_ref(), self.next.as_ref()) {
             return None;
         }
         let show = |key: Option<&Key>| key.map_or_else(|| "the edge of the list".to_string(), |key| format!("`{}`", key.shown));

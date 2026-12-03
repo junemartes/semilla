@@ -151,9 +151,13 @@ impl Eval<'_> {
         match near.fit {
             0 => format!("{head}: no token fits its first element {want}"),
             fit if fit == pattern.elems.len() => format!(
-                "{head}: all {fit} elements fit at line {} (`{}`), but the site is not a whole node of the kind of the pattern",
+                "{head}: all {fit} elements fit at line {} (`{}`), but the site is not a whole node of the kind of the pattern{}",
                 tokens.line(tokens.bytes(near.start, near.start).0),
                 tokens.short(near.start, near.at.min(tokens.toks.len()), 8),
+                src.left_out(near.start, near.at.min(tokens.toks.len()))
+                    .map_or_else(String::new, |head| format!(
+                        "; the node starts with `{head}`, which the pattern leaves out: a pattern starts at the first token of a node after its attributes and docs, so write `{head}` in it"
+                    )),
             ),
             fit => format!(
                 "{head}: the nearest fit starts at line {} (`{}`); {fit} of {} elements fit; the pattern has {want}, the tree has {}",
@@ -182,11 +186,58 @@ impl Eval<'_> {
     /// One site of a whole list element, or else of a node, or else of a run of whole list
     /// elements whose last one the pattern names by its first tokens (`fn a … fn b`).
     pub(crate) fn one_elem(&self, block: &Block, ctx: &[Place], (side, holes): (Side, Holes)) -> Result<(Pattern, Found), String> {
-        self.one(block, ctx, (side, holes, Accept::Elem)).or_else(|error| {
-            self.one(block, ctx, (side, holes, Accept::Node))
-                .or_else(|_| self.one(block, ctx, (side, holes, Accept::Head)))
-                .map_err(|_| error)
-        })
+        self.one_first(block, ctx, (side, holes), &[Accept::Elem, Accept::Node, Accept::Head])
+    }
+
+    /// Exactly one site: the first kind of `accepts` that fits gives the form of the site.
+    /// The syntax kind of a fit is the kind of the outermost node with its tokens (see
+    /// `outer_kind`). Two fits on nodes of one syntax kind are two sites, whatever list holds them: a fit of
+    /// a later kind that does not overlap a fit of the first kind and has the syntax kind of
+    /// such a fit is one more site. So an expression that is the tail of one block and the
+    /// value of a `let` in an other block fits two sites; a use-list element `A` and a path
+    /// `A` in a type are different kinds of node.
+    pub(crate) fn one_first(
+        &self,
+        block: &Block,
+        ctx: &[Place],
+        (side, holes): (Side, Holes),
+        accepts: &[Accept],
+    ) -> Result<(Pattern, Found), String> {
+        let mut error = None;
+        let hit = accepts.iter().find_map(|accept| {
+            self.search(block, ctx, (side, holes, *accept))
+                .map_err(|text| error.get_or_insert(text).clone())
+                .ok()
+                .map(|hit| (*accept, hit))
+        });
+        let Some((first, (pattern, mut found))) = hit else {
+            return Err(error.unwrap_or_default());
+        };
+        let file = |f: &Found| (&ctx[f.place].file, &ctx[f.place].new_file);
+        let same = |a: &Found, b: &Found| file(a) == file(b) && a.site.lo < b.site.hi && b.site.lo < a.site.hi;
+        let later = accepts.iter().skip_while(|accept| **accept != first).skip(1);
+        let kind = |f: &Found| self.src(&ctx[f.place], side).map(|(src, _)| src.outer_kind(f.site.lo, f.site.hi));
+        let kinds: Vec<_> = found.iter().map(kind).collect();
+        let more: Vec<Found> = later
+            .filter_map(|accept| self.search(block, ctx, (side, holes, *accept)).ok())
+            .flat_map(|(_, sites)| sites)
+            .filter(|site| kinds.contains(&kind(site)))
+            .collect();
+        let all = more.into_iter().fold(found.clone(), |mut all, site| {
+            if !all.iter().any(|seen| same(seen, &site)) {
+                all.push(site);
+            }
+            all
+        });
+        if all.len() == 1 {
+            return Ok((pattern, found.remove(0)));
+        }
+        Err(format!(
+            "the pattern of line {} fits {} sites, at {}; add tokens to it, or use `rewrite` for each site",
+            block.line,
+            all.len(),
+            self.show_lines(ctx, &all, side)
+        ))
     }
 
     fn pair(

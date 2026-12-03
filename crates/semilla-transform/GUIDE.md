@@ -88,7 +88,7 @@ file "Cargo.toml" changed                         // a changed file that is not 
 - With no anchor, the node goes where the new tree has it: after the old partner of its
   neighbor (the item of the same name, or the one equal node in the parent item), and the
   result must have it between its neighbors of the new tree.
-- A changed or twin neighbor does not fix the place of an `add`: give `after { OLD }`. A run
+- A changed or twin neighbor does not fix the place of an `add` (also in code that a move fills): give `after { OLD }`. A run
   that moves into a fn takes a changed neighbor by index. A new neighbor needs a true statement.
 - `add fn level` is false when the old tree has `fn level` and no statement renames or moves it.
 - A site inside an item that a statement adds whole is no site of an `add`. In a new file that
@@ -109,7 +109,8 @@ file "Cargo.toml" changed                         // a changed file that is not 
   brackets where it starts; it can run into later items or statements. A pattern that starts
   or ends with `…` fits only whole nodes or whole list elements. The sites are the smallest
   fits: a fit that holds a different fit is no site, unless that fit lies in one hole of it.
-- A site that starts after the attributes and docs of an item grows to the whole item. A hole
+- A site that starts after the attributes and docs of an item grows to the whole item; write
+  its visibility (`pub(crate) fn a …`). A fit as an element and a fit as a node of one kind are two sites. A hole
   that occurs two times binds equal text: `g($x, $x)` fits `g(c, c)`, not `g(a, b)`.
 - A pattern that ends with `;` fits only whole statements or items. An end `…` is not empty; an end
   `$..x` takes up to a list element end. A token fits a whole token only (not the `&` of `&&`).
