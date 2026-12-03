@@ -53,6 +53,15 @@ pub(crate) fn place(tcx: TyCtxt<'_>, span: rustc_span::Span) -> Option<(String, 
     Some((crate::workspace_path(path), position.line, position.col.0))
 }
 
+/// [R139-2] The lines of the outermost macro call of the expansion of a span: the file, the line
+/// of its first token, and the line of its last token, in a real file of the local crate.
+pub(crate) fn lines(tcx: TyCtxt<'_>, span: rustc_span::Span) -> Option<(String, usize, usize)> {
+    let site = span.source_callsite();
+    let (file, first, _) = place(tcx, span)?;
+    let last = tcx.sess.source_map().lookup_char_pos(site.hi()).line;
+    Some((file, first, last))
+}
+
 /// Reads the items after the macro expansion. Call it before the compiler lowers the syntax
 /// tree. The `public` value is not known at this time: [`finish`] sets it.
 pub(crate) fn collect(tcx: TyCtxt<'_>) -> Vec<(Option<LocalDefId>, MadeItem)> {

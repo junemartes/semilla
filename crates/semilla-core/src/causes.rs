@@ -55,6 +55,15 @@ pub struct CompiledDifference {
     /// (compiled code that changes with no edit at its place, R92.4-1).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub indirect_parts: Vec<String>,
+    /// [R139-1] [R139-2] The places of the body from the records of the driver: the lines of its
+    /// definition on each side where it is, and the lines of the outermost macro call of a body
+    /// from a macro expansion.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub places: Vec<crate::treejudge::Lines>,
+    /// [R139-3] The changed definitions that the body names by reference, each with a compiled
+    /// difference of its own (the links of the chain of R128-4).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub named: Vec<String>,
 }
 
 impl CompiledDifference {
@@ -246,7 +255,7 @@ mod tests {
             class,
             causes: causes.iter().map(|cause| (*cause).to_string()).collect(),
             by: by.into(),
-            indirect_parts: Vec::new(),
+            ..CompiledDifference::default()
         }
     }
 

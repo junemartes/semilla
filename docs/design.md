@@ -16871,3 +16871,64 @@ The tree137 cases keep their texts, except the note of the step: it names the re
 - Pass B with the pairs as its body pairing (a `move` and a `rename` give the pairs of bodies), and the public API line by the compiler for each statement.
 - The MCP tools and the local UI as a view of the form.
 - A prediction that fills a tree intent file.
+
+## 139. Integration part 2b: the place of a body from the compiler, code that a macro makes, and the cause of an indirect difference
+
+Date: 2026-12-03.
+
+**The defect of part 2.** On 7 real pull requests, the map check of a tree step had 190 mismatches. With the map of Semilla, the same steps had 0. The cause was the lookup of the lines of a body: the judgment took the item of the syntax tree whose path was the name of the body with no generic arguments, on the new side first. A name such as `<(I, usize) as Stream>::next_token` or `entry::<impl IndexMapCore<K, V>>::entry` names no item, and the fallback took an item of the new tree at the line of an old body.
+
+### 139.1 The mechanisms of the 190 mismatches
+
+| mechanism | count | pull requests |
+|---|---|---|
+| A body that a macro makes: its place is in the macro definition, and the call is in added code | 121 | 105 (a call of a function-like macro of the crate in a new test file), 16 (a local `macro_rules!` in a test file) |
+| A body of an impl with generic arguments (a tuple self type) or of an impl in a different module than its type; the body is only on the old side (it moves or goes away) | 31 | 30 (the impls of `(I, usize)` move to a new file), 1 (`entry` moves to `Entry::new`) |
+| The cause has no lines: the expansion of a macro of a test library reads `env!` with the path of the build folder, and the two builds have two folders; the cause rule names the entry of the body itself, no changed definition | 38 | pull request 7 |
+
+### 139.2 The definitions as built
+
+1. [R139-1] **The place of a body is a fact of the compiler.** The places of a body are the lines of the span of its definition that the record of the driver gives (`span.line_start`, `span.line_end` of each N0 record), on each side where the body has a record. The merge of the comparisons gives each comparison its places (`BodyComparison::places`), and the compiled difference of the body has them (`CompiledDifference::places`). The judgment has no lookup by name: a difference with no place is a mismatch with the text "the records of the driver give no place for the body".
+2. [R139-2] **A body that a macro makes has its places from the record of the expanded code.** The driver writes, for a body from a macro expansion, the file, the first line, and the last line of the outermost macro call (`span.call`, from the source call site of the span). The places of such a body are the lines of the call and the lines of its span (the tokens of the macro definition, when the definition is in the workspace). A compiled difference belongs to the statements of the pairs inside one of these places; with no such pair, to the statements of the smallest pairs that hold one of them. So a pair in the input of the call owns a body when the input changes, and a pair in the definition owns it when the definition changes. The rule is the same for each macro (`macro_rules!`, a derive, an attribute macro, a function-like procedural macro).
+3. [R139-3] **A cause is a changed definition with a pair.** Each compiled difference lists the changed definitions that its body names (`CompiledDifference::named`): the links of the chain of R128-4 and the def paths of the symbols of its changed MIR elements. An indirect difference with no pair at its places, and a difference with no class whose body names a changed definition, belong to the statements that the walk over these definitions reaches: the first definition on each way with a pair at its places (by definitions 1 and 2) gives its statements. A changed definition with no compiled difference of its own (a type) keeps the entries of the existing cause rules, and their pairs. A way that ends at a definition with no pair and no further definition is a mismatch that names the definition and its lines: "no pair of the intent file is in a changed definition that the body names: `NAME` (FILE:FIRST-LAST)".
+
+The output of a mismatch and of each other line of the judgment keeps the form of R138-7.
+
+### 139.3 The cases
+
+The group `tree139/` (13 cases, each accepted, each with the command `verify`). The result on the binary of part 2 is in parentheses.
+- Definition 1: `generic_impl` (a method of `impl<T: Copy> Holder<T>`; the same), `impl_other_module` (a method of an impl in a different module than its type goes away with the impl: the body is in the statement of the removal; part 2: the statement of a different edit at the same line of the new tree), `two_trait_impls` (the same), `closure_in_method` (the same).
+- Definition 2: `macro_input` (the input of a `macro_rules!` call changes: the made body is in the statement at the call; part 2: indirect), `macro_definition` (the same), `derive_field` (three derived bodies in the statement that adds the field; the same), `macro_two_fns` (one of two made functions changes: only it, in the statement; part 2: indirect).
+- Definition 3: `cause_other_file` (the same), `cause_made_by_macro` (the cause is a function that a macro makes: indirect with the statement in the macro; part 2: a mismatch).
+- Definition 4 (controls for the next part): `move_method_file` (a method moves to an impl in a different file with equal compiled code: `code equal`), `rename_and_edit` (a rename and an edit: one body in the two statements), `swap_names` (two functions swap their names: Semilla pairs the bodies by name, so the two bodies differ; the pairs say that they are equal).
+
+### 139.4 The open set
+
+The check of the 7 real pull requests (each one a full step with its newest tree intent file, then `semilla status --wait --verbose`):
+
+| pull request | compiled differences | mismatches before | mismatches after |
+|---|---|---|---|
+| pull request 1 | 126 | 105 | 0 |
+| pull request 2 | 8 | 0 | 0 |
+| pull request 3 | 109 | 1 | 0 |
+| pull request 4 | 51 | 16 | 0 |
+| pull request 5 | 415 | 0 | 0 |
+| pull request 6 | 9 | 0 | 0 |
+| pull request 7 | 349 | 68 | 38 |
+
+The count of the compiled differences of each pull request does not change: the definitions change only the statement of a difference. The 38 that stay are the third mechanism of 139.1.
+
+### 139.5 Limits
+
+- A pair in the input of a macro call owns each body that the call makes: the place of a body at the call is the whole call, not the tokens of its own input.
+- The span of a body from a macro of a crate outside the workspace names a file outside the workspace; only the call is a place.
+- A changed definition with no record (a type, a field) is a cause through the entries of the existing cause rules: the pairs that share the most lines with the lines of the entry.
+- The 38 differences of the build folder path stay mismatches: no statement and no changed definition causes them.
+- Group 1 of this part is not built: under a tree step, Semilla's own syntax match still pairs the bodies of pass B (the rename rule), makes the facts whose compare results the judgment counts, names the spotlights, and makes the change tree of `verify`.
+
+### 139.6 The next parts
+
+- The pairs of two bodies from the pairs of the intent file (a `move`, a `rename`, a `copy`), with no rename rule and no similarity rule of Semilla for a tree step.
+- The judgment in bodies and compiled differences, not in facts; the spotlights by statement and body; the result line in statements.
+- The change tree of `verify` from the intent file.
+- A judgment line for a statement with no pair; an error for `semilla fact` on a tree step; the public API line by the compiler.

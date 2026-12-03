@@ -1,0 +1,90 @@
+note: a struct with derives gets a field: the compiled differences of the derived bodies belong to the statement that adds the field
+must_match: accepted: step 0
+exit: 0
+command: verify
+=== both Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+=== both .gitignore
+/.semilla/
+=== old src/lib.rs
+#[derive(Debug, Clone, PartialEq)]
+pub struct Point {
+    pub x: u32,
+}
+
+pub fn same(a: &Point, b: &Point) -> bool {
+    a == b
+}
+=== new src/lib.rs
+#[derive(Debug, Clone, PartialEq)]
+pub struct Point {
+    pub x: u32,
+    pub y: u32,
+}
+
+pub fn same(a: &Point, b: &Point) -> bool {
+    a == b
+}
+=== new .semilla/intent/step.intent
+step "Give the point a second axis." {
+    in struct Point { add { pub y: u32, } }
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (<TIME>)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 1 (own tokens 1); groups 0; added 1; removed 0; moved 0; copied 0
+  changed lines by unit: added 1; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 1 statements (add 1); lines: new 0, removed 0, changed -0 +1, moved 0, copied 0
+flags: none
+
+contents:
+step "Give the point a second axis."
+  [1] add { pub y: u32, }  (changed -0 +1)
+
+step "Give the point a second axis."
+  in struct Point
+    [1] add { pub y: u32, }
+        src/lib.rs:1-4 -> 1-5 struct Point
+             2  pub struct Point {
+             3      pub x: u32,
+        +    4      pub y: u32,
+             5  }
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 1 statements (add 1); lines: new 0, removed 0, changed -0 +1, moved 0, copied 0
+  flags: none
+  contents:
+  step "Give the point a second axis."
+    [1] add { pub y: u32, }  (changed -0 +1)
+  remaining diff: 0 hunk(s), 0 of 1 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] code different (1 fact); compiled differences in 3 bodies:
+        `<shop::Point as core::clone::Clone>::clone` (src/lib.rs:1): graph changes: +1 call, +2 arrows, −1 arrow; no edit in the body; MIR changes; the expansion of derive `Clone` changes (semilla expand src/lib.rs:1 --step 0)
+        `<shop::Point as core::cmp::PartialEq>::eq` (src/lib.rs:1): graph changes: +1 branch, +3 arrows, −1 arrow; no edit in the body; MIR changes; the expansion of derive `PartialEq` changes (semilla expand src/lib.rs:1 --step 0)
+        `<shop::Point as core::fmt::Debug>::fmt` (src/lib.rs:1): same structure: 1 changed call target; no edit in the body; MIR changes; the expansion of derive `Debug` changes (semilla expand src/lib.rs:1 --step 0)
+  map check: 3 compiled difference(s): 3 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+result: accepted · 1 step · 0 facts · 0 claims
+
+~ workspace   (2 other)
+└─ ~ crate shop   (2 other)
+   ├─ ~ struct Point
+   └─ + field Point.y
+

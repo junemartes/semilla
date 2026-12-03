@@ -1,9 +1,10 @@
-//! [R138-2] [R138-5] The form of each stored step with a tree intent file in the result of a
-//! check (design 138). A reader checks such a step from what is stored: the two trees and the
-//! text of the file. The check of the library runs again on them. Its result line, the frame of
+//! [R138-2] [R138-5] [R139-1] The form of each stored step with a tree intent file in the result
+//! of a check (design 138, 139). A reader checks such a step from what is stored: the two trees and
+//! the text of the file. The check of the library runs again on them. Its result line, the frame of
 //! its review view, and the judgment of each statement (the compiled level, given to the
-//! statements by the pairs of the check) replace the typed result of the step: the step has no
-//! fact, no typed statement, no proposal, and no map of Semilla.
+//! statements by the pairs of the check at the places that the records of the driver give each
+//! body) replace the typed result of the step: the step has no fact, no typed statement, no
+//! proposal, and no map of Semilla.
 
 use std::collections::BTreeMap;
 
@@ -11,7 +12,6 @@ use anyhow::{Context, Result, bail};
 use semilla_core::treeform::TreeForm;
 use semilla_core::treejudge::{Judge, Lines, PairPlaces};
 use semilla_core::{ChangeSet, IntentFile, Step, StepReport};
-use semilla_syntax::Workspace;
 
 use super::App;
 
@@ -42,14 +42,8 @@ impl App {
             return Ok(false);
         };
         let (mut form, pairs) = self.tree_form(step, file)?;
-        let bodies = self.body_lines(step, report)?;
         form.changed_lines = report.changed_lines;
-        form.judgment = Judge {
-            report,
-            pairs: &pairs,
-            bodies: &bodies,
-        }
-        .judgment();
+        form.judgment = Judge { report, pairs: &pairs }.judgment();
         *report = TreeStep { report }.reduced(form);
         Ok(true)
     }
@@ -88,19 +82,6 @@ impl App {
         let checked = (form, pairs.iter().filter_map(TreeStep::places).collect());
         self.tree_forms.0.insert(key, checked.clone());
         Ok(checked)
-    }
-
-    /// The lines of the body of each compiled difference of a step, by its place.
-    fn body_lines(&mut self, step: &Step, report: &StepReport) -> Result<BTreeMap<String, Lines>> {
-        let Some(compiled) = &report.compiled else {
-            return Ok(BTreeMap::new());
-        };
-        let sides = [self.shared_workspace(&step.tree_after)?, self.shared_workspace(&step.tree_before)?];
-        Ok(compiled
-            .differences
-            .iter()
-            .filter_map(|difference| Some((difference.place.clone(), TreeStep::body(&sides, &difference.body, &difference.place)?)))
-            .collect())
     }
 }
 
@@ -152,66 +133,5 @@ impl TreeStep<'_> {
             statements,
             places: side(true, &pair.old).into_iter().chain(side(false, &pair.new)).collect(),
         })
-    }
-
-    /// The name of a body with no generic arguments: `a::B::<'a, K>::f` gives `a::B::f`.
-    fn plain_name(name: &str) -> String {
-        let (mut out, mut depth) = (String::new(), 0usize);
-        name.split_inclusive(['<', '>']).for_each(|part| {
-            let opens = part.ends_with('<') && part.ends_with("::<");
-            let text = part.strip_suffix("::<").unwrap_or(part);
-            if depth == 0 {
-                out.push_str(text);
-            }
-            depth = match (opens || (depth > 0 && part.ends_with('<')), part.ends_with('>')) {
-                (true, _) => depth + 1,
-                (false, true) if depth > 0 => depth - 1,
-                _ => depth,
-            };
-        });
-        out
-    }
-
-    /// The lines of a body by its name and its place (`FILE:LINE` on the new side, else on
-    /// the old side): the smallest item of the file whose lines hold the line and whose path is
-    /// the name of the body or a part of it; with no such item, the smallest item of the new
-    /// side whose lines hold the line.
-    fn body(sides: &[std::sync::Arc<Workspace>; 2], name: &str, place: &str) -> Option<Lines> {
-        let plain = TreeStep::plain_name(name);
-        let name = plain.as_str();
-        let (file, line) = place.rsplit_once(':')?;
-        let line: usize = line.parse().ok()?;
-        let pick = |side: &Workspace, old: bool, named: bool| {
-            side.items
-                .values()
-                .filter(|item| item.file == file && item.line_start <= line && line <= item.line_end)
-                .filter(|item| !named || name == item.path || name.starts_with(&format!("{}::", item.path)))
-                .min_by_key(|item| item.line_end - item.line_start)
-                .map(|item| Lines {
-                    old,
-                    file: file.to_string(),
-                    first: item.line_start,
-                    last: item.line_end,
-                })
-        };
-        pick(&sides[0], false, true)
-            .or_else(|| pick(&sides[1], true, true))
-            .or_else(|| pick(&sides[0], false, false))
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::TreeStep;
-
-    #[test]
-    fn the_plain_name_of_a_body_has_no_generic_arguments() {
-        assert_eq!(
-            TreeStep::plain_name("indexmap::map::core::RefMut::<'a, K, V>::swap_indices"),
-            "indexmap::map::core::RefMut::swap_indices"
-        );
-        assert_eq!(TreeStep::plain_name("a::B::<Vec<u8>, C>::f::{closure#0}"), "a::B::f::{closure#0}");
-        // Negative: a name with no generic arguments stays.
-        assert_eq!(TreeStep::plain_name("shop::total"), "shop::total");
     }
 }

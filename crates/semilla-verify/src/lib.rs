@@ -123,6 +123,11 @@ pub struct BodyComparison {
     /// The byte range of the body in the file of `span`, in the file as written (design 40.2).
     /// `None` for a body from a macro expansion and for an old record.
     pub range: Option<(usize, usize)>,
+    /// [R139-1] [R139-2] The places of the body from the records of the driver: the lines of its
+    /// definition on each side where it is, and, for a body from a macro expansion, the lines of
+    /// the outermost macro call. Empty: no record gives a place.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub places: Vec<semilla_core::treejudge::Lines>,
     /// The MIR elements that differ, for a body that is `Different` (design 40.3). `None`: no
     /// element data, and each edit of the body keeps the rule of design 38 (the doubt rule).
     pub elements: Option<MirDiff>,
@@ -248,6 +253,16 @@ pub struct MirDiff {
         deserialize_with = "shared_tables::deserialize"
     )]
     pub graph_tables: Vec<std::sync::Arc<MirTable>>,
+}
+
+impl MirDiff {
+    /// [R139-3] The def paths of the symbols that the changed elements of the two sides name.
+    pub(crate) fn symbol_paths(&self) -> impl Iterator<Item = &str> {
+        self.old
+            .iter()
+            .chain(&self.new)
+            .flat_map(|element| element.symbols.iter().map(|symbol| symbol.path.as_str()))
+    }
 }
 
 /// True if the list of the tables of the graph compare is not in the serde form: the output form,

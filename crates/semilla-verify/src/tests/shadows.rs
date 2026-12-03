@@ -200,6 +200,7 @@ pub(super) fn a_condition_with_the_name() {
         equal_in: Vec::new(),
         stopped: stopped.iter().map(std::string::ToString::to_string).collect(),
         range: None,
+        places: Vec::new(),
         elements: None,
     };
     let report = run_derived_with(

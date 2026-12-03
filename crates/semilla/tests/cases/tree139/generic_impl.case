@@ -1,0 +1,119 @@
+note: a method in an impl with generic arguments changes: its compiled difference belongs to the statement in its body; the method of the other impl keeps its result
+must_match: accepted: step 0
+exit: 0
+command: verify
+=== both Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+=== both .gitignore
+/.semilla/
+=== old src/lib.rs
+pub struct Holder<T>(pub T);
+
+impl<T: Copy> Holder<T> {
+    pub fn get(&self) -> T {
+        self.0
+    }
+
+    pub fn twice(&self) -> (T, T) {
+        (self.0, self.0)
+    }
+}
+
+impl Holder<u8> {
+    pub fn wide(&self) -> u16 {
+        self.0 as u16
+    }
+}
+=== new src/lib.rs
+pub struct Holder<T>(pub T);
+
+impl<T: Copy> Holder<T> {
+    pub fn get(&self) -> T {
+        self.0
+    }
+
+    pub fn twice(&self) -> (T, T, T) {
+        (self.0, self.0, self.0)
+    }
+}
+
+impl Holder<u8> {
+    pub fn wide(&self) -> u16 {
+        self.0 as u16
+    }
+}
+=== new .semilla/intent/step.intent
+step "Give three copies." {
+    in fn twice {
+        replace { (T, T) } => { (T, T, T) }
+        replace { (self.0, self.0) } => { (self.0, self.0, self.0) }
+    }
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (<TIME>)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 3 (own tokens 2); groups 0; added 0; removed 0; moved 0; copied 0
+  changed lines by unit: one to one 4; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 2 statements (replace 2); lines: new 0, removed 0, changed -2 +2, moved 0, copied 0
+flags: none
+
+contents:
+step "Give three copies."
+  [1] replace { (T, T) } => { (T, T, T) }  (changed -2 +2)
+  [2] replace { (self.0, self.0) } => { (self.0, self.0, self.0) }  (see [1])
+
+step "Give three copies."
+  in fn twice
+    [1] replace { (T, T) } => { (T, T, T) }
+        by [1], [2]
+        src/lib.rs:8-10 -> 8-10 impl Holder<T> > fn twice
+        -    8  pub fn twice(&self) -> (T, T) {
+        -    9      (self.0, self.0)
+        +    8  pub fn twice(&self) -> (T, T, T) {
+        +    9      (self.0, self.0, self.0)
+            10  }
+    [2] replace { (self.0, self.0) } => { (self.0, self.0, self.0) }
+        see [1]: src/lib.rs:9
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 2 statements (replace 2); lines: new 0, removed 0, changed -2 +2, moved 0, copied 0
+  flags: none
+  contents:
+  step "Give three copies."
+    [1] replace { (T, T) } => { (T, T, T) }  (changed -2 +2)
+    [2] replace { (self.0, self.0) } => { (self.0, self.0, self.0) }  (see [1])
+  remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] code different (2 facts); compiled differences in 1 body:
+        `shop::Holder::<T>::twice` (src/lib.rs:8): same graph (the edit keeps the control flow); MIR changes
+    [2] code different (2 facts); compiled differences in 1 body:
+        `shop::Holder::<T>::twice` (src/lib.rs:8): same graph (the edit keeps the control flow); MIR changes
+  map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+result: accepted · 1 step · 0 facts · 0 claims
+
+~ workspace   (2 other)
+└─ ~ crate shop   (2 other)
+   └─ ~ struct Holder   (2 other)
+      └─ ~ fn twice   (2 other)
+         ├─ ~ sig: fn twice (& self) -> (T , T , T)   (1 other)
+         │  └─ ~ ret: -> (T , T , T)
+         └─ ~ tail: (self . 0 , self . 0 , self . 0)   ⟦(self.0, self.0)⟧→⟦(self.0, self.0, self.0)⟧
+

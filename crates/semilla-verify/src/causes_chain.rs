@@ -62,6 +62,39 @@ impl Link {
     }
 }
 
+/// [R139-3] The changed definitions that each body names: the targets of the links of the chain,
+/// and the def paths of the symbols of its changed MIR elements (the compiler names each one).
+pub(super) struct Named<'d> {
+    links: &'d BTreeMap<String, Vec<Link>>,
+    symbols: BTreeMap<&'d str, BTreeSet<&'d str>>,
+}
+
+impl<'d> Named<'d> {
+    pub(super) fn new(links: &'d BTreeMap<String, Vec<Link>>, bodies: &'d [crate::BodyComparison]) -> Named<'d> {
+        Named {
+            links,
+            symbols: bodies
+                .iter()
+                .map(|body| (body.name.as_str(), body.elements.iter().flat_map(crate::MirDiff::symbol_paths).collect()))
+                .collect(),
+        }
+    }
+
+    /// The changed definitions that the body names, other than the body itself, sorted.
+    pub(super) fn of(&self, body: &str) -> Vec<String> {
+        let names: BTreeSet<&str> = self
+            .links
+            .get(body)
+            .into_iter()
+            .flatten()
+            .map(|link| link.target.as_str())
+            .chain(self.symbols.get(body).into_iter().flatten().copied())
+            .filter(|name| *name != body)
+            .collect();
+        names.into_iter().map(str::to_string).collect()
+    }
+}
+
 /// The first-pass differences of a step by the name of the body, and the changed definitions that
 /// each body names by reference.
 pub(super) struct Chain<'d> {

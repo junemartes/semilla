@@ -13,6 +13,7 @@ fn found(body: &str, class: CauseClass, causes: &[&str], by: &str) -> CompiledDi
         causes: causes.iter().map(|cause| (*cause).to_string()).collect(),
         by: by.into(),
         indirect_parts: Vec::new(),
+        ..CompiledDifference::default()
     }
 }
 

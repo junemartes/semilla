@@ -560,6 +560,7 @@ impl Causes<'_> {
         let mut found = CompiledDifference {
             body: body.name.clone(),
             place,
+            places: body.places.clone(),
             ..CompiledDifference::default()
         };
         // [R124-3] An edit in a body with an equal MIR text changes none of its own code: the
@@ -734,7 +735,14 @@ pub(crate) fn apply(input: &crate::StepInput, outcome: &mut crate::StepOutcome) 
     // definitions that it names, through their own chains.
     let links: BTreeMap<String, Vec<chain::Link>> = differences.iter().map(|found| (found.body.clone(), causes.links(&found.body))).collect();
     let chain = chain::Chain::new(&differences, &links);
-    let differences: Vec<CompiledDifference> = differences.iter().map(|found| chain.apply(found)).collect();
+    let named = chain::Named::new(&links, &outcome.bodies);
+    let differences: Vec<CompiledDifference> = differences
+        .iter()
+        .map(|found| CompiledDifference {
+            named: named.of(&found.body),
+            ..chain.apply(found)
+        })
+        .collect();
     let compiled = CompiledCauses {
         differences,
         ..CompiledCauses::default()

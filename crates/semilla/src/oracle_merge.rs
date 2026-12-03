@@ -3,6 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use semilla_core::treejudge::Lines;
 use semilla_verify::{BodyComparison, BodyStatus};
 
 use super::{BodyKey, PreparedSets, SetState, changed_consts, changed_glue, changed_layouts, combine, graph_pair, mir_diff, target_files};
@@ -20,6 +21,31 @@ pub(super) fn body_ranges(prepared: &PreparedSets) -> BTreeMap<(String, (String,
         }
     }
     ranges
+}
+
+/// [R139-1] [R139-2] The places of each body by its name, from the N0 records of the two trees:
+/// the lines of the span of its definition on each side, and, for a body from a macro expansion,
+/// the lines of the outermost macro call.
+pub(super) fn body_places(prepared: &PreparedSets) -> BTreeMap<String, Vec<Lines>> {
+    let mut places: BTreeMap<String, BTreeSet<Lines>> = BTreeMap::new();
+    let sides = prepared
+        .iter()
+        .flat_map(|(state, _)| [(true, &state.sides.before), (false, &state.sides.after)]);
+    sides
+        .flat_map(|(old, levels)| levels.get("n0").into_iter().flatten().map(move |record| (old, record)))
+        .filter_map(|(old, record)| Some((old, record, record.span.as_ref()?)))
+        .for_each(|(old, record, span)| {
+            let lines = |(file, first, last): (&str, usize, usize)| Lines {
+                old,
+                file: file.to_string(),
+                first,
+                last,
+            };
+            let own = lines((&span.file, span.line_start, span.line_end));
+            let call = span.call.as_ref().map(|(file, first, last)| lines((file, *first, *last)));
+            places.entry(record.name.clone()).or_default().extend(std::iter::once(own).chain(call));
+        });
+    places.into_iter().map(|(name, lines)| (name, lines.into_iter().collect())).collect()
 }
 
 /// The place of each source body of a name with more than one (R61.14-1), and the one file of
@@ -117,13 +143,19 @@ pub(super) struct Merged {
     /// The control flow graphs of each body, for each configuration (design 60).
     graphs: BTreeMap<BodyKey, Vec<semilla_verify::flow::GraphPair>>,
     ranges: BTreeMap<(String, (String, usize)), (usize, usize)>,
+    /// [R139-1] The places of each body by its name (see [`body_places`]).
+    places: BTreeMap<String, Vec<Lines>>,
     /// The keys of a name of `two_files` with no source file: no span (see `KeyOf::key`).
     no_file: BTreeSet<BodyKey>,
 }
 
 impl Merged {
-    pub(super) fn new(ranges: BTreeMap<(String, (String, usize)), (usize, usize)>) -> Merged {
-        Merged { ranges, ..Merged::default() }
+    pub(super) fn new(ranges: BTreeMap<(String, (String, usize)), (usize, usize)>, places: BTreeMap<String, Vec<Lines>>) -> Merged {
+        Merged {
+            ranges,
+            places,
+            ..Merged::default()
+        }
     }
 
     /// Adds the comparisons of one configuration.
@@ -261,7 +293,9 @@ impl Merged {
                 let (name, place) = key;
                 let span = place.or_else(|| self.spans.get(&name).filter(|_| by_name).cloned());
                 let range = span.as_ref().and_then(|span| self.ranges.get(&(name.clone(), span.clone())).copied());
+                let places = self.places.get(&name).cloned().unwrap_or_default();
                 BodyComparison {
+                    places,
                     graphs,
                     span,
                     status,
