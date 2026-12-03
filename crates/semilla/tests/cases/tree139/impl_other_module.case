@@ -111,6 +111,7 @@ step 0  "the change"
               − entry (src/lib.rs:-15)
               − arrow entry (src/lib.rs:-15) → return (src/lib.rs:-17)
               − return (src/lib.rs:-17)
+        public API: `shop::b::<impl shop::a::Cart>` changes, and a different crate can use it (in `shop::b::<impl shop::a::Cart>::make`)
     [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `shop::start` (src/lib.rs:15): graph changes: −1 call, +1 arrow, −2 arrows; MIR changes
               − call `shop::b::<impl shop::a::Cart>::make` (src/lib.rs:-22)
@@ -123,17 +124,12 @@ step 0  "the change"
 
 result: accepted · 1 step · 2 statements
 
-~ workspace   (4 other)
-└─ ~ crate shop   (4 other)
-   ├─ ~ mod b   (2 other)
-   │  ├─ ~ crate   (1 other)
-   │  │  └─ ~ a   (1 other)
-   │  │     └─ ~ Cart   (1 other)
-   │  │        └─ − fn make
-   │  └─ ~ impl crate   (1 other)
-   │     └─ ~ a   (1 other)
-   │        └─ − impl Cart
-   └─ ~ fn start   (2 other)
-      ├─ + S0: let cart = a :: Cart { items : 2 } ;
-      └─ + tail: cart . count ()
+~ change set
+└─ ~ step 0 "Make the cart in place."
+   ├─ ~ [1] remove { impl crate::a::Cart { … } }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   │  ├─ ~ changed src/lib.rs:13-19 mod b -> src/lib.rs:13-13 mod b
+   │  └─ − removed src/lib.rs:14-18 impl crate::a::Cart
+   └─ ~ [2] replace { a::Cart::make(2).count() } => { let cart = a::Cart { items: 2 }; cart.count() }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:21-23 fn start -> src/lib.rs:15-18 fn start
+      └─ ~ group src/lib.rs:22-22 expr `a::Cart:: …` -> src/lib.rs:16-16 stmt `let cart = a:: …`, src/lib.rs:17-17 expr `cart.count()`
 

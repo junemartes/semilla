@@ -74,7 +74,9 @@ step 0  "the change"
 
 result: accepted · 1 step · 1 statement
 
-~ workspace   (1 other)
-└─ ~ crate depot   (1 other)
-   └─ ~ fn write
+~ change set
+└─ ~ step 0 "Mark the example of `write` as `no_run`."
+   └─ ~ [1] doc fn write   (no code: no pair of the statement is in Rust code)
+      ├─ ~ changed src/lib.rs:1-8 fn write -> src/lib.rs:1-8 fn write
+      └─ ~ changed src/lib.rs:3-3 doc `/// ```` -> src/lib.rs:3-3 doc `/// ```no_run`
 

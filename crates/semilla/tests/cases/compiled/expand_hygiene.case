@@ -61,13 +61,14 @@ step 0  "the change"
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] no body: no pair of the statement is in a body or holds one
   map check: 1 compiled difference(s): 0 in a statement, 1 indirect, 0 with no cause in the source; 0 mismatch(es)
-    indirect: `shop::f` (src/lib.rs:3): possible cause [1] (the code of a changed macro definition; the expansion of a macro call); same structure: 1 changed check; no edit in the body; MIR changes; the expansion of `less!(x)` changes (semilla expand src/lib.rs:3 --step 0)
-    expansion changed ``less!(x)`` (src/lib.rs:3): changed path `x·1` → `x` at `expansion/S0/body/tail/lhs` [semantics]; changed path `x` → `x·1` at `expansion/S0/body/tail/rhs` [semantics]; no pair of a statement is at its place
+    indirect: `shop::f` (src/lib.rs:3): possible cause [1] (the expansion of a macro call); same structure: 1 changed check; no edit in the body; MIR changes; the expansion of `less!(x)` changes (semilla expand src/lib.rs:3 --step 0)
+    expansion changed `less!(x)` (src/lib.rs:3): changed path `x·1` → `x` at `expansion/S0/body/tail/lhs` [semantics]; changed path `x` → `x·1` at `expansion/S0/body/tail/rhs` [semantics]; no pair of a statement is at its place
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 1 statement
 
-~ workspace   (1 other)
-└─ ~ crate shop   (1 other)
-   └─ ~ macro less!
+~ change set
+└─ ~ step 0 "Swap the operands of the macro."
+   └─ ~ [1] replace { $$e - x } => { x - $$e }   (no body: no pair of the statement is in a body or holds one)
+      └─ ~ changed src/lib.rs:1-1 macro less -> src/lib.rs:1-1 macro less
 

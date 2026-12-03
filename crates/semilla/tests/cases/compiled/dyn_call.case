@@ -81,8 +81,9 @@ step 0  "the change"
 
 result: accepted · 1 step · 1 statement
 
-~ workspace   (1 other)
-└─ ~ crate depot   (1 other)
-   └─ ~ fn talk   (1 other)
-      └─ − tail: 7
+~ change set
+└─ ~ step 0 "Return what the speaker says, in place of 7."
+   └─ ~ [1] replace { 7 } => { s.speak() }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:5-7 fn talk -> src/lib.rs:5-7 fn talk
+      └─ ~ group src/lib.rs:6-6 expr `7` -> src/lib.rs:6-6 expr `s.speak()`
 

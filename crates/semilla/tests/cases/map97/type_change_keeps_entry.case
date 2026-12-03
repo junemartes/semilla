@@ -85,6 +85,8 @@ step 0  "the change"
               + entry (src/lib.rs:2)
               + arrow entry (src/lib.rs:2) → return (src/lib.rs:2)
               + return (src/lib.rs:2)
+        public API: `shop::Kind::Other::0` changes, and a different crate can use it (in `shop::Kind::Other`)
+        public API: `shop::Kind::Other` changes, and a different crate can use it (in `shop::Kind::Other`)
     [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `shop::err` (src/lib.rs:8): same structure: 1 changed call target, 1 changed check; MIR changes
               ~ call `core::str::<impl str>::len` → `<core::ops::range::Range<usize> as core::iter::traits::exact_size::ExactSizeIterator>::len (trait default)` (src/lib.rs:-9, src/lib.rs:9)
@@ -95,15 +97,13 @@ step 0  "the change"
 
 result: accepted · 1 step · 2 statements
 
-~ workspace   (3 other)
-└─ ~ crate shop   (3 other)
-   ├─ ~ enum Kind   (2 other)
-   │  ├─ ~ variant Other
-   │  └─ + field Other.0
-   └─ ~ fn err   (1 other)
-      └─ ~ tail: Error (Kind :: Group { group : 4 , len : bounds .…   (1 other)
-         └─ ~ args[0]: Kind :: Group { group : 4 , len : bounds . len ()…   (1 other)
-            └─ ~ fields[len]: bounds . len () - 3   (1 other)
-               └─ ~ lhs: bounds . len ()   (1 other)
-                  └─ ~ recv: bounds   ⟦input⟧→⟦bounds⟧
+~ change set
+└─ ~ step 0 "Give the variant Other a text, and compute the length from the bounds."
+   ├─ ~ [1] replace { Other } => { Other(&'static str) }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   │  ├─ ~ changed src/lib.rs:1-4 enum Kind -> src/lib.rs:1-4 enum Kind
+   │  ├─ ~ changed src/lib.rs:2-2 variant `Other` -> src/lib.rs:2-2 variant `Other(&'static str)`
+   │  └─ + added src/lib.rs:2-2 field `&'static str`
+   └─ ~ [2] replace { input.len() } => { bounds.len() }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:8-10 fn err -> src/lib.rs:8-10 fn err
+      └─ ~ changed src/lib.rs:9-9 expr `Error(Kind::Group …` -> src/lib.rs:9-9 expr `Error(Kind::Group …`
 

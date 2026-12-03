@@ -71,11 +71,10 @@ step 0  "the change"
 
 result: accepted · 1 step · 1 statement
 
-~ workspace   (1 other)
-└─ ~ crate shop   (1 other)
-   └─ ~ fn cap   (1 other)
-      └─ ~ S0: if LIMITED { x . min (20) } else { x }   (1 other)
-         └─ ~ then: { x . min (20) }   (1 other)
-            └─ ~ tail: x . min (20)   (1 other)
-               └─ ~ args[0]: 20   ⟦10⟧→⟦20⟧
+~ change set
+└─ ~ step 0 "Raise the limit to 20."
+   └─ ~ [1] replace { 10 } => { 20 }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:3-5 fn cap -> src/lib.rs:3-5 fn cap
+      ├─ ~ changed src/lib.rs:4-4 expr `if LIMITED { x.min …` -> src/lib.rs:4-4 expr `if LIMITED { x.min …`
+      └─ ~ changed src/lib.rs:4-4 expr `x.min(10)` -> src/lib.rs:4-4 expr `x.min(20)`
 

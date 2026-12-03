@@ -140,56 +140,32 @@ step 0  "the change"
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
         differs: `k::errors::NewError::Long` (src/lib.rs:5): same graph (the edit keeps the control flow); MIR changes
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+        public API: `k::check::check` changes, and a different crate can use it (in `k::check::check`)
+        public API: `k::check::is_long` changes, and a different crate can use it (in `k::check::is_long`)
+        public API: `k::errors::NewError` changes, and a different crate can use it (in `<k::errors::NewError as core::cmp::PartialEq>::eq`, `<k::errors::NewError as core::fmt::Debug>::fmt`, `k::errors::NewError::Long`)
+        public API: `k::errors::OldError` changes, and a different crate can use it (in `<k::errors::NewError as core::cmp::PartialEq>::eq`, `<k::errors::NewError as core::fmt::Debug>::fmt`, `k::errors::NewError::Long`)
         expansion added `derive `Debug`` (src/lib.rs:2): makes `impl ::core::fmt::Debug for NewError`
         expansion added `derive `PartialEq`` (src/lib.rs:2): makes `impl ::core::marker::StructuralPartialEq for NewError`, `impl ::core::cmp::PartialEq for NewError`
-        expansion changed ``matches!(e, errors::NewError::Long(_))`` (src/lib.rs:23): changed pattern `errors::OldError::Long(_)` → `errors::NewError::Long(_)` at `expansion/S0/arm[0].pat` [semantics]
+        expansion changed `matches!(e, errors::NewError::Long(_))` (src/lib.rs:23): changed pattern `errors::OldError::Long(_)` → `errors::NewError::Long(_)` at `expansion/S0/arm[0].pat` [semantics]
         expansion removed `derive `Debug`` (src/lib.rs:-2): made `impl ::core::fmt::Debug for OldError`
         expansion removed `derive `PartialEq`` (src/lib.rs:-2): made `impl ::core::marker::StructuralPartialEq for OldError`, `impl ::core::cmp::PartialEq for OldError`
   map check: 5 compiled difference(s): 5 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 1 statement
-  ! pair: `k::errors::OldError` (removed) and `k::errors::NewError` (added) are 100% similar: they can be one item with a new name and a second change. Semilla does not derive one item: no name map of the step has this pair
-      if the two items are really different, run `semilla pair refuse 'k::errors::OldError' 'k::errors::NewError' --reason "…"` (in a replay plan: add it to `refusals`)
-  ! pair: `k::errors::OldError::Empty` (removed) and `k::errors::NewError::Empty` (added) are 100% similar: they can be one item with a new place and a second change. Semilla does not derive one item: no name map of the step has this pair
-      if the two items are really different, run `semilla pair refuse 'k::errors::OldError::Empty' 'k::errors::NewError::Empty' --reason "…"` (in a replay plan: add it to `refusals`)
-  ! pair: `k::errors::OldError::Long` (removed) and `k::errors::NewError::Long` (added) are 100% similar: they can be one item with a new place and a second change. Semilla does not derive one item: no name map of the step has this pair
-      if the two items are really different, run `semilla pair refuse 'k::errors::OldError::Long' 'k::errors::NewError::Long' --reason "…"` (in a replay plan: add it to `refusals`)
-  ! pair: `k::errors::OldError::Long.0` (removed) and `k::errors::NewError::Long.0` (added) are 100% similar: they can be one item with a new place and a second change. Semilla does not derive one item: no name map of the step has this pair
-      if the two items are really different, run `semilla pair refuse 'k::errors::OldError::Long.0' 'k::errors::NewError::Long.0' --reason "…"` (in a replay plan: add it to `refusals`)
 
-~ workspace   (3 changed · 10 other)
-├─ ~ crate k   (1 changed · 10 other)
-│  ├─ ~ mod check   (5 other)
-│  │  ├─ ~ fn check   (3 other)
-│  │  │  ├─ ~ sig: fn check (s : & str) -> Result < () , errors :: N…   (1 other)
-│  │  │  │  └─ ~ ret: -> Result < () , errors :: NewError >
-│  │  │  ├─ ~ S0: if s . is_empty () { return Err (errors :: NewErr…   (1 other)
-│  │  │  │  └─ ~ then: { return Err (errors :: NewError :: Empty) ; }   (1 other)
-│  │  │  │     └─ ~ S0: return Err (errors :: NewError :: Empty) ;   (1 other)
-│  │  │  │        └─ ~ value: Err (errors :: NewError :: Empty)   (1 other)
-│  │  │  │           └─ ~ args[0]: errors :: NewError :: Empty   ⟦errors::OldError::Empty⟧→⟦errors::NewError::Empty⟧
-│  │  │  └─ ~ S1: if s . len () > 8 { return Err (errors :: NewErro…   (1 other)
-│  │  │     └─ ~ then: { return Err (errors :: NewError :: Long (s . len…   (1 other)
-│  │  │        └─ ~ S0: return Err (errors :: NewError :: Long (s . len (…   (1 other)
-│  │  │           └─ ~ value: Err (errors :: NewError :: Long (s . len ()))   (1 other)
-│  │  │              └─ ~ args[0]: errors :: NewError :: Long (s . len ())   (1 other)
-│  │  │                 └─ ~ callee: errors :: NewError :: Long   ⟦errors::OldError::Long⟧→⟦errors::NewError::Long⟧
-│  │  └─ ~ fn is_long   (2 other)
-│  │     ├─ ~ sig: fn is_long (e : & errors :: NewError) -> bool   (1 other)
-│  │     │  └─ ~ param[e]: e : & errors :: NewError
-│  │     └─ ~ tail: matches ! (e , errors :: NewError :: Long (_))   ⟦matches!(e, errors::OldError::Long(_))⟧→⟦matches!(e, errors::NewError::Long(_))⟧
-│  └─ ~ mod errors   (1 changed · 5 other)
-│     ├─ − enum OldError   (3 other)
-│     │  ├─ − variant Empty
-│     │  ├─ − variant Long
-│     │  └─ − field Long.0
-│     └─ + enum NewError   (1 changed · 2 other)
-│        ├─ + variant Empty
-│        ├─ + Long → variant Long   [move]
-│        └─ + field Long.0
-├─ ~ crate <k::errors::NewError as core::cmp::PartialEq>   (1 changed)
-│  └─ → eq → eq   [move]
-└─ ~ crate <k::errors::NewError as core::fmt::Debug>   (1 changed)
-   └─ → fmt → fmt   [move]
+~ change set
+└─ ~ step 0 "Rename the error type to NewError."
+   └─ ~ [1] rename OldError => NewError   (5 bodies: 0 with equal compiled code, 5 with a compiled difference)
+      ├─ ~ changed src/lib.rs:1-7 mod errors -> src/lib.rs:1-7 mod errors
+      ├─ ~ changed src/lib.rs:2-6 enum OldError -> src/lib.rs:2-6 enum NewError
+      ├─ ~ changed src/lib.rs:9-25 mod check -> src/lib.rs:9-25 mod check
+      ├─ ~ changed src/lib.rs:12-20 fn check -> src/lib.rs:12-20 fn check
+      ├─ ~ changed src/lib.rs:13-15 stmt `if s.is_empty() …` -> src/lib.rs:13-15 stmt `if s.is_empty() …`
+      ├─ ~ changed src/lib.rs:14-14 stmt `return Err(errors:: …` -> src/lib.rs:14-14 stmt `return Err(errors:: …`
+      ├─ ~ changed src/lib.rs:16-18 stmt `if s.len() …` -> src/lib.rs:16-18 stmt `if s.len() …`
+      ├─ ~ changed src/lib.rs:17-17 stmt `return Err(errors:: …` -> src/lib.rs:17-17 stmt `return Err(errors:: …`
+      ├─ ~ changed src/lib.rs:22-24 fn is_long -> src/lib.rs:22-24 fn is_long
+      ├─ ~ changed src/lib.rs:22-22 param `e: &errors:: …` -> src/lib.rs:22-22 param `e: &errors:: …`
+      └─ ~ changed src/lib.rs:23-23 expr `matches!(e, errors …` -> src/lib.rs:23-23 expr `matches!(e, errors …`
 

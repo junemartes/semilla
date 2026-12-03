@@ -95,10 +95,10 @@ step 0  "the change"
 
 result: accepted · 1 step · 1 statement
 
-~ workspace   (1 other)
-└─ ~ crate shop   (1 other)
-   └─ ~ mod tests   (1 other)
-      └─ ~ fn t   (1 other)
-         └─ ~ S0: super :: b () ;   (1 other)
-            └─ ~ callee: super :: b   ⟦super::a⟧→⟦super::b⟧
+~ change set
+└─ ~ step 0 "The test calls b in place of a."
+   └─ ~ [1] replace { super::a() } => { super::b() }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:9-15 mod tests -> src/lib.rs:9-15 mod tests
+      ├─ ~ changed src/lib.rs:11-14 fn t -> src/lib.rs:11-14 fn t
+      └─ ~ changed src/lib.rs:13-13 stmt `super::a() …` -> src/lib.rs:13-13 stmt `super::b() …`
 

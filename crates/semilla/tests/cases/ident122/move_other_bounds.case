@@ -103,26 +103,28 @@ step 0  "the change"
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] no body: no pair of the statement is in a body or holds one
     [2] no body: no pair of the statement is in a body or holds one
+        public API: `k::w::W<T>` changes, and a different crate can use it (in `k::w::more::<impl k::w::W<T>>::get`)
+        public API: `k::w::more::<impl k::w::W<T>>` changes, and a different crate can use it (in `k::w::more::<impl k::w::W<T>>::get`)
     [3] no body: no pair of the statement is in a body or holds one
+        public API: `k::w::W<T>` changes, and a different crate can use it (in `k::w::more::<impl k::w::W<T>>::get`)
+        public API: `k::w::more::<impl k::w::W<T>>` changes, and a different crate can use it (in `k::w::more::<impl k::w::W<T>>::get`)
+        public API: `k::w::W<T>` changes, and a different crate can use it (old src/w.rs:5)
+        public API: `k::w::more::<impl k::w::W<T>>` changes, and a different crate can use it (src/w/more.rs:3)
     [4] no body: no pair of the statement is in a body or holds one
   map check: 0 compiled difference(s): 0 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 4 statements
-  ! spotlight (step 0): inactive code: k::w::W::get (no checked configuration compiles `k::w::W::get`)
-  ! pair: `k::w::W::get` (removed) and `k::w::more::W::get` (added) are 100% similar: they can be one item with a new place and a second change. Semilla does not derive one item: no name map of the step has this pair
-      if the two items are really different, run `semilla pair refuse 'k::w::W::get' 'k::w::more::W::get' --reason "…"` (in a replay plan: add it to `refusals`)
 
-~ workspace   (1 changed · 4 other)
-└─ ~ crate k   (1 changed · 4 other)
-   └─ ~ mod w   (1 changed · 4 other)
-      ├─ ~ struct W   (1 other)
-      │  └─ − fn get
-      └─ + mod more   (1 changed · 3 other)
-         ├─ ~ impl W
-         ├─ ~ W   (1 other)
-         │  └─ + fn get
-         ├─ + use use#0
-         └─ ~ W<T>>   (1 changed)
-            └─ → get → get   [move]
+~ change set
+└─ ~ step 0 "Move get to a module and ask for a default value too."
+   ├─ ~ [1] add { mod more; } before { pub struct W<T> … }   (no body: no pair of the statement is in a body or holds one)
+   │  └─ + added src/w.rs:1-1 mod more
+   ├─ ~ [2] move { impl<T: Copy> W<T> … } to file "src/w/more.rs" {   (no body: no pair of the statement is in a body or holds one)
+   │  └─ → moved src/w.rs:5-9 impl W<T> -> src/w/more.rs:3-7 impl W<T>
+   ├─ ~ [3] add { + Default } after { T: Copy }   (no body: no pair of the statement is in a body or holds one)
+   │  ├─ → moved src/w.rs:5-9 impl W<T> -> src/w/more.rs:3-7 impl W<T>
+   │  └─ ~ changed src/w.rs:5-5 generic `T: Copy` -> src/w/more.rs:3-3 generic `T: Copy + Default`
+   └─ ~ [4] add { use super::W; }   (no body: no pair of the statement is in a body or holds one)
+      └─ + added src/w/more.rs:1-1 item `use super::W;`
 

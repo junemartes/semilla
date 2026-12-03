@@ -76,7 +76,9 @@ step 0  "the change"
 
 result: accepted · 1 step · 1 statement
 
-~ workspace   (1 other)
-└─ ~ crate depot   (1 other)
-   └─ ~ use use#0
+~ change set
+└─ ~ step 0 "Write a new doc for the use line."
+   └─ ~ [1] text "The old doc." => "The new doc.\nOne more line."   (no code: no pair of the statement is in Rust code)
+      ├─ ~ changed src/lib.rs:5-6 item `/// The old doc. pub use std:: …` -> src/lib.rs:5-7 item `/// The new doc. /// One more line. pub use std: …`
+      └─ ~ group src/lib.rs:5-5 doc `/// The old doc.` -> src/lib.rs:5-5 doc `/// The new doc.`, src/lib.rs:6-6 doc `/// One more line.`
 

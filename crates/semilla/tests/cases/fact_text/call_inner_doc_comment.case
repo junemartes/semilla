@@ -76,12 +76,13 @@ step 0  "the change"
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] no code: no pair of the statement is in Rust code
   map check: 0 compiled difference(s): 0 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
-    expansion changed ``table!( /// The first entry. A = 1, )`` (src/lib.rs:5): changed docs `/// The first.` → `/// The first entry.` [docs]; no pair of a statement is at its place
+    expansion changed `table!( /// The first entry. A = 1, )` (src/lib.rs:5): changed docs `/// The first.` → `/// The first entry.` [docs]; no pair of a statement is at its place
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 1 statement
 
-~ workspace   (1 other)
-└─ ~ crate depot   (1 other)
-   └─ ~ macro table!#0
+~ change set
+└─ ~ step 0 "The doc of A names the first entry."
+   └─ ~ [1] text "The first." => "The first entry."   (no code: no pair of the statement is in Rust code)
+      └─ ~ changed src/lib.rs:5-8 item `table!( /// The first. A = …` -> src/lib.rs:5-8 item `table!( /// The first entry. A = …`
 

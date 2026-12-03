@@ -71,17 +71,12 @@ step 0  "the change"
 
 result: accepted · 1 step · 1 statement
 
-~ workspace   (4 other)
-└─ ~ crate depot   (4 other)
-   └─ ~ fn tax   (4 other)
-      ├─ ~ S0: let level = v ^ 5 ;   (1 other)
-      │  └─ ~ pat: level   ⟦w⟧→⟦level⟧
-      └─ ~ S1: if level > 3 { level / 2 } else { level }   (3 other)
-         ├─ ~ cond: level > 3   (1 other)
-         │  └─ ~ lhs: level   ⟦w⟧→⟦level⟧
-         ├─ ~ then: { level / 2 }   (1 other)
-         │  └─ ~ tail: level / 2   (1 other)
-         │     └─ ~ lhs: level   ⟦w⟧→⟦level⟧
-         └─ ~ else: { level }   (1 other)
-            └─ ~ tail: level   ⟦w⟧→⟦level⟧
+~ change set
+└─ ~ step 0 "Call the local value of tax level."
+   └─ ~ [1] rename w => level   (1 body: 1 with equal compiled code, 0 with a compiled difference)
+      ├─ ~ changed src/lib.rs:1-4 fn tax -> src/lib.rs:1-4 fn tax
+      ├─ ~ changed src/lib.rs:2-2 stmt `let w = v ^ 5 …` -> src/lib.rs:2-2 stmt `let level = v ^ 5 …`
+      ├─ ~ changed src/lib.rs:3-3 expr `if w > 3 { w …` -> src/lib.rs:3-3 expr `if level > 3 { level …`
+      ├─ ~ changed src/lib.rs:3-3 expr `w / 2` -> src/lib.rs:3-3 expr `level / 2`
+      └─ ~ changed src/lib.rs:3-3 expr `w` -> src/lib.rs:3-3 expr `level`
 

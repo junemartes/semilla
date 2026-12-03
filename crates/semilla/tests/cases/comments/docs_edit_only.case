@@ -78,7 +78,9 @@ step 0  "the change"
 
 result: accepted · 1 step · 1 statement
 
-~ workspace   (1 other)
-└─ ~ crate shop   (1 other)
-   └─ ~ fn price
+~ change set
+└─ ~ step 0 "Correct the tax in the docs."
+   └─ ~ [1] text "10 percent" => "20 percent"   (no code: no pair of the statement is in Rust code)
+      ├─ ~ changed src/lib.rs:2-5 fn price -> src/lib.rs:2-5 fn price
+      └─ ~ changed src/lib.rs:2-2 doc `/// Gives the price with a tax of 10 percent.` -> src/lib.rs:2-2 doc `/// Gives the price with a tax of 20 percent.`
 

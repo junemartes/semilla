@@ -82,9 +82,9 @@ step 0  "the change"
 
 result: accepted · 1 step · 1 statement
 
-~ workspace   (1 other)
-└─ ~ crate depot   (1 other)
-   └─ ~ fn sum   (1 other)
-      └─ ~ S1: for x in v . iter () . rev () { s ^= * x ; }   (1 other)
-         └─ ~ iter: v . iter () . rev ()   ⟦v.iter()⟧→⟦v.iter().rev()⟧
+~ change set
+└─ ~ step 0 "Walk the slice from the end."
+   └─ ~ [1] wrap { v.iter() } => { ….rev() }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:1-7 fn sum -> src/lib.rs:1-7 fn sum
+      └─ ~ changed src/lib.rs:3-5 stmt `for x in v.iter …` -> src/lib.rs:3-5 stmt `for x in v.iter …`
 

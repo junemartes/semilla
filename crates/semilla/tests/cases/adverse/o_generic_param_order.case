@@ -59,14 +59,15 @@ step 0  "the change"
     [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `depot::f` (src/lib.rs:1): same graph; no edit in the body; MIR changes
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+        public API: `depot::f` changes, and a different crate can use it (in `depot::f`)
   map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 1 statement
 
-~ workspace   (1 other)
-└─ ~ crate depot   (1 other)
-   └─ ~ fn f   (1 other)
-      └─ ~ sig: fn f < B : Default , A : Default > () -> (A , B)   (1 other)
-         └─ ~ generics: < B : Default , A : Default >
+~ change set
+└─ ~ step 0 "Swap the two type parameters of `f`."
+   └─ ~ [1] move { B: Default } to before { A: Default }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:1-3 fn f -> src/lib.rs:1-3 fn f
+      └─ → moved src/lib.rs:1-1 generic `B: Default` -> src/lib.rs:1-1 generic `B: Default`
 

@@ -97,14 +97,16 @@ step 0  "the change"
               + entry (src/lib.rs:18)
               + arrow entry (src/lib.rs:18) → return (src/lib.rs:18)
               + return (src/lib.rs:18)
-        expansion added ``getter!(second, 2)`` (src/lib.rs:18): makes `depot::second`
+        expansion added `getter!(second, 2)` (src/lib.rs:18): makes `depot::second`
   map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 2 statements
 
-~ workspace   (2 other)
-└─ ~ crate depot   (2 other)
-   ├─ + macro getter!#1
-   └─ + use use#0
+~ change set
+└─ ~ step 0 "Export base at the root, and make the getter second."
+   ├─ ~ [1] add { pub use inner::base; }   (no body: no pair of the statement is in a body or holds one)
+   │  └─ + added src/lib.rs:15-15 item `pub use inner::base …`
+   └─ ~ [2] add { getter!(second, 2); }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      └─ + added src/lib.rs:18-18 item `getter!(second, 2 …`
 

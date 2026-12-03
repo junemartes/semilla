@@ -161,9 +161,10 @@ step 0  "the change"
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 1 body: 1 with equal compiled code, 0 with a compiled difference
         equal: `depot::cap` (src/lib.rs:25): equivalent (proved by equal MIR)
+        public API: `depot::cap` changes, and a different crate can use it (in `depot::cap`)
+        public API: `depot::limit` changes, and a different crate can use it (in `depot::cap`)
     [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
-        differs: `depot::uses_limit` (src/lib.rs:26): same structure: 1 changed call target (`cap` → `wrap`); explained by f2 (1 graph change); MIR changes
-            same structure: 1 changed call target, 1 changed check
+        differs: `depot::uses_limit` (src/lib.rs:26): same structure: 1 changed call target, 1 changed check; MIR changes
               ~ call `depot::cap` → `depot::wrap` (src/lib.rs:-26, src/lib.rs:26)
               ~ check `overflow: limit() + limit()` → `overflow: cap() + wrap(3)` (src/lib.rs:-26, src/lib.rs:26)
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
@@ -171,16 +172,12 @@ step 0  "the change"
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 2 statements
-  ! pair: `depot::limit` (removed) and `depot::cap` (added) are 100% similar: they can be one item with a new name and a second change. Semilla does not derive one item: no name map of the step has this pair
-      if the two items are really different, run `semilla pair refuse 'depot::limit' 'depot::cap' --reason "…"` (in a replay plan: add it to `refusals`)
 
-~ workspace   (1 changed · 3 other)
-└─ ~ crate depot   (1 changed · 3 other)
-   ├─ − fn limit
-   ├─ ~ fn uses_limit   (2 other)
-   │  └─ ~ tail: cap () + wrap (3)   (2 other)
-   │     ├─ ~ lhs: cap ()   (1 other)
-   │     │  └─ ~ callee: cap   ⟦limit⟧→⟦cap⟧
-   │     └─ ~ rhs: wrap (3)   ⟦limit()⟧→⟦wrap(3)⟧
-   └─ + limit → fn cap   [rename]
+~ change set
+└─ ~ step 0 "Rename limit to cap, and add wrap(3) in place of the second call."
+   ├─ ~ [1] rename fn limit => cap   (1 body: 1 with equal compiled code, 0 with a compiled difference)
+   │  └─ ~ changed src/lib.rs:25-25 fn limit -> src/lib.rs:25-25 fn cap
+   └─ ~ [2] replace { limit() + limit() } => { cap() + wrap(3) }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:26-26 fn uses_limit -> src/lib.rs:26-26 fn uses_limit
+      └─ ~ changed src/lib.rs:26-26 expr `limit() + limit( …` -> src/lib.rs:26-26 expr `cap() + wrap( …`
 

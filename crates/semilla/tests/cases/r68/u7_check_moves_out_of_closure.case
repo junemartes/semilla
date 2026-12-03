@@ -100,10 +100,12 @@ step 0  "the change"
 
 result: accepted · 1 step · 2 statements
 
-~ workspace   (2 other)
-└─ ~ crate shop   (2 other)
-   └─ ~ fn pick   (2 other)
-      ├─ ~ tail: v [i] . wrapping_add (1)   (1 other)
-      │  └─ ~ recv: v [i]   ⟦get(i)⟧→⟦v[i]⟧
-      └─ − S0: let get = | k : usize | v [k] ;
+~ change set
+└─ ~ step 0 "Index the slice directly, with no closure."
+   ├─ ~ [1] remove { let get = |k: usize| v[k]; }   (2 bodies: 0 with equal compiled code, 2 with a compiled difference)
+   │  ├─ ~ changed src/lib.rs:1-4 fn pick -> src/lib.rs:1-3 fn pick
+   │  └─ − removed src/lib.rs:2-2 stmt `let get = |k: …`
+   └─ ~ [2] replace { get(i) } => { v[i] }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:1-4 fn pick -> src/lib.rs:1-3 fn pick
+      └─ ~ changed src/lib.rs:3-3 expr `get(i).wrapping_add …` -> src/lib.rs:2-2 expr `v[i].wrapping_add …`
 

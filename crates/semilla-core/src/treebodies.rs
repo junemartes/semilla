@@ -4,9 +4,12 @@
 //! - the place of a body is the place of its item: the lines of the outermost macro call for a
 //!   body that a macro makes, else the lines of the span of its definition, from the records of
 //!   the driver;
-//! - the pair of a body on one side is the pair whose places on that side share the most lines
-//!   with the place of the body; with two such pairs, the smaller one on that side, then the
-//!   smaller one on both sides; with two of equal size, a pair that is not a copy;
+//! - a body with a body of its name on the other side has the pair that shares lines with the
+//!   two, the most lines over the two sides, then the smallest over the two sides, when it is
+//!   the pair of one of the two on its own side;
+//! - else the pair of a body on one side is the pair whose places on that side share the most
+//!   lines with the place of the body; with two such pairs, the smaller one on that side, then
+//!   the smaller one on both sides; with two of equal size, a pair that is not a copy;
 //! - the old bodies and the new bodies of one pair are one body when they have the same name;
 //!   the others pair in the order of their places;
 //! - a pair of a copy (its own pair and each pair inside its new places) holds no old body: an old
@@ -40,7 +43,7 @@ impl TreeBodies<'_> {
     /// different name, and each removed old body whose name a new body has.
     #[must_use]
     pub fn renames(&self) -> BTreeMap<String, String> {
-        let (old, new) = (self.held(self.old), self.held(self.new));
+        let (old, new) = (self.held(self.old, self.new), self.held(self.new, self.old));
         let new_names: BTreeSet<&str> = self.new.keys().map(String::as_str).collect();
         old.iter()
             .flat_map(|(pair, bodies)| {
@@ -75,12 +78,19 @@ impl TreeBodies<'_> {
     }
 
     /// The bodies of one side by the index of their pair, each list in the order of the places.
-    fn held<'b>(&self, bodies: &'b BTreeMap<String, Vec<Lines>>) -> Held<'b> {
+    /// `others` has the bodies of the other side.
+    fn held<'b>(&self, bodies: &'b BTreeMap<String, Vec<Lines>>, others: &BTreeMap<String, Vec<Lines>>) -> Held<'b> {
         let mut held: Held<'b> = BTreeMap::new();
         bodies
             .iter()
             .filter_map(|(name, places)| places.iter().min().map(|first| (name, places, first)))
-            .filter_map(|(name, places, first)| Some((self.pair_of(places)?, first, name.as_str())))
+            .filter_map(|(name, places, first)| {
+                let pair = others
+                    .get(name)
+                    .and_then(|other| self.joint_pair(places, other))
+                    .or_else(|| self.pair_of(places))?;
+                Some((pair, first, name.as_str()))
+            })
             .for_each(|(pair, first, name)| held.entry(pair).or_default().push((first, name)));
         held.into_iter()
             .map(|(pair, mut list)| {
@@ -88,6 +98,30 @@ impl TreeBodies<'_> {
                 (pair, list)
             })
             .collect()
+    }
+
+    /// [R143-9] The pair of a body and of the body with its name on the other side: the pair
+    /// that shares lines with the two bodies, the most lines over the two sides, then the
+    /// smallest over the two sides. The rank is the same for the two bodies, so they get one
+    /// pair. `None` when no pair shares lines with both, or when the pair is the pair of neither
+    /// body on its own side (a container of two items that swap their names).
+    fn joint_pair(&self, places: &[Lines], other: &[Lines]) -> Option<usize> {
+        let shared = |pair: &PairPlaces, own: &[Lines]| -> usize {
+            pair.places
+                .iter()
+                .map(|place| own.iter().filter(|own| own.old == place.old).map(|own| own.shared(place)).sum::<usize>())
+                .sum()
+        };
+        let size = |pair: &PairPlaces| pair.places.iter().map(|place| place.last.saturating_sub(place.first) + 1).sum::<usize>();
+        self.pairs
+            .iter()
+            .enumerate()
+            .filter(|(_, pair)| !pair.copy)
+            .map(|(index, pair)| ((shared(pair, places), shared(pair, other)), size(pair), index))
+            .filter(|((ours, theirs), _, _)| *ours > 0 && *theirs > 0)
+            .max_by_key(|((ours, theirs), size, index)| (ours + theirs, std::cmp::Reverse(*size), std::cmp::Reverse(*index)))
+            .map(|(_, _, index)| index)
+            .filter(|index| [self.pair_of(places), self.pair_of(other)].contains(&Some(*index)))
     }
 
     /// The index of the pair of a body with these places (all on one side), or `None` when no

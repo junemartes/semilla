@@ -73,14 +73,16 @@ step 0  "the change"
               + entry (src/lib.rs:7)
               + arrow entry (src/lib.rs:7) → return (src/lib.rs:7)
               + return (src/lib.rs:7)
-        expansion added ``field_get!(total, sum)`` (src/lib.rs:7): makes `shop::Cart::total`
+        public API: `shop::Cart` changes, and a different crate can use it (in `shop::Cart::total`)
+        expansion added `field_get!(total, sum)` (src/lib.rs:7): makes `shop::Cart::total`
   map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 1 statement
 
-~ workspace   (1 other)
-└─ ~ crate shop   (1 other)
-   └─ ~ struct Cart   (1 other)
-      └─ + macro field_get!#0
+~ change set
+└─ ~ step 0 "Add a getter of the total to the cart."
+   └─ ~ [1] add { field_get!(total, sum); }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:5-7 impl Cart -> src/lib.rs:5-8 impl Cart
+      └─ + added src/lib.rs:7-7 item `field_get!(total, sum …`
 

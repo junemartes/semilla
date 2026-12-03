@@ -518,8 +518,21 @@ pub fn diff(before: &Workspace, after: &Workspace, renames: &Renames) -> Vec<Edi
     diff_maps(before, after, renames).0
 }
 
-/// Computes all edits from `before` to `after`, and the statement maps of the bodies.
+/// [R142-6] The name of the count of the runs of the syntax match of Semilla in the timing lines.
+/// A step with a tree intent file runs none: a test reads the count.
+pub const MATCH_RUNS: &str = "the syntax match of Semilla";
+
+/// Computes all edits from `before` to `after`, and the statement maps of the bodies. Each call
+/// counts one run of the syntax match of Semilla.
 pub fn diff_maps(before: &Workspace, after: &Workspace, renames: &Renames) -> (Vec<Edit>, BodyMaps) {
+    semilla_core::timing::count(MATCH_RUNS, "runs", 1);
+    diff_other_maps(before, after, renames)
+}
+
+/// [R143-11] The edits and the statement maps of two trees that are not the two source trees of a
+/// step: the expanded code of the macro calls of the two sides, or two trees of a session check.
+/// Such a compare is no match of the step, so it does not count a run of the syntax match.
+pub fn diff_other_maps(before: &Workspace, after: &Workspace, renames: &Renames) -> (Vec<Edit>, BodyMaps) {
     let mut maps = BodyMaps::default();
     let mut edits = Vec::new();
     let mut matched_after = BTreeSet::new();

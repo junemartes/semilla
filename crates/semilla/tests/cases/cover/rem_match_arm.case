@@ -82,14 +82,16 @@ step 0  "the change"
         differs: `depot::pick` (src/lib.rs:5): graph changes: −1 arrow; MIR changes
               − arrow branch `n` (src/lib.rs:-6) → return (src/lib.rs:-12) (1)
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+        spotlight: cfg attribute (in `depot::pick`)
   map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 1 statement
 
-~ workspace   (1 other)
-└─ ~ crate depot   (1 other)
-   └─ ~ fn pick   (1 other)
-      └─ ~ S0: match n { 0 => 1 , # [cfg (all ())] 1 => 2 , _ =>…   (1 other)
-         └─ − arm[1].pat: 1
+~ change set
+└─ ~ step 0 "Remove the match arm for 1."
+   └─ ~ [1] remove { 1 => 2 }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:5-12 fn pick -> src/lib.rs:5-10 fn pick
+      ├─ ~ changed src/lib.rs:6-11 expr `match n { 0 => …` -> src/lib.rs:6-9 expr `match n { 0 => …`
+      └─ − removed src/lib.rs:8-9 arm `#[cfg(all( …`
 

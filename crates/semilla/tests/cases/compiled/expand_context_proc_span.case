@@ -1,8 +1,8 @@
 note: batch 10n, part A: a proc macro of the crate `depot` reads the line of its call (`Span::line`); a new comment line moves the call; the expansion changes only by the line, a token that the proc macro makes at the call; the call with a changed input has the facts of its compare
 rule+: R65.1-1 R65.1-3
 rule-: R65.1-1
-must_match: expansion changed ``depot::here!\(1\)`` \(shop/src/lib\.rs:4\): only the context of the call changes: the line of the call \(`depot::here!\(1\)`\)
-must_match: expansion changed ``depot::here!\(3\)`` \(shop/src/lib\.rs:8\): changed literal
+must_match: expansion changed `depot::here!\(1\)` \(shop/src/lib\.rs:4\): only the context of the call changes: the line of the call \(`depot::here!\(1\)`\)
+must_match: expansion changed `depot::here!\(3\)` \(shop/src/lib\.rs:8\): changed literal
 command: verify
 === both Cargo.toml
 [workspace]
@@ -107,16 +107,17 @@ step 0  "the change"
     [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `shop::two` (shop/src/lib.rs:7): same graph (the edit keeps the control flow); MIR changes
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
-        expansion changed ``depot::here!(3)`` (shop/src/lib.rs:8): changed literal `2` → `3` at `expansion/elems[0]` [semantics]; changed literal `6u32` → `8u32` at `expansion/elems[1]` [semantics]
+        expansion changed `depot::here!(3)` (shop/src/lib.rs:8): changed literal `2` → `3` at `expansion/elems[0]` [semantics]; changed literal `6u32` → `8u32` at `expansion/elems[1]` [semantics]
   map check: 2 compiled difference(s): 1 in a statement, 0 indirect, 1 with no cause in the source; 0 mismatch(es)
     no cause in the source: `shop::one` (shop/src/lib.rs:3): only the position changes: each changed element comes from a macro call that moves, and the compiler makes the place of the call in its code (R128-16)
-    expansion changed ``depot::here!(1)`` (shop/src/lib.rs:4): only the context of the call changes: the line of the call (`depot::here!(1)`); no pair of a statement is at its place
+    expansion changed `depot::here!(1)` (shop/src/lib.rs:4): only the context of the call changes: the line of the call (`depot::here!(1)`); no pair of a statement is at its place
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 2 statements
 
-~ workspace   (1 other)
-└─ ~ crate shop   (1 other)
-   └─ ~ fn two   (1 other)
-      └─ ~ tail: depot :: here ! (3)   ⟦depot::here!(2)⟧→⟦depot::here!(3)⟧
+~ change set
+└─ ~ step 0 "Change the input of the second call, and explain the value."
+   └─ ~ [2] replace { 2 } => { 3 }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed shop/src/lib.rs:5-7 fn two -> shop/src/lib.rs:7-9 fn two
+      └─ ~ changed shop/src/lib.rs:6-6 expr `depot::here!( …` -> shop/src/lib.rs:8-8 expr `depot::here!( …`
 

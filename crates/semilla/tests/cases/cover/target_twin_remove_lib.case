@@ -102,13 +102,14 @@ step 0  "the change"
               − arrow check `bounds: v[0]` (src/list.rs:-8) → panic `bounds` (src/list.rs:-8) (fail)
               − return (src/list.rs:-8)
               − panic `bounds` (src/list.rs:-8)
+        public API: `depot::list::first` changes, and a different crate can use it (in `depot::list::first`)
   map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 1 statement
 
-~ workspace   (1 other)
-└─ ~ crate depot   (1 other)
-   └─ ~ mod list   (1 other)
-      └─ − fn first
+~ change set
+└─ ~ step 0 "Remove the library function first."
+   └─ ~ [1] remove fn first   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      └─ − removed src/list.rs:7-8 fn first
 

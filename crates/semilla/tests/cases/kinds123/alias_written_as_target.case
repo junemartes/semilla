@@ -80,16 +80,20 @@ step 0  "the change"
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 1 body: 1 with equal compiled code, 0 with a compiled difference
         equal: `depot::first` (src/lib.rs:8): equal MIR text at n0
+        public API: `depot::Item` changes, and a different crate can use it (src/lib.rs:2)
+        public API: `depot::Slot::size` changes, and a different crate can use it (src/lib.rs:5)
+        public API: `depot::first` changes, and a different crate can use it (in `depot::first`)
   map check: 0 compiled difference(s): 0 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 1 statement
 
-~ workspace   (3 other)
-└─ ~ crate depot   (3 other)
-   ├─ ~ type Item
-   ├─ ~ field Slot.size
-   └─ ~ fn first   (1 other)
-      └─ ~ sig: fn first (n : usize) -> usize   (1 other)
-         └─ ~ param[n]: n : usize
+~ change set
+└─ ~ step 0 "Write the alias `Block` as its target `usize`."
+   └─ ~ [1] rewrite { Block } => { usize } except in type Block   (1 body: 1 with equal compiled code, 0 with a compiled difference)
+      ├─ ~ changed src/lib.rs:2-2 type Item -> src/lib.rs:2-2 type Item
+      ├─ ~ changed src/lib.rs:4-6 struct Slot -> src/lib.rs:4-6 struct Slot
+      ├─ ~ changed src/lib.rs:5-5 field `pub size: Block` -> src/lib.rs:5-5 field `pub size: usize`
+      ├─ ~ changed src/lib.rs:8-10 fn first -> src/lib.rs:8-10 fn first
+      └─ ~ changed src/lib.rs:8-8 param `n: Block` -> src/lib.rs:8-8 param `n: usize`
 

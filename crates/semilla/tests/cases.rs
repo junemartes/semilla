@@ -40,7 +40,7 @@ const CHECKS: &[&str] = &[
     "templates",
     "control_map",
     "pass_b_off",
-    "compiled_level",
+    "no_syntax_match",
 ];
 
 /// A spotlight line of `semilla step` with no reason, in the form of a tag after the commit
@@ -3319,9 +3319,8 @@ const TREE_INTENT: &str = ".semilla/intent/step.intent";
 
 /// [R137-6] The rest of a case with a tree intent file: the same result in a second run, the
 /// step after the step (the side `next`) in the expected text, and each command of the case.
-/// `semilla status` works after an accepted step. [R138-8] [R141-1] Each reader of an accepted
-/// step prints no typed statement, and the compare of each pair of bodies does not depend on the
-/// form of the intent file (see `casetree`).
+/// `semilla status` works after an accepted step. [R138-8] Each reader of an accepted step prints
+/// no typed statement, and [R142-6] a step runs no syntax match of Semilla (see `casetree`).
 fn tree_case(work: &mut Work, case: &Case, (first, step): (&Path, &Run), mut text: String) -> Result<Outcome, String> {
     let second = work.copy("b")?;
     let again = work.step(&second, &case.options)?;
@@ -3340,12 +3339,12 @@ fn tree_case(work: &mut Work, case: &Case, (first, step): (&Path, &Run), mut tex
             work.fail("reader", format!("`semilla status` after the step fails:\n{}", status.text()));
         }
         let mut tree = casetree::TreeCase { work: &mut *work, first };
-        let (readers, compiled) = (tree.reader_problems()?, tree.compiled_problems()?);
+        let (readers, matched) = (tree.reader_problems()?, tree.match_problems()?);
         for problem in readers {
             work.fail("typed_reader", problem);
         }
-        for problem in compiled {
-            work.fail("compiled_level", problem);
+        for problem in matched {
+            work.fail("no_syntax_match", problem);
         }
     }
     if !case.next.is_empty() && step.code == 0 {

@@ -92,6 +92,8 @@ step 0  "the change"
               + arrow call `<core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::sum::<u32> (trait default)` (src/lib.rs:6) → check `overflow: v.iter().sum::<u32>() + 1` (src/lib.rs:6) (return)
               − arrow call `<core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::sum::<u32> (trait default)` (src/lib.rs:-2) → return (src/lib.rs:-3) (return)
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+        public API: `shop::sum_b` changes, and a different crate can use it (in `shop::sum_b`)
+        public API: `shop::total` changes, and a different crate can use it (in `shop::sum_b`)
     [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `shop::sum_b` (src/lib.rs:5): graph changes: +1 check, +1 panic, +3 arrows, −1 arrow; MIR changes
               + check `overflow: v.iter().sum::<u32>() + 1` (src/lib.rs:6)
@@ -101,6 +103,8 @@ step 0  "the change"
               + arrow call `<core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::sum::<u32> (trait default)` (src/lib.rs:6) → check `overflow: v.iter().sum::<u32>() + 1` (src/lib.rs:6) (return)
               − arrow call `<core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::sum::<u32> (trait default)` (src/lib.rs:-2) → return (src/lib.rs:-3) (return)
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+        public API: `shop::sum_b` changes, and a different crate can use it (in `shop::sum_b`)
+        public API: `shop::total` changes, and a different crate can use it (in `shop::sum_b`)
     [3] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `shop::sum_all` (src/lib.rs:1): graph added: 4 points, 3 arrows
               + entry (src/lib.rs:1)
@@ -110,16 +114,19 @@ step 0  "the change"
               + call `<core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::sum::<u32> (trait default)` (src/lib.rs:2)
               + arrow call `<core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::sum::<u32> (trait default)` (src/lib.rs:2) → return (src/lib.rs:3) (return)
               + return (src/lib.rs:3)
+        public API: `shop::sum_all` changes, and a different crate can use it (in `shop::sum_all`)
   map check: 2 compiled difference(s): 2 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 3 statements
-  ! pair: `shop::total` (removed) and `shop::sum_all` (added) are 100% similar: they can be one item with a new name and a second change. Semilla does not derive one item: no name map of the step has this pair
-      if the two items are really different, run `semilla pair refuse 'shop::total' 'shop::sum_all' --reason "…"` (in a replay plan: add it to `refusals`)
 
-~ workspace   (1 changed · 2 other)
-└─ ~ crate shop   (1 changed · 2 other)
-   ├─ − fn total
-   ├─ + fn sum_all
-   └─ + total → fn sum_b   [rename]
+~ change set
+└─ ~ step 0 "Rename the total to sum_b, add one to it, and add a new sum."
+   ├─ ~ [1] rename fn total => sum_b   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   │  └─ ~ changed src/lib.rs:1-3 fn total -> src/lib.rs:5-7 fn sum_b
+   ├─ ~ [2] replace { v.iter().sum() } => { v.iter().sum::<u32>() + 1 }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   │  ├─ ~ changed src/lib.rs:1-3 fn total -> src/lib.rs:5-7 fn sum_b
+   │  └─ ~ group src/lib.rs:2-2 expr `v.iter(). …` -> src/lib.rs:6-6 expr `v.iter(). …`
+   └─ ~ [3] add fn sum_all before { pub fn total … }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      └─ + added src/lib.rs:1-3 fn sum_all
 

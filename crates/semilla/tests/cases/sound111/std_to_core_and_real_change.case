@@ -87,14 +87,12 @@ step 0  "the change"
 
 result: accepted · 1 step · 2 statements
 
-~ workspace   (2 other)
-└─ ~ crate depot   (2 other)
-   ├─ ~ fn f   (1 other)
-   │  └─ ~ tail: core :: cmp :: min (a , b) + 1   (1 other)
-   │     └─ ~ lhs: core :: cmp :: min (a , b)   (1 other)
-   │        └─ ~ callee: core :: cmp :: min   ⟦std::cmp::min⟧→⟦core::cmp::min⟧
-   └─ ~ fn g   (1 other)
-      └─ ~ tail: core :: cmp :: max (a , b) + 2   (1 other)
-         └─ ~ lhs: core :: cmp :: max (a , b)   (1 other)
-            └─ ~ callee: core :: cmp :: max   ⟦std::cmp::min⟧→⟦core::cmp::max⟧
+~ change set
+└─ ~ step 0 "Name min by core, and use max in the second body."
+   ├─ ~ [1] replace { std::cmp::min(a, b) + 1 } => { core::cmp::min(a, b) + 1 }   (1 body: 1 with equal compiled code, 0 with a compiled difference)
+   │  ├─ ~ changed src/lib.rs:1-3 fn f -> src/lib.rs:1-3 fn f
+   │  └─ ~ changed src/lib.rs:2-2 expr `std::cmp:: …` -> src/lib.rs:2-2 expr `core::cmp:: …`
+   └─ ~ [2] replace { std::cmp::min(a, b) + 2 } => { core::cmp::max(a, b) + 2 }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:5-7 fn g -> src/lib.rs:5-7 fn g
+      └─ ~ changed src/lib.rs:6-6 expr `std::cmp:: …` -> src/lib.rs:6-6 expr `core::cmp:: …`
 

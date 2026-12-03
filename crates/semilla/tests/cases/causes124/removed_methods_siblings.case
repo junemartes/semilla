@@ -198,6 +198,7 @@ step 0  "the change"
               − arrow check `overflow: self.side() * self.side()` (src/lib.rs:-4) → panic `overflow` (src/lib.rs:-4) (fail)
               − return (src/lib.rs:-5)
               − panic `overflow` (src/lib.rs:-4)
+        public API: `k::Shape::area` changes, and a different crate can use it (in `k::Shape::area`)
     [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `k::Shape::round` (src/lib.rs:6): graph removed: 5 points, 4 arrows
               − entry (src/lib.rs:-6)
@@ -209,6 +210,7 @@ step 0  "the change"
               − arrow check `overflow: self.side() * 4` (src/lib.rs:-7) → panic `overflow` (src/lib.rs:-7) (fail)
               − return (src/lib.rs:-8)
               − panic `overflow` (src/lib.rs:-7)
+        public API: `k::Shape::round` changes, and a different crate can use it (in `k::Shape::round`)
     [3] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `k::Shape::half` (src/lib.rs:9): graph removed: 3 points, 2 arrows
               − entry (src/lib.rs:-9)
@@ -216,42 +218,58 @@ step 0  "the change"
               − call `<Self as k::Shape>::side` (src/lib.rs:-10)
               − arrow call `<Self as k::Shape>::side` (src/lib.rs:-10) → return (src/lib.rs:-11) (return)
               − return (src/lib.rs:-11)
+        public API: `k::Shape::half` changes, and a different crate can use it (in `k::Shape::half`)
     [4] no body: no pair of the statement is in a body or holds one
+        public API: `k::Sq` changes, and a different crate can use it (in `k::Sq::area`, `k::Sq::half`, `k::Sq::round`)
     [5] 3 bodies: 3 with equal compiled code, 0 with a compiled difference
         equal: `k::Sq::area` (src/lib.rs:14): equivalent (proved by equal MIR)
         equal: `k::Sq::half` (src/lib.rs:20): equivalent (proved by equal MIR)
         equal: `k::Sq::round` (src/lib.rs:17): equivalent (proved by equal MIR)
+        public API: `k::Sq` changes, and a different crate can use it (in `k::Sq::area`, `k::Sq::half`, `k::Sq::round`)
+        public API: `<k::Sq as k::Shape>::area` changes, and a different crate can use it (in `k::Sq::area`)
+        public API: `<k::Sq as k::Shape>::half` changes, and a different crate can use it (in `k::Sq::half`)
+        public API: `<k::Sq as k::Shape>::round` changes, and a different crate can use it (in `k::Sq::round`)
+        public API: `k::Sq::area` changes, and a different crate can use it (in `k::Sq::area`)
+        public API: `k::Sq::half` changes, and a different crate can use it (in `k::Sq::half`)
+        public API: `k::Sq::round` changes, and a different crate can use it (in `k::Sq::round`)
     [6] 3 bodies: 3 with equal compiled code, 0 with a compiled difference
         equal: `k::Sq::area` (src/lib.rs:14): equivalent (proved by equal MIR)
         equal: `k::Sq::half` (src/lib.rs:20): equivalent (proved by equal MIR)
         equal: `k::Sq::round` (src/lib.rs:17): equivalent (proved by equal MIR)
+        public API: `k::Sq` changes, and a different crate can use it (in `k::Sq::area`, `k::Sq::half`, `k::Sq::round`)
+        public API: `<k::Sq as k::Shape>::area` changes, and a different crate can use it (in `k::Sq::area`)
+        public API: `<k::Sq as k::Shape>::half` changes, and a different crate can use it (in `k::Sq::half`)
+        public API: `<k::Sq as k::Shape>::round` changes, and a different crate can use it (in `k::Sq::round`)
+        public API: `k::Sq::area` changes, and a different crate can use it (in `k::Sq::area`)
+        public API: `k::Sq::half` changes, and a different crate can use it (in `k::Sq::half`)
+        public API: `k::Sq::round` changes, and a different crate can use it (in `k::Sq::round`)
   map check: 3 compiled difference(s): 3 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 6 statements
-  ! spotlight (step 0): inactive code: k::<Sq as Shape>::area (no checked configuration compiles `k::<Sq as Shape>::area`)
-  ! spotlight (step 0): inactive code: k::<Sq as Shape>::half (no checked configuration compiles `k::<Sq as Shape>::half`)
-  ! spotlight (step 0): inactive code: k::<Sq as Shape>::round (no checked configuration compiles `k::<Sq as Shape>::round`)
-  ! pair: `k::Shape::half` (removed) and `k::Sq::half` (added) are 86% similar: they can be one item with a new place and a second change. Semilla does not derive one item: no name map of the step has this pair
-      if the two items are really different, run `semilla pair refuse 'k::Shape::half' 'k::Sq::half' --reason "…"` (in a replay plan: add it to `refusals`)
-  ! pair: `k::Shape::round` (removed) and `k::Sq::round` (added) are 86% similar: they can be one item with a new place and a second change. Semilla does not derive one item: no name map of the step has this pair
-      if the two items are really different, run `semilla pair refuse 'k::Shape::round' 'k::Sq::round' --reason "…"` (in a replay plan: add it to `refusals`)
-  ! pair: `k::Shape::area` (removed) and `k::Sq::area` (added) are 79% similar: they can be one item with a new place and a second change. Semilla does not derive one item: no name map of the step has this pair
-      if the two items are really different, run `semilla pair refuse 'k::Shape::area' 'k::Sq::area' --reason "…"` (in a replay plan: add it to `refusals`)
 
-~ workspace   (3 changed · 7 other)
-└─ ~ crate k   (3 changed · 7 other)
-   ├─ ~ <Sq as Shape>   (3 other)
-   │  ├─ − fn area
-   │  ├─ − fn half
-   │  └─ − fn round
-   ├─ ~ trait Shape   (3 other)
-   │  ├─ − fn area
-   │  ├─ − fn half
-   │  └─ − fn round
-   ├─ ~ struct Sq   (3 changed)
-   │  ├─ + area → fn area   [move]
-   │  ├─ + half → fn half   [move]
-   │  └─ + round → fn round   [move]
-   └─ + impl Sq
+~ change set
+└─ ~ step 0 "Remove the default methods of Shape, and make the methods of Sq inherent and public."
+   ├─ ~ [1] remove { fn area(&self) -> u32 { self.side() * self.side() } }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   │  ├─ ~ changed src/lib.rs:1-12 trait Shape -> src/lib.rs:1-3 trait Shape
+   │  └─ − removed src/lib.rs:3-5 fn area
+   ├─ ~ [2] remove { fn round(&self) -> u32 { self.side() * 4 } }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   │  ├─ ~ changed src/lib.rs:1-12 trait Shape -> src/lib.rs:1-3 trait Shape
+   │  └─ − removed src/lib.rs:6-8 fn round
+   ├─ ~ [3] remove { fn half(&self) -> u32 { self.side() / 2 } }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   │  ├─ ~ changed src/lib.rs:1-12 trait Shape -> src/lib.rs:1-3 trait Shape
+   │  └─ − removed src/lib.rs:9-11 fn half
+   ├─ ~ [4] add impl { Sq }   (no body: no pair of the statement is in a body or holds one)
+   │  └─ + added src/lib.rs:13-23 impl Sq
+   ├─ ~ [5] move { fn area(&self) … fn half(&self) … } to impl { Sq } {   (3 bodies: 3 with equal compiled code, 0 with a compiled difference)
+   │  ├─ + added src/lib.rs:13-23 impl Sq
+   │  ├─ → moved src/lib.rs:20-22 fn area -> src/lib.rs:14-16 fn area
+   │  ├─ → moved src/lib.rs:23-25 fn round -> src/lib.rs:17-19 fn round
+   │  └─ → moved src/lib.rs:26-28 fn half -> src/lib.rs:20-22 fn half
+   └─ ~ [6] rewrite { fn $f:ident } => { pub fn $f }   (3 bodies: 3 with equal compiled code, 0 with a compiled difference)
+      ├─ ~ changed src/lib.rs:16-29 impl Shape for Sq -> src/lib.rs:7-11 impl Shape for Sq
+      ├─ + added src/lib.rs:13-23 impl Sq
+      ├─ → moved src/lib.rs:20-22 fn area -> src/lib.rs:14-16 fn area
+      ├─ → moved src/lib.rs:23-25 fn round -> src/lib.rs:17-19 fn round
+      └─ → moved src/lib.rs:26-28 fn half -> src/lib.rs:20-22 fn half
 

@@ -14,6 +14,7 @@ fn pair(old: (usize, usize), new: (usize, usize)) -> PairPlaces {
         statements: Vec::new(),
         places: vec![lines(true, old.0, old.1), lines(false, new.0, new.1)],
         copy: false,
+        ..PairPlaces::default()
     }
 }
 
@@ -53,11 +54,13 @@ fn a_removed_body_does_not_pair_with_a_new_body_of_its_name() {
         statements: vec![1],
         places: vec![lines(true, 1, 3)],
         copy: false,
+        ..PairPlaces::default()
     };
     let added = PairPlaces {
         statements: vec![2],
         places: vec![lines(false, 20, 22)],
         copy: false,
+        ..PairPlaces::default()
     };
     let got = renames(&[removed, added], &[("shop::old_fn", (1, 3))], &[("shop::old_fn", (20, 22))]);
     assert_eq!(got, [("shop::old_fn".to_string(), format!("shop::old_fn{REMOVED}"))]);
@@ -138,4 +141,31 @@ fn a_copy_never_takes_the_partner_of_its_source() {
     // partner either: the old body is removed when a new body has its name.
     let got = renames(&pairs[1..3], &[("shop::a::x", (2, 4))], &[("shop::b::x", (11, 13))]);
     assert_eq!(got, Vec::<(String, String)>::new());
+}
+
+#[test]
+fn a_one_line_function_that_grows_keeps_its_body() {
+    // The function is one line in the old tree and eight lines in the new tree. A kept part of
+    // its body is on its old line: on the old side alone, that smaller pair shares as many lines
+    // as the pair of the function. The pair that shares the most lines with the two bodies is
+    // the pair of the function, so the two bodies are one body.
+    let pairs = [pair((1, 1), (1, 8)), pair((1, 1), (3, 3)), pair((3, 5), (10, 12))];
+    let got = renames(
+        &pairs,
+        &[("depot::pick", (1, 1)), ("depot::b", (3, 5))],
+        &[("depot::pick", (1, 8)), ("depot::b", (10, 12))],
+    );
+    assert_eq!(got, Vec::<(String, String)>::new());
+    // Control: with no such pair, the old body is removed.
+    let apart = [pair((1, 1), (20, 20)), pair((9, 9), (1, 8))];
+    let got = renames(&apart, &[("depot::pick", (1, 1))], &[("depot::pick", (1, 8))]);
+    assert_eq!(got, [("depot::pick".to_string(), format!("depot::pick{REMOVED}"))]);
+    // Control: a container of two functions that swap their names is the pair of neither body.
+    let swap = [pair((1, 9), (1, 9)), pair((1, 3), (1, 3)), pair((5, 7), (5, 7))];
+    let got = renames(
+        &swap,
+        &[("shop::a", (1, 3)), ("shop::b", (5, 7))],
+        &[("shop::b", (1, 3)), ("shop::a", (5, 7))],
+    );
+    assert_eq!(got.len(), 2, "{got:?}");
 }

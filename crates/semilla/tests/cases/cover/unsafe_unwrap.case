@@ -107,20 +107,28 @@ step 0  "the change"
     [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `depot::clear` (src/lib.rs:9): same graph (the edit keeps the control flow); MIR changes
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+        spotlight: unsafe code (in `depot::clear`)
+        spotlight: unsafe code (in `depot::clear`)
     [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `depot::clear` (src/lib.rs:9): same graph (the edit keeps the control flow); MIR changes
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+        spotlight: unsafe code (in `depot::clear`)
+        spotlight: unsafe code (in `depot::clear`)
   map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 2 statements
-  ! spotlight (step 0): unsafe code: depot::clear/S0
-  ! spotlight (step 0): unsafe code: depot::clear/S0/then/S0
 
-~ workspace   (1 other)
-└─ ~ crate depot   (1 other)
-   └─ ~ fn clear   (1 other)
-      └─ − S0: unsafe { if * live { * p = 0 ; * live = false ; }…   (1 other)
-         └─ ~ then: { unsafe { * p = 0 } ; * live = false ; }   (1 other)
-            └─ + S0: unsafe { * p = 0 } ;
+~ change set
+└─ ~ step 0 "Put only the pointer write in the unsafe block, with a safety comment."
+   ├─ ~ [1] replace { unsafe { $..b } } => { $..b }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   │  ├─ ~ changed src/lib.rs:9-16 fn clear -> src/lib.rs:9-15 fn clear
+   │  ├─ ~ changed src/lib.rs:10-15 expr `unsafe { if *live { …` -> src/lib.rs:10-14 expr `if *live { unsafe { …`
+   │  ├─ ~ changed src/lib.rs:12-12 stmt `*p = 0;` -> src/lib.rs:12-12 expr `*p = 0`
+   │  └─ → moved src/lib.rs:13-13 stmt `*live = false;` -> src/lib.rs:13-13 stmt `*live = false;`
+   └─ ~ [2] wrap { *p = 0 } => {   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:9-16 fn clear -> src/lib.rs:9-15 fn clear
+      ├─ ~ changed src/lib.rs:10-15 expr `unsafe { if *live { …` -> src/lib.rs:10-14 expr `if *live { unsafe { …`
+      ├─ ~ changed src/lib.rs:11-14 expr `if *live { *p …` -> src/lib.rs:12-12 stmt `unsafe { *p = 0 …`
+      └─ ~ changed src/lib.rs:12-12 stmt `*p = 0;` -> src/lib.rs:12-12 expr `*p = 0`
 

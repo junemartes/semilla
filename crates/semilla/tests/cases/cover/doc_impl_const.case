@@ -86,8 +86,10 @@ step 0  "the change"
 
 result: accepted · 1 step · 1 statement
 
-~ workspace   (1 other)
-└─ ~ crate depot   (1 other)
-   └─ ~ struct Tool   (1 other)
-      └─ ~ const ZERO
+~ change set
+└─ ~ step 0 "Write a new doc for the associated constant."
+   └─ ~ [1] doc const ZERO in impl { Tool }   (no code: no pair of the statement is in Rust code)
+      ├─ ~ changed src/lib.rs:6-11 impl Tool -> src/lib.rs:6-12 impl Tool
+      ├─ ~ changed src/lib.rs:8-9 const ZERO -> src/lib.rs:8-10 const ZERO
+      └─ ~ group src/lib.rs:8-8 doc `/// The old doc.` -> src/lib.rs:8-8 doc `/// The new doc.`, src/lib.rs:9-9 doc `/// One more line.`
 

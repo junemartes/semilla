@@ -96,6 +96,8 @@ step 0  "the change"
     [1] 2 bodies: 2 with equal compiled code, 0 with a compiled difference
         equal: `shop::low` (src/lib.rs:3): equivalent (proved by equal MIR)
         equal: `shop::mid` (src/lib.rs:7): equivalent (proved by equal MIR)
+        public API: `shop::FACTOR` changes, and a different crate can use it (src/lib.rs:1)
+        public API: `shop::RATE` changes, and a different crate can use it (old src/lib.rs:1)
     [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `shop::high` (src/lib.rs:11): graph changes: +1 check, +1 panic, +3 arrows, −1 arrow; MIR changes
               + check `overflow: a - FACTOR - 1` (src/lib.rs:12)
@@ -109,19 +111,16 @@ step 0  "the change"
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 2 statements
-  ! pair: `shop::RATE` (removed) and `shop::FACTOR` (added) are 100% similar: they can be one item with a new name and a second change. Semilla does not derive one item: no name map of the step has this pair
-      if the two items are really different, run `semilla pair refuse 'shop::RATE' 'shop::FACTOR' --reason "…"` (in a replay plan: add it to `refusals`)
 
-~ workspace   (5 other)
-└─ ~ crate shop   (5 other)
-   ├─ − const RATE
-   ├─ ~ fn high   (1 other)
-   │  └─ ~ tail: a - FACTOR - 1   ⟦a - RATE⟧→⟦a - FACTOR - 1⟧
-   ├─ ~ fn low   (1 other)
-   │  └─ ~ tail: a * FACTOR   (1 other)
-   │     └─ ~ rhs: FACTOR   ⟦RATE⟧→⟦FACTOR⟧
-   ├─ ~ fn mid   (1 other)
-   │  └─ ~ tail: a + FACTOR   (1 other)
-   │     └─ ~ rhs: FACTOR   ⟦RATE⟧→⟦FACTOR⟧
-   └─ + const FACTOR
+~ change set
+└─ ~ step 0 "Call the rate a factor, and lower the high value."
+   ├─ ~ [1] rename RATE => FACTOR   (2 bodies: 2 with equal compiled code, 0 with a compiled difference)
+   │  ├─ ~ changed src/lib.rs:1-1 const RATE -> src/lib.rs:1-1 const FACTOR
+   │  ├─ ~ changed src/lib.rs:3-5 fn low -> src/lib.rs:3-5 fn low
+   │  ├─ ~ changed src/lib.rs:4-4 expr `a * RATE` -> src/lib.rs:4-4 expr `a * FACTOR`
+   │  ├─ ~ changed src/lib.rs:7-9 fn mid -> src/lib.rs:7-9 fn mid
+   │  └─ ~ changed src/lib.rs:8-8 expr `a + RATE` -> src/lib.rs:8-8 expr `a + FACTOR`
+   └─ ~ [2] rewrite { a - RATE } => { a - FACTOR - 1 }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:11-13 fn high -> src/lib.rs:11-13 fn high
+      └─ ~ changed src/lib.rs:12-12 expr `a - RATE` -> src/lib.rs:12-12 expr `a - FACTOR - 1`
 

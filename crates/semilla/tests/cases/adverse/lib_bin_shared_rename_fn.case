@@ -75,30 +75,18 @@ step 0  "the change"
     [1] 2 bodies: 2 with equal compiled code, 0 with a compiled difference
         equal: `depot::main` (src/main.rs:2): equivalent (proved by equal MIR)
         equal: `depot::util::assist` (src/util.rs:1): equivalent (proved by equal MIR)
-        expansion changed ``println!("{}", util::assist(1))`` (src/main.rs:2): changed path `util::helper` → `util::assist` at `expansion/S0/body/S0/args[0]/args[1]/callee` [semantics]
+        public API: `depot::util::assist` changes, and a different crate can use it (in `depot::util::assist`)
+        public API: `depot::util::helper` changes, and a different crate can use it (in `depot::util::assist`)
+        expansion changed `println!("{}", util::assist(1))` (src/main.rs:2): changed path `util::helper` → `util::assist` at `expansion/S0/body/S0/args[0]/args[1]/callee` [semantics]
   map check: 0 compiled difference(s): 0 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 1 statement
-  ! spotlight (step 0): inactive code: depot (bin "depot")::util::helper (no checked configuration compiles `depot (bin "depot")::util::helper`)
-  ! spotlight (step 0): inactive code: depot::util::assist (no checked configuration compiles `depot::util::assist`)
-  ! spotlight (step 0): inactive code: depot::util::helper (no checked configuration compiles `depot::util::helper`)
-  ! pair: `depot (bin "depot")::util::helper` (removed) and `depot (bin "depot")::util::assist` (added) are 100% similar: they can be one item with a new name and a second change. Semilla does not derive one item: no name map of the step has this pair
-      if the two items are really different, run `semilla pair refuse 'depot (bin "depot")::util::helper' 'depot (bin "depot")::util::assist' --reason "…"` (in a replay plan: add it to `refusals`)
-  ! pair: `depot::util::helper` (removed) and `depot::util::assist` (added) are 100% similar: they can be one item with a new name and a second change. Semilla does not derive one item: no name map of the step has this pair
-      if the two items are really different, run `semilla pair refuse 'depot::util::helper' 'depot::util::assist' --reason "…"` (in a replay plan: add it to `refusals`)
 
-~ workspace   (1 changed · 4 other)
-├─ ~ crate depot (bin "depot")   (3 other)
-│  ├─ ~ fn main   (1 other)
-│  │  └─ ~ S0: println ! ("{}" , util :: assist (1)) ;   (1 other)
-│  │     └─ ~ args[1]: util :: assist (1)   (1 other)
-│  │        └─ ~ callee: util :: assist   ⟦util::helper⟧→⟦util::assist⟧
-│  └─ ~ mod util   (2 other)
-│     ├─ − fn helper
-│     └─ + fn assist
-└─ ~ crate depot   (1 changed · 1 other)
-   └─ ~ mod util   (1 changed · 1 other)
-      ├─ − fn helper
-      └─ + helper → fn assist   [rename]
+~ change set
+└─ ~ step 0 "Rename the shared helper to `assist`."
+   └─ ~ [1] rename fn helper => assist   (2 bodies: 2 with equal compiled code, 0 with a compiled difference)
+      ├─ ~ changed src/main.rs:2-2 fn main -> src/main.rs:2-2 fn main
+      ├─ ~ changed src/main.rs:2-2 stmt `println!("{}", util …` -> src/main.rs:2-2 stmt `println!("{}", util …`
+      └─ ~ changed src/util.rs:1-4 fn helper -> src/util.rs:1-4 fn assist
 

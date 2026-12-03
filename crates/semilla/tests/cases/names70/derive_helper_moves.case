@@ -93,7 +93,9 @@ step 0  "the change"
 
 result: accepted · 1 step · 1 statement
 
-~ workspace   (1 other)
-└─ ~ crate shop   (1 other)
-   └─ ~ struct Item
+~ change set
+└─ ~ step 0 "Put the helper attribute after the derive of Debug."
+   └─ ~ [1] move { #[named(rename = "x")] } to after { #[derive(Debug)] }   (no body: no pair of the statement is in a body or holds one)
+      ├─ ~ changed shop/src/lib.rs:1-6 struct Item -> shop/src/lib.rs:1-6 struct Item
+      └─ → moved shop/src/lib.rs:2-2 attr `#[named(rename = …` -> shop/src/lib.rs:3-3 attr `#[named(rename = …`
 

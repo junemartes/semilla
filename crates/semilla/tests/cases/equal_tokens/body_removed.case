@@ -79,13 +79,16 @@ step 0  "the change"
               − arrow check `overflow: self.net() + 2` (src/lib.rs:-4) → panic `overflow` (src/lib.rs:-4) (fail)
               − return (src/lib.rs:-5)
               − panic `overflow` (src/lib.rs:-4)
+        public API: `depot::Price::gross` changes, and a different crate can use it (src/lib.rs:3)
   map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 1 statement
 
-~ workspace   (1 other)
-└─ ~ crate depot   (1 other)
-   └─ ~ trait Price   (1 other)
-      └─ − fn gross
+~ change set
+└─ ~ step 0 "The gross price loses its default body."
+   └─ ~ [1] replace { { self.net() + 2 } } => { ; }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:1-6 trait Price -> src/lib.rs:1-4 trait Price
+      ├─ ~ changed src/lib.rs:3-5 fn gross -> src/lib.rs:3-3 fn gross
+      └─ − removed src/lib.rs:4-4 expr `self.net() + …`
 

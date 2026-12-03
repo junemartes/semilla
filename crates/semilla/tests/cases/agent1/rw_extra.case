@@ -105,16 +105,14 @@ step 0  "the change"
   remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 2 bodies: 0 with equal compiled code, 2 with a compiled difference
-        differs: `depot::a` (src/lib.rs:6): graph changes: explained by f1 (5 graph changes); MIR changes
-            graph changes: +1 call, 1 changed check, +2 arrows, −1 arrow
+        differs: `depot::a` (src/lib.rs:6): graph changes: +1 call, 1 changed check, +2 arrows, −1 arrow; MIR changes
               + call `depot::Cart::total` (src/lib.rs:6)
               + arrow call `depot::Cart::total` (src/lib.rs:6) → check `overflow: c.total() + 1` (src/lib.rs:6) (return)
               ~ check `overflow: c.total + 1` → `overflow: c.total() + 1` (src/lib.rs:-6, src/lib.rs:6)
               + arrow entry (src/lib.rs:6) → call `depot::Cart::total` (src/lib.rs:6)
               − arrow entry (src/lib.rs:-6) → check `overflow: c.total + 1` (src/lib.rs:-6)
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
-        differs: `depot::b` (src/lib.rs:7): graph changes: 1 changed check (`overflow: c.total * 2` → `overflow: c.total() * 3`, implicit); explained by f1 (4 graph changes); MIR changes
-            graph changes: +1 call, 1 changed check, +2 arrows, −1 arrow
+        differs: `depot::b` (src/lib.rs:7): graph changes: +1 call, 1 changed check, +2 arrows, −1 arrow; MIR changes
               + call `depot::Cart::total` (src/lib.rs:7)
               + arrow call `depot::Cart::total` (src/lib.rs:7) → check `overflow: c.total() * 3` (src/lib.rs:7) (return)
               ~ check `overflow: c.total * 2` → `overflow: c.total() * 3` (src/lib.rs:-7, src/lib.rs:7)
@@ -122,8 +120,7 @@ step 0  "the change"
               − arrow entry (src/lib.rs:-7) → check `overflow: c.total * 2` (src/lib.rs:-7)
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
     [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
-        differs: `depot::b` (src/lib.rs:7): graph changes: 1 changed check (`overflow: c.total * 2` → `overflow: c.total() * 3`, implicit); explained by f1 (4 graph changes); MIR changes
-            graph changes: +1 call, 1 changed check, +2 arrows, −1 arrow
+        differs: `depot::b` (src/lib.rs:7): graph changes: +1 call, 1 changed check, +2 arrows, −1 arrow; MIR changes
               + call `depot::Cart::total` (src/lib.rs:7)
               + arrow call `depot::Cart::total` (src/lib.rs:7) → check `overflow: c.total() * 3` (src/lib.rs:7) (return)
               ~ check `overflow: c.total * 2` → `overflow: c.total() * 3` (src/lib.rs:-7, src/lib.rs:7)
@@ -135,13 +132,14 @@ step 0  "the change"
 
 result: accepted · 1 step · 2 statements
 
-~ workspace   (3 other)
-└─ ~ crate depot   (3 other)
-   ├─ ~ fn a   (1 other)
-   │  └─ ~ tail: c . total () + 1   (1 other)
-   │     └─ ~ lhs: c . total ()   ⟦c.total⟧→⟦c.total()⟧
-   └─ ~ fn b   (2 other)
-      └─ ~ tail: c . total () * 3   (2 other)
-         ├─ ~ lhs: c . total ()   ⟦c.total⟧→⟦c.total()⟧
-         └─ ~ rhs: 3   ⟦2⟧→⟦3⟧
+~ change set
+└─ ~ step 0 "Read the total through its method, and double the total by three in b."
+   ├─ ~ [1] rewrite { c.total } => { c.total() } except in fn both   (2 bodies: 0 with equal compiled code, 2 with a compiled difference)
+   │  ├─ ~ changed src/lib.rs:6-6 fn a -> src/lib.rs:6-6 fn a
+   │  ├─ ~ changed src/lib.rs:6-6 expr `c.total + 1` -> src/lib.rs:6-6 expr `c.total() + …`
+   │  ├─ ~ changed src/lib.rs:7-7 fn b -> src/lib.rs:7-7 fn b
+   │  └─ ~ changed src/lib.rs:7-7 expr `c.total * 2` -> src/lib.rs:7-7 expr `c.total() * …`
+   └─ ~ [2] replace { 2 } => { 3 }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:7-7 fn b -> src/lib.rs:7-7 fn b
+      └─ ~ changed src/lib.rs:7-7 expr `c.total * 2` -> src/lib.rs:7-7 expr `c.total() * …`
 

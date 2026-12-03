@@ -158,19 +158,20 @@ step 0  "the change"
               + entry (src/tests/made.rs:5)
               + arrow entry (src/tests/made.rs:5) → return (src/tests/made.rs:5)
               + return (src/tests/made.rs:5)
-        expansion added ``#[test]`` (src/tests/made.rs:3): makes `depot::tests::made::test`, `depot::tests::made::made_type`
-        expansion added ``crate::make! { Flags }`` (src/tests/made.rs:5): 6 line(s) of code
-        expansion added ``assert!(Flags(3).clone() == Flags(3) && Flags(3).size() == 3 && Flags::NAME == "Flags")`` (src/tests/made.rs:6): 4 line(s) of code
+        expansion added `#[test]` (src/tests/made.rs:3): makes `depot::tests::made::test`, `depot::tests::made::made_type`
+        expansion added `crate::make! { Flags }` (src/tests/made.rs:5): 6 line(s) of code
+        expansion added `assert!(Flags(3).clone() == Flags(3) && Flags(3).size() == 3 && Flags::NAME == "Flags")` (src/tests/made.rs:6): 4 line(s) of code
   map check: 6 compiled difference(s): 6 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
-    expansion changed ``#[test]`` (src/tests.rs:3): only the context of the call changes: a value that the macro makes at the call (`#[test]`); no pair of a statement is at its place
+    expansion changed `#[test]` (src/tests.rs:3): only the context of the call changes: a value that the macro makes at the call (`#[test]`); no pair of a statement is at its place
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 2 statements
 
-~ workspace   (2 other)
-└─ ~ crate depot   (2 other)
-   └─ ~ mod tests   (2 other)
-      └─ + mod made   (2 other)
-         ├─ + fn made_type
-         └─ + use use#0
+~ change set
+└─ ~ step 0 "Add a test of a type that the macro make makes."
+   ├─ ~ [1] add { mod made; }   (no body: no pair of the statement is in a body or holds one)
+   │  └─ + added src/tests.rs:1-1 mod made
+   └─ ~ [2] add file "src/tests/made.rs"   (6 bodies: 0 with equal compiled code, 6 with a compiled difference)
+      ├─ + added src/tests/made.rs:1-1 item `use crate::Named;`
+      └─ + added src/tests/made.rs:3-7 fn made_type
 

@@ -93,7 +93,17 @@ step 0  "the change"
 
 result: accepted · 1 step · 1 statement
 
-~ workspace   (1 other)
-└─ ~ crate depot   (1 other)
-   └─ ~ const FIRST
+~ change set
+└─ ~ step 0 "Remove the doc of FIRST."
+   └─ ~ [1] doc const FIRST   (no code: no pair of the statement is in Rust code)
+      ├─ − removed src/lib.rs:1-1 doc `/// The first value.`
+      ├─ − removed src/lib.rs:2-2 doc `///`
+      ├─ − removed src/lib.rs:3-3 doc `/// It has a long text.`
+      ├─ − removed src/lib.rs:4-4 doc `///`
+      ├─ − removed src/lib.rs:5-5 doc `/// The text goes on.`
+      ├─ − removed src/lib.rs:6-6 doc `///`
+      ├─ − removed src/lib.rs:7-7 doc `/// More text.`
+      ├─ − removed src/lib.rs:8-8 doc `///`
+      ├─ − removed src/lib.rs:9-9 doc `/// The end.`
+      └─ ~ changed src/lib.rs:1-10 const FIRST -> src/lib.rs:1-1 const FIRST
 

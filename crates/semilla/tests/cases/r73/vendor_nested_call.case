@@ -96,16 +96,16 @@ step 0  "the change"
   remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] no body: no pair of the statement is in a body or holds one
-        spotlight: Rust code that Semilla does not parse: this file is code of the lib target `depot` of the package in `vendor/depot` (not a workspace member) (vendor/depot/src/lib.rs:2-2, old vendor/depot/src/lib.rs:2-2)
-  map check: 1 compiled difference(s): 0 in a statement, 1 indirect, 0 with no cause in the source; 0 mismatch(es)
-    indirect: `shop::made` (shop/src/lib.rs:1): possible cause [1] (an affected body of the entry); same graph; no edit in the body; MIR changes
-    expansion changed ``mkfn!(made, depot::add!(4; 5))`` (shop/src/lib.rs:3): changed operator `4 + 5` → `4 * 5` at `shop::made/tail` [semantics]; no pair of a statement is at its place
-    expansion changed ``depot::add!(4; 5)`` (shop/src/lib.rs:3): changed operator `4 + 5` → `4 * 5` at `expansion` [semantics]; no pair of a statement is at its place
+  map check: 1 compiled difference(s): 0 in a statement, 0 indirect, 0 with no cause in the source; 1 mismatch(es)
+    ! map check mismatch: `shop::made` (shop/src/lib.rs:1): no edit in the body, and the dependence data names no entry and no build input
+    expansion changed `mkfn!(made, depot::add!(4; 5))` (shop/src/lib.rs:3): changed operator `4 + 5` → `4 * 5` at `shop::made/tail` [semantics]; no pair of a statement is at its place
+    expansion changed `depot::add!(4; 5)` (shop/src/lib.rs:3): changed operator `4 + 5` → `4 * 5` at `expansion` [semantics]; no pair of a statement is at its place
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 1 statement
 
-~ workspace   (1 other)
-└─ ~ files   (1 other)
-   └─ ~ vendor/depot/src/lib.rs
+~ change set
+└─ ~ step 0 "The macro add of the dependency multiplies."
+   └─ ~ [1] replace { + } => { * }   (no body: no pair of the statement is in a body or holds one)
+      └─ ~ changed vendor/depot/src/lib.rs:1-2 macro add -> vendor/depot/src/lib.rs:1-2 macro add
 

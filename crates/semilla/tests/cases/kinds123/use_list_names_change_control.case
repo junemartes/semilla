@@ -85,10 +85,13 @@ step 0  "the change"
 
 result: accepted · 1 step · 2 statements
 
-~ workspace   (2 other)
-└─ ~ crate depot   (2 other)
-   ├─ ~ fn top   (1 other)
-   │  └─ ~ tail: core :: cmp :: max (n , 4)   (1 other)
-   │     └─ ~ callee: core :: cmp :: max   ⟦max⟧→⟦core::cmp::max⟧
-   └─ ~ use use#0   ⟦use core::cmp::{max, min};⟧→⟦use core::cmp::min;⟧
+~ change set
+└─ ~ step 0 "Import only `min`, and call `max` by its full path."
+   ├─ ~ [1] replace { {max, min} } => { min }   (no body: no pair of the statement is in a body or holds one)
+   │  ├─ ~ changed src/lib.rs:1-1 item `use core::cmp: …` -> src/lib.rs:1-1 item `use core::cmp: …`
+   │  ├─ − removed src/lib.rs:1-1 use-leaf `max`
+   │  └─ − removed src/lib.rs:1-1 use-leaf `min`
+   └─ ~ [2] replace { max(n, 4) } => { core::cmp::max(n, 4) }   (1 body: 1 with equal compiled code, 0 with a compiled difference)
+      ├─ ~ changed src/lib.rs:7-9 fn top -> src/lib.rs:7-9 fn top
+      └─ ~ changed src/lib.rs:8-8 expr `max(n, 4)` -> src/lib.rs:8-8 expr `core::cmp:: …`
 

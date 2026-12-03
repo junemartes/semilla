@@ -80,7 +80,8 @@ step 0  "the change"
   remaining diff: 0 hunk(s), 0 of 6 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 1 body: 1 with equal compiled code, 0 with a compiled difference
-        equal: `depot::T::b` (src/lib.rs:3): equal MIR text at n0
+        equal: `depot::T::b` (src/lib.rs:3): equivalent (proved by equal MIR)
+        public API: `depot::T::b` changes, and a different crate can use it (in `depot::T::b`)
     [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `depot::T::a` (src/lib.rs:6): same graph (the edit keeps the control flow); MIR changes
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
@@ -89,9 +90,12 @@ step 0  "the change"
 
 result: accepted · 1 step · 2 statements
 
-~ workspace   (1 other)
-└─ ~ crate depot   (1 other)
-   └─ ~ struct T   (1 other)
-      └─ ~ fn a   (1 other)
-         └─ ~ tail: 7   ⟦1⟧→⟦7⟧
+~ change set
+└─ ~ step 0 "Put `b` before `a` and change the result of `a`."
+   ├─ ~ [1] move { pub fn b … } to before { pub fn a … }   (1 body: 1 with equal compiled code, 0 with a compiled difference)
+   │  └─ → moved src/lib.rs:6-8 fn b -> src/lib.rs:3-5 fn b
+   └─ ~ [2] replace { 1 } => { 7 }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:2-9 impl T -> src/lib.rs:2-9 impl T
+      ├─ ~ changed src/lib.rs:3-5 fn a -> src/lib.rs:6-8 fn a
+      └─ ~ changed src/lib.rs:4-4 expr `1` -> src/lib.rs:7-7 expr `7`
 

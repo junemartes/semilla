@@ -297,6 +297,10 @@ pub struct StepReport {
     /// the check of the step only.
     #[serde(skip)]
     pub tree_pairs: Option<std::sync::Arc<Vec<crate::treejudge::PairPlaces>>>,
+    /// [R142-3] The spotlights of the pairs of a step with a tree intent file, by the records
+    /// of the compiler.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tree_spotlights: Vec<crate::treejudge::TreeSpotlight>,
 }
 
 impl StepReport {

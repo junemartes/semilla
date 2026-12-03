@@ -79,8 +79,7 @@ step 0  "the change"
   remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
-        differs: `depot::total` (src/lib.rs:9): graph changes: explained by f1 (6 graph changes); MIR changes
-            graph changes: +3 arrows, −3 arrows
+        differs: `depot::total` (src/lib.rs:9): graph changes: +3 arrows, −3 arrows; MIR changes
               + arrow entry (src/lib.rs:9) → call `depot::g` (src/lib.rs:10)
               + arrow call `depot::g` (src/lib.rs:10) → call `depot::f` (src/lib.rs:11) (return)
               + arrow call `depot::f` (src/lib.rs:11) → return (src/lib.rs:13) (return)
@@ -93,8 +92,9 @@ step 0  "the change"
 
 result: accepted · 1 step · 1 statement
 
-~ workspace   (1 other)
-└─ ~ crate depot   (1 other)
-   └─ ~ fn total   (1 other)
-      └─ → S1: let x = f (a) ;
+~ change set
+└─ ~ step 0 "Compute y first."
+   └─ ~ [1] move { let y = g(b); } to before { let x = f(a); }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:9-13 fn total -> src/lib.rs:9-13 fn total
+      └─ → moved src/lib.rs:11-11 stmt `let y = g(b …` -> src/lib.rs:10-10 stmt `let y = g(b …`
 

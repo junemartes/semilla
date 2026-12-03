@@ -133,37 +133,36 @@ step 0  "the change"
   remaining diff: 0 hunk(s), 0 of 14 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] no body: no pair of the statement is in a body or holds one
+        public API: `depot::Ops` changes, and a different crate can use it (src/lib.rs:5)
     [2] no body: no pair of the statement is in a body or holds one
+        public API: `<depot::Tool as depot::Ops>` changes, and a different crate can use it (in `<depot::Tool as depot::Ops>::a`, `<depot::Tool as depot::Ops>::b`, `<depot::Tool as depot::Ops>::c`)
+        public API: `depot::Tool` changes, and a different crate can use it (in `<depot::Tool as depot::Ops>::a`, `<depot::Tool as depot::Ops>::b`, `<depot::Tool as depot::Ops>::c`)
     [3] 3 bodies: 3 with equal compiled code, 0 with a compiled difference
         equal: `<depot::Tool as depot::Ops>::a` (src/lib.rs:12): equivalent (proved by equal MIR)
         equal: `<depot::Tool as depot::Ops>::b` (src/lib.rs:16): equivalent (proved by equal MIR)
         equal: `<depot::Tool as depot::Ops>::c` (src/lib.rs:20): equivalent (proved by equal MIR)
+        public API: `<depot::Tool as depot::Ops>` changes, and a different crate can use it (in `<depot::Tool as depot::Ops>::a`, `<depot::Tool as depot::Ops>::b`, `<depot::Tool as depot::Ops>::c`)
+        public API: `depot::Tool` changes, and a different crate can use it (in `<depot::Tool as depot::Ops>::a`, `<depot::Tool as depot::Ops>::b`, `<depot::Tool as depot::Ops>::c`)
+        public API: `<depot::Tool as depot::Ops>::a` changes, and a different crate can use it (in `<depot::Tool as depot::Ops>::a`)
+        public API: `<depot::Tool as depot::Ops>::b` changes, and a different crate can use it (in `<depot::Tool as depot::Ops>::b`)
+        public API: `<depot::Tool as depot::Ops>::c` changes, and a different crate can use it (in `<depot::Tool as depot::Ops>::c`)
+        public API: `depot::Tool::a` changes, and a different crate can use it (in `<depot::Tool as depot::Ops>::a`)
+        public API: `depot::Tool::b` changes, and a different crate can use it (in `<depot::Tool as depot::Ops>::b`)
+        public API: `depot::Tool::c` changes, and a different crate can use it (in `<depot::Tool as depot::Ops>::c`)
   map check: 0 compiled difference(s): 0 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 3 statements
-  ! spotlight (step 0): inactive code: depot::Tool::a (no checked configuration compiles `depot::Tool::a`)
-  ! spotlight (step 0): inactive code: depot::Tool::b (no checked configuration compiles `depot::Tool::b`)
-  ! spotlight (step 0): inactive code: depot::Tool::c (no checked configuration compiles `depot::Tool::c`)
 
-~ workspace   (3 changed · 11 other)
-├─ ~ crate depot   (11 other)
-│  ├─ ~ struct Tool   (3 other)
-│  │  ├─ − fn a
-│  │  ├─ − fn b
-│  │  └─ − fn c
-│  ├─ − impl Tool
-│  ├─ ~ <Tool as Ops>   (3 other)
-│  │  ├─ + fn a
-│  │  ├─ + fn b
-│  │  └─ + fn c
-│  ├─ + trait Ops   (3 other)
-│  │  ├─ + fn a
-│  │  ├─ + fn b
-│  │  └─ + fn c
-│  └─ + impl <Tool as Ops>
-└─ ~ crate <depot::Tool as depot::Ops>   (3 changed)
-   ├─ → a → a   [move]
-   ├─ → b → b   [move]
-   └─ → c → c   [move]
+~ change set
+└─ ~ step 0 "The methods of Tool are the trait Ops."
+   ├─ ~ [1] add trait Ops   (no body: no pair of the statement is in a body or holds one)
+   │  └─ + added src/lib.rs:5-9 trait Ops
+   ├─ ~ [2] replace { impl Tool } => { impl Ops for Tool }   (no body: no pair of the statement is in a body or holds one)
+   │  └─ ~ changed src/lib.rs:5-17 impl Tool -> src/lib.rs:11-23 impl Ops for Tool
+   └─ ~ [3] rewrite { pub } => { }   (3 bodies: 3 with equal compiled code, 0 with a compiled difference)
+      ├─ ~ changed src/lib.rs:5-17 impl Tool -> src/lib.rs:11-23 impl Ops for Tool
+      ├─ ~ changed src/lib.rs:6-8 fn a -> src/lib.rs:12-14 fn a
+      ├─ ~ changed src/lib.rs:10-12 fn b -> src/lib.rs:16-18 fn b
+      └─ ~ changed src/lib.rs:14-16 fn c -> src/lib.rs:20-22 fn c
 

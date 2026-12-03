@@ -105,9 +105,12 @@ step 0  "the change"
 
 result: accepted · 1 step · 2 statements
 
-~ workspace   (2 other)
-└─ ~ crate depot   (2 other)
-   └─ ~ fn run   (2 other)
-      ├─ → S1: let n = v ^ 7 ;
-      └─ → S2: let a = first (v) ;
+~ change set
+└─ ~ step 0 "Swap the first and the second call."
+   ├─ ~ [1] move { let a = first(v); } to after { let n = v ^ 7; }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   │  ├─ ~ changed src/lib.rs:4-9 fn run -> src/lib.rs:4-9 fn run
+   │  └─ → moved src/lib.rs:5-5 stmt `let a = first(v …` -> src/lib.rs:7-7 stmt `let a = first(v …`
+   └─ ~ [2] move { let n = v ^ 7; } to after { let b = second(v); }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:4-9 fn run -> src/lib.rs:4-9 fn run
+      └─ → moved src/lib.rs:6-6 stmt `let n = v ^ 7 …` -> src/lib.rs:6-6 stmt `let n = v ^ 7 …`
 

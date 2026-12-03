@@ -84,15 +84,16 @@ step 0  "the change"
   remaining diff: 0 hunk(s), 0 of 1 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] no body: no pair of the statement is in a body or holds one
-        spotlight: a changed `cfg` attribute (`cfg`) (src/lib.rs:10-10)
+        public API: `depot::Tool` changes, and a different crate can use it (src/lib.rs:10)
   map check: 0 compiled difference(s): 0 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 1 statement
-  ! spotlight (step 0): cfg attribute: depot::Tool::getter!#0
 
-~ workspace   (1 other)
-└─ ~ crate depot   (1 other)
-   └─ ~ struct Tool   (1 other)
-      └─ ~ macro getter!#0
+~ change set
+└─ ~ step 0 "Add a cfg attribute to a macro call in an impl block."
+   └─ ~ [1] add { #[cfg(all())] }   (no body: no pair of the statement is in a body or holds one)
+      ├─ ~ changed src/lib.rs:7-12 impl Tool -> src/lib.rs:7-13 impl Tool
+      ├─ ~ changed src/lib.rs:9-10 item `/// The old doc. getter!(b) …` -> src/lib.rs:9-11 item `/// The old doc. #[cfg(all …`
+      └─ + added src/lib.rs:10-10 attr `#[cfg(all( …`
 

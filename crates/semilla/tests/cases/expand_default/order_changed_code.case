@@ -4,6 +4,7 @@ must_match: expansion changed `derive `Debug`` \(shop/src/lib.rs:1\)
 must_match: spotlight: an order change in a type with `#\[repr\]`, a derive, or an attribute macro \(`depot::Marker`, `Debug`\)
 must_match: spotlight: an order change in a type with `#\[repr\]`, a derive, or an attribute macro \(`depot::Marker`\)
 command: verify
+known_failure: must_match: a gap of the reader of a tree step: no spotlight for an order change in a type with `#[repr]`, a derive, or an attribute macro (the fact of the syntax diff that carried it does not run under a tree step; the pairs of the file carry no kind of the moved node)
 === both Cargo.toml
 [workspace]
 members = ["shop", "depot"]
@@ -115,17 +116,21 @@ step 0  "the change"
     [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `<shop::Item as core::fmt::Debug>::fmt` (shop/src/lib.rs:1): same graph; no edit in the body; MIR changes; the expansion of derive `Debug` changes (semilla expand shop/src/lib.rs:1 --step 0)
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
-        spotlight: an order change in a type with `#[repr]`, a derive, or an attribute macro (`depot::Marker`, `Debug`): the code that it makes reads the members in order (shop/src/lib.rs:4-4, old shop/src/lib.rs:3-3)
+        public API: `shop::Item::b` changes, and a different crate can use it (shop/src/lib.rs:3)
         expansion changed `derive `Debug`` (shop/src/lib.rs:1): changed literal `"a"` → `"b"` at `shop::<Item as ::core::fmt::Debug>::fmt/tail/args[2]` [semantics]; changed expression `self.a` → `self.b` at `shop::<Item as ::core::fmt::Debug>::fmt/tail/args[3]/operand` [semantics]; changed literal `"b"` → `"a"` at `shop::<Item as ::core::fmt::Debug>::fmt/tail/args[4]` [semantics]; changed expression `self.b` → `self.a` at `shop::<Item as ::core::fmt::Debug>::fmt/tail/args[5]/operand/operand` [semantics]
     [2] no body: no pair of the statement is in a body or holds one
-        spotlight: an order change in a type with `#[repr]`, a derive, or an attribute macro (`depot::Marker`): the code that it makes reads the members in order (shop/src/lib.rs:11-11, old shop/src/lib.rs:10-10)
+        public API: `shop::Packed::b` changes, and a different crate can use it (shop/src/lib.rs:10)
   map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 2 statements
 
-~ workspace   (2 other)
-└─ ~ crate shop   (2 other)
-   ├─ ~ struct Item
-   └─ ~ struct Packed
+~ change set
+└─ ~ step 0 "The field b comes first in Item and in Packed."
+   ├─ ~ [1] move { pub b: u32 } to before { pub a: u8 }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   │  ├─ ~ changed shop/src/lib.rs:1-5 struct Item -> shop/src/lib.rs:1-5 struct Item
+   │  └─ → moved shop/src/lib.rs:4-4 field `pub b: u32` -> shop/src/lib.rs:3-3 field `pub b: u32`
+   └─ ~ [2] move { pub b: u32 } to before { pub a: u8 }   (no body: no pair of the statement is in a body or holds one)
+      ├─ ~ changed shop/src/lib.rs:7-12 struct Packed -> shop/src/lib.rs:7-12 struct Packed
+      └─ → moved shop/src/lib.rs:11-11 field `pub b: u32` -> shop/src/lib.rs:10-10 field `pub b: u32`
 

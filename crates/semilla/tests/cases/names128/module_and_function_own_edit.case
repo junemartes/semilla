@@ -75,14 +75,15 @@ step 0  "the change"
         differs: `depot::gauge` (src/lib.rs:7): same structure: 1 changed check; MIR changes
               ~ check `overflow: gauge::read() + 1` → `overflow: gauge::read() + 2` (src/lib.rs:-8, src/lib.rs:8)
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+        public API: `depot::gauge` changes, and a different crate can use it (in `depot::gauge`)
   map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 1 statement
 
-~ workspace   (1 other)
-└─ ~ crate depot   (1 other)
-   └─ ~ fn gauge#1   (1 other)
-      └─ ~ tail: gauge :: read () + 2   (1 other)
-         └─ ~ rhs: 2   ⟦1⟧→⟦2⟧
+~ change set
+└─ ~ step 0 "Add two to the read value."
+   └─ ~ [1] replace { 1 } => { 2 }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:7-9 fn gauge -> src/lib.rs:7-9 fn gauge
+      └─ ~ changed src/lib.rs:8-8 expr `gauge::read() …` -> src/lib.rs:8-8 expr `gauge::read() …`
 

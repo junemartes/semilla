@@ -86,9 +86,9 @@ step 0  "the change"
 
 result: accepted · 1 step · 1 statement
 
-~ workspace   (1 other)
-└─ ~ crate shop   (1 other)
-   └─ ~ fn bill   (1 other)
-      └─ ~ tail: charge (& Food , n . wrapping_add (1))   (1 other)
-         └─ ~ args[1]: n . wrapping_add (1)   ⟦n⟧→⟦n.wrapping_add(1)⟧
+~ change set
+└─ ~ step 0 "Charge one more unit in bill."
+   └─ ~ [1] wrap { n } => { ….wrapping_add(1) }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:9-9 fn bill -> src/lib.rs:9-9 fn bill
+      └─ ~ changed src/lib.rs:9-9 expr `charge(&Food, n …` -> src/lib.rs:9-9 expr `charge(&Food, n …`
 

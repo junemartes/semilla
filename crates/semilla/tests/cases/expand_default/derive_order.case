@@ -74,7 +74,9 @@ step 0  "the change"
 
 result: accepted · 1 step · 1 statement
 
-~ workspace   (1 other)
-└─ ~ crate shop   (1 other)
-   └─ ~ struct Point
+~ change set
+└─ ~ step 0 "Debug is the last derive of Point."
+   └─ ~ [1] move { Debug } to after { PartialEq }   (3 bodies: 3 with equal compiled code, 0 with a compiled difference)
+      ├─ ~ changed src/lib.rs:1-5 struct Point -> src/lib.rs:1-5 struct Point
+      └─ ~ changed src/lib.rs:1-1 attr `#[derive(Debug, …` -> src/lib.rs:1-1 attr `#[derive(Clone, …`
 

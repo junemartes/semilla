@@ -1,7 +1,7 @@
 note: batch 10n, part B: each macro call has a record, also a macro of the standard library; the step changes the input of `assert_eq!`; its changed expansion shows; the equal expansion of `println!` is only a count in the section
 rule+: R65.2-1 R65.2-2
 rule-: R65.2-2
-must_match: expansion changed ``assert_eq!\(total\(3\), 6\)`` \(src/lib\.rs:6\)
+must_match: expansion changed `assert_eq!\(total\(3\), 6\)` \(src/lib\.rs:6\)
 must_not_match: `println!
 command: verify
 === both Cargo.toml
@@ -82,22 +82,23 @@ step 0  "the change"
         differs: `shop::check` (src/lib.rs:5): same structure: 1 changed condition; MIR changes
               ~ branch `assert_eq!(total(2), 4)` → `assert_eq!(total(3), 6)` (src/lib.rs:-6, src/lib.rs:6)
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
-        expansion changed ``assert_eq!(total(3), 6)`` (src/lib.rs:6): changed literal `2` → `3` at `expansion/S0/body/S0/scrutinee/elems[0]/operand/args[0]` [semantics]; changed literal `4` → `6` at `expansion/S0/body/S0/scrutinee/elems[1]/operand` [semantics]
+        expansion changed `assert_eq!(total(3), 6)` (src/lib.rs:6): changed literal `2` → `3` at `expansion/S0/body/S0/scrutinee/elems[0]/operand/args[0]` [semantics]; changed literal `4` → `6` at `expansion/S0/body/S0/scrutinee/elems[1]/operand` [semantics]
     [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `shop::check` (src/lib.rs:5): same structure: 1 changed condition; MIR changes
               ~ branch `assert_eq!(total(2), 4)` → `assert_eq!(total(3), 6)` (src/lib.rs:-6, src/lib.rs:6)
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
-        expansion changed ``assert_eq!(total(3), 6)`` (src/lib.rs:6): changed literal `2` → `3` at `expansion/S0/body/S0/scrutinee/elems[0]/operand/args[0]` [semantics]; changed literal `4` → `6` at `expansion/S0/body/S0/scrutinee/elems[1]/operand` [semantics]
+        expansion changed `assert_eq!(total(3), 6)` (src/lib.rs:6): changed literal `2` → `3` at `expansion/S0/body/S0/scrutinee/elems[0]/operand/args[0]` [semantics]; changed literal `4` → `6` at `expansion/S0/body/S0/scrutinee/elems[1]/operand` [semantics]
   map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 2 statements
 
-~ workspace   (2 other)
-└─ ~ crate shop   (2 other)
-   └─ ~ fn check   (2 other)
-      └─ ~ S0: assert_eq ! (total (3) , 6) ;   (2 other)
-         ├─ ~ args[0]: total (3)   (1 other)
-         │  └─ ~ args[0]: 3   ⟦2⟧→⟦3⟧
-         └─ ~ args[1]: 6   ⟦4⟧→⟦6⟧
+~ change set
+└─ ~ step 0 "Check the total of 3."
+   ├─ ~ [1] replace { 2 } => { 3 }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   │  ├─ ~ changed src/lib.rs:5-8 fn check -> src/lib.rs:5-8 fn check
+   │  └─ ~ changed src/lib.rs:6-6 stmt `assert_eq!(total(2 …` -> src/lib.rs:6-6 stmt `assert_eq!(total(3 …`
+   └─ ~ [2] replace { 4 } => { 6 }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:5-8 fn check -> src/lib.rs:5-8 fn check
+      └─ ~ changed src/lib.rs:6-6 stmt `assert_eq!(total(2 …` -> src/lib.rs:6-6 stmt `assert_eq!(total(3 …`
 

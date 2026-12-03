@@ -75,8 +75,7 @@ step 0  "the change"
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 2 bodies: 0 with equal compiled code, 2 with a compiled difference
         differs: `depot::scaled` (src/lib.rs:5): + instance scaled::<4>
-        differs: `depot::total` (src/lib.rs:1): graph changes: explained by f2, f1 (6 graph changes); MIR changes
-            graph changes: +1 call, −1 call, +2 arrows, −2 arrows
+        differs: `depot::total` (src/lib.rs:1): graph changes: +1 call, −1 call, +2 arrows, −2 arrows; MIR changes
               + call `depot::scaled::<4>` (src/lib.rs:2)
               + arrow call `depot::scaled::<4>` (src/lib.rs:2) → return (src/lib.rs:3) (return)
               − call `core::num::<impl usize>::wrapping_mul` (src/lib.rs:-2)
@@ -86,8 +85,7 @@ step 0  "the change"
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
     [2] 2 bodies: 0 with equal compiled code, 2 with a compiled difference
         differs: `depot::scaled` (src/lib.rs:5): + instance scaled::<4>
-        differs: `depot::total` (src/lib.rs:1): graph changes: explained by f2, f1 (6 graph changes); MIR changes
-            graph changes: +1 call, −1 call, +2 arrows, −2 arrows
+        differs: `depot::total` (src/lib.rs:1): graph changes: +1 call, −1 call, +2 arrows, −2 arrows; MIR changes
               + call `depot::scaled::<4>` (src/lib.rs:2)
               + arrow call `depot::scaled::<4>` (src/lib.rs:2) → return (src/lib.rs:3) (return)
               − call `core::num::<impl usize>::wrapping_mul` (src/lib.rs:-2)
@@ -100,9 +98,17 @@ step 0  "the change"
 
 result: accepted · 1 step · 2 statements
 
-~ workspace   (2 other)
-└─ ~ crate depot   (2 other)
-   ├─ ~ fn total   (1 other)
-   │  └─ − tail: x . wrapping_mul (4)
-   └─ + fn scaled
+~ change set
+└─ ~ step 0 "Move the multiplication into a helper with a const parameter."
+   ├─ ~ [1] move { x.wrapping_mul(4) } => { scaled::<4>(x) } to fn scaled { replace { 4 } => { N } }   (2 bodies: 0 with equal compiled code, 2 with a compiled difference)
+   │  ├─ ~ changed src/lib.rs:1-3 fn total -> src/lib.rs:1-3 fn total
+   │  ├─ + added src/lib.rs:2-2 expr `scaled::<4> …`
+   │  ├─ + added src/lib.rs:5-7 fn scaled
+   │  ├─ + added src/lib.rs:5-5 generic `const N: usize`
+   │  ├─ + added src/lib.rs:5-5 param `x: usize`
+   │  └─ → moved src/lib.rs:2-2 expr `x.wrapping_mul(4)` -> src/lib.rs:6-6 expr `x.wrapping_mul(N)`
+   └─ ~ [2] replace { 4 } => { N }   (2 bodies: 0 with equal compiled code, 2 with a compiled difference)
+      ├─ ~ changed src/lib.rs:1-3 fn total -> src/lib.rs:1-3 fn total
+      ├─ + added src/lib.rs:5-7 fn scaled
+      └─ → moved src/lib.rs:2-2 expr `x.wrapping_mul(4)` -> src/lib.rs:6-6 expr `x.wrapping_mul(N)`
 

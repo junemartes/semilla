@@ -204,7 +204,10 @@ step 0  "the change"
   remaining diff: 0 hunk(s), 0 of 29 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] no body: no pair of the statement is in a body or holds one
+        public API: `shop::Basket` changes, and a different crate can use it (src/lib.rs:13)
     [2] no body: no pair of the statement is in a body or holds one
+        public API: `<shop::Cart as shop::Basket>` changes, and a different crate can use it (in `<shop::Cart as shop::Basket>::count`, `<shop::Cart as shop::Basket>::first`, `<shop::Cart as shop::Basket>::last`, `<shop::Cart as shop::Basket>::total`, `<shop::Cart as shop::Basket>::total::{closure#0}`)
+        public API: `shop::Cart` changes, and a different crate can use it (in `<shop::Cart as shop::Basket>::count`, `<shop::Cart as shop::Basket>::first`, `<shop::Cart as shop::Basket>::last`, `<shop::Cart as shop::Basket>::total`, `<shop::Cart as shop::Basket>::total::{closure#0}`)
     [3] 4 bodies: 0 with equal compiled code, 4 with a compiled difference
         differs: `<shop::Cart as shop::Basket>::count` (src/lib.rs:26): graph changes: +1 branch, +1 call, +4 arrows, −1 arrow; MIR changes
               + call `alloc::vec::Vec::<u32>::is_empty` (src/lib.rs:27)
@@ -228,19 +231,16 @@ step 0  "the change"
               + arrow call `core::slice::<impl [u32]>::first` (src/lib.rs:31) → branch `self.items.first()` (src/lib.rs:31) (return)
               − arrow call `core::slice::<impl [u32]>::first` (src/lib.rs:-23) → call `core::option::Option::<&u32>::copied` (src/lib.rs:-23) (return)
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
-        differs: `<shop::Cart as shop::Basket>::last` (src/lib.rs:37): graph changes: +4 calls, −2 calls, +6 arrows, −4 arrows; MIR changes
+        differs: `<shop::Cart as shop::Basket>::last` (src/lib.rs:37): graph changes: +3 calls, −1 call, 1 changed call target, +5 arrows, −3 arrows; MIR changes
               + call `core::slice::<impl [u32]>::iter` (src/lib.rs:38)
               + arrow call `core::slice::<impl [u32]>::iter` (src/lib.rs:38) → call `<core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::copied::<'_, u32> (trait default)` (src/lib.rs:38) (return)
               + call `<core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::copied::<'_, u32> (trait default)` (src/lib.rs:38)
               + arrow call `<core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::copied::<'_, u32> (trait default)` (src/lib.rs:38) → call `<core::iter::adapters::copied::Copied<core::slice::iter::Iter<'_, u32>> as core::iter::traits::iterator::Iterator>::max (trait default)` (src/lib.rs:38) (return)
-              + call `<core::iter::adapters::copied::Copied<core::slice::iter::Iter<'_, u32>> as core::iter::traits::iterator::Iterator>::max (trait default)` (src/lib.rs:38)
-              + arrow call `<core::iter::adapters::copied::Copied<core::slice::iter::Iter<'_, u32>> as core::iter::traits::iterator::Iterator>::max (trait default)` (src/lib.rs:38) → call `core::option::Option::<u32>::unwrap_or` (src/lib.rs:38) (return)
               + call `shop::tax` (src/lib.rs:38)
               + arrow call `shop::tax` (src/lib.rs:38) → return (src/lib.rs:39) (return)
               − call `core::slice::<impl [u32]>::last` (src/lib.rs:-27)
               − arrow call `core::slice::<impl [u32]>::last` (src/lib.rs:-27) → call `core::option::Option::<&u32>::copied` (src/lib.rs:-27) (return)
-              − call `core::option::Option::<&u32>::copied` (src/lib.rs:-27)
-              − arrow call `core::option::Option::<&u32>::copied` (src/lib.rs:-27) → call `core::option::Option::<u32>::unwrap_or` (src/lib.rs:-27) (return)
+              ~ call `core::option::Option::<&u32>::copied` → `<core::iter::adapters::copied::Copied<core::slice::iter::Iter<'_, u32>> as core::iter::traits::iterator::Iterator>::max (trait default)` (src/lib.rs:-27, src/lib.rs:38)
               + arrow call `<alloc::vec::Vec<u32> as core::ops::deref::Deref>::deref` (src/lib.rs:38) → call `core::slice::<impl [u32]>::iter` (src/lib.rs:38) (return)
               + arrow call `core::option::Option::<u32>::unwrap_or` (src/lib.rs:38) → call `shop::tax` (src/lib.rs:38) (return)
               − arrow call `<alloc::vec::Vec<u32> as core::ops::deref::Deref>::deref` (src/lib.rs:-27) → call `core::slice::<impl [u32]>::last` (src/lib.rs:-27) (return)
@@ -256,6 +256,16 @@ step 0  "the change"
               + arrow call `<core::iter::adapters::map::Map<core::slice::iter::Iter<'_, u32>, <shop::Cart as shop::Basket>::total::{closure#0}> as core::iter::traits::iterator::Iterator>::sum::<u32> (trait default)` (src/lib.rs:22) → call `shop::tax` (src/lib.rs:23) (return)
               − arrow call `<core::iter::adapters::map::Map<core::slice::iter::Iter<'_, u32>, <shop::Cart as shop::Basket>::total::{closure#0}> as core::iter::traits::iterator::Iterator>::sum::<u32> (trait default)` (src/lib.rs:-15) → return (src/lib.rs:-16) (return)
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+        public API: `<shop::Cart as shop::Basket>` changes, and a different crate can use it (in `<shop::Cart as shop::Basket>::count`, `<shop::Cart as shop::Basket>::first`, `<shop::Cart as shop::Basket>::last`, `<shop::Cart as shop::Basket>::total`, `<shop::Cart as shop::Basket>::total::{closure#0}`)
+        public API: `shop::Cart` changes, and a different crate can use it (in `<shop::Cart as shop::Basket>::count`, `<shop::Cart as shop::Basket>::first`, `<shop::Cart as shop::Basket>::last`, `<shop::Cart as shop::Basket>::total`, `<shop::Cart as shop::Basket>::total::{closure#0}`)
+        public API: `<shop::Cart as shop::Basket>::total` changes, and a different crate can use it (in `<shop::Cart as shop::Basket>::total`, `<shop::Cart as shop::Basket>::total::{closure#0}`)
+        public API: `shop::Cart::total` changes, and a different crate can use it (in `<shop::Cart as shop::Basket>::total`, `<shop::Cart as shop::Basket>::total::{closure#0}`)
+        public API: `<shop::Cart as shop::Basket>::count` changes, and a different crate can use it (in `<shop::Cart as shop::Basket>::count`)
+        public API: `shop::Cart::count` changes, and a different crate can use it (in `<shop::Cart as shop::Basket>::count`)
+        public API: `<shop::Cart as shop::Basket>::first` changes, and a different crate can use it (in `<shop::Cart as shop::Basket>::first`)
+        public API: `shop::Cart::first` changes, and a different crate can use it (in `<shop::Cart as shop::Basket>::first`)
+        public API: `<shop::Cart as shop::Basket>::last` changes, and a different crate can use it (in `<shop::Cart as shop::Basket>::last`)
+        public API: `shop::Cart::last` changes, and a different crate can use it (in `<shop::Cart as shop::Basket>::last`)
     [4] 2 bodies: 1 with equal compiled code, 1 with a compiled difference
         equal: `<shop::Cart as shop::Basket>::total::{closure#0}` (src/lib.rs:22): equal MIR text at n0
         differs: `<shop::Cart as shop::Basket>::total` (src/lib.rs:21): graph changes: +1 call, +1 check, +1 panic, +4 arrows, −1 arrow; MIR changes
@@ -268,6 +278,11 @@ step 0  "the change"
               + arrow call `<core::iter::adapters::map::Map<core::slice::iter::Iter<'_, u32>, <shop::Cart as shop::Basket>::total::{closure#0}> as core::iter::traits::iterator::Iterator>::sum::<u32> (trait default)` (src/lib.rs:22) → call `shop::tax` (src/lib.rs:23) (return)
               − arrow call `<core::iter::adapters::map::Map<core::slice::iter::Iter<'_, u32>, <shop::Cart as shop::Basket>::total::{closure#0}> as core::iter::traits::iterator::Iterator>::sum::<u32> (trait default)` (src/lib.rs:-15) → return (src/lib.rs:-16) (return)
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+        public API: `<shop::Cart as shop::Basket>` changes, and a different crate can use it (in `<shop::Cart as shop::Basket>::count`, `<shop::Cart as shop::Basket>::first`, `<shop::Cart as shop::Basket>::last`, `<shop::Cart as shop::Basket>::total`, `<shop::Cart as shop::Basket>::total::{closure#0}`)
+        public API: `shop::Cart` changes, and a different crate can use it (in `<shop::Cart as shop::Basket>::count`, `<shop::Cart as shop::Basket>::first`, `<shop::Cart as shop::Basket>::last`, `<shop::Cart as shop::Basket>::total`, `<shop::Cart as shop::Basket>::total::{closure#0}`)
+        public API: `<shop::Cart as shop::Basket>::total` changes, and a different crate can use it (in `<shop::Cart as shop::Basket>::total`, `<shop::Cart as shop::Basket>::total::{closure#0}`)
+        public API: `shop::Cart::total` changes, and a different crate can use it (in `<shop::Cart as shop::Basket>::total`, `<shop::Cart as shop::Basket>::total::{closure#0}`)
+        public API: `<shop::Cart as shop::Basket>::total` changes, and a different crate can use it (in `<shop::Cart as shop::Basket>::total`, `<shop::Cart as shop::Basket>::total::{closure#0}`)
     [5] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `<shop::Cart as shop::Basket>::count` (src/lib.rs:26): graph changes: +1 branch, +1 call, +4 arrows, −1 arrow; MIR changes
               + call `alloc::vec::Vec::<u32>::is_empty` (src/lib.rs:27)
@@ -278,6 +293,11 @@ step 0  "the change"
               + arrow entry (src/lib.rs:26) → call `alloc::vec::Vec::<u32>::is_empty` (src/lib.rs:27)
               − arrow entry (src/lib.rs:-18) → call `alloc::vec::Vec::<u32>::len` (src/lib.rs:-19)
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+        public API: `<shop::Cart as shop::Basket>` changes, and a different crate can use it (in `<shop::Cart as shop::Basket>::count`, `<shop::Cart as shop::Basket>::first`, `<shop::Cart as shop::Basket>::last`, `<shop::Cart as shop::Basket>::total`, `<shop::Cart as shop::Basket>::total::{closure#0}`)
+        public API: `shop::Cart` changes, and a different crate can use it (in `<shop::Cart as shop::Basket>::count`, `<shop::Cart as shop::Basket>::first`, `<shop::Cart as shop::Basket>::last`, `<shop::Cart as shop::Basket>::total`, `<shop::Cart as shop::Basket>::total::{closure#0}`)
+        public API: `<shop::Cart as shop::Basket>::count` changes, and a different crate can use it (in `<shop::Cart as shop::Basket>::count`)
+        public API: `shop::Cart::count` changes, and a different crate can use it (in `<shop::Cart as shop::Basket>::count`)
+        public API: `<shop::Cart as shop::Basket>::count` changes, and a different crate can use it (in `<shop::Cart as shop::Basket>::count`)
     [6] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `<shop::Cart as shop::Basket>::first` (src/lib.rs:30): graph changes: +1 branch, +1 call, −2 calls, +4 arrows, −3 arrows; MIR changes
               + branch `self.items.first()` (src/lib.rs:31)
@@ -292,56 +312,66 @@ step 0  "the change"
               + arrow call `core::slice::<impl [u32]>::first` (src/lib.rs:31) → branch `self.items.first()` (src/lib.rs:31) (return)
               − arrow call `core::slice::<impl [u32]>::first` (src/lib.rs:-23) → call `core::option::Option::<&u32>::copied` (src/lib.rs:-23) (return)
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+        public API: `<shop::Cart as shop::Basket>` changes, and a different crate can use it (in `<shop::Cart as shop::Basket>::count`, `<shop::Cart as shop::Basket>::first`, `<shop::Cart as shop::Basket>::last`, `<shop::Cart as shop::Basket>::total`, `<shop::Cart as shop::Basket>::total::{closure#0}`)
+        public API: `shop::Cart` changes, and a different crate can use it (in `<shop::Cart as shop::Basket>::count`, `<shop::Cart as shop::Basket>::first`, `<shop::Cart as shop::Basket>::last`, `<shop::Cart as shop::Basket>::total`, `<shop::Cart as shop::Basket>::total::{closure#0}`)
+        public API: `<shop::Cart as shop::Basket>::first` changes, and a different crate can use it (in `<shop::Cart as shop::Basket>::first`)
+        public API: `shop::Cart::first` changes, and a different crate can use it (in `<shop::Cart as shop::Basket>::first`)
+        public API: `<shop::Cart as shop::Basket>::first` changes, and a different crate can use it (in `<shop::Cart as shop::Basket>::first`)
     [7] 1 body: 0 with equal compiled code, 1 with a compiled difference
-        differs: `<shop::Cart as shop::Basket>::last` (src/lib.rs:37): graph changes: +4 calls, −2 calls, +6 arrows, −4 arrows; MIR changes
+        differs: `<shop::Cart as shop::Basket>::last` (src/lib.rs:37): graph changes: +3 calls, −1 call, 1 changed call target, +5 arrows, −3 arrows; MIR changes
               + call `core::slice::<impl [u32]>::iter` (src/lib.rs:38)
               + arrow call `core::slice::<impl [u32]>::iter` (src/lib.rs:38) → call `<core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::copied::<'_, u32> (trait default)` (src/lib.rs:38) (return)
               + call `<core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::copied::<'_, u32> (trait default)` (src/lib.rs:38)
               + arrow call `<core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::copied::<'_, u32> (trait default)` (src/lib.rs:38) → call `<core::iter::adapters::copied::Copied<core::slice::iter::Iter<'_, u32>> as core::iter::traits::iterator::Iterator>::max (trait default)` (src/lib.rs:38) (return)
-              + call `<core::iter::adapters::copied::Copied<core::slice::iter::Iter<'_, u32>> as core::iter::traits::iterator::Iterator>::max (trait default)` (src/lib.rs:38)
-              + arrow call `<core::iter::adapters::copied::Copied<core::slice::iter::Iter<'_, u32>> as core::iter::traits::iterator::Iterator>::max (trait default)` (src/lib.rs:38) → call `core::option::Option::<u32>::unwrap_or` (src/lib.rs:38) (return)
               + call `shop::tax` (src/lib.rs:38)
               + arrow call `shop::tax` (src/lib.rs:38) → return (src/lib.rs:39) (return)
               − call `core::slice::<impl [u32]>::last` (src/lib.rs:-27)
               − arrow call `core::slice::<impl [u32]>::last` (src/lib.rs:-27) → call `core::option::Option::<&u32>::copied` (src/lib.rs:-27) (return)
-              − call `core::option::Option::<&u32>::copied` (src/lib.rs:-27)
-              − arrow call `core::option::Option::<&u32>::copied` (src/lib.rs:-27) → call `core::option::Option::<u32>::unwrap_or` (src/lib.rs:-27) (return)
+              ~ call `core::option::Option::<&u32>::copied` → `<core::iter::adapters::copied::Copied<core::slice::iter::Iter<'_, u32>> as core::iter::traits::iterator::Iterator>::max (trait default)` (src/lib.rs:-27, src/lib.rs:38)
               + arrow call `<alloc::vec::Vec<u32> as core::ops::deref::Deref>::deref` (src/lib.rs:38) → call `core::slice::<impl [u32]>::iter` (src/lib.rs:38) (return)
               + arrow call `core::option::Option::<u32>::unwrap_or` (src/lib.rs:38) → call `shop::tax` (src/lib.rs:38) (return)
               − arrow call `<alloc::vec::Vec<u32> as core::ops::deref::Deref>::deref` (src/lib.rs:-27) → call `core::slice::<impl [u32]>::last` (src/lib.rs:-27) (return)
               − arrow call `core::option::Option::<u32>::unwrap_or` (src/lib.rs:-27) → return (src/lib.rs:-28) (return)
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+        public API: `<shop::Cart as shop::Basket>` changes, and a different crate can use it (in `<shop::Cart as shop::Basket>::count`, `<shop::Cart as shop::Basket>::first`, `<shop::Cart as shop::Basket>::last`, `<shop::Cart as shop::Basket>::total`, `<shop::Cart as shop::Basket>::total::{closure#0}`)
+        public API: `shop::Cart` changes, and a different crate can use it (in `<shop::Cart as shop::Basket>::count`, `<shop::Cart as shop::Basket>::first`, `<shop::Cart as shop::Basket>::last`, `<shop::Cart as shop::Basket>::total`, `<shop::Cart as shop::Basket>::total::{closure#0}`)
+        public API: `<shop::Cart as shop::Basket>::last` changes, and a different crate can use it (in `<shop::Cart as shop::Basket>::last`)
+        public API: `shop::Cart::last` changes, and a different crate can use it (in `<shop::Cart as shop::Basket>::last`)
+        public API: `<shop::Cart as shop::Basket>::last` changes, and a different crate can use it (in `<shop::Cart as shop::Basket>::last`)
   map check: 4 compiled difference(s): 4 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 7 statements
-  ! spotlight (step 0): inactive code: shop::Cart::count (no checked configuration compiles `shop::Cart::count`)
-  ! spotlight (step 0): inactive code: shop::Cart::first (no checked configuration compiles `shop::Cart::first`)
-  ! spotlight (step 0): inactive code: shop::Cart::last (no checked configuration compiles `shop::Cart::last`)
-  ! spotlight (step 0): inactive code: shop::Cart::total (no checked configuration compiles `shop::Cart::total`)
 
-~ workspace   (4 changed · 14 other)
-├─ ~ crate shop   (14 other)
-│  ├─ ~ struct Cart   (4 other)
-│  │  ├─ − fn count
-│  │  ├─ − fn first
-│  │  ├─ − fn last
-│  │  └─ − fn total
-│  ├─ − impl Cart
-│  ├─ ~ <Cart as Basket>   (4 other)
-│  │  ├─ + fn count
-│  │  ├─ + fn first
-│  │  ├─ + fn last
-│  │  └─ + fn total
-│  ├─ + trait Basket   (4 other)
-│  │  ├─ + fn count
-│  │  ├─ + fn first
-│  │  ├─ + fn last
-│  │  └─ + fn total
-│  └─ + impl <Cart as Basket>
-└─ ~ crate <shop::Cart as shop::Basket>   (4 changed)
-   ├─ → count → count   [move]
-   ├─ → first → first   [move]
-   ├─ → last → last   [move]
-   └─ → total → total   [move]
+~ change set
+└─ ~ step 0 "Move the methods of Cart into the new trait Basket, with tax and price."
+   ├─ ~ [1] add trait Basket   (no body: no pair of the statement is in a body or holds one)
+   │  └─ + added src/lib.rs:13-18 trait Basket
+   ├─ ~ [2] replace { impl Cart } => { impl Basket for Cart }   (no body: no pair of the statement is in a body or holds one)
+   │  └─ ~ changed src/lib.rs:13-29 impl Cart -> src/lib.rs:20-40 impl Basket for Cart
+   ├─ ~ [3] rewrite { pub } => { }   (4 bodies: 0 with equal compiled code, 4 with a compiled difference)
+   │  ├─ ~ changed src/lib.rs:13-29 impl Cart -> src/lib.rs:20-40 impl Basket for Cart
+   │  ├─ ~ changed src/lib.rs:14-16 fn total -> src/lib.rs:21-24 fn total
+   │  ├─ ~ changed src/lib.rs:18-20 fn count -> src/lib.rs:26-28 fn count
+   │  ├─ ~ changed src/lib.rs:22-24 fn first -> src/lib.rs:30-35 fn first
+   │  └─ ~ changed src/lib.rs:26-28 fn last -> src/lib.rs:37-39 fn last
+   ├─ ~ [4] wrap { self.items.iter().map(|n| price(*n)).sum() } => { let sum: u32 = …; sum + tax(sum) }   (2 bodies: 1 with equal compiled code, 1 with a compiled difference)
+   │  ├─ ~ changed src/lib.rs:13-29 impl Cart -> src/lib.rs:20-40 impl Basket for Cart
+   │  ├─ ~ changed src/lib.rs:14-16 fn total -> src/lib.rs:21-24 fn total
+   │  ├─ ~ changed src/lib.rs:15-15 expr `self.items.iter( …` -> src/lib.rs:22-22 stmt `let sum: u32 = self …`
+   │  └─ + added src/lib.rs:23-23 expr `sum + tax(sum)`
+   ├─ ~ [5] wrap { self.items.len() } => { if self.items.is_empty() { 0 } else { … } }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   │  ├─ ~ changed src/lib.rs:13-29 impl Cart -> src/lib.rs:20-40 impl Basket for Cart
+   │  ├─ ~ changed src/lib.rs:18-20 fn count -> src/lib.rs:26-28 fn count
+   │  ├─ + added src/lib.rs:27-27 expr `if self.items.is_empty …`
+   │  ├─ + added src/lib.rs:27-27 expr `0`
+   │  └─ → moved src/lib.rs:19-19 expr `self.items.len( …` -> src/lib.rs:27-27 expr `self.items.len( …`
+   ├─ ~ [6] replace { self.items.first().copied().unwrap_or(0) } => { match self.items.first() { Some(n) => price(*n), None => 0, } }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   │  ├─ ~ changed src/lib.rs:13-29 impl Cart -> src/lib.rs:20-40 impl Basket for Cart
+   │  ├─ ~ changed src/lib.rs:22-24 fn first -> src/lib.rs:30-35 fn first
+   │  └─ ~ group src/lib.rs:23-23 expr `self.items.first( …` -> src/lib.rs:31-34 expr `match self.items.first …`
+   └─ ~ [7] replace { self.items.last().copied().unwrap_or(0) } => { tax(self.items.iter().copied().max().unwrap_or(0)) }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:13-29 impl Cart -> src/lib.rs:20-40 impl Basket for Cart
+      ├─ ~ changed src/lib.rs:26-28 fn last -> src/lib.rs:37-39 fn last
+      └─ ~ group src/lib.rs:27-27 expr `self.items.last( …` -> src/lib.rs:38-38 expr `tax(self.items. …`
 

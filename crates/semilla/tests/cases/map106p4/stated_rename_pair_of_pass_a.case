@@ -83,6 +83,8 @@ step 0  "the change"
         differs: `depot::twice` (src/lib.rs:5): same structure: 1 changed check; MIR changes
               ~ check `overflow: limit() * 2` → `overflow: cap() * 3` (src/lib.rs:-6, src/lib.rs:6)
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+        public API: `depot::cap` changes, and a different crate can use it (in `depot::cap`)
+        public API: `depot::limit` changes, and a different crate can use it (in `depot::cap`)
     [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `depot::twice` (src/lib.rs:5): same structure: 1 changed check; MIR changes
               ~ check `overflow: limit() * 2` → `overflow: cap() * 3` (src/lib.rs:-6, src/lib.rs:6)
@@ -91,16 +93,14 @@ step 0  "the change"
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 2 statements
-  ! pair: `depot::limit` (removed) and `depot::cap` (added) are 100% similar: they can be one item with a new name and a second change. Semilla does not derive one item: no name map of the step has this pair
-      if the two items are really different, run `semilla pair refuse 'depot::limit' 'depot::cap' --reason "…"` (in a replay plan: add it to `refusals`)
 
-~ workspace   (1 changed · 3 other)
-└─ ~ crate depot   (1 changed · 3 other)
-   ├─ − fn limit
-   ├─ ~ fn twice   (2 other)
-   │  └─ ~ tail: cap () * 3   (2 other)
-   │     ├─ ~ lhs: cap ()   (1 other)
-   │     │  └─ ~ callee: cap   ⟦limit⟧→⟦cap⟧
-   │     └─ ~ rhs: 3   ⟦2⟧→⟦3⟧
-   └─ + limit → fn cap   [rename]
+~ change set
+└─ ~ step 0 "Rename limit to cap, and make twice multiply by three."
+   ├─ ~ [1] rename fn limit => cap   (2 bodies: 1 with equal compiled code, 1 with a compiled difference)
+   │  ├─ ~ changed src/lib.rs:1-3 fn limit -> src/lib.rs:1-3 fn cap
+   │  ├─ ~ changed src/lib.rs:5-7 fn twice -> src/lib.rs:5-7 fn twice
+   │  └─ ~ changed src/lib.rs:6-6 expr `limit() * 2` -> src/lib.rs:6-6 expr `cap() * 3`
+   └─ ~ [2] replace { 2 } => { 3 }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:5-7 fn twice -> src/lib.rs:5-7 fn twice
+      └─ ~ changed src/lib.rs:6-6 expr `limit() * 2` -> src/lib.rs:6-6 expr `cap() * 3`
 

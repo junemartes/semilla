@@ -172,9 +172,10 @@ step 0  "the change"
 
 result: accepted · 1 step · 1 statement
 
-~ workspace   (1 other)
-└─ ~ crate shop   (1 other)
-   └─ ~ fn tier   (1 other)
-      └─ ~ S0: match k { 0 => 2 , 1 => 5 , _ => 8 }   (1 other)
-         └─ ~ arm[1].body: 5   ⟦4⟧→⟦5⟧
+~ change set
+└─ ~ step 0 "Give the tier 1 the value 5."
+   └─ ~ [1] replace { 1 => 4 } => { 1 => 5 }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:1-7 fn tier -> src/lib.rs:1-7 fn tier
+      ├─ ~ changed src/lib.rs:2-6 expr `match k { 0 => …` -> src/lib.rs:2-6 expr `match k { 0 => …`
+      └─ ~ changed src/lib.rs:4-4 arm `1 => 4,` -> src/lib.rs:4-4 arm `1 => 5,`
 

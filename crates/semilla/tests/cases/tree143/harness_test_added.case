@@ -1,0 +1,102 @@
+note: a new test function in a test target: the new test body is a difference of its statement, and no body is a map check mismatch (R143-6)
+must_match: accepted: step 0
+must_match: 0 mismatch\(es\)
+exit: 0
+command: verify
+=== both Cargo.toml
+[package]
+name = "depot"
+version = "0.1.0"
+edition = "2021"
+=== both .gitignore
+/.semilla/
+=== both src/lib.rs
+pub fn first(v: &[u32]) -> u32 {
+    v[0]
+}
+=== old tests/checks.rs
+#[test]
+fn one() {
+    assert_eq!(depot::first(&[1]), 1);
+}
+=== new tests/checks.rs
+#[test]
+fn one() {
+    assert_eq!(depot::first(&[1]), 1);
+}
+
+#[test]
+fn two() {
+    assert_eq!(depot::first(&[2]), 2);
+}
+=== new .semilla/intent/step.intent
+step "A second test." {
+    file "tests/checks.rs" {
+        add fn two after { fn one … }
+    }
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (<TIME>)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 0 (own tokens 0); groups 0; added 1; removed 0; moved 0; copied 0
+  changed lines by unit: added 4; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 1 statements (add 1); lines: new 4, removed 0, changed -0 +0, moved 0, copied 0
+flags: none
+
+contents:
+step "A second test."
+  [1] add fn two after { fn one … }  (new 4)
+
+step "A second test."
+  file "tests/checks.rs"
+    [1] add fn two after { fn one … }
+        + tests/checks.rs:6-9 fn two
+        +    6  #[test]
+        +    7  fn two() {
+        +    8      assert_eq!(depot::first(&[2]), 2);
+        +    9  }
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 1 statements (add 1); lines: new 4, removed 0, changed -0 +0, moved 0, copied 0
+  flags: none
+  contents:
+  step "A second test."
+    [1] add fn two after { fn one … }  (new 4)
+  remaining diff: 0 hunk(s), 0 of 5 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `checks::two` (tests/checks.rs:7): graph added: 5 points, 4 arrows
+              + entry (tests/checks.rs:7)
+              + arrow entry (tests/checks.rs:7) → call `depot::first` (tests/checks.rs:8)
+              + call `depot::first` (tests/checks.rs:8)
+              + arrow call `depot::first` (tests/checks.rs:8) → branch `assert_eq!(depot::first(&[2]), 2)` (tests/checks.rs:8) (return)
+              + branch `assert_eq!(depot::first(&[2]), 2)` (tests/checks.rs:8)
+              + arrow branch `assert_eq!(depot::first(&[2]), 2)` (tests/checks.rs:8) → panic `assert_eq!(depot::first(&[2]), 2)` (tests/checks.rs:8) (false)
+              + arrow branch `assert_eq!(depot::first(&[2]), 2)` (tests/checks.rs:8) → return (tests/checks.rs:9) (true)
+              + panic `assert_eq!(depot::first(&[2]), 2)` (tests/checks.rs:8); callees `core::panicking::assert_failed::<u32, u32>`
+              + return (tests/checks.rs:9)
+        expansion added `#[test]` (tests/checks.rs:6): makes `checks::test`, `checks::two`
+        expansion added `assert_eq!(depot::first(&[2]), 2)` (tests/checks.rs:8): 11 line(s) of code
+  map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+result: accepted · 1 step · 1 statement
+
+~ change set
+└─ ~ step 0 "A second test."
+   └─ ~ [1] add fn two after { fn one … }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      └─ + added tests/checks.rs:6-9 fn two
+

@@ -42,6 +42,8 @@ use semilla_syntax::{Edit, EditKind, ItemKind, Workspace};
 
 use crate::{MirDiff, MirElement, MirPlace};
 
+mod pairs;
+
 /// The node of a source range.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Mapped {

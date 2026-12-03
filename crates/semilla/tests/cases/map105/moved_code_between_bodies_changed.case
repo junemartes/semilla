@@ -132,11 +132,13 @@ step 0  "the change"
 
 result: accepted · 1 step · 2 statements
 
-~ workspace   (2 other)
-└─ ~ crate shop   (2 other)
-   └─ ~ struct Shop   (2 other)
-      ├─ ~ fn load   (1 other)
-      │  └─ − S1: self . n = self . n . wrapping_mul (3) . wrapping…
-      └─ ~ fn save   (1 other)
-         └─ + S1: self . n = self . n . wrapping_mul (4) . wrapping…
+~ change set
+└─ ~ step 0 "Only a save scales the value, by 4."
+   ├─ ~ [1] move { self.n = self.n.wrapping_mul(3).wrapping_add(1); } to fn save {   (2 bodies: 0 with equal compiled code, 2 with a compiled difference)
+   │  └─ → moved src/lib.rs:8-8 stmt `self.n = self. …` -> src/lib.rs:13-13 stmt `self.n = self. …`
+   └─ ~ [2] replace { 3 } => { 4 }   (2 bodies: 0 with equal compiled code, 2 with a compiled difference)
+      ├─ ~ changed src/lib.rs:5-16 impl Shop -> src/lib.rs:5-16 impl Shop
+      ├─ ~ changed src/lib.rs:6-10 fn load -> src/lib.rs:6-9 fn load
+      ├─ ~ changed src/lib.rs:12-15 fn save -> src/lib.rs:11-15 fn save
+      └─ → moved src/lib.rs:8-8 stmt `self.n = self. …` -> src/lib.rs:13-13 stmt `self.n = self. …`
 

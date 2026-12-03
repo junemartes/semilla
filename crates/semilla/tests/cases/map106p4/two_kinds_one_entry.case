@@ -132,16 +132,14 @@ step 0  "the change"
 
 result: accepted · 1 step · 2 statements
 
-~ workspace   (4 other)
-└─ ~ crate depot   (4 other)
-   └─ ~ fn sum   (4 other)
-      ├─ ~ S0: let base = c . total ;   (1 other)
-      │  └─ ~ pat: base   ⟦part⟧→⟦base⟧
-      ├─ ~ S1: let more = base + 1 ;   (1 other)
-      │  └─ ~ init: base + 1   (1 other)
-      │     └─ ~ lhs: base   ⟦part⟧→⟦base⟧
-      └─ ~ tail: more + base * 3   (2 other)
-         └─ ~ rhs: base * 3   (2 other)
-            ├─ ~ lhs: base   ⟦part⟧→⟦base⟧
-            └─ ~ rhs: 3   ⟦2⟧→⟦3⟧
+~ change set
+└─ ~ step 0 "Rename the local part to base in sum, and multiply by three."
+   ├─ ~ [1] rename part => base   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   │  ├─ ~ changed src/lib.rs:20-24 fn sum -> src/lib.rs:20-24 fn sum
+   │  ├─ ~ changed src/lib.rs:21-21 stmt `let part = c.total …` -> src/lib.rs:21-21 stmt `let base = c.total …`
+   │  ├─ ~ changed src/lib.rs:22-22 stmt `let more = part + 1 …` -> src/lib.rs:22-22 stmt `let more = base + 1 …`
+   │  └─ ~ changed src/lib.rs:23-23 expr `more + part * 2` -> src/lib.rs:23-23 expr `more + base * 3`
+   └─ ~ [2] replace { 2 } => { 3 }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:20-24 fn sum -> src/lib.rs:20-24 fn sum
+      └─ ~ changed src/lib.rs:23-23 expr `more + part * 2` -> src/lib.rs:23-23 expr `more + base * 3`
 

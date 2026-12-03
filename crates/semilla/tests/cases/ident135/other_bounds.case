@@ -111,7 +111,13 @@ step 0  "the change"
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] no body: no pair of the statement is in a body or holds one
     [2] no body: no pair of the statement is in a body or holds one
+        public API: `depot::Gauge<T>` changes, and a different crate can use it (in `depot::tune::<impl depot::Gauge<T>>::level`)
+        public API: `depot::tune::<impl depot::Gauge<T>>` changes, and a different crate can use it (in `depot::tune::<impl depot::Gauge<T>>::level`)
     [3] no body: no pair of the statement is in a body or holds one
+        public API: `depot::Gauge<T>` changes, and a different crate can use it (in `depot::tune::<impl depot::Gauge<T>>::level`)
+        public API: `depot::tune::<impl depot::Gauge<T>>` changes, and a different crate can use it (in `depot::tune::<impl depot::Gauge<T>>::level`)
+        public API: `depot::Gauge<T>` changes, and a different crate can use it (old src/lib.rs:5)
+        public API: `depot::tune::<impl depot::Gauge<T>>` changes, and a different crate can use it (src/tune.rs:3)
     [4] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `depot::tune::<impl depot::Gauge<T>>::level` (src/tune.rs:4): graph changes: +1 call, +2 arrows, −1 arrow; MIR changes
               + call `<T as core::convert::Into<u64>>::into` (src/tune.rs:6)
@@ -119,22 +125,29 @@ step 0  "the change"
               + arrow entry (src/tune.rs:4) → call `<T as core::convert::Into<u64>>::into` (src/tune.rs:6)
               − arrow entry (src/lib.rs:-6) → return (src/lib.rs:-8)
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+        public API: `depot::Gauge<T>` changes, and a different crate can use it (in `depot::tune::<impl depot::Gauge<T>>::level`)
+        public API: `depot::tune::<impl depot::Gauge<T>>` changes, and a different crate can use it (in `depot::tune::<impl depot::Gauge<T>>::level`)
+        public API: `depot::Gauge::<T>::level` changes, and a different crate can use it (in `depot::tune::<impl depot::Gauge<T>>::level`)
+        public API: `depot::tune::<impl depot::Gauge<T>>::level` changes, and a different crate can use it (in `depot::tune::<impl depot::Gauge<T>>::level`)
     [5] no body: no pair of the statement is in a body or holds one
   map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 5 statements
-  ! spotlight (step 0): inactive code: depot::Gauge::level (no checked configuration compiles `depot::Gauge::level`)
 
-~ workspace   (1 changed · 4 other)
-└─ ~ crate depot   (1 changed · 4 other)
-   ├─ ~ struct Gauge   (1 other)
-   │  └─ − fn level
-   └─ + mod tune   (1 changed · 3 other)
-      ├─ ~ impl Gauge
-      ├─ ~ Gauge   (1 other)
-      │  └─ + fn level
-      ├─ + use use#0
-      └─ ~ Gauge<T>>   (1 changed)
-         └─ → level → level   [move]
+~ change set
+└─ ~ step 0 "Move the level of the gauge to the module tune and read the data."
+   ├─ ~ [1] add { mod tune; } before { pub struct Gauge<T> … }   (no body: no pair of the statement is in a body or holds one)
+   │  └─ + added src/lib.rs:1-1 mod tune
+   ├─ ~ [2] move { impl<T> Gauge<T> … } to file "src/tune.rs" {   (no body: no pair of the statement is in a body or holds one)
+   │  └─ → moved src/lib.rs:5-9 impl Gauge<T> -> src/tune.rs:3-8 impl Gauge<T>
+   ├─ ~ [3] replace { impl<T> Gauge<T> } => { impl<T: Copy + Into<u64>> Gauge<T> }   (no body: no pair of the statement is in a body or holds one)
+   │  ├─ → moved src/lib.rs:5-9 impl Gauge<T> -> src/tune.rs:3-8 impl Gauge<T>
+   │  └─ ~ changed src/lib.rs:5-5 generic `T` -> src/tune.rs:3-3 generic `T: Copy + Into< …`
+   ├─ ~ [4] replace { 0 } => { let a = self.data; a.into() }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   │  ├─ → moved src/lib.rs:5-9 impl Gauge<T> -> src/tune.rs:3-8 impl Gauge<T>
+   │  ├─ ~ changed src/lib.rs:6-8 fn level -> src/tune.rs:4-7 fn level
+   │  └─ ~ group src/lib.rs:7-7 expr `0` -> src/tune.rs:5-5 stmt `let a = self.data …`, src/tune.rs:6-6 expr `a.into()`
+   └─ ~ [5] add { use crate::Gauge; }   (no body: no pair of the statement is in a body or holds one)
+      └─ + added src/tune.rs:1-1 item `use crate::Gauge;`
 

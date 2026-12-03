@@ -1,6 +1,6 @@
 note: batch 11c, G7: two tests move one line down, and one of them has an edit in its body: the expansion of `#[test]` changes only by the place of the item (each changed value moves with the call), so no line goes under the fact of the edit, and the step section has one line for the two calls of the macro
 rule+: R71.1-1
-must_match: expansion changed ``#\[test\]`` \(src/lib.rs:8\): only the context of the call changes
+must_match: expansion changed `#\[test\]` \(src/lib.rs:8\): only the context of the call changes
 must_not_match: expansion: `#\[test\]`
 must_not_match: changed code `13usize
 command: verify
@@ -112,27 +112,31 @@ step 0  "the change"
         differs: `shop::tests::two` (src/lib.rs:14): same structure: 1 changed condition; MIR changes
               ~ branch `assert_eq!(super::add(2), 3)` → `assert_eq!(super::add(x), 3)` (src/lib.rs:-14, src/lib.rs:16)
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
-        expansion changed ``#[test]`` (src/lib.rs:8): only the context of the call changes: a value that the macro makes at the call (`#[test]`)
-        expansion changed ``#[test]`` (src/lib.rs:13): only the context of the call changes: a value that the macro makes at the call (`#[test]`)
+        expansion changed `#[test]` (src/lib.rs:8): only the context of the call changes: a value that the macro makes at the call (`#[test]`)
+        expansion changed `#[test]` (src/lib.rs:13): only the context of the call changes: a value that the macro makes at the call (`#[test]`)
     [3] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `shop::tests::two` (src/lib.rs:14): same structure: 1 changed condition; MIR changes
               ~ branch `assert_eq!(super::add(2), 3)` → `assert_eq!(super::add(x), 3)` (src/lib.rs:-14, src/lib.rs:16)
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
-        expansion changed ``#[test]`` (src/lib.rs:8): only the context of the call changes: a value that the macro makes at the call (`#[test]`)
-        expansion changed ``#[test]`` (src/lib.rs:13): only the context of the call changes: a value that the macro makes at the call (`#[test]`)
-        expansion changed ``assert_eq!(super::add(x), 3)`` (src/lib.rs:16): changed expression `2` → `x` at `expansion/S0/body/S0/scrutinee/elems[0]/operand/args[0]` [semantics]
+        expansion changed `#[test]` (src/lib.rs:8): only the context of the call changes: a value that the macro makes at the call (`#[test]`)
+        expansion changed `#[test]` (src/lib.rs:13): only the context of the call changes: a value that the macro makes at the call (`#[test]`)
+        expansion changed `assert_eq!(super::add(x), 3)` (src/lib.rs:16): changed expression `2` → `x` at `expansion/S0/body/S0/scrutinee/elems[0]/operand/args[0]` [semantics]
   map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 3 statements
 
-~ workspace   (3 other)
-└─ ~ crate shop   (3 other)
-   ├─ ~ fn add
-   └─ ~ mod tests   (2 other)
-      └─ ~ fn two   (2 other)
-         ├─ + S0: let x = 2 ;
-         └─ ~ S1: assert_eq ! (super :: add (x) , 3) ;   (1 other)
-            └─ ~ args[0]: super :: add (x)   (1 other)
-               └─ ~ args[0]: x   ⟦2⟧→⟦x⟧
+~ change set
+└─ ~ step 0 "Add a comment to add, and use a variable in the test two."
+   ├─ ~ [1] add comment "// a comment" before { a + 1 }   (1 body: 1 with equal compiled code, 0 with a compiled difference)
+   │  ├─ ~ changed src/lib.rs:1-3 fn add -> src/lib.rs:1-4 fn add
+   │  └─ ~ changed src/lib.rs:2-2 expr `a + 1` -> src/lib.rs:3-3 expr `a + 1`
+   ├─ ~ [2] add { let x = 2; } before { assert_eq!(super::add(2), 3); }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   │  ├─ ~ changed src/lib.rs:5-16 mod tests -> src/lib.rs:6-18 mod tests
+   │  ├─ ~ changed src/lib.rs:12-15 fn two -> src/lib.rs:13-17 fn two
+   │  └─ + added src/lib.rs:15-15 stmt `let x = 2;`
+   └─ ~ [3] replace { 2 } => { x }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:5-16 mod tests -> src/lib.rs:6-18 mod tests
+      ├─ ~ changed src/lib.rs:12-15 fn two -> src/lib.rs:13-17 fn two
+      └─ ~ changed src/lib.rs:14-14 stmt `assert_eq!(super:: …` -> src/lib.rs:16-16 stmt `assert_eq!(super:: …`
 

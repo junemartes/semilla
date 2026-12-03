@@ -74,9 +74,10 @@ step 0  "the change"
 
 result: accepted · 1 step · 1 statement
 
-~ workspace   (1 other)
-└─ ~ crate depot   (1 other)
-   └─ ~ fn name   (1 other)
-      └─ ~ S0: match x { 1 => 20 , 0 => 10 , _ => 30 }   (1 other)
-         └─ → arm[1].pat: 0
+~ change set
+└─ ~ step 0 "Put the arm of 1 first."
+   └─ ~ [1] move { 0 => 10 } to after { 1 => 20 }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:1-7 fn name -> src/lib.rs:1-7 fn name
+      ├─ ~ changed src/lib.rs:2-6 expr `match x { 0 => …` -> src/lib.rs:2-6 expr `match x { 1 => …`
+      └─ → moved src/lib.rs:3-3 arm `0 => 10,` -> src/lib.rs:4-4 arm `0 => 10,`
 

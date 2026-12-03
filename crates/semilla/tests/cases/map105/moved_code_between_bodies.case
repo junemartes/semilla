@@ -86,8 +86,7 @@ step 0  "the change"
   remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 2 bodies: 0 with equal compiled code, 2 with a compiled difference
-        differs: `shop::Shop::load` (src/lib.rs:6): graph changes: explained by f1 (6 graph changes); MIR changes
-            graph changes: −2 calls, +1 arrow, −3 arrows
+        differs: `shop::Shop::load` (src/lib.rs:6): graph changes: −2 calls, +1 arrow, −3 arrows; MIR changes
               − call `core::num::<impl u32>::wrapping_mul` (src/lib.rs:-8)
               − arrow call `core::num::<impl u32>::wrapping_mul` (src/lib.rs:-8) → call `core::num::<impl u32>::wrapping_add` (src/lib.rs:-8) (return)
               − call `core::num::<impl u32>::wrapping_add` (src/lib.rs:-8)
@@ -95,8 +94,7 @@ step 0  "the change"
               + arrow entry (src/lib.rs:6) → return (src/lib.rs:9)
               − arrow entry (src/lib.rs:-6) → call `core::num::<impl u32>::wrapping_mul` (src/lib.rs:-8)
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
-        differs: `shop::Shop::save` (src/lib.rs:11): graph changes: explained by f2 (6 graph changes); MIR changes
-            graph changes: +2 calls, +3 arrows, −1 arrow
+        differs: `shop::Shop::save` (src/lib.rs:11): graph changes: +2 calls, +3 arrows, −1 arrow; MIR changes
               + call `core::num::<impl u32>::wrapping_mul` (src/lib.rs:13)
               + arrow call `core::num::<impl u32>::wrapping_mul` (src/lib.rs:13) → call `core::num::<impl u32>::wrapping_add` (src/lib.rs:13) (return)
               + call `core::num::<impl u32>::wrapping_add` (src/lib.rs:13)
@@ -109,11 +107,11 @@ step 0  "the change"
 
 result: accepted · 1 step · 1 statement
 
-~ workspace   (2 other)
-└─ ~ crate shop   (2 other)
-   └─ ~ struct Shop   (2 other)
-      ├─ ~ fn load   (1 other)
-      │  └─ − S1: self . n = self . n . wrapping_mul (3) . wrapping…
-      └─ ~ fn save   (1 other)
-         └─ + S1: self . n = self . n . wrapping_mul (3) . wrapping…
+~ change set
+└─ ~ step 0 "Only a save scales the value."
+   └─ ~ [1] move { self.n = self.n.wrapping_mul(3).wrapping_add(1); } to fn save   (2 bodies: 0 with equal compiled code, 2 with a compiled difference)
+      ├─ ~ changed src/lib.rs:5-16 impl Shop -> src/lib.rs:5-16 impl Shop
+      ├─ ~ changed src/lib.rs:6-10 fn load -> src/lib.rs:6-9 fn load
+      ├─ ~ changed src/lib.rs:12-15 fn save -> src/lib.rs:11-15 fn save
+      └─ → moved src/lib.rs:8-8 stmt `self.n = self. …` -> src/lib.rs:13-13 stmt `self.n = self. …`
 

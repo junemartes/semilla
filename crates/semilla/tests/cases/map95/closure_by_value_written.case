@@ -84,10 +84,12 @@ step 0  "the change"
 
 result: accepted · 1 step · 2 statements
 
-~ workspace   (2 other)
-└─ ~ crate depot   (2 other)
-   └─ ~ fn total   (2 other)
-      ├─ + S0: let part = move | x : u32 | x . wrapping_mul (3) …
-      └─ ~ S2: let s = part (a) ;   (1 other)
-         └─ ~ init: part (a)   ⟦a.wrapping_mul(3) ^ b⟧→⟦part(a)⟧
+~ change set
+└─ ~ step 0 "Compute the part in a move closure before the write of b."
+   ├─ ~ [1] add { let part = move |x: u32| x.wrapping_mul(3) ^ b; } before { b = b.wrapping_add(1); }   (2 bodies: 0 with equal compiled code, 2 with a compiled difference)
+   │  ├─ ~ changed src/lib.rs:1-5 fn total -> src/lib.rs:1-6 fn total
+   │  └─ + added src/lib.rs:2-2 stmt `let part = move |x …`
+   └─ ~ [2] replace { a.wrapping_mul(3) ^ b } => { part(a) }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:1-5 fn total -> src/lib.rs:1-6 fn total
+      └─ ~ changed src/lib.rs:3-3 stmt `let s = a.wrapping_mul …` -> src/lib.rs:4-4 stmt `let s = part(a …`
 

@@ -71,7 +71,6 @@ step 0  "the change"
 
 result: accepted · 1 step · 1 statement
 
-~ workspace   (1 other)
-└─ ~ files   (1 other)
-   └─ ~ Cargo.toml
+~ change set
+└─ ~ step 0 ""
 

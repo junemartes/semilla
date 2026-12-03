@@ -1,0 +1,154 @@
+note: control of R143-5: a copy of a module and an edit of the source in its own statement: the edited source body is a difference of the edit, not of the copy
+must_match: accepted: step 0
+must_match: \[3\] 1 body: 0 with equal compiled code, 1 with a compiled difference
+must_not_match: \[2\] 2 bodies
+exit: 0
+command: verify
+=== both Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+=== both .gitignore
+/.semilla/
+=== old src/lib.rs
+pub mod plain {
+    pub fn total(x: u32) -> u32 {
+        x * 2 + 1
+    }
+}
+=== new src/lib.rs
+pub mod plain {
+    pub fn total(x: u32) -> u32 {
+        x * 2 + 5
+    }
+}
+
+pub mod twice {
+    pub fn total(x: u32) -> u32 {
+        x * 4 + 1
+    }
+}
+=== new .semilla/intent/step.intent
+step "A copy of plain that multiplies by four." {
+    copy mod plain to twice {
+        replace { x * 2 } => { x * 4 }
+    }
+}
+step "Plain adds five." {
+    in mod plain { replace { 1 } => { 5 } }
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (<TIME>)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 3 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 3 (own tokens 1); groups 0; added 0; removed 0; moved 0; copied 4
+  changed lines by unit: copied 3, one to one 1; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 3 statements (copy 1, replace 2); lines: new 0, removed 0, changed -3 +3, moved 0, copied 5
+flags: none
+
+contents:
+step "A copy of plain that multiplies by four."
+  [1] copy mod plain to twice  (changed -2 +2, copied 5)
+    [2] replace { x * 2 } => { x * 4 }  (see [1])
+step "Plain adds five."
+  [3] replace { 1 } => { 5 }  (changed -1 +1)
+
+step "A copy of plain that multiplies by four."
+  [1] copy mod plain to twice {
+      by [1], [2]
+      copied src/lib.rs:1-5 mod plain -> src/lib.rs:7-11 mod twice
+      -    1  pub mod plain {
+      +    7  pub mod twice {
+           8      pub fn total(x: u32) -> u32 {
+      -    3          x * 2 + 1
+      +    9          x * 4 + 1
+          10      }
+          11  }
+      [2] replace { x * 2 } => { x * 4 }
+          see [1]: src/lib.rs:7-11
+
+step "Plain adds five."
+  in mod plain
+    [3] replace { 1 } => { 5 }
+        src/lib.rs:3 -> 3 mod plain > fn total
+        -    3  x * 2 + 1
+        +    3  x * 2 + 5
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 3 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 3 statements (copy 1, replace 2); lines: new 0, removed 0, changed -3 +3, moved 0, copied 5
+  flags: none
+  contents:
+  step "A copy of plain that multiplies by four."
+    [1] copy mod plain to twice  (changed -2 +2, copied 5)
+      [2] replace { x * 2 } => { x * 4 }  (see [1])
+  step "Plain adds five."
+    [3] replace { 1 } => { 5 }  (changed -1 +1)
+  remaining diff: 0 hunk(s), 0 of 8 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `shop::twice::total` (src/lib.rs:8): graph added: 6 points, 5 arrows
+              + entry (src/lib.rs:8)
+              + arrow entry (src/lib.rs:8) → check `overflow: x * 4` (src/lib.rs:9)
+              + check `overflow: x * 4` (src/lib.rs:9)
+              + arrow check `overflow: x * 4` (src/lib.rs:9) → check `overflow: x * 4 + 1` (src/lib.rs:9) (ok)
+              + arrow check `overflow: x * 4` (src/lib.rs:9) → panic `overflow` (src/lib.rs:9) (fail)
+              + check `overflow: x * 4 + 1` (src/lib.rs:9)
+              + arrow check `overflow: x * 4 + 1` (src/lib.rs:9) → return (src/lib.rs:10) (ok)
+              + arrow check `overflow: x * 4 + 1` (src/lib.rs:9) → panic `overflow` (src/lib.rs:9) (fail)
+              + panic `overflow` (src/lib.rs:9)
+              + return (src/lib.rs:10)
+              + panic `overflow` (src/lib.rs:9)
+        public API: `shop::twice::total` changes, and a different crate can use it (in `shop::twice::total`)
+        public API: `shop::twice::total` changes, and a different crate can use it (in `shop::twice::total`)
+    [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `shop::twice::total` (src/lib.rs:8): graph added: 6 points, 5 arrows
+              + entry (src/lib.rs:8)
+              + arrow entry (src/lib.rs:8) → check `overflow: x * 4` (src/lib.rs:9)
+              + check `overflow: x * 4` (src/lib.rs:9)
+              + arrow check `overflow: x * 4` (src/lib.rs:9) → check `overflow: x * 4 + 1` (src/lib.rs:9) (ok)
+              + arrow check `overflow: x * 4` (src/lib.rs:9) → panic `overflow` (src/lib.rs:9) (fail)
+              + check `overflow: x * 4 + 1` (src/lib.rs:9)
+              + arrow check `overflow: x * 4 + 1` (src/lib.rs:9) → return (src/lib.rs:10) (ok)
+              + arrow check `overflow: x * 4 + 1` (src/lib.rs:9) → panic `overflow` (src/lib.rs:9) (fail)
+              + panic `overflow` (src/lib.rs:9)
+              + return (src/lib.rs:10)
+              + panic `overflow` (src/lib.rs:9)
+        public API: `shop::twice::total` changes, and a different crate can use it (in `shop::twice::total`)
+    [3] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `shop::plain::total` (src/lib.rs:2): same structure: 1 changed check; MIR changes
+              ~ check `overflow: x * 2 + 1` → `overflow: x * 2 + 5` (src/lib.rs:-3, src/lib.rs:3)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+  map check: 2 compiled difference(s): 2 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+result: accepted · 1 step · 3 statements
+
+~ change set
+└─ ~ step 0 "A copy of plain that multiplies by four."
+   ├─ ~ [1] copy mod plain to twice {   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   │  ├─ → copied src/lib.rs:1-5 mod plain -> src/lib.rs:7-11 mod twice
+   │  ├─ → copied src/lib.rs:2-4 fn total -> src/lib.rs:8-10 fn total
+   │  ├─ → copied src/lib.rs:2-2 param `x: u32` -> src/lib.rs:8-8 param `x: u32`
+   │  └─ → copied src/lib.rs:3-3 expr `x * 2 + 1` -> src/lib.rs:9-9 expr `x * 4 + 1`
+   ├─ ~ [2] replace { x * 2 } => { x * 4 }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   │  ├─ → copied src/lib.rs:1-5 mod plain -> src/lib.rs:7-11 mod twice
+   │  ├─ → copied src/lib.rs:2-4 fn total -> src/lib.rs:8-10 fn total
+   │  └─ → copied src/lib.rs:3-3 expr `x * 2 + 1` -> src/lib.rs:9-9 expr `x * 4 + 1`
+   └─ ~ [3] replace { 1 } => { 5 }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:1-5 mod plain -> src/lib.rs:1-5 mod plain
+      ├─ ~ changed src/lib.rs:2-4 fn total -> src/lib.rs:2-4 fn total
+      └─ ~ changed src/lib.rs:3-3 expr `x * 2 + 1` -> src/lib.rs:3-3 expr `x * 2 + 5`
+

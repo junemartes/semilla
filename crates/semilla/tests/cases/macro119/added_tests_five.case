@@ -157,6 +157,7 @@ step 0  "the change"
   remaining diff: 0 hunk(s), 0 of 34 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] no body: no pair of the statement is in a body or holds one
+        spotlight: inactive code: no checked configuration compiles the code (`#[cfg(test)]` at src/lib.rs:5) (src/lib.rs:7)
     [2] 5 bodies: 0 with equal compiled code, 5 with a compiled difference
         differs: `probe::tests::difference_is_zero` (src/lib.rs:29): graph added: 12 points, 11 arrows
               + entry (src/lib.rs:29)
@@ -246,29 +247,33 @@ step 0  "the change"
               + panic `overflow` (src/lib.rs:17)
               + panic `assert_eq!(two() + two(), 4)` (src/lib.rs:17); callees `core::panicking::assert_failed::<u32, u32>`
               + return (src/lib.rs:18)
-        expansion added ``#[test]`` (src/lib.rs:15): makes `probe::tests::test`, `probe::tests::sum_is_four`
-        expansion added ``assert_eq!(two() + two(), 4)`` (src/lib.rs:17): 11 line(s) of code
-        expansion added ``#[test]`` (src/lib.rs:22): makes `probe::tests::test`, `probe::tests::product_is_four`
-        expansion added ``assert_eq!(two() * two(), 4)`` (src/lib.rs:24): 11 line(s) of code
-        expansion added ``#[test]`` (src/lib.rs:28): makes `probe::tests::test`, `probe::tests::difference_is_zero`
-        expansion added ``assert_eq!(two() - two(), 0)`` (src/lib.rs:30): 11 line(s) of code
-        expansion added ``assert_eq!(two(), two())`` (src/lib.rs:31): 11 line(s) of code
-        expansion added ``#[test]`` (src/lib.rs:34): makes `probe::tests::test`, `probe::tests::quotient_is_one`
-        expansion added ``assert_eq!(two() / two(), 1)`` (src/lib.rs:36): 11 line(s) of code
-        expansion added ``#[test]`` (src/lib.rs:41): makes `probe::tests::test`, `probe::tests::rest_is_zero`
-        expansion added ``assert_eq!(two() % two(), 0)`` (src/lib.rs:43): 11 line(s) of code
+        spotlight: inactive code: no checked configuration compiles the code (`#[cfg(test)]` at src/lib.rs:5) (in `probe::tests::sum_is_four`)
+        expansion added `#[test]` (src/lib.rs:15): makes `probe::tests::test`, `probe::tests::sum_is_four`
+        expansion added `assert_eq!(two() + two(), 4)` (src/lib.rs:17): 11 line(s) of code
+        expansion added `#[test]` (src/lib.rs:22): makes `probe::tests::test`, `probe::tests::product_is_four`
+        expansion added `assert_eq!(two() * two(), 4)` (src/lib.rs:24): 11 line(s) of code
+        expansion added `#[test]` (src/lib.rs:28): makes `probe::tests::test`, `probe::tests::difference_is_zero`
+        expansion added `assert_eq!(two() - two(), 0)` (src/lib.rs:30): 11 line(s) of code
+        expansion added `assert_eq!(two(), two())` (src/lib.rs:31): 11 line(s) of code
+        expansion added `#[test]` (src/lib.rs:34): makes `probe::tests::test`, `probe::tests::quotient_is_one`
+        expansion added `assert_eq!(two() / two(), 1)` (src/lib.rs:36): 11 line(s) of code
+        expansion added `#[test]` (src/lib.rs:41): makes `probe::tests::test`, `probe::tests::rest_is_zero`
+        expansion added `assert_eq!(two() % two(), 0)` (src/lib.rs:43): 11 line(s) of code
   map check: 5 compiled difference(s): 5 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 2 statements
 
-~ workspace   (6 other)
-└─ ~ crate probe   (6 other)
-   └─ ~ mod tests   (6 other)
-      ├─ + fn difference_is_zero
-      ├─ + fn product_is_four
-      ├─ + fn quotient_is_one
-      ├─ + fn rest_is_zero
-      ├─ + fn sum_is_four
-      └─ ~ use use#0   ⟦use super::two;⟧→⟦use super::*;⟧
+~ change set
+└─ ~ step 0 "Five tests of the arithmetic of `two`."
+   ├─ ~ [1] replace { use super::two; } => { use super::*; }   (no body: no pair of the statement is in a body or holds one)
+   │  ├─ ~ changed src/lib.rs:5-13 mod tests -> src/lib.rs:5-45 mod tests
+   │  └─ ~ changed src/lib.rs:7-7 item `use super::two;` -> src/lib.rs:7-7 item `use super::*;`
+   └─ ~ [2] add { fn sum_is_four … fn rest_is_zero }   (5 bodies: 0 with equal compiled code, 5 with a compiled difference)
+      ├─ ~ changed src/lib.rs:5-13 mod tests -> src/lib.rs:5-45 mod tests
+      ├─ + added src/lib.rs:15-18 fn sum_is_four
+      ├─ + added src/lib.rs:22-25 fn product_is_four
+      ├─ + added src/lib.rs:27-32 fn difference_is_zero
+      ├─ + added src/lib.rs:34-37 fn quotient_is_one
+      └─ + added src/lib.rs:41-44 fn rest_is_zero
 

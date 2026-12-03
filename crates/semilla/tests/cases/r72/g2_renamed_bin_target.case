@@ -81,23 +81,15 @@ step 0  "the change"
   remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] no code: no pair of the statement is in Rust code
-  map check: 4 compiled difference(s): 0 in a statement, 0 indirect, 2 with no cause in the source; 2 mismatch(es)
-    ! map check mismatch: `tool::main` (src/main.rs:1): the compiled level finds an edit in the body, and no pair of the intent file is inside the body or holds it
+  map check: 4 compiled difference(s): 0 in a statement, 0 indirect, 4 with no cause in the source; 0 mismatch(es)
+    no cause in the source: `tool::main` (src/main.rs:1): a manifest, a lock file, or a tool chain file changes
     no cause in the source: `tool::{test-harness-main}` (no place): a manifest, a lock file, or a tool chain file changes
-    ! map check mismatch: `toolbox::main` (src/main.rs:1): the compiled level finds an edit in the body, and no pair of the intent file is inside the body or holds it
+    no cause in the source: `toolbox::main` (src/main.rs:1): a manifest, a lock file, or a tool chain file changes
     no cause in the source: `toolbox::{test-harness-main}` (no place): a manifest, a lock file, or a tool chain file changes
-    spotlight: a build setting (profile, patch, features, lints, or a target table) (Cargo.toml:7-7, old Cargo.toml:7-7); no pair of a statement is at its place
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 1 statement
-  ! pair: `shop (bin "tool")::main` (removed) and `shop (bin "toolbox")::main` (added) are 100% similar: they can be one item with a new place and a second change. Semilla does not derive one item: no name map of the step has this pair
-      if the two items are really different, run `semilla pair refuse 'shop (bin "tool")::main' 'shop (bin "toolbox")::main' --reason "…"` (in a replay plan: add it to `refusals`)
 
-~ workspace   (3 other)
-├─ ~ crate shop (bin "tool")   (1 other)
-│  └─ − fn main
-├─ ~ crate shop (bin "toolbox")   (1 other)
-│  └─ + fn main
-└─ ~ files   (1 other)
-   └─ ~ Cargo.toml
+~ change set
+└─ ~ step 0 ""
 

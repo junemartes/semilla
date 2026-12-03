@@ -85,16 +85,15 @@ step 0  "the change"
         differs: `shop::parts` (src/lib.rs:2): same structure: 1 changed panic call; MIR changes
               ~ panic `vec![ // The base is first. x, // base // The tax is 10 percent. x / 10, // ten ]` → `vec![ // The base is first. x, // base // The tax is 10 percent. x / 5, // ten ]` (src/lib.rs:-3, src/lib.rs:3)
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
-        expansion changed ``vec![ // The base is first. x, // base // The tax is 10 percent. x / 5, // ten ]`` (src/lib.rs:3): changed literal `10` → `5` at `expansion/args[0]/args[1]/elems[1]/rhs` [semantics]
+        expansion changed `vec![ // The base is first. x, // base // The tax is 10 percent. x / 5, // ten ]` (src/lib.rs:3): changed literal `10` → `5` at `expansion/args[0]/args[1]/elems[1]/rhs` [semantics]
   map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 1 statement
 
-~ workspace   (1 other)
-└─ ~ crate shop   (1 other)
-   └─ ~ fn parts   (1 other)
-      └─ ~ tail: vec ! [x , x / 5 ,]   (1 other)
-         └─ ~ args[1]: x / 5   (1 other)
-            └─ ~ rhs: 5   ⟦10⟧→⟦5⟧
+~ change set
+└─ ~ step 0 "Raise the tax part to 20 percent."
+   └─ ~ [1] replace { x / 10 } => { x / 5 }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:1-9 fn parts -> src/lib.rs:1-9 fn parts
+      └─ ~ changed src/lib.rs:3-8 expr `vec![ x, x …` -> src/lib.rs:3-8 expr `vec![ x, x …`
 

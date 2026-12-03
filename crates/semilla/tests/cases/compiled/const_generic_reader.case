@@ -86,14 +86,16 @@ step 0  "the change"
         differs: `shop::Grid::<T>::ROWS` (src/lib.rs:4): same structure: 1 changed check; MIR changes
               ~ check `overflow: 2 * core::mem::size_of::<T>()` → `overflow: 3 * core::mem::size_of::<T>()` (src/lib.rs:-4, src/lib.rs:4)
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+        public API: `shop::Grid::<T>::ROWS` changes, and a different crate can use it (in `shop::Grid::<T>::ROWS`)
   map check: 2 compiled difference(s): 1 in a statement, 1 indirect, 0 with no cause in the source; 0 mismatch(es)
-    indirect: `shop::rows` (src/lib.rs:8): possible cause [1] (it names a changed definition: `shop::Grid::<T>::ROWS`); same graph; reads a changed constant: `shop::Grid::<T>::ROWS` (definition #201bfdc7b6a5fec1 → definition #d7e2cd95c673b40d); MIR changes (the same MIR text; a constant that it names changes or has no value to compare: `shop::Grid::<T>::ROWS`)
+    indirect: `shop::rows` (src/lib.rs:8): possible cause [1] (the body names a changed definition); same graph; reads a changed constant: `shop::Grid::<T>::ROWS` (definition #201bfdc7b6a5fec1 → definition #d7e2cd95c673b40d); MIR changes (the same MIR text; a constant that it names changes or has no value to compare: `shop::Grid::<T>::ROWS`)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 1 statement
 
-~ workspace   (1 other)
-└─ ~ crate shop   (1 other)
-   └─ ~ struct Grid   (1 other)
-      └─ ~ const ROWS
+~ change set
+└─ ~ step 0 "Use three rows for each byte."
+   └─ ~ [1] replace { 2 } => { 3 }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:3-6 impl Grid<T> -> src/lib.rs:3-6 impl Grid<T>
+      └─ ~ changed src/lib.rs:4-4 const ROWS -> src/lib.rs:4-4 const ROWS
 

@@ -94,10 +94,10 @@ step 0  "the change"
 
 result: accepted · 1 step · 1 statement
 
-~ workspace   (1 other)
-└─ ~ crate depot   (1 other)
-   └─ ~ fn find   (1 other)
-      └─ ~ S1: loop { if v [i] == 7 { break ; } if v [i] == 9 { …   (1 other)
-         └─ ~ body: { if v [i] == 7 { break ; } if v [i] == 9 { break…   (1 other)
-            └─ + S1: if v [i] == 9 { break ; }
+~ change set
+└─ ~ step 0 "Stop the walk also at the value 9."
+   └─ ~ [1] add { if v[i] == 9 { break; } } after { if v[i] == 7 { break; } }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:1-10 fn find -> src/lib.rs:1-13 fn find
+      ├─ ~ changed src/lib.rs:3-8 stmt `loop { if v[i …` -> src/lib.rs:3-11 stmt `loop { if v[i …`
+      └─ + added src/lib.rs:7-9 stmt `if v[i] = …`
 

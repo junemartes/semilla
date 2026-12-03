@@ -99,57 +99,39 @@ step 0  "the change"
     [3] rewrite { a + 1 } => { a + 2 }  (see [1])
   remaining diff: 0 hunk(s), 0 of 8 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
-    [1] 2 bodies: 0 with equal compiled code, 2 with a compiled difference
-        differs: `shop::run` (src/lib.rs:9): same structure: explained by f2 (1 graph change); MIR changes (the same MIR text; a changed callee: `shop::first`, `shop::second`)
-            same structure: 1 changed check
-              ~ check `overflow: first(2) + second(5)` → `overflow: second(2) + first(5)` (src/lib.rs:-10, src/lib.rs:10)
-            equivalence (in dev): MIR changes: the same MIR text; a changed callee: `shop::first`, `shop::second`; no callee inlined; 0 solver queries; 0 ms
-        differs: `shop::second` (src/lib.rs:1): graph changes: +1 check, +1 panic, −1 check, −1 panic, +3 arrows, −3 arrows; MIR changes
-              + check `overflow: a + 2` (src/lib.rs:2)
-              + arrow check `overflow: a + 2` (src/lib.rs:2) → return (src/lib.rs:3) (ok)
-              + arrow check `overflow: a + 2` (src/lib.rs:2) → panic `overflow` (src/lib.rs:2) (fail)
-              + panic `overflow` (src/lib.rs:2)
-              − check `overflow: a + 1` (src/lib.rs:-2)
-              − arrow check `overflow: a + 1` (src/lib.rs:-2) → return (src/lib.rs:-3) (ok)
-              − arrow check `overflow: a + 1` (src/lib.rs:-2) → panic `overflow` (src/lib.rs:-2) (fail)
-              − panic `overflow` (src/lib.rs:-2)
-              + arrow entry (src/lib.rs:1) → check `overflow: a + 2` (src/lib.rs:2)
-              − arrow entry (src/lib.rs:-1) → check `overflow: a + 1` (src/lib.rs:-2)
+    [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `shop::second` (src/lib.rs:1): same structure: 1 changed check; MIR changes
+              ~ check `overflow: a + 1` → `overflow: a + 2` (src/lib.rs:-2, src/lib.rs:2)
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
-    [2] 2 bodies: 1 with equal compiled code, 1 with a compiled difference
+        public API: `shop::first` changes, and a different crate can use it (in `shop::second`)
+        public API: `shop::second` changes, and a different crate can use it (in `shop::second`)
+    [2] 1 body: 1 with equal compiled code, 0 with a compiled difference
         equal: `shop::first` (src/lib.rs:5): equivalent (proved by equal MIR)
-        differs: `shop::run` (src/lib.rs:9): same structure: explained by f2 (1 graph change); MIR changes (the same MIR text; a changed callee: `shop::first`, `shop::second`)
-            same structure: 1 changed check
-              ~ check `overflow: first(2) + second(5)` → `overflow: second(2) + first(5)` (src/lib.rs:-10, src/lib.rs:10)
-            equivalence (in dev): MIR changes: the same MIR text; a changed callee: `shop::first`, `shop::second`; no callee inlined; 0 solver queries; 0 ms
+        public API: `shop::first` changes, and a different crate can use it (in `shop::first`)
+        public API: `shop::second` changes, and a different crate can use it (in `shop::first`)
     [3] 1 body: 0 with equal compiled code, 1 with a compiled difference
-        differs: `shop::second` (src/lib.rs:1): graph changes: +1 check, +1 panic, −1 check, −1 panic, +3 arrows, −3 arrows; MIR changes
-              + check `overflow: a + 2` (src/lib.rs:2)
-              + arrow check `overflow: a + 2` (src/lib.rs:2) → return (src/lib.rs:3) (ok)
-              + arrow check `overflow: a + 2` (src/lib.rs:2) → panic `overflow` (src/lib.rs:2) (fail)
-              + panic `overflow` (src/lib.rs:2)
-              − check `overflow: a + 1` (src/lib.rs:-2)
-              − arrow check `overflow: a + 1` (src/lib.rs:-2) → return (src/lib.rs:-3) (ok)
-              − arrow check `overflow: a + 1` (src/lib.rs:-2) → panic `overflow` (src/lib.rs:-2) (fail)
-              − panic `overflow` (src/lib.rs:-2)
-              + arrow entry (src/lib.rs:1) → check `overflow: a + 2` (src/lib.rs:2)
-              − arrow entry (src/lib.rs:-1) → check `overflow: a + 1` (src/lib.rs:-2)
+        differs: `shop::second` (src/lib.rs:1): same structure: 1 changed check; MIR changes
+              ~ check `overflow: a + 1` → `overflow: a + 2` (src/lib.rs:-2, src/lib.rs:2)
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
-  map check: 2 compiled difference(s): 2 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+        public API: `shop::first` changes, and a different crate can use it (in `shop::second`)
+        public API: `shop::second` changes, and a different crate can use it (in `shop::second`)
+  map check: 2 compiled difference(s): 1 in a statement, 1 indirect, 0 with no cause in the source; 0 mismatch(es)
+    indirect: `shop::run` (src/lib.rs:9): possible cause [1], [2], [3] (the body names a changed definition); same structure: 1 changed check; MIR changes (the same MIR text; a changed callee: `shop::first`, `shop::second`)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 3 statements
 
-~ workspace   (4 other)
-└─ ~ crate shop   (4 other)
-   ├─ → second → fn first   [rename]   (1 other)
-   │  └─ ~ tail: a * 3   ⟦a + 1⟧→⟦a * 3⟧
-   ├─ ~ fn run   (2 other)
-   │  └─ ~ tail: second (2) + first (5)   (2 other)
-   │     ├─ ~ lhs: second (2)   (1 other)
-   │     │  └─ ~ callee: second   ⟦first⟧→⟦second⟧
-   │     └─ ~ rhs: first (5)   (1 other)
-   │        └─ ~ callee: first   ⟦second⟧→⟦first⟧
-   └─ → first → fn second   [rename]   (1 other)
-      └─ ~ tail: a + 2   ⟦a * 3⟧→⟦a + 2⟧
+~ change set
+└─ ~ step 0 "Swap the names of the two functions, and add one more in the first."
+   ├─ ~ [1] rename fn first => second   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   │  ├─ ~ changed src/lib.rs:1-3 fn first -> src/lib.rs:1-3 fn second
+   │  ├─ ~ changed src/lib.rs:9-11 fn run -> src/lib.rs:9-11 fn run
+   │  └─ ~ changed src/lib.rs:10-10 expr `first(2) + second …` -> src/lib.rs:10-10 expr `second(2) + first …`
+   ├─ ~ [2] rename fn second => first   (1 body: 1 with equal compiled code, 0 with a compiled difference)
+   │  ├─ ~ changed src/lib.rs:5-7 fn second -> src/lib.rs:5-7 fn first
+   │  ├─ ~ changed src/lib.rs:9-11 fn run -> src/lib.rs:9-11 fn run
+   │  └─ ~ changed src/lib.rs:10-10 expr `first(2) + second …` -> src/lib.rs:10-10 expr `second(2) + first …`
+   └─ ~ [3] rewrite { a + 1 } => { a + 2 }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:1-3 fn first -> src/lib.rs:1-3 fn second
+      └─ ~ changed src/lib.rs:2-2 expr `a + 1` -> src/lib.rs:2-2 expr `a + 2`
 

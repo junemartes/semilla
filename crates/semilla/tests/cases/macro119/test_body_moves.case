@@ -138,40 +138,47 @@ step 0  "the change"
   remaining diff: 0 hunk(s), 0 of 11 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] no body: no pair of the statement is in a body or holds one
-        expansion changed ``#[test]`` (src/lib.rs:22): only the context of the call changes: a value that the macro makes at the call (`#[test]`)
+        spotlight: inactive code: no checked configuration compiles the code (`#[cfg(test)]` at src/lib.rs:5) (src/lib.rs:7)
+        expansion changed `#[test]` (src/lib.rs:22): only the context of the call changes: a value that the macro makes at the call (`#[test]`)
     [2] no code: no pair of the statement is in Rust code
     [3] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `probe::tests::helper` (src/lib.rs:11): same graph (the edit keeps the control flow); MIR changes
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
-        expansion changed ``#[test]`` (src/lib.rs:22): only the context of the call changes: a value that the macro makes at the call (`#[test]`)
+        spotlight: inactive code: no checked configuration compiles the code (`#[cfg(test)]` at src/lib.rs:5) (src/lib.rs:10)
+        expansion changed `#[test]` (src/lib.rs:22): only the context of the call changes: a value that the macro makes at the call (`#[test]`)
     [4] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `probe::tests::helper` (src/lib.rs:11): same graph (the edit keeps the control flow); MIR changes
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
-        expansion changed ``#[test]`` (src/lib.rs:22): only the context of the call changes: a value that the macro makes at the call (`#[test]`)
+        expansion changed `#[test]` (src/lib.rs:22): only the context of the call changes: a value that the macro makes at the call (`#[test]`)
     [5] no code: no pair of the statement is in Rust code
     [6] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `probe::tests::first` (src/lib.rs:17): same structure: 1 changed condition, 1 changed check; MIR changes
               ~ check `overflow: helper() * 2` → `overflow: helper() * 3` (src/lib.rs:-16, src/lib.rs:19)
               ~ branch `assert_eq!(helper() * 2, 4)` → `assert_eq!(helper() * 3, 6)` (src/lib.rs:-16, src/lib.rs:19)
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
-        expansion changed ``#[test]`` (src/lib.rs:16): only the context of the call changes: a value that the macro makes at the call (`#[test]`)
-        expansion changed ``assert_eq!(helper() * 3, 6)`` (src/lib.rs:19): changed literal `2` → `3` at `expansion/S0/body/S0/scrutinee/elems[0]/operand/rhs` [semantics]; changed literal `4` → `6` at `expansion/S0/body/S0/scrutinee/elems[1]/operand` [semantics]
-        expansion changed ``#[test]`` (src/lib.rs:22): only the context of the call changes: a value that the macro makes at the call (`#[test]`)
+        expansion changed `#[test]` (src/lib.rs:16): only the context of the call changes: a value that the macro makes at the call (`#[test]`)
+        expansion changed `assert_eq!(helper() * 3, 6)` (src/lib.rs:19): changed literal `2` → `3` at `expansion/S0/body/S0/scrutinee/elems[0]/operand/rhs` [semantics]; changed literal `4` → `6` at `expansion/S0/body/S0/scrutinee/elems[1]/operand` [semantics]
+        expansion changed `#[test]` (src/lib.rs:22): only the context of the call changes: a value that the macro makes at the call (`#[test]`)
   map check: 2 compiled difference(s): 2 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 6 statements
 
-~ workspace   (5 other)
-└─ ~ crate probe   (5 other)
-   └─ ~ mod tests   (5 other)
-      ├─ ~ fn first   (2 other)
-      │  └─ ~ S0: assert_eq ! (helper () * 3 , 6) ;   (2 other)
-      │     ├─ ~ args[0]: helper () * 3   (1 other)
-      │     │  └─ ~ rhs: 3   ⟦2⟧→⟦3⟧
-      │     └─ ~ args[1]: 6   ⟦4⟧→⟦6⟧
-      ├─ ~ fn helper   (2 other)
-      │  ├─ + S0: let value = two () ;
-      │  └─ ~ tail: value   ⟦two()⟧→⟦value⟧
-      └─ ~ use use#0   ⟦use super::two;⟧→⟦use super::*;⟧
+~ change set
+└─ ~ step 0 "The helper keeps the value in a let, and the test multiplies by 3."
+   ├─ ~ [1] replace { use super::two; } => { use super::*; }   (no body: no pair of the statement is in a body or holds one)
+   │  ├─ ~ changed src/lib.rs:5-23 mod tests -> src/lib.rs:5-26 mod tests
+   │  └─ ~ changed src/lib.rs:7-7 item `use super::two;` -> src/lib.rs:7-7 item `use super::*;`
+   ├─ ~ [3] add { #[allow(dead_code)] }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   │  ├─ ~ changed src/lib.rs:5-23 mod tests -> src/lib.rs:5-26 mod tests
+   │  ├─ ~ changed src/lib.rs:10-12 fn helper -> src/lib.rs:10-14 fn helper
+   │  └─ + added src/lib.rs:10-10 attr `#[allow(dead_code) …`
+   ├─ ~ [4] replace { two() } => { let value = two(); value }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   │  ├─ ~ changed src/lib.rs:5-23 mod tests -> src/lib.rs:5-26 mod tests
+   │  ├─ ~ changed src/lib.rs:10-12 fn helper -> src/lib.rs:10-14 fn helper
+   │  └─ ~ group src/lib.rs:11-11 expr `two()` -> src/lib.rs:12-12 stmt `let value = two() …`, src/lib.rs:13-13 expr `value`
+   └─ ~ [6] replace { helper() * 2, 4 } => { helper() * 3, 6 }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:5-23 mod tests -> src/lib.rs:5-26 mod tests
+      ├─ ~ changed src/lib.rs:14-17 fn first -> src/lib.rs:16-20 fn first
+      └─ ~ changed src/lib.rs:16-16 stmt `assert_eq!(helper() …` -> src/lib.rs:19-19 stmt `assert_eq!(helper() …`
 

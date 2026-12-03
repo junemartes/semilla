@@ -173,6 +173,7 @@ step 0  "the change"
   remaining diff: 0 hunk(s), 0 of 40 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] no body: no pair of the statement is in a body or holds one
+        public API: `depot::Tool` changes, and a different crate can use it (src/lib.rs:25)
     [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `depot::Tool::size` (src/lib.rs:30): graph changes: +1 check, +1 panic, +3 arrows, −1 arrow; MIR changes
               + check `overflow: self.n + 0` (src/lib.rs:31)
@@ -182,6 +183,7 @@ step 0  "the change"
               + arrow entry (src/lib.rs:30) → check `overflow: self.n + 0` (src/lib.rs:31)
               − arrow entry (src/lib.rs:-6) → return (src/lib.rs:-8)
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+        public API: `depot::Tool` changes, and a different crate can use it (in `depot::Tool::grow`, `depot::Tool::size`)
     [3] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `depot::Tool::grow` (src/lib.rs:34): graph changes: +1 check, +1 panic, 1 changed check, +3 arrows, −1 arrow; MIR changes
               + check `overflow: by + 1` (src/lib.rs:38)
@@ -192,6 +194,7 @@ step 0  "the change"
               + arrow branch `by == 0` (src/lib.rs:35) → check `overflow: by + 1` (src/lib.rs:38) (false)
               − arrow branch `by == 0` (src/lib.rs:-11) → check `overflow: self.n += by` (src/lib.rs:-14) (false)
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+        public API: `depot::Tool` changes, and a different crate can use it (in `depot::Tool::grow`, `depot::Tool::size`)
     [4] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `depot::beta` (src/lib.rs:9): same structure: 1 changed condition; MIR changes
               ~ branch `*x > best` → `*x >= best` (src/lib.rs:-31, src/lib.rs:12)
@@ -201,19 +204,21 @@ step 0  "the change"
 
 result: accepted · 1 step · 4 statements
 
-~ workspace   (3 other)
-└─ ~ crate depot   (3 other)
-   ├─ ~ struct Tool   (2 other)
-   │  ├─ ~ fn grow   (1 other)
-   │  │  └─ ~ S0: if by == 0 { return self . n ; } else { self . n …   (1 other)
-   │  │     └─ ~ else: { self . n += by + 1 ; }   (1 other)
-   │  │        └─ ~ S0: self . n += by + 1 ;   (1 other)
-   │  │           └─ ~ rhs: by + 1   ⟦by⟧→⟦by + 1⟧
-   │  └─ ~ fn size   (1 other)
-   │     └─ ~ tail: self . n + 0   ⟦self.n⟧→⟦self.n + 0⟧
-   └─ ~ fn beta   (1 other)
-      └─ ~ S1: for x in v { if * x >= best { best = * x ; } }   (1 other)
-         └─ ~ body: { if * x >= best { best = * x ; } }   (1 other)
-            └─ ~ S0: if * x >= best { best = * x ; }   (1 other)
-               └─ ~ cond: * x >= best   *x ⟦>⟧→⟦>=⟧ best
+~ change set
+└─ ~ step 0 "Move the type Tool to the end of the file, change size and grow, and keep an equal value as the best in beta."
+   ├─ ~ [1] move { pub struct Tool … impl Tool … } to after { pub fn gamma … } {   (no body: no pair of the statement is in a body or holds one)
+   │  └─ → moved src/lib.rs:1-1 struct Tool -> src/lib.rs:25-25 struct Tool
+   ├─ ~ [2] replace { self.n } => { self.n + 0 }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   │  ├─ → moved src/lib.rs:3-18 impl Tool -> src/lib.rs:27-42 impl Tool
+   │  ├─ ~ changed src/lib.rs:4-8 fn size -> src/lib.rs:28-32 fn size
+   │  └─ ~ group src/lib.rs:7-7 expr `self.n` -> src/lib.rs:31-31 expr `self.n + 0`
+   ├─ ~ [3] replace { self.n += by; } => { self.n += by + 1; }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   │  ├─ → moved src/lib.rs:3-18 impl Tool -> src/lib.rs:27-42 impl Tool
+   │  ├─ ~ changed src/lib.rs:10-17 fn grow -> src/lib.rs:34-41 fn grow
+   │  ├─ ~ changed src/lib.rs:11-15 stmt `if by == 0 { …` -> src/lib.rs:35-39 stmt `if by == 0 { …`
+   │  └─ ~ changed src/lib.rs:14-14 stmt `self.n += by …` -> src/lib.rs:38-38 stmt `self.n += by …`
+   └─ ~ [4] replace { *x > best } => { *x >= best }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:28-36 fn beta -> src/lib.rs:9-17 fn beta
+      ├─ ~ changed src/lib.rs:30-34 stmt `for x in v { if …` -> src/lib.rs:11-15 stmt `for x in v { if …`
+      └─ ~ changed src/lib.rs:31-33 expr `if *x > best { …` -> src/lib.rs:12-14 expr `if *x >= best …`
 

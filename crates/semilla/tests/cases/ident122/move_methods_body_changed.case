@@ -1,5 +1,4 @@
 command: verify
-known_failure: compiled_level: the graph compare pairs the points of a body by the edits of the syntax diff of Semilla, and a tree step runs no search for an identity, so the moved and changed body `cbrt` has no paired points (the branch of its loop is removed and added, not changed) (design 141, definition 7 is not complete)
 note: R122-1: as `move_three_methods`, and the body of `cbrt` changes too; the `move` pairs the bodies, so the compare shows only the changed body of `cbrt`
 must_not_match: public API: `k::big::Big::
 === both Cargo.toml
@@ -157,51 +156,37 @@ step 0  "the change"
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] no body: no pair of the statement is in a body or holds one
     [2] no body: no pair of the statement is in a body or holds one
+        public API: `k::big::Big` changes, and a different crate can use it (in `k::big::roots::<impl k::big::Big>::cbrt`, `k::big::roots::<impl k::big::Big>::nth_root`, `k::big::roots::<impl k::big::Big>::sqrt`)
+        public API: `k::big::roots::<impl k::big::Big>` changes, and a different crate can use it (in `k::big::roots::<impl k::big::Big>::cbrt`, `k::big::roots::<impl k::big::Big>::nth_root`, `k::big::roots::<impl k::big::Big>::sqrt`)
     [3] 1 body: 0 with equal compiled code, 1 with a compiled difference
-        differs: `k::big::roots::<impl k::big::Big>::cbrt` (src/big/roots.rs:12): graph changes: +1 branch, +1 check, +1 panic, −1 branch, +5 arrows, −3 arrows; MIR changes
+        differs: `k::big::roots::<impl k::big::Big>::cbrt` (src/big/roots.rs:12): graph changes: +1 check, +1 panic, 1 changed condition, +3 arrows, −1 arrow; MIR changes
               + check `overflow: self.v + 1` (src/big/roots.rs:14)
               + arrow check `overflow: self.v + 1` (src/big/roots.rs:14) → branch `(r + 1) * (r + 1) * (r + 1) < self.v + 1` (src/big/roots.rs:14) (ok)
               + arrow check `overflow: self.v + 1` (src/big/roots.rs:14) → panic `overflow` (src/big/roots.rs:14) (fail)
-              + branch `(r + 1) * (r + 1) * (r + 1) < self.v + 1` (src/big/roots.rs:14)
-              + arrow branch `(r + 1) * (r + 1) * (r + 1) < self.v + 1` (src/big/roots.rs:14) → return (src/big/roots.rs:18) (false)
-              + arrow branch `(r + 1) * (r + 1) * (r + 1) < self.v + 1` (src/big/roots.rs:14) → check `overflow: r += 1` (src/big/roots.rs:15) (true)
               + panic `overflow` (src/big/roots.rs:14)
-              − branch `(r + 1) * (r + 1) * (r + 1) <= self.v` (src/big.rs:-22)
-              − arrow branch `(r + 1) * (r + 1) * (r + 1) <= self.v` (src/big.rs:-22) → return (src/big.rs:-26) (false)
-              − arrow branch `(r + 1) * (r + 1) * (r + 1) <= self.v` (src/big.rs:-22) → check `overflow: r += 1` (src/big.rs:-23) (true)
+              ~ branch `(r + 1) * (r + 1) * (r + 1) <= self.v` → `(r + 1) * (r + 1) * (r + 1) < self.v + 1` (src/big.rs:-22, src/big/roots.rs:14)
               + arrow check `overflow: (r + 1) * (r + 1) * (r + 1)` (src/big/roots.rs:14) → check `overflow: self.v + 1` (src/big/roots.rs:14) (ok)
               − arrow check `overflow: (r + 1) * (r + 1) * (r + 1)` (src/big.rs:-22) → branch `(r + 1) * (r + 1) * (r + 1) <= self.v` (src/big.rs:-22) (ok)
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+        public API: `k::big::Big` changes, and a different crate can use it (in `k::big::roots::<impl k::big::Big>::cbrt`, `k::big::roots::<impl k::big::Big>::nth_root`, `k::big::roots::<impl k::big::Big>::sqrt`)
+        public API: `k::big::roots::<impl k::big::Big>` changes, and a different crate can use it (in `k::big::roots::<impl k::big::Big>::cbrt`, `k::big::roots::<impl k::big::Big>::nth_root`, `k::big::roots::<impl k::big::Big>::sqrt`)
+        public API: `k::big::roots::<impl k::big::Big>::cbrt` changes, and a different crate can use it (in `k::big::roots::<impl k::big::Big>::cbrt`)
     [4] no body: no pair of the statement is in a body or holds one
   map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 4 statements
-  ! spotlight (step 0): inactive code: k::big::Big::cbrt (no checked configuration compiles `k::big::Big::cbrt`)
-  ! spotlight (step 0): inactive code: k::big::Big::nth_root (no checked configuration compiles `k::big::Big::nth_root`)
-  ! spotlight (step 0): inactive code: k::big::Big::sqrt (no checked configuration compiles `k::big::Big::sqrt`)
-  ! pair: `k::big::Big::nth_root` (removed) and `k::big::roots::Big::nth_root` (added) are 100% similar: they can be one item with a new place and a second change. Semilla does not derive one item: no name map of the step has this pair
-      if the two items are really different, run `semilla pair refuse 'k::big::Big::nth_root' 'k::big::roots::Big::nth_root' --reason "…"` (in a replay plan: add it to `refusals`)
-  ! pair: `k::big::Big::sqrt` (removed) and `k::big::roots::Big::sqrt` (added) are 100% similar: they can be one item with a new place and a second change. Semilla does not derive one item: no name map of the step has this pair
-      if the two items are really different, run `semilla pair refuse 'k::big::Big::sqrt' 'k::big::roots::Big::sqrt' --reason "…"` (in a replay plan: add it to `refusals`)
-  ! pair: `k::big::Big::cbrt` (removed) and `k::big::roots::Big::cbrt` (added) are 95% similar: they can be one item with a new place and a second change. Semilla does not derive one item: no name map of the step has this pair
-      if the two items are really different, run `semilla pair refuse 'k::big::Big::cbrt' 'k::big::roots::Big::cbrt' --reason "…"` (in a replay plan: add it to `refusals`)
 
-~ workspace   (3 changed · 7 other)
-└─ ~ crate k   (3 changed · 7 other)
-   └─ ~ mod big   (3 changed · 7 other)
-      ├─ ~ struct Big   (3 other)
-      │  ├─ − fn cbrt
-      │  ├─ − fn nth_root
-      │  └─ − fn sqrt
-      └─ + mod roots   (3 changed · 4 other)
-         ├─ ~ Big   (3 other)
-         │  ├─ + fn cbrt
-         │  ├─ + fn nth_root
-         │  └─ + fn sqrt
-         ├─ + use use#0
-         └─ ~ Big>   (3 changed)
-            ├─ → cbrt → cbrt   [move]
-            ├─ → nth_root → nth_root   [move]
-            └─ → sqrt → sqrt   [move]
+~ change set
+└─ ~ step 0 "Move the roots of Big to a module, and compare the cube root with v plus one."
+   ├─ ~ [1] add { mod roots; } before { pub struct Big … }   (no body: no pair of the statement is in a body or holds one)
+   │  └─ + added src/big.rs:1-1 mod roots
+   ├─ ~ [2] move { impl Big { pub fn sqrt … } } to file "src/big/roots.rs" {   (no body: no pair of the statement is in a body or holds one)
+   │  └─ → moved src/big.rs:11-35 impl Big -> src/big/roots.rs:3-27 impl Big
+   ├─ ~ [3] replace { <= self.v } => { < self.v + 1 }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   │  ├─ → moved src/big.rs:11-35 impl Big -> src/big/roots.rs:3-27 impl Big
+   │  ├─ ~ changed src/big.rs:20-26 fn cbrt -> src/big/roots.rs:12-18 fn cbrt
+   │  └─ ~ changed src/big.rs:22-24 stmt `while (r + 1) …` -> src/big/roots.rs:14-16 stmt `while (r + 1) …`
+   └─ ~ [4] add { use super::Big; }   (no body: no pair of the statement is in a body or holds one)
+      └─ + added src/big/roots.rs:1-1 item `use super::Big;`
 

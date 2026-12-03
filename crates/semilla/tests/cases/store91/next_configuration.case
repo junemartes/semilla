@@ -117,6 +117,7 @@ step 0  "the change"
               + entry (src/lib.rs:3)
               + arrow entry (src/lib.rs:3) → return (src/lib.rs:5)
               + return (src/lib.rs:5)
+        public API: `shop::base` changes, and a different crate can use it (in `shop::base`)
   map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
@@ -131,19 +132,17 @@ step 1  "the change"
   remaining diff: 0 hunk(s), 0 of 1 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] no code: no pair of the statement is in Rust code
-  map check: 2 compiled difference(s): 0 in a statement, 0 indirect, 2 with no cause in the source; 0 mismatch(es)
+  map check: 2 compiled difference(s): 0 in a statement, 0 indirect, 1 with no cause in the source; 1 mismatch(es)
     no cause in the source: `shop::speed::boost` (src/speed.rs:6): a manifest, a lock file, or a tool chain file changes
-    no cause in the source: `shop::speed::speed` (src/speed.rs:1): a manifest, a lock file, or a tool chain file changes
-    spotlight: a build setting (profile, patch, features, lints, or a target table); a build input: the MIR of 2 bodies changed with no edit of their text, and this change can reach their crates (Cargo.toml:7-7); no pair of a statement is at its place
-    expansion changed ``cfg!(feature = "fast")`` (src/speed.rs:2): only the context of the call changes: a value that the macro makes at the call (`cfg!(feature = "fast")`); no pair of a statement is at its place
+    ! map check mismatch: `shop::speed::speed` (src/speed.rs:1): no pair of the intent file holds a cause that the dependence data names
+    expansion changed `cfg!(feature = "fast")` (src/speed.rs:2): only the context of the call changes: a value that the macro makes at the call (`cfg!(feature = "fast")`); no pair of a statement is at its place
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 2 steps · 2 statements
-  ! spotlight (step 1): features: Cargo.toml (the key of the reason: `Cargo.toml:features.default: "fast"`)
 
-~ workspace   (2 other)
-├─ ~ crate shop   (1 other)   step 0
-│  └─ + fn base   step 0
-└─ ~ files   (1 other)   step 1
-   └─ ~ Cargo.toml   step 1
+~ change set
+├─ ~ step 0 "Add the function base."
+│  └─ ~ [1] add fn base   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+│     └─ + added src/lib.rs:3-5 fn base
+└─ ~ step 1 ""
 

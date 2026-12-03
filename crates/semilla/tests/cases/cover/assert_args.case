@@ -108,14 +108,15 @@ step 0  "the change"
               + arrow call `core::slice::<impl [u32]>::iter` (src/lib.rs:13) → call `<core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::copied::<'_, u32> (trait default)` (src/lib.rs:13) (return)
               − arrow call `core::slice::<impl [u32]>::iter` (src/lib.rs:-13) → call `<core::slice::iter::Iter<'_, u32> as core::iter::traits::iterator::Iterator>::sum::<u32> (trait default)` (src/lib.rs:-13) (return)
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
-        expansion changed ``assert_eq!( v.iter().copied().sum::<u32>(), 6, "the sum" )`` (src/lib.rs:12): changed expression `v.iter()` → `v.iter().copied()` at `expansion/S0/body/S0/scrutinee/elems[0]/operand/recv` [semantics]; changed expression `::core::option::Option::None` → `::core::option::Option::Some(format_args!("the sum"))` at `expansion/S0/body/S0/arm[0].body/S0/then/S1/args[3]` [semantics]
+        expansion changed `assert_eq!( v.iter().copied().sum::<u32>(), 6, "the sum" )` (src/lib.rs:12): changed expression `v.iter()` → `v.iter().copied()` at `expansion/S0/body/S0/scrutinee/elems[0]/operand/recv` [semantics]; changed expression `::core::option::Option::None` → `::core::option::Option::Some(format_args!("the sum"))` at `expansion/S0/body/S0/arm[0].body/S0/then/S1/args[3]` [semantics]
   map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 1 statement
 
-~ workspace   (1 other)
-└─ ~ crate depot   (1 other)
-   └─ ~ fn check   (1 other)
-      └─ ~ S1: assert_eq ! (v . iter () . copied () . sum :: < u…   ⟦assert_eq ! (v . iter () . sum :: < u32 > () , 6) ;⟧→⟦assert_eq ! (v . iter () . copied () . sum :: < u32 > () , 6 , "the sum") ;⟧
+~ change set
+└─ ~ step 0 "Sum copies of the items in a test assertion, and give the assertion a message."
+   └─ ~ [1] replace { v.iter().sum::<u32>(), 6 } => { v.iter().copied().sum::<u32>(), 6, "the sum" }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:9-20 fn check -> src/lib.rs:9-18 fn check
+      └─ ~ changed src/lib.rs:12-15 stmt `assert_eq!( v.iter …` -> src/lib.rs:12-16 stmt `assert_eq!( v.iter …`
 

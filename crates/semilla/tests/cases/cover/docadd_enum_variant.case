@@ -82,8 +82,9 @@ step 0  "the change"
 
 result: accepted · 1 step · 1 statement
 
-~ workspace   (1 other)
-└─ ~ crate depot   (1 other)
-   └─ ~ enum Mode   (1 other)
-      └─ ~ variant Busy
+~ change set
+└─ ~ step 0 "Add a doc to the variant."
+   └─ ~ [1] doc variant Busy   (no code: no pair of the statement is in Rust code)
+      ├─ ~ changed src/lib.rs:5-9 enum Mode -> src/lib.rs:5-11 enum Mode
+      └─ ~ changed src/lib.rs:7-7 variant `Busy` -> src/lib.rs:7-9 variant `/// The new doc. /// One more line. Busy`
 

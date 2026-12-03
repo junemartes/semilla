@@ -85,6 +85,8 @@ step 0  "the change"
   remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] no body: no pair of the statement is in a body or holds one
+        public API: `depot::Mode::Turbo` changes, and a different crate can use it (src/lib.rs:4)
+        public API: `depot::Mode` changes, and a different crate can use it (src/lib.rs:1)
     [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `depot::speed` (src/lib.rs:7): graph changes: +1 arrow; MIR changes
               + arrow branch `mode` (src/lib.rs:8) → return (src/lib.rs:13) (depot::Mode::Turbo)
@@ -94,11 +96,13 @@ step 0  "the change"
 
 result: accepted · 1 step · 2 statements
 
-~ workspace   (2 other)
-└─ ~ crate depot   (2 other)
-   ├─ ~ enum Mode   (1 other)
-   │  └─ + variant Turbo
-   └─ ~ fn speed   (1 other)
-      └─ ~ S0: match mode { Mode :: Slow => 1 , Mode :: Fast => …   (1 other)
-         └─ + arm[2].pat: Mode :: Turbo
+~ change set
+└─ ~ step 0 "Add a turbo mode with the speed four."
+   ├─ ~ [1] add { Turbo }   (no body: no pair of the statement is in a body or holds one)
+   │  ├─ ~ changed src/lib.rs:1-4 enum Mode -> src/lib.rs:1-5 enum Mode
+   │  └─ + added src/lib.rs:4-4 variant `Turbo`
+   └─ ~ [2] add { Mode::Turbo => 4 }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:6-11 fn speed -> src/lib.rs:7-13 fn speed
+      ├─ ~ changed src/lib.rs:7-10 expr `match mode { Mode:: …` -> src/lib.rs:8-12 expr `match mode { Mode:: …`
+      └─ + added src/lib.rs:11-11 arm `Mode::Turbo => …`
 

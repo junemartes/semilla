@@ -1,7 +1,7 @@
 command: verify
 note: batch 11b (R70.2-1): a new function with an `unsafe` block, with `--compiled`: the record of the compiler has the block, so the fact has the line "unsafe code"
 rule+: R70.2-1
-must_match: ! spotlight \(step 0\): unsafe code: shop::first
+must_match: spotlight: unsafe code \(in `shop::first`\)
 === both Cargo.toml
 [package]
 name = "shop"
@@ -81,13 +81,15 @@ step 0  "the change"
               + panic `alignment` (src/lib.rs:6)
               + return (src/lib.rs:7)
               + panic `null pointer` (src/lib.rs:6)
+        public API: `shop::first` changes, and a different crate can use it (in `shop::first`)
+        spotlight: unsafe code (in `shop::first`)
   map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 1 statement
-  ! spotlight (step 0): unsafe code: shop::first
 
-~ workspace   (1 other)
-└─ ~ crate shop   (1 other)
-   └─ + fn first
+~ change set
+└─ ~ step 0 "Read the first value through a pointer."
+   └─ ~ [1] add fn first   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      └─ + added src/lib.rs:5-7 fn first
 

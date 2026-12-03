@@ -105,12 +105,9 @@ step 0  "the change"
 
 result: accepted · 1 step · 2 statements
 
-~ workspace   (2 other)
-├─ ~ crate depot   (1 other)
-│  └─ ~ mod odd   (1 other)
-│     └─ ~ fn value   (1 other)
-│        └─ ~ tail: k + 2   (1 other)
-│           └─ ~ rhs: 2   ⟦1⟧→⟦2⟧
-└─ ~ files   (1 other)
-   └─ ~ docs/my notes.md
+~ change set
+└─ ~ step 0 "Change the result of `value` in the file with a space in its name, and the notes."
+   └─ ~ [1] replace { k + 1 } => { k + 2 }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/odd name.rs:1-4 fn value -> src/odd name.rs:1-4 fn value
+      └─ ~ changed src/odd name.rs:3-3 expr `k + 1` -> src/odd name.rs:3-3 expr `k + 2`
 

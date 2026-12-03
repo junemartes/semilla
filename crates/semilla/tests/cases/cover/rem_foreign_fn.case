@@ -79,15 +79,17 @@ step 0  "the change"
   remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] no body: no pair of the statement is in a body or holds one
+        public API: `depot::depot_b` changes, and a different crate can use it (old src/lib.rs:7)
+        spotlight: cfg attribute (old src/lib.rs:7)
+        spotlight: unsafe code (old src/lib.rs:7)
   map check: 0 compiled difference(s): 0 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 1 statement
-  ! spotlight (step 0): cfg attribute: depot::extern C::depot_b
-  ! spotlight (step 0): unsafe code: depot::extern C::depot_b
 
-~ workspace   (1 other)
-└─ ~ crate depot   (1 other)
-   └─ ~ other extern C   (1 other)
-      └─ − fn depot_b
+~ change set
+└─ ~ step 0 "Remove the foreign function depot_b."
+   └─ ~ [1] remove fn depot_b   (no body: no pair of the statement is in a body or holds one)
+      ├─ ~ changed src/lib.rs:5-12 item `extern "C" { pub fn depot_a …` -> src/lib.rs:5-8 item `extern "C" { pub fn depot_a …`
+      └─ − removed src/lib.rs:7-10 fn depot_b
 

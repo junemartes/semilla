@@ -100,9 +100,9 @@ step 0  "the change"
 
 result: accepted · 1 step · 1 statement
 
-~ workspace   (1 other)
-└─ ~ crate depot   (1 other)
-   └─ ~ mod list   (1 other)
-      └─ ~ fn larger   (1 other)
-         └─ ~ tail: m + 0   ⟦m⟧→⟦m + 0⟧
+~ change set
+└─ ~ step 0 "Add zero to the result of `larger` in a file with no line end at the end."
+   └─ ~ [1] replace { $s:stmt m } => { $s m + 0 }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/list.rs:10-14 fn larger -> src/list.rs:10-14 fn larger
+      └─ ~ group src/list.rs:13-13 expr `m` -> src/list.rs:13-13 expr `m + 0`
 

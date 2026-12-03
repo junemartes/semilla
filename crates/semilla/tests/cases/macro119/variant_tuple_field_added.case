@@ -86,25 +86,22 @@ step 0  "the change"
               + arrow branch `Debug` (src/lib.rs:1) → call `core::fmt::Formatter::<'_>::debug_tuple_field2_finish` (src/lib.rs:1) (probe::Kind::Other)
               − arrow branch `Debug` (src/lib.rs:-1) → call `core::fmt::Formatter::<'_>::debug_tuple_field1_finish` (src/lib.rs:-1) (probe::Kind::Other)
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
-        differs: `probe::Kind::Other` (src/lib.rs:4): graph removed: 2 points, 1 arrow (in dev; 1 more result(s) in other configurations: semilla expand --step 0)
-              − entry (src/lib.rs:-4)
-              − arrow entry (src/lib.rs:-4) → return (src/lib.rs:-4)
-              − return (src/lib.rs:-4)
-            graph added: 2 points, 1 arrow
-              + entry (src/lib.rs:4)
-              + arrow entry (src/lib.rs:4) → return (src/lib.rs:4)
-              + return (src/lib.rs:4)
-        expansion changed `derive `Debug`` (src/lib.rs:1): changed pattern `Self::Other(__self_0)` → `Self::Other(__self_0, __self_1)` at `probe::<Kind as ::core::fmt::Debug>::fmt/S0/arm[1].pat` [semantics]; changed expression `::core::fmt::Formatter::debug_tuple_field1_finish(f, "Other", &__self_0)` → `::core::fmt::Formatter::debug_tuple_field2_finish(f, "Other", __self_0, &__self_1)` at `probe::<Kind as ::core::fmt::Debug>::fmt/S0/arm[1].body` [semantics]
-        expansion changed `derive `Clone`` (src/lib.rs:1): changed pattern `Self::Other(__self_0)` → `Self::Other(__self_0, __self_1)` at `probe::<Kind as ::core::clone::Clone>::clone/S0/arm[1].pat` [semantics]; changed expression `Kind::Other(::core::clone::Clone::clone(__self_0))` → `Kind::Other(::core::clone::Clone::clone(__self_0), ::core::clone::Clone::clone(__self_1))` at `probe::<Kind as ::core::clone::Clone>::clone/S0/arm[1].body` [semantics]
-        expansion changed `derive `PartialEq`` (src/lib.rs:1): changed pattern `(Self::Other(__self_0), Self::Other(__arg1_0))` → `(Self::Other(__self_0, __self_1), Self::Other(__arg1_0, __arg1_1))` at `probe::<Kind as ::core::cmp::PartialEq>::eq/tail/rhs/arm[0].pat` [semantics]; changed expression `__self_0 == __arg1_0` → `__self_0 == __arg1_0 && __self_1 == __arg1_1` at `probe::<Kind as ::core::cmp::PartialEq>::eq/tail/rhs/arm[0].body` [semantics]
+        differs: `probe::Kind::Other` (src/lib.rs:4): same graph (the edit keeps the control flow); MIR changes
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+        public API: `probe::Kind::Other::1` changes, and a different crate can use it (in `probe::Kind::Other`)
+        public API: `probe::Kind::Other` changes, and a different crate can use it (in `probe::Kind::Other`)
+        expansion changed `derive `Debug`` (src/lib.rs:1): only the context of the call changes: a value that the macro makes at the call (`Debug`)
+        expansion changed `derive `Clone`` (src/lib.rs:1): only the context of the call changes: a value that the macro makes at the call (`Clone`)
+        expansion changed `derive `PartialEq`` (src/lib.rs:1): only the context of the call changes: a value that the macro makes at the call (`PartialEq`)
   map check: 4 compiled difference(s): 4 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 1 statement
 
-~ workspace   (2 other)
-└─ ~ crate probe   (2 other)
-   └─ ~ enum Kind   (2 other)
-      ├─ ~ variant Other
-      └─ + field Other.1
+~ change set
+└─ ~ step 0 "The variant `Other` gets a character."
+   └─ ~ [1] add { char }   (4 bodies: 0 with equal compiled code, 4 with a compiled difference)
+      ├─ ~ changed src/lib.rs:1-5 enum Kind -> src/lib.rs:1-5 enum Kind
+      ├─ ~ changed src/lib.rs:4-4 variant `Other(u8)` -> src/lib.rs:4-4 variant `Other(u8, char)`
+      └─ + added src/lib.rs:4-4 field `char`
 

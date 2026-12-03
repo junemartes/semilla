@@ -106,14 +106,14 @@ step 0  "the change"
 
 result: accepted · 1 step · 2 statements
 
-~ workspace   (2 other)
-└─ ~ crate depot   (2 other)
-   ├─ ~ fn first   (1 other)
-   │  └─ + S1: if w > 0 { v . push (1) ; }   (1 other)
-   │     └─ ~ then: { v . push (1) ; }   (1 other)
-   │        └─ → S0: v . push (1) ;
-   └─ ~ fn second   (1 other)
-      └─ + S1: if w > 0 { v . push (1) ; }   (1 other)
-         └─ ~ then: { v . push (1) ; }   (1 other)
-            └─ → S0: v . push (1) ;
+~ change set
+└─ ~ step 0 "Push 1 only when w is more than 0, in first and in second."
+   ├─ ~ [1] wrap { v.push(1); } => { if w > 0 { … } }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   │  ├─ ~ changed src/lib.rs:1-4 fn first -> src/lib.rs:1-6 fn first
+   │  ├─ + added src/lib.rs:3-5 expr `if w > 0 { v …`
+   │  └─ → moved src/lib.rs:3-3 stmt `v.push(1) …` -> src/lib.rs:4-4 stmt `v.push(1) …`
+   └─ ~ [2] wrap { v.push(1); } => { if w > 0 { … } }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:6-9 fn second -> src/lib.rs:8-13 fn second
+      ├─ + added src/lib.rs:10-12 expr `if w > 0 { v …`
+      └─ → moved src/lib.rs:8-8 stmt `v.push(1) …` -> src/lib.rs:11-11 stmt `v.push(1) …`
 

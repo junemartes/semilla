@@ -90,7 +90,9 @@ step 0  "the change"
               + arrow entry (src/lib.rs:1) → branch `Debug` (src/lib.rs:1)
               − arrow entry (src/lib.rs:-1) → call `core::fmt::Formatter::<'_>::write_str` (src/lib.rs:-1)
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
-        expansion changed `derive `Debug`` (src/lib.rs:1): changed match: `"Dot"` → `match self { Shape::Dot => "Dot", Shape::Line => "Line", }` at `probe::<Shape as ::core::fmt::Debug>::fmt/tail/args[1]` [semantics]
+        public API: `probe::Shape::Line` changes, and a different crate can use it (src/lib.rs:4)
+        public API: `probe::Shape` changes, and a different crate can use it (in `<probe::Shape as core::fmt::Debug>::fmt`)
+        expansion changed `derive `Debug`` (src/lib.rs:1): only the context of the call changes: a value that the macro makes at the call (`Debug`)
     [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `probe::size` (src/lib.rs:7): graph changes: +1 branch, +3 arrows, −1 arrow; MIR changes
               + branch `shape` (src/lib.rs:8)
@@ -104,11 +106,13 @@ step 0  "the change"
 
 result: accepted · 1 step · 2 statements
 
-~ workspace   (2 other)
-└─ ~ crate probe   (2 other)
-   ├─ ~ enum Shape   (1 other)
-   │  └─ + variant Line
-   └─ ~ fn size   (1 other)
-      └─ ~ S0: match shape { Shape :: Dot => 0 , Shape :: Line =…   (1 other)
-         └─ + arm[1].pat: Shape :: Line
+~ change set
+└─ ~ step 0 "A shape can be a line, and a line has the size 1."
+   ├─ ~ [1] add { Line }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   │  ├─ ~ changed src/lib.rs:1-4 enum Shape -> src/lib.rs:1-5 enum Shape
+   │  └─ + added src/lib.rs:4-4 variant `Line`
+   └─ ~ [2] add { Shape::Line => 1 }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:6-10 fn size -> src/lib.rs:7-12 fn size
+      ├─ ~ changed src/lib.rs:7-9 expr `match shape { Shape:: …` -> src/lib.rs:8-11 expr `match shape { Shape:: …`
+      └─ + added src/lib.rs:10-10 arm `Shape::Line => …`
 

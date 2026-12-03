@@ -28,6 +28,31 @@ pub struct TreeForm {
     /// no compiled level.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub judgment: Option<crate::treejudge::Judgment>,
+    /// [R142-4] Each statement of the file with its pairs: the change tree of the step.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub items: Vec<TreeStatement>,
+}
+
+/// [R142-4] One statement of a tree intent file in the change tree.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TreeStatement {
+    pub number: usize,
+    /// The sentence of the step of the statement.
+    pub step: String,
+    /// The text of the statement as the file writes it.
+    pub text: String,
+    /// Each pair that is not kept, as `KIND OLD -> NEW` with the file, the lines, and the label
+    /// of each side.
+    pub pairs: Vec<TreePairLine>,
+}
+
+/// [R142-4] One pair of a statement in the change tree.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TreePairLine {
+    /// `added`, `removed`, `changed`, `moved`, `copied`, or `group`.
+    pub kind: String,
+    pub old: Vec<String>,
+    pub new: Vec<String>,
 }
 
 impl TreeForm {
@@ -60,6 +85,96 @@ impl TreeForm {
     }
 }
 
+/// [R142-4] The change tree of a change set whose steps each have a tree intent file: each step,
+/// each statement of its file with its judgment, and each pair of the statement.
+pub struct FormTree<'f> {
+    /// The forms of the steps, with the number of each step.
+    pub forms: Vec<(usize, &'f TreeForm)>,
+}
+
+impl FormTree<'_> {
+    /// The root node of the change tree.
+    #[must_use]
+    pub fn tree(&self) -> crate::view::TreeNode {
+        let steps = self.forms.iter().map(|(step, form)| form.step_node(*step)).collect();
+        FormTree::node("change set".into(), "change set".into(), crate::view::Status::Changed, steps)
+    }
+
+    fn node(id: String, label: String, status: crate::view::Status, children: Vec<crate::view::TreeNode>) -> crate::view::TreeNode {
+        crate::view::TreeNode {
+            id,
+            label,
+            status,
+            category: None,
+            compare: None,
+            build_code: None,
+            claims: Vec::new(),
+            diff: None,
+            summary: None,
+            steps: Vec::new(),
+            children,
+        }
+    }
+}
+
+impl TreeForm {
+    /// [R142-4] The node of one step: each statement with the head line of its judgment, and each
+    /// pair of the statement.
+    fn step_node(&self, step: usize) -> crate::view::TreeNode {
+        let judged: std::collections::BTreeMap<usize, String> = self
+            .judgment
+            .iter()
+            .flat_map(|judgment| &judgment.statements)
+            .map(|statement| (statement.number, statement.head()))
+            .collect();
+        let statements = self
+            .items
+            .iter()
+            .map(|statement| {
+                let pairs = statement
+                    .pairs
+                    .iter()
+                    .enumerate()
+                    .map(|(at, pair)| pair.node(&format!("step {step} [{}] pair {at}", statement.number)))
+                    .collect();
+                let mut node = FormTree::node(
+                    format!("step {step} [{}]", statement.number),
+                    format!("[{}] {}", statement.number, statement.text),
+                    crate::view::Status::Changed,
+                    pairs,
+                );
+                node.summary = judged.get(&statement.number).cloned();
+                node
+            })
+            .collect();
+        let title = self.items.first().map_or_default(|statement| statement.step.clone());
+        FormTree::node(
+            format!("step {step}"),
+            format!("step {step} \"{title}\""),
+            crate::view::Status::Changed,
+            statements,
+        )
+    }
+}
+
+impl TreePairLine {
+    /// The node of the pair: its kind gives the marker; the label names its two sides.
+    fn node(&self, id: &str) -> crate::view::TreeNode {
+        let status = match self.kind.as_str() {
+            "added" => crate::view::Status::Added,
+            "removed" => crate::view::Status::Removed,
+            "moved" | "copied" => crate::view::Status::Moved,
+            _ => crate::view::Status::Changed,
+        };
+        let label = match (self.old.is_empty(), self.new.is_empty()) {
+            (true, _) => self.new.join(", "),
+            (_, true) => self.old.join(", "),
+            _ => format!("{} -> {}", self.old.join(", "), self.new.join(", ")),
+        };
+        FormTree::node(id.to_string(), format!("{} {label}", self.kind), status, Vec::new())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -73,7 +188,22 @@ mod tests {
             changed_lines: 2,
             judgment: None,
             statements: vec![1],
+            items: vec![TreeStatement {
+                number: 1,
+                step: "Raise.".into(),
+                text: "rewrite { 2 } => { 3 }".into(),
+                pairs: vec![TreePairLine {
+                    kind: "changed".into(),
+                    old: vec!["src/lib.rs:2-2 fn a".into()],
+                    new: vec!["src/lib.rs:2-2 fn a".into()],
+                }],
+            }],
         };
+        // [R142-4] The change tree is the tree of the file: the step, the statement, the pair.
+        let tree = FormTree { forms: vec![(0, &form)] }.tree().render();
+        assert!(tree.contains("~ step 0 \"Raise.\""), "{tree}");
+        assert!(tree.contains("~ [1] rewrite { 2 } => { 3 }"), "{tree}");
+        assert!(tree.contains("~ changed src/lib.rs:2-2 fn a -> src/lib.rs:2-2 fn a"), "{tree}");
         let lines = form.lines();
         assert_eq!(lines[1], form.result);
         assert!(lines.iter().any(|line| line == "  [1] rewrite { 2 } => { 3 }  (changed -1 +1)"));

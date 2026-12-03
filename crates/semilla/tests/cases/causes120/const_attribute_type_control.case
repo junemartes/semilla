@@ -76,17 +76,23 @@ step 0  "the change"
   remaining diff: 0 hunk(s), 0 of 3 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] no body: no pair of the statement is in a body or holds one
-        spotlight: a changed `cfg` attribute (`cfg`) (src/lib.rs:1-1)
+        spotlight: cfg attribute (src/lib.rs:1)
+        public API: `depot::TOP` changes, and a different crate can use it (src/lib.rs:1)
+        spotlight: cfg attribute (src/lib.rs:1)
     [2] no body: no pair of the statement is in a body or holds one
-        spotlight: a changed `cfg` attribute (`cfg`) (src/lib.rs:1-1)
+        public API: `depot::TOP` changes, and a different crate can use it (src/lib.rs:1)
+        spotlight: cfg attribute (src/lib.rs:1)
   map check: 1 compiled difference(s): 0 in a statement, 1 indirect, 0 with no cause in the source; 0 mismatch(es)
-    indirect: `depot::top` (src/lib.rs:4): possible cause [1], [2] (the body names a changed symbol); same structure: 1 changed call target; no edit in the body; MIR changes
+    indirect: `depot::top` (src/lib.rs:4): possible cause [1], [2] (the body names a changed definition); same structure: 1 changed call target; no edit in the body; MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 2 statements
-  ! spotlight (step 0): cfg attribute: depot::TOP
 
-~ workspace   (1 other)
-└─ ~ crate depot   (1 other)
-   └─ ~ const TOP
+~ change set
+└─ ~ step 0 "TOP gets a cfg attribute and a smaller type."
+   ├─ ~ [1] add { #[cfg(all())] }   (no body: no pair of the statement is in a body or holds one)
+   │  ├─ ~ changed src/lib.rs:1-1 const TOP -> src/lib.rs:1-2 const TOP
+   │  └─ + added src/lib.rs:1-1 attr `#[cfg(all( …`
+   └─ ~ [2] replace { u32 } => { u16 }   (no body: no pair of the statement is in a body or holds one)
+      └─ ~ changed src/lib.rs:1-1 const TOP -> src/lib.rs:1-2 const TOP
 

@@ -69,13 +69,16 @@ step 0  "the change"
   remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] no body: no pair of the statement is in a body or holds one
+        public API: `k::Item::name` changes, and a different crate can use it (src/lib.rs:3)
   map check: 1 compiled difference(s): 0 in a statement, 1 indirect, 0 with no cause in the source; 0 mismatch(es)
-    indirect: `k::count` (src/lib.rs:6): possible cause [1] (the drop glue of a type that it drops changes); same graph; no edit in the body; MIR changes (the same MIR text; a changed drop glue: `k::Item`)
+    indirect: `k::count` (src/lib.rs:6): possible cause [1] (the body names a changed definition); same graph; no edit in the body; MIR changes (the same MIR text; a changed drop glue: `k::Item`)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 1 statement
 
-~ workspace   (1 other)
-└─ ~ crate k   (1 other)
-   └─ ~ field Item.name
+~ change set
+└─ ~ step 0 "The name of an item is bytes."
+   └─ ~ [1] replace { pub name: String } => { pub name: Vec<u8> }   (no body: no pair of the statement is in a body or holds one)
+      ├─ ~ changed src/lib.rs:1-4 struct Item -> src/lib.rs:1-4 struct Item
+      └─ ~ changed src/lib.rs:3-3 field `pub name: String` -> src/lib.rs:3-3 field `pub name: Vec<u8 …`
 

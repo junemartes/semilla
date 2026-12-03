@@ -3,7 +3,6 @@ rule-: R105.4-3
 exit: 0
 command: verify
 must_match: differs: `shop::eins` \(src/lib.rs:5\)
-known_failure: compiled_level: the compare of `shop::two` names the pair `shop::one` → `shop::eins`: with the tree intent file it is "equal MIR text, compiled code differs" (the callee `eins` adds 5), with no intent file it is "equal"
 === both Cargo.toml
 [package]
 name = "shop"
@@ -95,14 +94,16 @@ step 0  "the change"
     [3] add fn uno before { pub fn one … }  (new 3)
   remaining diff: 0 hunk(s), 0 of 8 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
-    [1] 2 bodies: 0 with equal compiled code, 2 with a compiled difference
+    [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `shop::eins` (src/lib.rs:5): same graph (the edit keeps the control flow); MIR changes
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
-        differs: `shop::two` (src/lib.rs:9): same graph (the edit keeps the control flow); MIR changes (the same MIR text; a changed callee: `shop::eins`)
-            equivalence (in dev): MIR changes: the same MIR text; a changed callee: `shop::eins`; no callee inlined; 0 solver queries; 0 ms
+        public API: `shop::eins` changes, and a different crate can use it (in `shop::eins`)
+        public API: `shop::one` changes, and a different crate can use it (in `shop::eins`)
     [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `shop::eins` (src/lib.rs:5): same graph (the edit keeps the control flow); MIR changes
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+        public API: `shop::eins` changes, and a different crate can use it (in `shop::eins`)
+        public API: `shop::one` changes, and a different crate can use it (in `shop::eins`)
     [3] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `shop::uno` (src/lib.rs:1): graph added: 3 points, 2 arrows
               + entry (src/lib.rs:1)
@@ -110,20 +111,22 @@ step 0  "the change"
               + call `core::num::<impl u32>::wrapping_add` (src/lib.rs:2)
               + arrow call `core::num::<impl u32>::wrapping_add` (src/lib.rs:2) → return (src/lib.rs:3) (return)
               + return (src/lib.rs:3)
-  map check: 3 compiled difference(s): 3 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+        public API: `shop::uno` changes, and a different crate can use it (in `shop::uno`)
+  map check: 3 compiled difference(s): 2 in a statement, 1 indirect, 0 with no cause in the source; 0 mismatch(es)
+    indirect: `shop::two` (src/lib.rs:9): possible cause [1], [2] (the body names a changed definition); same graph (the edit keeps the control flow); MIR changes (the same MIR text; a changed callee: `shop::eins`)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 3 statements
-  ! pair: `shop::one` (removed) and `shop::uno` (added) are 100% similar: they can be one item with a new name and a second change. Semilla does not derive one item: no name map of the step has this pair
-      if the two items are really different, run `semilla pair refuse 'shop::one' 'shop::uno' --reason "…"` (in a replay plan: add it to `refusals`)
 
-~ workspace   (1 changed · 3 other)
-└─ ~ crate shop   (1 changed · 3 other)
-   ├─ − fn one
-   ├─ ~ fn two   (1 other)
-   │  └─ ~ tail: eins (x) . wrapping_mul (2)   (1 other)
-   │     └─ ~ recv: eins (x)   (1 other)
-   │        └─ ~ callee: eins   ⟦one⟧→⟦eins⟧
-   ├─ + one → fn eins   [rename]
-   └─ + fn uno
+~ change set
+└─ ~ step 0 "Use the German name in the double with a step of 5, and keep a copy with the Spanish name."
+   ├─ ~ [1] rename fn one => eins   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   │  ├─ ~ changed src/lib.rs:1-3 fn one -> src/lib.rs:5-7 fn eins
+   │  ├─ ~ changed src/lib.rs:5-7 fn two -> src/lib.rs:9-11 fn two
+   │  └─ ~ changed src/lib.rs:6-6 expr `one(x).wrapping_mul …` -> src/lib.rs:10-10 expr `eins(x).wrapping_mul …`
+   ├─ ~ [2] replace { 1 } => { 5 }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   │  ├─ ~ changed src/lib.rs:1-3 fn one -> src/lib.rs:5-7 fn eins
+   │  └─ ~ changed src/lib.rs:2-2 expr `x.wrapping_add(1)` -> src/lib.rs:6-6 expr `x.wrapping_add(5)`
+   └─ ~ [3] add fn uno before { pub fn one … }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      └─ + added src/lib.rs:1-3 fn uno
 

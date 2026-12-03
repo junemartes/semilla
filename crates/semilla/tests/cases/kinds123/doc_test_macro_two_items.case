@@ -108,12 +108,15 @@ step 0  "the change"
     [1] no code: no pair of the statement is in Rust code
     [2] no code: no pair of the statement is in Rust code
   map check: 0 compiled difference(s): 0 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
-    expansion changed ``pair!(Tank, Pipe)`` (src/lib.rs:18): doc test of `depot::Pipe` changed [docs]; doc test of `depot::Tank` changed [docs]; no pair of a statement is at its place
+    expansion changed `pair!(Tank, Pipe)` (src/lib.rs:18): doc test of `depot::Pipe` changed [docs]; doc test of `depot::Tank` changed [docs]; no pair of a statement is at its place
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 2 statements
 
-~ workspace   (1 other)
-└─ ~ crate depot   (1 other)
-   └─ ~ macro pair!
+~ change set
+└─ ~ step 0 "Cast the values in the doc examples of the macro."
+   ├─ ~ [1] text "depot::Tank;" => "depot::Tank as _;"   (no code: no pair of the statement is in Rust code)
+   │  └─ ~ changed src/lib.rs:1-17 macro pair -> src/lib.rs:1-17 macro pair
+   └─ ~ [2] text "depot::Pipe;" => "depot::Pipe as _;"   (no code: no pair of the statement is in Rust code)
+      └─ ~ changed src/lib.rs:1-17 macro pair -> src/lib.rs:1-17 macro pair
 

@@ -128,11 +128,14 @@ step 0  "the change"
               + arrow entry (src/lib.rs:15) → call `core::array::<impl core::ops::index::Index<core::ops::range::RangeTo<usize>> for [u32; 1]>::index` (src/lib.rs:16)
               − arrow entry (src/lib.rs:-15) → call `probe::first` (src/lib.rs:-16)
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+        public API: `probe::NewError` changes, and a different crate can use it (in `<probe::NewError as core::cmp::PartialEq>::eq`, `<probe::NewError as core::fmt::Debug>::fmt`)
+        public API: `probe::OldError` changes, and a different crate can use it (in `<probe::NewError as core::cmp::PartialEq>::eq`, `<probe::NewError as core::fmt::Debug>::fmt`)
+        public API: `probe::first` changes, and a different crate can use it (in `probe::first`)
         expansion added `derive `Debug`` (src/lib.rs:1): makes `impl ::core::fmt::Debug for NewError`
         expansion added `derive `PartialEq`` (src/lib.rs:1): makes `impl ::core::marker::StructuralPartialEq for NewError`, `impl ::core::cmp::PartialEq for NewError`
         expansion removed `derive `Debug`` (src/lib.rs:-1): made `impl ::core::fmt::Debug for OldError`
         expansion removed `derive `PartialEq`` (src/lib.rs:-1): made `impl ::core::marker::StructuralPartialEq for OldError`, `impl ::core::cmp::PartialEq for OldError`
-        expansion changed ``assert_eq!(first(&[0][..0]), Err(NewError::Empty), "the empty list")`` (src/lib.rs:16): changed expression `[]` → `[0][..0]` at `expansion/S0/body/S0/scrutinee/elems[0]/operand/args[0]/operand` [semantics]; changed path `OldError::Empty` → `NewError::Empty` at `expansion/S0/body/S0/scrutinee/elems[1]/operand/args[0]` [semantics]; changed literal `"an empty list"` → `"the empty list"` at `expansion/S0/body/S0/arm[0].body/S0/then/S1/args[3]/args[0]/args[0]` [semantics]
+        expansion changed `assert_eq!(first(&[0][..0]), Err(NewError::Empty), "the empty list")` (src/lib.rs:16): changed expression `[]` → `[0][..0]` at `expansion/S0/body/S0/scrutinee/elems[0]/operand/args[0]/operand` [semantics]; changed path `OldError::Empty` → `NewError::Empty` at `expansion/S0/body/S0/scrutinee/elems[1]/operand/args[0]` [semantics]; changed literal `"an empty list"` → `"the empty list"` at `expansion/S0/body/S0/arm[0].body/S0/then/S1/args[3]/args[0]/args[0]` [semantics]
     [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `probe::tests::empty_list` (src/lib.rs:15): graph changes: +1 call, 1 changed condition, 1 changed call target, 1 changed panic call, +2 arrows, −1 arrow; MIR changes
               + call `core::array::<impl core::ops::index::Index<core::ops::range::RangeTo<usize>> for [u32; 1]>::index` (src/lib.rs:16)
@@ -143,7 +146,7 @@ step 0  "the change"
               + arrow entry (src/lib.rs:15) → call `core::array::<impl core::ops::index::Index<core::ops::range::RangeTo<usize>> for [u32; 1]>::index` (src/lib.rs:16)
               − arrow entry (src/lib.rs:-15) → call `probe::first` (src/lib.rs:-16)
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
-        expansion changed ``assert_eq!(first(&[0][..0]), Err(NewError::Empty), "the empty list")`` (src/lib.rs:16): changed expression `[]` → `[0][..0]` at `expansion/S0/body/S0/scrutinee/elems[0]/operand/args[0]/operand` [semantics]; changed path `OldError::Empty` → `NewError::Empty` at `expansion/S0/body/S0/scrutinee/elems[1]/operand/args[0]` [semantics]; changed literal `"an empty list"` → `"the empty list"` at `expansion/S0/body/S0/arm[0].body/S0/then/S1/args[3]/args[0]/args[0]` [semantics]
+        expansion changed `assert_eq!(first(&[0][..0]), Err(NewError::Empty), "the empty list")` (src/lib.rs:16): changed expression `[]` → `[0][..0]` at `expansion/S0/body/S0/scrutinee/elems[0]/operand/args[0]/operand` [semantics]; changed path `OldError::Empty` → `NewError::Empty` at `expansion/S0/body/S0/scrutinee/elems[1]/operand/args[0]` [semantics]; changed literal `"an empty list"` → `"the empty list"` at `expansion/S0/body/S0/arm[0].body/S0/then/S1/args[3]/args[0]/args[0]` [semantics]
     [3] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `probe::tests::empty_list` (src/lib.rs:15): graph changes: +1 call, 1 changed condition, 1 changed call target, 1 changed panic call, +2 arrows, −1 arrow; MIR changes
               + call `core::array::<impl core::ops::index::Index<core::ops::range::RangeTo<usize>> for [u32; 1]>::index` (src/lib.rs:16)
@@ -154,38 +157,27 @@ step 0  "the change"
               + arrow entry (src/lib.rs:15) → call `core::array::<impl core::ops::index::Index<core::ops::range::RangeTo<usize>> for [u32; 1]>::index` (src/lib.rs:16)
               − arrow entry (src/lib.rs:-15) → call `probe::first` (src/lib.rs:-16)
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
-        expansion changed ``assert_eq!(first(&[0][..0]), Err(NewError::Empty), "the empty list")`` (src/lib.rs:16): changed expression `[]` → `[0][..0]` at `expansion/S0/body/S0/scrutinee/elems[0]/operand/args[0]/operand` [semantics]; changed path `OldError::Empty` → `NewError::Empty` at `expansion/S0/body/S0/scrutinee/elems[1]/operand/args[0]` [semantics]; changed literal `"an empty list"` → `"the empty list"` at `expansion/S0/body/S0/arm[0].body/S0/then/S1/args[3]/args[0]/args[0]` [semantics]
+        expansion changed `assert_eq!(first(&[0][..0]), Err(NewError::Empty), "the empty list")` (src/lib.rs:16): changed expression `[]` → `[0][..0]` at `expansion/S0/body/S0/scrutinee/elems[0]/operand/args[0]/operand` [semantics]; changed path `OldError::Empty` → `NewError::Empty` at `expansion/S0/body/S0/scrutinee/elems[1]/operand/args[0]` [semantics]; changed literal `"an empty list"` → `"the empty list"` at `expansion/S0/body/S0/arm[0].body/S0/then/S1/args[3]/args[0]/args[0]` [semantics]
   map check: 4 compiled difference(s): 4 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 3 statements
-  ! pair: `probe::OldError` (removed) and `probe::NewError` (added) are 100% similar: they can be one item with a new name and a second change. Semilla does not derive one item: no name map of the step has this pair
-      if the two items are really different, run `semilla pair refuse 'probe::OldError' 'probe::NewError' --reason "…"` (in a replay plan: add it to `refusals`)
-  ! pair: `probe::OldError::Empty` (removed) and `probe::NewError::Empty` (added) are 100% similar: they can be one item with a new place and a second change. Semilla does not derive one item: no name map of the step has this pair
-      if the two items are really different, run `semilla pair refuse 'probe::OldError::Empty' 'probe::NewError::Empty' --reason "…"` (in a replay plan: add it to `refusals`)
 
-~ workspace   (2 changed · 7 other)
-├─ ~ crate probe   (7 other)
-│  ├─ − enum OldError   (1 other)
-│  │  └─ − variant Empty
-│  ├─ ~ fn first   (2 other)
-│  │  ├─ ~ sig: fn first (list : & [u32]) -> Result < u32 , NewEr…   (1 other)
-│  │  │  └─ ~ ret: -> Result < u32 , NewError >
-│  │  └─ ~ tail: list . first () . copied () . ok_or (NewError :: …   (1 other)
-│  │     └─ ~ args[0]: NewError :: Empty   ⟦OldError::Empty⟧→⟦NewError::Empty⟧
-│  ├─ ~ mod tests   (3 other)
-│  │  └─ ~ fn empty_list   (3 other)
-│  │     └─ ~ S0: assert_eq ! (first (& [0] [.. 0]) , Err (NewError…   (3 other)
-│  │        ├─ ~ args[0]: first (& [0] [.. 0])   (1 other)
-│  │        │  └─ ~ args[0]: & [0] [.. 0]   (1 other)
-│  │        │     └─ ~ operand: [0] [.. 0]   ⟦[]⟧→⟦[0][..0]⟧
-│  │        ├─ ~ args[1]: Err (NewError :: Empty)   (1 other)
-│  │        │  └─ ~ args[0]: NewError :: Empty   ⟦OldError::Empty⟧→⟦NewError::Empty⟧
-│  │        └─ ~ args[2]: "the empty list"   ⟦"an empty list"⟧→⟦"the empty list"⟧
-│  └─ + enum NewError   (1 other)
-│     └─ + variant Empty
-├─ ~ crate <probe::NewError as core::cmp::PartialEq>   (1 changed)
-│  └─ → eq → eq   [move]
-└─ ~ crate <probe::NewError as core::fmt::Debug>   (1 changed)
-   └─ → fmt → fmt   [move]
+~ change set
+└─ ~ step 0 "The error gets the name `NewError`, and the test uses an empty slice."
+   ├─ ~ [1] rename OldError => NewError   (4 bodies: 0 with equal compiled code, 4 with a compiled difference)
+   │  ├─ ~ changed src/lib.rs:1-4 enum OldError -> src/lib.rs:1-4 enum NewError
+   │  ├─ ~ changed src/lib.rs:6-8 fn first -> src/lib.rs:6-8 fn first
+   │  ├─ ~ changed src/lib.rs:7-7 expr `list.first(). …` -> src/lib.rs:7-7 expr `list.first(). …`
+   │  ├─ ~ changed src/lib.rs:10-18 mod tests -> src/lib.rs:10-18 mod tests
+   │  ├─ ~ changed src/lib.rs:14-17 fn empty_list -> src/lib.rs:14-17 fn empty_list
+   │  └─ ~ changed src/lib.rs:16-16 stmt `assert_eq!(first(& …` -> src/lib.rs:16-16 stmt `assert_eq!(first(& …`
+   ├─ ~ [2] replace { &[] } => { &[0][..0] }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   │  ├─ ~ changed src/lib.rs:10-18 mod tests -> src/lib.rs:10-18 mod tests
+   │  ├─ ~ changed src/lib.rs:14-17 fn empty_list -> src/lib.rs:14-17 fn empty_list
+   │  └─ ~ changed src/lib.rs:16-16 stmt `assert_eq!(first(& …` -> src/lib.rs:16-16 stmt `assert_eq!(first(& …`
+   └─ ~ [3] replace { "an empty list" } => { "the empty list" }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:10-18 mod tests -> src/lib.rs:10-18 mod tests
+      ├─ ~ changed src/lib.rs:14-17 fn empty_list -> src/lib.rs:14-17 fn empty_list
+      └─ ~ changed src/lib.rs:16-16 stmt `assert_eq!(first(& …` -> src/lib.rs:16-16 stmt `assert_eq!(first(& …`
 

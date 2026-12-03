@@ -98,14 +98,11 @@ step 0  "the change"
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 2 statements
-  ! spotlight (step 0): module of a macro input: `depot::unix` (`src/unix.rs`) has its line `mod unix;` in the input of the macro call `depot::pick!#0` (`src/lib.rs:6`); Semilla does not expand the macro, so it does not know if the build has this module
-  ! pair: `depot::unix::helper` (removed) and `depot::util::helper` (added) are 100% similar: they can be one item with a new place and a second change. Semilla does not derive one item: no name map of the step has this pair
-      if the two items are really different, run `semilla pair refuse 'depot::unix::helper' 'depot::util::helper' --reason "…"` (in a replay plan: add it to `refusals`)
 
-~ workspace   (1 changed · 1 other)
-└─ ~ crate depot   (1 changed · 1 other)
-   ├─ ~ unix   (1 other)
-   │  └─ − fn helper
-   └─ + mod util   (1 changed)
-      └─ + helper → fn helper   [move]
+~ change set
+└─ ~ step 0 "The helper goes to a plain module."
+   ├─ ~ [1] move { pub fn helper … } to file "src/util.rs"   (1 body: 1 with equal compiled code, 0 with a compiled difference)
+   │  └─ → moved src/unix.rs:5-7 fn helper -> src/util.rs:1-3 fn helper
+   └─ ~ [2] add { mod util; }   (no body: no pair of the statement is in a body or holds one)
+      └─ + added src/lib.rs:8-8 mod util
 

@@ -434,11 +434,11 @@ pub fn compare(versions: &Versions<'_>) -> Outcome {
     // [R119-2] The calls pair by the node pairs of the diff with the renames of the step. A
     // renamed name is still a changed token of the source: the changed ranges come from the
     // diff with no rename map.
-    let (renamed, maps) = semilla_syntax::diff_maps(versions.trees[0], versions.trees[1], versions.renames);
+    let (renamed, maps) = semilla_syntax::diff_other_maps(versions.trees[0], versions.trees[1], versions.renames);
     let edits = if versions.renames.items.is_empty() {
         renamed
     } else {
-        semilla_syntax::diff(versions.trees[0], versions.trees[1], &semilla_syntax::Renames::default())
+        semilla_syntax::diff_other_maps(versions.trees[0], versions.trees[1], &semilla_syntax::Renames::default()).0
     };
     let step = StepDiff {
         maps,

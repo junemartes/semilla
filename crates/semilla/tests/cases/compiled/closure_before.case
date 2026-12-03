@@ -73,10 +73,10 @@ step 0  "the change"
         differs: `shop::total` (src/lib.rs:6): graph changes: +1 call, 2 changed call targets, +2 arrows, −1 arrow; MIR changes
               + call `<core::slice::iter::Iter<'_, shop::Item> as core::iter::traits::iterator::Iterator>::filter::<shop::total::{closure#0}> (trait default)` (src/lib.rs:7)
               + arrow call `<core::slice::iter::Iter<'_, shop::Item> as core::iter::traits::iterator::Iterator>::filter::<shop::total::{closure#0}> (trait default)` (src/lib.rs:7) → call `<core::iter::adapters::filter::Filter<core::slice::iter::Iter<'_, shop::Item>, shop::total::{closure#0}> as core::iter::traits::iterator::Iterator>::map::<u32, shop::total::{closure#1}> (trait default)` (src/lib.rs:7) (return)
-              ~ call `<core::slice::iter::Iter<'_, shop::Item> as core::iter::traits::iterator::Iterator>::map::<u32, shop::total::{closure#1}::{removed by the intent file}> (trait default)` → `<core::iter::adapters::filter::Filter<core::slice::iter::Iter<'_, shop::Item>, shop::total::{closure#0}> as core::iter::traits::iterator::Iterator>::map::<u32, shop::total::{closure#1}> (trait default)` (src/lib.rs:-7, src/lib.rs:7)
-              ~ call `<core::iter::adapters::map::Map<core::slice::iter::Iter<'_, shop::Item>, shop::total::{closure#1}::{removed by the intent file}> as core::iter::traits::iterator::Iterator>::sum::<u32> (trait default)` → `<core::iter::adapters::map::Map<core::iter::adapters::filter::Filter<core::slice::iter::Iter<'_, shop::Item>, shop::total::{closure#0}>, shop::total::{closure#1}> as core::iter::traits::iterator::Iterator>::sum::<u32> (trait default)` (src/lib.rs:-7, src/lib.rs:7)
+              ~ call `<core::slice::iter::Iter<'_, shop::Item> as core::iter::traits::iterator::Iterator>::map::<u32, shop::total::{closure#1}> (trait default)` → `<core::iter::adapters::filter::Filter<core::slice::iter::Iter<'_, shop::Item>, shop::total::{closure#0}> as core::iter::traits::iterator::Iterator>::map::<u32, shop::total::{closure#1}> (trait default)` (src/lib.rs:-7, src/lib.rs:7)
+              ~ call `<core::iter::adapters::map::Map<core::slice::iter::Iter<'_, shop::Item>, shop::total::{closure#1}> as core::iter::traits::iterator::Iterator>::sum::<u32> (trait default)` → `<core::iter::adapters::map::Map<core::iter::adapters::filter::Filter<core::slice::iter::Iter<'_, shop::Item>, shop::total::{closure#0}>, shop::total::{closure#1}> as core::iter::traits::iterator::Iterator>::sum::<u32> (trait default)` (src/lib.rs:-7, src/lib.rs:7)
               + arrow call `core::slice::<impl [shop::Item]>::iter` (src/lib.rs:7) → call `<core::slice::iter::Iter<'_, shop::Item> as core::iter::traits::iterator::Iterator>::filter::<shop::total::{closure#0}> (trait default)` (src/lib.rs:7) (return)
-              − arrow call `core::slice::<impl [shop::Item]>::iter` (src/lib.rs:-7) → call `<core::slice::iter::Iter<'_, shop::Item> as core::iter::traits::iterator::Iterator>::map::<u32, shop::total::{closure#1}::{removed by the intent file}> (trait default)` (src/lib.rs:-7) (return)
+              − arrow call `core::slice::<impl [shop::Item]>::iter` (src/lib.rs:-7) → call `<core::slice::iter::Iter<'_, shop::Item> as core::iter::traits::iterator::Iterator>::map::<u32, shop::total::{closure#1}> (trait default)` (src/lib.rs:-7) (return)
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
         differs: `shop::total::{closure#0}` (src/lib.rs:7): 
         differs: `shop::total::{closure#1}` (src/lib.rs:7): 
@@ -85,10 +85,10 @@ step 0  "the change"
 
 result: accepted · 1 step · 1 statement
 
-~ workspace   (1 other)
-└─ ~ crate shop   (1 other)
-   └─ ~ fn total   (1 other)
-      └─ ~ tail: items . iter () . filter (| x | x . cost () > 0) …   (1 other)
-         └─ ~ recv: items . iter () . filter (| x | x . cost () > 0) …   (1 other)
-            └─ ~ recv: items . iter () . filter (| x | x . cost () > 0)   ⟦items.iter()⟧→⟦items.iter().filter(|x| x.cost() > 0)⟧
+~ change set
+└─ ~ step 0 "Keep only the items with a cost."
+   └─ ~ [1] replace { items.iter() } => { items.iter().filter(|x| x.cost() > 0) }   (3 bodies: 0 with equal compiled code, 3 with a compiled difference)
+      ├─ ~ changed src/lib.rs:6-8 fn total -> src/lib.rs:6-8 fn total
+      ├─ ~ changed src/lib.rs:7-7 expr `items.iter(). …` -> src/lib.rs:7-7 expr `items.iter(). …`
+      └─ + added src/lib.rs:7-7 param `x`
 

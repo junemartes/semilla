@@ -91,16 +91,19 @@ step 0  "the change"
         differs: `<shop::Point as core::fmt::Debug>::fmt` (src/lib.rs:1): same structure: 1 changed call target; no edit in the body; MIR changes; the expansion of derive `Debug` changes (semilla expand src/lib.rs:1 --step 0)
               ~ call `core::fmt::Formatter::<'_>::debug_struct_field1_finish` → `core::fmt::Formatter::<'_>::debug_struct_field2_finish` (src/lib.rs:-1, src/lib.rs:1)
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
-        expansion changed `derive `Debug`` (src/lib.rs:1): changed call: `::core::fmt::Formatter::debug_struct_field1_finish(f, "Point", "x", &&self.x)` → `::core::fmt::Formatter::debug_struct_field2_finish(f, "Point", "x", &self.x, "y", &&self.y)` at `shop::<Point as ::core::fmt::Debug>::fmt/tail` [semantics]
-        expansion changed `derive `Clone`` (src/lib.rs:1): changed struct: `Point { x: ::core::clone::Clone::clone(&self.x) }` → `Point { x: ::core::clone::Clone::clone(&self.x), y: ::core::clone::Clone::clone(&self.y), }` at `shop::<Point as ::core::clone::Clone>::clone/tail` [semantics]
-        expansion changed `derive `PartialEq`` (src/lib.rs:1): changed expression `self.x == other.x` → `self.x == other.x && self.y == other.y` at `shop::<Point as ::core::cmp::PartialEq>::eq/tail` [semantics]
+        public API: `shop::Point::y` changes, and a different crate can use it (src/lib.rs:4)
+        public API: `shop::Point` changes, and a different crate can use it (in `<shop::Point as core::clone::Clone>::clone`, `<shop::Point as core::cmp::PartialEq>::eq`, `<shop::Point as core::fmt::Debug>::fmt`)
+        expansion changed `derive `Debug`` (src/lib.rs:1): only the context of the call changes: a value that the macro makes at the call (`Debug`)
+        expansion changed `derive `Clone`` (src/lib.rs:1): only the context of the call changes: a value that the macro makes at the call (`Clone`)
+        expansion changed `derive `PartialEq`` (src/lib.rs:1): only the context of the call changes: a value that the macro makes at the call (`PartialEq`)
   map check: 3 compiled difference(s): 3 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 1 statement
 
-~ workspace   (2 other)
-└─ ~ crate shop   (2 other)
-   ├─ ~ struct Point
-   └─ + field Point.y
+~ change set
+└─ ~ step 0 "Give the point a second axis."
+   └─ ~ [1] add { pub y: u32, }   (3 bodies: 0 with equal compiled code, 3 with a compiled difference)
+      ├─ ~ changed src/lib.rs:1-4 struct Point -> src/lib.rs:1-5 struct Point
+      └─ + added src/lib.rs:4-4 field `pub y: u32`
 

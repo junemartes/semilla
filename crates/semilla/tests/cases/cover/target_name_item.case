@@ -85,16 +85,15 @@ step 0  "the change"
         differs: `list::first` (tests/list.rs:3): same structure: 1 changed condition; MIR changes
               ~ branch `assert_eq!(1, 1)` → `assert_eq!(2, 2)` (tests/list.rs:-3, tests/list.rs:3)
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
-        expansion changed ``assert_eq!(2, 2)`` (tests/list.rs:3): 2 site(s): changed literal `1` → `2` [semantics]
+        expansion changed `assert_eq!(2, 2)` (tests/list.rs:3): 2 site(s): changed literal `1` → `2` [semantics]
   map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 1 statement
 
-~ workspace   (2 other)
-└─ ~ crate depot (test "list")   (2 other)
-   └─ ~ fn first   (2 other)
-      └─ ~ S0: assert_eq ! (2 , 2) ;   (2 other)
-         ├─ ~ args[0]: 2   ⟦1⟧→⟦2⟧
-         └─ ~ args[1]: 2   ⟦1⟧→⟦2⟧
+~ change set
+└─ ~ step 0 "Change the values of the assertion in the test target list."
+   └─ ~ [1] replace { assert_eq!(1, 1) } => { assert_eq!(2, 2) }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed tests/list.rs:2-3 fn first -> tests/list.rs:2-3 fn first
+      └─ ~ changed tests/list.rs:3-3 stmt `assert_eq!(1, 1 …` -> tests/list.rs:3-3 stmt `assert_eq!(2, 2 …`
 

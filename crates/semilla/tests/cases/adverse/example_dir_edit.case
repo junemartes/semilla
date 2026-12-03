@@ -100,10 +100,9 @@ step 0  "the change"
 
 result: accepted · 1 step · 1 statement
 
-~ workspace   (1 other)
-└─ ~ crate depot (example "demo")   (1 other)
-   └─ ~ mod part   (1 other)
-      └─ ~ fn go   (1 other)
-         └─ ~ S0: let n = 2 ;   (1 other)
-            └─ ~ init: 2   ⟦1⟧→⟦2⟧
+~ change set
+└─ ~ step 0 "Change the value in the part of the example."
+   └─ ~ [1] replace { let n = 1; } => { let n = 2; }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed examples/demo/part.rs:1-4 fn go -> examples/demo/part.rs:1-4 fn go
+      └─ ~ changed examples/demo/part.rs:2-2 stmt `let n = 1;` -> examples/demo/part.rs:2-2 stmt `let n = 2;`
 

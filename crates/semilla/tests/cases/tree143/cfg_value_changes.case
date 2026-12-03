@@ -1,0 +1,92 @@
+note: control of R143-4: a `cfg` condition of a module gets the value false in the checked configuration: the attribute is the cause of each body of the module that the step removes
+must_match: accepted: step 0
+must_match: 0 mismatch\(es\)
+exit: 0
+command: verify
+=== both Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+=== both .gitignore
+/.semilla/
+=== old src/lib.rs
+pub mod extra {
+    pub fn more(x: u32) -> u32 {
+        x + 1
+    }
+}
+=== new src/lib.rs
+#[cfg(feature = "never")]
+pub mod extra {
+    pub fn more(x: u32) -> u32 {
+        x + 1
+    }
+}
+=== new .semilla/intent/step.intent
+step "The module extra is only in the feature never." {
+    add { #[cfg(feature = "never")] }
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (<TIME>)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 1 (own tokens 0); groups 0; added 1; removed 0; moved 0; copied 0
+  changed lines by unit: added 1; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 1 statements (add 1); lines: new 1, removed 0, changed -0 +0, moved 0, copied 0
+flags:
+  [1] a `cfg` condition is added: #[cfg(feature = "never")] on src/lib.rs mod extra
+
+contents:
+step "The module extra is only in the feature never."
+  [1] add { #[cfg(feature = "never")] }  (new 1)
+
+step "The module extra is only in the feature never."
+  [1] add { #[cfg(feature = "never")] }
+      + src/lib.rs:1 mod extra
+      +    1  #[cfg(feature = "never")]
+      ! a `cfg` condition is added: #[cfg(feature = "never")] on src/lib.rs mod extra
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+! `cfg` conditions that Semilla did not check: `feature = "never"` (no option of Semilla switches it)
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 1 statements (add 1); lines: new 1, removed 0, changed -0 +0, moved 0, copied 0
+  flags:
+    [1] a `cfg` condition is added: #[cfg(feature = "never")] on src/lib.rs mod extra
+  contents:
+  step "The module extra is only in the feature never."
+    [1] add { #[cfg(feature = "never")] }  (new 1)
+  remaining diff: 0 hunk(s), 0 of 1 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `shop::extra::more` (src/lib.rs:2): graph removed: 4 points, 3 arrows; no edit in the body
+              − entry (src/lib.rs:-2)
+              − arrow entry (src/lib.rs:-2) → check `overflow: x + 1` (src/lib.rs:-3)
+              − check `overflow: x + 1` (src/lib.rs:-3)
+              − arrow check `overflow: x + 1` (src/lib.rs:-3) → return (src/lib.rs:-4) (ok)
+              − arrow check `overflow: x + 1` (src/lib.rs:-3) → panic `overflow` (src/lib.rs:-3) (fail)
+              − return (src/lib.rs:-4)
+              − panic `overflow` (src/lib.rs:-3)
+        spotlight: cfg attribute (src/lib.rs:1)
+  map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+result: accepted · 1 step · 1 statement
+
+~ change set
+└─ ~ step 0 "The module extra is only in the feature never."
+   └─ ~ [1] add { #[cfg(feature = "never")] }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:1-5 mod extra -> src/lib.rs:1-6 mod extra
+      └─ + added src/lib.rs:1-1 attr `#[cfg(feature = …`
+

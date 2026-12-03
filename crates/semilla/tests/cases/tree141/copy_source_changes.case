@@ -92,11 +92,7 @@ step 0  "the change"
     [2] replace { 1 } => { 3 }  (changed -1 +1)
   remaining diff: 0 hunk(s), 0 of 9 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
-    [1] 4 bodies: 1 with equal compiled code, 3 with a compiled difference
-        equal: `shop::a::x` (src/lib.rs:2): equal MIR text at n0
-        differs: `shop::a::y` (src/lib.rs:5): same structure: 1 changed check; MIR changes
-              ~ check `overflow: v.len() + 1` → `overflow: v.len() + 3` (src/lib.rs:-6, src/lib.rs:6)
-            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+    [1] 2 bodies: 0 with equal compiled code, 2 with a compiled difference
         differs: `shop::b::x` (src/lib.rs:11): graph added: 3 points, 2 arrows
               + entry (src/lib.rs:11)
               + arrow entry (src/lib.rs:11) → call `core::slice::<impl [u8]>::len` (src/lib.rs:12)
@@ -113,6 +109,8 @@ step 0  "the change"
               + arrow check `overflow: v.len() + 1` (src/lib.rs:15) → panic `overflow` (src/lib.rs:15) (fail)
               + return (src/lib.rs:16)
               + panic `overflow` (src/lib.rs:15)
+        public API: `shop::b::x` changes, and a different crate can use it (in `shop::b::x`)
+        public API: `shop::b::y` changes, and a different crate can use it (in `shop::b::x`, `shop::b::y`)
     [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `shop::a::y` (src/lib.rs:5): same structure: 1 changed check; MIR changes
               ~ check `overflow: v.len() + 1` → `overflow: v.len() + 3` (src/lib.rs:-6, src/lib.rs:6)
@@ -122,13 +120,14 @@ step 0  "the change"
 
 result: accepted · 1 step · 2 statements
 
-~ workspace   (3 other)
-└─ ~ crate shop   (3 other)
-   ├─ ~ mod a   (1 other)
-   │  └─ ~ fn y   (1 other)
-   │     └─ ~ tail: v . len () + 3   (1 other)
-   │        └─ ~ rhs: 3   ⟦1⟧→⟦3⟧
-   └─ + mod b   (2 other)
-      ├─ + fn x
-      └─ + fn y
+~ change set
+└─ ~ step 0 "A copy of the module a; y of a adds 3."
+   ├─ ~ [1] copy mod a to b   (2 bodies: 0 with equal compiled code, 2 with a compiled difference)
+   │  ├─ → copied src/lib.rs:1-8 mod a -> src/lib.rs:10-17 mod b
+   │  ├─ → copied src/lib.rs:2-4 fn x -> src/lib.rs:11-13 fn x
+   │  └─ → copied src/lib.rs:5-7 fn y -> src/lib.rs:14-16 fn y
+   └─ ~ [2] replace { 1 } => { 3 }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:1-8 mod a -> src/lib.rs:1-8 mod a
+      ├─ ~ changed src/lib.rs:5-7 fn y -> src/lib.rs:5-7 fn y
+      └─ ~ changed src/lib.rs:6-6 expr `v.len() + …` -> src/lib.rs:6-6 expr `v.len() + …`
 

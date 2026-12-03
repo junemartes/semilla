@@ -149,6 +149,7 @@ step 0  "the change"
   remaining diff: 0 hunk(s), 0 of 38 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] no body: no pair of the statement is in a body or holds one
+        public API: `depot::Tool` changes, and a different crate can use it (src/lib.rs:25)
     [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `depot::Tool::grow` (src/lib.rs:34): graph changes: +1 check, +1 panic, 1 changed check, +3 arrows, −1 arrow; MIR changes
               + check `overflow: by + 1` (src/lib.rs:38)
@@ -159,17 +160,19 @@ step 0  "the change"
               + arrow branch `by == 0` (src/lib.rs:35) → check `overflow: by + 1` (src/lib.rs:38) (false)
               − arrow branch `by == 0` (src/lib.rs:-11) → check `overflow: self.n += by` (src/lib.rs:-14) (false)
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+        public API: `depot::Tool` changes, and a different crate can use it (in `depot::Tool::grow`, `depot::Tool::size`)
   map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 2 statements
 
-~ workspace   (1 other)
-└─ ~ crate depot   (1 other)
-   └─ ~ struct Tool   (1 other)
-      └─ ~ fn grow   (1 other)
-         └─ ~ S0: if by == 0 { return self . n ; } else { self . n …   (1 other)
-            └─ ~ else: { self . n += by + 1 ; }   (1 other)
-               └─ ~ S0: self . n += by + 1 ;   (1 other)
-                  └─ ~ rhs: by + 1   ⟦by⟧→⟦by + 1⟧
+~ change set
+└─ ~ step 0 "Move the type Tool to the end of the file, and grow by one more."
+   ├─ ~ [1] move { pub struct Tool … impl Tool … } to after { pub fn gamma … } {   (no body: no pair of the statement is in a body or holds one)
+   │  └─ → moved src/lib.rs:1-1 struct Tool -> src/lib.rs:25-25 struct Tool
+   └─ ~ [2] replace { self.n += by; } => { self.n += by + 1; }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ → moved src/lib.rs:3-18 impl Tool -> src/lib.rs:27-42 impl Tool
+      ├─ ~ changed src/lib.rs:10-17 fn grow -> src/lib.rs:34-41 fn grow
+      ├─ ~ changed src/lib.rs:11-15 stmt `if by == 0 { …` -> src/lib.rs:35-39 stmt `if by == 0 { …`
+      └─ ~ changed src/lib.rs:14-14 stmt `self.n += by …` -> src/lib.rs:38-38 stmt `self.n += by …`
 

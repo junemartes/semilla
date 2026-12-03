@@ -71,6 +71,8 @@ step 0  "the change"
   remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] no body: no pair of the statement is in a body or holds one
+        public API: `shop::Pos::line` changes, and a different crate can use it (old src/lib.rs:1)
+        public API: `shop::Pos::row` changes, and a different crate can use it (src/lib.rs:1)
     [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `shop::line` (src/lib.rs:3): same graph (the edit keeps the control flow); MIR changes
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
@@ -79,11 +81,12 @@ step 0  "the change"
 
 result: accepted · 1 step · 2 statements
 
-~ workspace   (4 other)
-└─ ~ crate shop   (4 other)
-   ├─ ~ struct Pos
-   ├─ − field Pos.line
-   ├─ ~ fn line   (1 other)
-   │  └─ ~ tail: p . row   ⟦p.line⟧→⟦p.row⟧
-   └─ + field Pos.row
+~ change set
+└─ ~ step 0 "The line field is now the row."
+   ├─ ~ [1] rename line => row   (no body: no pair of the statement is in a body or holds one)
+   │  ├─ ~ changed src/lib.rs:1-1 struct Pos -> src/lib.rs:1-1 struct Pos
+   │  └─ ~ changed src/lib.rs:1-1 field `pub line: u32` -> src/lib.rs:1-1 field `pub row: u32`
+   └─ ~ [2] rewrite { $p.line } => { $p.row }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:3-5 fn line -> src/lib.rs:3-5 fn line
+      └─ ~ changed src/lib.rs:4-4 expr `p.line` -> src/lib.rs:4-4 expr `p.row`
 

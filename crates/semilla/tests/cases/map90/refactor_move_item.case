@@ -86,24 +86,22 @@ step 0  "the change"
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 1 body: 1 with equal compiled code, 0 with a compiled difference
         equal: `depot::b::twice` (src/lib.rs:4): equivalent (proved by equal MIR)
+        public API: `depot::a::twice` changes, and a different crate can use it (in `depot::b::twice`)
+        public API: `depot::b::twice` changes, and a different crate can use it (in `depot::b::twice`)
     [2] 1 body: 1 with equal compiled code, 0 with a compiled difference
         equal: `depot::four` (src/lib.rs:9): equivalent (proved by equal MIR)
   map check: 0 compiled difference(s): 0 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 2 statements
-  ! pair: `depot::a::twice` (removed) and `depot::b::twice` (added) are 100% similar: they can be one item with a new place and a second change. Semilla does not derive one item: no name map of the step has this pair
-      if the two items are really different, run `semilla pair refuse 'depot::a::twice' 'depot::b::twice' --reason "…"` (in a replay plan: add it to `refusals`)
 
-~ workspace   (1 changed · 3 other)
-└─ ~ crate depot   (1 changed · 3 other)
-   ├─ ~ mod a   (1 other)
-   │  └─ − fn twice
-   ├─ ~ fn four   (2 other)
-   │  └─ ~ tail: b :: twice (b :: twice (x))   (2 other)
-   │     ├─ ~ callee: b :: twice   ⟦a::twice⟧→⟦b::twice⟧
-   │     └─ ~ args[0]: b :: twice (x)   (1 other)
-   │        └─ ~ callee: b :: twice   ⟦a::twice⟧→⟦b::twice⟧
-   └─ ~ mod b   (1 changed)
-      └─ + twice → fn twice   [move]
+~ change set
+└─ ~ step 0 "Move twice from the module a to the module b."
+   ├─ ~ [1] move fn twice to mod b   (1 body: 1 with equal compiled code, 0 with a compiled difference)
+   │  ├─ ~ changed src/lib.rs:1-5 mod a -> src/lib.rs:1-1 mod a
+   │  ├─ ~ changed src/lib.rs:7-7 mod b -> src/lib.rs:3-7 mod b
+   │  └─ → moved src/lib.rs:2-4 fn twice -> src/lib.rs:4-6 fn twice
+   └─ ~ [2] rewrite { a::twice } => { b::twice }   (1 body: 1 with equal compiled code, 0 with a compiled difference)
+      ├─ ~ changed src/lib.rs:9-11 fn four -> src/lib.rs:9-11 fn four
+      └─ ~ changed src/lib.rs:10-10 expr `a::twice(a …` -> src/lib.rs:10-10 expr `b::twice(b …`
 

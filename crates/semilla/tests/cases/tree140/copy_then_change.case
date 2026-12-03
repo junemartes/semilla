@@ -78,8 +78,7 @@ step 0  "the change"
       [2] rewrite { a / 10 } => { a / 20 }  (see [1])
   remaining diff: 0 hunk(s), 0 of 5 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
-    [1] 2 bodies: 1 with equal compiled code, 1 with a compiled difference
-        equal: `shop::price` (src/lib.rs:1): equal MIR text at n0
+    [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `shop::price_low` (src/lib.rs:6): graph added: 4 points, 3 arrows
               + entry (src/lib.rs:6)
               + arrow entry (src/lib.rs:6) → check `overflow: a + tax` (src/lib.rs:8)
@@ -88,8 +87,9 @@ step 0  "the change"
               + arrow check `overflow: a + tax` (src/lib.rs:8) → panic `overflow` (src/lib.rs:8) (fail)
               + return (src/lib.rs:9)
               + panic `overflow` (src/lib.rs:8)
-    [2] 2 bodies: 1 with equal compiled code, 1 with a compiled difference
-        equal: `shop::price` (src/lib.rs:1): equal MIR text at n0
+        public API: `shop::price_low` changes, and a different crate can use it (in `shop::price_low`)
+        public API: `shop::price_low` changes, and a different crate can use it (in `shop::price_low`)
+    [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `shop::price_low` (src/lib.rs:6): graph added: 4 points, 3 arrows
               + entry (src/lib.rs:6)
               + arrow entry (src/lib.rs:6) → check `overflow: a + tax` (src/lib.rs:8)
@@ -98,12 +98,20 @@ step 0  "the change"
               + arrow check `overflow: a + tax` (src/lib.rs:8) → panic `overflow` (src/lib.rs:8) (fail)
               + return (src/lib.rs:9)
               + panic `overflow` (src/lib.rs:8)
+        public API: `shop::price_low` changes, and a different crate can use it (in `shop::price_low`)
   map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 2 statements
 
-~ workspace   (1 other)
-└─ ~ crate shop   (1 other)
-   └─ + fn price_low
+~ change set
+└─ ~ step 0 "Add a price with a lower tax."
+   ├─ ~ [1] copy fn price to price_low {   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   │  ├─ → copied src/lib.rs:1-4 fn price -> src/lib.rs:6-9 fn price_low
+   │  ├─ → copied src/lib.rs:1-1 param `a: u32` -> src/lib.rs:6-6 param `a: u32`
+   │  ├─ → copied src/lib.rs:2-2 stmt `let tax = a / 10 …` -> src/lib.rs:7-7 stmt `let tax = a / 20 …`
+   │  └─ → copied src/lib.rs:3-3 expr `a + tax` -> src/lib.rs:8-8 expr `a + tax`
+   └─ ~ [2] rewrite { a / 10 } => { a / 20 }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ → copied src/lib.rs:1-4 fn price -> src/lib.rs:6-9 fn price_low
+      └─ → copied src/lib.rs:2-2 stmt `let tax = a / 10 …` -> src/lib.rs:7-7 stmt `let tax = a / 20 …`
 

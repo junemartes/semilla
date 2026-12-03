@@ -112,7 +112,7 @@ step 0  "the change"
               ~ branch `assert_eq!(depot::list::first(&[1]), 1)` → `assert_eq!(depot::list::first(&[2]), 2)` (checks/list_checks.rs:-3, checks/list_checks.rs:3)
               ~ panic `assert_eq!(depot::list::first(&[1]), 1)` → `assert_eq!(depot::list::first(&[2]), 2)` (checks/list_checks.rs:-3, checks/list_checks.rs:3)
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
-        expansion changed ``assert_eq!(depot::list::first(&[2]), 2)`` (checks/list_checks.rs:3): 2 site(s): changed literal `1` → `2` [semantics]
+        expansion changed `assert_eq!(depot::list::first(&[2]), 2)` (checks/list_checks.rs:3): 2 site(s): changed literal `1` → `2` [semantics]
     [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `tool::main` (cmd/tool.rs:1): same graph (the edit keeps the control flow); MIR changes
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
@@ -121,17 +121,12 @@ step 0  "the change"
 
 result: accepted · 1 step · 2 statements
 
-~ workspace   (3 other)
-├─ ~ crate depot (bin "tool")   (1 other)
-│  └─ ~ fn main   (1 other)
-│     └─ ~ S0: let n = 2 ;   (1 other)
-│        └─ ~ init: 2   ⟦1⟧→⟦2⟧
-└─ ~ crate depot (test "list")   (2 other)
-   └─ ~ fn first   (2 other)
-      └─ ~ S0: assert_eq ! (depot :: list :: first (& [2]) , 2) ;   (2 other)
-         ├─ ~ args[0]: depot :: list :: first (& [2])   (1 other)
-         │  └─ ~ args[0]: & [2]   (1 other)
-         │     └─ ~ operand: [2]   (1 other)
-         │        └─ ~ elems[0]: 2   ⟦1⟧→⟦2⟧
-         └─ ~ args[1]: 2   ⟦1⟧→⟦2⟧
+~ change set
+└─ ~ step 0 "Change the values in the check target and in the tool target."
+   ├─ ~ [1] replace { assert_eq!(depot::list::first(&[1]), 1); } => { assert_eq!(depot::list::first(&[2]), 2); }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   │  ├─ ~ changed checks/list_checks.rs:1-4 fn first -> checks/list_checks.rs:1-4 fn first
+   │  └─ ~ changed checks/list_checks.rs:3-3 stmt `assert_eq!(depot:: …` -> checks/list_checks.rs:3-3 stmt `assert_eq!(depot:: …`
+   └─ ~ [2] replace { let n = 1; } => { let n = 2; }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed cmd/tool.rs:1-4 fn main -> cmd/tool.rs:1-4 fn main
+      └─ ~ changed cmd/tool.rs:2-2 stmt `let n = 1;` -> cmd/tool.rs:2-2 stmt `let n = 2;`
 

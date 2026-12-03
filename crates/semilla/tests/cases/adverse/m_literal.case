@@ -103,6 +103,8 @@ step 0  "the change"
               + arrow call `core::cmp::max::<u32>` (src/list/mod.rs:12) → check `overflow: m + 1` (src/list/mod.rs:13) (return)
               − arrow call `core::cmp::max::<u32>` (src/list.rs:-12) → return (src/list.rs:-14) (return)
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+        public API: `depot::list::first` changes, and a different crate can use it (in `depot::list::first`)
+        public API: `depot::list::larger` changes, and a different crate can use it (in `depot::list::larger`)
     [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `depot::list::larger` (src/list/mod.rs:11): graph changes: +1 check, +1 panic, +3 arrows, −1 arrow; MIR changes
               + check `overflow: m + 1` (src/list/mod.rs:13)
@@ -117,9 +119,18 @@ step 0  "the change"
 
 result: accepted · 1 step · 2 statements
 
-~ workspace   (1 other)
-└─ ~ crate depot   (1 other)
-   └─ ~ mod list   (1 other)
-      └─ ~ fn larger   (1 other)
-         └─ ~ tail: m + 1   ⟦m⟧→⟦m + 1⟧
+~ change set
+└─ ~ step 0 ""
+   ├─ ~ [1] file "src/list.rs" => "src/list/mod.rs" {   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   │  ├─ → moved src/list.rs:1-1 doc `//! Tools for lists.` -> src/list/mod.rs:1-1 doc `//! Tools for lists.`
+   │  ├─ → moved src/list.rs:2-2 doc `//! A second line.` -> src/list/mod.rs:2-2 doc `//! A second line.`
+   │  ├─ → moved src/list.rs:5-5 item `use std::cmp: …` -> src/list/mod.rs:5-5 item `use std::cmp: …`
+   │  ├─ → moved src/list.rs:7-8 fn first -> src/list/mod.rs:7-8 fn first
+   │  ├─ → moved src/list.rs:10-10 doc `/// The larger one.` -> src/list/mod.rs:10-10 doc `/// The larger one.`
+   │  ├─ → moved src/list.rs:11-11 param `a: u32` -> src/list/mod.rs:11-11 param `a: u32`
+   │  ├─ → moved src/list.rs:11-11 param `b: u32` -> src/list/mod.rs:11-11 param `b: u32`
+   │  └─ → moved src/list.rs:12-12 stmt `let m = max(a …` -> src/list/mod.rs:12-12 stmt `let m = max(a …`
+   └─ ~ [2] replace { $s:stmt m } => { $s m + 1 }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/list.rs:10-14 fn larger -> src/list/mod.rs:10-14 fn larger
+      └─ ~ group src/list.rs:13-13 expr `m` -> src/list/mod.rs:13-13 expr `m + 1`
 

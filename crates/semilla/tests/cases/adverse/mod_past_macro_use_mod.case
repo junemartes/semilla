@@ -76,5 +76,8 @@ step 0  "the change"
 
 result: accepted · 1 step · 1 statement
 
-~ workspace
+~ change set
+└─ ~ step 0 "Move the module `a` after the module `mac`, so `a` can use its macros."
+   └─ ~ [1] move { pub mod a; } to after { mod mac; }   (no body: no pair of the statement is in a body or holds one)
+      └─ → moved src/lib.rs:1-1 mod a -> src/lib.rs:3-3 mod a
 

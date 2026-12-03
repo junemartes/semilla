@@ -100,9 +100,8 @@ step 0  "the change"
 
 result: accepted · 1 step · 1 statement
 
-~ workspace   (2 other)
-├─ ~ crate depot (test "a")   (1 other)
-│  └─ ~ mod common
-└─ ~ crate depot (test "b")   (1 other)
-   └─ ~ mod common
+~ change set
+└─ ~ step 0 "Add the module docs of the shared test module."
+   └─ ~ [1] doc file "tests/common/mod.rs"   (no code: no pair of the statement is in Rust code)
+      └─ + added tests/common/mod.rs:1-1 doc `//! Shared code.`
 

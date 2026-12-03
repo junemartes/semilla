@@ -107,7 +107,9 @@ step 0  "the change"
 
 result: accepted · 1 step · 1 statement
 
-~ workspace   (1 other)
-└─ ~ crate depot   (1 other)
-   └─ ~ struct Tank
+~ change set
+└─ ~ step 0 "Say in the doc that the tank is full."
+   └─ ~ [1] text "A tank." => "A full tank."   (no code: no pair of the statement is in Rust code)
+      ├─ ~ changed depot/src/lib.rs:3-9 struct Tank -> depot/src/lib.rs:3-9 struct Tank
+      └─ ~ changed depot/src/lib.rs:3-3 doc `/// A tank.` -> depot/src/lib.rs:3-3 doc `/// A full tank.`
 

@@ -97,16 +97,13 @@ step 0  "the change"
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 2 statements
-  ! spotlight (step 0): inactive code: src/imp_win.rs (no checked unit reads the file)
 
-~ workspace   (2 other)
-└─ ~ crate depot   (2 other)
-   ├─ ~ mod imp#0   (1 other)
-   │  └─ ~ fn value   (1 other)
-   │     └─ ~ tail: k + 2   (1 other)
-   │        └─ ~ rhs: 2   ⟦1⟧→⟦2⟧
-   └─ ~ mod imp#1   (1 other)
-      └─ ~ fn value   (1 other)
-         └─ ~ tail: k + 1   (1 other)
-            └─ ~ rhs: 1   ⟦2⟧→⟦1⟧
+~ change set
+└─ ~ step 0 "Swap the results of `value` in the two platform files."
+   ├─ ~ [1] replace { k + 1 } => { k + 2 }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   │  ├─ ~ changed src/imp_unix.rs:1-4 fn value -> src/imp_unix.rs:1-4 fn value
+   │  └─ ~ changed src/imp_unix.rs:3-3 expr `k + 1` -> src/imp_unix.rs:3-3 expr `k + 2`
+   └─ ~ [2] replace { k + 2 } => { k + 1 }   (no body: no pair of the statement is in a body or holds one)
+      ├─ ~ changed src/imp_win.rs:1-4 fn value -> src/imp_win.rs:1-4 fn value
+      └─ ~ changed src/imp_win.rs:3-3 expr `k + 2` -> src/imp_win.rs:3-3 expr `k + 1`
 

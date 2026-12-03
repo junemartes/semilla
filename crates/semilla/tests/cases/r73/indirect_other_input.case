@@ -95,16 +95,17 @@ step 0  "the change"
         differs: `shop::price` (src/lib.rs:7): same structure: 1 changed call target; MIR changes
               ~ call `shop::scale::<u16>` → `shop::scale::<u32>` (src/lib.rs:-10, src/lib.rs:10)
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
-        expansion changed ``base!()`` (src/lib.rs:9): changed literal `7` → `8` at `expansion` [semantics]
+        expansion changed `base!()` (src/lib.rs:9): changed literal `7` → `8` at `expansion` [semantics]
   map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 2 statements
 
-~ workspace   (2 other)
-└─ ~ crate shop   (2 other)
-   ├─ ~ macro base!
-   └─ ~ fn price   (1 other)
-      └─ ~ S0: let k = n ;   (1 other)
-         └─ ~ init: n   ⟦n as u16⟧→⟦n⟧
+~ change set
+└─ ~ step 0 "Change the base to 8 and keep the type u32 of k."
+   ├─ ~ [1] replace { 7 } => { 8 }   (no body: no pair of the statement is in a body or holds one)
+   │  └─ ~ changed src/lib.rs:1-1 macro base -> src/lib.rs:1-1 macro base
+   └─ ~ [2] replace { n as u16 } => { n }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:7-13 fn price -> src/lib.rs:7-13 fn price
+      └─ ~ changed src/lib.rs:8-8 stmt `let k = n as u16 …` -> src/lib.rs:8-8 stmt `let k = n;`
 

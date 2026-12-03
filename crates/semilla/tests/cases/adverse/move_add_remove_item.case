@@ -97,6 +97,7 @@ step 0  "the change"
   remaining diff: 0 hunk(s), 0 of 27 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] no body: no pair of the statement is in a body or holds one
+        public API: `depot::list::larger` changes, and a different crate can use it (in `depot::list::larger`)
     [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `depot::list::first` (src/list.rs:8): graph removed: 4 points, 3 arrows
               − entry (src/list.rs:-8)
@@ -106,6 +107,7 @@ step 0  "the change"
               − arrow check `bounds: v[0]` (src/list.rs:-8) → panic `bounds` (src/list.rs:-8) (fail)
               − return (src/list.rs:-8)
               − panic `bounds` (src/list.rs:-8)
+        public API: `depot::list::first` changes, and a different crate can use it (in `depot::list::first`)
     [3] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `depot::list::last` (src/list/mod.rs:13): graph added: 7 points, 6 arrows
               + entry (src/list/mod.rs:13)
@@ -121,14 +123,21 @@ step 0  "the change"
               + panic `overflow` (src/list/mod.rs:13)
               + return (src/list/mod.rs:13)
               + panic `bounds` (src/list/mod.rs:13)
+        public API: `depot::list::last` changes, and a different crate can use it (in `depot::list::last`)
   map check: 2 compiled difference(s): 2 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 3 statements
 
-~ workspace   (2 other)
-└─ ~ crate depot   (2 other)
-   └─ ~ mod list   (2 other)
-      ├─ − fn first
-      └─ + fn last
+~ change set
+└─ ~ step 0 ""
+   ├─ ~ [1] file "src/list.rs" => "src/list/mod.rs" {   (no body: no pair of the statement is in a body or holds one)
+   │  ├─ → moved src/list.rs:1-1 doc `//! Tools for lists.` -> src/list/mod.rs:1-1 doc `//! Tools for lists.`
+   │  ├─ → moved src/list.rs:2-2 doc `//! A second line.` -> src/list/mod.rs:2-2 doc `//! A second line.`
+   │  ├─ → moved src/list.rs:5-5 item `use std::cmp: …` -> src/list/mod.rs:5-5 item `use std::cmp: …`
+   │  └─ → moved src/list.rs:10-14 fn larger -> src/list/mod.rs:7-11 fn larger
+   ├─ ~ [2] remove fn first   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   │  └─ − removed src/list.rs:7-8 fn first
+   └─ ~ [3] add fn last   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      └─ + added src/list/mod.rs:13-13 fn last
 

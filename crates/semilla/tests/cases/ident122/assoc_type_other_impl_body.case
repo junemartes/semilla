@@ -128,21 +128,24 @@ step 0  "the change"
               ~ call `core::option::Option::<&k::B>::map::<(usize, u16), <k::A as core::iter::traits::iterator::Iterator>::next::{closure#0}>` → `core::option::Option::<&k::B>::map::<(usize, u32), <k::A as core::iter::traits::iterator::Iterator>::next::{closure#0}>` (src/lib.rs:-13, src/lib.rs:13)
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
         differs: `<k::A as core::iter::traits::iterator::Iterator>::next::{closure#0}` (src/lib.rs:13): 
+        public API: `<k::A as core::iter::traits::iterator::Iterator>::Item` changes, and a different crate can use it (src/lib.rs:9)
     [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `<k::C as core::iter::traits::iterator::Iterator>::next` (src/lib.rs:23): same structure: 1 changed check; MIR changes
               ~ check `overflow: self.left -= 1` → `overflow: self.left -= 2` (src/lib.rs:-27, src/lib.rs:27)
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+        public API: `<k::C as core::iter::traits::iterator::Iterator>::next` changes, and a different crate can use it (in `<k::C as core::iter::traits::iterator::Iterator>::next`)
   map check: 3 compiled difference(s): 3 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 2 statements
 
-~ workspace   (2 other)
-└─ ~ crate k   (2 other)
-   ├─ ~ <A as Iterator>   (1 other)
-   │  └─ ~ type Item
-   └─ ~ <C as Iterator>   (1 other)
-      └─ ~ fn next   (1 other)
-         └─ ~ S1: self . left -= 2 ;   (1 other)
-            └─ ~ rhs: 2   ⟦1⟧→⟦2⟧
+~ change set
+└─ ~ step 0 "Give the items of A as u32 values and step C down by two."
+   ├─ ~ [1] replace { u16 } => { u32 }   (2 bodies: 0 with equal compiled code, 2 with a compiled difference)
+   │  ├─ ~ changed src/lib.rs:8-15 impl Iterator for A -> src/lib.rs:8-15 impl Iterator for A
+   │  └─ ~ changed src/lib.rs:9-9 type Item -> src/lib.rs:9-9 type Item
+   └─ ~ [2] replace { self.left -= 1; } => { self.left -= 2; }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:21-30 impl Iterator for C -> src/lib.rs:21-30 impl Iterator for C
+      ├─ ~ changed src/lib.rs:23-29 fn next -> src/lib.rs:23-29 fn next
+      └─ ~ changed src/lib.rs:27-27 stmt `self.left -= 1 …` -> src/lib.rs:27-27 stmt `self.left -= 2 …`
 

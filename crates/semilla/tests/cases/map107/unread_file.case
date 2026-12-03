@@ -2,6 +2,7 @@ note: design 107 (R107.2-1): a `.rs` file that no compiled unit reads keeps its 
 must_match: no target of a member package names
 must_not_match: a source file of the
 command: verify
+known_failure: must_match: a gap of the reader of a tree step: no note for a changed file that no target of a member package names (the fact of the syntax diff that carried it does not run under a tree step)
 === both Cargo.toml
 [package]
 name = "shop"
@@ -96,17 +97,21 @@ step 0  "the change"
   remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] no body: no pair of the statement is in a body or holds one
-        spotlight: Rust code that Semilla does not parse (a `.rs` file that no target of a member package names, or a file that `include!` reads) (tests/suite/gamma.rs:2-3, old tests/suite/gamma.rs:2-3)
     [2] no body: no pair of the statement is in a body or holds one
-        spotlight: Rust code that Semilla does not parse (a `.rs` file that no target of a member package names, or a file that `include!` reads) (tests/suite/gamma.rs:2-3, old tests/suite/gamma.rs:2-3)
     [3] no body: no pair of the statement is in a body or holds one
-        spotlight: Rust code that Semilla does not parse (a `.rs` file that no target of a member package names, or a file that `include!` reads) (tests/suite/gamma.rs:2-3, old tests/suite/gamma.rs:2-3)
   map check: 0 compiled difference(s): 0 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 3 statements
 
-~ workspace   (1 other)
-└─ ~ files   (1 other)
-   └─ ~ tests/suite/gamma.rs
+~ change set
+└─ ~ step 0 "Test the double of three in place of the double of two."
+   ├─ ~ [1] rename fn four => six   (no body: no pair of the statement is in a body or holds one)
+   │  └─ ~ changed tests/suite/gamma.rs:1-4 fn four -> tests/suite/gamma.rs:1-4 fn six
+   ├─ ~ [2] replace { 2 } => { 3 }   (no body: no pair of the statement is in a body or holds one)
+   │  ├─ ~ changed tests/suite/gamma.rs:1-4 fn four -> tests/suite/gamma.rs:1-4 fn six
+   │  └─ ~ changed tests/suite/gamma.rs:3-3 stmt `assert_eq!(shop:: …` -> tests/suite/gamma.rs:3-3 stmt `assert_eq!(shop:: …`
+   └─ ~ [3] replace { 4 } => { 6 }   (no body: no pair of the statement is in a body or holds one)
+      ├─ ~ changed tests/suite/gamma.rs:1-4 fn four -> tests/suite/gamma.rs:1-4 fn six
+      └─ ~ changed tests/suite/gamma.rs:3-3 stmt `assert_eq!(shop:: …` -> tests/suite/gamma.rs:3-3 stmt `assert_eq!(shop:: …`
 

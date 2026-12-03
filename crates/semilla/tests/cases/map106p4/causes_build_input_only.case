@@ -71,12 +71,10 @@ step 0  "the change"
     [1] no code: no pair of the statement is in Rust code
   map check: 1 compiled difference(s): 0 in a statement, 0 indirect, 1 with no cause in the source; 0 mismatch(es)
     no cause in the source: `shop::add` (src/lib.rs:1): the build configuration changes
-    spotlight: a build setting (profile, patch, features, lints, or a target table); a build input: the MIR of 1 body changed with no edit of its text, and this change can reach its crate (Cargo.toml:5-7); no pair of a statement is at its place
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 1 statement
 
-~ workspace   (1 other)
-└─ ~ files   (1 other)
-   └─ ~ Cargo.toml
+~ change set
+└─ ~ step 0 ""
 

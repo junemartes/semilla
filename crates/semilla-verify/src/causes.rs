@@ -20,6 +20,9 @@ mod fields;
 #[path = "causes_chain.rs"]
 mod chain;
 
+#[path = "causes_defs.rs"]
+mod defs;
+
 /// The name of the phase in the timing of a step.
 pub(crate) const PHASE: &str = "the causes of the compiled differences (design 106.22)";
 
@@ -621,6 +624,15 @@ impl Causes<'_> {
         self.outside(body, found)
     }
 
+    /// True when the entry of a manifest, a lock file, or a tool chain file differs between the
+    /// two trees (a step with a tree intent file has no entry of the syntax diff for it).
+    fn manifest_changes(&self) -> bool {
+        let [old, new] = self
+            .sides
+            .map(|ws| ws.files.iter().filter(|(path, _)| crate::files::is_manifest(path)).collect::<Vec<_>>());
+        old != new
+    }
+
     /// The class of a difference with no edit and no cause in the map: a changed build input, or
     /// no class.
     fn outside(&self, body: &crate::BodyComparison, mut found: CompiledDifference) -> CompiledDifference {
@@ -628,7 +640,7 @@ impl Causes<'_> {
         found.class = CauseClass::Build;
         if matches!(body.status, crate::BodyStatus::Different { cfg_changed: true }) {
             found.by = "the build configuration changes".into();
-        } else if builds.is_empty() {
+        } else if builds.is_empty() && !self.manifest_changes() {
             found.class = CauseClass::Unknown;
         } else {
             found.by = "a manifest, a lock file, or a tool chain file changes".into();
@@ -736,16 +748,22 @@ pub(crate) fn apply(input: &crate::StepInput, outcome: &mut crate::StepOutcome) 
     let links: BTreeMap<String, Vec<chain::Link>> = differences.iter().map(|found| (found.body.clone(), causes.links(&found.body))).collect();
     let chain = chain::Chain::new(&differences, &links);
     let named = chain::Named::new(&links, &outcome.bodies);
+    let tree = outcome.report.tree_pairs.is_some();
     let differences: Vec<CompiledDifference> = differences
         .iter()
         .map(|found| CompiledDifference {
-            named: named.of(&found.body),
+            named: if tree {
+                causes.all_named(&found.body, &outcome.bodies, named.of(&found.body))
+            } else {
+                named.of(&found.body)
+            },
             ..chain.apply(found)
         })
         .collect();
     let compiled = CompiledCauses {
         equal: TreeEqual { outcome }.bodies(),
         pairs: TreeEqual { outcome }.pairs(flow),
+        definitions: if tree { causes.definitions(&differences) } else { BTreeMap::new() },
         differences,
         ..CompiledCauses::default()
     };

@@ -119,19 +119,19 @@ step 0  "the change"
               − entry (tests/extra.rs:-1)
               − arrow entry (tests/extra.rs:-1) → return (tests/extra.rs:-4)
               − return (tests/extra.rs:-4)
-  map check: 2 compiled difference(s): 1 in a statement, 1 indirect, 0 with no cause in the source; 0 mismatch(es)
-    indirect: `extra::{test-harness-main}` (no place): possible cause [3] (the test harness lists each test of the target); no graph data: a record of the driver has no graph; no edit in the body
+  map check: 2 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 1 mismatch(es)
+    ! map check mismatch: `extra::{test-harness-main}` (no place): the records of the driver give no place for the body
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 3 statements
-  ! spotlight (step 0): inactive code: depot (test "extra")::value (no checked configuration compiles `depot (test "extra")::value`)
-  ! pair: `depot (test "extra")::value` (removed) and `depot::extra::value` (added) are 94% similar: they can be one item with a new place and a second change. Semilla does not derive one item: no name map of the step has this pair
-      if the two items are really different, run `semilla pair refuse 'depot (test "extra")::value' 'depot::extra::value' --reason "…"` (in a replay plan: add it to `refusals`)
 
-~ workspace   (1 changed · 1 other)
-├─ ~ crate depot (test "extra")   (1 other)
-│  └─ − fn value
-└─ ~ crate depot   (1 changed)
-   └─ + mod extra   (1 changed)
-      └─ + value → fn value   [move]
+~ change set
+└─ ~ step 0 "Make the test target `extra` a module of the library and change its result."
+   ├─ ~ [1] add { pub mod extra; }   (no body: no pair of the statement is in a body or holds one)
+   │  └─ + added src/lib.rs:6-6 mod extra
+   ├─ ~ [2] file "tests/extra.rs" => "src/extra.rs" {   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   │  └─ → moved tests/extra.rs:2-2 stmt `let k = 4;` -> src/extra.rs:2-2 stmt `let k = 4;`
+   └─ ~ [3] replace { k + 1 } => { k + 2 }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed tests/extra.rs:1-4 fn value -> src/extra.rs:1-4 fn value
+      └─ ~ changed tests/extra.rs:3-3 expr `k + 1` -> src/extra.rs:3-3 expr `k + 2`
 

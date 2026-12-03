@@ -93,14 +93,14 @@ step 0  "the change"
   remaining diff: 0 hunk(s), 0 of 1 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] no body: no pair of the statement is in a body or holds one
-        spotlight: build script: this file is code of the build script of `depot`. Cargo runs it before each build of the package, and it can change the code and the result of the build (build.rs:3-3)
   map check: 0 compiled difference(s): 0 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 1 statement · build code changed from step 0
-  ! spotlight (step 0): build script: build.rs
 
-~ workspace   (1 other)
-└─ ~ files   (1 other)
-   └─ ~ build.rs
+~ change set
+└─ ~ step 0 "The build script sets the `fast` configuration."
+   └─ ~ [1] add { println!("cargo:rustc-cfg=fast"); }   (no body: no pair of the statement is in a body or holds one)
+      ├─ ~ changed build.rs:1-3 fn main -> build.rs:1-4 fn main
+      └─ + added build.rs:3-3 stmt `println!("cargo:rustc-cfg=fast");`
 

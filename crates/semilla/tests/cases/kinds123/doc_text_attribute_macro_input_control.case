@@ -103,12 +103,14 @@ step 0  "the change"
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] no code: no pair of the statement is in Rust code
   map check: 0 compiled difference(s): 0 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
-    expansion changed ``#[depot_macros::again]`` (depot/src/lib.rs:6): changed docs `/// Gives the level. /// /// ``` /// let _ = depot::level(1); /// ```` → `/// Gives the level of a tank. /// /// ``` /// let _ = depot::level(1); /// ```` [docs]; no pair of a statement is at its place
+    expansion changed `#[depot_macros::again]` (depot/src/lib.rs:6): changed docs `/// Gives the level. /// /// ``` /// let _ = depot::level(1); /// ```` → `/// Gives the level of a tank. /// /// ``` /// let _ = depot::level(1); /// ```` [docs]; no pair of a statement is at its place
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 1 statement
 
-~ workspace   (1 other)
-└─ ~ crate depot   (1 other)
-   └─ ~ fn level
+~ change set
+└─ ~ step 0 "Say in the doc that the level is of a tank."
+   └─ ~ [1] text "Gives the level." => "Gives the level of a tank."   (no code: no pair of the statement is in Rust code)
+      ├─ ~ changed depot/src/lib.rs:1-9 fn level -> depot/src/lib.rs:1-9 fn level
+      └─ ~ changed depot/src/lib.rs:1-1 doc `/// Gives the level.` -> depot/src/lib.rs:1-1 doc `/// Gives the level of a tank.`
 

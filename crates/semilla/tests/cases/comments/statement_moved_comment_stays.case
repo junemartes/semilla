@@ -97,11 +97,13 @@ step 0  "the change"
 
 result: accepted · 1 step · 3 statements
 
-~ workspace   (2 other)
-└─ ~ crate shop   (2 other)
-   └─ ~ fn price   (2 other)
-      ├─ ~ S0: let fee = x / 8 ;   (1 other)
-      │  └─ ~ init: x / 8   (1 other)
-      │     └─ ~ rhs: 8   ⟦4⟧→⟦8⟧
-      └─ → S1: let tax = x / 10 ;
+~ change set
+└─ ~ step 0 "Compute the fee first, at one eighth."
+   ├─ ~ [1] move { let tax = x / 10; } to after { let fee = x / 4; }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   │  └─ → moved src/lib.rs:3-3 stmt `let tax = x / 10 …` -> src/lib.rs:4-4 stmt `let tax = x / 10 …`
+   ├─ ~ [2] replace { x / 4 } => { x / 8 }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   │  ├─ ~ changed src/lib.rs:1-6 fn price -> src/lib.rs:1-6 fn price
+   │  └─ ~ changed src/lib.rs:4-4 stmt `let fee = x / 4 …` -> src/lib.rs:3-3 stmt `let fee = x / 8 …`
+   └─ ~ [3] move comment "First get the tax." to before { let fee = x / 4; }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      └─ → moved src/lib.rs:3-3 stmt `let tax = x / 10 …` -> src/lib.rs:4-4 stmt `let tax = x / 10 …`
 

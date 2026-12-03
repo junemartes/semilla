@@ -72,19 +72,10 @@ step 0  "the change"
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 1 statement
-  ! spotlight (step 0): inactive code: depot::util::helper/S0/init/rhs (no checked configuration compiles `depot::util::helper`)
 
-~ workspace   (2 other)
-├─ ~ crate depot (bin "depot")   (1 other)
-│  └─ ~ mod util   (1 other)
-│     └─ ~ fn helper   (1 other)
-│        └─ ~ S0: let k = n * 3 ;   (1 other)
-│           └─ ~ init: n * 3   (1 other)
-│              └─ ~ rhs: 3   ⟦2⟧→⟦3⟧
-└─ ~ crate depot   (1 other)
-   └─ ~ mod util   (1 other)
-      └─ ~ fn helper   (1 other)
-         └─ ~ S0: let k = n * 3 ;   (1 other)
-            └─ ~ init: n * 3   (1 other)
-               └─ ~ rhs: 3   ⟦2⟧→⟦3⟧
+~ change set
+└─ ~ step 0 "Change the factor in the shared helper."
+   └─ ~ [1] replace { n * 2 } => { n * 3 }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/util.rs:1-4 fn helper -> src/util.rs:1-4 fn helper
+      └─ ~ changed src/util.rs:2-2 stmt `let k = n * 2 …` -> src/util.rs:2-2 stmt `let k = n * 3 …`
 

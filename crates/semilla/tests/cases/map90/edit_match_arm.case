@@ -74,9 +74,10 @@ step 0  "the change"
 
 result: accepted · 1 step · 1 statement
 
-~ workspace   (1 other)
-└─ ~ crate depot   (1 other)
-   └─ ~ fn name   (1 other)
-      └─ ~ S0: match x { 0 => "zero" , 1 => "one" , _ => "many" }   (1 other)
-         └─ + arm[1].pat: 1
+~ change set
+└─ ~ step 0 "Name the value one."
+   └─ ~ [1] add { 1 => "one", }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:1-6 fn name -> src/lib.rs:1-7 fn name
+      ├─ ~ changed src/lib.rs:2-5 expr `match x { 0 => …` -> src/lib.rs:2-6 expr `match x { 0 => …`
+      └─ + added src/lib.rs:4-4 arm `1 => "one",`
 

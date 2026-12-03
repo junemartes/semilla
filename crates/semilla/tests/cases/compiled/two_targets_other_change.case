@@ -139,9 +139,9 @@ step 0  "the change"
 
 result: accepted · 1 step · 1 statement
 
-~ workspace   (1 other)
-└─ ~ crate shop   (1 other)
-   └─ ~ fn price   (1 other)
-      └─ ~ tail: x + 2   (1 other)
-         └─ ~ rhs: 2   ⟦1⟧→⟦2⟧
+~ change set
+└─ ~ step 0 "Add 2 in price."
+   └─ ~ [1] replace { 1 } => { 2 }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:16-18 fn price -> src/lib.rs:16-18 fn price
+      └─ ~ changed src/lib.rs:17-17 expr `x + 1` -> src/lib.rs:17-17 expr `x + 2`
 

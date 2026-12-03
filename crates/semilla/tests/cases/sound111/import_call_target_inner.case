@@ -123,12 +123,22 @@ step 0  "the change"
   remaining diff: 0 hunk(s), 0 of 12 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] no body: no pair of the statement is in a body or holds one
+        public API: `depot::seq::Slice::pick` changes, and a different crate can use it (old src/lib.rs:3)
     [2] no body: no pair of the statement is in a body or holds one
+        public API: `depot::seq::Pick` changes, and a different crate can use it (in `depot::seq::Pick::pick`)
     [3] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `depot::seq::Pick::pick` (src/lib.rs:5): + instance <[u32] as depot::seq::Pick>::pick
+        public API: `depot::seq::Pick` changes, and a different crate can use it (in `depot::seq::Pick::pick`)
+        public API: `<[u32] as depot::seq::Slice>::pick` changes, and a different crate can use it (in `depot::seq::Pick::pick`)
+        public API: `depot::seq::Pick::pick` changes, and a different crate can use it (in `depot::seq::Pick::pick`)
     [4] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `depot::seq::Pick::pick` (src/lib.rs:5): + instance <[u32] as depot::seq::Pick>::pick
+        public API: `depot::seq::Pick` changes, and a different crate can use it (in `depot::seq::Pick::pick`)
+        public API: `<[u32] as depot::seq::Slice>::pick` changes, and a different crate can use it (in `depot::seq::Pick::pick`)
+        public API: `depot::seq::Pick::pick` changes, and a different crate can use it (in `depot::seq::Pick::pick`)
+        public API: `<[u32] as depot::seq::Slice>::pick` changes, and a different crate can use it (in `depot::seq::Pick::pick`)
     [5] no body: no pair of the statement is in a body or holds one
+        public API: `<[u32] as depot::seq::Pick>` changes, and a different crate can use it (src/lib.rs:9)
     [6] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `depot::choose` (src/lib.rs:12): same structure: 1 changed call target; MIR changes
               ~ call `depot::seq::Pick::pick` → `<[u32] as depot::seq::Pick>::pick (trait default)` (src/lib.rs:-14, src/lib.rs:14)
@@ -137,20 +147,29 @@ step 0  "the change"
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 6 statements
-  ! spotlight (step 0): inactive code: depot::seq::<[u32] as Slice>::pick (no checked configuration compiles `depot::seq::<[u32] as Slice>::pick`)
-  ! pair: `depot::seq::<[u32] as Slice>::pick` (removed) and `depot::seq::Pick::pick` (added) are 84% similar: they can be one item with a new place and a second change. Semilla does not derive one item: no name map of the step has this pair
-      if the two items are really different, run `semilla pair refuse 'depot::seq::<[u32] as Slice>::pick' 'depot::seq::Pick::pick' --reason "…"` (in a replay plan: add it to `refusals`)
 
-~ workspace   (1 changed · 4 other)
-└─ ~ crate depot   (1 changed · 4 other)
-   ├─ ~ fn choose   (1 other)
-   │  └─ ~ S0: use crate :: seq :: Pick ;   ⟦use crate::seq::Slice;⟧→⟦use crate::seq::Pick;⟧
-   └─ ~ mod seq   (1 changed · 3 other)
-      ├─ ~ <[u32] as Slice>   (1 other)
-      │  └─ − fn pick
-      ├─ ~ trait Slice   (1 other)
-      │  └─ − fn pick
-      ├─ + trait Pick   (1 changed)
-      │  └─ + pick → fn pick   [move]
-      └─ + impl <[u32] as Pick>
+~ change set
+└─ ~ step 0 "Move pick to a new trait Pick as a default method that gives 7; the caller imports Pick."
+   ├─ ~ [1] remove { fn pick(&self) -> u32; }   (no body: no pair of the statement is in a body or holds one)
+   │  ├─ ~ changed src/lib.rs:1-10 mod seq -> src/lib.rs:1-10 mod seq
+   │  ├─ ~ changed src/lib.rs:2-4 trait Slice -> src/lib.rs:2-2 trait Slice
+   │  └─ − removed src/lib.rs:3-3 fn pick
+   ├─ ~ [2] add trait Pick   (no body: no pair of the statement is in a body or holds one)
+   │  ├─ ~ changed src/lib.rs:1-10 mod seq -> src/lib.rs:1-10 mod seq
+   │  └─ + added src/lib.rs:4-8 trait Pick
+   ├─ ~ [3] move fn pick in impl { Slice for [u32] } to trait Pick {   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   │  ├─ + added src/lib.rs:4-8 trait Pick
+   │  └─ → moved src/lib.rs:6-8 fn pick -> src/lib.rs:5-7 fn pick
+   ├─ ~ [4] replace { self[0] } => { 7 }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   │  ├─ ~ changed src/lib.rs:1-10 mod seq -> src/lib.rs:1-10 mod seq
+   │  ├─ ~ changed src/lib.rs:5-9 impl Slice for [u32] -> src/lib.rs:3-3 impl Slice for [u32]
+   │  ├─ + added src/lib.rs:4-8 trait Pick
+   │  ├─ → moved src/lib.rs:6-8 fn pick -> src/lib.rs:5-7 fn pick
+   │  └─ ~ group src/lib.rs:7-7 expr `self[0]` -> src/lib.rs:6-6 expr `7`
+   ├─ ~ [5] add impl { Pick for [u32] }   (no body: no pair of the statement is in a body or holds one)
+   │  ├─ ~ changed src/lib.rs:1-10 mod seq -> src/lib.rs:1-10 mod seq
+   │  └─ + added src/lib.rs:9-9 impl Pick for [u32]
+   └─ ~ [6] replace { crate::seq::Slice } => { crate::seq::Pick }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:12-15 fn choose -> src/lib.rs:12-15 fn choose
+      └─ ~ changed src/lib.rs:13-13 item `use crate::seq: …` -> src/lib.rs:13-13 item `use crate::seq: …`
 

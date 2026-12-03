@@ -124,13 +124,12 @@ step 0  "the change"
     ! map check mismatch: `integration::suite` (tests/lib.rs:1): no pair of the intent file is in a changed definition that the body names: `integration::suite::DATA` (lexer-core/tests/lib.rs:5-5, lexer-core/tests/lib.rs:9-9, lexer-core/tests/lib.rs:10-10, tests/lib.rs:5-5, tests/lib.rs:9-9, tests/lib.rs:10-10, old lexer-core/tests/lib.rs:5-5, old lexer-core/tests/lib.rs:9-9, old lexer-core/tests/lib.rs:10-10, old tests/lib.rs:5-5, old tests/lib.rs:9-9, old tests/lib.rs:10-10)
     ! map check mismatch: `integration::suite::DATA` (lexer-core/tests/lib.rs:5): no pair of the intent file holds a cause that the dependence data names
     ! map check mismatch: `integration::suite::DATA` (tests/lib.rs:5): no pair of the intent file holds a cause that the dependence data names
-    expansion changed ``load!("regression")`` (tests/lib.rs:10): only the context of the call changes: the file `testdata/regression.txt` (`include_bytes!(concat!("../testdata/", $name, ".txt"))`); changed code `n` → `ntwo\n`; no pair of a statement is at its place
-    expansion changed ``load!("regression")`` (lexer-core/tests/lib.rs:10): only the context of the call changes: the file `testdata/regression.txt` (`include_bytes!(concat!("../../testdata/", $name, ".txt"))`); changed code `n` → `ntwo\n`; no pair of a statement is at its place
+    expansion changed `load!("regression")` (tests/lib.rs:10): only the context of the call changes: the file `testdata/regression.txt` (`include_bytes!(concat!("../testdata/", $name, ".txt"))`); changed code `n` → `ntwo\n`; no pair of a statement is at its place
+    expansion changed `load!("regression")` (lexer-core/tests/lib.rs:10): only the context of the call changes: the file `testdata/regression.txt` (`include_bytes!(concat!("../../testdata/", $name, ".txt"))`); changed code `n` → `ntwo\n`; no pair of a statement is at its place
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 1 statement
 
-~ workspace   (1 other)
-└─ ~ files   (1 other)
-   └─ ~ testdata/regression.txt
+~ change set
+└─ ~ step 0 ""
 

@@ -172,6 +172,10 @@ step 0  "the change"
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
         differs: `depot::start` (src/lib.rs:24): same graph (the edit keeps the control flow); MIR changes
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+        public API: `depot::mode_name` changes, and a different crate can use it (in `depot::mode_name`)
+        public API: `depot::Mode` changes, and a different crate can use it (old src/lib.rs:22)
+        public API: `depot::State` changes, and a different crate can use it (src/lib.rs:22)
+        public API: `depot::start` changes, and a different crate can use it (in `depot::start`)
     [2] 2 bodies: 0 with equal compiled code, 2 with a compiled difference
         differs: `depot::mode_name` (src/lib.rs:23): graph changes: +2 arrows, −2 arrows; MIR changes
               + arrow branch `m` (src/lib.rs:23) → return (src/lib.rs:23) (depot::State::Rest)
@@ -181,33 +185,33 @@ step 0  "the change"
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
         differs: `depot::start` (src/lib.rs:24): same graph (the edit keeps the control flow); MIR changes
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+        public API: `depot::Mode` changes, and a different crate can use it (old src/lib.rs:22)
+        public API: `depot::State` changes, and a different crate can use it (src/lib.rs:22)
+        public API: `depot::start` changes, and a different crate can use it (in `depot::start`)
+        public API: `depot::Mode::Idle` changes, and a different crate can use it (old src/lib.rs:22)
+        public API: `depot::State::Rest` changes, and a different crate can use it (src/lib.rs:22)
   map check: 2 compiled difference(s): 2 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 2 statements
-  ! pair: `depot::Mode::Busy` (removed) and `depot::State::Busy` (added) are 100% similar: they can be one item with a new place and a second change. Semilla does not derive one item: no name map of the step has this pair
-      if the two items are really different, run `semilla pair refuse 'depot::Mode::Busy' 'depot::State::Busy' --reason "…"` (in a replay plan: add it to `refusals`)
-  ! pair: `depot::Mode::Idle` (removed) and `depot::State::Rest` (added) are 100% similar: they can be one item with a new place and a second change. Semilla does not derive one item: the name and the module are new: Semilla derives a rename in the same module, or a move with the same name
-      if the two items are really different, run `semilla pair refuse 'depot::Mode::Idle' 'depot::State::Rest' --reason "…"` (in a replay plan: add it to `refusals`)
-  ! pair: `depot::Mode` (removed) and `depot::State` (added) are 88% similar: they can be one item with a new name and a second change. Semilla does not derive one item: no name map of the step has this pair
-      if the two items are really different, run `semilla pair refuse 'depot::Mode' 'depot::State' --reason "…"` (in a replay plan: add it to `refusals`)
 
-~ workspace   (9 other)
-└─ ~ crate depot   (9 other)
-   ├─ − enum Mode   (2 other)
-   │  ├─ − variant Busy
-   │  └─ − variant Idle
-   ├─ ~ fn mode_name   (3 other)
-   │  ├─ ~ sig: fn mode_name (m : & State) -> & 'static str   (1 other)
-   │  │  └─ ~ param[m]: m : & State
-   │  └─ ~ S0: match m { State :: Rest => "idle" , State :: Busy…   (2 other)
-   │     ├─ ~ arm[0].pat: State :: Rest   ⟦Mode::Idle⟧→⟦State::Rest⟧
-   │     └─ ~ arm[1].pat: State :: Busy   ⟦Mode::Busy⟧→⟦State::Busy⟧
-   ├─ ~ fn start   (2 other)
-   │  ├─ ~ sig: fn start () -> State   (1 other)
-   │  │  └─ ~ ret: -> State
-   │  └─ ~ tail: State :: Rest   ⟦Mode::Idle⟧→⟦State::Rest⟧
-   └─ + enum State   (2 other)
-      ├─ + variant Busy
-      └─ + variant Rest
+~ change set
+└─ ~ step 0 "Rename the enum Mode to State and its variant Idle to Rest."
+   ├─ ~ [1] rename Mode => State   (2 bodies: 0 with equal compiled code, 2 with a compiled difference)
+   │  ├─ ~ changed src/lib.rs:22-22 enum Mode -> src/lib.rs:22-22 enum State
+   │  ├─ ~ changed src/lib.rs:23-23 fn mode_name -> src/lib.rs:23-23 fn mode_name
+   │  ├─ ~ changed src/lib.rs:23-23 param `m: &Mode` -> src/lib.rs:23-23 param `m: &State`
+   │  ├─ ~ changed src/lib.rs:23-23 expr `match m { Mode:: …` -> src/lib.rs:23-23 expr `match m { State:: …`
+   │  ├─ ~ changed src/lib.rs:23-23 arm `Mode::Idle => …` -> src/lib.rs:23-23 arm `State::Rest => …`
+   │  ├─ ~ changed src/lib.rs:23-23 arm `Mode::Busy => …` -> src/lib.rs:23-23 arm `State::Busy => …`
+   │  ├─ ~ changed src/lib.rs:24-24 fn start -> src/lib.rs:24-24 fn start
+   │  └─ ~ changed src/lib.rs:24-24 expr `Mode::Idle` -> src/lib.rs:24-24 expr `State::Rest`
+   └─ ~ [2] rename Idle => Rest   (2 bodies: 0 with equal compiled code, 2 with a compiled difference)
+      ├─ ~ changed src/lib.rs:22-22 enum Mode -> src/lib.rs:22-22 enum State
+      ├─ ~ changed src/lib.rs:22-22 variant `Idle` -> src/lib.rs:22-22 variant `Rest`
+      ├─ ~ changed src/lib.rs:23-23 fn mode_name -> src/lib.rs:23-23 fn mode_name
+      ├─ ~ changed src/lib.rs:23-23 expr `match m { Mode:: …` -> src/lib.rs:23-23 expr `match m { State:: …`
+      ├─ ~ changed src/lib.rs:23-23 arm `Mode::Idle => …` -> src/lib.rs:23-23 arm `State::Rest => …`
+      ├─ ~ changed src/lib.rs:24-24 fn start -> src/lib.rs:24-24 fn start
+      └─ ~ changed src/lib.rs:24-24 expr `Mode::Idle` -> src/lib.rs:24-24 expr `State::Rest`
 

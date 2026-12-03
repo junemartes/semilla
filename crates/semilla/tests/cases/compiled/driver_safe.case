@@ -282,28 +282,27 @@ step 0  "the change"
 
 result: accepted · 1 step · 7 statements
 
-~ workspace   (7 other)
-└─ ~ crate shop   (7 other)
-   ├─ ~ fn bits   (1 other)
-   │  └─ ~ tail: x . count_ones () + 2   (1 other)
-   │     └─ ~ rhs: 2   ⟦1⟧→⟦2⟧
-   ├─ ~ fn copy_one   (1 other)
-   │  └─ ~ tail: b [0] + 2 as u8   (1 other)
-   │     └─ ~ rhs: 2 as u8   (1 other)
-   │        └─ ~ operand: 2   ⟦1⟧→⟦2⟧
-   ├─ ~ fn first   (1 other)
-   │  └─ ~ tail: (it . next () , 2)   (1 other)
-   │     └─ ~ elems[1]: 2   ⟦1⟧→⟦2⟧
-   ├─ ~ fn later   (1 other)
-   │  └─ ~ tail: x + 2   (1 other)
-   │     └─ ~ rhs: 2   ⟦1⟧→⟦2⟧
-   ├─ ~ fn run_later   (1 other)
-   │  └─ ~ tail: later (2)   (1 other)
-   │     └─ ~ args[0]: 2   ⟦1⟧→⟦2⟧
-   ├─ ~ fn talk   (1 other)
-   │  └─ ~ tail: s . loud () + 2   (1 other)
-   │     └─ ~ rhs: 2   ⟦1⟧→⟦2⟧
-   └─ ~ fn wrap   (1 other)
-      └─ ~ tail: (Wrap { inner , base } , 2)   (1 other)
-         └─ ~ elems[1]: 2   ⟦1⟧→⟦2⟧
+~ change set
+└─ ~ step 0 "Use 2 in place of 1 in the result of each probe function."
+   ├─ ~ [1] replace { 1 } => { 2 }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   │  ├─ ~ changed src/lib.rs:42-44 fn talk -> src/lib.rs:42-44 fn talk
+   │  └─ ~ changed src/lib.rs:43-43 expr `s.loud() + …` -> src/lib.rs:43-43 expr `s.loud() + …`
+   ├─ ~ [2] replace { 1 } => { 2 }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   │  ├─ ~ changed src/lib.rs:46-48 fn bits -> src/lib.rs:46-48 fn bits
+   │  └─ ~ changed src/lib.rs:47-47 expr `x.count_ones() + …` -> src/lib.rs:47-47 expr `x.count_ones() + …`
+   ├─ ~ [3] replace { 1 as u8 } => { 2 as u8 }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   │  ├─ ~ changed src/lib.rs:50-53 fn copy_one -> src/lib.rs:50-53 fn copy_one
+   │  └─ ~ changed src/lib.rs:52-52 expr `b[0] + 1 …` -> src/lib.rs:52-52 expr `b[0] + 2 …`
+   ├─ ~ [4] replace { 1 } => { 2 }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   │  ├─ ~ changed src/lib.rs:55-57 fn first -> src/lib.rs:55-57 fn first
+   │  └─ ~ changed src/lib.rs:56-56 expr `(it.next() …` -> src/lib.rs:56-56 expr `(it.next() …`
+   ├─ ~ [5] replace { 1 } => { 2 }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   │  ├─ ~ changed src/lib.rs:59-62 fn wrap -> src/lib.rs:59-62 fn wrap
+   │  └─ ~ changed src/lib.rs:61-61 expr `(Wrap { inner, base …` -> src/lib.rs:61-61 expr `(Wrap { inner, base …`
+   ├─ ~ [6] replace { 1 } => { 2 }   (2 bodies: 0 with equal compiled code, 2 with a compiled difference)
+   │  ├─ ~ changed src/lib.rs:69-71 fn later -> src/lib.rs:69-71 fn later
+   │  └─ ~ changed src/lib.rs:70-70 expr `x + 1` -> src/lib.rs:70-70 expr `x + 2`
+   └─ ~ [7] replace { 1 } => { 2 }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:73-75 fn run_later -> src/lib.rs:73-75 fn run_later
+      └─ ~ changed src/lib.rs:74-74 expr `later(1)` -> src/lib.rs:74-74 expr `later(2)`
 

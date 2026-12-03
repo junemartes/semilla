@@ -119,9 +119,14 @@ step 0  "the change"
 
 result: accepted · 1 step · 3 statements
 
-~ workspace   (2 other)
-└─ ~ crate shop   (2 other)
-   └─ ~ fn price   (2 other)
-      ├─ − S0: log (x) ;
-      └─ − S2: log (tax) ;
+~ change set
+└─ ~ step 0 "Log only the tax value, not the price."
+   ├─ ~ [1] remove { log(x); }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   │  ├─ ~ changed src/lib.rs:2-9 fn price -> src/lib.rs:2-6 fn price
+   │  └─ − removed src/lib.rs:4-4 stmt `log(x);`
+   ├─ ~ [2] remove { log(tax); }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   │  ├─ ~ changed src/lib.rs:2-9 fn price -> src/lib.rs:2-6 fn price
+   │  └─ − removed src/lib.rs:7-7 stmt `log(tax);`
+   └─ ~ [3] move comment "Log the price for the audit." to before { let tax = x / 10; }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      └─ ~ changed src/lib.rs:5-5 stmt `let tax = x / 10 …` -> src/lib.rs:4-4 stmt `let tax = x / 10 …`
 

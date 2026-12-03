@@ -152,18 +152,21 @@ step 0  "the change"
     [1] replace { self.0[index] = 0; } => { self.0[index] = 1; }  (changed -1 +1)
   remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
-    [1] 2 bodies: 0 with equal compiled code, 2 with a compiled difference
+    [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `<depot::guard::G<'_> as core::ops::drop::Drop>::drop` (src/lib.rs:35): same graph (the edit keeps the control flow); MIR changes
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
-        differs: `depot::guard` (src/lib.rs:32): same graph (the edit keeps the control flow); MIR changes (the same MIR text; a changed callee: `<depot::guard::G<'_> as core::ops::drop::Drop>::drop`)
-            equivalence (in dev): MIR changes: the same MIR text; a changed callee: `<depot::guard::G<'_> as core::ops::drop::Drop>::drop`; no callee inlined; 0 solver queries; 0 ms
-  map check: 2 compiled difference(s): 2 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  map check: 2 compiled difference(s): 1 in a statement, 1 indirect, 0 with no cause in the source; 0 mismatch(es)
+    indirect: `depot::guard` (src/lib.rs:32): possible cause [1] (the body names a changed definition); same graph (the edit keeps the control flow); MIR changes (the same MIR text; a changed callee: `<depot::guard::G<'_> as core::ops::drop::Drop>::drop`)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 1 statement
 
-~ workspace   (1 other)
-└─ ~ crate depot   (1 other)
-   └─ ~ fn guard   (1 other)
-      └─ ~ S1: impl Drop for G < '_ > { fn drop (& mut self) { l…   ⟦impl Drop for G < '_ > { fn drop (& mut self) { let mut index = 0 ; loop { if index >= self . 0 . len () { return ; } self . 0 [index] = 0 ; index += 1 ; } } }⟧→⟦impl Drop for G < '_ > { fn drop (& mut self) { let mut index = 0 ; loop { if index >= self . 0 . len () { return ; } self . 0 [index] = 1 ; index += 1 ; } } }⟧
+~ change set
+└─ ~ step 0 "The drop of the guard writes 1 in place of 0."
+   └─ ~ [1] replace { self.0[index] = 0; } => { self.0[index] = 1; }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:32-48 fn guard -> src/lib.rs:32-48 fn guard
+      ├─ ~ changed src/lib.rs:34-45 impl Drop for G<'_> -> src/lib.rs:34-45 impl Drop for G<'_>
+      ├─ ~ changed src/lib.rs:35-44 fn drop -> src/lib.rs:35-44 fn drop
+      ├─ ~ changed src/lib.rs:37-43 expr `loop { if index >= …` -> src/lib.rs:37-43 expr `loop { if index >= …`
+      └─ ~ changed src/lib.rs:41-41 stmt `self.0[index] …` -> src/lib.rs:41-41 stmt `self.0[index] …`
 

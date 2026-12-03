@@ -98,7 +98,9 @@ step 0  "the change"
 
 result: accepted · 1 step · 1 statement
 
-~ workspace   (1 other)
-└─ ~ crate depot   (1 other)
-   └─ ~ fn limit
+~ change set
+└─ ~ step 0 "A doc explains the limit."
+   └─ ~ [1] doc fn limit   (no code: no pair of the statement is in Rust code)
+      ├─ ~ changed src/lib.rs:5-5 fn limit -> src/lib.rs:5-6 fn limit
+      └─ + added src/lib.rs:5-5 doc `/// The largest count.`
 

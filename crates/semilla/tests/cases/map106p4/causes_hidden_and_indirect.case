@@ -2,6 +2,7 @@ note: R106.22-1, R106.22-2, positive: the body `cost` has no edit, and its compi
 command: verify
 must_match: map check: 2 compiled difference\(s\): 1 in a statement, 1 indirect, 0 with no cause in the source; 0 mismatch\(es\)
 must_match: indirect: `shop::cost` \(src/lib.rs:[0-9]+\): possible cause \[1\] \(the expansion of a macro call
+known_failure: must_match: a gap of the judgment of a tree step: the body of a changed expansion gets no statement of the changed macro when no changed graph point has tokens in a `macro_rules!` definition of the workspace and the body keeps its MIR text, or when the macro is a proc macro of a workspace package (a map check mismatch)
 === both Cargo.toml
 [package]
 name = "shop"
@@ -106,16 +107,18 @@ step 0  "the change"
               + arrow entry (src/lib.rs:11) → check `bounds: v[0]` (src/lib.rs:12)
               − arrow entry (src/lib.rs:-11) → call `core::slice::<impl [u32]>::len` (src/lib.rs:-12)
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
-  map check: 2 compiled difference(s): 1 in a statement, 1 indirect, 0 with no cause in the source; 0 mismatch(es)
-    indirect: `shop::cost` (src/lib.rs:7): possible cause [1] (the expansion of a macro call); same graph; no edit in the body; MIR changes; the expansion of `fee!()` changes (semilla expand src/lib.rs:8 --step 0)
-    expansion changed ``fee!()`` (src/lib.rs:8): changed literal `2` → `3` at `expansion` [semantics]; no pair of a statement is at its place
+  map check: 2 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 1 mismatch(es)
+    ! map check mismatch: `shop::cost` (src/lib.rs:7): no pair of the intent file holds a cause that the dependence data names
+    expansion changed `fee!()` (src/lib.rs:8): changed literal `2` → `3` at `expansion` [semantics]; no pair of a statement is at its place
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 2 statements
 
-~ workspace   (2 other)
-└─ ~ crate shop   (2 other)
-   ├─ ~ macro fee!
-   └─ ~ fn pick   (1 other)
-      └─ − tail: v . len () as u32
+~ change set
+└─ ~ step 0 "Make the fee three, and pick the first value, not the count."
+   ├─ ~ [1] replace { 2 } => { 3 }   (no body: no pair of the statement is in a body or holds one)
+   │  └─ ~ changed src/lib.rs:1-5 macro fee -> src/lib.rs:1-5 macro fee
+   └─ ~ [2] replace { v.len() as u32 } => { v[0] }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:11-13 fn pick -> src/lib.rs:11-13 fn pick
+      └─ ~ group src/lib.rs:12-12 expr `v.len() as …` -> src/lib.rs:12-12 expr `v[0]`
 

@@ -79,7 +79,11 @@ step 0  "the change"
 
 result: accepted · 1 step · 1 statement
 
-~ workspace   (1 other)
-└─ ~ crate depot   (1 other)
-   └─ ~ fn level
+~ change set
+└─ ~ step 0 "Say more in the doc of `level`; the example stays."
+   └─ ~ [1] doc fn level   (no code: no pair of the statement is in Rust code)
+      ├─ ~ changed src/lib.rs:1-8 fn level -> src/lib.rs:1-10 fn level
+      ├─ ~ changed src/lib.rs:1-1 doc `/// Gives the level.` -> src/lib.rs:1-1 doc `/// Gives the level of a tank.`
+      ├─ + added src/lib.rs:3-3 doc `/// The level is one more than the input.`
+      └─ + added src/lib.rs:4-4 doc `///`
 

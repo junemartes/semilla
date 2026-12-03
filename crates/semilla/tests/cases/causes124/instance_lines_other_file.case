@@ -131,19 +131,16 @@ step 0  "the change"
 
 result: accepted · 1 step · 3 statements
 
-~ workspace   (4 other)
-├─ ~ crate k (bin "k")   (2 other)
-│  └─ ~ fn main   (2 other)
-│     ├─ ~ S0: let _ = Meters (1) ;   (1 other)
-│     │  └─ ~ init: Meters (1)   (1 other)
-│     │     └─ ~ callee: Meters   ⟦Feet⟧→⟦Meters⟧
-│     └─ ~ S1: run (Feet (k :: base ())) ;   (1 other)
-│        └─ ~ args[0]: Feet (k :: base ())   (1 other)
-│           └─ ~ callee: Feet   ⟦Meters⟧→⟦Feet⟧
-└─ ~ crate k   (2 other)
-   ├─ ~ fn base   (1 other)
-   │  └─ ~ S0: let m = Feet (3) ;   (1 other)
-   │     └─ ~ init: Feet (3)   (1 other)
-   │        └─ ~ callee: Feet   ⟦Meters⟧→⟦Feet⟧
-   └─ ~ use use#0   ⟦use units::Meters;⟧→⟦use units::Feet;⟧
+~ change set
+└─ ~ step 0 "Use feet in the library, and swap the two units in main."
+   ├─ ~ [1] rewrite { Meters } => { Feet }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   │  ├─ ~ changed src/lib.rs:2-2 item `use units::Meters;` -> src/lib.rs:2-2 item `use units::Feet;`
+   │  ├─ ~ changed src/lib.rs:4-7 fn base -> src/lib.rs:4-7 fn base
+   │  └─ ~ changed src/lib.rs:5-5 stmt `let m = Meters(3 …` -> src/lib.rs:5-5 stmt `let m = Feet(3 …`
+   ├─ ~ [2] replace { Feet(1) } => { Meters(1) }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   │  ├─ ~ changed src/main.rs:7-10 fn main -> src/main.rs:7-10 fn main
+   │  └─ ~ changed src/main.rs:8-8 stmt `let _ = Feet(1 …` -> src/main.rs:8-8 stmt `let _ = Meters(1 …`
+   └─ ~ [3] replace { Meters(k::base()) } => { Feet(k::base()) }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/main.rs:7-10 fn main -> src/main.rs:7-10 fn main
+      └─ ~ changed src/main.rs:9-9 stmt `run(Meters(k: …` -> src/main.rs:9-9 stmt `run(Feet(k: …`
 

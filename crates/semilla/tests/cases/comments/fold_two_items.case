@@ -77,23 +77,22 @@ step 0  "the change"
   remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 2 bodies: 0 with equal compiled code, 2 with a compiled difference
-        differs: `shop::cost` (src/lib.rs:4): same graph; no edit in the body; MIR changes
+        differs: `shop::cost` (src/lib.rs:4): same graph (the edit keeps the control flow); MIR changes
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
-        differs: `shop::price` (src/lib.rs:2): same graph; no edit in the body; MIR changes
+        differs: `shop::price` (src/lib.rs:2): same graph (the edit keeps the control flow); MIR changes
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+        public API: `shop::cost` changes, and a different crate can use it (in `shop::cost`)
+        public API: `shop::price` changes, and a different crate can use it (in `shop::price`)
   map check: 2 compiled difference(s): 2 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 1 statement
 
-~ workspace   (4 other)
-└─ ~ crate shop   (4 other)
-   ├─ ~ fn cost   (2 other)
-   │  └─ ~ sig: fn cost (x : u64) -> u64   (2 other)
-   │     ├─ ~ param[x]: x : u64
-   │     └─ ~ ret: -> u64
-   └─ ~ fn price   (2 other)
-      └─ ~ sig: fn price (x : u64) -> u64   (2 other)
-         ├─ ~ param[x]: x : u64
-         └─ ~ ret: -> u64
+~ change set
+└─ ~ step 0 "Widen the price and the cost to u64."
+   └─ ~ [1] rewrite { pub fn $f(x: u32) -> u32 } => { pub fn $f(x: u64) -> u64 } except in fn count   (2 bodies: 0 with equal compiled code, 2 with a compiled difference)
+      ├─ ~ changed src/lib.rs:1-2 fn price -> src/lib.rs:1-2 fn price
+      ├─ ~ changed src/lib.rs:2-2 param `x: u32` -> src/lib.rs:2-2 param `x: u64`
+      ├─ ~ changed src/lib.rs:3-4 fn cost -> src/lib.rs:3-4 fn cost
+      └─ ~ changed src/lib.rs:4-4 param `x: u32` -> src/lib.rs:4-4 param `x: u64`
 

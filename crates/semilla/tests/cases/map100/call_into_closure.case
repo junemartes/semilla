@@ -102,13 +102,12 @@ step 0  "the change"
 
 result: accepted · 1 step · 2 statements
 
-~ workspace   (2 other)
-└─ ~ crate depot   (2 other)
-   └─ ~ fn run   (2 other)
-      ├─ ~ S0: let h = | x : u32 | helper (x) . wrapping_sub (2)…   (1 other)
-      │  └─ ~ init: | x : u32 | helper (x) . wrapping_sub (2)   (1 other)
-      │     └─ ~ body: helper (x) . wrapping_sub (2)   (1 other)
-      │        └─ ~ recv: helper (x)   ⟦x⟧→⟦helper(x)⟧
-      └─ ~ tail: h (v)   (1 other)
-         └─ ~ args[0]: v   ⟦helper(v)⟧→⟦v⟧
+~ change set
+└─ ~ step 0 "Move the call of helper into the closure."
+   ├─ ~ [1] replace { x.wrapping_sub(2) } => { helper(x).wrapping_sub(2) }   (2 bodies: 0 with equal compiled code, 2 with a compiled difference)
+   │  ├─ ~ changed src/lib.rs:5-8 fn run -> src/lib.rs:5-8 fn run
+   │  └─ ~ changed src/lib.rs:6-6 stmt `let h = |x: …` -> src/lib.rs:6-6 stmt `let h = |x: …`
+   └─ ~ [2] replace { h(helper(v)) } => { h(v) }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:5-8 fn run -> src/lib.rs:5-8 fn run
+      └─ ~ changed src/lib.rs:7-7 expr `h(helper(v) …` -> src/lib.rs:7-7 expr `h(v)`
 

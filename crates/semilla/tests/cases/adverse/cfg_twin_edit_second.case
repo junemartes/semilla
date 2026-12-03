@@ -80,12 +80,10 @@ step 0  "the change"
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 1 statement
-  ! spotlight (step 0): inactive code: src/imp_win.rs (no checked unit reads the file)
 
-~ workspace   (1 other)
-└─ ~ crate depot   (1 other)
-   └─ ~ mod imp#1   (1 other)
-      └─ ~ fn value   (1 other)
-         └─ ~ tail: k + 2   (1 other)
-            └─ ~ rhs: 2   ⟦1⟧→⟦2⟧
+~ change set
+└─ ~ step 0 "Change the result of `value` in the Windows file."
+   └─ ~ [1] replace { k + 1 } => { k + 2 }   (no body: no pair of the statement is in a body or holds one)
+      ├─ ~ changed src/imp_win.rs:1-4 fn value -> src/imp_win.rs:1-4 fn value
+      └─ ~ changed src/imp_win.rs:3-3 expr `k + 1` -> src/imp_win.rs:3-3 expr `k + 2`
 

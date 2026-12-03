@@ -96,7 +96,9 @@ step 0  "the change"
 
 result: accepted · 1 step · 1 statement
 
-~ workspace   (1 other)
-└─ ~ crate depot   (1 other)
-   └─ ~ fn level
+~ change set
+└─ ~ step 0 "Say in the doc that the level is of a tank."
+   └─ ~ [1] text "Gives the level." => "Gives the level of a tank."   (no code: no pair of the statement is in Rust code)
+      ├─ ~ changed depot/src/lib.rs:1-9 fn level -> depot/src/lib.rs:1-9 fn level
+      └─ ~ changed depot/src/lib.rs:1-1 doc `/// Gives the level.` -> depot/src/lib.rs:1-1 doc `/// Gives the level of a tank.`
 

@@ -74,8 +74,9 @@ step 0  "the change"
 
 result: accepted · 1 step · 1 statement
 
-~ workspace   (1 other)
-└─ ~ crate depot   (1 other)
-   └─ ~ fn f   (1 other)
-      └─ → S1: v . push (1) ;
+~ change set
+└─ ~ step 0 "Clear the vector before the push."
+   └─ ~ [1] move { v.clear(); } to before { v.push(1); }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:1-4 fn f -> src/lib.rs:1-4 fn f
+      └─ → moved src/lib.rs:3-3 stmt `v.clear();` -> src/lib.rs:2-2 stmt `v.clear();`
 
