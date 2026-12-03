@@ -293,6 +293,10 @@ pub struct StepReport {
     /// no statement of the typed form, and no proposal. `None`: a step with no tree intent file.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tree: Option<crate::treeform::TreeForm>,
+    /// [R140-1] The pairs of the tree intent file of the step (each pair, the kept ones too), for
+    /// the check of the step only.
+    #[serde(skip)]
+    pub tree_pairs: Option<std::sync::Arc<Vec<crate::treejudge::PairPlaces>>>,
 }
 
 impl StepReport {

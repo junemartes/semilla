@@ -1,0 +1,101 @@
+note: a move carries a function with an `unsafe` block to a new file; the spotlight of the `unsafe` code names the move statement and the body
+must_match: accepted: step 0
+exit: 0
+command: verify
+=== both Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+=== both .gitignore
+/.semilla/
+=== old src/lib.rs
+pub mod raw;
+
+pub fn first(v: &[u32]) -> u32 {
+    unsafe { *v.get_unchecked(0) }
+}
+=== old src/raw.rs
+pub fn len(v: &[u32]) -> usize {
+    v.len()
+}
+=== new src/lib.rs
+pub mod raw;
+pub use raw::first;
+=== new src/raw.rs
+pub fn len(v: &[u32]) -> usize {
+    v.len()
+}
+
+pub fn first(v: &[u32]) -> u32 {
+    unsafe { *v.get_unchecked(0) }
+}
+=== new .semilla/intent/step.intent
+step "Keep the raw code in one file." {
+    move { pub fn first … } to file "src/raw.rs"
+    add { pub use raw::first; } after { pub mod raw; }
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (<TIME>)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 0 (own tokens 0); groups 0; added 1; removed 0; moved 1; copied 0
+  changed lines by unit: added 1; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 2 files; 2 statements (add 1, move 1); lines: new 1, removed 0, changed -0 +0, moved 3, copied 0
+flags: none
+
+contents:
+step "Keep the raw code in one file."
+  [1] move { pub fn first … } to file "src/raw.rs"  (moved 3)
+  [2] add { pub use raw::first; } after { pub mod raw; }  (new 1)
+
+step "Keep the raw code in one file."
+  [1] move { pub fn first … } to file "src/raw.rs"
+      moved src/lib.rs:3-5 fn first -> src/raw.rs:5-7 fn first
+           5  pub fn first(v: &[u32]) -> u32 {
+           6      unsafe { *v.get_unchecked(0) }
+           7  }
+  [2] add { pub use raw::first; } after { pub mod raw; }
+      + src/lib.rs:2 item `pub use raw::first …`
+      +    2  pub use raw::first;
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 2 files; 2 statements (add 1, move 1); lines: new 1, removed 0, changed -0 +0, moved 3, copied 0
+  flags: none
+  contents:
+  step "Keep the raw code in one file."
+    [1] move { pub fn first … } to file "src/raw.rs"  (moved 3)
+    [2] add { pub use raw::first; } after { pub mod raw; }  (new 1)
+  remaining diff: 0 hunk(s), 0 of 9 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 1 body: 1 with equal compiled code, 0 with a compiled difference
+        equal: `shop::raw::first` (src/raw.rs:5): equivalent (proved by equal MIR)
+    [2] no body: no pair of the statement is in a body or holds one
+  map check: 0 compiled difference(s): 0 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+result: accepted · 1 step · 2 statements
+  ! spotlight (step 0): unsafe code: shop::first
+  ! spotlight (step 0): unsafe code: shop::raw::first
+  ! pair: `shop::first` (removed) and `shop::raw::first` (added) are 100% similar: they can be one item with a new place and a second change. Semilla does not derive one item: no name map of the step has this pair
+      if the two items are really different, run `semilla pair refuse 'shop::first' 'shop::raw::first' --reason "…"` (in a replay plan: add it to `refusals`)
+
+~ workspace   (1 changed · 2 other)
+└─ ~ crate shop   (1 changed · 2 other)
+   ├─ − fn first
+   ├─ ~ mod raw   (1 changed)
+   │  └─ + first → fn first   [move]
+   └─ + use use#0
+

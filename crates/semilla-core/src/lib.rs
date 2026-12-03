@@ -27,6 +27,7 @@ pub mod stored;
 pub mod tasks;
 pub mod text;
 pub mod timing;
+pub mod treebodies;
 pub mod treeform;
 pub mod treejudge;
 pub mod view;

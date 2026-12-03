@@ -106,14 +106,22 @@ step 0  "the change"
     [2] replace { a::Cart::make(2).count() } => { let cart = a::Cart { items: 2 }; cart. …  (changed -1 +2)
   remaining diff: 0 hunk(s), 0 of 11 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
-    [1] code different (2 facts); compiled differences in 1 body:
-        `shop::b::<impl shop::a::Cart>::make` (src/lib.rs:15): graph removed: 2 points, 1 arrow
-    [2] code different (2 facts), no compare (1 fact); compiled differences in 1 body:
-        `shop::start` (src/lib.rs:15): graph changes: −1 call, +1 arrow, −2 arrows; MIR changes
+    [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `shop::b::<impl shop::a::Cart>::make` (src/lib.rs:15): graph removed: 2 points, 1 arrow
+              − entry (src/lib.rs:-15)
+              − arrow entry (src/lib.rs:-15) → return (src/lib.rs:-17)
+              − return (src/lib.rs:-17)
+    [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `shop::start` (src/lib.rs:15): graph changes: −1 call, +1 arrow, −2 arrows; MIR changes
+              − call `shop::b::<impl shop::a::Cart>::make` (src/lib.rs:-22)
+              − arrow call `shop::b::<impl shop::a::Cart>::make` (src/lib.rs:-22) → call `shop::a::Cart::count` (src/lib.rs:-22) (return)
+              + arrow entry (src/lib.rs:15) → call `shop::a::Cart::count` (src/lib.rs:17)
+              − arrow entry (src/lib.rs:-21) → call `shop::b::<impl shop::a::Cart>::make` (src/lib.rs:-22)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
   map check: 2 compiled difference(s): 2 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-result: accepted · 1 step · 0 facts · 0 claims
+result: accepted · 1 step · 2 statements
 
 ~ workspace   (4 other)
 └─ ~ crate shop   (4 other)

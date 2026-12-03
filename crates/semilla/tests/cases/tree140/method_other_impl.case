@@ -1,0 +1,135 @@
+note: an associated function moves to the impl of a different type and gets a new name; the move pairs the two bodies, so the body is one body with equal compiled code
+must_match: accepted: step 0
+exit: 0
+command: verify
+=== both Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+=== both .gitignore
+/.semilla/
+=== old src/lib.rs
+pub struct Cart;
+
+impl Cart {
+    pub fn price() -> u32 {
+        let base = 40;
+        base + 2
+    }
+}
+
+pub struct Till;
+
+impl Till {
+    pub fn open() -> bool {
+        true
+    }
+}
+
+pub fn total() -> u32 {
+    Cart::price()
+}
+=== new src/lib.rs
+pub struct Cart;
+
+impl Cart {}
+
+pub struct Till;
+
+impl Till {
+    pub fn open() -> bool {
+        true
+    }
+
+    pub fn cost() -> u32 {
+        let base = 40;
+        base + 2
+    }
+}
+
+pub fn total() -> u32 {
+    Till::cost()
+}
+=== new .semilla/intent/step.intent
+step "Move the price to the till." {
+    move fn price in impl { Cart } to impl { Till } {
+        rename fn price => cost
+    }
+    rewrite { Cart::price() } => { Till::cost() }
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (<TIME>)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 3 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 4 (own tokens 1); groups 0; added 0; removed 0; moved 1; copied 0
+  changed lines by unit: moved 2, one to one 2; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 3 statements (move 1, rename 1, rewrite 1); lines: new 0, removed 0, changed -2 +2, moved 4, copied 0
+flags: none
+
+contents:
+step "Move the price to the till."
+  [1] move fn price in impl { Cart } to impl { Till }  (changed -1 +1, moved 4)
+    [2] rename fn price => cost  (see [1])
+  [3] rewrite { Cart::price() } => { Till::cost() }  (changed -1 +1)
+
+step "Move the price to the till."
+  [1] move fn price in impl { Cart } to impl { Till } {
+      by [1], [2]
+      moved src/lib.rs:4-7 impl Cart > fn price -> src/lib.rs:12-15 impl Till > fn cost
+      -    4  pub fn price() -> u32 {
+      +   12  pub fn cost() -> u32 {
+          13      let base = 40;
+          14      base + 2
+      [2] rename fn price => cost
+          see [1]: src/lib.rs:12-15
+  [3] rewrite { Cart::price() } => { Till::cost() }
+      src/lib.rs:19 -> 19 fn total
+      -   19  Cart::price()
+      +   19  Till::cost()
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 3 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 3 statements (move 1, rename 1, rewrite 1); lines: new 0, removed 0, changed -2 +2, moved 4, copied 0
+  flags: none
+  contents:
+  step "Move the price to the till."
+    [1] move fn price in impl { Cart } to impl { Till }  (changed -1 +1, moved 4)
+      [2] rename fn price => cost  (see [1])
+    [3] rewrite { Cart::price() } => { Till::cost() }  (changed -1 +1)
+  remaining diff: 0 hunk(s), 0 of 14 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 1 body: 1 with equal compiled code, 0 with a compiled difference
+        equal: `shop::Till::cost` (src/lib.rs:12): equivalent (proved by equal MIR)
+    [2] 1 body: 1 with equal compiled code, 0 with a compiled difference
+        equal: `shop::Till::cost` (src/lib.rs:12): equivalent (proved by equal MIR)
+    [3] 1 body: 1 with equal compiled code, 0 with a compiled difference
+        equal: `shop::total` (src/lib.rs:18): equivalent (proved by equal MIR)
+  map check: 0 compiled difference(s): 0 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+result: accepted · 1 step · 3 statements
+  ! pair: `shop::Cart::price` (removed) and `shop::Till::cost` (added) are 100% similar: they can be one item with a new place and a second change. Semilla does not derive one item: the name and the module are new: Semilla derives a rename in the same module, or a move with the same name
+      if the two items are really different, run `semilla pair refuse 'shop::Cart::price' 'shop::Till::cost' --reason "…"` (in a replay plan: add it to `refusals`)
+
+~ workspace   (1 changed · 2 other)
+└─ ~ crate shop   (1 changed · 2 other)
+   ├─ ~ struct Cart   (1 other)
+   │  └─ − fn price
+   ├─ ~ fn total   (1 other)
+   │  └─ ~ tail: Till :: cost ()   (1 other)
+   │     └─ ~ callee: Till :: cost   ⟦Cart::price⟧→⟦Till::cost⟧
+   └─ ~ struct Till   (1 changed)
+      └─ + price → fn cost   [move]
+

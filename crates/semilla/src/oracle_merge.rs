@@ -25,16 +25,22 @@ pub(super) fn body_ranges(prepared: &PreparedSets) -> BTreeMap<(String, (String,
 
 /// [R139-1] [R139-2] The places of each body by its name, from the N0 records of the two trees:
 /// the lines of the span of its definition on each side, and, for a body from a macro expansion,
-/// the lines of the outermost macro call.
+/// the lines of the outermost macro call. An old body has the name that the rename map of the
+/// compare gives it (a removed body keeps its old name), as its result has.
 pub(super) fn body_places(prepared: &PreparedSets) -> BTreeMap<String, Vec<Lines>> {
     let mut places: BTreeMap<String, BTreeSet<Lines>> = BTreeMap::new();
     let sides = prepared
         .iter()
-        .flat_map(|(state, _)| [(true, &state.sides.before), (false, &state.sides.after)]);
+        .flat_map(|(state, _)| [(Some(&state.renames), &state.sides.before), (None, &state.sides.after)]);
     sides
-        .flat_map(|(old, levels)| levels.get("n0").into_iter().flatten().map(move |record| (old, record)))
-        .filter_map(|(old, record)| Some((old, record, record.span.as_ref()?)))
-        .for_each(|(old, record, span)| {
+        .flat_map(|(renames, levels)| levels.get("n0").into_iter().flatten().map(move |record| (renames, record)))
+        .filter_map(|(renames, record)| Some((renames, record, record.span.as_ref()?)))
+        .for_each(|(renames, record, span)| {
+            let old = renames.is_some();
+            let name = renames
+                .and_then(|renames| renames.get(&record.name))
+                .filter(|to| !to.ends_with(semilla_core::treebodies::REMOVED))
+                .unwrap_or(&record.name);
             let lines = |(file, first, last): (&str, usize, usize)| Lines {
                 old,
                 file: file.to_string(),
@@ -43,7 +49,7 @@ pub(super) fn body_places(prepared: &PreparedSets) -> BTreeMap<String, Vec<Lines
             };
             let own = lines((&span.file, span.line_start, span.line_end));
             let call = span.call.as_ref().map(|(file, first, last)| lines((file, *first, *last)));
-            places.entry(record.name.clone()).or_default().extend(std::iter::once(own).chain(call));
+            places.entry(name.clone()).or_default().extend(std::iter::once(own).chain(call));
         });
     places.into_iter().map(|(name, lines)| (name, lines.into_iter().collect())).collect()
 }

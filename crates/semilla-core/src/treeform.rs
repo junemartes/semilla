@@ -21,6 +21,9 @@ pub struct TreeForm {
     pub frame: String,
     /// The count of the changed lines of the step. An accepted file states each of them.
     pub changed_lines: usize,
+    /// [R140-2] The number of each statement of the file.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub statements: Vec<usize>,
     /// [R138-6] The judgment of each statement by the compiled level. `None`: the result has
     /// no compiled level.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -69,6 +72,7 @@ mod tests {
             frame: "review: 1 files; 1 statements (rewrite 1)\n\ncontents:\nstep \"Raise.\"\n  [1] rewrite { 2 } => { 3 }  (changed -1 +1)\n".into(),
             changed_lines: 2,
             judgment: None,
+            statements: vec![1],
         };
         let lines = form.lines();
         assert_eq!(lines[1], form.result);

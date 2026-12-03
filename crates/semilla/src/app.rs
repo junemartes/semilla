@@ -351,6 +351,14 @@ impl semilla_verify::BodyOracle for Guard<'_> {
         self.on(step).map_or_else(Vec::new, |inner| inner.instances(step, renames))
     }
 
+    fn tree_renames(&self, step: &Step) -> Option<BTreeMap<String, String>> {
+        self.on(step).and_then(|inner| inner.tree_renames(step))
+    }
+
+    fn tree_pairs(&self, step: &Step) -> Option<std::sync::Arc<Vec<semilla_core::treejudge::PairPlaces>>> {
+        self.on(step).and_then(|inner| inner.tree_pairs(step))
+    }
+
     fn expansions(&self, step: &Step) -> Option<std::sync::Arc<[Vec<semilla_verify::expand::ExpansionUnit>; 2]>> {
         self.on(step).and_then(|inner| inner.expansions(step))
     }
@@ -3190,6 +3198,9 @@ impl App {
             added: std::sync::Mutex::default(),
             after_commit: set.after_commit.is_some(),
         };
+        if let Some(oracle) = &normal {
+            self.put_tree_pairs(set, oracle)?;
+        }
         let bodies = Guard {
             inner: normal.as_deref(),
             stored: &reader,

@@ -1,4 +1,4 @@
-//! [R138-6] [R138-7] [R139-1] [R139-2] [R139-3] The judgment of each statement of a tree intent
+//! [R138-6] [R138-7] [R139-1] [R139-2] [R139-3] [R140-2] The judgment of each statement of a tree intent
 //! file (design 138, 139). The pairs of the checked mapping are the map of the step; the compiled
 //! level (the compare of the compiled code, the graph, the causes) gives the judgment and nothing
 //! else:
@@ -12,8 +12,10 @@
 //!   a changed definition with no difference of its own (a type) gives the statements of the
 //!   entries that the cause rules name;
 //! - each other compiled difference is a mismatch of the map check;
-//! - each fact of the compiled level whose lines meet a pair of a statement gives that
-//!   statement its compare result (`code equal`, `code different`, `no code`, …).
+//! - [R140-2] the line of a statement names its bodies: each body with equal compiled code that
+//!   a pair of the statement is inside (with its proof), and each body whose compiled difference
+//!   belongs to the statement (with its graph line and the lines of its changed graph); a
+//!   statement with no pair in Rust code has "no code".
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -44,7 +46,7 @@ impl Lines {
     }
 
     /// The count of the lines that the two ranges share.
-    fn shared(&self, other: &Lines) -> usize {
+    pub(crate) fn shared(&self, other: &Lines) -> usize {
         if self.old != other.old || self.file != other.file {
             return 0;
         }
@@ -106,16 +108,29 @@ impl<'a> Found<'a> {
 pub struct PairPlaces {
     pub statements: Vec<usize>,
     pub places: Vec<Lines>,
+    /// True for the pair of a `copy` statement: its old side is the source of the copy.
+    pub copy: bool,
 }
 
-/// The judgment of one statement.
+impl PairPlaces {
+    /// True when a place of the pair is inside one of the places.
+    #[must_use]
+    pub fn inside(&self, places: &[Lines]) -> bool {
+        self.places.iter().any(|place| places.iter().any(|lines| place.inside(lines)))
+    }
+}
+
+/// [R140-2] The judgment of one statement, in bodies and compiled differences.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StatementJudgment {
     pub number: usize,
-    /// The compare results of the facts whose lines meet a pair of the statement, with their
-    /// counts (`code equal`: 1).
-    pub compare: BTreeMap<String, usize>,
-    /// The bodies whose compiled difference belongs to the statement, each with its graph line.
+    /// True when a pair of the statement is in Rust code.
+    pub code: bool,
+    /// The bodies with equal compiled code at the pairs of the statement, each with its proof.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub equal: Vec<String>,
+    /// The bodies whose compiled difference belongs to the statement, each with its graph line
+    /// and the lines of its changed graph.
     pub bodies: Vec<String>,
 }
 
@@ -130,6 +145,9 @@ pub struct TreeDifference {
     pub statements: Vec<usize>,
     /// The dependence that names the causes, the build input, or the cause of a mismatch.
     pub by: String,
+    /// The graph line of the body.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub line: String,
 }
 
 /// The judgment of the compiled level of a step with a tree intent file.
@@ -147,6 +165,8 @@ pub struct Judgment {
 pub struct Judge<'a> {
     pub report: &'a StepReport,
     pub pairs: &'a [PairPlaces],
+    /// The number of each statement of the file.
+    pub statements: &'a [usize],
 }
 
 impl Judge<'_> {
@@ -168,25 +188,53 @@ impl Judge<'_> {
             .iter()
             .map(|difference| self.difference(difference, &found))
             .collect();
-        let lines: BTreeMap<&str, &str> = self
+        let flow: BTreeMap<&str, &crate::report::FlowBody> = self
             .report
             .flow
             .iter()
             .flat_map(|flow| &flow.bodies)
-            .map(|body| (body.name.as_str(), body.line.as_str()))
+            .map(|body| (body.name.as_str(), body))
             .collect();
-        let numbers: BTreeSet<usize> = self.pairs.iter().flat_map(|pair| pair.statements.iter().copied()).collect();
-        let statements = numbers
+        let differences: Vec<TreeDifference> = differences
             .into_iter()
-            .map(|number| StatementJudgment {
+            .map(|difference| TreeDifference {
+                line: flow.get(difference.body.as_str()).map_or_default(|body| body.line.clone()),
+                ..difference
+            })
+            .collect();
+        let equal: Vec<(BTreeSet<usize>, String)> = compiled
+            .equal
+            .iter()
+            .map(|body| {
+                (
+                    self.statements_inside(&body.places),
+                    format!("`{}` ({}): {}", body.body, body.place, body.proof),
+                )
+            })
+            .collect();
+        let coded: BTreeSet<usize> = self.pairs.iter().flat_map(|pair| pair.statements.iter().copied()).collect();
+        let statements = self
+            .statements
+            .iter()
+            .map(|&number| StatementJudgment {
                 number,
-                compare: self.compare(number),
+                code: coded.contains(&number),
+                equal: equal
+                    .iter()
+                    .filter(|(statements, _)| statements.contains(&number))
+                    .map(|(_, line)| line.clone())
+                    .collect(),
                 bodies: differences
                     .iter()
                     .filter(|difference| difference.class == CauseClass::Direct && difference.statements.contains(&number))
                     .map(|difference| {
-                        let line = lines.get(difference.body.as_str()).map_or_default(|line| format!(": {line}"));
-                        format!("`{}` ({}){line}", difference.body, difference.place)
+                        let details = flow.get(difference.body.as_str()).map_or(&[][..], |body| body.details.as_slice());
+                        // The first detail line repeats the head of the graph line.
+                        let more = details.iter().filter(|detail| !difference.line.starts_with(detail.as_str()));
+                        std::iter::once(format!("`{}` ({}): {}", difference.body, difference.place, difference.line))
+                            .chain(more.map(|detail| format!("    {detail}")))
+                            .collect::<Vec<String>>()
+                            .join("\n")
                     })
                     .collect(),
             })
@@ -209,12 +257,7 @@ impl Judge<'_> {
     /// with no such pair, the statements of the smallest pairs whose places hold a place of the
     /// body (the body is a part of a node that a statement adds, removes, moves, or changes).
     fn statements_at(&self, places: &[Lines]) -> BTreeSet<usize> {
-        let inside: BTreeSet<usize> = self
-            .pairs
-            .iter()
-            .filter(|pair| pair.places.iter().any(|place| places.iter().any(|lines| place.inside(lines))))
-            .flat_map(|pair| pair.statements.iter().copied())
-            .collect();
+        let inside = self.statements_inside(places);
         if !inside.is_empty() {
             return inside;
         }
@@ -229,6 +272,16 @@ impl Judge<'_> {
         self.pairs
             .iter()
             .filter(|pair| smallest.is_some() && size(pair) == smallest)
+            .flat_map(|pair| pair.statements.iter().copied())
+            .collect()
+    }
+
+    /// [R140-2] The statements of the pairs whose places are inside a place of a body. A body
+    /// with equal compiled code belongs only to these statements.
+    fn statements_inside(&self, places: &[Lines]) -> BTreeSet<usize> {
+        self.pairs
+            .iter()
+            .filter(|pair| pair.places.iter().any(|place| places.iter().any(|lines| place.inside(lines))))
             .flat_map(|pair| pair.statements.iter().copied())
             .collect()
     }
@@ -279,6 +332,7 @@ impl Judge<'_> {
             class,
             statements: statements.into_iter().collect(),
             by,
+            line: String::new(),
         }
     }
 
@@ -308,20 +362,6 @@ impl Judge<'_> {
     /// The facts of the compiled level with the ids.
     fn facts<'f>(&'f self, ids: &'f [String]) -> impl Iterator<Item = &'f Fact> + 'f {
         self.report.facts.iter().filter(move |fact| ids.contains(&fact.id))
-    }
-
-    /// The compare results of the facts of the statement.
-    fn compare(&self, number: usize) -> BTreeMap<String, usize> {
-        self.report
-            .facts
-            .iter()
-            .filter(|fact| self.statements_of(fact).contains(&number))
-            .map(|fact| fact.compare.name())
-            .filter(|name| !name.is_empty())
-            .fold(BTreeMap::new(), |mut counts, name| {
-                *counts.entry(name.to_string()).or_default() += 1;
-                counts
-            })
     }
 }
 
@@ -353,32 +393,31 @@ impl Judgment {
 }
 
 impl StatementJudgment {
-    /// `[2] code equal (1 fact); no compiled difference in its bodies`, or the compare results
-    /// and then one line for each body with a compiled difference.
+    /// `[2] 3 bodies: 2 with equal compiled code, 1 with a compiled difference:` and one line
+    /// for each body; `[2] no code: …` for a statement with no pair in Rust code.
     fn lines(&self) -> Vec<String> {
-        let compare: Vec<String> = self
-            .compare
-            .iter()
-            .map(|(name, count)| format!("{name} ({count} fact{})", if *count == 1 { "" } else { "s" }))
-            .collect();
-        let compare = if compare.is_empty() {
-            "no fact of the compiled level".to_string()
-        } else {
-            compare.join(", ")
-        };
-        let head = if self.bodies.is_empty() {
-            format!("  [{}] {compare}; no compiled difference in its bodies", self.number)
-        } else {
-            format!(
-                "  [{}] {compare}; compiled differences in {} bod{}:",
+        let count = self.equal.len() + self.bodies.len();
+        let head = match (self.code, count) {
+            (false, _) => format!("  [{}] no code: no pair of the statement is in Rust code", self.number),
+            (true, 0) => format!("  [{}] no body: no pair of the statement is in a body or holds one", self.number),
+            (true, _) => format!(
+                "  [{}] {count} bod{}: {} with equal compiled code, {} with a compiled difference",
                 self.number,
-                self.bodies.len(),
-                if self.bodies.len() == 1 { "y" } else { "ies" }
-            )
+                if count == 1 { "y" } else { "ies" },
+                self.equal.len(),
+                self.bodies.len()
+            ),
         };
-        std::iter::once(head)
-            .chain(self.bodies.iter().map(|body| format!("      {body}")))
-            .collect()
+        let equal = self.equal.iter().map(|body| format!("      equal: {body}"));
+        let differs = self.bodies.iter().flat_map(|body| {
+            let mut lines = body.lines();
+            let first = lines.next().map(|line| format!("      differs: {line}"));
+            first
+                .into_iter()
+                .chain(lines.map(|line| format!("      {line}")))
+                .collect::<Vec<String>>()
+        });
+        std::iter::once(head).chain(equal).chain(differs).collect()
     }
 }
 
@@ -388,11 +427,16 @@ impl TreeDifference {
         let statements: Vec<String> = self.statements.iter().map(|number| format!("[{number}]")).collect();
         match self.class {
             CauseClass::Indirect => format!(
-                "  indirect: `{}` ({}): possible cause {} ({})",
+                "  indirect: `{}` ({}): possible cause {} ({}){}",
                 self.body,
                 self.place,
                 statements.join(", "),
-                self.by
+                self.by,
+                if self.line.is_empty() {
+                    String::new()
+                } else {
+                    format!("; {}", self.line)
+                }
             ),
             CauseClass::Build => format!("  no cause in the source: `{}` ({}): {}", self.body, self.place, self.by),
             CauseClass::Direct | CauseClass::Unknown => format!("  ! map check mismatch: `{}` ({}): {}", self.body, self.place, self.by),
@@ -453,6 +497,13 @@ mod tests {
                     difference("shop::wide", lines(false, 30, 32), CauseClass::Direct, &["f3"]),
                     difference("shop::held", lines(false, 52, 54), CauseClass::Direct, &["f4"]),
                 ],
+                // A body with equal compiled code that the pair of statement 2 is inside.
+                equal: vec![crate::causes::EqualBody {
+                    body: "shop::kept".into(),
+                    place: "src/lib.rs:8".into(),
+                    places: vec![lines(false, 8, 12)],
+                    proof: "equal MIR text at n1 after rename-map".into(),
+                }],
                 ..CompiledCauses::default()
             }),
             ..StepReport::default()
@@ -461,26 +512,31 @@ mod tests {
             PairPlaces {
                 statements: vec![1],
                 places: vec![lines(true, 4, 4), lines(false, 4, 4)],
+                copy: false,
             },
             PairPlaces {
                 statements: vec![2],
                 places: vec![lines(false, 9, 11)],
+                copy: false,
             },
             // A pair that shares lines with the body of `shop::wide`, and neither holds it nor
             // is inside it.
             PairPlaces {
                 statements: vec![3],
                 places: vec![lines(false, 31, 40)],
+                copy: false,
             },
             // A pair that holds the body of `shop::held` (an added impl with the body).
             PairPlaces {
                 statements: vec![4],
                 places: vec![lines(false, 50, 60)],
+                copy: false,
             },
         ];
         let judgment = Judge {
             report: &report,
             pairs: &pairs,
+            statements: &[1, 2, 3, 4, 5],
         }
         .judgment()
         .unwrap_or_default();
@@ -494,14 +550,17 @@ mod tests {
                 (CauseClass::Direct, vec![4])
             ]
         );
-        assert_eq!(judgment.statements[0].compare, BTreeMap::from([("code different".to_string(), 1)]));
-        assert_eq!(judgment.statements[1].compare, BTreeMap::from([("code equal".to_string(), 1)]));
         let text = judgment.lines();
-        assert!(
-            text.iter()
-                .any(|line| line == "  [2] code equal (1 fact); no compiled difference in its bodies"),
-            "{text:?}"
-        );
+        let wanted = [
+            "  [1] 1 body: 0 with equal compiled code, 1 with a compiled difference",
+            "  [2] 1 body: 1 with equal compiled code, 0 with a compiled difference",
+            "      equal: `shop::kept` (src/lib.rs:8): equal MIR text at n1 after rename-map",
+            "  [3] no body: no pair of the statement is in a body or holds one",
+            "  [5] no code: no pair of the statement is in Rust code",
+        ];
+        assert!(wanted.iter().all(|line| text.iter().any(|found| found == line)), "{text:?}");
+        // Negative: no line counts facts.
+        assert!(!text.iter().any(|line| line.contains(" fact")), "{text:?}");
         assert!(
             text.iter()
                 .any(|line| line.starts_with("  indirect: `shop::bill` (src/lib.rs:20): possible cause [1]"))
@@ -517,6 +576,7 @@ mod tests {
             Judge {
                 report: &phase1,
                 pairs: &pairs,
+                statements: &[1],
             }
             .judgment()
             .is_none()
@@ -532,7 +592,13 @@ mod tests {
             }),
             ..StepReport::default()
         };
-        Judge { report: &report, pairs }.judgment().unwrap_or_default()
+        Judge {
+            report: &report,
+            pairs,
+            statements: &[1, 2],
+        }
+        .judgment()
+        .unwrap_or_default()
     }
 
     #[test]
@@ -542,10 +608,12 @@ mod tests {
             PairPlaces {
                 statements: vec![1],
                 places: vec![lines(true, 10, 20)],
+                copy: false,
             },
             PairPlaces {
                 statements: vec![2],
                 places: vec![lines(false, 30, 30)],
+                copy: false,
             },
         ];
         let removed = difference("shop::b::<impl shop::a::Cart>::make", lines(true, 11, 13), CauseClass::Direct, &[]);
@@ -577,6 +645,7 @@ mod tests {
         let pairs = [PairPlaces {
             statements: vec![1],
             places: vec![lines(false, 3, 3)],
+            copy: false,
         }];
         let size = difference("shop::size", lines(false, 2, 4), CauseClass::Direct, &[]);
         // `total` names `step`, which names `size`: the walk goes through `step`.

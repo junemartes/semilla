@@ -72,14 +72,28 @@ step 0  "the change"
     [2] replace { a + b } => { add(a, b) }  (changed -1 +1)
   remaining diff: 0 hunk(s), 0 of 6 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
-    [1] code different (1 fact); compiled differences in 1 body:
-        `shop::add` (src/lib.rs:5): graph added: 3 points, 2 arrows
-    [2] code different (2 facts); compiled differences in 1 body:
-        `shop::total` (src/lib.rs:1): graph changes: +1 call, −1 check, −1 panic, +2 arrows, −3 arrows; MIR changes
+    [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `shop::add` (src/lib.rs:5): graph added: 3 points, 2 arrows
+              + entry (src/lib.rs:5)
+              + arrow entry (src/lib.rs:5) → call `core::num::<impl u32>::saturating_add` (src/lib.rs:6)
+              + call `core::num::<impl u32>::saturating_add` (src/lib.rs:6)
+              + arrow call `core::num::<impl u32>::saturating_add` (src/lib.rs:6) → return (src/lib.rs:7) (return)
+              + return (src/lib.rs:7)
+    [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `shop::total` (src/lib.rs:1): graph changes: +1 call, −1 check, −1 panic, +2 arrows, −3 arrows; MIR changes
+              + call `shop::add` (src/lib.rs:2)
+              + arrow call `shop::add` (src/lib.rs:2) → return (src/lib.rs:3) (return)
+              − check `overflow: a + b` (src/lib.rs:-2)
+              − arrow check `overflow: a + b` (src/lib.rs:-2) → return (src/lib.rs:-3) (ok)
+              − arrow check `overflow: a + b` (src/lib.rs:-2) → panic `overflow` (src/lib.rs:-2) (fail)
+              − panic `overflow` (src/lib.rs:-2)
+              + arrow entry (src/lib.rs:1) → call `shop::add` (src/lib.rs:2)
+              − arrow entry (src/lib.rs:-1) → check `overflow: a + b` (src/lib.rs:-2)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
   map check: 2 compiled difference(s): 2 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-result: accepted · 1 step · 0 facts · 0 claims
+result: accepted · 1 step · 2 statements
 
 ~ workspace   (2 other)
 └─ ~ crate shop   (2 other)

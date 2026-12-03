@@ -744,6 +744,7 @@ pub(crate) fn apply(input: &crate::StepInput, outcome: &mut crate::StepOutcome) 
         })
         .collect();
     let compiled = CompiledCauses {
+        equal: TreeEqual { outcome }.bodies(),
         differences,
         ..CompiledCauses::default()
     };
@@ -849,6 +850,51 @@ fn compiled_change(
             && verdicts
                 .get(&body.name)
                 .is_some_and(|list| list.iter().any(|(_, verdict)| matches!(verdict, crate::equiv::Verdict::MirChanges(_)))))
+}
+
+/// [R140-2] The bodies with equal compiled code at the pairs of a tree intent file.
+struct TreeEqual<'a> {
+    outcome: &'a crate::StepOutcome,
+}
+
+impl TreeEqual<'_> {
+    /// Each body with equal compiled code that a pair of a statement is inside, with its
+    /// proof. Empty for a step with no tree intent file.
+    fn bodies(&self) -> Vec<semilla_core::causes::EqualBody> {
+        let outcome = self.outcome;
+        let Some(pairs) = &outcome.report.tree_pairs else {
+            return Vec::new();
+        };
+        let stated: Vec<&semilla_core::treejudge::PairPlaces> = pairs.iter().filter(|pair| !pair.statements.is_empty()).collect();
+        outcome
+            .bodies
+            .iter()
+            .filter(|body| !compiled_change(body, &outcome.bodies, &outcome.verdicts))
+            .filter(|body| stated.iter().any(|pair| pair.inside(&body.places)))
+            .map(|body| semilla_core::causes::EqualBody {
+                body: body.name.clone(),
+                place: body
+                    .span
+                    .as_ref()
+                    .map_or_else(|| "no place".to_string(), |(file, line)| format!("{file}:{line}")),
+                places: body.places.clone(),
+                proof: self.proof(body),
+            })
+            .collect()
+    }
+
+    /// The proof of a body with equal compiled code: the result of the equivalence check, else
+    /// the normal form whose texts are equal.
+    fn proof(&self, body: &crate::BodyComparison) -> String {
+        if let Some(list) = self.outcome.verdicts.get(&body.name) {
+            return crate::equiv::joined(list, true, false);
+        }
+        match &body.status {
+            crate::BodyStatus::Equal { level, proof } if proof.is_empty() => format!("equal MIR text at {level}"),
+            crate::BodyStatus::Equal { level, proof } => format!("equal MIR text at {level} after {}", proof.join(", ")),
+            _ => String::new(),
+        }
+    }
 }
 
 /// The data of the part "what it causes" of the statements of a step.

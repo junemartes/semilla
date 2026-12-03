@@ -159,6 +159,14 @@ impl Summary<'_> {
         // `not checked` for each fact.
         let facts = report.facts_text();
         let steps = report.steps.len();
+        // [R140-2] A change set whose steps each have a tree intent file counts statements.
+        let tree: Option<usize> = (!report.steps.is_empty())
+            .then(|| report.steps.iter().map(|step| step.tree.as_ref().map(|form| form.statements.len())).sum())
+            .flatten();
+        let counts = tree.map_or_else(
+            || format!("{facts} · {claims}"),
+            |count| format!("{count} statement{}", if count == 1 { "" } else { "s" }),
+        );
         let mut text = match self.note {
             // A4.3: the result of the checked steps, then the steps with no check and the cause.
             Some(note) if !note.ran => {
@@ -174,14 +182,11 @@ impl Summary<'_> {
             }
             // A4.2: the result ran the changed build code.
             Some(note) => format!(
-                "result: {verdict} · {steps} step{} · {facts} · {claims} · {}",
+                "result: {verdict} · {steps} step{} · {counts} · {}",
                 if steps == 1 { "" } else { "s" },
                 note.tag_text()
             ),
-            None => format!(
-                "result: {verdict} · {steps} step{} · {facts} · {claims}",
-                if steps == 1 { "" } else { "s" }
-            ),
+            None => format!("result: {verdict} · {steps} step{} · {counts}", if steps == 1 { "" } else { "s" }),
         };
         if let Some(open) = report.after_commit.as_ref() {
             text = text.replacen(

@@ -143,6 +143,20 @@ pub struct CompiledCauses {
     /// Semilla, so the map of the full run can differ from the map of pass A.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub false_statements: Vec<String>,
+    /// [R140-2] For a step with a tree intent file: each body with equal compiled code that a pair
+    /// of a statement is inside, with its proof.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub equal: Vec<EqualBody>,
+}
+
+/// [R140-2] A body with equal compiled code at the pairs of a tree intent file.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EqualBody {
+    pub body: String,
+    pub place: String,
+    pub places: Vec<crate::treejudge::Lines>,
+    /// The proof: `equal MIR text`, or the result of the equivalence check.
+    pub proof: String,
 }
 
 impl CompiledCauses {
@@ -317,6 +331,7 @@ mod tests {
                 text: "the entry f1 is \"syntax only\"".into(),
             }],
             false_statements: vec!["a1".into()],
+            equal: Vec::new(),
         };
         let lines = unknown.lines(true, "semilla expand --step 0");
         assert!(lines[0].ends_with("0 with no cause in the source; 1 mismatch(es)"), "{lines:?}");

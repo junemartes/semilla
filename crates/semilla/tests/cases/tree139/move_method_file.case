@@ -98,16 +98,24 @@ step 0  "the change"
     [1] move { pub fn double(&self) -> u32 { … } } to file "src/extra.rs" after { pub fn …  (moved 3)
   remaining diff: 0 hunk(s), 0 of 8 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
-    [1] code equal (1 fact); no compiled difference in its bodies
+    [1] 1 body: 1 with equal compiled code, 0 with a compiled difference
+        equal: `shop::extra::<impl shop::Cart>::double` (src/extra.rs:6): equivalent (proved by equal MIR)
   map check: 0 compiled difference(s): 0 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-result: accepted · 1 step · 0 facts · 0 claims
+result: accepted · 1 step · 1 statement
+  ! spotlight (step 0): inactive code: shop::Cart::double (no checked configuration compiles `shop::Cart::double`)
+  ! pair: `shop::Cart::double` (removed) and `shop::extra::crate::Cart::double` (added) are 100% similar: they can be one item with a new place and a second change. Semilla does not derive one item: no name map of the step has this pair
+      if the two items are really different, run `semilla pair refuse 'shop::Cart::double' 'shop::extra::crate::Cart::double' --reason "…"` (in a replay plan: add it to `refusals`)
 
-~ workspace   (1 changed)
-└─ ~ crate shop   (1 changed)
-   └─ ~ mod extra   (1 changed)
-      └─ ~ crate   (1 changed)
-         └─ ~ Cart   (1 changed)
-            └─ → double → fn double   [move]
+~ workspace   (1 changed · 2 other)
+└─ ~ crate shop   (1 changed · 2 other)
+   ├─ ~ struct Cart   (1 other)
+   │  └─ − fn double
+   └─ ~ mod extra   (1 changed · 1 other)
+      ├─ ~ crate   (1 other)
+      │  └─ ~ Cart   (1 other)
+      │     └─ + fn double
+      └─ ~ Cart>   (1 changed)
+         └─ → double → double   [move]
 

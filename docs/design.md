@@ -16932,3 +16932,46 @@ The count of the compiled differences of each pull request does not change: the 
 - The judgment in bodies and compiled differences, not in facts; the spotlights by statement and body; the result line in statements.
 - The change tree of `verify` from the intent file.
 - A judgment line for a statement with no pair; an error for `semilla fact` on a tree step; the public API line by the compiler.
+
+## 140. Integration part 2c: the pairs of the bodies from the intent file, and the judgment in bodies
+
+Date: 2026-12-03.
+
+**The defect of part 2b.** Under a tree step, pass B paired the old and the new body of an item by the rename rule and the similarity rule of Semilla. Two functions that swap their names were paired by name, and the two bodies differed. The judgment of a statement counted the facts of the typed check ("code different (9 facts)").
+
+### 140.1 The definitions as built
+
+1. [R140-1] **Under a tree step, the pair of two bodies comes from the pairs** (`semilla_core::treebodies`).
+   - The place of a body is the place of its item: the lines of the outermost macro call for a body that a macro makes, else the lines of the span of its definition, from the records of the driver.
+   - The pair of a body on one side is the pair of the mapping (each pair, the kept pairs too) whose places on that side share the most lines with the place of the body. With two such pairs, the smaller one wins; with two of equal size, a pair that is not a copy wins.
+   - The old bodies and the new bodies of one pair are one body when they have the same name; the others pair in the order of their places.
+   - An old body of a pair with no new body is removed, also when a new body of a different pair has its name: the rename map of the compare gives it a name that no new body has, and its result keeps its old name.
+   - The app gives the oracle the pairs of each tree step (`put_tree_pairs`). The rename map of each compare of the step is the map of the pairs (`BodyOracle::tree_renames`); the verify core puts it into the renames of the step, so the compare, the graphs, and the equal-MIR checks read the same map. The search for a derived identity, the rule of moved impl blocks, and the rule of renamed impl blocks do not run for a tree step.
+   - The places of an old body in the merge of the comparisons have the name that the rename map gives the body.
+2. [R140-2] **The judgment of a statement is stated in bodies and compiled differences.**
+   - The line of a statement: `[N] K bodies: E with equal compiled code, D with a compiled difference`, then one line `equal: BODY (PLACE): PROOF` for each body with equal compiled code that a pair of the statement is inside, and one line `differs: BODY (PLACE): GRAPH LINE` for each body whose compiled difference belongs to the statement, with the lines of its changed graph and of its equivalence check below it.
+   - The proof of an equal body is the result of the equivalence check (`equivalent (proved by equal MIR)`), else `equal MIR text at LEVEL`. The verify core keeps these bodies (`CompiledCauses::equal`); it reads the pairs of the step from the oracle (`BodyOracle::tree_pairs`).
+   - A statement whose pairs are in no body and hold none: `[N] no body: …`. A statement with no pair in Rust code: `[N] no code: …`. A statement that writes only comments and docs (`comment`, `text`, `doc`) has no pair for the judgment: its pairs are never the place of a compiled difference and never a cause.
+   - The line of an indirect difference has the graph line of its body.
+   - "N facts" does not show. The result line of a change set whose steps each have a tree intent file counts the statements: `result: accepted · 1 step · 3 statements`.
+
+### 140.2 The cases
+
+The group `tree140/` (each accepted, each with the command `verify`). The result on the binary of part 2b is in parentheses.
+- Definition 1: `swap_and_edit` (two functions swap their names, one changes: only the changed body differs, and the caller has the changed callee; part 2b: three bodies differ), `method_other_impl` (an associated function moves to a different impl and gets a new name: one body, equal compiled code; part 2b: a removed and an added body), `copy_then_change` (a copy: an added body of the copy statement, the source keeps its pair; the same), `equal_bodies_removed` (two functions with equal bodies, one removed: the removed body in the remove statement; the same).
+- Definition 2: `three_bodies_one_differs` (a rename over three bodies and an edit in one: two equal bodies in the rename, one difference in the rewrite; part 2b: `code equal (1 fact)`), `unsafe_moved` (a move carries a function with an `unsafe` block: one equal body in the move; part 2b: `code equal (1 fact)`).
+- The tree139 controls `swap_names`, `rename_and_edit`, and `move_method_file` change their texts: `swap_names` has no compiled difference; `rename_and_edit` has the caller as a difference of the rename (its callee changes).
+
+### 140.3 Limits
+
+- A copy is an added body. The compare of the copy with its source needs one old body for two new bodies, and the rename map of the compare has one new name for each old name.
+- A body with no place in the records, or with no pair that shares a line with its place, keeps its name in the compare.
+- The numbers of the statements come from the frame of the review view (`[N]` at the start of a line): the library gives no list of the statements.
+- Semilla's own syntax diff still runs for a tree step: it makes the facts of the typed check, the spotlights, and the change tree of `verify`. The judgment reads none of these facts, except the entries of the cause rules for a changed definition with no compiled difference of its own (definition 4 of part 2c, not built).
+
+### 140.4 The next parts
+
+- Definition 3 (a spotlight names its statement and its body), definition 4 (the cause of a changed type or field by a definition range from the records), definition 5 (the change tree of `verify` from the intent file), definition 6 (the class "build input" for an environment variable of the build), and definition 7 (no syntax match of Semilla under a tree step).
+- The three defects of the judgment from the move of the old cases: each reason of an indirect difference gives its own statement; a link of the chain with no pair passes on its causes; (the first one, a pair with no code, is in R140-2).
+- The facts of the compiled level that no reader of a tree step prints yet: the spotlights and the lines of a changed macro expansion.
+- The public API line of a statement; an error for `semilla fact` on a tree step.
