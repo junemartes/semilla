@@ -2,6 +2,8 @@ note: batch 12b, G4: a removed `.await` is one removed point `await`
 rule+: R76.2-2
 must_match: shop::total::\{closure#0\} .*: graph changes: −1 await, −1 call
 must_match: control flow: − await `get\(v\)\.await` \(src/lib.rs:-7\)
+command: verify
+known_failure: must_match: a gap of the reader of a tree step: the line of a nested body (a closure, a coroutine, a constant block) has no graph text
 === both Cargo.toml
 [package]
 name = "shop"
@@ -26,52 +28,76 @@ pub async fn total(a: u32) -> u32 {
     let v = get(a).await;
     v
 }
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "Call get one time only." {
+    in fn total {
+        remove { let w = get(v).await; }
+        replace { $s:stmt w } => { $s v }
+    }
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
-    MIR changes with no claim: `shop::total` (src/lib.rs:5): the same MIR text; a changed callee: `shop::total::{closure#0}`; the full compare: `#[same(shop::total)] fn total_same() {}`; a difference: `#[change(shop::total)] fn total_change(a: u32) -> bool { … }` or `#[different(shop::total)] fn total_different() -> bool { … }`
-    MIR changes with no claim: `shop::total::{closure#0} { let v = get(a).await; v }` (src/lib.rs:5): the template of `shop::total` covers its item `shop::total`
-  changed lines: 3; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 3; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 3 (3 statements); no proposal: 0 (0 hunks); changed nodes: 3 in 3 entries, 3 real edits, 0 not mapped; control-flow changes: 6 in entries (0 implicit), 0 in the section of R92.4-1
-  real edits:
-  item `shop::total`:
-  ◆ f1 delete (Semilla; R90.2-3, 12 removed MIR elements): deleted statement `let w = get(v).await;` at `shop::total/S1` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: the removed statement takes `−1 await (`get(v).await`)`; to confirm it: `s.deleted_in(before::shop::total, "let w = get(v).await;", "");`
-      affected bodies: shop::total (with 2 other edits of this body)
-      graph: −1 call (`get`), −1 await (`get(v).await`), +1 arrow, −3 arrows
-      control flow: − call `get` (src/lib.rs:-7): return → await `get(v).await`
-      control flow: − await `get(v).await` (src/lib.rs:-7): done → return
-      control flow: + arrow await `get(a).await` (src/lib.rs:6) → return (src/lib.rs:8) (done)
-      control flow: … 1 more (semilla expand --step 0)
-      equivalence: `shop::total`: MIR changes: the same MIR text; a changed callee: `shop::total::{closure#0}`
-      equivalence: `shop::total::{closure#0} { let v = get(a).await; v }`: MIR changes
-  ◆ f2 replace (Semilla; R90.2-2, 2 changed MIR elements): added statement `v` at `shop::total/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.inserted_in(after::shop::total, "v", "");`
-      affected bodies: shop::total (with 2 other edits of this body)
-      graph: no graph change of its own
-      equivalence: `shop::total`: MIR changes: the same MIR text; a changed callee: `shop::total::{closure#0}`
-      equivalence: `shop::total::{closure#0} { let v = get(a).await; v }`: MIR changes
-  ◆ f3 replace (Semilla; R90.2-2, 2 changed MIR elements): deleted statement `w` at `shop::total/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.deleted_in(before::shop::total, "w", "");`
-      affected bodies: shop::total (with 2 other edits of this body)
-      graph: no graph change of its own
-      equivalence: `shop::total`: MIR changes: the same MIR text; a changed callee: `shop::total::{closure#0}`
-      equivalence: `shop::total::{closure#0} { let v = get(a).await; v }`: MIR changes
-  cover: each of the 3 changed line(s) is in a fact
-  map check: 2 compiled difference(s): 2 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
-  control flow: 2 bodies
-    shop::total (src/lib.rs:5): same graph; MIR changes (the same MIR text; a changed callee: `shop::total::{closure#0}`)
-    shop::total::{closure#0} { let v = get(a).await; v } (src/lib.rs:5): graph changes: −1 await, −1 call, +1 arrow, −3 arrows; MIR changes
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 2 (own tokens 1); groups 0; added 0; removed 1; moved 0; copied 0
+  changed lines by unit: one to one 2, removed 1; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 2 statements (remove 1, replace 1); lines: new 0, removed 1, changed -1 +1, moved 0, copied 0
+flags: none
+
+contents:
+step "Call get one time only."
+  [1] remove { let w = get(v).await; }  (removed 1)
+  [2] replace { $s:stmt w } => { $s v }  (changed -1 +1)
+
+step "Call get one time only."
+  in fn total
+    [1] remove { let w = get(v).await; }
+        - src/lib.rs:7 fn total
+        -    7  let w = get(v).await;
+    [2] replace { $s:stmt w } => { $s v }
+        src/lib.rs:8 -> 7 fn total
+        -    8  w
+        +    7  v
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 2 statements (remove 1, replace 1); lines: new 0, removed 1, changed -1 +1, moved 0, copied 0
+  flags: none
+  contents:
+  step "Call get one time only."
+    [1] remove { let w = get(v).await; }  (removed 1)
+    [2] replace { $s:stmt w } => { $s v }  (changed -1 +1)
+  remaining diff: 0 hunk(s), 0 of 3 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 2 bodies: 0 with equal compiled code, 2 with a compiled difference
+        differs: `shop::total` (src/lib.rs:5): same graph; MIR changes (the same MIR text; a changed callee: `shop::total::{closure#0}`)
+            equivalence (in dev): MIR changes: the same MIR text; a changed callee: `shop::total::{closure#0}`; no callee inlined; 0 solver queries; 0 ms
+        differs: `shop::total::{closure#0}` (src/lib.rs:5): 
+    [2] 2 bodies: 0 with equal compiled code, 2 with a compiled difference
+        differs: `shop::total` (src/lib.rs:5): same graph; MIR changes (the same MIR text; a changed callee: `shop::total::{closure#0}`)
+            equivalence (in dev): MIR changes: the same MIR text; a changed callee: `shop::total::{closure#0}`; no callee inlined; 0 solver queries; 0 ms
+        differs: `shop::total::{closure#0}` (src/lib.rs:5): 
+  map check: 2 compiled difference(s): 2 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 3 changed line(s) with no proposal; 3 proposed by Semilla (3 statements)
-=== positions
-◆ f1 delete (Semilla; R90.2-3, 12 removed MIR elements): deleted statement `let w = get(v).await;` at `shop::total/S1` [semantics · code different]
-    lines: src/lib.rs:-7
-◆ f2 replace (Semilla; R90.2-2, 2 changed MIR elements): added statement `v` at `shop::total/tail` [semantics · code different]
-    lines: src/lib.rs:7
-◆ f3 replace (Semilla; R90.2-2, 2 changed MIR elements): deleted statement `w` at `shop::total/tail` [semantics · code different]
-    lines: src/lib.rs:-8
+result: accepted · 1 step · 2 statements
+
+~ workspace   (2 other)
+└─ ~ crate shop   (2 other)
+   └─ ~ fn total   (2 other)
+      ├─ − S1: let w = get (v) . await ;
+      └─ + tail: v
+

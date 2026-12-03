@@ -2,6 +2,7 @@ note: G2: a binary target gets a new name; its files do not change: the units of
 rule+: R72.1-1
 must_not_match: expansion added
 must_not_match: expansion removed
+command: verify
 === old Cargo.toml
 [package]
 name = "shop"
@@ -31,44 +32,72 @@ fn main() {
     println!("{}", shop::total(&v));
     assert_eq!(shop::total(&v), 6);
 }
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "Rename the binary target to toolbox." {
+    file "Cargo.toml" changed
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed bodies: 0 equal MIR, 0 explained by claims, 3 MIR changes with no claim
-    MIR changes with no claim: `tool::{test-harness-main}` (no place): no result of the equivalence check; no template: the item is in the crate `tool`, which is not a library of the workspace (a test, a bench, an example, or a binary target)
-    MIR changes with no claim: `toolbox::main` (src/main.rs:1): no template: the item is in a binary target, and the intent crate links the libraries only (design 78)
-    MIR changes with no claim: `toolbox::{test-harness-main}` (no place): no result of the equivalence check; no template: `toolbox` is no item of the syntax tree and no definition of the name record (a body that the compiler makes)
-  changed lines: 2; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); changed nodes: 0 in 2 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 32 in the section of R92.4-1
-  real edits:
-  file `Cargo.toml`:
-  ◆ f2 replace (Semilla; R90.3-2, a file edit (no tree)): Cargo.toml: bin [{ name = "tool", path = "src/main.rs" }] → [{ name = "toolbox", path = "src/main.rs" }] [manifest · no code]
-      proposed by Semilla, not confirmed by the agent: a spotlight: a build setting (profile, patch, features, lints, or a target table); to confirm it: `s.reason_for("Cargo.toml:bin", "");`
-      ! spotlight: a build setting (profile, patch, features, lints, or a target table); it needs a reason: --reason 'Cargo.toml:bin=…'
-  compiled code that changes with no edit:
-  body `toolbox::main` (src/main.rs:1): graph: +1 body, +7 calls (3 implicit), +1 alignment check (implicit), +1 null pointer check (implicit), +2 panics (1 implicit), +1 construct (`{}`, implicit), +1 branch (`assert_eq!(shop::total(&v), 6)`, implicit), +1 drop (`v: alloc::vec::Vec<u32>`), +1 return, +16 arrows (10 implicit) (no entry: no changed node, R98.4-1)
-      control flow: + entry (src/main.rs:1): → call `Box::<[u32; 3]>::new_uninit`
-      control flow: + call `Box::<[u32; 3]>::new_uninit` (src/main.rs:2): return → check `alignment: [$($x),+]`
-      control flow: + check `alignment: [$($x),+]` (src/main.rs:2): ok → check `null pointer: [$($x),+]`, fail → panic `vec![1, 2, 3]`
-  transformations:
-  item `shop (bin "tool")::main`:
-  ◆ f1 move (Semilla; R90.2-5, the pair check holds; equal code (R104.1-3): the compiled code of 1 body(ies) is equal under the name map): moved `shop (bin "tool")::main` → `shop (bin "toolbox")::main` [move · code equal]
-      proposed by Semilla, not confirmed by the agent: a move whose check holds, with each use; to refuse it: `semilla pair refuse shop (bin "tool")::main shop (bin "toolbox")::main --reason '…'` (R104.3-4); pair chosen by Semilla: `shop (bin "tool")::main` → `shop (bin "toolbox")::main` (by similarity)
-  cover: each of the 2 changed line(s) is in a fact
-  map check: 2 compiled difference(s): 0 direct, 0 indirect, 2 with no cause in the source; 0 mismatch(es)
-    no cause in the source: `tool::{test-harness-main}` (no place): a manifest, a lock file, or a tool chain file changes (f2)
-    no cause in the source: `toolbox::{test-harness-main}` (no place): a manifest, a lock file, or a tool chain file changes (f2)
-  control flow: 3 bodies
-    tool::{test-harness-main} (no place): no graph data: a record of the driver has no graph; no edit in the body
-    toolbox::main (src/main.rs:1): graph added: 16 points, 16 arrows (in dev; 1 more result(s) in other configurations: semilla expand --step 0); no edit in the body
-    toolbox::{test-harness-main} (no place): no graph data: a record of the driver has no graph; no edit in the body
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 0 (own tokens 0); groups 0; added 0; removed 0; moved 0; copied 0
+  changed lines by unit: none; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 1 statements (file changed 1); lines: new 0, removed 0, changed -1 +1, moved 0, copied 0
+flags: none
+
+contents:
+step "Rename the binary target to toolbox."
+  [1] "Cargo.toml" changed  (changed -1 +1)
+
+step "Rename the binary target to toolbox."
+  [1] "Cargo.toml" changed
+      Cargo.toml
+           5  
+           6  [[bin]]
+      -    7  name = "tool"
+      +    7  name = "toolbox"
+           8  path = "src/main.rs"
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 1 statements (file changed 1); lines: new 0, removed 0, changed -1 +1, moved 0, copied 0
+  flags: none
+  contents:
+  step "Rename the binary target to toolbox."
+    [1] "Cargo.toml" changed  (changed -1 +1)
+  remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] no code: no pair of the statement is in Rust code
+  map check: 4 compiled difference(s): 0 in a statement, 0 indirect, 2 with no cause in the source; 2 mismatch(es)
+    ! map check mismatch: `tool::main` (src/main.rs:1): the compiled level finds an edit in the body, and no pair of the intent file is inside the body or holds it
+    no cause in the source: `tool::{test-harness-main}` (no place): a manifest, a lock file, or a tool chain file changes
+    ! map check mismatch: `toolbox::main` (src/main.rs:1): the compiled level finds an edit in the body, and no pair of the intent file is inside the body or holds it
+    no cause in the source: `toolbox::{test-harness-main}` (no place): a manifest, a lock file, or a tool chain file changes
+    spotlight: a build setting (profile, patch, features, lints, or a target table) (Cargo.toml:7-7, old Cargo.toml:7-7); no pair of a statement is at its place
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 2 proposed by Semilla (1 statement)
-=== positions
-◆ f2 replace (Semilla; R90.3-2, a file edit (no tree)): Cargo.toml: bin [{ name = "tool", path = "src/main.rs" }] → [{ name = "toolbox", path = "src/main.rs" }] [manifest · no code]
-    lines: Cargo.toml:7, Cargo.toml:-7
-◆ f1 move (Semilla; R90.2-5, the pair check holds; equal code (R104.1-3): the compiled code of 1 body(ies) is equal under the name map): moved `shop (bin "tool")::main` → `shop (bin "toolbox")::main` [move · code equal]
-    no position
+result: accepted · 1 step · 1 statement
+  ! pair: `shop (bin "tool")::main` (removed) and `shop (bin "toolbox")::main` (added) are 100% similar: they can be one item with a new place and a second change. Semilla does not derive one item: no name map of the step has this pair
+      if the two items are really different, run `semilla pair refuse 'shop (bin "tool")::main' 'shop (bin "toolbox")::main' --reason "…"` (in a replay plan: add it to `refusals`)
+
+~ workspace   (3 other)
+├─ ~ crate shop (bin "tool")   (1 other)
+│  └─ − fn main
+├─ ~ crate shop (bin "toolbox")   (1 other)
+│  └─ + fn main
+└─ ~ files   (1 other)
+   └─ ~ Cargo.toml
+

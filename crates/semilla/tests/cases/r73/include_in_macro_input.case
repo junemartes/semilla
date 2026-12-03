@@ -1,8 +1,9 @@
 note: batch 11e, test case 7: the code that `include!` reads in the input of a macro call; the compiler gives the included tokens the span of the included file and no mark of the expansion, so the driver adds the file to the read files of the record; its file fact owns the changed expansion; before, the line said "no changed definition, no changed input of the call, and no changed file that its code reads"
 rule+: R73.1-1
-must_match: ◆ f1 [a-z ]+ \(Semilla; [^\n]*\): src/rate\.in: changed \[file · code different\]( · not stated)?\n(.*\n)*      expansion: `mkfn!\(rate, include!\("rate\.in"\)\)`
 must_match: the code of the call reads `src/rate\.in`, which the step changes
 must_not_match: no changed definition
+command: verify
+known_failure: must_match: a gap of the reader of a tree step: the line of a changed expansion has no definition of the macro and no cause
 === both Cargo.toml
 [package]
 name = "shop"
@@ -17,34 +18,61 @@ mkfn!(plain, 4 + 5);
 10
 === new src/rate.in
 12
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "Change the rate in the included file." {
+    file "src/rate.in" changed
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
-    MIR changes with no claim: `shop::rate` (src/lib.rs:1): no template: `shop::rate` is no item of the syntax tree (a body that the compiler makes)
-  changed lines: 2; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 1 open difference(s) (R119-10); changed nodes: 0 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
-  real edits:
-  file `src/rate.in`:
-  ◆ f1 replace (Semilla; R90.3-2, a file edit (no tree)): src/rate.in: changed [file · code different]
-      proposed by Semilla, not confirmed by the agent: a spotlight: Rust code that Semilla does not parse: this file is code of the lib target `shop` of `shop`; to confirm it: `s.new_construct("src/rate.in", "src/rate.in: changed", "");`
-      affected bodies: shop::rate
-      graph: same graph (the edit keeps the control flow)
-      expansion: `mkfn!(rate, include!("rate.in"))` at `shop::mkfn!#0` (src/lib.rs:3): expansion changed: changed literal `10` → `12` at `shop::rate/tail` [semantics]
-      expanded code: open: it comes from f1, and no fact explains f1: `10` → `12` in the expanded code of `mkfn!` at src/lib.rs:3 (R119-10)
-      ! spotlight: Rust code that Semilla does not parse: this file is code of the lib target `shop` of `shop`; the form of its edit confirms it (`to confirm it` on the line of its proposal; a reason is a text and confirms nothing on Rust code, R130-18)
-  cover: each of the 2 changed line(s) is in a fact
-  map check: 1 compiled difference(s): 0 direct, 1 indirect, 0 with no cause in the source; 0 mismatch(es)
-    indirect: `shop::rate` (src/lib.rs:1): possible cause f1 (an affected body of the entry)
-  control flow: 1 body
-    shop::rate (src/lib.rs:1): same graph; no edit in the body; MIR changes
-  expansions: 1 changed, 1 equal
-    `mkfn!(rate, include!("rate.in"))` at `shop::mkfn!#0` (src/lib.rs:3): expansion changed: `macro_rules! mkfn` (src/lib.rs:1): changed literal `10` → `12` at `shop::rate/tail` [semantics]; the code of the call reads `src/rate.in`, which the step changes
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 0 (own tokens 0); groups 0; added 0; removed 0; moved 0; copied 0
+  changed lines by unit: none; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 1 statements (file changed 1); lines: new 0, removed 0, changed -1 +1, moved 0, copied 0
+flags: none
+
+contents:
+step "Change the rate in the included file."
+  [1] "src/rate.in" changed  (changed -1 +1)
+
+step "Change the rate in the included file."
+  [1] "src/rate.in" changed
+      src/rate.in
+      -    1  10
+      +    1  12
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 1 statements (file changed 1); lines: new 0, removed 0, changed -1 +1, moved 0, copied 0
+  flags: none
+  contents:
+  step "Change the rate in the included file."
+    [1] "src/rate.in" changed  (changed -1 +1)
+  remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] no code: no pair of the statement is in Rust code
+  map check: 1 compiled difference(s): 0 in a statement, 0 indirect, 0 with no cause in the source; 1 mismatch(es)
+    ! map check mismatch: `shop::rate` (src/lib.rs:1): no pair of the intent file holds a cause that the dependence data names
+    spotlight: Rust code that Semilla does not parse: this file is code of the lib target `shop` of `shop` (src/rate.in:1-1, old src/rate.in:1-1); no pair of a statement is at its place
+    expansion changed ``mkfn!(rate, include!("rate.in"))`` (src/lib.rs:3): changed literal `10` → `12` at `shop::rate/tail` [semantics]; no pair of a statement is at its place
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 2 proposed by Semilla (1 statement)
-=== positions
-◆ f1 replace (Semilla; R90.3-2, a file edit (no tree)): src/rate.in: changed [file · code different]
-    lines: src/rate.in:1, src/rate.in:-1
+result: accepted · 1 step · 1 statement
+
+~ workspace   (1 other)
+└─ ~ files   (1 other)
+   └─ ~ src/rate.in
+

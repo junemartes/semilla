@@ -2,6 +2,7 @@ note: G2: a call of one macro is replaced by a call of a different macro with a 
 rule-: R72.1-1
 must_match: expansion added
 must_match: expansion removed
+command: verify
 === both Cargo.toml
 [package]
 name = "shop"
@@ -19,58 +20,135 @@ pub fn make(n: u32) -> Vec<u32> {
     let _ = label;
     vec![n, n + 1, n + 2]
 }
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "Make an empty label and return three numbers." {
+    replace { format!("n = {}", n) } => { String::new() }
+    replace { Vec::new() } => { vec![n, n + 1, n + 2] }
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
-    MIR changes with no claim: `shop::make` (src/lib.rs:1): the full compare: `#[same(shop::make)] fn make_same() {}`; a difference: `#[change(shop::make)] fn make_change(n: u32) -> bool { … }` or `#[different(shop::make)] fn make_different() -> bool { … }`
-  changed lines: 4; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 4; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 4 (3 statements); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 2 open difference(s) (R119-10); changed nodes: 3 in 3 entries, 3 real edits, 0 not mapped; control-flow changes: 30 in entries (26 implicit), 0 in the section of R92.4-1
-  real edits:
-  item `shop::make`:
-  ◆ f1 replace (Semilla; R90.2-2, 5 changed MIR elements): changed expression `format!("n = {}", n)` → `String::new()` at `shop::make/S0/init` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a body that Semilla pairs with low confidence: 12 of the 20 control-flow points of `shop::make` have no pair (the limit: more than 1 of 2); to confirm it: `s.rewritten_in(after::shop::make, || format!("n = {}", n), || String::new(), "");`
-      affected bodies: shop::make (with 2 other edits of this body)
-      graph: −1 construct (`{}`, implicit), −1 call (`format`, implicit), 1 changed call target (`must_use::<String>` → `String::new`), +1 arrow (implicit), −3 arrows (implicit)
-      control flow: − construct `{}` (src/lib.rs:-2): return → call `format`
-      control flow: − call `format` (src/lib.rs:-2): return → call `must_use::<String>`
-      control flow: ~ call `must_use::<String>` → `String::new` (src/lib.rs:-2, src/lib.rs:2)
-      control flow: … 2 more (semilla expand --step 0)
-      equivalence: MIR changes alone; the body: MIR changes
-      expanded code: open: it comes from f1, and no fact explains f1: `::alloc ::__export ::must_use  (  {` → (no node) in the expanded code of `format!` at src/lib.rs:2 (R119-10)
-  ◆ f2 delete (Semilla; R90.2-3, 1 removed MIR element): deleted statement `Vec::new()` at `shop::make/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: points go away here (−1 call (`Vec::<u32>::new`), −2 arrows) and other points come in at the same place (f3: +2 calls (implicit), +2 overflow checks (implicit), +3 panics (implicit), +1 alignment check (implicit), +1 null pointer check (implicit), +11 arrows (implicit)); to confirm it: `s.deleted_in(before::shop::make, "Vec::new()", "");`
-      affected bodies: shop::make (with 2 other edits of this body)
-      graph: −1 call (`Vec::<u32>::new`), −2 arrows
-      control flow: − call `Vec::<u32>::new` (src/lib.rs:-4): return → drop `label: alloc::string::String`
-      control flow: − arrow call `must_use::<String>` (src/lib.rs:-2) → call `Vec::<u32>::new` (src/lib.rs:-4) (return)
-      equivalence: no result alone (the body has 2 edits; the edit adds or removes a node); the body: MIR changes
-  ◆ f3 add (Semilla; R90.2-3, 7 new MIR elements): added macro statement `vec![n, n + 1, n + 2]` at `shop::make/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: points come in here (+2 calls (implicit), +2 overflow checks (implicit), +3 panics (implicit), +1 alignment check (implicit), +1 null pointer check (implicit), +11 arrows (implicit)) and other points go away at the same place (f2: −1 call (`Vec::<u32>::new`), −2 arrows); to confirm it: `s.inserted_in(after::shop::make, "vec![n, n + 1, n + 2]", "");`
-      affected bodies: shop::make (with 2 other edits of this body)
-      graph: +2 calls (implicit), +2 overflow checks (implicit), +3 panics (implicit), +1 alignment check (implicit), +1 null pointer check (implicit), +11 arrows (implicit)
-      control flow: + call `Box::<[u32; 3]>::new_uninit` (src/lib.rs:4): return → check `overflow: n + 1`
-      control flow: + check `overflow: n + 1` (src/lib.rs:4): ok → check `overflow: n + 2`, fail → panic `overflow`
-      control flow: + check `overflow: n + 2` (src/lib.rs:4): ok → check `alignment: [$($x),+]`, fail → panic `overflow`
-      control flow: … 6 more (semilla expand --step 0)
-      equivalence: no result alone (the body has 2 edits; the edit adds or removes a node); the body: MIR changes
-      expanded code: open: it comes from f3, and no fact explains f3: (no node) → `::alloc ::boxed ::box_assume_init_into_vec_unsafe  (  ::alloc ::intrinsics ::write_box_via_move  (  ::alloc ::boxed ::Box ::new_uninit  () ,` in the expanded code of `vec!` at src/lib.rs:4 (R119-10)
-  cover: each of the 4 changed line(s) is in a fact
-  map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
-  control flow: 1 body
-    shop::make (src/lib.rs:1): graph changes: +2 calls, +4 checks, +3 panics, −2 calls, −1 construct, 1 changed call target, +12 arrows, −5 arrows; MIR changes
-  expansions: 1 added, 1 removed
-    `vec![n, n + 1, n + 2]` at `shop::make/tail` (src/lib.rs:4): expansion added: `macro vec` (crate alloc): 2 line(s) of code; the step adds the call or its input
-    `format!("n = {}", n)` at `shop::make/S0/init` (src/lib.rs:-2): expansion removed: `macro format` (crate alloc): 3 line(s) of code; the step removes the call or its input
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 2 (own tokens 1); groups 1 (1 to 1); added 0; removed 0; moved 0; copied 0
+  changed lines by unit: group 2, one to one 2; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 2 statements (replace 2); lines: new 0, removed 0, changed -2 +2, moved 0, copied 0
+flags: none
+
+contents:
+step "Make an empty label and return three numbers."
+  [1] replace { format!("n = {}", n) } => { String::new() }  (changed -1 +1)
+  [2] replace { Vec::new() } => { vec![n, n + 1, n + 2] }  (changed -1 +1)
+
+step "Make an empty label and return three numbers."
+  [1] replace { format!("n = {}", n) } => { String::new() }
+      src/lib.rs:2 -> 2 fn make
+      -    2  let label = format!("n = {}", n);
+      +    2  let label = String::new();
+  [2] replace { Vec::new() } => { vec![n, n + 1, n + 2] }
+      src/lib.rs:4 -> 4 fn make
+      -    4  Vec::new()
+      +    4  vec![n, n + 1, n + 2]
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 2 statements (replace 2); lines: new 0, removed 0, changed -2 +2, moved 0, copied 0
+  flags: none
+  contents:
+  step "Make an empty label and return three numbers."
+    [1] replace { format!("n = {}", n) } => { String::new() }  (changed -1 +1)
+    [2] replace { Vec::new() } => { vec![n, n + 1, n + 2] }  (changed -1 +1)
+  remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `shop::make` (src/lib.rs:1): graph changes: +2 calls, +4 checks, +3 panics, −2 calls, −1 construct, 1 changed call target, +12 arrows, −5 arrows; MIR changes
+              + call `alloc::boxed::Box::<[u32; 3]>::new_uninit` (src/lib.rs:4)
+              + arrow call `alloc::boxed::Box::<[u32; 3]>::new_uninit` (src/lib.rs:4) → check `overflow: n + 1` (src/lib.rs:4) (return)
+              + check `overflow: n + 1` (src/lib.rs:4)
+              + arrow check `overflow: n + 1` (src/lib.rs:4) → check `overflow: n + 2` (src/lib.rs:4) (ok)
+              + arrow check `overflow: n + 1` (src/lib.rs:4) → panic `overflow` (src/lib.rs:4) (fail)
+              + check `overflow: n + 2` (src/lib.rs:4)
+              + arrow check `overflow: n + 2` (src/lib.rs:4) → check `alignment: [$($x),+]` (src/lib.rs:4) (ok)
+              + arrow check `overflow: n + 2` (src/lib.rs:4) → panic `overflow` (src/lib.rs:4) (fail)
+              + panic `overflow` (src/lib.rs:4)
+              + check `alignment: [$($x),+]` (src/lib.rs:4)
+              + arrow check `alignment: [$($x),+]` (src/lib.rs:4) → check `null pointer: [$($x),+]` (src/lib.rs:4) (ok)
+              + arrow check `alignment: [$($x),+]` (src/lib.rs:4) → panic `vec![n, n + 1, n + 2]` (src/lib.rs:4) (fail)
+              + panic `overflow` (src/lib.rs:4)
+              + check `null pointer: [$($x),+]` (src/lib.rs:4)
+              + arrow check `null pointer: [$($x),+]` (src/lib.rs:4) → call `alloc::boxed::box_assume_init_into_vec_unsafe::<u32, 3>` (src/lib.rs:4) (ok)
+              + arrow check `null pointer: [$($x),+]` (src/lib.rs:4) → panic `vec![n, n + 1, n + 2]` (src/lib.rs:4) (fail)
+              + panic `vec![n, n + 1, n + 2]` (src/lib.rs:4); callees `alignment`, `null pointer`
+              + call `alloc::boxed::box_assume_init_into_vec_unsafe::<u32, 3>` (src/lib.rs:4)
+              + arrow call `alloc::boxed::box_assume_init_into_vec_unsafe::<u32, 3>` (src/lib.rs:4) → drop `label: alloc::string::String` (src/lib.rs:5) (return)
+              − construct `{}` (src/lib.rs:-2); callees `core::fmt::Arguments::<'_>::new::<7, 1>`, `core::fmt::rt::Argument::<'_>::new_display::<u32>`
+              − arrow construct `{}` (src/lib.rs:-2) → call `alloc::fmt::format` (src/lib.rs:-2) (return)
+              − call `alloc::fmt::format` (src/lib.rs:-2)
+              − arrow call `alloc::fmt::format` (src/lib.rs:-2) → call `core::hint::must_use::<alloc::string::String>` (src/lib.rs:-2) (return)
+              − call `alloc::vec::Vec::<u32>::new` (src/lib.rs:-4)
+              − arrow call `alloc::vec::Vec::<u32>::new` (src/lib.rs:-4) → drop `label: alloc::string::String` (src/lib.rs:-5) (return)
+              ~ call `core::hint::must_use::<alloc::string::String>` → `alloc::string::String::new` (src/lib.rs:-2, src/lib.rs:2)
+              + arrow entry (src/lib.rs:1) → call `alloc::string::String::new` (src/lib.rs:2)
+              + arrow call `alloc::string::String::new` (src/lib.rs:2) → call `alloc::boxed::Box::<[u32; 3]>::new_uninit` (src/lib.rs:4) (return)
+              − arrow entry (src/lib.rs:-1) → construct `{}` (src/lib.rs:-2)
+              − arrow call `core::hint::must_use::<alloc::string::String>` (src/lib.rs:-2) → call `alloc::vec::Vec::<u32>::new` (src/lib.rs:-4) (return)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+        expansion removed ``format!("n = {}", n)`` (src/lib.rs:-2): 3 line(s) of code
+    [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `shop::make` (src/lib.rs:1): graph changes: +2 calls, +4 checks, +3 panics, −2 calls, −1 construct, 1 changed call target, +12 arrows, −5 arrows; MIR changes
+              + call `alloc::boxed::Box::<[u32; 3]>::new_uninit` (src/lib.rs:4)
+              + arrow call `alloc::boxed::Box::<[u32; 3]>::new_uninit` (src/lib.rs:4) → check `overflow: n + 1` (src/lib.rs:4) (return)
+              + check `overflow: n + 1` (src/lib.rs:4)
+              + arrow check `overflow: n + 1` (src/lib.rs:4) → check `overflow: n + 2` (src/lib.rs:4) (ok)
+              + arrow check `overflow: n + 1` (src/lib.rs:4) → panic `overflow` (src/lib.rs:4) (fail)
+              + check `overflow: n + 2` (src/lib.rs:4)
+              + arrow check `overflow: n + 2` (src/lib.rs:4) → check `alignment: [$($x),+]` (src/lib.rs:4) (ok)
+              + arrow check `overflow: n + 2` (src/lib.rs:4) → panic `overflow` (src/lib.rs:4) (fail)
+              + panic `overflow` (src/lib.rs:4)
+              + check `alignment: [$($x),+]` (src/lib.rs:4)
+              + arrow check `alignment: [$($x),+]` (src/lib.rs:4) → check `null pointer: [$($x),+]` (src/lib.rs:4) (ok)
+              + arrow check `alignment: [$($x),+]` (src/lib.rs:4) → panic `vec![n, n + 1, n + 2]` (src/lib.rs:4) (fail)
+              + panic `overflow` (src/lib.rs:4)
+              + check `null pointer: [$($x),+]` (src/lib.rs:4)
+              + arrow check `null pointer: [$($x),+]` (src/lib.rs:4) → call `alloc::boxed::box_assume_init_into_vec_unsafe::<u32, 3>` (src/lib.rs:4) (ok)
+              + arrow check `null pointer: [$($x),+]` (src/lib.rs:4) → panic `vec![n, n + 1, n + 2]` (src/lib.rs:4) (fail)
+              + panic `vec![n, n + 1, n + 2]` (src/lib.rs:4); callees `alignment`, `null pointer`
+              + call `alloc::boxed::box_assume_init_into_vec_unsafe::<u32, 3>` (src/lib.rs:4)
+              + arrow call `alloc::boxed::box_assume_init_into_vec_unsafe::<u32, 3>` (src/lib.rs:4) → drop `label: alloc::string::String` (src/lib.rs:5) (return)
+              − construct `{}` (src/lib.rs:-2); callees `core::fmt::Arguments::<'_>::new::<7, 1>`, `core::fmt::rt::Argument::<'_>::new_display::<u32>`
+              − arrow construct `{}` (src/lib.rs:-2) → call `alloc::fmt::format` (src/lib.rs:-2) (return)
+              − call `alloc::fmt::format` (src/lib.rs:-2)
+              − arrow call `alloc::fmt::format` (src/lib.rs:-2) → call `core::hint::must_use::<alloc::string::String>` (src/lib.rs:-2) (return)
+              − call `alloc::vec::Vec::<u32>::new` (src/lib.rs:-4)
+              − arrow call `alloc::vec::Vec::<u32>::new` (src/lib.rs:-4) → drop `label: alloc::string::String` (src/lib.rs:-5) (return)
+              ~ call `core::hint::must_use::<alloc::string::String>` → `alloc::string::String::new` (src/lib.rs:-2, src/lib.rs:2)
+              + arrow entry (src/lib.rs:1) → call `alloc::string::String::new` (src/lib.rs:2)
+              + arrow call `alloc::string::String::new` (src/lib.rs:2) → call `alloc::boxed::Box::<[u32; 3]>::new_uninit` (src/lib.rs:4) (return)
+              − arrow entry (src/lib.rs:-1) → construct `{}` (src/lib.rs:-2)
+              − arrow call `core::hint::must_use::<alloc::string::String>` (src/lib.rs:-2) → call `alloc::vec::Vec::<u32>::new` (src/lib.rs:-4) (return)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+        expansion added ``vec![n, n + 1, n + 2]`` (src/lib.rs:4): 2 line(s) of code
+  map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no proposal; 4 proposed by Semilla (3 statements)
-=== positions
-◆ f1 replace (Semilla; R90.2-2, 5 changed MIR elements): changed expression `format!("n = {}", n)` → `String::new()` at `shop::make/S0/init` [semantics · code different]
-    lines: src/lib.rs:2, src/lib.rs:-2
-◆ f2 delete (Semilla; R90.2-3, 1 removed MIR element): deleted statement `Vec::new()` at `shop::make/tail` [semantics · code different]
-    lines: src/lib.rs:-4
-◆ f3 add (Semilla; R90.2-3, 7 new MIR elements): added macro statement `vec![n, n + 1, n + 2]` at `shop::make/tail` [semantics · code different]
-    lines: src/lib.rs:4
+result: accepted · 1 step · 2 statements
+
+~ workspace   (2 other)
+└─ ~ crate shop   (2 other)
+   └─ ~ fn make   (2 other)
+      ├─ ~ S0: let label = String :: new () ;   (1 other)
+      │  └─ ~ init: String :: new ()   ⟦format!("n = {}", n)⟧→⟦String::new()⟧
+      └─ − tail: Vec :: new ()
+

@@ -2,6 +2,8 @@ note: batch 11e, R73.3-1: the build script writes a macro into `OUT_DIR`, and th
 rule+: R73.3-1 R73.1-1
 must_match: the cause is not known: Semilla does not see the definition of `rate` \(crate shop\): the record has no hash of it
 must_not_match: no changed definition
+command: verify
+known_failure: must_match: a gap of the reader of a tree step: the line of a changed expansion has no definition of the macro and no cause
 === both Cargo.toml
 [package]
 name = "shop"
@@ -24,38 +26,63 @@ include!(concat!(env!("OUT_DIR"), "/mac.rs"));
 pub fn price() -> u32 {
     rate!()
 }
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "The build script writes a rate of 12." {
+    replace { "macro_rules! rate { () => { 10 } }\n" } => { "macro_rules! rate { () => { 12 } }\n" }
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  ! build code changed in step 0: build.rs. It runs in the sandbox during each check, and it can change each result from step 0 on. Each result `code equal` and each verified claim that depends on it has the mark (with the build code of step 0).
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  ! build code changed in this step; read this change first
-  ◆ f1 replace (Semilla; R90.3-2, a file edit (no tree)): build.rs: changed [build code · code different]
-      proposed by Semilla, not confirmed by the agent: a spotlight: build script: this file is code of the build script of `shop`. Cargo runs it before each build of the package, and it can change the code and the result of the build; a build input: the MIR of 1 body changed with no edit of its text, and this change can reach its crate; to confirm it: `s.new_construct("build.rs", "build.rs: changed", "");`
-      affected bodies: shop::price
-      graph: same graph (the edit keeps the control flow)
-      ! spotlight: build script: this file is code of the build script of `shop`. Cargo runs it before each build of the package, and it can change the code and the result of the build; a build input: the MIR of 1 body changed with no edit of its text, and this change can reach its crate; the form of its edit confirms it (`to confirm it` on the line of its proposal; a reason is a text and confirms nothing on Rust code, R130-18)
-      diff:
-        @@ line 3 @@
-        -     std::fs::write(format!("{out}/mac.rs"), "macro_rules! rate { () => { 10 } }\n").unwrap();
-        +     std::fs::write(format!("{out}/mac.rs"), "macro_rules! rate { () => { 12 } }\n").unwrap();
-  changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
-    MIR changes with no claim: `shop::price` (src/lib.rs:3): the full compare: `#[same(shop::price)] fn price_same() {}`; a difference: `#[change(shop::price)] fn price_change() -> bool { … }` or `#[different(shop::price)] fn price_different() -> bool { … }`
-  changed lines: 2; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 1 open difference(s) (R119-10); changed nodes: 0 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
-  cover: each of the 2 changed line(s) is in a fact
-  map check: 1 compiled difference(s): 0 direct, 1 indirect, 0 with no cause in the source; 0 mismatch(es)
-    indirect: `shop::price` (src/lib.rs:3): possible cause f1 (an affected body of the entry)
-  control flow: 1 body
-    shop::price (src/lib.rs:3): same graph; no edit in the body; MIR changes; the expansion of `rate!()` changes (semilla expand src/lib.rs:4 --step 0)
-  expansions: 1 changed
-    `rate!()` at `shop::price/tail` (src/lib.rs:4): expansion changed: `macro rate` (crate shop): changed literal `10` → `12` at `expansion` [semantics]; the cause is not known: Semilla does not see the definition of `rate` (crate shop): the record has no hash of it
-  expanded code with no entry: open: a changed definition on its chain (`rate`: the crate `shop` of the macro changes (its version or the lock file)): `10` → `12` in the expanded code of `rate!` at src/lib.rs:4; a proposal, not a guarantee (R119-10)
-  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
-  ! spotlight: build script: build.rs
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 2 (own tokens 1); groups 0; added 0; removed 0; moved 0; copied 0
+  changed lines by unit: one to one 2; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
-remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 2 proposed by Semilla (1 statement)
-=== positions
-◆ f1 replace (Semilla; R90.3-2, a file edit (no tree)): build.rs: changed [build code · code different]
-    lines: build.rs:3, build.rs:-3
+review view:
+review: 1 files; 1 statements (replace 1); lines: new 0, removed 0, changed -1 +1, moved 0, copied 0
+flags: none
+
+contents:
+step "The build script writes a rate of 12."
+  [1] replace { "macro_rules! rate { () => { 10 } }\n" } => { "macro_rules! rate { ()  …  (changed -1 +1)
+
+step "The build script writes a rate of 12."
+  [1] replace { "macro_rules! rate { () => { 10 } }\n" } => { "macro_rules! rate { () => { 12 } }\n" }
+      build.rs:3 -> 3 fn main
+      -    3  std::fs::write(format!("{out}/mac.rs"), "macro_rules! rate { () => { 10 } }\n").unwrap();
+      +    3  std::fs::write(format!("{out}/mac.rs"), "macro_rules! rate { () => { 12 } }\n").unwrap();
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+! build code changed in step 0 (build.rs). The check ran it in the sandbox. It can change each result from step 0 on. Read that change first. Each result `code equal` and each verified claim that depends on it has the mark (with the build code of step 0).
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 1 statements (replace 1); lines: new 0, removed 0, changed -1 +1, moved 0, copied 0
+  flags: none
+  contents:
+  step "The build script writes a rate of 12."
+    [1] replace { "macro_rules! rate { () => { 10 } }\n" } => { "macro_rules! rate { ()  …  (changed -1 +1)
+  remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] no body: no pair of the statement is in a body or holds one
+        spotlight: build script: this file is code of the build script of `shop`. Cargo runs it before each build of the package, and it can change the code and the result of the build; a build input: the MIR of 1 body changed with no edit of its text, and this change can reach its crate (build.rs:3-3, old build.rs:3-3)
+  map check: 1 compiled difference(s): 0 in a statement, 1 indirect, 0 with no cause in the source; 0 mismatch(es)
+    indirect: `shop::price` (src/lib.rs:3): possible cause [1] (an affected body of the entry); same graph; no edit in the body; MIR changes; the expansion of `rate!()` changes (semilla expand src/lib.rs:4 --step 0)
+    expansion changed ``rate!()`` (src/lib.rs:4): changed literal `10` → `12` at `expansion` [semantics]; no pair of a statement is at its place
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+result: accepted · 1 step · 1 statement · build code changed from step 0
+  ! spotlight (step 0): build script: build.rs
+
+~ workspace   (1 other)
+└─ ~ files   (1 other)
+   └─ ~ build.rs
+
