@@ -502,17 +502,17 @@ impl Compose<'_> {
         holes.into_iter().chain(ranges).min().map_or(Home::Top, |(_, _, home)| home)
     }
 
-    /// The hole of edit `j` that holds `edit`. An insertion at the edge of a moved node
-    /// stays in the old list, unless it is an inner statement of the move or its anchor is in
-    /// the moved node: the moved node is a whole element, and the list keeps the place before
-    /// and after it. A hole of old text
+    /// The hole of edit `j` that holds `edit`. An insertion at the edge of a moved node, or
+    /// of the old code that new code wraps (a hole with the whole range of its edit), stays
+    /// outside, unless it is an inner statement of the move or the wrap or its anchor is in
+    /// the node: the node is a whole element, and the list keeps the place before and after it. A hole of old text
     /// holds the edit only when both edits are in the same copy (`same`): an inner statement
     /// of a copy changes the copy, and a statement outside it changes the old item.
     fn hole(&self, edit: &Edit, (j, other): (usize, &Edit), same: bool) -> Option<(usize, u8, Home)> {
         let moved = Compose::moves(other);
         let export = matches!(other.parts.as_slice(), [Part::Export(..)]);
         let edge = |(start, end): (usize, usize)| {
-            moved
+            (moved || (start, end) == (other.start, other.end))
                 && edit.start == edit.end
                 && (edit.start == start || edit.start == end)
                 && !self.inside(edit.stmt, other.stmt)

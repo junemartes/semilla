@@ -192,7 +192,8 @@ impl Eval<'_> {
         let lo = src.snap_start(added.lo, added.hi);
         let hi = src.snap_end(lo, added.hi);
         let text = src.tokens.text[src.lead_of(lo, hi)..src.trail(hi, false)].to_string();
-        let comma = src.in_comma_list(lo, hi).then_some(src.tokens.toks[hi - 1].text == ",");
+        // An attribute is a part of the element after it: it takes no separator of the list.
+        let comma = (src.in_comma_list(lo, hi) && !src.attrs_only(lo, hi)).then_some(src.tokens.toks[hi - 1].text == ",");
         let taken = self.not_kept(place, src, (lo, hi))?;
         let mut partner = None;
         let (k, point) = match at {
@@ -218,6 +219,14 @@ impl Eval<'_> {
         let (point, text) = match at {
             Some(Anchor::Before(_)) => Eval::under_kept_comment(old, point, (src, lo, hi), text),
             _ => (point, text),
+        };
+        // A visibility is a part of the item head: it goes after the docs and the attributes.
+        let head = src.nodes_at(lo).iter().any(|(end, kind)| *end == hi && *kind == SyntaxKind::VISIBILITY) && matches!(at, Some(Anchor::Before(_)));
+        let point = if head {
+            let first = old.past_attrs(old.tokens.index_at(point));
+            old.tokens.toks.get(first).map_or(point, |tok| tok.start)
+        } else {
+            point
         };
         let parts = Eval::join(old, point, comma, Part::Text(text));
         let origin = Eval::origin(place, src, (lo, hi));
@@ -424,9 +433,31 @@ impl Eval<'_> {
         self.neighbor_place(place, new, (lo, hi), true)
     }
 
+    /// The answer for an added node that is no whole list element. A part of a list element
+    /// (the payload of a variant, the type of a field) belongs to the element: the answer names
+    /// the element and the form that changes it.
+    fn part_of_element(new: &Source, (lo, hi): (usize, usize)) -> String {
+        let element = match new.covering(lo, hi) {
+            NodeOrToken::Node(node) => Some(node),
+            NodeOrToken::Token(tok) => tok.parent(),
+        }
+        .and_then(|node| node.ancestors().find(|up| up.parent().is_some_and(|parent| Source::is_list(&parent))));
+        element.map_or_else(
+            || "the added node is not a whole list element".to_string(),
+            |element| {
+                let (a, b) = new.tok_range(&NodeOrToken::Node(element));
+                let shown = new.tokens.short(a, b, 8);
+                format!(
+                    "the added node is a part of the list element `{shown}` (new line {}), not a whole element: say the change of the element with `replace {{ OLD }} => {{ {shown} }}`",
+                    new.tokens.line(new.tokens.toks[a].start)
+                )
+            },
+        )
+    }
+
     fn neighbor_place(&self, place: &Place, new: &Source, (lo, hi): (usize, usize), index: bool) -> Result<(usize, Option<Partner>), String> {
         let old = self.old_src(place);
-        let list = new.list_of(lo, hi).ok_or("the added node is not a whole list element")?;
+        let list = new.list_of(lo, hi).ok_or_else(|| Eval::part_of_element(new, (lo, hi)))?;
         let attr = new.nodes_at(lo).iter().any(|(end, kind)| *end == hi && *kind == SyntaxKind::ATTR) && !Source::is_list(&list);
         if attr {
             return self.attr_place(place, new, &list, (lo, hi)).map(|point| (point, None));

@@ -193,6 +193,9 @@ impl Source {
     /// attributes and doc comments of its first element starts at that element. Each other
     /// site keeps its start.
     pub(crate) fn snap_start(&self, lo: usize, hi: usize) -> usize {
+        if let Some(start) = self.element_start(lo, hi) {
+            return start;
+        }
         let NodeOrToken::Node(node) = self.covering(lo, hi) else {
             return lo;
         };
@@ -211,6 +214,24 @@ impl Source {
             .map(|element| (self.tok_range(&NodeOrToken::Node(element.clone())).0, element))
             .filter(|(start, element)| *start < lo && element.parent().as_ref() == Some(&node) && self.prefix_is_trivia(element, lo))
             .map_or(lo, |(start, _)| start)
+    }
+
+    /// The start of the list element whose rest after its docs and attributes is the run
+    /// `lo..hi` (the name of a unit variant): the docs and the attributes belong to it, so the
+    /// site grows to the whole element. `None` when no such element starts before `lo`.
+    fn element_start(&self, lo: usize, hi: usize) -> Option<usize> {
+        let base = match self.covering(lo, hi) {
+            NodeOrToken::Node(node) => node,
+            NodeOrToken::Token(tok) => tok.parent()?,
+        };
+        base.ancestors()
+            .take_while(|up| {
+                let end = self.tok_range(&NodeOrToken::Node(up.clone())).1;
+                self.tokens.toks[hi..end].iter().all(|tok| tok.text == "," || tok.text == ";") && self.prefix_is_trivia(up, lo)
+            })
+            .find(|up| up.parent().is_some_and(|parent| Source::is_list(&parent)))
+            .map(|up| self.tok_range(&NodeOrToken::Node(up)).0)
+            .filter(|start| *start < lo)
     }
 
     /// True if each child of `node` before token `lo` is an attribute, a doc comment, or trivia.
@@ -349,6 +370,31 @@ impl Source {
         let list = self.list_of(lo, hi);
         let arm = || list.as_ref().is_some_and(|list| list.kind() == SyntaxKind::MATCH_ARM_LIST) && comma(hi - 1);
         list.is_some() && (comma(hi) || lo.checked_sub(1).is_some_and(comma) || arm())
+    }
+
+    /// True if the tokens `lo..hi` are only attributes and doc comments (also in a token tree):
+    /// a part of the element after them, never an element of a list of their own.
+    pub(crate) fn attrs_only(&self, lo: usize, hi: usize) -> bool {
+        lo < hi && std::iter::successors(Some(lo), |i| (*i < hi).then(|| self.attr_end(*i)).flatten()).any(|i| i == hi)
+    }
+
+    /// The end of the attribute or the doc comment that starts at token `i`.
+    fn attr_end(&self, i: usize) -> Option<usize> {
+        let toks = &self.tokens.toks;
+        let text = |i: usize| toks.get(i).map(|tok| tok.text.as_str());
+        match text(i)? {
+            "#" => {
+                let open = if text(i + 1) == Some("!") { i + 2 } else { i + 1 };
+                (text(open) == Some("[")).then(|| self.tokens.tree_end[open])
+            }
+            _ if toks[i].class == crate::lex::Class::Doc => Some(i + 1),
+            _ => None,
+        }
+    }
+
+    /// The first token at or after token `i` that is no attribute and no doc comment.
+    pub(crate) fn past_attrs(&self, i: usize) -> usize {
+        std::iter::successors(Some(i), |k| self.attr_end(*k)).last().unwrap_or(i)
     }
 
     /// Each node in a token range with a kind and its token range.

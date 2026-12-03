@@ -872,3 +872,51 @@ Worse, or lost:
   is coarse with the finer form `wrap { v.push(1); } => { if w > 0 { … } }`, and the reverse
   edit is coarse with the form `rewrite { if w > 0 { $s } } => { $s }`. A statement that changes
   inside the new block is no equal node, so its `replace` is right.
+
+## Part 14
+
+- **A hole in a NEW text with a run `…` keeps its old code.** A NEW text with a run `…` is read
+  from the new tree. A hole `$x` of the OLD side in that text stays the old text of its
+  binding: the hole states kept code, so its tokens are old tokens, and it is never the equal
+  element of a coarse answer. The text of the new tree around the holes is new text. When the
+  probe with a run in place of each hole fits a different site of the new tree, the whole text
+  is new text.
+- **The size of equal code under two statements counts tokens of Rust.** The characters of one
+  operator (`::`, `->`, `+=`) are one token. So `use dep::{A, B};` has 9 tokens: when one
+  statement removes it and a different statement adds it, it is a note ("small elements …
+  under two statements (a note)"), not a coarse answer. A run of whole items of one list counts
+  as one piece of code, as a run of whole statements does. Code that one statement removes and
+  writes again stays coarse at each size.
+- **A comment above a wrapped node.** A plain comment above the code that a `wrap` takes has
+  two places: above the new outer node, or inside it above the wrapped code. It goes inside
+  when the OLD of the `wrap` names the comment or when the new tree has a plain comment there;
+  else it stays above the new outer node (it is a part of the place). The docs and the
+  attributes of the node go with the node.
+- **A comment at a different place:** when the result and the new tree have a plain comment
+  with equal text at different places, the answer names the code after it on each side.
+- **The file moves of a step apply together.** The `file "A" => "B"` and `folder` statements
+  of an intent file are one set of path changes on the old tree: each old path gives its text,
+  then each new path takes it. So a swap of two paths (`file "src/a.rs" => "src/b.rs" { }` with
+  `file "src/b.rs" => "src/a.rs" { }`), a cycle of three paths, and two folders that swap work.
+- **An attribute is a part of the element after it.** An added run of tokens that is only
+  attributes and doc comments takes no separator of its list: in a match arm list
+  (`add { #[cfg(all())] }` before `1 => 2`) and in a token tree (`add { #[cfg(windows)] }
+  before { B = 2 }` in the input of a macro).
+- **The docs and the attributes of a list element belong to it.** A site that is the rest of a
+  list element after its docs and attributes (the name of a unit variant `Busy`) grows to the
+  whole element. So `add { Busy }` adds the variant with its docs and attributes, and
+  `remove { Busy }` removes them with its separator, as `remove { Busy, }` does.
+- **A part of a list element is no element.** The payload of a variant (`(char)` of
+  `Other(char)`) belongs to the element: `add { (char) }` is false, and the answer names the
+  element and the form `replace { OLD } => { Other(char) }`.
+- **A visibility is a part of the item head.** `add { pub } before { mod tools; }` puts `pub`
+  after the docs and the attributes of the item, before its first token.
+- **An insertion at the edge of wrapped code stays outside.** When an edit writes new code
+  around old code (a hole with the whole range of its edit: a `wrap`), an insertion at the
+  edge of that code stays outside the new node, as at the edge of a moved node, unless it is
+  an inner statement of the wrap. So `add comment "// SAFETY …" before { *p = 0; }` with
+  `wrap { *p = 0; } => { unsafe { … } }` puts the comment above the `unsafe` block. As an
+  inner statement of the `wrap`, the comment goes inside the block.
+- Not built: a node added between a comment and the node that the comment is above (the
+  comment stays at its place); the rule "the added node goes under the old comment when the
+  new tree has the comment above the added node" changes one real file, so it is not in.

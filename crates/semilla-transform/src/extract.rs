@@ -13,7 +13,7 @@ use crate::edits::{Edit, Part};
 use crate::eval::{Done, Eval};
 use crate::intent::{Block, Entry, ScopeName};
 use crate::ops::Side;
-use crate::pattern::{Accept, Holes};
+use crate::pattern::{Accept, Holes, Pattern};
 use crate::scope::{Place, Scope};
 use crate::source::Source;
 
@@ -203,7 +203,7 @@ impl Eval<'_> {
             .or_else(|| new.text.split_once("$.."))
             .filter(|_| marks == 1)
             .ok_or_else(|| format!("the NEW of line {} needs one `…` for the place of the old code", new.line))?;
-        let (_, found) = self.one_first(old, ctx, (Side::Old, Holes::Strict), &[Accept::Elem, Accept::Node])?;
+        let (pattern, found) = self.one_first(old, ctx, (Side::Old, Holes::Strict), &[Accept::Elem, Accept::Node])?;
         let place = ctx[found.place].clone();
         if !inner.is_empty() {
             let site_place = self.site_place(&place, &found.site);
@@ -211,8 +211,19 @@ impl Eval<'_> {
         }
         let src = self.old_src(&place);
         let (whole, hole) = Eval::elem_bytes(src, &found.site, false);
-        let hole = hole.unwrap_or(whole);
-        self.wrap_node(id, new, ctx);
+        // A plain comment above the wrapped node has two places: above the new outer node, or
+        // inside it above the wrapped code. It goes inside when the OLD pattern names it or the
+        // new tree has a plain comment there; else it stays above the new outer node. The docs
+        // and the attributes of the node go with it.
+        let inside = self.wrap_node(id, new, ctx).unwrap_or(true);
+        let src = self.old_src(&place);
+        let (lead, end) = hole.unwrap_or(whole);
+        let first = src.tokens.toks[src.snap_start(found.site.lo, found.site.hi)].start;
+        let named = pattern.comments.first().and_then(|wanted| {
+            let above = |comment: &&crate::lex::Comment| comment.start >= lead && comment.end <= first && Pattern::normal(&comment.text) == *wanted;
+            src.tokens.comments.iter().find(above).map(|comment| comment.start)
+        });
+        let hole = (if inside { lead } else { named.unwrap_or(first).max(lead) }, end);
         let edit = Edit {
             file: place.file.clone(),
             start: hole.0,
@@ -228,8 +239,9 @@ impl Eval<'_> {
 
     /// Records the one node of the new tree that the NEW of a wrap fits, with the text of
     /// the new tree before its `…`: a move can fill a slot in that text (see `fill_slots`).
-    /// The comments above the wrapped code belong to it, so the text ends before them.
-    fn wrap_node(&mut self, id: usize, new: &Block, ctx: &[Place]) -> Option<()> {
+    /// The comments above the wrapped code belong to it, so the text ends before them. True
+    /// when the new tree has a plain comment there.
+    fn wrap_node(&mut self, id: usize, new: &Block, ctx: &[Place]) -> Option<bool> {
         let block = Block {
             text: new.text.replacen(if new.text.contains('…') { "…" } else { "$.." }, "$..wrapped", 1),
             line: new.line,
@@ -246,7 +258,8 @@ impl Eval<'_> {
             hi: found.site.hi,
             before: before.to_string(),
         });
-        Some(())
+        let (lead, code) = (src.lead_of(bind.lo, bind.hi), src.tokens.toks.get(bind.lo)?.start);
+        Some(src.tokens.comments.iter().any(|comment| comment.start >= lead && comment.end <= code))
     }
 
     /// The edits of an inline: the old item goes away, and the statements of its body take
