@@ -283,6 +283,7 @@ impl Eval<'_> {
             prev,
             next,
             taken: None,
+            open: Vec::new(),
         })
     }
 

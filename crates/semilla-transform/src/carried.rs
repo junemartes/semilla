@@ -165,7 +165,7 @@ impl Pairs {
     /// The smallest old node that holds each old token of new node `f` with the carry of its
     /// first old token (a declaration that a move takes and a body that a different move puts
     /// into it come from the declaration).
-    fn source_of(&self, (file, n): &At) -> Option<At> {
+    pub(crate) fn source_of(&self, (file, n): &At) -> Option<At> {
         let el = &self.new_els[file].list[*n];
         let sources: Vec<(&String, usize, Carry)> = self.map.toks[file].0[el.lo..el.hi]
             .iter()

@@ -528,6 +528,9 @@ impl Eval<'_> {
         });
         parts.push(Part::Text(text.get(at..).unwrap_or_default().to_string()));
         self.edits[i].parts.splice(k..=k, parts);
+        if let Some(origin) = self.edits[i].origin.as_mut() {
+            origin.open.extend(slots.iter().map(|slot| (slot.lo, slot.hi)));
+        }
         true
     }
 

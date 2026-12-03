@@ -106,7 +106,7 @@ fn a_text_edit_that_writes_an_equal_line_again_is_coarse_and_adds_no_empty_line(
         new: "/// A.\n///\n/// B.\nfn a() {}\n",
         intent,
     };
-    let (text, equal) = case("text \"A.\" => \"A.\\n///\\n/// B.\"").check();
+    let (text, equal) = case("text \"A.\" => \"A.\\n\\nB.\"").check();
     assert!(!equal, "{text}");
     assert!(
         text.contains("COARSE") && text.contains("keep: old line 1 = new line 1: `/// A.`") && text.contains("doc fn a"),

@@ -113,6 +113,7 @@ impl Pairs {
         pairs.carried();
         pairs.moved_items();
         pairs.moved_inside();
+        pairs.name_statements();
         let mut records = std::mem::take(&mut pairs.records);
         records.sort_by_cached_key(|record| pairs.order(record));
         pairs.records = records;
@@ -382,16 +383,19 @@ impl Pairs {
         };
         // A new child that starts with old text that a move carries is the moved node; an
         // added node around moved code starts with its own text (also an item that a move
-        // fills under a new parent: its statements pair one by one).
+        // fills under a new parent: its statements pair one by one). A new child that starts
+        // with the text of a statement is the moved node when it is the image of its source
+        // (`named.rs`): an inner statement writes its first token.
         let carried_new = |n: &usize| {
             let el = &self.new_els[nfile].list[*n];
             let provs = &self.map.toks[nfile].0[el.lo..el.hi];
             let moved = matches!(provs.first(), Some(Prov::Old { carry: Carry::Move(_), .. }));
             let made = matches!(provs.first(), Some(Prov::Made(_)));
+            let image = || self.is_image(&(nfile.clone(), *n));
             moved
                 || provs.iter().any(|prov| match prov {
                     Prov::Old { carry: Carry::Copy(_), .. } => true,
-                    Prov::Old { file, index, .. } => !made && !inside(file, ofile, op, *index, true),
+                    Prov::Old { file, index, .. } => !inside(file, ofile, op, *index, true) && (!made || image()),
                     _ => false,
                 })
         };
@@ -524,11 +528,21 @@ impl Pairs {
         !blank && self.equal(o, n) && !self.carries(o, n)
     }
 
-    /// True if two elements have equal counted tokens.
+    /// True if two elements have equal tokens.
     pub(crate) fn equal(&self, (ofile, o): &At, (nfile, n): &At) -> bool {
         let (a, b) = (&self.old_els[ofile].list[*o], &self.new_els[nfile].list[*n]);
         let (ta, tb) = (&self.map.old[ofile].tokens, &self.map.new[nfile].tokens);
         a.hi - a.lo == b.hi - b.lo && (a.lo..a.hi).zip(b.lo..b.hi).all(|(i, j)| ta.toks[i].text == tb.toks[j].text)
+    }
+
+    /// True if two elements have equal counted tokens: a `,` at the end of a list does not
+    /// count, as in the compare of the files. A pair that differs only there is kept.
+    fn equal_counted(&self, (ofile, o): &At, (nfile, n): &At) -> bool {
+        let (a, b) = (&self.old_els[ofile].list[*o], &self.new_els[nfile].list[*n]);
+        let (sa, sb) = (&self.map.old[ofile], &self.map.new[nfile]);
+        let counted_a = (a.lo..a.hi).filter(|i| !sa.end_commas.contains(i)).map(|i| &sa.tokens.toks[i].text);
+        let counted_b = (b.lo..b.hi).filter(|j| !sb.end_commas.contains(j)).map(|j| &sb.tokens.toks[j].text);
+        counted_a.eq(counted_b)
     }
 
     /// True if a pair has only kept tokens and kept comments, each from the other side.
@@ -538,7 +552,7 @@ impl Pairs {
         let made = self.map.toks[nfile].0[b.lo..b.hi].iter().any(|prov| matches!(prov, Prov::Made(_)));
         let gone = self.map.deleters[ofile].0[a.lo..a.hi].iter().any(Option::is_some);
         let units = self.units_changed(o, f);
-        !made && !gone && !units && self.equal(o, f)
+        !made && !gone && !units && self.equal_counted(o, f)
     }
 
     /// True if a comment unit in the range of either side is made or removed.
@@ -568,7 +582,7 @@ impl Pairs {
     }
 
     /// The statements that make a token or remove a token in a unit.
-    fn stmts_of(&self, old: &[At], new: &[At]) -> BTreeSet<usize> {
+    pub(crate) fn stmts_of(&self, old: &[At], new: &[At]) -> BTreeSet<usize> {
         let removed = old.iter().flat_map(|(file, o)| {
             let el = &self.old_els[file].list[*o];
             self.map.deleters[file].0[el.lo..el.hi].iter().flatten().copied()
@@ -609,7 +623,7 @@ impl Pairs {
     }
 
     /// The move or copy statement that carries a token.
-    fn carrier(prov: &Prov) -> Option<usize> {
+    pub(crate) fn carrier(prov: &Prov) -> Option<usize> {
         match prov {
             Prov::Old {
                 carry: Carry::Move(stmt) | Carry::Copy(stmt),

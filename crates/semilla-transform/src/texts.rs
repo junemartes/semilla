@@ -28,7 +28,7 @@ impl Eval<'_> {
                 } else {
                     self.text_hits(place, from)
                         .into_iter()
-                        .map(|at| (at, at + from.len(), to.clone()))
+                        .map(|(at, gap)| (at, at + from.len(), Eval::broken(to, &gap)))
                         .collect()
                 };
                 hits.into_iter().map(move |hit| (k, hit))
@@ -58,8 +58,10 @@ impl Eval<'_> {
         Ok((edits, sites))
     }
 
-    /// The byte of each `from` in the comments and the doc comments of a place.
-    fn text_hits(&self, place: &Place, from: &str) -> Vec<usize> {
+    /// The byte of each `from` in the comments and the doc comments of a place, with the text
+    /// of a line break there: the end of the line, then the indent, the marker, and the spaces
+    /// of the comment line, so a line break of TO starts a new comment line of the same kind.
+    fn text_hits(&self, place: &Place, from: &str) -> Vec<(usize, String)> {
         let src = self.old_src(place);
         let (start, end) = place.old.outer;
         let docs = src
@@ -69,15 +71,53 @@ impl Eval<'_> {
             .filter(|tok| tok.class == Class::Doc)
             .map(|tok| (tok.start, tok.end));
         let plain = src.tokens.comments.iter().map(|comment| (comment.start, comment.end));
+        let text = &src.tokens.text;
         docs.chain(plain)
             .filter(|(lo, hi)| *lo >= start && *hi <= end)
             .flat_map(|(lo, hi)| {
-                src.tokens.text[lo..hi]
+                let gap = Eval::line_gap(text, lo);
+                text[lo..hi]
                     .match_indices(from)
-                    .map(move |(at, _)| lo + at)
+                    .map(move |(at, _)| (lo + at, gap.clone()))
                     .collect::<Vec<_>>()
             })
             .collect()
+    }
+
+    /// The text of `to` with each line break as `gap`: the end of a comment line and the
+    /// marker of the next. The text needs no marker; a marker of the same kind that the
+    /// text writes after a line break (with its spaces) is the marker of that line, so a line
+    /// never gets two markers.
+    fn broken(to: &str, gap: &str) -> String {
+        let marker = gap.trim();
+        let line = |piece: &str| {
+            let rest = piece.trim_start_matches([' ', '\t']);
+            match rest.strip_prefix(marker).filter(|_| !marker.is_empty()) {
+                Some(text) if text.is_empty() || text.starts_with(' ') => text.strip_prefix(' ').unwrap_or(text).to_string(),
+                _ => piece.to_string(),
+            }
+        };
+        let mut pieces = to.split('\n');
+        let first = pieces.next().unwrap_or_default().to_string();
+        pieces.fold(first, |text, piece| text + gap + &line(piece))
+    }
+
+    /// The text of a line break in the comment line that starts at byte `lo`: the end of the
+    /// line, the indent of the line, and the marker (`///`, `//!`, `//`) with its spaces. A
+    /// comment with no line marker (`/* … */`) keeps a plain line break.
+    fn line_gap(text: &str, lo: usize) -> String {
+        let line_start = text[..lo].rfind('\n').map_or(0, |at| at + 1);
+        let before = &text[line_start..lo];
+        let indent = if before.chars().all(char::is_whitespace) { before } else { "" };
+        let comment = &text[lo..];
+        let marker = ["///", "//!", "//"].into_iter().find(|marker| comment.starts_with(marker));
+        marker.map_or_else(
+            || "\n".to_string(),
+            |marker| {
+                let spaces = comment[marker.len()..].len() - comment[marker.len()..].trim_start_matches(' ').len();
+                format!("\n{indent}{}", &comment[..marker.len() + spaces])
+            },
+        )
     }
 
     /// The edits of a text with line breaks in the runs of comment lines of a place: a run
@@ -113,7 +153,7 @@ impl Eval<'_> {
                     .filter_map(|(at, _)| {
                         let ((line, lo), (_, hi)) = (byte(at), byte(at + from.len()));
                         let gap = text.get(run[line].1..run.get(line + 1)?.0)?;
-                        Some((lo, hi, to.replace('\n', gap)))
+                        Some((lo, hi, Eval::broken(to, gap)))
                     })
                     .collect();
                 hits

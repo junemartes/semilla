@@ -25,6 +25,9 @@ pub(crate) struct Origin {
     /// For an added item whose name an old item has: the byte ranges of the old name tokens,
     /// which a different statement must change, and the message when one does not.
     pub(crate) taken: Option<(Vec<(usize, usize)>, String)>,
+    /// The token ranges of the node that the statement leaves open for a move (a slot): the
+    /// moved code fills them, so the statement does not write them.
+    pub(crate) open: Vec<(usize, usize)>,
 }
 
 /// The key of a list element: the token texts that name it, and its text for a message.
@@ -146,9 +149,11 @@ impl Origin {
         ))
     }
 
-    /// True if two origins share a token of the new tree.
+    /// True if two origins share a token of the new tree that both statements write: a node
+    /// inside a range that the other statement leaves open for a move is no shared node.
     pub(crate) fn overlaps(&self, other: &Origin) -> bool {
-        self.file == other.file && self.lo < other.hi && other.lo < self.hi
+        let open = |a: &Origin, b: &Origin| a.open.iter().any(|(lo, hi)| *lo <= b.lo && b.hi <= *hi);
+        self.file == other.file && self.lo < other.hi && other.lo < self.hi && !open(self, other) && !open(other, self)
     }
 }
 

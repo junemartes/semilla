@@ -1,0 +1,185 @@
+//! The files that a check reads. The result of a check is a function of the files that
+//! differ between the two trees, the files that the intent file names, and the files where a
+//! statement can have a site. A file that is equal in the two trees and has no site changes
+//! no result, so the check does not parse it.
+//!
+//! A pattern fits only whole tokens of equal text, so a file where a statement has a site
+//! holds each name and each literal of the pattern. The keys of an intent file are these
+//! tokens, one key for each pattern `{ … }` on the old or the new tree (a site, an anchor, or a
+//! header), one for each name after a kind word (with the kind word before it), and one for the text of each `text` and `comment`. A file is read
+//! when it differs, when a string of the intent file is its path, or when its text holds
+//! each token of one key. A key with no token holds in each file.
+
+use std::collections::{BTreeSet, HashSet};
+
+use crate::check::FileDiff;
+use crate::files::Files;
+use crate::lex::{Class, Tokens};
+use crate::source::Source;
+
+/// The kind words that stand directly before the name of their item in Rust code: a file
+/// with such an item holds the word and the name with only spaces between them.
+const KIND_WORDS: [&str; 8] = ["fn", "struct", "enum", "union", "trait", "mod", "const", "type"];
+
+/// The words after which the next name is a name that the code holds, at any place.
+const NAME_WORDS: [&str; 6] = ["static", "macro", "variant", "field", "let", "rename"];
+
+/// The words before a pattern on the tree: a site, an anchor, or an impl header. A NEW side
+/// after `=>` and a list of inner statements are no key: an inner statement has its own.
+const PATTERN_WORDS: [&str; 10] = ["add", "remove", "replace", "rewrite", "move", "wrap", "into", "after", "before", "impl"];
+
+/// One key: the names and the literal texts that a file must hold.
+#[derive(Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+struct Key {
+    names: BTreeSet<String>,
+    texts: BTreeSet<String>,
+    /// A kind word and a name that follows it.
+    item: Option<(String, String)>,
+}
+
+/// The two trees and the intent file of a check.
+pub(crate) struct Narrow<'a> {
+    pub(crate) old: &'a Files,
+    pub(crate) new: &'a Files,
+    pub(crate) text: &'a str,
+}
+
+impl Narrow<'_> {
+    /// The two trees with only the files that the check reads.
+    pub(crate) fn files(&self) -> (Files, Files) {
+        let src = Source::parse(self.text);
+        let keys = Narrow::keys(&src.tokens);
+        let paths: BTreeSet<String> = src.tokens.toks.iter().filter_map(|tok| Narrow::string(&tok.text)).collect();
+        let read = |path: &String| {
+            let (old, new) = (self.old.texts.get(path), self.new.texts.get(path));
+            old != new || paths.contains(path) || (FileDiff::is_rust(path) && old.is_some_and(|text| Narrow::holds_a_key(text, &keys)))
+        };
+        let keep = |files: &Files| {
+            Files::from_texts(
+                files
+                    .texts
+                    .iter()
+                    .filter(|(path, _)| read(path))
+                    .map(|(p, t)| (p.clone(), t.clone()))
+                    .collect(),
+            )
+        };
+        (keep(self.old), keep(self.new))
+    }
+
+    /// The keys of the tokens of an intent file. The statements in a `file "P" { … }` entry
+    /// (also `add file` and a new path) apply only in the files that it names, and inner
+    /// statements apply inside the site of their statement or scope, so they give no key.
+    fn keys(tokens: &Tokens) -> BTreeSet<Key> {
+        let toks = &tokens.toks;
+        let scoped: Vec<(usize, usize)> = (0..toks.len())
+            .filter(|i| toks[*i].text == "{" && (Narrow::after_paths(tokens, *i) || Narrow::inner_list(tokens, *i)))
+            .map(|i| (i, tokens.tree_end[i]))
+            .collect();
+        let free = |i: &usize| !scoped.iter().any(|(lo, hi)| lo < i && i < hi);
+        // A name after a kind word inside code (`{ let depth = … }`) is code of a pattern.
+        let code: Vec<(usize, usize)> = (1..toks.len())
+            .filter(|i| toks[*i].text == "{" && (PATTERN_WORDS.contains(&toks[i - 1].text.as_str()) || toks[i - 1].text == ">"))
+            .map(|i| (i, tokens.tree_end[i]))
+            .collect();
+        let outside = |i: &usize| free(i) && !code.iter().any(|(lo, hi)| lo < i && i < hi);
+        let groups = (1..toks.len())
+            .filter(free)
+            .filter(|i| toks[*i].text == "{" && PATTERN_WORDS.contains(&toks[i - 1].text.as_str()))
+            .map(|i| Narrow::key(tokens, i + 1..tokens.tree_end[i].saturating_sub(1)));
+        let names = (1..toks.len())
+            .filter(outside)
+            .filter(|i| toks[*i].class == Class::Ident && NAME_WORDS.contains(&toks[i - 1].text.as_str()))
+            .map(|i| Narrow::key(tokens, i..i + 1));
+        let items = (1..toks.len())
+            .filter(outside)
+            .filter(|i| toks[*i].class == Class::Ident && KIND_WORDS.contains(&toks[i - 1].text.as_str()))
+            .map(|i| Key {
+                item: Some((toks[i - 1].text.clone(), toks[i].text.clone())),
+                ..Key::default()
+            });
+        let strings = (1..toks.len())
+            .filter(free)
+            .filter(|i| matches!(toks[i - 1].text.as_str(), "text" | "comment"))
+            .filter_map(|i| Narrow::string(&toks[i].text))
+            .map(|text| Key {
+                texts: text.split("\\n").filter(|piece| !piece.contains('\\')).map(str::to_string).collect(),
+                ..Key::default()
+            });
+        groups.chain(names).chain(items).chain(strings).collect()
+    }
+
+    /// True if the `{` at token `i` opens a list of inner statements: of a statement (after its
+    /// last `}`) or of an `in` entry (after a name or a header). An inner statement has its
+    /// sites inside the site of its statement or scope, whose key covers them.
+    fn inner_list(tokens: &Tokens, i: usize) -> bool {
+        i > 0 && (tokens.toks[i - 1].text == "}" || tokens.toks[i - 1].class == Class::Ident)
+    }
+
+    /// True if the `{` at token `i` opens the body of a `file` entry: the tokens before it
+    /// are paths (strings, `,`, `=>`) after the word `file`.
+    fn after_paths(tokens: &Tokens, i: usize) -> bool {
+        let toks = &tokens.toks;
+        let head = (0..i)
+            .rev()
+            .find(|k| !(toks[*k].text.starts_with('"') || matches!(toks[*k].text.as_str(), "," | "=" | ">")));
+        head.is_some_and(|k| toks[k].text == "file" && k + 1 < i)
+    }
+
+    /// The key of the tokens in a range: each name that is no hole, and each literal.
+    fn key(tokens: &Tokens, range: std::ops::Range<usize>) -> Key {
+        let toks = &tokens.toks;
+        // A hole name follows `$`, `$..`, or `${`; a hole kind follows `$x:`.
+        let before = |i: usize, back: usize| i.checked_sub(back).map(|k| toks[k].text.as_str());
+        let hole = |i: usize| {
+            before(i, 1) == Some("$")
+                || (before(i, 1) == Some(".") && before(i, 2) == Some(".") && before(i, 3) == Some("$"))
+                || (before(i, 1) == Some("{") && before(i, 2) == Some("$"))
+                || (before(i, 1) == Some(":") && before(i, 3) == Some("$"))
+        };
+        let names = range
+            .clone()
+            .filter(|i| toks[*i].class == Class::Ident && !hole(*i))
+            .flat_map(|i| Narrow::words(&toks[i].text).map(str::to_string).collect::<Vec<_>>())
+            .collect();
+        let texts = range
+            .filter(|i| toks[*i].class == Class::Word && toks[*i].text != "…" && toks[*i].text.starts_with(|c: char| !c.is_alphabetic() && c != '_'))
+            .map(|i| toks[i].text.clone())
+            .collect();
+        Key { names, texts, item: None }
+    }
+
+    /// The text of a string token, with no quotes, or `None`.
+    fn string(text: &str) -> Option<String> {
+        text.strip_prefix('"').and_then(|rest| rest.strip_suffix('"')).map(str::to_string)
+    }
+
+    /// The words of a text: the runs of letters, digits, and `_`.
+    fn words(text: &str) -> impl Iterator<Item = &str> {
+        text.split(|c: char| !(c.is_alphanumeric() || c == '_')).filter(|word| !word.is_empty())
+    }
+
+    /// True if the text holds each token of one key.
+    fn holds_a_key(text: &str, keys: &BTreeSet<Key>) -> bool {
+        let words: HashSet<&str> = Narrow::words(text).collect();
+        keys.iter().any(|key| {
+            key.names.iter().all(|name| words.contains(name.as_str()))
+                && key.texts.iter().all(|piece| text.contains(piece.as_str()))
+                && key
+                    .item
+                    .as_ref()
+                    .is_none_or(|(kind, name)| words.contains(name.as_str()) && Narrow::has_item(text, kind, name))
+        })
+    }
+
+    /// True if the text has the name as a whole word with the kind word before it, with only
+    /// spaces between them.
+    fn has_item(text: &str, kind: &str, name: &str) -> bool {
+        let word = |c: char| c.is_alphanumeric() || c == '_';
+        text.match_indices(name).any(|(at, _)| {
+            let whole = !text[at + name.len()..].starts_with(word) && !text[..at].ends_with(word);
+            let before = text[..at].trim_end();
+            whole && before.ends_with(kind) && !before[..before.len() - kind.len()].ends_with(word)
+        })
+    }
+}
