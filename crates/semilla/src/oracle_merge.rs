@@ -54,6 +54,45 @@ pub(super) fn body_places(prepared: &PreparedSets) -> BTreeMap<String, Vec<Lines
     places.into_iter().map(|(name, lines)| (name, lines.into_iter().collect())).collect()
 }
 
+/// [R141-1] The pairs of the definitions that each old body names, by the name of the body after
+/// the renames: each entry `OLD → NEW` of the rename map of the compare whose old path is a path
+/// in the MIR text of the body. The compare of two bodies is a function of the two bodies and of
+/// these pairs.
+pub(super) fn body_names(prepared: &PreparedSets) -> BTreeMap<String, Vec<String>> {
+    let mut names: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for (state, _) in prepared {
+        let moved: Vec<(&String, &String)> = state.renames.iter().filter(|(old, new)| old != new).collect();
+        for record in state.sides.before.get("n0").into_iter().flatten() {
+            let name = state
+                .renames
+                .get(&record.name)
+                .filter(|to| !to.ends_with(semilla_core::treebodies::REMOVED))
+                .unwrap_or(&record.name);
+            let entries = moved
+                .iter()
+                .filter(|(old, _)| PathText(&record.text).names(old))
+                .map(|(old, new)| format!("{old} → {new}"));
+            names.entry(name.clone()).or_default().extend(entries);
+        }
+    }
+    names.into_iter().map(|(name, list)| (name, list.into_iter().collect())).collect()
+}
+
+/// A MIR text.
+struct PathText<'t>(&'t str);
+
+impl PathText<'_> {
+    /// True if the text has the path as a whole path: no character of a name is next to it.
+    fn names(&self, path: &str) -> bool {
+        let part = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || c == '_');
+        self.0.match_indices(path).any(|(at, _)| {
+            let before = self.0[..at].chars().next_back();
+            let after = self.0[at + path.len()..].chars().next();
+            !part(before) && !part(after) && !self.0[..at].ends_with("::")
+        })
+    }
+}
+
 /// The place of each source body of a name with more than one (R61.14-1), and the one file of
 /// the records of each name of `two_files` in the configuration of `state`.
 pub(super) fn source_files<'a>(state: &'a SetState, two_files: &BTreeSet<String>) -> SourceFiles<'a> {
@@ -151,6 +190,8 @@ pub(super) struct Merged {
     ranges: BTreeMap<(String, (String, usize)), (usize, usize)>,
     /// [R139-1] The places of each body by its name (see [`body_places`]).
     places: BTreeMap<String, Vec<Lines>>,
+    /// [R141-1] The pairs of the definitions that each body names (see [`body_names`]).
+    pub(super) names: BTreeMap<String, Vec<String>>,
     /// The keys of a name of `two_files` with no source file: no span (see `KeyOf::key`).
     no_file: BTreeSet<BodyKey>,
 }
@@ -301,6 +342,7 @@ impl Merged {
                 let range = span.as_ref().and_then(|span| self.ranges.get(&(name.clone(), span.clone())).copied());
                 let places = self.places.get(&name).cloned().unwrap_or_default();
                 BodyComparison {
+                    names: self.names.get(&name).cloned().unwrap_or_default(),
                     places,
                     graphs,
                     span,

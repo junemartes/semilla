@@ -5,10 +5,12 @@
 //!   body that a macro makes, else the lines of the span of its definition, from the records of
 //!   the driver;
 //! - the pair of a body on one side is the pair whose places on that side share the most lines
-//!   with the place of the body; with two such pairs, the smaller one; with two of equal size, a
-//!   pair that is not a copy;
+//!   with the place of the body; with two such pairs, the smaller one on that side, then the
+//!   smaller one on both sides; with two of equal size, a pair that is not a copy;
 //! - the old bodies and the new bodies of one pair are one body when they have the same name;
 //!   the others pair in the order of their places;
+//! - a pair of a copy (its own pair and each pair inside its new places) holds no old body: an old
+//!   body has its partner by the pairs that are not a copy, and a body of the copy is added;
 //! - an old body of a pair with no new body is removed, also when a new body of a different
 //!   pair has its name; a new body with no old body is added.
 //!
@@ -91,17 +93,25 @@ impl TreeBodies<'_> {
     /// The index of the pair of a body with these places (all on one side), or `None` when no
     /// pair shares a line with them.
     fn pair_of(&self, places: &[Lines]) -> Option<usize> {
-        let rank = |pair: &PairPlaces| -> (usize, std::cmp::Reverse<usize>, bool) {
+        let rank = |pair: &PairPlaces| -> (usize, std::cmp::Reverse<usize>, std::cmp::Reverse<usize>, bool) {
             let ours: Vec<&Lines> = pair.places.iter().filter(|place| places.iter().any(|own| own.old == place.old)).collect();
             let shared = ours.iter().map(|place| places.iter().map(|own| own.shared(place)).sum::<usize>()).sum();
-            let length = ours.iter().map(|place| place.last.saturating_sub(place.first) + 1).sum();
-            (shared, std::cmp::Reverse(length), !pair.copy)
+            let size = |place: &&Lines| place.last.saturating_sub(place.first) + 1;
+            let length = ours.iter().map(size).sum::<usize>();
+            // With equal lines on this side, the size over both sides decides, so a body and its
+            // partner on the other side get the same one of two nested pairs.
+            let both = pair.places.iter().map(|place| size(&place)).sum::<usize>();
+            (shared, std::cmp::Reverse(length), std::cmp::Reverse(both), !pair.copy)
         };
+        // [R141-5] A copy never takes the partner of its source: on the old side, the pairs of a
+        // copy (its own pair and each pair inside its new places) hold no body.
+        let old = places.iter().any(|own| own.old);
         self.pairs
             .iter()
             .enumerate()
+            .filter(|(_, pair)| !(old && pair.copy))
             .map(|(index, pair)| (rank(pair), std::cmp::Reverse(index)))
-            .filter(|((shared, _, _), _)| *shared > 0)
+            .filter(|((shared, _, _, _), _)| *shared > 0)
             .max()
             .map(|(_, std::cmp::Reverse(index))| index)
     }

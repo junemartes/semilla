@@ -2299,6 +2299,7 @@ type PreparedSets = Vec<(SetState, BTreeMap<String, (String, usize)>)>;
 /// the names with two places in one configuration.
 fn merge_prepared(prepared: PreparedSets, many: &std::collections::BTreeSet<String>) -> Vec<BodyComparison> {
     let mut merged = merge::Merged::new(merge::body_ranges(&prepared), merge::body_places(&prepared));
+    merged.names = merge::body_names(&prepared);
     // The names with N0 records in two files in one tree of a checked configuration: each
     // file is a source body (R61.14-1). In each configuration, each comparison of such a name
     // has the key of the file of its records, also in a configuration that compiles only one

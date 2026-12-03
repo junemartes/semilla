@@ -101,7 +101,7 @@ impl App {
             frame,
             ..TreeForm::default()
         };
-        let all = pairs.iter().map(TreeStep::all_places).collect();
+        let all = TreeStep::with_copies(pairs.iter().map(TreeStep::all_places).collect());
         let checked = (form, pairs.iter().filter_map(TreeStep::places).collect(), Arc::new(all));
         self.tree_forms.0.insert(key, checked.clone());
         Ok(checked)
@@ -162,6 +162,21 @@ impl TreeStep<'_> {
             ..TreeStep::all_places(pair)
         };
         (pair.kind != semilla_transform::PairKind::Kept && !all.statements.is_empty()).then_some(all)
+    }
+
+    /// [R141-5] Marks each pair inside the new places of a copied pair as a pair of the copy.
+    fn with_copies(mut all: Vec<PairPlaces>) -> Vec<PairPlaces> {
+        let copies: Vec<Lines> = all
+            .iter()
+            .filter(|pair| pair.copy)
+            .flat_map(|pair| pair.places.iter().filter(|place| !place.old).cloned())
+            .collect();
+        for pair in &mut all {
+            let mut new = pair.places.iter().filter(|place| !place.old).peekable();
+            let inside = new.peek().is_some() && new.all(|place| copies.iter().any(|copy| place.inside(copy)));
+            pair.copy |= inside;
+        }
+        all
     }
 
     /// The statements and the places of a pair.

@@ -102,15 +102,18 @@ step 0  "the change"
     [1] rewrite { &self } => { self }  (changed -3 +3)
   remaining diff: 0 hunk(s), 0 of 6 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
-    [1] code different (3 facts); compiled differences in 3 bodies:
-        `depot::Tool::a` (src/lib.rs:7): same graph; no edit in the body; MIR changes
-        `depot::Tool::b` (src/lib.rs:11): same graph; no edit in the body; MIR changes
-        `depot::Tool::c` (src/lib.rs:15): same graph; no edit in the body; MIR changes
+    [1] 3 bodies: 0 with equal compiled code, 3 with a compiled difference
+        differs: `depot::Tool::a` (src/lib.rs:7): same graph; no edit in the body; MIR changes
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+        differs: `depot::Tool::b` (src/lib.rs:11): same graph; no edit in the body; MIR changes
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+        differs: `depot::Tool::c` (src/lib.rs:15): same graph; no edit in the body; MIR changes
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
   map check: 4 compiled difference(s): 3 in a statement, 1 indirect, 0 with no cause in the source; 0 mismatch(es)
-    indirect: `depot::use_a` (src/lib.rs:20): possible cause [1] (the body names a changed symbol)
+    indirect: `depot::use_a` (src/lib.rs:20): possible cause [1] (the body names a changed symbol); same graph; no edit in the body; MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-result: accepted · 1 step · 0 facts · 0 claims
+result: accepted · 1 step · 1 statement
 
 ~ workspace   (3 other)
 └─ ~ crate depot   (3 other)

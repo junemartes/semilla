@@ -745,6 +745,7 @@ pub(crate) fn apply(input: &crate::StepInput, outcome: &mut crate::StepOutcome) 
         .collect();
     let compiled = CompiledCauses {
         equal: TreeEqual { outcome }.bodies(),
+        pairs: TreeEqual { outcome }.pairs(flow),
         differences,
         ..CompiledCauses::default()
     };
@@ -881,6 +882,43 @@ impl TreeEqual<'_> {
                 proof: self.proof(body),
             })
             .collect()
+    }
+
+    /// [R141-1] Each pair of bodies of the compare, with its verdict and its graph changes.
+    fn pairs(&self, flow: &FlowReport) -> Vec<semilla_core::causes::BodyPair> {
+        let outcome = self.outcome;
+        let graphs: BTreeMap<(&str, &str), &semilla_core::report::FlowBody> =
+            flow.bodies.iter().map(|body| ((body.name.as_str(), body.place.as_str()), body)).collect();
+        let mut pairs: Vec<semilla_core::causes::BodyPair> = outcome
+            .bodies
+            .iter()
+            .map(|body| {
+                let place = body.span.as_ref().map_or_default(|(file, line)| format!("{file}:{line}"));
+                let verdict = match &body.status {
+                    crate::BodyStatus::Equal { .. } if compiled_change(body, &outcome.bodies, &outcome.verdicts) => {
+                        "equal MIR text, compiled code differs"
+                    }
+                    crate::BodyStatus::Equal { .. } => "equal",
+                    crate::BodyStatus::Different { .. } => "different",
+                    crate::BodyStatus::BeforeOnly => "removed",
+                    crate::BodyStatus::AfterOnly => "added",
+                };
+                // The graph changes: the indented lines of the details, one for each changed
+                // point and each arrow that is not shared. The other lines name facts and proofs.
+                let graph = graphs.get(&(body.name.as_str(), place.as_str())).map_or_else(Vec::new, |found| {
+                    found.details.iter().filter(|line| line.starts_with("  ")).cloned().collect()
+                });
+                semilla_core::causes::BodyPair {
+                    name: body.name.clone(),
+                    places: body.places.clone(),
+                    names: body.names.clone(),
+                    verdict: verdict.to_string(),
+                    graph,
+                }
+            })
+            .collect();
+        pairs.sort();
+        pairs
     }
 
     /// The proof of a body with equal compiled code: the result of the equivalence check, else

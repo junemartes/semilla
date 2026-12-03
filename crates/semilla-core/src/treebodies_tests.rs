@@ -87,3 +87,55 @@ fn the_bodies_of_one_macro_call_pair_by_name_first_then_in_order() {
     );
     assert_eq!(got, [("m::b".to_string(), "m::d".to_string())]);
 }
+
+#[test]
+fn a_body_and_its_partner_get_the_same_one_of_two_nested_pairs() {
+    // A doc line goes before a one-line function: the changed pair of the item (old 5, new 5-6)
+    // holds the kept pair of its body (old 5, new 6). The body shares one line with each pair on
+    // each side; the smaller pair by both sides is the kept pair on the two sides.
+    let pairs = [pair((5, 5), (5, 6)), pair((5, 5), (6, 6))];
+    let got = renames(&pairs, &[("shop::limit", (5, 5))], &[("shop::limit", (6, 6))]);
+    assert_eq!(got, Vec::<(String, String)>::new());
+    // Negative: with no nested pair the body still pairs by the one pair.
+    let got = renames(&pairs[..1], &[("shop::limit", (5, 5))], &[("shop::limit", (6, 6))]);
+    assert_eq!(got, Vec::<(String, String)>::new());
+}
+
+#[test]
+fn a_moved_method_keeps_the_move_pair_over_the_impl_that_holds_it() {
+    // The impl of the old side (3-8) has one line on the new side; the move pair (4-7 -> 12-15)
+    // is smaller on each side of the body, so both bodies get it.
+    let pairs = [
+        pair((3, 8), (3, 3)),
+        pair((12, 16), (7, 16)),
+        pair((4, 7), (12, 15)),
+        pair((5, 6), (13, 14)),
+    ];
+    let got = renames(&pairs, &[("shop::Cart::price", (4, 7))], &[("shop::Till::cost", (12, 15))]);
+    assert_eq!(got, [("shop::Cart::price".to_string(), "shop::Till::cost".to_string())]);
+}
+
+fn copy(old: (usize, usize), new: (usize, usize)) -> PairPlaces {
+    PairPlaces {
+        copy: true,
+        ..pair(old, new)
+    }
+}
+
+#[test]
+fn a_copy_never_takes_the_partner_of_its_source() {
+    // `mod a` (1-8) is kept; `copy mod a to b` gives `mod b` (10-17) with a copied `fn x` (2-4 ->
+    // 11-13). The old `a::x` pairs with the new `a::x` by the kept pair, and `b::x` is added.
+    let pairs = [
+        pair((1, 8), (1, 8)),
+        copy((1, 8), (10, 17)),
+        copy((2, 4), (11, 13)),
+        copy((3, 3), (12, 12)),
+    ];
+    let got = renames(&pairs, &[("shop::a::x", (2, 4))], &[("shop::a::x", (2, 4)), ("shop::b::x", (11, 13))]);
+    assert_eq!(got, Vec::<(String, String)>::new());
+    // Negative: a copy whose source goes away (only the copy pair holds the old body) gives no
+    // partner either: the old body is removed when a new body has its name.
+    let got = renames(&pairs[1..3], &[("shop::a::x", (2, 4))], &[("shop::b::x", (11, 13))]);
+    assert_eq!(got, Vec::<(String, String)>::new());
+}

@@ -1,0 +1,114 @@
+note: control: two modules with equal function names, one module is renamed: each body pairs in its own module
+must_match: map check: 0 compiled difference\(s\)
+must_match: accepted: step 0
+exit: 0
+command: verify
+=== both Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+=== both .gitignore
+/.semilla/
+=== old src/lib.rs
+pub mod a {
+    pub fn x(v: &[u8]) -> usize {
+        v.len()
+    }
+    pub fn y(v: &[u8]) -> usize {
+        v.len() + 1
+    }
+}
+
+pub mod b {
+    pub fn x(v: &[u8]) -> usize {
+        v.len()
+    }
+    pub fn y(v: &[u8]) -> usize {
+        v.len() + 1
+    }
+}
+=== new src/lib.rs
+pub mod a {
+    pub fn x(v: &[u8]) -> usize {
+        v.len()
+    }
+    pub fn y(v: &[u8]) -> usize {
+        v.len() + 1
+    }
+}
+
+pub mod c {
+    pub fn x(v: &[u8]) -> usize {
+        v.len()
+    }
+    pub fn y(v: &[u8]) -> usize {
+        v.len() + 1
+    }
+}
+=== new .semilla/intent/step.intent
+step "The module b is c." {
+    rename b => c
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (<TIME>)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 1 (own tokens 1); groups 0; added 0; removed 0; moved 0; copied 0
+  changed lines by unit: one to one 2; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 1 statements (rename 1); lines: new 0, removed 0, changed -1 +1, moved 0, copied 0
+flags: none
+
+contents:
+step "The module b is c."
+  [1] rename b => c  (changed -1 +1)
+
+step "The module b is c."
+  [1] rename b => c
+      src/lib.rs:10-17 mod b -> src/lib.rs:10-17 mod c
+      -   10  pub mod b {
+      +   10  pub mod c {
+          11      pub fn x(v: &[u8]) -> usize {
+          12          v.len()
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 1 statements (rename 1); lines: new 0, removed 0, changed -1 +1, moved 0, copied 0
+  flags: none
+  contents:
+  step "The module b is c."
+    [1] rename b => c  (changed -1 +1)
+  remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] no body: no pair of the statement is in a body or holds one
+  map check: 0 compiled difference(s): 0 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+result: accepted · 1 step · 1 statement
+  ! pair: `shop::b` (removed) and `shop::c` (added) are 100% similar: they can be one item with a new name and a second change. Semilla does not derive one item: no name map of the step has this pair
+      if the two items are really different, run `semilla pair refuse 'shop::b' 'shop::c' --reason "…"` (in a replay plan: add it to `refusals`)
+  ! pair: `shop::b::x` (removed) and `shop::c::x` (added) are 100% similar: they can be one item with a new place and a second change. Semilla does not derive one item: no name map of the step has this pair
+      if the two items are really different, run `semilla pair refuse 'shop::b::x' 'shop::c::x' --reason "…"` (in a replay plan: add it to `refusals`)
+  ! pair: `shop::b::y` (removed) and `shop::c::y` (added) are 100% similar: they can be one item with a new place and a second change. Semilla does not derive one item: no name map of the step has this pair
+      if the two items are really different, run `semilla pair refuse 'shop::b::y' 'shop::c::y' --reason "…"` (in a replay plan: add it to `refusals`)
+
+~ workspace   (2 changed · 2 other)
+└─ ~ crate shop   (2 changed · 2 other)
+   ├─ − mod b   (2 other)
+   │  ├─ − fn x
+   │  └─ − fn y
+   └─ + mod c   (2 changed)
+      ├─ + x → fn x   [move]
+      └─ + y → fn y   [move]
+

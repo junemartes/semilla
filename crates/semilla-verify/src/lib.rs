@@ -128,6 +128,10 @@ pub struct BodyComparison {
     /// the outermost macro call. Empty: no record gives a place.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub places: Vec<semilla_core::treejudge::Lines>,
+    /// [R141-1] The pairs of the definitions that the old body names: each entry `OLD → NEW` of
+    /// the rename map of the compare whose old path is in the MIR text of the old body.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub names: Vec<String>,
     /// The MIR elements that differ, for a body that is `Different` (design 40.3). `None`: no
     /// element data, and each edit of the body keeps the rule of design 38 (the doubt rule).
     pub elements: Option<MirDiff>,

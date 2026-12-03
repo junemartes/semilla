@@ -1,5 +1,6 @@
 note: R120.7-2, positive: an `impl` block moves into a module with a changed literal in its method; the compare has the method body on each side only, so its nodes are in a body of one MIR side only: the entry of the literal has the kind of its edit, a change, not "add"
 command: verify
+must_match: differs: `depot::ops::<impl depot::Tool>::b` \(src/lib\.rs:7\)
 === both Cargo.toml
 [package]
 name = "depot"
@@ -93,24 +94,54 @@ step 0  "the change"
     [3] replace { 1 } => { 2 }  (see [1])
   remaining diff: 0 hunk(s), 0 of 8 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
-    [1] code different (2 facts), code equal (2 facts); compiled differences in 1 body:
-        `depot::ops::<impl depot::Tool>::b` (src/lib.rs:7): same graph (the edit keeps the control flow); MIR changes
-    [2] code different (2 facts), code equal (2 facts); no compiled difference in its bodies
-    [3] code different (2 facts), code equal (2 facts); compiled differences in 1 body:
-        `depot::ops::<impl depot::Tool>::b` (src/lib.rs:7): same graph (the edit keeps the control flow); MIR changes
-  map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+    [1] 2 bodies: 0 with equal compiled code, 2 with a compiled difference
+        differs: `depot::Tool::b` (src/lib.rs:6): graph removed: 3 points, 2 arrows
+              − entry (src/lib.rs:-6)
+              − arrow entry (src/lib.rs:-6) → call `core::num::<impl u32>::wrapping_add` (src/lib.rs:-7)
+              − call `core::num::<impl u32>::wrapping_add` (src/lib.rs:-7)
+              − arrow call `core::num::<impl u32>::wrapping_add` (src/lib.rs:-7) → return (src/lib.rs:-8) (return)
+              − return (src/lib.rs:-8)
+        differs: `depot::ops::<impl depot::Tool>::b` (src/lib.rs:7): graph added: 3 points, 2 arrows
+              + entry (src/lib.rs:7)
+              + arrow entry (src/lib.rs:7) → call `core::num::<impl u32>::wrapping_add` (src/lib.rs:8)
+              + call `core::num::<impl u32>::wrapping_add` (src/lib.rs:8)
+              + arrow call `core::num::<impl u32>::wrapping_add` (src/lib.rs:8) → return (src/lib.rs:9) (return)
+              + return (src/lib.rs:9)
+    [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `depot::Tool::b` (src/lib.rs:6): graph removed: 3 points, 2 arrows
+              − entry (src/lib.rs:-6)
+              − arrow entry (src/lib.rs:-6) → call `core::num::<impl u32>::wrapping_add` (src/lib.rs:-7)
+              − call `core::num::<impl u32>::wrapping_add` (src/lib.rs:-7)
+              − arrow call `core::num::<impl u32>::wrapping_add` (src/lib.rs:-7) → return (src/lib.rs:-8) (return)
+              − return (src/lib.rs:-8)
+    [3] 2 bodies: 0 with equal compiled code, 2 with a compiled difference
+        differs: `depot::Tool::b` (src/lib.rs:6): graph removed: 3 points, 2 arrows
+              − entry (src/lib.rs:-6)
+              − arrow entry (src/lib.rs:-6) → call `core::num::<impl u32>::wrapping_add` (src/lib.rs:-7)
+              − call `core::num::<impl u32>::wrapping_add` (src/lib.rs:-7)
+              − arrow call `core::num::<impl u32>::wrapping_add` (src/lib.rs:-7) → return (src/lib.rs:-8) (return)
+              − return (src/lib.rs:-8)
+        differs: `depot::ops::<impl depot::Tool>::b` (src/lib.rs:7): graph added: 3 points, 2 arrows
+              + entry (src/lib.rs:7)
+              + arrow entry (src/lib.rs:7) → call `core::num::<impl u32>::wrapping_add` (src/lib.rs:8)
+              + call `core::num::<impl u32>::wrapping_add` (src/lib.rs:8)
+              + arrow call `core::num::<impl u32>::wrapping_add` (src/lib.rs:8) → return (src/lib.rs:9) (return)
+              + return (src/lib.rs:9)
+  map check: 2 compiled difference(s): 2 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-result: accepted · 1 step · 0 facts · 0 claims
+result: accepted · 1 step · 3 statements
+  ! pair: `depot::Tool::b` (removed) and `depot::ops::super::Tool::b` (added) are 93% similar: they can be one item with a new place and a second change. Semilla does not derive one item: no name map of the step has this pair
+      if the two items are really different, run `semilla pair refuse 'depot::Tool::b' 'depot::ops::super::Tool::b' --reason "…"` (in a replay plan: add it to `refusals`)
 
-~ workspace   (2 other)
-└─ ~ crate depot   (2 other)
+~ workspace   (3 other)
+└─ ~ crate depot   (3 other)
+   ├─ ~ struct Tool   (1 other)
+   │  └─ − fn b
    └─ + mod ops   (2 other)
-      ├─ ~ super   (1 other)
-      │  └─ ~ Tool   (1 other)
-      │     └─ → b → fn b   [move]   (1 other)
-      │        └─ ~ tail: self . n . wrapping_add (2)   (1 other)
-      │           └─ ~ args[0]: 2   ⟦1⟧→⟦2⟧
-      └─ ~ impl super   (1 other)
-         └─ ~ impl Tool
+      ├─ ~ impl super   (1 other)
+      │  └─ ~ impl Tool
+      └─ ~ super   (1 other)
+         └─ ~ Tool   (1 other)
+            └─ + fn b
 

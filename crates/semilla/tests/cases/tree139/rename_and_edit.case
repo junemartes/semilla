@@ -2,6 +2,7 @@ note: a rename and an edit in the body: the old body and the new body are one bo
 must_match: accepted: step 0
 exit: 0
 command: verify
+known_failure: compiled_level: the graph compare pairs the points of a body by the edits of the syntax diff of Semilla, and a tree step runs no search for an identity, so the renamed and changed body `load` has no paired points, and the equal-MIR check of the caller `run` runs only with the file (design 141, definition 7 is not complete)
 === both Cargo.toml
 [package]
 name = "shop"

@@ -1,0 +1,114 @@
+note: control: a module is copied with no edit: the source has no compiled difference
+must_match: map check: 2 compiled difference\(s\): 2 in a statement
+must_match: accepted: step 0
+exit: 0
+command: verify
+=== both Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+=== both .gitignore
+/.semilla/
+=== old src/lib.rs
+pub mod a {
+    pub fn x(v: &[u8]) -> usize {
+        v.len()
+    }
+    pub fn y(v: &[u8]) -> usize {
+        v.len() + 1
+    }
+}
+=== new src/lib.rs
+pub mod a {
+    pub fn x(v: &[u8]) -> usize {
+        v.len()
+    }
+    pub fn y(v: &[u8]) -> usize {
+        v.len() + 1
+    }
+}
+
+pub mod b {
+    pub fn x(v: &[u8]) -> usize {
+        v.len()
+    }
+    pub fn y(v: &[u8]) -> usize {
+        v.len() + 1
+    }
+}
+=== new .semilla/intent/step.intent
+step "A copy of the module a." {
+    copy mod a to b
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (<TIME>)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 0 (own tokens 0); groups 0; added 0; removed 0; moved 0; copied 3
+  changed lines by unit: copied 1; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 1 statements (copy 1); lines: new 0, removed 0, changed -1 +1, moved 0, copied 8
+flags: none
+
+contents:
+step "A copy of the module a."
+  [1] copy mod a to b  (changed -1 +1, copied 8)
+
+step "A copy of the module a."
+  [1] copy mod a to b
+      copied src/lib.rs:1-8 mod a -> src/lib.rs:10-17 mod b
+      -    1  pub mod a {
+      +   10  pub mod b {
+          11      pub fn x(v: &[u8]) -> usize {
+          12          v.len()
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 1 statements (copy 1); lines: new 0, removed 0, changed -1 +1, moved 0, copied 8
+  flags: none
+  contents:
+  step "A copy of the module a."
+    [1] copy mod a to b  (changed -1 +1, copied 8)
+  remaining diff: 0 hunk(s), 0 of 9 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 4 bodies: 2 with equal compiled code, 2 with a compiled difference
+        equal: `shop::a::x` (src/lib.rs:2): equal MIR text at n0
+        equal: `shop::a::y` (src/lib.rs:5): equal MIR text at n0
+        differs: `shop::b::x` (src/lib.rs:11): graph added: 3 points, 2 arrows
+              + entry (src/lib.rs:11)
+              + arrow entry (src/lib.rs:11) → call `core::slice::<impl [u8]>::len` (src/lib.rs:12)
+              + call `core::slice::<impl [u8]>::len` (src/lib.rs:12)
+              + arrow call `core::slice::<impl [u8]>::len` (src/lib.rs:12) → return (src/lib.rs:13) (return)
+              + return (src/lib.rs:13)
+        differs: `shop::b::y` (src/lib.rs:14): graph added: 5 points, 4 arrows
+              + entry (src/lib.rs:14)
+              + arrow entry (src/lib.rs:14) → call `core::slice::<impl [u8]>::len` (src/lib.rs:15)
+              + call `core::slice::<impl [u8]>::len` (src/lib.rs:15)
+              + arrow call `core::slice::<impl [u8]>::len` (src/lib.rs:15) → check `overflow: v.len() + 1` (src/lib.rs:15) (return)
+              + check `overflow: v.len() + 1` (src/lib.rs:15)
+              + arrow check `overflow: v.len() + 1` (src/lib.rs:15) → return (src/lib.rs:16) (ok)
+              + arrow check `overflow: v.len() + 1` (src/lib.rs:15) → panic `overflow` (src/lib.rs:15) (fail)
+              + return (src/lib.rs:16)
+              + panic `overflow` (src/lib.rs:15)
+  map check: 2 compiled difference(s): 2 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+result: accepted · 1 step · 1 statement
+
+~ workspace   (2 other)
+└─ ~ crate shop   (2 other)
+   └─ + mod b   (2 other)
+      ├─ + fn x
+      └─ + fn y
+

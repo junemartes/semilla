@@ -40,6 +40,7 @@ const CHECKS: &[&str] = &[
     "templates",
     "control_map",
     "pass_b_off",
+    "compiled_level",
 ];
 
 /// A spotlight line of `semilla step` with no reason, in the form of a tag after the commit
@@ -3176,6 +3177,21 @@ struct Work {
 }
 
 impl Work {
+    /// The checks `must_match` and `must_not_match` of a case on an output.
+    fn patterns(&mut self, case: &Case, output: &str) -> Result<(), String> {
+        for (check, patterns, want) in [("must_match", &case.must_match, true), ("must_not_match", &case.must_not_match, false)] {
+            for pattern in patterns {
+                if Pattern::new(pattern)?.finds(output) != want {
+                    self.fail(
+                        check,
+                        format!("the output {} `{pattern}`", if want { "has no match of" } else { "has a match of" }),
+                    );
+                }
+            }
+        }
+        Ok(())
+    }
+
     fn fail(&mut self, check: &'static str, message: String) {
         self.failed.push((check, message));
     }
@@ -3303,9 +3319,9 @@ const TREE_INTENT: &str = ".semilla/intent/step.intent";
 
 /// [R137-6] The rest of a case with a tree intent file: the same result in a second run, the
 /// step after the step (the side `next`) in the expected text, and each command of the case.
-/// `semilla status` works after an accepted step. [R138-8] [R138-9] Each reader of an accepted
-/// step prints no typed statement, and the compiled level does not depend on the form of the
-/// intent file (see `casetree`).
+/// `semilla status` works after an accepted step. [R138-8] [R141-1] Each reader of an accepted
+/// step prints no typed statement, and the compare of each pair of bodies does not depend on the
+/// form of the intent file (see `casetree`).
 fn tree_case(work: &mut Work, case: &Case, (first, step): (&Path, &Run), mut text: String) -> Result<Outcome, String> {
     let second = work.copy("b")?;
     let again = work.step(&second, &case.options)?;
@@ -3341,11 +3357,15 @@ fn tree_case(work: &mut Work, case: &Case, (first, step): (&Path, &Run), mut tex
         })?;
         let _ = write!(text, "=== next step\n{}", work.step(first, &[])?.text());
     }
+    let mut output = step.all();
     case.commands.iter().try_for_each(|command| -> Result<(), String> {
         let args: Vec<String> = command.split_whitespace().map(str::to_string).collect();
-        let _ = write!(text, "=== command semilla {command}\n{}", work.semilla(first, &args)?.text());
+        let run = work.semilla(first, &args)?;
+        output.push_str(&run.all());
+        let _ = write!(text, "=== command semilla {command}\n{}", run.text());
         Ok(())
     })?;
+    work.patterns(case, &output)?;
     Ok(Outcome {
         failed: std::mem::take(&mut work.failed),
         text,
@@ -3416,22 +3436,12 @@ fn check(case: &Case) -> Result<Outcome, String> {
     if case.exit.is_some_and(|exit| exit != step.code) {
         work.fail("exit", format!("the exit code is {}, the case wants {}", step.code, case.exit.unwrap()));
     }
-    for (check, patterns, want) in [("must_match", &case.must_match, true), ("must_not_match", &case.must_not_match, false)] {
-        for pattern in patterns {
-            if Pattern::new(pattern)?.finds(&output) != want {
-                work.fail(
-                    check,
-                    format!("the output {} `{pattern}`", if want { "has no match of" } else { "has a match of" }),
-                );
-            }
-        }
-    }
-
     // [R137-6] A step with a tree intent file prints no fact: the properties of the typed output
-    // do not apply to it.
+    // do not apply to it. [R141-3] Its patterns read the step and the text of each command.
     if case.new.contains_key(TREE_INTENT) {
         return tree_case(&mut work, case, (&first, &step), text);
     }
+    work.patterns(case, &output)?;
 
     // Property 10: a fact that the case marks `different` never gets "equivalent" (design 61,
     // R61.4-6). Its own result is the text before "; the body:".

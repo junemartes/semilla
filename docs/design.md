@@ -16975,3 +16975,50 @@ The group `tree140/` (each accepted, each with the command `verify`). The result
 - The three defects of the judgment from the move of the old cases: each reason of an indirect difference gives its own statement; a link of the chain with no pair passes on its causes; (the first one, a pair with no code, is in R140-2).
 - The facts of the compiled level that no reader of a tree step prints yet: the spotlights and the lines of a changed macro expansion.
 - The public API line of a statement; an error for `semilla fact` on a tree step.
+
+## 141. Integration part 2d: the compare of a pair of bodies, the causes of an indirect body, and the notes of a statement
+
+Date: 2026-12-03.
+
+**The defect of part 2c.** The property R138-9 of the case runner compared the set of the compiled differences of a tree step with the set of the same step with no intent file. With the pairs of the file, two functions that swap their names are compared with their true partners; with no file, they are compared by name. So the two sets differ by design, and the property failed on 10 cases.
+
+### 141.1 The property as built
+
+1. [R141-1] **The compare of a pair of bodies does not depend on the form of the intent file.** The compare of two bodies is a function of the two bodies and of the pairs of the definitions that the old body names. Each compiled level gives its pairs of bodies as data (`CompiledCauses::pairs`, `Judgment::pairs`, `semilla_core::causes::BodyPair`): the name after the renames, the places of the records of the driver on each side, the entries `OLD → NEW` of the rename map whose old path is a path in the MIR text of the old body (`BodyComparison::names`), the verdict (`equal`, `equal MIR text, compiled code differs`, `different`, `added`, `removed`), and the graph changes (a line for each changed point and each arrow that is not shared; the summary line names facts and proofs, so it is not a part of the compare). The runner reads the pairs of the two runs from `semilla verify --json` (`tree.judgment.pairs` and `compiled.pairs`). For each pair that the two runs have with the same name, places, and names, the sets of the results must be equal. A pair that only one run has is no difference. The unit test of the runner has a control: one common pair with two verdicts fails.
+   - The check `compiled_level` can be a known failure of a case (`known_failure: compiled_level: CAUSE`).
+
+The property found four defects. Three are corrected:
+- The pair of a body on one side is the pair whose places share the most lines with the place of the body; with two such pairs, the smaller one on that side, then the smaller one on both sides. Before, a doc line before a one-line function gave the old body the changed pair of the item and the new body the kept pair of its body: the function was removed and added (`layout/comment_to_doc`).
+- A stored body record that moves to a new tree moves the lines of its macro call (`span.call`) too. Before, a derive-made body in a moved item kept the call line of the old tree, so its places named two items (`layout/macro_order`).
+- The reader property reads a statement to paste only as `s.NAME(ARGS);` that is the text of its line or of a code span. Code in a graph line (`n += s.len() as u32`) or in a statement of the intent file is no statement to paste.
+
+The fourth is a known failure of `tree139/rename_and_edit`: under a tree step, Semilla runs no search for an identity, so the edits of its syntax diff do not pair the renamed and changed body. The graph compare pairs the points of a body by these edits: `load` has "+1 check, −1 check" with the file and "1 changed check" with no file. The equal-MIR check of the caller `run` runs only with the file. Both are definition 7 of part 2c (no syntax match of Semilla under a tree step).
+
+### 141.2 The judgment and the readers
+
+2. [R141-2] **Each reason of an indirect difference gives its statement.** An indirect difference takes the statements of its own entries (a changed definition with no compiled difference, such as a type or a field) and the statements of the walk over the changed definitions that it names. A definition with a pair at a place of its body gives its statements. A definition with no pair passes on its own causes: its entries and the definitions that it names. Only a way that ends at a definition with no pair and no cause of its own is a mismatch.
+3. [R141-3] **The patterns of a case with a tree intent file read each command.** `must_match` and `must_not_match` read the output of the step and of each command of the case.
+4. [R141-4] **The notes of a statement.** A spotlight of the compiled level with a place, and each macro call whose expansion changes, is a line under the statements of the pairs at its place: `spotlight: WHY (in BODY)` names the body that holds its place; `expansion changed CALL (PLACE): FACTS`. A note at no pair of a statement is a line after the map check line. A spotlight with no place is a note on the map of Semilla and does not show.
+
+5. [R141-5] **A copy never takes the partner of its source.** An old body has its partner by the pairs that are not a copy (kept, moved, changed, renamed). The pairs of a copy are its own pair and each pair inside its new places; on the old side they hold no body. So a body of the source pairs with the body at the image of its item (a kept module keeps its bodies), and each body of the copy is an added body of the `copy` statement. Before, the copied pair of `fn x` shared fewer lines with the old body than the kept module and was smaller, so it won: the old `a::x` was paired with the copy `b::x`, and each body of the source was a false compiled difference and a mismatch.
+
+### 141.3 The cases
+
+The group `tree141/` (each accepted, each with the command `verify`; the result on the binary of part 2c in parentheses):
+- `copy_source_kept`: `copy mod a to b` with an edit in `fn x`: the two bodies of the copy are added in the statements, the source has equal compiled code (part 2c: 2 mismatches, `a::x` and `a::y`).
+- `copy_no_edit`: a copy with no edit (part 2c: 2 mismatches).
+- `copy_source_changes`: a copy and an edit in the source: only `a::y` differs in the source (the same).
+- `renamed_module_fns`: two modules with equal function names, one is renamed: no compiled difference (the same).
+- `added_module_same_names`: a new module with equal function names by `add`: two added bodies (the same).
+
+### 141.4 Limits
+
+- The text of a spotlight and of an expansion fact comes from the facts of Semilla's own compare: it can name a node path (`shop::apple/tail/rhs`).
+- The step-level spotlight lines (`! spotlight (step 0): inactive code: shop::bonus/tail …`) come from the edits of Semilla's syntax diff.
+- The definitions 3 to 7 of part 2c are not built: Semilla's syntax match still runs under a tree step. It gives the edits of the graph compare and the selection of the equal-MIR checks, the facts that carry the spotlights and the cause entries of a type, and the change tree of `verify`.
+
+### 141.5 The next parts
+
+- Definition 7: the edits and the node pairs of a tree step from the pairs of the file, so the graph compare and the equal-MIR checks read the same map with and without the file of the swap and the rename; then the known failure of `tree139/rename_and_edit` goes.
+- A copy compared with its source (the body of a copy is an added body today), and the partner of a body by the element map of the pairs (a kept run maps its i-th element to its i-th element) in place of the same name and the order of the places.
+- Definition 3 (a spotlight by statement and body from the records), definition 4 (the definition range of a type, a field, a variant, a constant, and a static from the records), definition 5 (the change tree of `verify` from the file), definition 6 (the class "build input" for an environment variable of the build), a copy compared with its source.

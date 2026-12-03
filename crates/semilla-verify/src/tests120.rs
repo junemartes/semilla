@@ -214,6 +214,7 @@ fn a_body_with_equal_mir_text_and_a_changed_verdict_is_a_compiled_difference() {
         stopped: Vec::new(),
         range: None,
         places: Vec::new(),
+        names: Vec::new(),
         elements: None,
         graphs: Vec::new(),
     };
