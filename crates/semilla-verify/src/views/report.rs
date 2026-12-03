@@ -233,6 +233,16 @@ impl<'a> StepWriter<'a> {
         }
     }
 
+    /// [R138-2] The lines of a step with a tree intent file: its form, the command that gives
+    /// the hunks, and the errors and the notes of the step.
+    pub(super) fn tree_form(&mut self, form: &semilla_core::treeform::TreeForm, start: usize) {
+        form.lines().iter().for_each(|line| self.put_full(&format!("  {line}")));
+        for line in self.step.hunk_lines(self.names) {
+            self.put_full(&format!("  {line}"));
+        }
+        self.ends(start);
+    }
+
     /// The uncovered parts, the spotlights, the errors, and the notes of the step. `start` is
     /// the start of the text of the step in the report.
     pub(super) fn ends(&mut self, start: usize) {

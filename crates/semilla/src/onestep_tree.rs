@@ -1,7 +1,7 @@
 //! [R137-2] A step with a tree intent file (design 137): the file `.semilla/intent/step.intent`
 //! is a list of transformations of the old syntax tree. The step is accepted only when the
-//! check of the file gives `EQUAL` and the build check passes. The compiled level (the compare
-//! of the compiled code, the map of pass A) does not read the file.
+//! check of the file gives `EQUAL` and the build check passes. The step prints no compiled
+//! level: each reader of the stored step gives each statement its judgment (design 138).
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -20,8 +20,8 @@ const TREE_INTENT: &str = ".semilla/intent/step.intent";
 /// The path of the typed intent file that the agent guide names.
 const TYPED_INTENT: &str = ".semilla/intent/step.rs";
 
-/// The line that says what the step with a tree intent file does not check.
-const NOT_CONNECTED: &str = "note: the compiled level (the compare of the compiled code and the map of pass A) is not connected to a tree intent file in this version: the step checks the mapping of the two syntax trees and the build";
+/// The line that says where the judgment of the compiled level of the step is.
+const NOT_CONNECTED: &str = "note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)";
 
 /// The result of the check of a tree intent file.
 struct TreeCheck {

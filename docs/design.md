@@ -16804,3 +16804,70 @@ The group `tree137/` (3 accepted, 6 rejected or an error):
 - The review view and the answers are the text of the library: the step prints them with no change, so a long view is long in the step output.
 - The record of a rejected step has no checked step: the output of the step is its full text.
 - When git does not ignore `.semilla/`, the intent file is a file of the new tree, and the check says that the result does not have it.
+
+## 138. Integration part 2: the pairs as data, the readers of a tree step, and the judgment of each statement
+
+Date: 2026-12-03.
+
+**The defect of part 1.** Each reader of a stored step with a tree intent file (`semilla status`, `status --verbose`, `status --wait`, `review`, `remaining`, `expand`, `verify`, a tag, the MCP tools) treated it as a typed step with no statement. It printed "no intent file", "mapped by Semilla", "proposed by Semilla, not confirmed by the agent", and typed statements to paste. The map of these readers was the syntax match of Semilla, not the checked mapping of the agent.
+
+### 138.1 The definitions as built
+
+1. [R138-1] **The pairs are data.** `Verdict::pairs` gives the list of the pairs of an accepted file (`semilla_transform::Pair`): the kind (`PairKind`: kept, changed, moved, copied, added, removed, group; `changed` for a moved or copied pair that also changes, `own` for a changed pair whose own tokens change), the statements (`Statement`: the number, the line in the intent file, the kind word, the step sentence, the text), and the old and new places (`Place`: the file, the byte range, the first and the last line, the path, the label, the element and its parent). `Verdict::pairs_text` and the command `pairs` print the text from this list (`PairText`), and each place of the review view is printed from a `Place`. No rule of the check changes. `Verdict::frame` gives the head and the contents of the review view.
+2. [R138-2] **A step with a tree intent file has its form and no map of Semilla.** The result of each check of a change set (`check_set_with`, which each reader uses) replaces the result of such a step by its form (`StepReport.tree`, `semilla_core::treeform::TreeForm`): the result line of the check, the frame of the review view, the line of the remaining diff, and the judgment of each statement. The step keeps its errors and its line diff. It has no fact, no statement of the typed form, no proposal, no node "mapped by Semilla", and no node "not mapped". Each reader prints the form under the head line of the step.
+3. [R138-3] **An accepted file states each changed line.** `semilla remaining` (text and JSON) and each count of lines with no statement say 0 for such a step, by the rule of the form. The change tree of `verify` gives each edit of such a step the intent file as its owner, so no edit is "uncovered".
+4. [R138-4] **A typed option on a tree step is an error.** `semilla remaining --intent FILE` on a step with a tree intent file is an error: a step has one form of the intent file.
+5. [R138-5] **A reader checks a stored step from what is stored.** The stored step has its two trees and the text of its file. A reader runs the check of the library again on them (the trees come from `Repo::materialize`, as for the step). A process keeps each result by the key of the two trees and the text. A stored step whose check no longer gives `EQUAL` is an error of the store: "the store is not valid: step N has the tree intent file `P`, and its check on the stored trees no longer gives `EQUAL`: RESULT LINE". The stored record of a printed step (`expand`, `remaining`) gets the form in the same way.
+6. [R138-6] **The compiled level gives the judgment and nothing else.** Pass B (the compare of the compiled code, the graph, the causes) runs as for a step with no intent file and does not change. The judgment (`semilla_core::treejudge`) gives each compiled difference to statements by the pairs that are not kept:
+   - A compiled difference belongs to each statement that has a pair inside the lines of its body (`in a statement`). With no such pair, it belongs to the statements of the smallest pairs whose places hold the body (the body is a part of a node that a statement adds, removes, moves, or changes, for example a method of an added `impl`). The lines of a body are the lines of the smallest item of the tree whose path is the name of the body with no generic arguments (or a part of it) and whose lines hold the place of the body, on the new side, else on the old side.
+   - A compiled difference with no such pair, which the cause rules give the class "indirect", belongs to the statements of its causes: for each changed definition that the dependence data names, the statements of the pairs that share the most lines with it.
+   - A difference with the class "no cause in the source" keeps it.
+   - Each other difference is a mismatch of the map check, with its cause: "no pair is inside the body or holds it" (the compiled level finds an edit in the body), "no pair holds a cause" (an indirect difference whose causes have no pair), or "no edit and no cause".
+   - Each fact of the compiled level gives its compare result (`code equal`, `code different`, `no code`, …) to the statements of the pairs that share the most lines with it. So a statement over a doc, a comment, a `use` line, or inactive code keeps the result that the existing rules give it, and a `move` or a `rename` whose bodies have equal compiled code says "code equal".
+7. [R138-7] **The output of the judgment.** After the frame: `judgment of each statement …`, one line for each statement in the order of the file (`[N] RESULTS (K facts); no compiled difference in its bodies`, or `…; compiled differences in M bodies:` and one line for each body with its graph line), then the line `map check: N compiled difference(s): D in a statement, I indirect, B with no cause in the source; M mismatch(es)`, then one line for each difference that is not in a statement. A result with no compiled level (phase 1, a check with no build) says in one line that the statements have no judgment yet.
+8. [R138-8] **The property of the readers.** The case runner runs each reader of an accepted tree step (`status`, `status --verbose`, `remaining`, `remaining --full`, `remaining --json`, `expand --step 0`, `verify`, `verify --json`, `review --md`) and fails on a statement of the typed form to paste (`s.NAME(`), `new_construct`, "proposed by Semilla", "mapped by Semilla", and "no intent file". The property holds for each case with a tree intent file.
+9. [R138-9] **The compiled level does not depend on the form of the intent file (definition 4).** For each accepted case with a tree intent file, the runner also runs the step in a copy with no intent file and compares the compiled level of step 0 from the JSON of `semilla verify --json`: the set of the bodies of the graph compare with their lines (the name, the place, and the line "same structure: …; MIR changes") and the set of the compiled differences (the body and the place). The set of the tree step comes from the field `tree.judgment` (`bodies`, `differences`); the set of the step with no file comes from the fields `flow.bodies` and `compiled.differences`. A wording change of a line does not break the compare, because both sides have the same line from the same data.
+
+### 138.2 The readers
+
+Each reader takes the result of a step from `check_set_with` (phase 1 and phase 2, `verify`, `tag`, `status COMMIT`, the background check) or from the stored record of a printed step (`expand`, `remaining`); both paths put the form. The text report (`status --verbose`, `verify`, `expand`) prints the form, the command of the hunks, and the errors of the step. The short text (`status`) prints the form. `remaining` prints the result line and the line of the remaining diff (`--full` adds the frame; `--json` gives `tree_intent`, `result`, `changed_lines`, and 0 for each count of open lines). The Markdown review and the MCP tools read the same result, which has no fact and no proposal.
+
+### 138.3 Where the pairs go in, and what each kind becomes
+
+The judgment does not change pass A of the typed form. For a step with a tree intent file, the pairs replace the map of pass A in the output: the place of a pair is its byte range and its lines in the two file texts (`Place`), and a body of the compiled level has the lines of its item in the syntax tree of Semilla. Each kind of pair:
+- changed one to one, and group: a changed node; its statements own the compiled differences of the bodies that hold it;
+- added: an added item or node; an added body is a compiled difference of the statement;
+- removed: a removed item or node; a removed body is a compiled difference of the statement (on the old side);
+- moved, moved and changed, copied: the old place and the new place are both places of the statement; a move with equal compiled code has the compare result "code equal" and no compiled difference;
+- kept: no place of a statement.
+
+### 138.4 The cases
+
+The group `tree138/` (9 cases, each accepted, each with the command `verify` in its expected text):
+- `move_equal`: a move between two files: `[1] code equal (1 fact); no compiled difference in its bodies`.
+- `rename_two_files`: `rename fetch => load` over the definition and a call in a different file: `code equal`.
+- `rewrite_indirect`: `rewrite { u16 } => { u32 }` at three sites: three bodies in the statement, and `total` (no edit, a call of `size`) is indirect with the cause `[1]`.
+- `added_call`: `add fn add` (a new body) and a new call in `total`: each body in its statement.
+- `removed_fn`: `remove fn old_total`: the removed body in the statement.
+- `doc_only`: a `text` statement over a doc line: `no code`, no compiled difference.
+- `cfg_inactive`: an edit in an inactive `cfg` item: `no compare`, no compiled difference, and the spotlight of the inactive code.
+- `const_other_file`: a changed constant in a different file: the body that reads it is indirect with the cause `[1]`.
+- `included_text`: a text file that `include_str!` reads: the compiled code of `greeting` changes, no pair is in the body (the statement `file "src/greeting.txt" changed` has no pair), and no pair holds a cause: one mismatch of the map check. This is the control of definition 3: a compiled difference with no statement and no cause shows as a mismatch.
+
+The tree137 cases keep their texts, except the note of the step: it names the reader of the judgment.
+
+### 138.5 Limits
+
+- The judgment reads the compiled level that pass B computes for the step as a step with no intent file. The facts of that run carry the compare results to the statements; their own text is never printed. Pass B pairs the bodies of a moved or a renamed item by the rename rule of Semilla, not by the `move` statement.
+- The lines of a body come from the item of the syntax tree whose path is the name of the body; a body with no such item takes the smallest item that holds its place. A closure takes the lines of its function.
+- A statement with no pair (a file that is not Rust) has no line in the judgment.
+- The result line of a change set counts facts: it says `0 facts` for a step with a tree intent file.
+- The change tree of `verify` and of the local UI is the syntax diff of the change set; it can show a rename or a move that the syntax diff finds.
+- `semilla fact` on a step with a tree intent file is not refused.
+
+### 138.6 The next parts
+
+- The removal of the typed language (`.semilla/intent/step.rs`, the methods of `Step`, `new_construct`) and of the typed proposals.
+- Pass B with the pairs as its body pairing (a `move` and a `rename` give the pairs of bodies), and the public API line by the compiler for each statement.
+- The MCP tools and the local UI as a view of the form.
+- A prediction that fills a tree intent file.

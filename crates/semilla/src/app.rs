@@ -33,6 +33,9 @@ use confignote::config_note;
 #[path = "app_status.rs"]
 mod status;
 
+#[path = "app_treeform.rs"]
+mod treeform;
+
 #[path = "app_summary.rs"]
 mod summary;
 pub(crate) use summary::summary_line;
@@ -143,6 +146,10 @@ pub(crate) fn false_line(report: &semilla_core::report::StepReport, intent: &[se
 
 pub(crate) fn remaining_json(report: &semilla_core::report::StepReport) -> serde_json::Value {
     use semilla_core::explain::Group;
+    // [R138-3] An accepted tree intent file states each changed line: no line remains.
+    if let Some(form) = &report.tree {
+        return serde_json::json!({"step": report.step, "tree_intent": form.path, "result": form.result, "changed_lines": form.changed_lines, "remaining_lines": 0, "proposed": 0, "proposals": 0, "entries": [], "remaining": []});
+    }
     let explained = semilla_core::explain::explain(report);
     let entries: Vec<serde_json::Value> = report.facts.iter().map(|fact| serde_json::json!({"id": fact.id, "kind": fact.kind.map(semilla_core::EntryKind::name), "source": if fact.source.is_empty() { vec!["Semilla".to_string()] } else { fact.source.clone() }, "state": fact.state, "lines": fact.positions.iter().map(semilla_core::Position::text).collect::<Vec<_>>()})).collect();
     serde_json::json!({
@@ -205,6 +212,8 @@ pub(crate) struct App {
     /// The step results of this process (design 37.21). A second check of an equal step with
     /// equal inputs reads its result here.
     step_memo: BTreeMap<String, StepOutcome>,
+    /// [R138-5] The forms of the tree intent files that this process checked.
+    tree_forms: treeform::TreeForms,
     /// The configurations of the steps that this process compared. The log lives as long as
     /// the step results, because a step result from `step_memo` writes no log.
     config_log: crate::oracle::ConfigLog,
@@ -1291,6 +1300,7 @@ impl App {
             repo,
             workspaces: BTreeMap::new(),
             step_memo: BTreeMap::new(),
+            tree_forms: treeform::TreeForms::default(),
             config_log: std::sync::Arc::default(),
             no_bodies: std::env::var_os("SEMILLA_NO_BODIES").is_some(),
             mode: Mode::default(),
@@ -2662,7 +2672,7 @@ impl App {
     fn expand_step(&mut self, id: Option<&str>, step: Option<usize>, commit: Option<&str>) -> Result<String> {
         let (one, scope) = self.named_step(step, commit)?;
         let named = one.steps[0].clone();
-        let (report, lines, note) = if let Some(printed) = self.printed(&named) {
+        let (report, lines, note) = if let Some(printed) = self.printed(&named)? {
             (printed.report, printed.lines, None)
         } else {
             let code = BuildCode {
@@ -2736,8 +2746,17 @@ impl App {
     }
 
     /// The record of the text that a command printed for a step, if this machine has it.
-    fn printed(&self, step: &Step) -> Option<PrintedStep> {
-        serde_json::from_str(&std::fs::read_to_string(self.printed_file(step)).ok()?).ok()
+    /// [R138-5] A step with a tree intent file gets its form from a new check of the stored
+    /// trees and the stored text.
+    fn printed(&mut self, step: &Step) -> Result<Option<PrintedStep>> {
+        let read = || -> Option<PrintedStep> { serde_json::from_str(&std::fs::read_to_string(self.printed_file(step)).ok()?).ok() };
+        let Some(mut record) = read() else {
+            return Ok(None);
+        };
+        if self.put_tree_form(step, &mut record.report)? {
+            record.lines.clear();
+        }
+        Ok(Some(record))
     }
 
     /// Reads the intent files of a command (design 67, part D): the path relative to the
@@ -3360,6 +3379,8 @@ impl App {
                 });
             }
         }
+        // [R138-2] Each step with a tree intent file shows its form, and no map of Semilla.
+        self.put_tree_forms(set, report.steps.iter_mut().chain(outcomes.iter_mut().map(|outcome| &mut outcome.report)))?;
         report.phase = if self.no_bodies { "syntax".into() } else { "full".into() };
         report.finish();
         // A build with a limit of the sandbox missing comes first: code of the change set could
@@ -3869,6 +3890,10 @@ pub(crate) fn short_text(report: &Report) -> String {
             &mut text,
             &format!("step {}  {}{detail}{claims}", step.step, semilla_core::text::quoted(&step.intent)),
         );
+        // [R138-2] A step with a tree intent file shows its form.
+        for line in step.tree.iter().flat_map(semilla_core::treeform::TreeForm::lines) {
+            put_line(&mut text, &format!("  {line}"));
+        }
         for claim in step
             .claims
             .iter()

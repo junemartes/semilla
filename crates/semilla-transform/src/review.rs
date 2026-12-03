@@ -115,6 +115,17 @@ impl Counts {
 
 impl Review<'_> {
     pub(crate) fn text(&self) -> String {
+        let (frame, out) = self.parts();
+        frame + &out
+    }
+
+    /// The frame of the view: the head and the contents, with no code.
+    pub(crate) fn frame(&self) -> String {
+        self.parts().0
+    }
+
+    /// The frame (the head and the contents) and the code under each statement.
+    fn parts(&self) -> (String, String) {
         let lines = |old: bool, files: &Files| {
             files
                 .texts
@@ -143,7 +154,7 @@ impl Review<'_> {
         self.entries.iter().for_each(|entry| view.entry(entry, 0));
         let mut contents = String::from("\ncontents:\n");
         self.entries.iter().for_each(|entry| view.contents(entry, 1, &mut contents));
-        view.head() + &contents + &view.out
+        (view.head() + &contents, view.out)
     }
 }
 

@@ -21,6 +21,7 @@ mod mapping;
 mod neighbors;
 mod nodes;
 mod ops;
+mod pairlist;
 mod pairs;
 mod pairtext;
 mod pattern;
@@ -103,6 +104,8 @@ mod viewunit;
 
 pub use files::Files;
 pub use mapping::{Inventoried, Mapping, Verdict};
+pub use pairlist::{Pair, Place, Statement};
+pub use pairs::Kind as PairKind;
 
 /// The guide for a writer of an intent file in the tree form.
 pub const GUIDE: &str = include_str!("../GUIDE.md");

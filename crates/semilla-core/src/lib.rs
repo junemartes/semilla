@@ -27,6 +27,8 @@ pub mod stored;
 pub mod tasks;
 pub mod text;
 pub mod timing;
+pub mod treeform;
+pub mod treejudge;
 pub mod view;
 
 pub use anchor::{Anchor, Segment};
