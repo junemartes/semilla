@@ -1,3 +1,4 @@
+command: verify
 === both Cargo.toml
 [package]
 name = "depot"
@@ -21,9 +22,18 @@ bnQuCnVzZSBzdGQ6OmNtcDo6bWF4OwoKLy8vIFRoZSBmaXJzdCBlbGVtZW50LgpwdWIgZm4gZmly
 c3QodjogJlt1MzJdKSAtPiB1MzIgeyB2WzFdIH0KCi8vLyBUaGUgbGFyZ2VyIG9uZS4KcHViIGZu
 IGxhcmdlcihhOiB1MzIsIGI6IHUzMikgLT4gdTMyIHsKICAgIGxldCBtID0gbWF4KGEsIGIpOwog
 ICAgbQp9Ci8vIGNhZukgdHdvCg==
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "Change the index in `first` and the comment in a file that is not UTF-8." {
+    replace { v[0] } => { v[1] }
+    comment "caf" => "// caf� two"
+}
 === expected
 exit: 2
 === stderr
 error: load the workspace of tree <TREE>: stream did not contain valid UTF-8
-=== positions
-none: the runner has no accepted step for this case
+=== command semilla verify
+exit: 2
+=== stderr
+error: load the workspace of tree <TREE>: stream did not contain valid UTF-8
