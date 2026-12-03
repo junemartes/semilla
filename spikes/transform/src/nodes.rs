@@ -1,0 +1,284 @@
+//! The nodes of a source by token ranges: runs of nodes, list elements, and the trivia that
+//! belongs to a node.
+//!
+//! The rules of ownership:
+//! - The outer attributes and the doc comments of a node are inside the node; a doc comment
+//!   directly above a node belongs to it also when the parser puts it outside.
+//! - The plain comments directly above a list element belong to it: each comment on its own
+//!   line, with no blank line between it and the element.
+//! - A comment on the line where a list element ends belongs to that element.
+//! - The `,` after an element of a comma list belongs to that element.
+
+use semilla_syntax::rs::{NodeOrToken, SyntaxElement, SyntaxKind, SyntaxNode, TextRange, TextSize};
+
+use crate::lex::Class;
+use crate::source::Source;
+
+/// The kinds of the nodes whose children are list elements.
+const LISTS: &[SyntaxKind] = &[
+    SyntaxKind::SOURCE_FILE,
+    SyntaxKind::ITEM_LIST,
+    SyntaxKind::ASSOC_ITEM_LIST,
+    SyntaxKind::EXTERN_ITEM_LIST,
+    SyntaxKind::STMT_LIST,
+    SyntaxKind::RECORD_FIELD_LIST,
+    SyntaxKind::TUPLE_FIELD_LIST,
+    SyntaxKind::VARIANT_LIST,
+    SyntaxKind::MATCH_ARM_LIST,
+    SyntaxKind::PARAM_LIST,
+    SyntaxKind::ARG_LIST,
+    SyntaxKind::GENERIC_PARAM_LIST,
+    SyntaxKind::GENERIC_ARG_LIST,
+    SyntaxKind::WHERE_CLAUSE,
+    SyntaxKind::USE_TREE_LIST,
+    SyntaxKind::RECORD_EXPR_FIELD_LIST,
+    SyntaxKind::RECORD_PAT_FIELD_LIST,
+    SyntaxKind::TOKEN_TREE,
+    SyntaxKind::ARRAY_EXPR,
+    SyntaxKind::TUPLE_EXPR,
+    SyntaxKind::TUPLE_PAT,
+    SyntaxKind::TUPLE_STRUCT_PAT,
+    SyntaxKind::SLICE_PAT,
+    SyntaxKind::TUPLE_TYPE,
+    SyntaxKind::TYPE_BOUND_LIST,
+    SyntaxKind::MACRO_ITEMS,
+    SyntaxKind::MACRO_STMTS,
+];
+
+impl Source {
+    /// The byte range of a token range as a text range.
+    fn text_range(&self, lo: usize, hi: usize) -> TextRange {
+        let (start, end) = self.tokens.bytes(lo, hi);
+        TextRange::new(TextSize::new(Source::size(start)), TextSize::new(Source::size(end)))
+    }
+
+    /// The token range of a node or a token. A plain comment has an empty range.
+    pub(crate) fn tok_range(&self, element: &SyntaxElement) -> (usize, usize) {
+        let range = element.text_range();
+        self.tokens.range_of(range.start().into(), range.end().into())
+    }
+
+    /// The smallest node or token that holds a token range.
+    pub(crate) fn covering(&self, lo: usize, hi: usize) -> SyntaxElement {
+        self.root.covering_element(self.text_range(lo, hi))
+    }
+
+    /// The token ranges of the children of a node that hold a token.
+    fn child_ranges(&self, node: &SyntaxNode) -> Vec<(usize, usize)> {
+        node.children_with_tokens()
+            .map(|child| self.tok_range(&child))
+            .filter(|(lo, hi)| hi > lo)
+            .collect()
+    }
+
+    /// True if a token range is one node or token of the tree, or a run of whole children
+    /// of one node. The ranges are token ranges, so a comment before a child does not count.
+    pub(crate) fn is_node_run(&self, lo: usize, hi: usize) -> bool {
+        self.run_parent(lo, hi).is_some()
+    }
+
+    /// The node whose children the run `lo..hi` is, or the node that the range is.
+    fn run_parent(&self, lo: usize, hi: usize) -> Option<SyntaxElement> {
+        if hi <= lo {
+            return None;
+        }
+        let element = self.covering(lo, hi);
+        if self.tok_range(&element) == (lo, hi) {
+            return Some(element);
+        }
+        let NodeOrToken::Node(node) = &element else {
+            return None;
+        };
+        let children = self.child_ranges(node);
+        let starts = children.iter().any(|(start, _)| *start == lo);
+        let ends = children.iter().any(|(_, end)| *end == hi);
+        (starts && ends).then(|| element.clone())
+    }
+
+    /// True if a token range is exactly one node or token.
+    pub(crate) fn is_one_node(&self, lo: usize, hi: usize) -> bool {
+        hi > lo && self.tok_range(&self.covering(lo, hi)) == (lo, hi)
+    }
+
+    /// The list node whose whole elements the run `lo..hi` is, if any.
+    pub(crate) fn list_of(&self, lo: usize, hi: usize) -> Option<SyntaxNode> {
+        let element = self.run_parent(lo, hi)?;
+        if self.tok_range(&element) != (lo, hi) {
+            return element
+                .into_node()
+                .filter(|node| LISTS.contains(&node.kind()) || (Source::holds_attrs(node) && self.only_attrs(node, (lo, hi))));
+        }
+        std::iter::successors(Some(element), |at| at.parent().map(NodeOrToken::Node))
+            .take_while(|at| self.tok_range(at) == (lo, hi))
+            .filter_map(|at| {
+                let attr = Source::attr(&at);
+                at.parent().filter(|node| LISTS.contains(&node.kind()) || attr)
+            })
+            .last()
+    }
+
+    /// True if each child of `node` in the run `lo..hi` is an attribute or a doc comment.
+    fn only_attrs(&self, node: &SyntaxNode, (lo, hi): (usize, usize)) -> bool {
+        node.children_with_tokens()
+            .filter(|child| {
+                let (a, b) = self.tok_range(child);
+                b > a && a >= lo && b <= hi
+            })
+            .all(|child| Source::attr(&child) || child.kind() == SyntaxKind::COMMENT)
+    }
+
+    /// True for an attribute node: the attributes of an item are a list of its own.
+    fn attr(element: &SyntaxElement) -> bool {
+        element.kind() == SyntaxKind::ATTR
+    }
+
+    /// True for a node whose children are list elements.
+    pub(crate) fn is_list(node: &SyntaxNode) -> bool {
+        LISTS.contains(&node.kind())
+    }
+
+    /// True for a node whose outer attributes are a list of their own: an item, or a node
+    /// with an attribute child (a variant, a field, a statement, an arm, a parameter).
+    pub(crate) fn holds_attrs(node: &SyntaxNode) -> bool {
+        Source::is_item(node) || node.children().any(|child| child.kind() == SyntaxKind::ATTR)
+    }
+
+    /// True for an item node or an associated item node.
+    pub(crate) fn is_item(node: &SyntaxNode) -> bool {
+        <semilla_syntax::rs::ast::Item as semilla_syntax::rs::AstNode>::can_cast(node.kind())
+            || <semilla_syntax::rs::ast::AssocItem as semilla_syntax::rs::AstNode>::can_cast(node.kind())
+    }
+
+    /// True if token `lo` starts a part of the head of a node with attributes (an attribute,
+    /// the visibility): the doc comments above it are elements of the same node, not its own.
+    fn item_part(&self, lo: usize) -> bool {
+        let NodeOrToken::Token(tok) = self.covering(lo, lo + 1) else {
+            return false;
+        };
+        let part = std::iter::successors(tok.parent(), SyntaxNode::parent).find(|node| {
+            node.parent()
+                .is_some_and(|parent| Source::holds_attrs(&parent) && !Source::is_list(&parent))
+        });
+        part.is_some_and(|node| self.tok_range(&NodeOrToken::Node(node)).0 == lo)
+    }
+
+    /// The start of a site that begins after the attributes and doc comments of its node: the
+    /// start of that node. Each other site keeps its start.
+    pub(crate) fn snap_start(&self, lo: usize, hi: usize) -> usize {
+        let NodeOrToken::Node(node) = self.covering(lo, hi) else {
+            return lo;
+        };
+        let (start, end) = self.tok_range(&NodeOrToken::Node(node.clone()));
+        let prefix_is_trivia = node
+            .children_with_tokens()
+            .filter(|child| self.tok_range(child).0 < lo)
+            .all(|child| matches!(child.kind(), SyntaxKind::ATTR | SyntaxKind::DOC_COMMENT) || child.kind().is_trivia());
+        let covers_rest = self.tokens.toks[hi..end].iter().all(|tok| tok.text == "," || tok.text == ";");
+        if start < lo && prefix_is_trivia && covers_rest { start } else { lo }
+    }
+
+    /// The end of the run of whole list elements from `lo` whose last element holds token
+    /// `hi - 1`: a run that names its last element by its first tokens.
+    pub(crate) fn grow_end(&self, lo: usize, hi: usize) -> Option<usize> {
+        let NodeOrToken::Token(tok) = self.covering(hi - 1, hi) else {
+            return None;
+        };
+        std::iter::successors(tok.parent(), SyntaxNode::parent)
+            .filter(|node| node.parent().is_some_and(|parent| Source::is_list(&parent)))
+            .map(|node| self.tok_range(&NodeOrToken::Node(node)).1)
+            .find(|end| self.list_of(lo, *end).is_some())
+    }
+
+    /// The end of a site that stops before the `,` or `;` that ends its node: the end of that
+    /// node. Each other site keeps its end.
+    pub(crate) fn snap_end(&self, lo: usize, hi: usize) -> usize {
+        let NodeOrToken::Node(node) = self.covering(lo, hi) else {
+            return hi;
+        };
+        let (start, end) = self.tok_range(&NodeOrToken::Node(node));
+        let rest_is_separator = end > hi && self.tokens.toks[hi..end].iter().all(|tok| tok.text == "," || tok.text == ";");
+        if start == lo && rest_is_separator { end } else { hi }
+    }
+
+    /// The byte where the plain comments directly above token `lo` start, or the start of the
+    /// token.
+    pub(crate) fn lead(&self, lo: usize) -> usize {
+        self.comments_above(if self.item_part(lo) { lo } else { self.docs_above(lo) })
+    }
+
+    /// The byte where the plain comments directly above token `lo` start, or the start of the
+    /// token.
+    pub(crate) fn comments_above(&self, lo: usize) -> usize {
+        let tokens = &self.tokens;
+        let Some(tok) = tokens.toks.get(lo) else {
+            return tokens.text.len();
+        };
+        let prev_end = lo.checked_sub(1).map_or(0, |prev| tokens.toks[prev].end);
+        let gap: Vec<_> = tokens
+            .comments
+            .iter()
+            .filter(|comment| comment.start >= prev_end && comment.end <= tok.start)
+            .collect();
+        let own_line = |start: usize| prev_end == 0 || tokens.text[prev_end..start].contains('\n');
+        let joined = |end: usize, next: usize| tokens.text[end..next].matches('\n').count() <= 1;
+        gap.iter()
+            .rev()
+            .scan(tok.start, |next, comment| {
+                let fits = own_line(comment.start) && joined(comment.end, *next);
+                *next = comment.start;
+                fits.then_some(comment.start)
+            })
+            .last()
+            .unwrap_or(tok.start)
+    }
+
+    /// The byte where the element `lo..hi` starts with its comments. The first doc or
+    /// attribute of a node is a part of that node: a plain comment above it belongs to the
+    /// whole node, so the element starts at its own first token. Each other element starts
+    /// at `lead`.
+    pub(crate) fn lead_of(&self, lo: usize, hi: usize) -> usize {
+        let NodeOrToken::Token(tok) = self.covering(lo, lo + 1) else {
+            return self.lead(lo);
+        };
+        let head = matches!(tok.kind(), SyntaxKind::POUND | SyntaxKind::COMMENT);
+        let owner = std::iter::successors(tok.parent(), SyntaxNode::parent)
+            .find(|node| node.kind() != SyntaxKind::ATTR && Source::holds_attrs(node))
+            .map(|node| self.tok_range(&NodeOrToken::Node(node)));
+        let first = owner.is_some_and(|(start, end)| head && start == lo && hi < end);
+        if first { self.tokens.toks[lo].start } else { self.lead(lo) }
+    }
+
+    /// The first token of the run of outer doc comments directly before token `lo`, or `lo`.
+    pub(crate) fn docs_above(&self, lo: usize) -> usize {
+        let toks = &self.tokens.toks;
+        let outer_doc = |i: &usize| toks[*i].class == Class::Doc && !toks[*i].text.starts_with("//!") && !toks[*i].text.starts_with("/*!");
+        (0..lo).rev().take_while(outer_doc).last().unwrap_or(lo)
+    }
+
+    /// The byte after a node that ends at token `hi`: after its `,` when `comma` holds and the
+    /// next token is a `,`, and after a comment on the same line.
+    pub(crate) fn trail(&self, hi: usize, comma: bool) -> usize {
+        let tokens = &self.tokens;
+        let has_comma = comma && tokens.toks.get(hi).is_some_and(|tok| tok.text == "," && tok.class == Class::Punct);
+        let end = if has_comma { tokens.toks[hi].end } else { tokens.toks[hi - 1].end };
+        let next = tokens.toks.get(hi + usize::from(has_comma)).map_or(tokens.text.len(), |tok| tok.start);
+        tokens
+            .comments
+            .iter()
+            .find(|comment| comment.start >= end && comment.end <= next && !tokens.text[end..comment.start].contains('\n'))
+            .map_or(end, |comment| comment.end)
+    }
+
+    /// True if the run `lo..hi` is an element of a comma list.
+    pub(crate) fn in_comma_list(&self, lo: usize, hi: usize) -> bool {
+        let comma = |i: usize| self.tokens.toks.get(i).is_some_and(|tok| tok.text == ",");
+        self.list_of(lo, hi).is_some() && (comma(hi) || lo.checked_sub(1).is_some_and(comma))
+    }
+
+    /// Each node in a token range with a kind and its token range.
+    pub(crate) fn nodes_in(&self, lo: usize, hi: usize) -> impl Iterator<Item = (usize, usize, SyntaxKind)> + '_ {
+        (lo..hi)
+            .flat_map(move |at| self.nodes_at(at).iter().map(move |(end, kind)| (at, *end, *kind)))
+            .filter(move |(_, end, _)| *end <= hi)
+    }
+}

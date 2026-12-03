@@ -1,0 +1,640 @@
+//! The edits of each statement.
+
+use crate::edits::{Edit, Part};
+use crate::eval::{Done, Eval, FileOp};
+use crate::intent::{Anchor, Block, Entry, Op, ScopeName, Stmt};
+use crate::lex::Class;
+use crate::neighbors::{Claim, Want};
+use crate::pattern::{Accept, Bind, Holes, Pattern, Site};
+use crate::relocate::Move;
+use crate::scope::{Place, Scope};
+use crate::source::Source;
+
+/// A site in the place with this index of the scope.
+#[derive(Clone, Debug)]
+pub(crate) struct Found {
+    pub(crate) place: usize,
+    pub(crate) site: Site,
+}
+
+/// The tree where a pattern looks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Side {
+    Old,
+    New,
+}
+
+impl Eval<'_> {
+    pub(crate) fn edits_of(&mut self, stmt: &Stmt, ctx: &[Place]) -> Result<Done, String> {
+        let id = stmt.id;
+        match &stmt.op {
+            Op::Replace { old, new, inner } => self.pair(id, (old, new, inner), (ctx, &[]), true),
+            Op::Rewrite { old, new, inner, except } => self.pair(id, (old, new, inner), (ctx, except), false),
+            Op::ReplaceItem(name) => self.replace_item(id, name, ctx),
+            Op::Remove(old) => self.remove(id, old, ctx),
+            Op::RemoveItem(name) => self.remove_item(id, name, ctx),
+            Op::Add { new, at } => self.add(id, new, at.as_ref(), ctx),
+            Op::AddItem(name, at) => self.add_item(id, (name, at.as_ref()), ctx),
+            Op::Move { old, to, file, inner } => {
+                let mv = Move {
+                    old,
+                    to,
+                    file: file.as_deref(),
+                    inner,
+                };
+                self.move_edits(id, &mv, ctx)
+            }
+            Op::MoveInto { old, into, inner } => self.move_into(id, (old, into, inner), ctx),
+            Op::Wrap { old, new, inner } => self.wrap(id, (old, new, inner), ctx),
+            Op::Extract { old, call, item, at, inner } => {
+                let ex = crate::extract::Extract {
+                    old,
+                    call,
+                    item,
+                    at: at.as_ref(),
+                    inner,
+                };
+                self.extract(id, &ex, ctx)
+            }
+            Op::Inline { item, site, inner } => self.inline(id, (item, site, inner), ctx),
+            Op::Doc(name) => self.doc(id, name, ctx),
+            Op::InlineLet(name) => self.inline_let(id, name, ctx),
+            Op::Copy { from, to, within, inner } => {
+                let to = ScopeName {
+                    kind: from.kind.clone(),
+                    name: to.clone(),
+                    within: within.clone(),
+                };
+                self.copy(id, (from, &to, inner), ctx)
+            }
+            Op::Text { from, to } => self.text(id, (from, to), ctx),
+            Op::ChangeFile(path) => self.change_file(path),
+            Op::Rename { kind, from, to } => self.rename(id, (kind.as_deref(), from, to), ctx),
+            Op::Comment { from, to } => self.comment(id, (from, to), ctx),
+            Op::AddFile { path, body } => self.add_file(path, body.as_deref()),
+            Op::RemoveFile(path) => self.remove_file(path),
+        }
+    }
+
+    pub(crate) fn src(&self, place: &Place, side: Side) -> Option<(&Source, Scope)> {
+        match side {
+            Side::Old => Some((self.old_src(place), place.old)),
+            Side::New => self.new_src(place).zip(place.new),
+        }
+    }
+
+    pub(crate) fn site_line(&self, place: &Place, side: Side, tok: usize) -> (String, usize) {
+        let file = if side == Side::Old { &place.file } else { &place.new_file };
+        let line = self.src(place, side).map_or(0, |(src, _)| src.tokens.line(src.tokens.bytes(tok, tok).0));
+        (file.clone(), line)
+    }
+
+    fn show_lines(&self, ctx: &[Place], found: &[Found], side: Side) -> String {
+        let lines: Vec<String> = found
+            .iter()
+            .map(|f| {
+                let (file, line) = self.site_line(&ctx[f.place], side, f.site.lo);
+                format!("\"{file}\" line {line}")
+            })
+            .collect();
+        lines.join(", ")
+    }
+
+    /// The sites of a pattern in each place of a scope. With `Accept::Elem`, a pattern with no
+    /// run of whole elements may fit as a node (`fallback`).
+    pub(crate) fn search(&self, block: &Block, ctx: &[Place], (side, holes, accept): (Side, Holes, Accept)) -> Result<(Pattern, Vec<Found>), String> {
+        let pattern = Pattern::parse(&block.text, holes).map_err(|error| format!("the pattern of line {}: {error}", block.line))?;
+        if pattern.elems.is_empty() {
+            return Err(format!("the pattern of line {} has no token", block.line));
+        }
+        let (found, near) = self.sites_in(&pattern, ctx, (side, accept));
+        if found.is_empty() {
+            return Err(near.unwrap_or_else(|| format!("the pattern of line {}: the {side:?} tree has no place for it", block.line)));
+        }
+        Ok((pattern, found))
+    }
+
+    fn sites_in(&self, pattern: &Pattern, ctx: &[Place], (side, accept): (Side, Accept)) -> (Vec<Found>, Option<String>) {
+        let mut best: Option<(usize, String)> = None;
+        let mut found = Vec::new();
+        ctx.iter().enumerate().for_each(|(k, place)| {
+            let Some((src, scope)) = self.src(place, side) else { return };
+            let mut matcher = crate::pattern::Matcher::new(src, pattern, (scope.hi, accept));
+            // A site of the new tree counts once: two places can hold one new range (a moved
+            // node and its new file), and the first place wins.
+            let seen = |site: &crate::pattern::Site, found: &[Found]| {
+                side == Side::New
+                    && found
+                        .iter()
+                        .any(|f| ctx[f.place].new_file == place.new_file && (f.site.lo, f.site.hi) == (site.lo, site.hi))
+            };
+            let sites: Vec<crate::pattern::Site> = matcher.sites(scope.lo).into_iter().filter(|site| !seen(site, &found)).collect();
+            found.extend(sites.into_iter().map(|site| Found { place: k, site }));
+            let near = matcher.near;
+            if best.as_ref().is_none_or(|(fit, _)| near.fit > *fit) {
+                best = Some((near.fit, Eval::no_site(src, pattern, (scope, near))));
+            }
+        });
+        (found, best.map(|(_, text)| text))
+    }
+
+    fn no_site(src: &Source, pattern: &Pattern, (scope, near): (Scope, crate::pattern::Near)) -> String {
+        let tokens = &src.tokens;
+        let span = |lo: usize, hi: usize| format!("{}-{}", tokens.line(tokens.bytes(lo, lo).0), tokens.line(tokens.bytes(hi, hi).0));
+        let head = format!("the pattern fits no site in lines {}", span(scope.lo, scope.hi.saturating_sub(1)));
+        let want = pattern
+            .elems
+            .get(near.fit)
+            .map_or_else(|| "the end".to_string(), crate::pattern::Elem::show);
+        match near.fit {
+            0 => format!("{head}: no token fits its first element {want}"),
+            fit if fit == pattern.elems.len() => format!(
+                "{head}: all {fit} elements fit at line {} (`{}`), but the site is not a whole node of the kind of the pattern",
+                tokens.line(tokens.bytes(near.start, near.start).0),
+                tokens.short(near.start, near.at.min(tokens.toks.len()), 8),
+            ),
+            fit => format!(
+                "{head}: the nearest fit starts at line {} (`{}`); {fit} of {} elements fit; the pattern has {want}, the tree has {}",
+                tokens.line(tokens.bytes(near.start, near.start).0),
+                tokens.short(near.start, near.at.min(tokens.toks.len()), 8),
+                pattern.elems.len(),
+                tokens.tok_or_end(near.at)
+            ),
+        }
+    }
+
+    /// Exactly one site.
+    pub(crate) fn one(&self, block: &Block, ctx: &[Place], how: (Side, Holes, Accept)) -> Result<(Pattern, Found), String> {
+        let (pattern, mut found) = self.search(block, ctx, how)?;
+        if found.len() == 1 {
+            return Ok((pattern, found.remove(0)));
+        }
+        Err(format!(
+            "the pattern of line {} fits {} sites, at {}; add tokens to it, or use `rewrite` for each site",
+            block.line,
+            found.len(),
+            self.show_lines(ctx, &found, how.0)
+        ))
+    }
+
+    /// One site of a whole list element, or else of a node, or else of a run of whole list
+    /// elements whose last one the pattern names by its first tokens (`fn a … fn b`).
+    pub(crate) fn one_elem(&self, block: &Block, ctx: &[Place], (side, holes): (Side, Holes)) -> Result<(Pattern, Found), String> {
+        self.one(block, ctx, (side, holes, Accept::Elem)).or_else(|error| {
+            self.one(block, ctx, (side, holes, Accept::Node))
+                .or_else(|_| self.one(block, ctx, (side, holes, Accept::Head)))
+                .map_err(|_| error)
+        })
+    }
+
+    fn pair(
+        &mut self,
+        id: usize,
+        (old, new, inner): (&Block, &Block, &[Entry]),
+        (ctx, except): (&[Place], &[ScopeName]),
+        one: bool,
+    ) -> Result<Done, String> {
+        let (pattern, found) = if one {
+            self.one(old, ctx, (Side::Old, Holes::Strict, Accept::Node))
+                .map(|(pattern, found)| (pattern, vec![found]))?
+        } else {
+            let (pattern, found) = self.search(old, ctx, (Side::Old, Holes::Strict, Accept::Node))?;
+            (pattern, self.except(found, ctx, except)?)
+        };
+        if let Some(first) = found.first() {
+            let src = self.old_src(&ctx[first.place]);
+            let shown = first.site.binds.iter().filter(|bind| !bind.name.starts_with(".."));
+            let texts = shown
+                .map(|bind| format!("${} = `{}`", bind.name, src.tokens.short(bind.lo, bind.hi, 12)))
+                .collect();
+            self.binds.insert(id, texts);
+        }
+        let edits = found
+            .iter()
+            .map(|f| self.pair_edit(id, &ctx[f.place], (&f.site, &pattern), new))
+            .collect::<Result<Vec<Edit>, String>>()?;
+        if !inner.is_empty() {
+            let places: Vec<Place> = found.iter().map(|f| self.site_place(&ctx[f.place], &f.site)).collect();
+            self.entries(inner, &places);
+        }
+        let sites = found.iter().map(|f| self.site_line(&ctx[f.place], Side::Old, f.site.lo)).collect();
+        Ok((edits, sites))
+    }
+
+    /// The place of one site of the old tree, for inner statements.
+    pub(crate) fn site_place(&self, place: &Place, site: &Site) -> Place {
+        Place {
+            old: Scope::of_range(self.old_src(place), site.lo, site.hi),
+            new: None,
+            ..place.clone()
+        }
+    }
+
+    /// The edit of a `replace` or a `rewrite` site. The comments, the attributes, and the doc
+    /// comments above the site belong to its node; they stay, up to the first comment of the
+    /// pattern when that comment is above the site.
+    fn pair_edit(&self, id: usize, place: &Place, (site, pattern): (&Site, &Pattern), new: &Block) -> Result<Edit, String> {
+        let src = self.old_src(place);
+        let lo = src.snap_start(site.lo, site.hi);
+        let elem = src.list_of(lo, src.snap_end(lo, site.hi)).is_some();
+        let start = if elem { src.lead_of(lo, site.hi) } else { src.tokens.toks[lo].start };
+        let first = src.tokens.toks[site.lo].start;
+        let (new_parts, from_new) = self.new_parts(place, site, new)?;
+        let cut = pattern.comments.first().map_or(first, |wanted| {
+            let above = |comment: &&crate::lex::Comment| comment.start >= start && comment.end <= first && Pattern::normal(&comment.text) == *wanted;
+            src.tokens.comments.iter().find(above).map_or(first, |comment| comment.start)
+        });
+        let keep = (!from_new && start < cut).then_some(Part::Old(start, cut));
+        let parts = keep.into_iter().chain(new_parts).collect();
+        Ok(Edit {
+            file: place.file.clone(),
+            start,
+            end: src.tokens.toks[site.hi - 1].end,
+            stmt: id,
+            parts,
+            order: None,
+            origin: None,
+            claim: None,
+        })
+    }
+
+    /// The parts of a NEW text: its holes are the old text of their binding. A NEW text with a
+    /// run `…` is read from the new tree, with the comments above it (then `true`).
+    fn new_parts(&self, place: &Place, site: &Site, new: &Block) -> Result<(Vec<Part>, bool), String> {
+        let spans = Pattern::spans(&new.text).map_err(|error| format!("the new text of line {}: {error}", new.line))?;
+        let src = self.old_src(place);
+        let bound = |name: &str| site.binds.iter().find(|bind| bind.name == name && !name.starts_with(".."));
+        let (mut parts, at) = spans.iter().fold((Vec::new(), 0), |(mut parts, at), (start, end, name)| {
+            parts.push(Part::Text(new.text[at..*start].to_string()));
+            parts.push(match bound(name) {
+                Some(bind) => {
+                    let (lo, hi) = Eval::hole_bytes(src, site, bind);
+                    Part::Old(lo, hi)
+                }
+                None if name == "$" => Part::Text("$".to_string()),
+                None => Part::Text(new.text[*start..*end].to_string()),
+            });
+            (parts, *end)
+        });
+        parts.push(Part::Text(new.text[at..].to_string()));
+        if !spans.iter().any(|(_, _, name)| name.starts_with("..") && bound(name).is_none()) {
+            return Ok((parts, false));
+        }
+        let text: String = parts
+            .iter()
+            .map(|part| match part {
+                Part::Text(text) => text.clone(),
+                Part::Old(start, end) | Part::Copy(start, end) | Part::Export(start, end) => src.tokens.text[*start..*end].to_string(),
+                Part::Import(_) => String::new(),
+            })
+            .collect();
+        self.read_new(place, &Block { text, line: new.line })
+            .map(|text| (vec![Part::Text(text)], true))
+    }
+
+    /// The text of the one site of the new tree where a pattern fits.
+    fn read_new(&self, place: &Place, block: &Block) -> Result<String, String> {
+        let probe = Place {
+            new: place.new.or_else(|| self.file_place(&place.file).and_then(|file| file.new)),
+            ..place.clone()
+        };
+        let (_, found) = self.one(block, std::slice::from_ref(&probe), (Side::New, Holes::RunsOnly, Accept::Node))?;
+        let src = self.new_src(&probe).ok_or("the new tree has no such file")?;
+        let ((start, _), _) = Eval::elem_bytes(src, &found.site, false);
+        let end = src.tokens.bytes(found.site.lo, found.site.hi).1;
+        Ok(src.tokens.text[start..end].to_string())
+    }
+
+    /// The bytes of a hole: its tokens, and the comments in the gap before it and after it
+    /// inside the site.
+    fn hole_bytes(src: &Source, site: &Site, bind: &Bind) -> (usize, usize) {
+        let toks = &src.tokens.toks;
+        let gap = |i: usize| {
+            let (from, to) = (toks[i - 1].end, toks[i].start);
+            let inside: Vec<_> = src.tokens.comments.iter().filter(|c| c.start >= from && c.end <= to).collect();
+            inside.first().map(|first| (first.start, inside[inside.len() - 1].end))
+        };
+        let before = (bind.lo > site.lo).then(|| gap(bind.lo)).flatten();
+        let after = (bind.hi < site.hi && bind.hi > bind.lo).then(|| gap(bind.hi)).flatten();
+        if bind.lo == bind.hi {
+            let point = toks.get(bind.lo).map_or(src.tokens.text.len(), |tok| tok.start);
+            return before.unwrap_or((point, point));
+        }
+        let start = before.map_or(toks[bind.lo].start, |(start, _)| start);
+        let end = after.map_or(toks[bind.hi - 1].end, |(_, end)| end);
+        (start, end)
+    }
+
+    /// The byte range of a whole list element with its comments and its `,`, or of a node.
+    pub(crate) fn elem_bytes(src: &Source, site: &Site, comma: bool) -> ((usize, usize), Option<(usize, usize)>) {
+        let lo = src.snap_start(site.lo, site.hi);
+        let hi = src.snap_end(lo, site.hi);
+        if src.list_of(lo, hi).is_none() {
+            return (src.tokens.bytes(site.lo, site.hi), None);
+        }
+        let start = src.lead_of(lo, hi);
+        ((start, src.trail(hi, comma)), Some((start, src.trail(hi, false))))
+    }
+
+    fn replace_item(&mut self, id: usize, name: &ScopeName, ctx: &[Place]) -> Result<Done, String> {
+        let item = self.one_item(name, ctx)?;
+        let new = item.new.ok_or_else(|| {
+            format!(
+                "the new tree has no {} `{}` in that place; write `remove` and `add`",
+                name.kind,
+                name.name.trim()
+            )
+        })?;
+        let (old_src, new_src) = (self.old_src(&item), self.new_src(&item).ok_or("the new tree has no such file")?);
+        let text = new_src.tokens.text[new_src.lead(new.lo)..new_src.trail(new.hi, false)].to_string();
+        let edit = Edit {
+            file: item.file.clone(),
+            start: old_src.lead(item.old.lo),
+            end: old_src.trail(item.old.hi, false),
+            stmt: id,
+            parts: vec![Part::Text(text)],
+            order: None,
+            origin: None,
+            claim: None,
+        };
+        Ok((vec![edit], vec![self.site_line(&item, Side::Old, item.old.lo)]))
+    }
+
+    /// True when a statement moves an item of this kind and name: the name is free again at
+    /// the old place of that item.
+    pub(crate) fn moved(&self, name: &ScopeName) -> bool {
+        self.trees
+            .moved_items
+            .contains(&(name.kind.clone(), crate::scope::ItemScope::normal_name(&name.kind, &name.name)))
+    }
+
+    /// The one item of a kind and a name in the old side of a scope.
+    /// True if a scope is itself the item of a name: the node of a move or a copy, for an inner
+    /// statement. The item has the name on the old side, or on the new side (a copy or a move
+    /// with a new name).
+    pub(crate) fn is_scope_item(&self, place: &Place, name: &ScopeName) -> bool {
+        let wide = |scope: &Scope| Scope { owned: false, ..*scope };
+        let is = |src: &crate::source::Source, scope: &Scope, names: &ScopeName| {
+            Eval::items(src, &wide(scope), names)
+                .iter()
+                .any(|item| (item.lo, item.hi) == (scope.lo, scope.hi))
+        };
+        let new = match (self.new_src(place), &place.new) {
+            (Some(src), Some(scope)) => is(src, scope, name),
+            _ => false,
+        };
+        name.within.is_empty() && (is(self.old_src(place), &place.old, name) || new)
+    }
+
+    pub(crate) fn one_item(&self, name: &ScopeName, ctx: &[Place]) -> Result<Place, String> {
+        let ctx = &self.narrow(&name.within, ctx)?;
+        let top = name.within.last().is_some_and(|scope| scope.kind == "file");
+        let mut found: Vec<Place> = ctx.iter().flat_map(|place| self.items_of(place, name)).collect();
+        if found.is_empty() {
+            found = ctx.iter().filter(|place| self.is_scope_item(place, name)).cloned().collect();
+        }
+        if top && found.len() > 1 {
+            found.retain(|place| Eval::top_level(self.old_src(place), &place.old));
+        }
+        match found.len() {
+            1 => Ok(found.remove(0)),
+            0 => Err(format!("the old tree has no {} `{}` in the scope", name.kind, name.name.trim())),
+            n => {
+                let lines: Vec<String> = found
+                    .iter()
+                    .map(|place| format!("{:?}", self.site_line(place, Side::Old, place.old.lo)))
+                    .collect();
+                Err(format!(
+                    "{n} items `{} {}` in the scope, at {}; put the statement in an `in` that holds one, or name the scope after the name: `{} {} in impl {{ … }}`, or `in file \"P\"` for the item at the top level of the file",
+                    name.kind,
+                    name.name.trim(),
+                    lines.join(", "),
+                    name.kind,
+                    name.name.trim()
+                ))
+            }
+        }
+    }
+
+    fn remove(&mut self, id: usize, old: &Block, ctx: &[Place]) -> Result<Done, String> {
+        let (_, found) = self.one_elem(old, ctx, (Side::Old, Holes::Strict))?;
+        let place = &ctx[found.place];
+        let ((start, end), _) = Eval::elem_bytes(self.old_src(place), &found.site, true);
+        Ok((
+            vec![Eval::cut(place, (start, end), id)],
+            vec![self.site_line(place, Side::Old, found.site.lo)],
+        ))
+    }
+
+    pub(crate) fn cut(place: &Place, (start, end): (usize, usize), stmt: usize) -> Edit {
+        Edit {
+            file: place.file.clone(),
+            start,
+            end,
+            stmt,
+            parts: Vec::new(),
+            order: None,
+            origin: None,
+            claim: None,
+        }
+    }
+
+    fn remove_item(&mut self, id: usize, name: &ScopeName, ctx: &[Place]) -> Result<Done, String> {
+        let item = self.one_item(name, ctx)?;
+        if let Some(new) = item.new.filter(|_| !self.moved(name)) {
+            let line = self.site_line(&item, Side::New, new.lo).1;
+            return Err(format!(
+                "the new tree still has {} `{}` at new line {line}; write `replace {} …` for a changed item",
+                name.kind,
+                name.name.trim(),
+                name.kind
+            ));
+        }
+        let src = self.old_src(&item);
+        let range = (src.lead(item.old.lo), src.trail(item.old.hi, true));
+        Ok((vec![Eval::cut(&item, range, id)], vec![self.site_line(&item, Side::Old, item.old.lo)]))
+    }
+
+    fn rename(&mut self, id: usize, (kind, from, to): (Option<&str>, &String, &String), ctx: &[Place]) -> Result<Done, String> {
+        let named: Vec<(usize, usize)> = ctx
+            .iter()
+            .enumerate()
+            .flat_map(|(k, place)| {
+                let src = self.old_src(place);
+                (place.old.lo..place.old.hi)
+                    .filter(move |i| {
+                        let tok = &src.tokens.toks[*i];
+                        (tok.class == Class::Ident || tok.text.starts_with('\'')) && tok.text == *from
+                    })
+                    .map(move |i| (k, i))
+            })
+            .collect();
+        let uses: Vec<crate::renames::NameUse> = named.iter().map(|(k, i)| self.old_src(&ctx[*k]).name_use(*i)).collect();
+        let method = uses.contains(&crate::renames::NameUse::Def("method"));
+        let hits: Vec<(usize, usize)> = named
+            .iter()
+            .zip(&uses)
+            .filter(|(_, name_use)| kind.is_none_or(|kind| name_use.fits(kind, method)))
+            .map(|(hit, _)| *hit)
+            .collect();
+        if hits.is_empty() {
+            let kind = kind.map_or(String::new(), |kind| format!(" that can name a {kind}"));
+            return Err(format!("no name `{from}`{kind} in the scope"));
+        }
+        if let Some(note) = kind.map_or_else(|| self.two_classes(from, &named, &uses, ctx), |_| None) {
+            self.hints.entry(id).or_default().push(note);
+        }
+        let edits = hits
+            .iter()
+            .map(|(k, i)| {
+                let (start, end) = self.old_src(&ctx[*k]).tokens.bytes(*i, i + 1);
+                Edit {
+                    parts: vec![Part::Text(to.clone())],
+                    ..Eval::cut(&ctx[*k], (start, end), id)
+                }
+            })
+            .collect();
+        Ok((edits, hits.iter().map(|(k, i)| self.site_line(&ctx[*k], Side::Old, *i)).collect()))
+    }
+
+    /// A note for a plain rename of a name that the scope has as a value and as a module or
+    /// a type path: the rename renames the two, and a kind renames one.
+    fn two_classes(&self, from: &str, named: &[(usize, usize)], uses: &[crate::renames::NameUse], ctx: &[Place]) -> Option<String> {
+        let firsts: Vec<(&str, String)> = ["a value", "a module or a type"]
+            .into_iter()
+            .filter_map(|class| {
+                let at = uses.iter().position(|name_use| name_use.class() == Some(class))?;
+                let (file, line) = self.site_line(&ctx[named[at].0], Side::Old, named[at].1);
+                Some((class, format!("\"{file}\" line {line}")))
+            })
+            .collect();
+        match firsts.as_slice() {
+            [(a, at_a), (b, at_b)] => Some(format!(
+                "the name `{from}` names {a} ({at_a}) and {b} ({at_b}) in the scope, and a plain rename renames the two; for one kind, write `rename fn {from} => …` or `rename mod {from} => …`"
+            )),
+            _ => None,
+        }
+    }
+
+    fn comment(&self, id: usize, (from, to): (&String, &String), ctx: &[Place]) -> Result<Done, String> {
+        let hits: Vec<(usize, (usize, usize))> = ctx
+            .iter()
+            .enumerate()
+            .flat_map(|(k, place)| {
+                let src = self.old_src(place);
+                let (start, end) = place.old.outer;
+                src.tokens
+                    .comment_units()
+                    .into_iter()
+                    .filter(move |(lo, hi)| *lo >= start && *hi <= end && src.tokens.text[*lo..*hi].contains(from.as_str()))
+                    .map(move |unit| (k, unit))
+            })
+            .collect();
+        if hits.is_empty() {
+            return Err(format!("no plain comment with the text \"{from}\" in the scope"));
+        }
+        let edits = hits
+            .iter()
+            .map(|(k, range)| Edit {
+                parts: vec![Part::Text(to.clone())],
+                ..Eval::cut(&ctx[*k], *range, id)
+            })
+            .collect();
+        let sites = hits
+            .iter()
+            .map(|(k, range)| (ctx[*k].file.clone(), self.old_src(&ctx[*k]).tokens.line(range.0)))
+            .collect();
+        Ok((edits, sites))
+    }
+
+    fn add_file(&mut self, path: &str, body: Option<&[Entry]>) -> Result<Done, String> {
+        if !self.trees.new_files.contains(path) || self.trees.old_files.contains(path) {
+            return Err(format!(
+                "`add file \"{path}\"`: the new tree must have the file and the old tree must not"
+            ));
+        }
+        let site = vec![(path.to_string(), 1)];
+        let Some(body) = body else {
+            if self.trees.move_targets.contains(path) {
+                return Err(format!(
+                    "conflict: `add file \"{path}\"` takes the whole file from the new tree, and a `move` puts code into it; write `add file \"{path}\" {{ add {{ … }} }}` for its new nodes, or no `add file`"
+                ));
+            }
+            self.file_ops.push(FileOp::Add(path.to_string()));
+            return Ok((Vec::new(), site));
+        };
+        self.file_ops.push(FileOp::Add(path.to_string()));
+        let place = self
+            .file_place(path)
+            .ok_or_else(|| format!("`add file \"{path}\" {{ … }}`: statements need a Rust file"))?;
+        self.entries(body, &[place]);
+        Ok((Vec::new(), site))
+    }
+
+    fn remove_file(&mut self, path: &str) -> Result<Done, String> {
+        if !self.trees.old_files.contains(path) || self.trees.new_files.contains(path) {
+            return Err(format!(
+                "`remove file \"{path}\"`: the old tree must have the file and the new tree must not"
+            ));
+        }
+        self.file_ops.push(FileOp::Remove(path.to_string()));
+        Ok((Vec::new(), vec![(path.to_string(), 1)]))
+    }
+
+    /// The byte where an anchor of the old tree is, and the index of its place.
+    pub(crate) fn anchor_point(&self, anchor: &Anchor, ctx: &[Place]) -> Result<(usize, usize), String> {
+        let (block, after) = match anchor {
+            Anchor::After(block) => (block, true),
+            Anchor::Before(block) => (block, false),
+            Anchor::Tree => return Err("a move with no stated place takes the place of its code in the new tree".to_string()),
+            Anchor::Start | Anchor::End => {
+                let [place] = ctx else {
+                    return Err(format!(
+                        "`at start` and `at end` need a scope with one place; this scope has {}",
+                        ctx.len()
+                    ));
+                };
+                return Ok((
+                    0,
+                    if matches!(anchor, Anchor::Start) {
+                        place.old.start
+                    } else {
+                        place.old.end
+                    },
+                ));
+            }
+        };
+        let (_, found) = self.one(block, ctx, (Side::Old, Holes::Strict, Accept::Node)).map_err(|error| {
+            format!(
+                "the place `{} {{ … }}` of line {}: {error}",
+                if after { "after" } else { "before" },
+                block.line
+            )
+        })?;
+        let src = self.old_src(&ctx[found.place]);
+        let (whole, _) = Eval::elem_bytes(src, &found.site, true);
+        Ok((found.place, if after { whole.1 } else { whole.0 }))
+    }
+
+    /// What the result must show for a node at an anchor: the anchor next to it on the
+    /// stated side. `None` when the anchor is no one list element, and for `at start` and
+    /// `at end` (several nodes can go to one end; the order of the new tree orders them).
+    pub(crate) fn anchor_claim(&self, anchor: &Anchor, ctx: &[Place]) -> Option<Claim> {
+        let (block, after) = match anchor {
+            Anchor::After(block) => (block, true),
+            Anchor::Before(block) => (block, false),
+            Anchor::Start | Anchor::End | Anchor::Tree => return None,
+        };
+        let (_, found) = self.one(block, ctx, (Side::Old, Holes::Strict, Accept::Node)).ok()?;
+        let src = self.old_src(&ctx[found.place]);
+        let lo = src.snap_start(found.site.lo, found.site.hi);
+        let hi = src.snap_end(lo, found.site.hi);
+        let key = src.elem_key(lo, hi)?;
+        let (whole, hole) = Eval::elem_bytes(src, &found.site, true);
+        Some(Claim {
+            anchor: Some(hole.unwrap_or(whole)),
+            want: Want::Next(after, key),
+            shown: format!("{} {{ {} }}", if after { "after" } else { "before" }, src.tokens.short(lo, hi, 6)),
+        })
+    }
+}

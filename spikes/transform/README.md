@@ -1,0 +1,609 @@
+# Spike: an intent file as transformations of the old syntax tree
+
+The question: can an intent file be a list of transformations of the old syntax tree, with
+the one check "the transformations, applied to the old tree, give the new tree"?
+
+The agent gives the mapping of the two trees. All the rest is deterministic. The intent file
+is a certificate: the tool needs no search, no compile, and no name record. See `GUIDE.md`
+for the writer.
+
+## The grammar
+
+```
+file    := entry*
+entry   := "step" STRING "{" entry* "}"
+         | "file" STRING ("," STRING)* ("=>" STRING)? "{" entry* "}"
+         | "in" TARGET "{" entry* "}"
+         | stmt ";"?
+TARGET  := KIND NAME | "impl" "{" HEADER "}"      KIND := fn struct enum union trait mod const static type macro
+SCOPED  := TARGET ("in" (TARGET | "file" STRING))*   (an `in TARGET {` on a later line than the name of `remove`, `replace`, `doc`, a copy, or an extract starts an entry)
+stmt    := "add" TARGET | "add" CODE place? | "add" "comment" STRING place | "add" "file" STRING ("{" entry* "}")?
+         | "remove" SCOPED | "remove" CODE | "remove" "file" STRING | "file" STRING "changed"
+         | "replace" SCOPED | "replace" CODE "=>" CODE inner? | "rewrite" CODE "=>" CODE except? inner?
+         | "move" CODE "to" ("file" STRING)? place inner? | "copy" SCOPED "to" NAME ("in" TARGET)* inner?
+         | "move" (CODE | SCOPED) "to" SCOPED inner? | "move" CODE "=>" CODE "to" SCOPED place? inner?
+         | "inline" SCOPED "into" CODE inner? | "inline" "let" NAME | "doc" SCOPED | "wrap" CODE "=>" CODE inner?
+         | "rename" NAME "=>" NAME | "comment" STRING "=>" STRING | "text" STRING "=>" STRING
+except  := "except" "in" TARGET ("," "in" TARGET)*
+place   := "after" CODE | "before" CODE | "at" "start" | "at" "end"
+inner   := "{" entry* "}"
+CODE    := "{" Rust tokens with balanced brackets; `…` is the run `$..` "}"
+```
+
+The file is lexed by the Rust lexer of `ra_ap_syntax`. An error in the file is an entry of its
+own with its line. A `//` comment inside `CODE` runs to the line end; when it takes a `}`, the
+error names the comment line.
+
+## The file is a mapping
+
+The size of a file follows the decisions of the author, not the changed lines:
+
+- An added node is named: `add fn nth_back`, `add impl { Display for Gauge }`, or `add { c: … }`
+  (its first tokens, `…` for the rest). A run of nodes is `add { macro_rules! a … b!(z); }`. The
+  text comes from the new tree, and the place is where the new tree has it: after the old
+  partner of the nearest element before it, or before the old partner of the nearest element
+  after it, or at the start of the scope. A partner is the item of the same kind and name, or the
+  one node of the same kind with equal tokens. `add` applies at each site where the pattern fits.
+- A removed node is named: `remove fn x`, `remove { b: u8 }`.
+- A changed node gives its two sides only as far as they differ: holes keep equal parts
+  (`replace { fn f($..p) -> u8 { $..b } } => { fn f($..p) -> u16 { $..b } }`), and `…` on the NEW
+  side reads the new text from the new tree. `replace fn parse` says "this item is new code".
+- A new file is a statement: `add file "x"` adds all its items; `add file "x" { add fn a … }`
+  adds them one by one, and then each item needs a statement.
+- Checks of the names: `add fn x` is false when the old scope has `fn x`; `remove fn x` is false
+  when the new scope has `fn x`; an added node is false when the new scope has no more copies of
+  an equal node than the old scope.
+
+## The semantics
+
+1. **Tokens.** A text is a list of tokens: a word, a literal, a lifetime, one character of an
+   operator, or a doc comment. Spaces and plain comments are not tokens.
+2. **Match.** A pattern is literal tokens and holes. `$x` binds one syntax node or one token tree,
+   shortest first, with backtracking; `$x:KIND` asks for a kind; `$..x` binds a run of token trees
+   in one group; `…` is a run that binds nothing. A hole that occurs again binds equal tokens. A
+   site is one node or a run of whole sibling nodes. A pattern that ends with `;` fits only whole
+   list elements; a pattern that starts or ends with `…` fits only a whole node or whole elements.
+   A plain comment of a pattern must be a comment of the site.
+3. **Scope.** A scope is a set of places (a range of an old file and the same range of the new
+   file). The top scope is each Rust file; `file` and `in` narrow it. `in impl { G }` that fits two
+   impl blocks is two places. A statement for one site must fit exactly one site over all places.
+4. **Trivia.** The attributes, doc comments, and plain comments directly above a node, the comment
+   at the end of its line, and the `,` after a list element belong to the node: `remove`, `move`,
+   `add`, and an anchor take them. `replace` and `rewrite` keep them, unless OLD holds a comment or
+   NEW is read from the new tree. A comment at the edge of a hole stays in the hole.
+5. **Edits and composition.** A true statement gives edits of byte ranges of the old text; a part
+   of an edit is new text or an old range (a hole) rendered with the edits inside it. An edit inside
+   a hole of a different statement applies in that hole; an edit in the range of a different
+   statement but outside its holes goes with that range (a note says so); each other overlap, and
+   two insertions at one point with no order from the new tree, is a conflict that makes both
+   statements false. A statement whose edit holds a parse error of the result is false (when the
+   new file parses). These rules use only the old ranges, so the order of statements never counts.
+
+## The check
+
+The engine stays "apply, then compare": the result is the old text with each edit; an added
+node's text is read from the new tree. The compare makes it a check of a complete mapping:
+
+- A Rust file is equal when the result parses where the new file parses, the tokens are equal,
+  and the plain comment units are equal in text and in place (the token after each). Layout never
+  counts. A `,` before a close bracket does not count, except in a macro call and in a `( )` with
+  one element. A file that is not Rust is equal when its bytes are equal.
+- "Kept" is exactly this compare: each old token outside every site must be at its place in the
+  new file, and each new token must come from a kept token, a statement, or an added node.
+
+`check` prints each statement with its sites by file, its notes, or the reason why it is false;
+then each file that differs with the first token or comment that differs (a missing comment is
+named at its own place). `result` prints the result text. `inventory` lists the units that are not
+equal by name, with the scope text to write, and "only plain comments differ" with the comments.
+
+## The proof of a place, moves between files, and copies
+
+- **An added node is at its place only when the tool shows it.** The neighbors of a list
+  element are its sibling nodes and doc comments; a neighbor's key is the kind and name of an
+  item, else its tokens. After the composition, each node that comes from the new tree (an
+  `add`, a `copy`) must have the same neighbor keys in the result as in the new tree; else the
+  statement is false and the message names both pairs. The tool looks for the old partner of
+  a neighbor in the old twin of the parent item, so equal lines in other bodies do not count.
+- **Two statements that add one node of the new tree** are both false, unless one is an inner
+  statement of the other. An added named item that the old scope has is false: it changed.
+- **A move between files** exports the moved hole from its old file (with the edits of the
+  inner statements in it) and imports the text at the place in the target file. All files
+  compose in rounds until no statement turns false and the moved texts are stable, so a
+  statement that is false in one file gives no edit in any file. The target can be a new
+  file of the new tree (it gets an empty old text), and the source can be a removed file.
+- **A copy** is an insertion of the old item's text with the new name, as a hole that holds
+  only the edits of the copy's own inner statements: an edit of the old item stays there.
+- **Inner statements of a false statement** are still checked and reported, with a note that
+  they are not applied; inner statements that cannot run are "not checked".
+- **The attributes of an item** are list elements of the item; the docs above an attribute
+  are elements too, not part of it.
+- **A trailing `,`** does not count in the fit of a pattern, on either side.
+- **A `{` with no `}`** in the intent file stops the parse of its list: no statement after it
+  gets a number or a result, and the error says so.
+
+## The pairs, the granularity rule, and the review view
+
+**The token map.** The composition records a trace: each part of a result is old text from a
+byte (kept, or carried by a move or a copy), the text of a statement, or text that a statement
+imports from a different file. An accepted result has the tokens of the new tree in order, so
+each new token and comment unit gets a source, and each old one gets an image or the statement
+that removes it.
+
+**`pairs OLD NEW FILE`** prints the units of the list elements (the items of a file, a module,
+an impl, a trait; the statements and the tail of a block at each depth; the fields, variants,
+arms, parameters, generic parameters, `use` leaves; the attributes and docs of an item). One
+line for each unit, indented by depth: `KIND OLD -> NEW by STATEMENTS`, a side is
+`FILE:LINES PATH`. The kinds: `kept` (a run of kept siblings is one line `kept xN`, paired in
+order), `changed` (`(in parts)` when only its children change), `moved`, `copied`, `added`,
+`removed`, `group K to M`. The rules:
+
+1. Under a pair of parents, an old child and a new child are linked when a kept token of the
+   old child is in the new child. A set of linked children is one unit: 1 with 1 is a pair, k
+   with m is a group. A pair is kept when its tokens and comments are equal and none is made
+   or removed; else it is changed, and its children are paired the same way.
+2. A child with no link: the old children that statement S removes and the new children that
+   S makes, under one pair of parents, are one unit. 1 with 1 of the same kind is a pair whose
+   children are paired the same way; k with m is a group; old only is `removed`; new only is
+   `added`.
+3. A child that a move takes to a different parent, or a copy repeats, is paired with its old
+   node (`moved`, `copied`, `and changed` when its tokens change).
+
+The output ends with the measure; `check` prints it too. Each changed token lies in a unit
+that is not kept: the measure counts the exceptions (`tokens outside a unit that is not kept`).
+
+**Coarse.** A unit of one statement is coarse when an old element and a new element of it have
+equal tokens (an order-keeping alignment by equal elements is not empty). Through rule 2, a
+`replace fn x` whose old and new bodies share a statement is coarse, and so is a `…` on the
+NEW side over equal code. An item that one statement removes and a different one adds with
+equal tokens is coarse too (it is a move; this covers `remove file` + `add file`), also when
+the new item lies inside an item that a statement adds: the finer form is then `move KIND NAME
+to PARENT` in place of the remove (and with no add when the add makes only that item). A pair of one
+element with one element is never coarse by itself, and a group with no equal element is the
+author's decision. `check` gives the third result `COARSE` (exit 1): the statement is true but
+not granular. The message names the equal elements and a finer form: one statement for each
+run between them, tried bare, in the scope of its item, and with the kept element before the
+run as a hole (`replace { $keep1:stmt b } => { $keep1 let c = b; c }`). The tool checks each
+form on the trees and shows the first that it accepts, else the last with its reason.
+
+**Unique alignment.** The measure counts the coarse units whose equal elements give one
+alignment only (each has one equal partner, the pairs keep the order). There the tool could
+derive the finer pairs itself. It does not: the file is the record, so it rejects.
+
+**`review OLD NEW FILE`** prints the view that a reviewer reads. The intent file is the
+mapping; the view is made from it, one rule for each part (see the headers of `review.rs`,
+`viewplan.rs`, `viewunit.rs`, `viewflags.rs`, `viewvis.rs`):
+
+- **The head:** the count of files, of statements by kind, and of lines that are new,
+  removed, changed (`-` and `+`), moved, and copied; then the list of flags.
+- **The frame is the intent file:** the steps, the `file` and `in` scopes as nested headers,
+  and the statements in the order of the file, each with its full text (long lines wrap, no
+  line is cut), its `//` comments, and its inner statements below it.
+- **The own edits of a statement:** a unit is a record of the pairs that is not kept and not
+  a pair whose change is only in its children. A changed pair belongs to the statements that
+  write or remove its own tokens; a moved or a copied node also to the statement that carries
+  it. Under a statement: each unit of it that no other unit of it holds, as `-` and `+` lines
+  with the file and the line numbers, with at most 2 kept lines around a changed line. A unit
+  that several statements edit shows one time, under the first, with `by [a], [b]`; each
+  later statement says `see [a]: FILE:LINE`. A unit whose lines show already is not shown again.
+- **Moved and copied code:** `moved FILE:LINES PATH -> FILE:LINES PATH`, then only the lines
+  that change on the way. An added node that is also the new side of a move (a moved item with
+  a new doc line) is no unit of its own.
+- **New and removed code:** in full up to 40 lines (a function of 40 lines fits one screen).
+  Old code inside new code (a wrap, an extract, a move with a NEW side) is one line
+  `… N lines, moved from FILE:A-B …`. Above the limit: the head of the node, the head of each
+  item inside it, and each line with `unsafe` or `cfg`, with `… N more lines` for each gap; a
+  node with no item inside also shows its first 40 lines. A run of nodes of one statement
+  shows one header.
+- **Many places:** a `rewrite`, `rename`, `text`, or `comment` with more than 3 units shows the
+  first in full, then the other places, with what the holes took and what the statement wrote
+  at each place when the places differ in it.
+- **A file that is not Rust:** its diff hunks (at most 80 lines), under the statement that
+  names it.
+- **Flags, from facts of the two trees,** one line for each at its statement: public API is
+  added, removed, or changes (the effective visibility: `pub` through each parent module,
+  struct, enum, trait; a `mod NAME;` line or a `pub use` of the parent file; a `pub` item of
+  an inherent impl; never `pub(crate)`, test code, or code in a function body; a changed head
+  or parameter of a public item); a `cfg` attribute that changes, or that is added to or
+  removed from an item that stays; a removed test; more `unsafe` tokens on the new side of the
+  units of a statement than on the old side.
+
+## What the prototype builds and what it does not
+
+Built: the grammar above, steps above files, named and leading-token forms, the placement
+from the new tree with the proof of the place, moves in a file and between files, copies,
+name holes `${x}`, text edits in comments and docs, attributes as nodes, `except`, statements
+for files that are not Rust (named, not parsed), the trivia rules, composition with holes and
+inner statements, the parse rule for true statements, the compare rules, the token map,
+`pairs`, the granularity rule, `review`, and the unit tests.
+
+The relations between two places:
+
+- A new file that moves fill: the file has an empty old text; an `add` there takes its place
+  from the new tree among the moved nodes, and the place check runs after the texts of the
+  moves settle. `add file "P"` with no body and a `move` into P are a conflict.
+- A place that a statement makes: a `move` to a different file makes its node in the new
+  file. A `file` entry that names only new files runs after each other entry; its places are
+  the moved nodes (the old range of each node and its new range), then the whole new files.
+  So `in`, an `add` with no anchor, and an anchor name a moved node by its new place, and an
+  anchor fits the moved text. A site or an item of the new tree counts once.
+- A move into an item: `move fn g to trait B`, `move { CODE } to impl { B for X } in mod m`.
+  The target is the one item of the path in the new tree. When a statement adds the target
+  (`add trait B`), the add leaves the range of the moved node open and the move fills it
+  (the moved node is exported and imported there); with no such add the move is false. An
+  old target takes the moved node at the place of the new tree.
+- A wrap `wrap { OLD } => { if c { … } }`: the old code goes unchanged to the `…` of NEW, as
+  a hole, so inner statements change it. In the pairs, an old element whose tokens are a whole
+  element deeper inside a new element is kept there, and the new element is added.
+- The sites of a pattern are its smallest fits (part 5f; the unit border of part 5e is gone).
+  A run takes whole token trees and stays inside the brackets where it starts; it can leave
+  its item or statement. A fit that holds a different fit is no site, unless that fit lies
+  inside one hole of it (then it is code of the hole: `g($x)` on `g(g(1))` has one site).
+  Of two sites that overlap, the left one stays.
+- The search keeps one fit for each start: the first fit where each run and hole takes as
+  little as it can. It needs no search over the lengths of all runs: a longer fit from the
+  same start holds the shorter one, so it can never be a site. Each start is one search with
+  the marks of the matcher, so the steps still grow linearly with the scope (the step test).
+- An `add` of a run of items can name its last item by its first tokens: `add { pub fn a …
+  pub fn d }` fits the four items (the site grows to the end of the last element).
+- The first doc or attribute of a node is a part of that node: a plain comment above it
+  belongs to the whole node, so `remove { #[cfg(x)] }` keeps the comment. An added attribute
+  goes to the same side of a plain comment as in the new tree.
+- An old item that gets a new name and a new item that takes the old name: `add fn level`
+  carries a claim on the old name token; it is true only when an edit of a different
+  statement writes new text over that token (`rename`, `replace`; not `remove`, not `move`).
+- An extract `move { RUN } => { CALL } to fn NAME { inner }` and an inline `inline fn NAME
+  into { SITE } { inner }`: the run is a hole, the head of the new item is text of the new
+  tree. The pairs go down into an added item that holds old tokens, so each moved statement
+  pairs with its new statement.
+- `doc KIND NAME`: the doc lines of the item become those of its new twin; the tool pairs the
+  lines by equal text in order, so the form is never coarse. The check shows it as the finer
+  form when each element of a coarse unit with no equal partner is a doc line, and a `move`
+  when each such element has an equal element at a different place (a swap). Else it says
+  "no finer form found". On the corpus: 7 of 9 shown forms pass (4 before); the two left
+  have equal elements in different lists (a generic and a parameter; a closure parameter and
+  its new body statements).
+- The depth rule is not built: the granularity rule looks at one list level. A rule over each
+  depth needs the alignment at each depth of each changed pair (the pairs already go down by
+  `relink`) and a finer form with a hole at each depth; this part does not show such a form.
+- A statement whose every edit lies in code that a different statement removes or replaces is
+  false. The neighbors of an added node compare by tokens. A site of an `add` inside a new
+  item is no site; with an anchor, the site is in the new twin of the anchor's item.
+
+Not built:
+
+- No parse of a file that is not Rust: `file "Cargo.toml" changed` names it, nothing more.
+- A copy into a different file, and a copy of a new item (`copy` reads an old item).
+- A rule "the more specific statement wins": `except` names the scopes instead, so the order
+  of the statements still has no effect.
+- `rename` is by text in its scope, not by name resolution.
+- The order of a moved node among insertions at one point comes from its twin in the new tree
+  (by name or equal tokens), else from `at start` / `at end`; a moved node that changes and has
+  no twin, at one point with an `add`, is a conflict.
+- An `add` of a bound gets no `+`: it is false (its result does not parse); write a `rewrite`.
+- The pairs stop at the list elements: a change inside an expression, a macro call input, or
+  a `macro_rules!` arm is a change of the element that holds it (`own tokens`).
+- A finer form is shown for the runs of one list, for doc lines, and for a swap; a head change
+  of a replaced item, or equal elements in different lists or depths, need the author.
+- A run of methods of an impl as one `move`/`remove`, a split of an impl between files, an
+  impl named by its header for `copy`/`move`, a copy into a different file, a rewrite that
+  applies inside each copy, and the forms of section C other than `doc` are not built.
+
+## Part 5b
+
+- The sites of an `add`: a site is dropped only inside an item that a statement makes whole
+  (`add fn x`, `add { fn x … }`, a copy target, an extract target); an item that a different
+  statement renames or gives a new header keeps its sites (a regression of part 5).
+- The cost of a check: each try of a finer form is a full apply; a check tries at most 4
+  forms, and it reuses the outcome of its first apply. Test: the count of applies is the
+  same for 2 and for 12 coarse statements.
+- A moved item whose key an inner statement changes takes its place among insertions from
+  the new item of its kind with the most equal tokens, so the order of the statements has
+  no effect. A property in the test harness applies each test intent file also with each
+  list reversed and new statement numbers, and compares the results.
+- An insertion at the edge of a node that moves to a different file stays in the old file.
+
+## Part 5c
+
+The definitions that make "true" and "accepted" right:
+
+- **A copy.** A hole of old text holds an edit only when both edits belong to the same copy (or
+  to no copy). So an inner statement of a copy changes the copy, and a statement outside it
+  changes the old item. An inner edit with no home in the copied text (it holds the name token)
+  is false. A copy carries its node also inside the same parent, and the token that a copy
+  repeats is no image of the old token: `pairs` pairs each copied child with its old child, and
+  the children that an inner statement changes form its unit, with the granularity rule.
+- **A site with no effect.** A site where each edit of a statement goes away with code that a
+  different statement removes or replaces leaves the list of sites; a note names it. A
+  statement with no site that has an effect is false.
+- **The remover of a token** is the smallest edit that overlaps it outside its holes, so a text
+  edit inside a doc comment removes that doc comment. An edit inside a comment adds no line end.
+- **A unit of one statement** never crosses a linked (kept) child: under a pair of parents, the
+  children of one statement between the same two kept children form one unit. An old child in
+  a moved node is in the run of the point of the move.
+- **The same code at a different place.** Under one pair of parents, an old child and a new
+  child with equal tokens are kept (each kind of element). Across parents, only an element
+  that stands by itself is the same code at a different place: an item, or a run of whole
+  statements with `MOVED_RUN_TOKENS` (10) tokens or more. A part of a head (a parameter, a
+  generic, a bound, an attribute, a `use` leaf) and an expression inside a statement never
+  are. Such a pair makes the unit of the add coarse only when a form can say the move: the
+  new parent is no new node (a move into an item that a different statement adds has no
+  form yet). The known files and the tests have no equal run of statements across parents;
+  10 tokens leaves out `i += 1;` (4), `let n = 0;` (5), and `return Ok(());` (7).
+- **The place of an added attribute.** The docs and the attributes of a node (an item, a
+  variant, a field, a statement) are its list. The old node is the scope itself, its twin, or
+  the node at the same index of the old partner of its parent. The attribute goes after the
+  partner of the element before it, or before the partner of the element after it.
+- **The matcher** keeps the pairs (element, token) that fail: from one start, and from each
+  start when the rest of the pattern fit no tokens. A run that fails from a token fails from
+  each later end in its group. The steps grow linearly with the scope.
+- **A result that does not parse** makes the smallest edit that holds the error false, and the
+  message names each other statement whose edit meets there.
+- **The inner statements of a move** have the new node of the move as their new scope (its twin
+  by key in the target, else the nearest item of its kind), so an inner `add` finds its place.
+
+Not built: a file, an impl, or a module that a move fills, named by its new place in a
+`file`/`in` scope or an anchor (an inner `add` of the move works); the other points of group 2.
+
+## Part 5f
+
+- **The sites of a pattern are its smallest fits** (see "What the prototype builds"): the unit
+  border of part 5e is gone, so `add { macro_rules! a … b!(z); }`, `{ let g = … }` to the end
+  of a block, and a `…` from a doc line over an attribute fit again. A run of items can name
+  its last item by its first tokens in `add` and `remove` (`Accept::Head`).
+- **An empty doc line is like layout:** an equal `///`, `//!`, or `//` with no text is never a
+  kept pair of a unit, so alone it never makes a unit coarse and it is no "keep" line.
+- **Finer forms:** a unit of items that go to a new parent gets a `move` for each item, in
+  place of each remover statement (`accepts_edits` checks several edits). A run of statements
+  that goes into a new block is coarse (a group counts on each side of the search for the same
+  code at a different place) with a `wrap` as its finer form; the body of a removed function
+  at its call is coarse with an `inline`. A `doc ITEM` form shows only when the check accepts it.
+- `add KIND NAME after { … }` / `before { … }`; `except in fn a, fn b` (the second `in` may be
+  left out). The cover tests (`tests_cover.rs`) take each form of the guide over two or more units.
+
+## Results
+
+- Part 2: the two training files 130 -> 36 and 547 -> 54 lines, both EQUAL. Part 3: both stay
+  EQUAL unchanged; no new form makes them smaller (no copied, renamed-by-template, or comment
+  edit there).
+- Minimal pairs of the round-2 findings: 13 pairs, 11 wrong before part 3, 0 after (a unit test
+  for each).
+- Grammar corpus, 87 of 505 pairs: 87 complete (the 3 manifest and data file cases now with
+  `file … changed`).
+- Property 1, over 348 runs: no true statement gives a result that does not parse.
+- Property 2, over the 93 corpus pairs with an added run of one node: an `add` of its first
+  tokens is true in 58 runs, and each true `add` puts the node between its new neighbors (the
+  3 script flags are neighbors that other edits of the pair change). Part 2: 49 true, of
+  which 7 attribute adds doubled the whole item.
+- Part 4: both training files stay EQUAL with no coarse statement (36 and 54 lines). The
+  grammar corpus, 87 files: 78 EQUAL, 9 COARSE (8 with a unique alignment; 4 of the 9 finer
+  forms are accepted as shown). No changed token lies outside a unit that is not kept.
+- An inlined function is a `move` of its body statements with inner statements and a
+  `remove fn` (tested on a small pair).
+
+## What the form cannot say, or says badly
+
+1. **A rename is by text, not by resolution** (as before).
+2. **No relation of values** and **no compiled form of a rewrite** (as before): a statement says
+   which tokens became which; the compiled code judges behavior.
+3. **Macro text in OLD** needs `$$` for each `$`.
+4. **Spacing of operators** is lost: `- -x` and `--x` give the same tokens.
+5. **A doc change** is a `text` edit of a part of it, or a `replace` of the doc token.
+6. **A trailing comma** in a list does not count; in a macro call it does, because a matcher can
+   see it.
+7. **The meaning of `…`** is "any tokens": a `replace` whose NEW reads the new tree says less than
+   one with holes. The writer chooses; the guide shows both.
+
+## Against typed Rust code
+
+Better:
+
+- No compile, no imports, no `before::` paths: a pattern is tokens. Both training files were
+  written from the diff alone; 8 of 9 and 23 of 24 statements were true at the first write.
+- One check for each statement (it fits the old tree, it touches no other statement) and one check
+  for the file (the result is the new tree). The answer to a false statement names the place and
+  the first token that differs; one false statement never changes a different one.
+- Composition is nesting, and the order of the statements does not count.
+- Each kind of syntax edit has a form, layout and comments included.
+
+Worse, or lost:
+
+- A name is not resolved: `in fn get` is a syntax name, and two cfg twins or two impl blocks
+  need a further `in`. Typed code named the item that the compiler resolved.
+- No form for a relation of the old and the new values (point 2), and no compiled form of a rewrite
+  for a proof of equal behavior (point 2). For Semilla this matters little: its judgment of behavior
+  comes from the compiled code of the real bodies, and the map of pass A needs only "which old node
+  became which new node", which this form gives in full.
+- `…` and named adds make a file small, but a statement with `…` says less than one with holes.
+
+## The cost to move Semilla to it
+
+- Pass A reads the map from the statements in place of the lowered intent code: a site of a true
+  statement is a pair (old node, new node) with a kind from its verb (`replace`, `move`, `rename`,
+  `add`, `remove`). The node-run rule gives whole nodes, so the pairs fit the syntax map of pass A.
+- The intent compile, the prelude crate, and the name record for intent names go out of pass A. The
+  checked forms (`s.body_changed`, `s.added`) become the verbs of this format.
+- Work: a crate for the format and the apply (this spike, about 2,500 lines with tests), the export
+  of the sites as pairs into pass A, a new MCP tool, and a new guide. The judgment of pass B (MIR,
+  causes) does not change.
+
+## Part 5g
+
+- **No panic for a coarse unit over two files:** the text of a side has one part for each
+  file (`a.rs:3 …; b.rs:8 …`). The mutant property also runs `review`.
+- **A true statement has its effect in the result.** An insert of a statement with a place
+  carries a claim: the element on the stated side of the node in the result (past the nodes
+  that other insertions put in the same gap) has the key of the anchor (`after`/`before`, and
+  the old partner of the neighbor of an `add` with no anchor), or the nearest item around the
+  node is the target (`move … to KIND NAME`). The check runs with the place check of the
+  composition. An anchor that a different statement changes, `at start`, and `at end` give
+  no claim.
+- **An anchor that moves takes the node along:** the insertion goes to the edge of the moved
+  hole on the side of the anchor, except to a different file when the new tree has the node
+  in the old file of the anchor (then the claim makes it false).
+- **A move whose code stays where it is** (its insert is next to its delete) is false.
+- "Before X" is the start of the space gap before X, so it is the same byte as "after the
+  node before X", and the new tree orders the two insertions (methods that go into a trait
+  as default bodies in place of removed declarations).
+- **A move into an item that a copy makes** goes into the copy at the place of the new tree.
+- **A move takes the comment at the end of its line**, and the comment ends one comment unit.
+- **A move into a new file that moves fill** names its anchor in the new file.
+
+## Part 5h
+
+- **The image of an anchor** in the result is the node that the old anchor became through the
+  edits, moves, and renames of the other statements, not a node with an equal key. The tool
+  finds it by the trace: the result bytes whose source is old text of the anchor, and the
+  result text of each edit of a different statement that writes over a part of the anchor.
+  Spaces and the text of the placed node itself do not count. A claim `after`/`before` is met
+  when the nearest element on the stated side holds a byte of the image. An anchor with no
+  image (removed, or replaced whole) gives no claim; an anchor that a different statement
+  moves to a different file makes the claim false when the node stays.
+- **The cover of the claims:** a table test over each statement kind with a place (`add` of a
+  node, `add fn`, `add` of an attribute, `move`), each thing that a different statement does to
+  the anchor (none, `add`, `replace`, `rename`, `rewrite`, a move in its file, a move to a
+  different file, `remove`), and each side, for an anchor that is an item and one that is a
+  statement: 106 cells.
+- **A comment that a move carries and a statement writes again:** the file line names the
+  statement of each copy of the comment.
+
+## Part 5i
+
+- **A target and an item with twins take scopes after the name**, with the same words as a
+  site: `move fn f to impl { S } in file "src/b.rs"`, `move { RUN } => { CALL } to fn s in impl
+  { D for K }`, `remove fn x in impl { C }`, `inline fn x in file "src/a.rs" into { … }`. The
+  scopes of a target are items of the NEW tree (also new ones); the scopes of an old item are
+  items of the old tree. `in file "P"` keeps the item at the top level of P when P has twins of
+  the name (a free fn and a method). An `in TARGET {` after `remove`, `replace`, `doc`, a copy
+  name, or an extract target starts an `in` entry; it is no scope of the statement.
+- **An extract takes a place** (`after { OLD }` / `before { OLD }`), and an extract into a fn of
+  a scope that `add` makes (`add impl { D for K }`) is a slot of that add: the run fills the
+  body of the new fn.
+- **A run of nodes has a twin in the new tree**: from the twin of its first element to the twin
+  of its last element, in one list with the same count of elements. So a run moves into a
+  function or a trait, and the inner statements of a run move see the run in the new tree. A
+  run keeps the order of its statement (`at end`): an order by its twin changed a real file.
+- **A name is free after its item moves:** `add fn s`, `copy … to s`, an extract into `fn s`,
+  and `remove fn s` do not count an old `fn s` when a statement moves an item of that name.
+- **A body for a declaration:** `add { { … } }` in the scope of a fn that the old tree declares
+  with `;` puts the body in place of the `;`.
+- **A copy is made from the old item.** When a file differs at a copy, the file line names each
+  statement outside the copy that changes the old item at that place: state it inside the copy.
+
+## Part 5j
+
+- **A named hole states its code.** The tokens that a hole binds on the OLD side and writes on
+  the NEW side are a stated pair. They are kept when the hole stays under the same parent. They
+  are moved by the statement of the hole when NEW puts the hole at a different depth: inside a
+  new `if`, block, or closure, or outside its old block. Tokens that the statement writes again
+  around a hole (`let g = $e;`) may be new. Such a pair never makes the statement coarse, and
+  `pairs` shows it element by element: `moved … by S`. An equal element that is written out on
+  the two sides, with no hole, stays a reason for COARSE. A `wrap` gives the same pairs as the
+  same edit by holes (it was `kept` before).
+- **Code that leaves a block** is one statement for each pattern with a hole:
+  `rewrite { { let g = $e; $..b } } => { let g = $e; $..b }`, and `rewrite { d.w(|s| { $..b }); }
+  => { $..b }` for a closure. The old block is `removed` by S; each statement in it is `moved`
+  by S. No `unwrap` form is necessary.
+- **The top node of a move** is the moved node in `pairs` (not "added … by 0"), also when it
+  leaves a node that stays.
+- **The COARSE answer.** Each coarse unit has one message under its statement, and the count in
+  the result line is the count of messages; a unit with no known statement is never coarse. An
+  old element that the new tree keeps is no partner of the same code at a different place, and
+  of equal partners the tool takes the one that the same statement removes, then the one in an
+  item of the same name. The COARSE lines of the true statements show also when a file differs
+  or a statement is false (the pairs of the equal files; no form is tried there). A finer form
+  shows only when the check accepts it in place of the statement; else the message names the
+  kind of statement: a `move` to a named target or an extract (the code is in a different
+  item), a `wrap` (it goes into new code), a hole (it leaves its block), `doc`, or a statement
+  for each run; with the scope words when the name has twins.
+- **A move out of code that a different statement removes** takes its code first: its export
+  is never "no effect".
+- `move … to KIND NAME after { … }` is an error that says what to write.
+
+## Part 5k
+
+- **A `,` at the end of a list** never counts in the compare: before a close bracket (also `>`)
+  or as the last part of a `where` clause. It counts in a token tree and in a tuple of one
+  element (an expression, a type, or a pattern). Before, each `( )` with one comma counted (a
+  parameter list, the arguments of a call), and a `where` clause counted. A pattern skips such a
+  `,` of the tree before each token.
+- **The order in one gap:** the order of an insertion is `2t + 1` for a node whose first token
+  has index `t` in the new tree, and `2t` for a new comment before that token. An `add comment`
+  with an anchor takes the comment unit of equal text next to the new twin of the anchor, on
+  the side of the anchor. Two text edits with one order write the same text: a conflict.
+- **A move into a fn of a different file** finds its node in the target after the edits of its
+  inner statements: the tool renders the moved code with those edits and looks for the one node
+  (or run of nodes) with these tokens.
+- **A move with no stated place** (`move { … } to file "P" { inner }`) takes the place of its code
+  in the new tree: its twin by key, the nearest item, or the code after its inner statements
+  gives the point (as for an `add`) and the order among the other insertions there. A move
+  with `after`, `before`, `at start`, or `at end` keeps its place. The nearest item of a moved
+  item whose key changes: see part 5l.
+- **An extract to a different file:** `move { RUN } => { CALL } to fn NAME in file "P" { inner }`
+  exports the run and imports it into the new fn of P. `in file "P"` after a target is always a
+  scope; an `in KIND NAME {` on the line of the name is a scope, and the `{` opens the inner
+  statements (on a later line it starts an `in` entry).
+- **A wrap of the whole moved code:** an edit never goes into a hole of its own inner statement
+  with the same range, and edits whose homes form a ring conflict (their code would be lost).
+- **A `…` at the end of a pattern** after other elements binds one token tree or more.
+- **Pairs under a new parent:** a new node that starts with text of a statement is added, also
+  under a node that a statement adds; its children pair one by one (a run that moves into a fn
+  of a new impl). A new child that a hole carries is paired once.
+- Not reproduced on small pairs: `at start` that acts as `at end` (each form tested keeps its
+  place), the comment of an extract head written two times.
+
+## Part 5l
+
+- **The speed of the compare:** `Source::end_commas` finds each `,` at the end of a list in one
+  walk of the tree at parse time, and `FileDiff::trailing_comma` is a lookup in that set. Part
+  5k asked the tree for each `,` (`token_at_offset` reads each child of the parent), so a table
+  of N rows cost N² (a closed file of 25 statements: 0.2 s to 31.7 s). Test: the count of the
+  elements that the walk reads grows linearly with the text.
+- **The nearest item of a moved item** with no twin by key (a method whose name an other impl
+  has too) is the item of its kind with the most tokens in common, and of those the one with the
+  fewest tokens that only one side has. Part 5k took the fewest tokens that only one side has
+  alone: a small new method won over the moved method that its inner statements make larger,
+  and the move and the `add` of that method changed the same tokens.
+- **The same code at a different place** (an element of a removed unit and an element of an
+  added unit with equal tokens under parents that do not pair) needs three things now: 10 tokens
+  or more for each pair, also for an item (a `use` line or a `mod m;` occurs by chance); a
+  one-to-one partner (the old element has equal tokens with no other new element, and the new
+  element with no other old element); and a new element that holds no old token (a new element
+  that a move, an extract, or a copy carries has its partner, so an equal removed element is
+  removed code: "N copies became one").
+- **Messages:** the hint "say it with a `move` … to fn X" says that a new target needs the
+  statement `add fn X` too; `add comment "…"` with no place gives one error (the recovery does
+  not start a new statement at `comment`).
+
+## Part 5n
+
+- **Whole tokens:** a token of the tree knows if it is joined to the next character of one
+  operator (`&&`, `->`, `::`, `..=`). A pattern token, a site, and a hole fit only whole tokens:
+  `rewrite { &m.data } => { m }` does not fit in `a && m.data.len()`. In a macro input the tree
+  keeps each character as a token, so adjacent operator characters with no space join there.
+  `>>` that ends two generic lists is two tokens of the tree (also in a macro input), so
+  `Vec<u8>` fits in `Vec<Vec<u8>>`.
+- **An end run:** a named run at the end of a pattern, outside a macro input, ends only at the
+  end of a list element (before `,`, `;`, a close bracket, the next element, or the end):
+  `replace { if x { $..b } $..c } => { $..b }` takes the `else`.
+- **A run that moves into a fn** (`move { RUN } to fn x`) takes the old partner of a neighbor
+  with no twin by its index, when the new list (with no moved run) and the old list have as
+  many elements. An `add` keeps the old rule: a changed neighbor does not fix its place.
+- **A rename with a kind:** `rename fn x => y`, `rename mod x => y`. The tool has no name
+  resolution; it reads the place of each token (`renames.rs`): a definition, a segment before
+  `::`, a token after `.` (a method: only when the scope defines `fn x` in an impl or a
+  trait), a token before `!`, the end of a `use` tree, or a plain place. A plain rename of a
+  name that the scope has as a value and as a module or a type path renames the two and gets a
+  note with the two places and the form with a kind (an error broke one closed file that
+  renames the two).
+- **Where a statement ends:** at its last part. An `in KIND NAME {` or `in file "P" {` on a
+  later line than the target name starts an entry; `in file "P" { … }` is the entry `file "P"
+  { … }`. A table test: 28 statement kinds × 3 next lines (31 of 84 cells failed before).
+- **An attribute added before an anchor attribute** that follows a different attribute goes
+  under the plain comment of the anchor when the new tree has the same comment above the added
+  attribute (and not above the anchor too), and does not copy it. A wider form (each node, each
+  anchor) broke two closed files, and the form with no rule for a second attribute broke one.
+- **A declaration with a changed head** takes a moved body when it is the one declaration of
+  the name with `;` (an inner `replace { u8 } => { u16 }` of its move changes the head).
+- Not built: the scopes of a renamed item (`old`/`new`), a move into code that an `add` adds
+  (form 4), point 8, group 3. Not reproduced: the `add` before the first item with two equal
+  places in the message, the move after the tail expression.

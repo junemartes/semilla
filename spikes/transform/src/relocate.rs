@@ -1,0 +1,318 @@
+//! The statements that take old code to a new place: `move` (in one file or to a different
+//! file) and `copy` (a new item that is an old item with a new name and inner edits).
+//!
+//! A moved node is a hole of the old text: the inner statements change it there. A move to a
+//! different file exports the hole from its old file and imports the text in the new file. A
+//! copy is a hole that holds only the edits of its own inner statements, so the old item stays.
+
+use crate::edits::{Edit, Part};
+use crate::eval::{Done, Eval};
+use crate::intent::{Anchor, Block, Entry, ScopeName};
+use crate::ops::{Found, Side};
+use crate::pattern::{Accept, Holes};
+use crate::scope::{Place, Scope};
+
+/// A `move` statement: the old pattern, the place, the target file, and the inner statements.
+pub(crate) struct Move<'a> {
+    pub(crate) old: &'a Block,
+    pub(crate) to: &'a Anchor,
+    pub(crate) file: Option<&'a str>,
+    pub(crate) inner: &'a [Entry],
+}
+
+impl Eval<'_> {
+    /// The edits of a move. The inner statements are checked on the moved node also when the
+    /// place of the move is not found.
+    pub(crate) fn move_edits(&mut self, id: usize, mv: &Move, ctx: &[Place]) -> Result<Done, String> {
+        let (_, found) = self
+            .one(mv.old, ctx, (Side::Old, Holes::Strict, Accept::Elem))
+            .or_else(|error| self.one(mv.old, ctx, (Side::Old, Holes::Strict, Accept::Node)).map_err(|_| error))?;
+        let place = ctx[found.place].clone();
+        let targets = match mv.file {
+            Some(path) if self.trees.whole_adds.contains(path) => Err(format!(
+                "conflict: `add file \"{path}\"` takes the whole file from the new tree, so no `move` can put code into it"
+            )),
+            Some(path) => self
+                .file_place(path)
+                .map(|target| vec![target])
+                .ok_or_else(|| format!("the target file \"{path}\" is not an old Rust file or a new Rust file of the new tree")),
+            None => Ok(ctx.to_vec()),
+        };
+        let mut site_place = self.site_place(&place, &found.site);
+        let src = self.old_src(&place);
+        let twin = targets.iter().flatten().find_map(|target| {
+            let (lo, hi) = self.new_twin(target, (src, (found.site.lo, found.site.hi)))?;
+            Some((target.new_file.clone(), Scope::of_range(self.new_src(target)?, lo, hi)))
+        });
+        if let Some((file, scope)) = twin {
+            site_place.new_file = file;
+            site_place.new = Some(scope);
+        }
+        if site_place.new_file != place.new_file && site_place.new.is_some() {
+            let wide = |scope: Scope| Scope { owned: false, ..scope };
+            self.made.push(Place {
+                old: wide(site_place.old),
+                new: site_place.new.map(wide),
+                ..site_place.clone()
+            });
+        }
+        if !mv.inner.is_empty() {
+            self.entries(mv.inner, &[site_place]);
+        }
+        let targets = targets?;
+        if let Some(order) = self.fill_order(mv, &targets)? {
+            let mut done = self.move_parts(id, (&place, &found), (&targets[0], targets[0].old.end, None));
+            if let Some(insert) = done.0.get_mut(1) {
+                insert.order = Some(order);
+            }
+            return Ok(done);
+        }
+        if matches!(mv.to, Anchor::Tree) {
+            return self.move_to_tree(id, (&place, &found), &targets[0]);
+        }
+        let (k, point) = self.anchor_point(mv.to, &targets)?;
+        let edge = match mv.to {
+            Anchor::Start => Some(0),
+            Anchor::End => Some(usize::MAX),
+            _ => None,
+        };
+        let claim = self.anchor_claim(mv.to, &targets);
+        let mut done = self.move_parts(id, (&place, &found), (&targets[k], point, edge));
+        if let Some(insert) = done.0.get_mut(1) {
+            insert.claim = claim;
+        }
+        Ok(done)
+    }
+
+    /// The edits of a move with no stated place: the node goes where the new tree has its
+    /// code (its twin by key, or after the edits of its inner statements), as an `add` with no
+    /// anchor, and its place in the new tree orders it among the other nodes at that point.
+    fn move_to_tree(&self, id: usize, (place, found): (&Place, &Found), target: &Place) -> Result<Done, String> {
+        let src = self.old_src(place);
+        let twin = self
+            .new_twin(target, (src, (found.site.lo, found.site.hi)))
+            .or_else(|| self.inner_twin(id, (place, &found.site), target))
+            .ok_or_else(|| {
+                format!(
+                    "the new tree has no node of the moved code in \"{}\"; state the place with `at end`, `after {{ … }}`, or `before {{ … }}`",
+                    target.new_file
+                )
+            })?;
+        let new_src = self.new_src(target).ok_or("the new tree has no such file")?;
+        let (point, partner) = self.place_and_partner(target, new_src, twin)?;
+        let mut done = self.move_parts(id, (place, found), (target, point, None));
+        if let Some(insert) = done.0.get_mut(1) {
+            insert.order = Some(Edit::node_order(twin.0));
+            insert.claim = Eval::partner_claim(partner);
+        }
+        Ok(done)
+    }
+
+    /// The order of a move into a new file that moves fill, with an anchor: the anchor is a
+    /// pattern of the NEW file (the old file is empty), and the moved node goes next to it in
+    /// the order of the new tree. `None` for each other move.
+    fn fill_order(&self, mv: &Move, targets: &[Place]) -> Result<Option<usize>, String> {
+        let (Some(path), Anchor::After(block) | Anchor::Before(block)) = (mv.file, mv.to) else {
+            return Ok(None);
+        };
+        if !self.trees.added.contains(path) {
+            return Ok(None);
+        }
+        let (_, found) = self
+            .one(block, targets, (Side::New, Holes::Strict, Accept::Node))
+            .map_err(|error| format!("the place of line {} in the new file \"{path}\": {error}", block.line))?;
+        let after = matches!(mv.to, Anchor::After(_));
+        Ok(Some(Edit::node_order(if after {
+            found.site.hi.saturating_sub(1)
+        } else {
+            found.site.lo.saturating_sub(1)
+        })))
+    }
+
+    /// The delete and the insert of a move. The insert is ordered by the place of the node in
+    /// the new tree, else by `at start` or `at end`.
+    pub(crate) fn move_parts(&self, id: usize, (place, found): (&Place, &Found), (target, point, edge): (&Place, usize, Option<usize>)) -> Done {
+        let src = self.old_src(place);
+        let (whole, hole) = Eval::elem_bytes(src, &found.site, true);
+        let hole = hole.unwrap_or(whole);
+        let lo = src.snap_start(found.site.lo, found.site.hi);
+        let hi = src.snap_end(lo, found.site.hi);
+        let comma = src.in_comma_list(lo, hi).then_some(false);
+        let cross = target.file != place.file;
+        let (cut, moved) = if cross {
+            (vec![Part::Export(hole.0, hole.1)], Part::Import(id))
+        } else {
+            (Vec::new(), Part::Old(hole.0, hole.1))
+        };
+        let delete = Edit {
+            file: place.file.clone(),
+            start: whole.0,
+            end: whole.1,
+            stmt: id,
+            parts: cut,
+            order: None,
+            origin: None,
+            claim: None,
+        };
+        let order = self.new_order(target, (src, (lo, hi))).or(edge);
+        let parts = Eval::join(self.old_src(target), point, comma, moved);
+        let insert = Eval::insert(target, point, (parts, order, None), id);
+        let lines = vec![
+            self.site_line(place, Side::Old, found.site.lo),
+            (target.file.clone(), self.old_src(target).tokens.line(point)),
+        ];
+        (vec![delete, insert], lines)
+    }
+
+    /// The place in the new tree of a moved node, by its key, to order it among insertions.
+    /// A moved item whose inner statements change its key (`impl T for S` becomes `impl S`)
+    /// has no twin by key: its place is the new item of its kind with the most tokens in
+    /// common, when that item is one and holds more than half of the old tokens.
+    /// A run of nodes has no order of its own: it keeps the order that its statement gives.
+    fn new_order(&self, target: &Place, (src, (lo, hi)): (&crate::source::Source, (usize, usize))) -> Option<usize> {
+        let lo = src.snap_start(lo, hi);
+        let hi = src.snap_end(lo, hi);
+        let one = src.nodes_at(lo).iter().any(|(end, _)| *end == hi);
+        one.then(|| self.new_twin(target, (src, (lo, hi))).map(|(at, _)| Edit::node_order(at)))
+            .flatten()
+    }
+
+    /// The token range of the new node of a moved run in the new tree of the target: its twin
+    /// by key, else the nearest item of its kind. The inner statements of the move see this
+    /// node as their new scope.
+    pub(crate) fn new_twin(&self, target: &Place, (src, (lo, hi)): (&crate::source::Source, (usize, usize))) -> Option<(usize, usize)> {
+        let lo = src.snap_start(lo, hi);
+        let hi = src.snap_end(lo, hi);
+        let (new_src, scope) = self.src(target, Side::New)?;
+        let Some(kind) = src.nodes_at(lo).iter().rfind(|(end, _)| *end == hi).map(|(_, kind)| *kind) else {
+            return Eval::run_twin((src, (lo, hi)), new_src, &scope);
+        };
+        Eval::twin((src, (lo, hi, kind)), new_src, &scope).or_else(|| Eval::nearest_item((src, (lo, hi, kind)), new_src, &scope))
+    }
+
+    /// The twin of a run of list elements in the scope of the new source: from the twin of
+    /// its first element to the twin of its last element, in one list.
+    fn run_twin((src, (lo, hi)): (&crate::source::Source, (usize, usize)), new: &crate::source::Source, scope: &Scope) -> Option<(usize, usize)> {
+        let first = src
+            .nodes_at(lo)
+            .iter()
+            .filter(|(end, _)| *end <= hi)
+            .max_by_key(|(end, _)| *end)
+            .copied()?;
+        let last = (lo..hi)
+            .find_map(|at| src.nodes_at(at).iter().rfind(|(end, _)| *end == hi).map(|(_, kind)| (at, *kind)))
+            .filter(|(at, _)| *at >= first.0)?;
+        let one = |range: (usize, usize, semilla_syntax::rs::SyntaxKind)| {
+            Eval::twin((src, range), new, scope).or_else(|| Eval::nearest_item((src, range), new, scope))
+        };
+        let (a, _) = one((lo, first.0, first.1))?;
+        let (_, b) = one((last.0, hi, last.1))?;
+        let count = |source: &crate::source::Source, (lo, hi): (usize, usize)| {
+            let parent = source.list_of(lo, hi)?;
+            Some(source.elems(&parent).iter().filter(|elem| lo <= elem.lo && elem.hi <= hi).count())
+        };
+        (a < b && count(new, (a, b)).is_some_and(|n| Some(n) == count(src, (lo, hi)))).then_some((a, b))
+    }
+
+    /// The range of the one item of `kind` in the scope of the new source that is nearest to
+    /// the old run: the most tokens in common, and of those the fewest tokens that only one
+    /// side has. The item must share more than half of the old tokens. (The fewest tokens
+    /// that only one side has, alone, takes a small new method in place of a moved method
+    /// that its inner statements make larger.)
+    fn nearest_item(
+        (src, (lo, hi, kind)): (&crate::source::Source, (usize, usize, semilla_syntax::rs::SyntaxKind)),
+        new: &crate::source::Source,
+        scope: &Scope,
+    ) -> Option<(usize, usize)> {
+        let bag = |toks: &[crate::lex::Tok]| {
+            toks.iter().fold(std::collections::BTreeMap::new(), |mut bag, tok| {
+                *bag.entry(tok.text.clone()).or_insert(0_usize) += 1;
+                bag
+            })
+        };
+        let old = bag(&src.tokens.toks[lo..hi]);
+        let shared = |range: (usize, usize)| {
+            bag(&new.tokens.toks[range.0..range.1])
+                .iter()
+                .map(|(text, count)| old.get(text).map_or(0, |mine| (*mine).min(*count)))
+                .sum::<usize>()
+        };
+        let scored: Vec<(usize, usize, (usize, usize))> = crate::scope::ItemScope::all(new)
+            .into_iter()
+            .filter(|item| item.node.kind() == kind && scope.holds(item.range(new)))
+            .map(|item| {
+                let (a, b) = item.range(new);
+                let common = shared((a, b));
+                ((hi - lo - common) + (b - a - common), common, (a, b))
+            })
+            .collect();
+        let key = |(apart, common, _): &(usize, usize, (usize, usize))| (*common, std::cmp::Reverse(*apart));
+        let best = scored.iter().map(key).max()?;
+        let [(_, common, at)] = scored.iter().filter(|scored| key(scored) == best).copied().collect::<Vec<_>>()[..] else {
+            return None;
+        };
+        (common * 2 > hi - lo).then_some(at)
+    }
+
+    /// The edits of a copy: the new item `to` is the old item `from` with the name `to` and
+    /// the edits of the inner statements.
+    pub(crate) fn copy(&mut self, id: usize, (from, name, inner): (&ScopeName, &ScopeName, &[Entry]), ctx: &[Place]) -> Result<Done, String> {
+        let item = self.one_item(from, ctx)?;
+        let to = name.name.as_str();
+        let file = [self.file_place(&item.file).ok_or("the old file of the item is not found")?];
+        let ctx = if name.within.is_empty() { ctx } else { &file[..] };
+        let (k, copy) = if name.within.is_empty() {
+            self.new_item(name, ctx)?
+        } else {
+            self.new_in_path(&file[0], name)?
+        };
+        let place = &ctx[k];
+        let olds = if name.within.is_empty() {
+            vec![place.clone()]
+        } else {
+            self.old_scopes(place, name)
+        };
+        olds.iter().try_for_each(|scope| self.not_in_old(scope, name))?;
+        if place.file != item.file {
+            return Err("a copy to a different file is not built; write `add` with the new name".to_string());
+        }
+        let new_src = self.new_src(place).ok_or("the new tree has no such file")?;
+        let point = self.place_of(place, new_src, (copy.lo, copy.hi))?;
+        let old = self.old_src(&item);
+        let name_tok = (item.old.lo..item.old.hi)
+            .find(|i| old.tokens.toks[*i].text == from.name.trim())
+            .ok_or_else(|| format!("the name of {} `{}` is not found", from.kind, from.name.trim()))?;
+        let (start, end) = (old.lead(item.old.lo), old.tokens.toks[item.old.hi - 1].end);
+        let (name_start, name_end) = old.tokens.bytes(name_tok, name_tok + 1);
+        let origin = Eval::origin(place, new_src, (copy.lo, copy.hi));
+        let order = Some(Edit::node_order(copy.lo));
+        let point_line = self.site_line(place, Side::New, copy.lo);
+        let inner_place = Place {
+            old: item.old,
+            new: Some(Scope { owned: true, ..copy }),
+            ..item.clone()
+        };
+        let file = item.file.clone();
+        self.entries(inner, &[inner_place]);
+        // An inner edit over the name (a `replace` of the head) writes the new name itself.
+        let over: Vec<&Edit> = self
+            .edits
+            .iter()
+            .filter(|edit| edit.file == file && edit.start <= name_start && name_end <= edit.end && self.inner_of(edit.stmt, id))
+            .collect();
+        let named = !over.is_empty();
+        let writes = |part: &Part| matches!(part, Part::Text(text) if text.split(|c: char| !c.is_alphanumeric() && c != '_').any(|word| word == to));
+        if named && !over.iter().any(|edit| edit.parts.iter().any(writes)) {
+            return Err(format!(
+                "an inner statement replaces the name of the copy, so its new side must write the new name `{to}`; or leave the name out of its site"
+            ));
+        }
+        let parts = if named {
+            vec![Part::Copy(start, end)]
+        } else {
+            vec![Part::Copy(start, name_start), Part::Text(to.to_string()), Part::Copy(name_end, end)]
+        };
+        let edit = Eval::insert(place, point, (parts, order, origin), id);
+        Ok((vec![edit], vec![point_line]))
+    }
+}

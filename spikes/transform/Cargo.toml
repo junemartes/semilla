@@ -1,0 +1,14 @@
+[package]
+name = "semilla-spike-transform"
+description = "Spike: an intent file as transformations of the old syntax tree, checked by apply and compare."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "spike-transform"
+path = "src/main.rs"
+
+[dependencies]
+semilla-syntax = { path = "../../crates/semilla-syntax" }

@@ -1,0 +1,196 @@
+//! A parsed Rust text: its tokens, its syntax tree, and the token range of each node.
+
+use semilla_syntax::rs::{AstNode, Edition, SyntaxKind, SyntaxNode, SyntaxToken, ast};
+
+use crate::lex::Tokens;
+
+/// The kind that a hole of a pattern asks for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum HoleKind {
+    /// Any syntax node, or one token tree.
+    Any,
+    /// One token tree.
+    Tt,
+    /// One name.
+    Ident,
+    Expr,
+    Ty,
+    Pat,
+    Stmt,
+    Item,
+    Path,
+    Block,
+    Literal,
+    Lifetime,
+}
+
+impl HoleKind {
+    pub(crate) fn parse(word: &str) -> Option<HoleKind> {
+        let kind = match word {
+            "tt" => HoleKind::Tt,
+            "ident" => HoleKind::Ident,
+            "expr" => HoleKind::Expr,
+            "ty" => HoleKind::Ty,
+            "pat" => HoleKind::Pat,
+            "stmt" => HoleKind::Stmt,
+            "item" => HoleKind::Item,
+            "path" => HoleKind::Path,
+            "block" => HoleKind::Block,
+            "literal" => HoleKind::Literal,
+            "lifetime" => HoleKind::Lifetime,
+            _ => return None,
+        };
+        Some(kind)
+    }
+
+    /// True if a node of `kind` fits this hole kind.
+    pub(crate) fn fits(self, kind: SyntaxKind) -> bool {
+        match self {
+            HoleKind::Any => true,
+            HoleKind::Tt | HoleKind::Ident => false,
+            HoleKind::Expr => ast::Expr::can_cast(kind),
+            HoleKind::Ty => ast::Type::can_cast(kind),
+            HoleKind::Pat => ast::Pat::can_cast(kind),
+            HoleKind::Stmt => ast::Stmt::can_cast(kind),
+            HoleKind::Item => ast::Item::can_cast(kind) || ast::AssocItem::can_cast(kind),
+            HoleKind::Path => ast::Path::can_cast(kind),
+            HoleKind::Block => ast::BlockExpr::can_cast(kind),
+            HoleKind::Literal => ast::Literal::can_cast(kind),
+            HoleKind::Lifetime => ast::Lifetime::can_cast(kind),
+        }
+    }
+}
+
+/// A parsed text. A text with a parse error still has its tokens and its tree.
+pub(crate) struct Source {
+    pub(crate) tokens: Tokens,
+    pub(crate) root: SyntaxNode,
+    /// The parse errors: the line and the message.
+    pub(crate) errors: Vec<(usize, String)>,
+    /// The byte offset of each parse error.
+    pub(crate) offsets: Vec<usize>,
+    /// For each token index: the end index and the kind of each node that starts there.
+    nodes: Vec<Vec<(usize, SyntaxKind)>>,
+    /// The index of each `,` at the end of a list, which the compare does not count.
+    pub(crate) end_commas: std::collections::BTreeSet<usize>,
+}
+
+impl Source {
+    pub(crate) fn parse(text: &str) -> Source {
+        let parse = ast::SourceFile::parse(text, Edition::Edition2021);
+        let root = parse.syntax_node();
+        let tokens = Tokens::lex(text, &root);
+        let errors = parse
+            .errors()
+            .iter()
+            .map(|error| (tokens.line(usize::from(error.range().start())), error.to_string()))
+            .collect();
+        let offsets = parse.errors().iter().map(|error| usize::from(error.range().start())).collect();
+        let mut nodes = vec![Vec::new(); tokens.toks.len() + 1];
+        root.descendants()
+            .filter_map(|node| Source::node_range(&tokens, &node))
+            .for_each(|(lo, hi, kind)| nodes[lo].push((hi, kind)));
+        let (end_commas, _) = Source::end_commas(&root, &tokens);
+        Source {
+            tokens,
+            root,
+            errors,
+            offsets,
+            nodes,
+            end_commas,
+        }
+    }
+
+    /// The index of each `,` at the end of a list: before a close bracket, or as the last part
+    /// of a `where` clause. It counts in a macro input (a token tree) and in a tuple of one
+    /// element, where it can change the meaning. One walk of the tree finds each one, and a
+    /// `,` reads only its next siblings up to the first one that is not a space, so the count
+    /// of the elements that it reads (the second value) is linear in the size of the text.
+    pub(crate) fn end_commas(root: &SyntaxNode, tokens: &Tokens) -> (std::collections::BTreeSet<usize>, usize) {
+        let steps = std::cell::Cell::new(0_usize);
+        let step = || steps.set(steps.get() + 1);
+        let end_comma = |token: &SyntaxToken, next: &str| {
+            let Some(parent) = token.parent() else {
+                return false;
+            };
+            let close = matches!(next, ")" | "]" | "}" | ">");
+            let last = || {
+                token
+                    .siblings_with_tokens(semilla_syntax::rs::Direction::Next)
+                    .skip(1)
+                    .inspect(|_| step())
+                    .find(|e| !e.kind().is_trivia())
+                    .is_none()
+            };
+            let at_end = close || (parent.kind() == SyntaxKind::WHERE_CLAUSE && last());
+            // A tuple of one element has one `,`: the walk stops at the second one.
+            let one = || {
+                parent
+                    .children_with_tokens()
+                    .inspect(|_| step())
+                    .filter(|child| child.kind() == SyntaxKind::COMMA)
+                    .nth(1)
+                    .is_none()
+            };
+            let tuple = || matches!(parent.kind(), SyntaxKind::TUPLE_EXPR | SyntaxKind::TUPLE_TYPE | SyntaxKind::TUPLE_PAT) && one();
+            at_end && parent.kind() != SyntaxKind::TOKEN_TREE && !tuple()
+        };
+        let commas = root
+            .descendants_with_tokens()
+            .inspect(|_| step())
+            .filter_map(semilla_syntax::rs::NodeOrToken::into_token)
+            .filter(|token| token.kind() == SyntaxKind::COMMA)
+            .map(|token| (tokens.index_at(token.text_range().start().into()), token))
+            .filter(|(i, token)| end_comma(token, tokens.toks.get(i + 1).map_or("", |next| next.text.as_str())))
+            .map(|(i, _)| i)
+            .collect();
+        (commas, steps.get())
+    }
+
+    fn node_range(tokens: &Tokens, node: &SyntaxNode) -> Option<(usize, usize, SyntaxKind)> {
+        let range = node.text_range();
+        let (lo, hi) = tokens.range_of(range.start().into(), range.end().into());
+        (hi > lo).then_some((lo, hi, node.kind()))
+    }
+
+    /// The end indices of the runs that can bind a hole of `kind` at token `at`, shortest first.
+    pub(crate) fn hole_ends(&self, at: usize, kind: HoleKind, limit: usize) -> Vec<usize> {
+        let tree = self.tokens.tree_end.get(at).copied().filter(|end| *end > at && !self.tokens.is_close(at));
+        let one = match kind {
+            HoleKind::Tt | HoleKind::Any => tree,
+            HoleKind::Ident => tree.filter(|_| self.tokens.toks[at].class == crate::lex::Class::Ident),
+            _ => None,
+        };
+        let nodes = self
+            .nodes
+            .get(at)
+            .into_iter()
+            .flatten()
+            .filter(|(_, node)| kind.fits(*node))
+            .map(|(end, _)| *end);
+        let mut ends: Vec<usize> = one.into_iter().chain(nodes).filter(|end| *end <= limit).collect();
+        ends.sort_unstable();
+        ends.dedup();
+        ends
+    }
+
+    /// True if token `at` (or the end of the text) lies in a macro input, a token tree.
+    pub(crate) fn in_macro_input(&self, at: usize) -> bool {
+        let offset = self.tokens.toks.get(at).or(self.tokens.toks.last()).map_or(0, |tok| tok.start);
+        self.root
+            .token_at_offset(semilla_syntax::rs::TextSize::new(Source::size(offset)))
+            .right_biased()
+            .and_then(|token| token.parent())
+            .is_some_and(|parent| parent.kind() == SyntaxKind::TOKEN_TREE)
+    }
+
+    /// The end index and the kind of each node that starts at token `at`.
+    pub(crate) fn nodes_at(&self, at: usize) -> &[(usize, SyntaxKind)] {
+        self.nodes.get(at).map_or(&[], Vec::as_slice)
+    }
+
+    /// A byte offset as a text size. A text of this tool is never 4 GiB or more.
+    pub(crate) fn size(offset: usize) -> u32 {
+        u32::try_from(offset).unwrap_or(u32::MAX)
+    }
+}

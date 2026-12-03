@@ -1061,6 +1061,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "semilla-spike-transform"
+version = "0.1.0"
+dependencies = [
+ "semilla-syntax",
+]
+
+[[package]]
 name = "semilla-syntax"
 version = "0.1.0"
 dependencies = [

@@ -1,0 +1,723 @@
+//! The parse of an intent file into entries.
+//!
+//! The file is lexed as Rust text. Code inside `{ }` is kept as raw text; a `…` in it is the
+//! run hole `$..`. A parse error is an entry of its own: the parse skips to the next `;` or to
+//! the next keyword of an entry at the same level, so each other statement still parses.
+
+use semilla_syntax::rs::string_value;
+
+use crate::lex::Class;
+use crate::source::Source;
+
+/// The raw text inside a pair of braces of the intent file, and its first line.
+#[derive(Clone, Debug)]
+pub(crate) struct Block {
+    pub(crate) text: String,
+    pub(crate) line: usize,
+}
+
+/// The place of an insertion in the old tree.
+#[derive(Clone, Debug)]
+pub(crate) enum Anchor {
+    After(Block),
+    Before(Block),
+    Start,
+    End,
+    /// No place is stated (`move { … } to file "P"`): the node takes the place of its code in
+    /// the new tree.
+    Tree,
+}
+
+/// The kind and the name of an item. The name of an impl is its header.
+#[derive(Clone, Debug)]
+pub(crate) struct ScopeName {
+    pub(crate) kind: String,
+    pub(crate) name: String,
+    /// The scopes that hold the item, outermost first: `fn s in impl { D for K }` gives
+    /// `impl { D for K }`. A scope of the kind `file` is a file path: the item is at the top
+    /// level of that file.
+    pub(crate) within: Vec<ScopeName>,
+}
+
+impl ScopeName {
+    /// A name with no scopes.
+    pub(crate) fn plain(kind: &str, name: &str) -> ScopeName {
+        ScopeName {
+            kind: kind.to_string(),
+            name: name.to_string(),
+            within: Vec::new(),
+        }
+    }
+}
+
+/// What a move takes: the one site of a pattern, or one item by its kind and name.
+#[derive(Clone, Debug)]
+pub(crate) enum Moved {
+    Pattern(Block),
+    Item(ScopeName),
+}
+
+/// One transformation.
+#[derive(Clone, Debug)]
+pub(crate) enum Op {
+    Replace {
+        old: Block,
+        new: Block,
+        inner: Vec<Entry>,
+    },
+    Rewrite {
+        old: Block,
+        new: Block,
+        inner: Vec<Entry>,
+        except: Vec<ScopeName>,
+    },
+    ReplaceItem(ScopeName),
+    Remove(Block),
+    RemoveItem(ScopeName),
+    Add {
+        new: Block,
+        at: Option<Anchor>,
+    },
+    /// A new item by its kind and name, with an optional place in the old tree.
+    AddItem(ScopeName, Option<Anchor>),
+    /// A move to a place in the same scope, or to a place in a different file.
+    Move {
+        old: Block,
+        to: Anchor,
+        file: Option<String>,
+        inner: Vec<Entry>,
+    },
+    /// A move into an item by its kind and name (`to trait B`, `to impl { H } in mod m`):
+    /// the path of the target, outermost first. A target that a different statement adds
+    /// leaves the moved range open, and the move fills it.
+    MoveInto {
+        old: Moved,
+        into: Vec<ScopeName>,
+        inner: Vec<Entry>,
+    },
+    /// A run of statements that moves into the body of a new item; CALL takes its place.
+    Extract {
+        old: Block,
+        call: Block,
+        item: ScopeName,
+        /// The place of the new item in the old tree, when the new tree cannot give it.
+        at: Option<Anchor>,
+        inner: Vec<Entry>,
+    },
+    /// Old code that goes unchanged into new code around it: `…` in NEW is its place.
+    Wrap {
+        old: Block,
+        new: Block,
+        inner: Vec<Entry>,
+    },
+    /// An old item whose body statements take the place of one site; the item goes away.
+    Inline {
+        item: ScopeName,
+        site: Block,
+        inner: Vec<Entry>,
+    },
+    /// A variable whose value takes the place of its one use: `let a = E; f(a);` becomes
+    /// `f(E);`. The `let` goes away, and E moves to the use.
+    InlineLet(String),
+    /// The doc lines of an item become the doc lines of the new item of that name.
+    Doc(ScopeName),
+    /// A new item that is a copy of an old item with a new name and the inner edits.
+    Copy {
+        from: ScopeName,
+        to: String,
+        /// The scopes of the copy in the new tree, outermost first.
+        within: Vec<ScopeName>,
+        inner: Vec<Entry>,
+    },
+    /// A text edit in each plain comment and doc comment of the scope.
+    Text {
+        from: String,
+        to: String,
+    },
+    /// A file that is not Rust and that changed.
+    ChangeFile(String),
+    /// A rename of each name token in the scope; with a kind, only the tokens whose place
+    /// can name that kind (`rename mod x => y`).
+    Rename {
+        kind: Option<String>,
+        from: String,
+        to: String,
+    },
+    Comment {
+        from: String,
+        to: String,
+    },
+    AddFile {
+        path: String,
+        body: Option<Vec<Entry>>,
+    },
+    RemoveFile(String),
+}
+
+/// A statement: its number, its line in the intent file, and its transformation.
+#[derive(Clone, Debug)]
+pub(crate) struct Stmt {
+    pub(crate) id: usize,
+    pub(crate) line: usize,
+    pub(crate) word: String,
+    pub(crate) op: Op,
+    /// The byte range of the statement in the intent file.
+    pub(crate) span: (usize, usize),
+}
+
+/// One entry of an intent file.
+#[derive(Clone, Debug)]
+pub(crate) enum Entry {
+    /// The statements of `body` apply in each file of `paths`. `to` renames the one file.
+    Files {
+        paths: Vec<String>,
+        to: Option<String>,
+        line: usize,
+        body: Vec<Entry>,
+    },
+    In {
+        scope: ScopeName,
+        line: usize,
+        body: Vec<Entry>,
+    },
+    Step {
+        /// The sentence of the step.
+        text: String,
+        body: Vec<Entry>,
+    },
+    Stmt(Stmt),
+    Error {
+        line: usize,
+        message: String,
+    },
+}
+
+impl Entry {
+    /// Each statement of a list of entries, also the inner statements, in the order of the file.
+    pub(crate) fn stmts<'a>(entries: &'a [Entry], out: &mut Vec<&'a Stmt>) {
+        for entry in entries {
+            entry.stmts_of(out);
+        }
+    }
+
+    fn stmts_of<'a>(&'a self, out: &mut Vec<&'a Stmt>) {
+        match self {
+            Entry::Files { body, .. } | Entry::In { body, .. } | Entry::Step { body, .. } => Entry::stmts(body, out),
+            Entry::Stmt(stmt) => {
+                out.push(stmt);
+                Entry::stmts(stmt.op.inner(), out);
+            }
+            Entry::Error { .. } => {}
+        }
+    }
+}
+
+impl Op {
+    /// The inner statements of a statement.
+    pub(crate) fn inner(&self) -> &[Entry] {
+        match self {
+            Op::Replace { inner, .. }
+            | Op::Rewrite { inner, .. }
+            | Op::Move { inner, .. }
+            | Op::MoveInto { inner, .. }
+            | Op::Wrap { inner, .. }
+            | Op::Copy { inner, .. }
+            | Op::Extract { inner, .. }
+            | Op::Inline { inner, .. } => inner,
+            Op::AddFile { body: Some(body), .. } => body,
+            _ => &[],
+        }
+    }
+}
+
+const STARTS: &[&str] = &[
+    "file", "in", "step", "replace", "rewrite", "remove", "add", "move", "rename", "comment", "copy", "text", "inline", "doc", "wrap",
+];
+pub(crate) const KINDS: &[&str] = &[
+    "fn", "struct", "enum", "union", "trait", "mod", "const", "static", "type", "macro", "impl",
+];
+
+type Parsed<T> = Result<(T, usize), String>;
+
+/// The parser of an intent file.
+pub(crate) struct Parser {
+    src: Source,
+    next_id: usize,
+}
+
+impl Parser {
+    pub(crate) fn parse(text: &str) -> Vec<Entry> {
+        let src = Source::parse(text);
+        let len = src.tokens.toks.len();
+        let mut parser = Parser { src, next_id: 1 };
+        parser.list(0, len)
+    }
+
+    fn list(&mut self, lo: usize, hi: usize) -> Vec<Entry> {
+        let mut entries = Vec::new();
+        let mut i = lo;
+        while i < hi {
+            i = self.one(i, hi, &mut entries);
+        }
+        entries
+    }
+
+    fn one(&mut self, i: usize, hi: usize, entries: &mut Vec<Entry>) -> usize {
+        if self.is(i, ";") {
+            return i + 1;
+        }
+        match self.entry(i) {
+            Ok((entry, next)) => {
+                entries.push(entry);
+                next
+            }
+            Err(message) => {
+                let line = self.line(i);
+                let next = self.recover(i, hi);
+                let toks = &self.src.tokens;
+                let open = (i..next).find(|at| toks.toks[*at].text == "{" && toks.tree_end[*at] == at + 1);
+                let (next, message) = match open {
+                    Some(at) => (
+                        hi,
+                        format!(
+                            "{message}; the `{{` at line {} has no `}}`, so no statement from there to line {} is checked",
+                            self.line(at),
+                            self.line(hi.saturating_sub(1))
+                        ),
+                    ),
+                    None => (next, message),
+                };
+                entries.push(Entry::Error { line, message });
+                next
+            }
+        }
+    }
+
+    fn recover(&self, i: usize, hi: usize) -> usize {
+        let toks = &self.src.tokens;
+        let next = |at: usize| toks.tree_end.get(at).map_or(hi, |end| (*end).max(at + 1));
+        // A start word after the word of the statement is a part of it (`add comment "…"`,
+        // `remove file "P"`): no new statement starts there.
+        let first = if self.is(i + 1, "comment") || self.is(i + 1, "file") {
+            next(next(i))
+        } else {
+            next(i)
+        };
+        let after = std::iter::successors(Some(first), |at| Some(next(*at)));
+        after
+            .take_while(|at| *at < hi)
+            .find(|at| self.is(*at, ";") || STARTS.contains(&toks.toks[*at].text.as_str()))
+            .unwrap_or(hi)
+    }
+
+    fn line(&self, i: usize) -> usize {
+        self.src.tokens.toks.get(i).map_or(0, |tok| self.src.tokens.line(tok.start))
+    }
+
+    fn is(&self, i: usize, text: &str) -> bool {
+        self.src.tokens.toks.get(i).is_some_and(|tok| tok.text == text)
+    }
+
+    fn found(&self, i: usize) -> String {
+        self.src.tokens.tok_or_end(i)
+    }
+
+    fn word(&self, i: usize, text: &str) -> Result<usize, String> {
+        if self.is(i, text) {
+            Ok(i + 1)
+        } else {
+            Err(format!("`{text}` expected, found {}", self.found(i)))
+        }
+    }
+
+    fn string(&self, i: usize) -> Parsed<String> {
+        let tok = self.src.tokens.toks.get(i).map_or("", |tok| tok.text.as_str());
+        string_value(tok)
+            .map(|value| (value, i + 1))
+            .ok_or_else(|| format!("a string \"…\" expected, found {}", self.found(i)))
+    }
+
+    fn name(&self, i: usize) -> Parsed<String> {
+        match self.src.tokens.toks.get(i) {
+            Some(tok) if tok.class != Class::Punct => Ok((tok.text.clone(), i + 1)),
+            _ => Err(format!("a name expected, found {}", self.found(i))),
+        }
+    }
+
+    fn arrow(&self, i: usize) -> Result<usize, String> {
+        self.word(i, "=")
+            .and_then(|next| self.word(next, ">"))
+            .map_err(|_| format!("`=>` expected, found {}", self.found(i)))
+    }
+
+    fn block(&self, i: usize) -> Parsed<Block> {
+        let tokens = &self.src.tokens;
+        let end = tokens
+            .tree_end
+            .get(i)
+            .copied()
+            .filter(|end| self.is(i, "{") && *end > i + 1 && self.is(end - 1, "}"));
+        let end = end.ok_or_else(|| self.no_block(i))?;
+        let text = tokens.text[tokens.toks[i].end..tokens.toks[end - 1].start].replace('…', " $.. ");
+        Ok((Block { text, line: self.line(i) }, end))
+    }
+
+    /// The error for a missing block. A `//` comment with a `}` in it takes that `}` away, so
+    /// the message names the first such comment after `i`.
+    fn no_block(&self, i: usize) -> String {
+        let tokens = &self.src.tokens;
+        let from = tokens.toks.get(i).map_or(tokens.text.len(), |tok| tok.start);
+        let docs = tokens
+            .toks
+            .iter()
+            .filter(|tok| tok.class == Class::Doc)
+            .map(|tok| (tok.start, tok.text.as_str()));
+        let plain = tokens.comments.iter().map(|comment| (comment.start, comment.text.as_str()));
+        let eater = docs
+            .chain(plain)
+            .filter(|(start, text)| *start >= from && text.starts_with("//") && text.contains('}'))
+            .min_by_key(|(start, _)| *start);
+        match eater {
+            Some((start, _)) => format!(
+                "a block `{{ … }}` expected at {}: the `//` comment at line {} takes the `}}` after it to its line end; put the `}}` on the next line",
+                self.found(i),
+                tokens.line(start)
+            ),
+            None => format!("a block `{{ … }}` expected, found {}", self.found(i)),
+        }
+    }
+
+    fn body(&mut self, i: usize) -> Parsed<Vec<Entry>> {
+        let (_, end) = self.block(i)?;
+        Ok((self.list(i + 1, end - 1), end))
+    }
+
+    fn entry(&mut self, i: usize) -> Parsed<Entry> {
+        let word = self.src.tokens.toks[i].text.clone();
+        match word.as_str() {
+            "file" => self.file(i + 1),
+            "in" if self.is(i + 1, "file") => self.file(i + 2),
+            "in" => self.scope(i + 1),
+            "step" => {
+                let (text, next) = self.string(i + 1)?;
+                let (body, end) = self.body(next)?;
+                Ok((Entry::Step { text, body }, end))
+            }
+            _ if STARTS.contains(&word.as_str()) => self.stmt(i, word),
+            _ => Err(format!("an entry expected ({}), found {}", STARTS.join(", "), self.found(i))),
+        }
+    }
+
+    fn file(&mut self, i: usize) -> Parsed<Entry> {
+        let line = self.line(i);
+        let (paths, next) = self.paths(i)?;
+        if self.is(next, "changed") {
+            let [path] = paths.as_slice() else {
+                return Err("`file \"PATH\" changed` takes one file".to_string());
+            };
+            let id = self.next_id;
+            self.next_id += 1;
+            let op = Op::ChangeFile(path.clone());
+            let word = "file changed".to_string();
+            let span = self.span(i, next + 1);
+            return Ok((Entry::Stmt(Stmt { id, line, word, op, span }), next + 1));
+        }
+        let (to, next) = match self.arrow(next) {
+            Ok(after) if paths.len() == 1 => self.string(after).map(|(to, end)| (Some(to), end))?,
+            Ok(_) => return Err("a rename `file \"A\" => \"B\"` takes one file".to_string()),
+            Err(_) => (None, next),
+        };
+        let (body, end) = self.body(next)?;
+        Ok((Entry::Files { paths, to, line, body }, end))
+    }
+
+    /// One or more paths: `"a.rs", "b.rs"`.
+    fn paths(&self, i: usize) -> Parsed<Vec<String>> {
+        let (first, next) = self.string(i)?;
+        if !self.is(next, ",") {
+            return Ok((vec![first], next));
+        }
+        let (mut rest, end) = self.paths(next + 1)?;
+        rest.insert(0, first);
+        Ok((rest, end))
+    }
+
+    /// A kind and a name: `fn get`, `impl { Display for Gauge }`.
+    fn target(&self, i: usize) -> Parsed<ScopeName> {
+        let (kind, next) = self.name(i)?;
+        if !KINDS.contains(&kind.as_str()) {
+            return Err(format!("a kind expected ({}), found {}", KINDS.join(", "), self.found(i)));
+        }
+        let (name, end) = if kind == "impl" {
+            self.block(next).map(|(block, end)| (block.text, end))?
+        } else {
+            self.name(next)?
+        };
+        Ok((
+            ScopeName {
+                kind,
+                name,
+                within: Vec::new(),
+            },
+            end,
+        ))
+    }
+
+    /// A target with its scopes: `fn s in impl { D for K } in file "src/b.rs"`. A statement
+    /// ends at its last part: an `in KIND NAME {` or `in file "P" {` that starts on a later
+    /// line than the name is no scope of the target, it starts an `in` entry. On the line of
+    /// the name, the `{` opens the inner statements. An `in` with no `{` after it is a scope on
+    /// each line.
+    fn scoped(&self, i: usize) -> Parsed<ScopeName> {
+        let (mut target, mut next) = self.target(i)?;
+        while self.is(next, "in") {
+            let file = self.is(next + 1, "file");
+            let (outer, end) = if file {
+                self.string(next + 2).map(|(path, end)| (ScopeName::plain("file", &path), end))?
+            } else {
+                self.target(next + 1)?
+            };
+            if self.is(end, "{") && self.line(next) != self.line(i) {
+                break;
+            }
+            target.within.insert(0, outer);
+            next = end;
+        }
+        Ok((target, next))
+    }
+
+    fn scope(&mut self, i: usize) -> Parsed<Entry> {
+        let (scope, next) = self.target(i)?;
+        let (body, end) = self.body(next)?;
+        let line = self.line(i);
+        Ok((Entry::In { scope, line, body }, end))
+    }
+
+    fn anchor(&self, i: usize) -> Parsed<Anchor> {
+        match self.src.tokens.toks.get(i).map(|tok| tok.text.as_str()) {
+            Some("after") => self.block(i + 1).map(|(block, end)| (Anchor::After(block), end)),
+            Some("before") => self.block(i + 1).map(|(block, end)| (Anchor::Before(block), end)),
+            Some("at") if self.is(i + 1, "start") => Ok((Anchor::Start, i + 2)),
+            Some("at") if self.is(i + 1, "end") => Ok((Anchor::End, i + 2)),
+            _ => Err(format!(
+                "a place expected (`after {{ … }}`, `before {{ … }}`, `at start`, `at end`), found {}",
+                self.found(i)
+            )),
+        }
+    }
+
+    /// A statement. Its number comes before the numbers of its inner statements; a statement
+    /// with an error gives its number back.
+    fn stmt(&mut self, i: usize, word: String) -> Parsed<Entry> {
+        let line = self.line(i);
+        let id = self.next_id;
+        self.next_id += 1;
+        let parsed = self.op(i + 1, &word);
+        if parsed.is_err() {
+            self.next_id = id;
+        }
+        let (op, end) = parsed?;
+        let span = self.span(i, end);
+        Ok((Entry::Stmt(Stmt { id, line, word, op, span }), end))
+    }
+
+    /// The byte range of the tokens `lo..hi`.
+    fn span(&self, lo: usize, hi: usize) -> (usize, usize) {
+        self.src.tokens.bytes(lo, hi.min(self.src.tokens.toks.len()))
+    }
+
+    fn op(&mut self, i: usize, word: &str) -> Parsed<Op> {
+        match word {
+            "replace" if !self.is(i, "{") => self.scoped(i).map(|(name, end)| (Op::ReplaceItem(name), end)),
+            "replace" | "rewrite" => self.pair(i, word),
+            "remove" if self.is(i, "file") => self.string(i + 1).map(|(path, end)| (Op::RemoveFile(path), end)),
+            "remove" if self.is(i, "{") => self.block(i).map(|(old, end)| (Op::Remove(old), end)),
+            "remove" => self.scoped(i).map(|(name, end)| (Op::RemoveItem(name), end)),
+            "add" if self.is(i, "file") => self.add_file(i + 1),
+            "add" if self.is(i, "comment") => {
+                let (text, next) = self.string(i + 1)?;
+                let (at, end) = self.anchor(next)?;
+                let new = Block {
+                    text: format!("{text}\n"),
+                    line: self.line(i),
+                };
+                Ok((Op::Add { new, at: Some(at) }, end))
+            }
+            "add" if self.is(i, "{") => self.add(i),
+            "add" => {
+                let (name, next) = self.target(i)?;
+                if ["after", "before", "at"].iter().any(|word| self.is(next, word)) {
+                    return self.anchor(next).map(|(at, end)| (Op::AddItem(name, Some(at)), end));
+                }
+                Ok((Op::AddItem(name, None), next))
+            }
+            "move" => self.move_op(i),
+            "wrap" => {
+                let (old, next) = self.block(i)?;
+                let (new, next) = self.block(self.arrow(next)?)?;
+                let (inner, end) = self.inner(next)?;
+                Ok((Op::Wrap { old, new, inner }, end))
+            }
+            "doc" => self.scoped(i).map(|(name, end)| (Op::Doc(name), end)),
+            "inline" if self.is(i, "let") => self.name(i + 1).map(|(name, end)| (Op::InlineLet(name), end)),
+            "inline" => {
+                let (item, next) = self.scoped(i)?;
+                let (site, next) = self.block(self.word(next, "into")?)?;
+                let (inner, end) = self.inner(next)?;
+                Ok((Op::Inline { item, site, inner }, end))
+            }
+            "copy" => {
+                let (from, next) = self.scoped(i)?;
+                let (to, mut next) = self.name(self.word(next, "to")?)?;
+                let mut within = Vec::new();
+                while self.is(next, "in") {
+                    let (outer, end) = if self.is(next + 1, "file") {
+                        self.string(next + 2).map(|(path, end)| (ScopeName::plain("file", &path), end))?
+                    } else {
+                        self.target(next + 1)?
+                    };
+                    if self.is(end, "{") {
+                        break;
+                    }
+                    within.insert(0, outer);
+                    next = end;
+                }
+                let (inner, end) = self.inner(next)?;
+                Ok((Op::Copy { from, to, within, inner }, end))
+            }
+            "text" => {
+                let (from, next) = self.string(i)?;
+                let (to, end) = self.string(self.arrow(next)?)?;
+                Ok((Op::Text { from, to }, end))
+            }
+            "rename" => {
+                let text = |k: usize| self.src.tokens.toks.get(k).map_or("", |tok| tok.text.as_str());
+                let kinded = KINDS.contains(&text(i)) && text(i) != "impl" && text(i + 1) != "=";
+                let kind = kinded.then(|| text(i).to_string());
+                let (from, next) = self.name(i + usize::from(kinded))?;
+                let (to, end) = self.name(self.arrow(next)?)?;
+                Ok((Op::Rename { kind, from, to }, end))
+            }
+            _ => {
+                let (from, next) = self.string(i)?;
+                let (to, end) = self.string(self.arrow(next)?)?;
+                Ok((Op::Comment { from, to }, end))
+            }
+        }
+    }
+
+    fn inner(&mut self, i: usize) -> Parsed<Vec<Entry>> {
+        if self.is(i, "{") { self.body(i) } else { Ok((Vec::new(), i)) }
+    }
+
+    fn pair(&mut self, i: usize, word: &str) -> Parsed<Op> {
+        let (old, next) = self.block(i)?;
+        let (new, next) = self.block(self.arrow(next)?)?;
+        let (except, next) = self.except(next)?;
+        let (inner, end) = self.inner(next)?;
+        let op = if word == "replace" {
+            Op::Replace { old, new, inner }
+        } else {
+            Op::Rewrite { old, new, inner, except }
+        };
+        Ok((op, end))
+    }
+
+    /// `except in KIND NAME, in KIND NAME` (the second `in` may be left out): the scopes
+    /// where a rewrite does not apply.
+    fn except(&self, i: usize) -> Parsed<Vec<ScopeName>> {
+        if self.is(i, "except") {
+            self.except_more(self.word(i + 1, "in")?)
+        } else {
+            Ok((Vec::new(), i))
+        }
+    }
+
+    fn except_more(&self, i: usize) -> Parsed<Vec<ScopeName>> {
+        let at = if self.is(i, "in") { i + 1 } else { i };
+        let (first, next) = self.target(at)?;
+        let (mut rest, end) = if self.is(next, ",") {
+            self.except_more(next + 1)?
+        } else {
+            (Vec::new(), next)
+        };
+        rest.insert(0, first);
+        Ok((rest, end))
+    }
+
+    fn add(&self, i: usize) -> Parsed<Op> {
+        let (new, next) = self.block(i)?;
+        let starts_place = ["after", "before", "at"].iter().any(|word| self.is(next, word));
+        let (at, end) = if starts_place {
+            self.anchor(next).map(|(at, end)| (Some(at), end))?
+        } else {
+            (None, next)
+        };
+        Ok((Op::Add { new, at }, end))
+    }
+
+    fn add_file(&mut self, i: usize) -> Parsed<Op> {
+        let (path, next) = self.string(i)?;
+        let (body, end) = if self.is(next, "{") {
+            self.body(next).map(|(body, end)| (Some(body), end))?
+        } else {
+            (None, next)
+        };
+        Ok((Op::AddFile { path, body }, end))
+    }
+
+    fn move_op(&mut self, i: usize) -> Parsed<Op> {
+        if !self.is(i, "{") {
+            let (name, next) = self.scoped(i)?;
+            return self.move_into(Moved::Item(name), self.word(next, "to")?);
+        }
+        let (old, next) = self.block(i)?;
+        let place_words = ["file", "after", "before", "at"];
+        if let Some(to) = self.word(next, "to").ok().filter(|to| !place_words.iter().any(|word| self.is(*to, word))) {
+            return self.move_into(Moved::Pattern(old), to);
+        }
+        if let Ok(next) = self.arrow(next) {
+            let (call, next) = self.block(next)?;
+            let (item, next) = self.scoped(self.word(next, "to")?)?;
+            let (at, next) = if ["after", "before", "at"].iter().any(|word| self.is(next, word)) {
+                self.anchor(next).map(|(at, end)| (Some(at), end))?
+            } else {
+                (None, next)
+            };
+            let (inner, end) = self.inner(next)?;
+            return Ok((Op::Extract { old, call, item, at, inner }, end));
+        }
+        let next = self.word(next, "to")?;
+        let (file, next) = if self.is(next, "file") {
+            self.string(next + 1).map(|(path, end)| (Some(path), end))?
+        } else {
+            (None, next)
+        };
+        let stated = ["after", "before", "at"].iter().any(|word| self.is(next, word));
+        let (to, next) = if file.is_some() && !stated {
+            (Anchor::Tree, next)
+        } else {
+            self.anchor(next)?
+        };
+        let (inner, end) = self.inner(next)?;
+        Ok((Op::Move { old, to, file, inner }, end))
+    }
+
+    /// The rest of `move … to KIND NAME [in KIND NAME]… { inner }`.
+    fn move_into(&mut self, old: Moved, i: usize) -> Parsed<Op> {
+        let (target, next) = self.scoped(i)?;
+        if ["after", "before", "at"].iter().any(|word| self.is(next, word)) {
+            return Err(format!(
+                "a move into an item takes its place inside the item from the new tree, so it takes no {}; leave it out, or name the place with `move {{ OLD }} to after {{ ANCHOR }}` (an extract `move {{ RUN }} => {{ CALL }} to fn x after {{ … }}` takes one)",
+                self.found(next)
+            ));
+        }
+        let mut into = target.within.clone();
+        into.push(ScopeName {
+            within: Vec::new(),
+            ..target
+        });
+        let (inner, end) = self.inner(next)?;
+        Ok((Op::MoveInto { old, into, inner }, end))
+    }
+}
