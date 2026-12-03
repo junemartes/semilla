@@ -24,9 +24,7 @@ impl Eval<'_> {
     /// The edits of a move. The inner statements are checked on the moved node also when the
     /// place of the move is not found.
     pub(crate) fn move_edits(&mut self, id: usize, mv: &Move, ctx: &[Place]) -> Result<Done, String> {
-        let (_, found) = self
-            .one(mv.old, ctx, (Side::Old, Holes::Strict, Accept::Elem))
-            .or_else(|error| self.one(mv.old, ctx, (Side::Old, Holes::Strict, Accept::Node)).map_err(|_| error))?;
+        let (_, found) = self.one_first(mv.old, ctx, (Side::Old, Holes::Strict), &[Accept::Elem, Accept::Node])?;
         let place = ctx[found.place].clone();
         let targets = match mv.file {
             Some(path) if self.trees.whole_adds.contains(path) => Err(format!(

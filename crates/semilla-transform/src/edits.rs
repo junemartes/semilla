@@ -86,6 +86,8 @@ pub(crate) struct Composed {
     pub(crate) effect: BTreeMap<usize, (usize, usize)>,
     /// The text that each statement exports to a different file.
     pub(crate) exports: BTreeMap<usize, String>,
+    /// The added nodes in the text that each statement exports (see `Placed`).
+    pub(crate) placed: BTreeMap<usize, Vec<Placed>>,
     /// Where each byte of the result comes from.
     pub(crate) trace: Trace,
 }
@@ -97,6 +99,10 @@ pub(crate) type Gone = (BTreeSet<(usize, usize)>, BTreeSet<usize>);
 /// The result range of one edit: start, end, statement, and the index of the edit.
 type Span = (usize, usize, usize, usize);
 
+/// An added node inside a text that a statement exports: its byte range in that text, its
+/// statement, and its origin in the new tree. The file that imports the text checks its place.
+pub(crate) type Placed = (usize, usize, usize, Origin);
+
 /// A rendered text and the result range of each edit in it.
 type Rendered = (String, Vec<Span>, Vec<Seg>);
 
@@ -107,6 +113,8 @@ pub(crate) struct Compose<'a> {
     pub(crate) new_parses: bool,
     /// The text of each statement that moves a node from a different file.
     pub(crate) imports: &'a BTreeMap<usize, String>,
+    /// The added nodes in the text of each import.
+    pub(crate) placed: &'a BTreeMap<usize, Vec<Placed>>,
     /// The outer statement of each inner statement: an edit of a false statement, or of an
     /// inner statement of a false statement, does not apply.
     pub(crate) parents: &'a BTreeMap<usize, usize>,
@@ -155,7 +163,7 @@ impl Compose<'_> {
             .any(|part| matches!(part, Part::Import(stmt) if !self.imports.contains_key(stmt) && !self.dead(*stmt, &composed.fails)));
         let mut broken = if waiting { BTreeMap::new() } else { self.broken(&text, &spans) };
         if broken.is_empty() && self.places {
-            broken = Compose::misplaced(&edits, &text, &spans, &segs);
+            broken = self.misplaced(&edits, (&text, &spans, &segs), &composed.fails);
         }
         composed.text = text;
         composed.gone = self.gone(&edits, &homes);
@@ -166,10 +174,11 @@ impl Compose<'_> {
             effect
         });
         let exports = self.exports(&edits, &homes);
-        composed.exports = exports.iter().map(|(stmt, (text, _))| (*stmt, text.clone())).collect();
+        composed.exports = exports.iter().map(|(stmt, (text, _, _))| (*stmt, text.clone())).collect();
+        composed.placed = exports.iter().map(|(stmt, (_, _, placed))| (*stmt, placed.clone())).collect();
         composed.trace = Trace {
             segs,
-            exports: exports.into_iter().map(|(stmt, (_, segs))| (stmt, segs)).collect(),
+            exports: exports.into_iter().map(|(stmt, (_, segs, _))| (stmt, segs)).collect(),
             edits: Compose::ranges(&edits, &homes),
         };
         (!broken.is_empty()).then_some(broken)
@@ -312,7 +321,7 @@ impl Compose<'_> {
     }
 
     /// The rendered text and the trace of each export part.
-    fn exports(&self, edits: &[&Edit], homes: &[Home]) -> BTreeMap<usize, (String, Vec<Seg>)> {
+    fn exports(&self, edits: &[&Edit], homes: &[Home]) -> BTreeMap<usize, (String, Vec<Seg>, Vec<Placed>)> {
         let parts = edits
             .iter()
             .enumerate()
@@ -320,8 +329,13 @@ impl Compose<'_> {
         parts
             .filter_map(|(i, k, part)| match part {
                 Part::Export(start, end) => {
-                    let (text, _, segs) = self.render(edits, homes, (*start, *end), Home::Hole(i, k));
-                    Some((edits[i].stmt, (text, segs)))
+                    let (text, spans, segs) = self.render(edits, homes, (*start, *end), Home::Hole(i, k));
+                    let placed = spans
+                        .iter()
+                        .filter(|(_, _, _, j)| edits[*j].start == edits[*j].end)
+                        .filter_map(|(a, b, stmt, j)| edits[*j].origin.clone().map(|origin| (*a, *b, *stmt, origin)))
+                        .collect();
+                    Some((edits[i].stmt, (text, segs, placed)))
                 }
                 _ => None,
             })
@@ -424,9 +438,20 @@ impl Compose<'_> {
             .collect()
     }
 
-    /// The statements whose inserted node is not between its neighbors of the new tree.
-    fn misplaced(edits: &[&Edit], text: &str, spans: &[Span], segs: &[Seg]) -> BTreeMap<usize, String> {
+    /// The statements whose inserted node is not between its neighbors of the new tree: a
+    /// node that this file composes, and a node in the text of an import.
+    fn misplaced(&self, edits: &[&Edit], (text, spans, segs): (&str, &[Span], &[Seg]), fails: &BTreeMap<usize, String>) -> BTreeMap<usize, String> {
         let result = Source::parse(text);
+        let imported: BTreeMap<usize, String> = segs
+            .iter()
+            .filter_map(|seg| match seg.src {
+                Src::Import(stmt) => Some((seg.at, self.placed.get(&stmt)?)),
+                Src::Old(..) | Src::Text(_) => None,
+            })
+            .flat_map(|(at, placed)| placed.iter().map(move |(a, b, stmt, origin)| (at + a, at + b, *stmt, origin)))
+            .filter(|(_, _, stmt, _)| !self.dead(*stmt, fails))
+            .filter_map(|(start, end, stmt, origin)| origin.misplaced(&result, (start, end)).map(|reason| (stmt, reason)))
+            .collect();
         let inserted: Vec<(usize, usize)> = spans
             .iter()
             .filter(|(_, _, _, i)| edits[*i].start == edits[*i].end)
@@ -451,6 +476,7 @@ impl Compose<'_> {
                 };
                 origin.or_else(claim).map(|reason| (*stmt, reason))
             })
+            .chain(imported)
             .collect()
     }
 

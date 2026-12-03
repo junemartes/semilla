@@ -40,9 +40,7 @@ impl Eval<'_> {
     /// The edits of an extract: the run becomes the CALL text, and the new item is its head
     /// from the new tree around the run.
     pub(crate) fn extract(&mut self, id: usize, ex: &Extract, ctx: &[Place]) -> Result<Done, String> {
-        let (_, found) = self
-            .one(ex.old, ctx, (Side::Old, Holes::Strict, Accept::Elem))
-            .or_else(|error| self.one(ex.old, ctx, (Side::Old, Holes::Strict, Accept::Node)).map_err(|_| error))?;
+        let (_, found) = self.one_first(ex.old, ctx, (Side::Old, Holes::Strict), &[Accept::Elem, Accept::Node])?;
         let place = ctx[found.place].clone();
         // `in file "P"` after the name puts the new item into P: the run goes there as a move
         // to a different file.
@@ -205,9 +203,7 @@ impl Eval<'_> {
             .or_else(|| new.text.split_once("$.."))
             .filter(|_| marks == 1)
             .ok_or_else(|| format!("the NEW of line {} needs one `…` for the place of the old code", new.line))?;
-        let (_, found) = self
-            .one(old, ctx, (Side::Old, Holes::Strict, Accept::Elem))
-            .or_else(|error| self.one(old, ctx, (Side::Old, Holes::Strict, Accept::Node)).map_err(|_| error))?;
+        let (_, found) = self.one_first(old, ctx, (Side::Old, Holes::Strict), &[Accept::Elem, Accept::Node])?;
         let place = ctx[found.place].clone();
         if !inner.is_empty() {
             let site_place = self.site_place(&place, &found.site);

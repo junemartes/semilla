@@ -280,6 +280,7 @@ impl Eval<'_> {
             old: src,
             new_parses: false,
             imports: &imports,
+            placed: &std::collections::BTreeMap::new(),
             parents: &self.parents,
             places: false,
         }
@@ -313,9 +314,7 @@ impl Eval<'_> {
     fn moved_site(&self, old: &Moved, ctx: &[Place]) -> Result<(Place, Found), String> {
         match old {
             Moved::Pattern(block) => {
-                let (_, found) = self
-                    .one(block, ctx, (Side::Old, Holes::Strict, Accept::Elem))
-                    .or_else(|error| self.one(block, ctx, (Side::Old, Holes::Strict, Accept::Node)).map_err(|_| error))?;
+                let (_, found) = self.one_first(block, ctx, (Side::Old, Holes::Strict), &[Accept::Elem, Accept::Node])?;
                 Ok((ctx[found.place].clone(), found))
             }
             Moved::Item(name) => {
