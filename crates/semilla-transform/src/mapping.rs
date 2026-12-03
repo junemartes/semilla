@@ -8,6 +8,8 @@ use crate::coarse::{Checked, Checker};
 use crate::files::{Files, Outcome};
 use crate::intent::Parser;
 use crate::inventory::Inventory;
+use crate::pairlist::{Frame, Pair};
+use crate::pairtext::PairText;
 use crate::review::Review;
 
 /// The old tree, the new tree, and the text of an intent file.
@@ -133,24 +135,45 @@ impl Verdict<'_> {
         self.checked.pairs.as_ref().map(|pairs| pairs.measure().text())
     }
 
-    /// The pairs of the list elements of the two trees, when the result equals the new tree.
+    /// The pairs of the list elements of the two trees, when the result equals the new tree:
+    /// one value for each unit of the mapping, in the order of the trees, with its statements.
     #[must_use]
-    pub fn pairs(&self) -> Option<String> {
-        self.checked.pairs.as_ref().map(crate::pairs::Pairs::text)
+    pub fn pairs(&self) -> Option<Vec<Pair>> {
+        let frame = Frame {
+            entries: &self.checked.entries,
+            text: self.mapping.text,
+        };
+        self.checked.pairs.as_ref().map(|pairs| pairs.list(&frame))
+    }
+
+    /// The text of the pairs, one line for each unit, when the result equals the new tree. It
+    /// is printed from the list of [`Verdict::pairs`].
+    #[must_use]
+    pub fn pairs_text(&self) -> Option<String> {
+        self.pairs().map(|pairs| PairText::of(&pairs))
     }
 
     /// The review view, when the result equals the new tree.
     #[must_use]
     pub fn review(&self) -> Option<String> {
-        self.checked.pairs.as_ref().map(|pairs| {
-            Review {
-                pairs,
-                entries: &self.checked.entries,
-                text: self.mapping.text,
-                old: self.mapping.old,
-                new: self.mapping.new,
-            }
-            .text()
+        self.view().map(|review| review.text())
+    }
+
+    /// The frame of the review view, when the result equals the new tree: its head (the counts
+    /// and the flags) and its contents (each step with its sentence, each statement with the
+    /// counts of its own lines), with no code.
+    #[must_use]
+    pub fn frame(&self) -> Option<String> {
+        self.view().map(|review| review.frame())
+    }
+
+    fn view(&self) -> Option<Review<'_>> {
+        self.checked.pairs.as_ref().map(|pairs| Review {
+            pairs,
+            entries: &self.checked.entries,
+            text: self.mapping.text,
+            old: self.mapping.old,
+            new: self.mapping.new,
         })
     }
 }

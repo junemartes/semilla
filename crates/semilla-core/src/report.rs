@@ -288,6 +288,11 @@ pub struct StepReport {
     /// `None`: no compiled code (`--fast`, or a record of an earlier version).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub compiled: Option<crate::causes::CompiledCauses>,
+    /// [R138-2] The form of a step with a tree intent file (design 138): the result line of the
+    /// check of the stored file and the frame of its review view. A step with it has no fact,
+    /// no statement of the typed form, and no proposal. `None`: a step with no tree intent file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tree: Option<crate::treeform::TreeForm>,
 }
 
 impl StepReport {

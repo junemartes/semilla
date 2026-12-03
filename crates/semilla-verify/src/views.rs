@@ -167,9 +167,11 @@ fn step_edits(outcomes: &[StepOutcome]) -> Vec<StepEdit<'_>> {
         );
         for (index, edit) in outcome.edits.iter().enumerate() {
             // A fact owns its edits like a claim: the tree shows the fact ID (`f1`).
+            // [R138-3] An accepted tree intent file states each edit of its step.
             let owner = outcome.owners[index]
                 .map(|claim| outcome_claim_id(outcome, claim))
-                .or_else(|| fact_id(outcome, index));
+                .or_else(|| fact_id(outcome, index))
+                .or_else(|| outcome.report.tree.as_ref().map(|form| form.path.clone()));
             let mark = owner.as_ref().and_then(|id| marks.get(id).copied()).unwrap_or_default();
             let head = edit.after.as_ref().map(|anchor| names.forward(&anchor.item, position + 1));
             let base = edit.before.as_ref().and_then(|anchor| names.backward(&anchor.item, position));
@@ -1078,6 +1080,12 @@ fn text_report_lists(steps: &[StepReport], short_failures: bool, names: bool, fu
         let start = out.len();
         let mut writer = StepWriter::new(&mut out, step, names);
         writer.put(&format!("step {}  {}", step.step, text::quoted(&step.intent)));
+        // [R138-2] A step with a tree intent file shows its form: no fact and no map.
+        if let Some(form) = &step.tree {
+            writer.tree_form(form, start);
+            out.push('\n');
+            continue;
+        }
         let (build_code, facts) = fact_list(step, names, &mut noted, full);
         writer.out.push_str(&build_code);
         // A property claim states its scope (what Semilla examined, and what it did not).

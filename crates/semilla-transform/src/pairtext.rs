@@ -7,7 +7,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
-use crate::pairs::{At, Kind, Pairs, Record};
+use crate::pairlist::{Pair, Place};
+use crate::pairs::{At, Kind, Pairs};
 use crate::trace::Prov;
 
 /// The counts of the mapping.
@@ -48,112 +49,15 @@ impl Kind {
 }
 
 impl Pairs {
-    /// The text of each unit.
+    /// The text of each unit, with the numbers of its statements.
+    #[cfg(test)]
     pub(crate) fn text(&self) -> String {
-        let mut out = String::new();
-        let mut kept: Option<(usize, Record)> = None;
-        self.records.iter().for_each(|record| self.line(record, (&mut kept, &mut out)));
-        self.flush(&mut kept, &mut out);
-        out
+        PairText::of(&self.list(&crate::pairlist::Frame { entries: &[], text: "" }))
     }
 
-    fn line(&self, record: &Record, (kept, out): (&mut Option<(usize, Record)>, &mut String)) {
-        let parents = (self.parent_of(record.old.first(), true), self.parent_of(record.new.first(), false));
-        if record.kind == Kind::Kept {
-            let joins = kept
-                .as_ref()
-                .is_some_and(|(_, run)| (self.parent_of(run.old.first(), true), self.parent_of(run.new.first(), false)) == parents);
-            if joins {
-                if let Some((count, run)) = kept.as_mut() {
-                    *count += 1;
-                    run.old.extend(record.old.clone());
-                    run.new.extend(record.new.clone());
-                }
-                return;
-            }
-            self.flush(kept, out);
-            *kept = Some((1, record.clone()));
-            return;
-        }
-        self.flush(kept, out);
-        let _ = writeln!(out, "{}", self.describe(record, 1));
-    }
-
-    fn flush(&self, kept: &mut Option<(usize, Record)>, out: &mut String) {
-        if let Some((count, run)) = kept.take() {
-            let _ = writeln!(out, "{}", self.describe(&run, count));
-        }
-    }
-
-    /// The parent of the element of a side, as a key.
-    fn parent_of(&self, at: Option<&At>, old: bool) -> Option<(String, Option<usize>)> {
-        let (file, i) = at?;
-        let els = if old { &self.old_els[file] } else { &self.new_els[file] };
-        Some((file.clone(), els.list[*i].parent))
-    }
-
-    /// One line: the kind, the two sides, the statements.
-    pub(crate) fn describe(&self, record: &Record, count: usize) -> String {
-        let depth = record.new.first().map_or(0, |(file, n)| {
-            std::iter::successors(self.new_els[file].list[*n].parent, |p| self.new_els[file].list[*p].parent).count()
-        });
-        let mut head = record.kind.word().to_string();
-        if count > 1 {
-            let _ = write!(head, " x{count}");
-        }
-        if record.kind == Kind::Group {
-            let _ = write!(head, " {} to {}", record.old.len(), record.new.len());
-        }
-        if matches!(record.kind, Kind::Moved | Kind::Copied) && record.changed {
-            head.push_str(" and changed");
-        }
-        if record.kind == Kind::Changed && !record.own {
-            head.push_str(" (in parts)");
-        }
-        let by: Vec<String> = record.stmts.iter().map(usize::to_string).collect();
-        let by = if by.is_empty() { String::new() } else { format!(" by {}", by.join(",")) };
-        let small = self.small.iter().any(|(old, new)| record.old.contains(old) || record.new.contains(new));
-        format!(
-            "{}{head} {} -> {}{by}{}",
-            "  ".repeat(depth),
-            self.side(&record.old, true),
-            self.side(&record.new, false),
-            if small { " (small: equal tokens on the other side)" } else { "" }
-        )
-    }
-
-    /// `FILE:LINES PATH` of a run of elements of one side, or `-`. A run over several files
-    /// (the same code at a different place in each) has one part for each file, in order.
+    /// `FILE:LINES PATH` of a run of elements of one side, or `-`.
     pub(crate) fn side(&self, run: &[At], old: bool) -> String {
-        if run.is_empty() {
-            return "-".to_string();
-        }
-        let parts: Vec<String> = run.chunk_by(|a, b| a.0 == b.0).map(|part| self.file_part(part, old)).collect();
-        parts.join("; ")
-    }
-
-    /// `FILE:LINES PATH` of a run of elements of one file.
-    fn file_part(&self, run: &[At], old: bool) -> String {
-        let (Some((file, first)), Some((_, last))) = (run.first(), run.last()) else {
-            return "-".to_string();
-        };
-        let (els, src) = if old {
-            (&self.old_els[file], &self.map.old[file])
-        } else {
-            (&self.new_els[file], &self.map.new[file])
-        };
-        let (a, b) = (&els.list[*first], &els.list[*last]);
-        let (lo, hi) = (
-            src.tokens.line(src.tokens.toks[a.lo].start),
-            src.tokens.line(src.tokens.toks[b.hi - 1].start),
-        );
-        let lines = if lo == hi { lo.to_string() } else { format!("{lo}-{hi}") };
-        let path = if run.len() == 1 {
-            els.path(*first)
-        } else {
-            format!("{} … {}", els.list[*first].label, els.list[*last].label)
-        };
-        format!("{file}:{lines} {path}")
+        PairText::side(&run.iter().map(|at| self.place(at, old)).collect::<Vec<_>>())
     }
 
     /// The counts of the mapping and of the changed lines.
@@ -269,5 +173,100 @@ impl Measure {
         } else {
             String::new()
         }
+    }
+}
+
+/// The text of a list of pairs.
+pub(crate) struct PairText;
+
+impl PairText {
+    /// One line for each pair; a run of kept pairs under the same two parents is one line.
+    pub(crate) fn of(pairs: &[Pair]) -> String {
+        let mut out = String::new();
+        let mut kept: Option<(usize, Pair)> = None;
+        for pair in pairs {
+            PairText::line(pair, (&mut kept, &mut out));
+        }
+        PairText::flush(&mut kept, &mut out);
+        out
+    }
+
+    fn line(pair: &Pair, (kept, out): (&mut Option<(usize, Pair)>, &mut String)) {
+        if pair.kind == Kind::Kept {
+            let joins = kept.as_ref().is_some_and(|(_, run)| PairText::parents(run) == PairText::parents(pair));
+            if let (true, Some((count, run))) = (joins, kept.as_mut()) {
+                *count += 1;
+                run.old.extend(pair.old.clone());
+                run.new.extend(pair.new.clone());
+                return;
+            }
+            PairText::flush(kept, out);
+            *kept = Some((1, pair.clone()));
+            return;
+        }
+        PairText::flush(kept, out);
+        let _ = writeln!(out, "{}", PairText::describe(pair, 1));
+    }
+
+    fn flush(kept: &mut Option<(usize, Pair)>, out: &mut String) {
+        if let Some((count, run)) = kept.take() {
+            let _ = writeln!(out, "{}", PairText::describe(&run, count));
+        }
+    }
+
+    /// The parents of the first element of each side, as a key.
+    fn parents(pair: &Pair) -> [Option<(&str, Option<usize>)>; 2] {
+        [&pair.old, &pair.new].map(|side| side.first().map(|place| (place.file.as_str(), place.parent)))
+    }
+
+    /// One line: the kind, the two sides, the statements.
+    fn describe(pair: &Pair, count: usize) -> String {
+        let mut head = pair.kind.word().to_string();
+        if count > 1 {
+            let _ = write!(head, " x{count}");
+        }
+        if pair.kind == Kind::Group {
+            let _ = write!(head, " {} to {}", pair.old.len(), pair.new.len());
+        }
+        if matches!(pair.kind, Kind::Moved | Kind::Copied) && pair.changed {
+            head.push_str(" and changed");
+        }
+        if pair.kind == Kind::Changed && !pair.own {
+            head.push_str(" (in parts)");
+        }
+        let by: Vec<String> = pair.statements.iter().map(|statement| statement.number.to_string()).collect();
+        let by = if by.is_empty() { String::new() } else { format!(" by {}", by.join(",")) };
+        format!(
+            "{}{head} {} -> {}{by}{}",
+            "  ".repeat(pair.depth),
+            PairText::side(&pair.old),
+            PairText::side(&pair.new),
+            if pair.small { " (small: equal tokens on the other side)" } else { "" }
+        )
+    }
+
+    /// `FILE:LINES PATH` of a run of elements of one side, or `-`. A run over several files
+    /// (the same code at a different place in each) has one part for each file, in order.
+    fn side(run: &[Place]) -> String {
+        if run.is_empty() {
+            return "-".to_string();
+        }
+        let parts: Vec<String> = run.chunk_by(|a, b| a.file == b.file).map(PairText::file_part).collect();
+        parts.join("; ")
+    }
+
+    /// `FILE:LINES PATH` of a run of elements of one file.
+    fn file_part(run: &[Place]) -> String {
+        let (Some(first), Some(last)) = (run.first(), run.last()) else {
+            return "-".to_string();
+        };
+        let (lo, hi) = (first.lines.0, last.lines.1);
+        let lines = if lo == hi { lo.to_string() } else { format!("{lo}-{hi}") };
+        let path = if run.len() == 1 {
+            first.path.clone()
+        } else {
+            format!("{} … {}", first.label, last.label)
+        };
+        format!("{}:{lines} {path}", first.file)
     }
 }

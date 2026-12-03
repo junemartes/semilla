@@ -60,7 +60,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   result: EQUAL: 3 statements, 0 false; 0 errors of the intent file; 0 files differ
   measure: changed one to one 6 (own tokens 3); groups 0; added 0; removed 0; moved 0; copied 0
   changed lines by unit: one to one 6; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
-  note: the compiled level (the compare of the compiled code and the map of pass A) is not connected to a tree intent file in this version: the step checks the mapping of the two syntax trees and the build
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
 review view:
 review: 1 files; 3 statements (replace 2, rewrite 1); lines: new 0, removed 0, changed -3 +3, moved 0, copied 0

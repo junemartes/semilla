@@ -23,13 +23,20 @@ pub(crate) type At = (String, usize);
 
 /// The kind of a unit of the mapping.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) enum Kind {
+pub enum Kind {
+    /// An old element and a new element with equal tokens, in place.
     Kept,
+    /// An old element and a new element of the same kind, changed one to one.
     Changed,
+    /// An old element that a `move`, or a hole that holds it, carries to a new place.
     Moved,
+    /// An old element that a `copy` repeats at a new place.
     Copied,
+    /// A new element with no old element.
     Added,
+    /// An old element with no new element.
     Removed,
+    /// k old elements with m new elements of one statement, with no finer pairs.
     Group,
 }
 

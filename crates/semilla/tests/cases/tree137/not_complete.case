@@ -49,6 +49,6 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
   result: NOT EQUAL: 2 statements, 0 false; 0 errors of the intent file; 1 files differ
   file "src/lib.rs" DIFFERS: first token that differs: the new tree has `20` (line 12) in `-> u32 { 20 }`; the result has `10` (result line 12) in `-> u32 { 10 }`
-  note: the compiled level (the compare of the compiled code and the map of pass A) is not connected to a tree intent file in this version: the step checks the mapping of the two syntax trees and the build
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
 not stored: the check of the intent file does not give `EQUAL`; correct the intent file or the code, then run the same command again: semilla step "the change"

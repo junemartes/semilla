@@ -231,6 +231,8 @@ impl Case {
 /// class `[…]`, the escapes `\d \w \s \D \W \S`, a group with `|`, the counts `* + ? {m,n}`,
 /// the anchors `^ $`, and the flags `(?i)`, `(?m)`, `(?s)` at the start. Each other form is an
 /// error: the runner never reads a form with a different meaning.
+mod casetree;
+
 mod pattern {
     #[derive(Debug)]
     enum Node {
@@ -3301,7 +3303,9 @@ const TREE_INTENT: &str = ".semilla/intent/step.intent";
 
 /// [R137-6] The rest of a case with a tree intent file: the same result in a second run, the
 /// step after the step (the side `next`) in the expected text, and each command of the case.
-/// `semilla status` works after an accepted step.
+/// `semilla status` works after an accepted step. [R138-8] [R138-9] Each reader of an accepted
+/// step prints no typed statement, and the compiled level does not depend on the form of the
+/// intent file (see `casetree`).
 fn tree_case(work: &mut Work, case: &Case, (first, step): (&Path, &Run), mut text: String) -> Result<Outcome, String> {
     let second = work.copy("b")?;
     let again = work.step(&second, &case.options)?;
@@ -3318,6 +3322,14 @@ fn tree_case(work: &mut Work, case: &Case, (first, step): (&Path, &Run), mut tex
         let status = status?;
         if status.code != 0 {
             work.fail("reader", format!("`semilla status` after the step fails:\n{}", status.text()));
+        }
+        let mut tree = casetree::TreeCase { work: &mut *work, first };
+        let (readers, compiled) = (tree.reader_problems()?, tree.compiled_problems()?);
+        for problem in readers {
+            work.fail("typed_reader", problem);
+        }
+        for problem in compiled {
+            work.fail("compiled_level", problem);
         }
     }
     if !case.next.is_empty() && step.code == 0 {

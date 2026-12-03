@@ -44,7 +44,7 @@ impl App {
         let printed = if crate::configs::override_list().is_some() {
             None
         } else {
-            self.printed(&named)
+            self.printed(&named)?
         };
         if let Some(printed) = printed {
             return Ok(printed.report);
@@ -72,11 +72,17 @@ impl App {
         if index > last {
             bail!("no step {index}; the last stored step is step {last}");
         }
-        if let Some(printed) = self.printed(&previous.changeset.steps[index]) {
+        if let Some(printed) = self.printed(&previous.changeset.steps[index])? {
             before = Some(semilla_core::explain::explain(&printed.report).count(semilla_core::explain::Group::Remaining));
         }
         let mut session = previous.clone();
         let stored = &mut session.changeset.steps[index];
+        if let Some(file) = &stored.agent.tree_intent {
+            bail!(
+                "step {index} has the tree intent file `{}`; a step has one form of the intent file: `--intent` takes a typed intent file",
+                file.path
+            );
+        }
         for file in intent {
             match stored.agent.intent.iter_mut().find(|known| known.path == file.path) {
                 Some(known) => *known = file.clone(),
@@ -111,6 +117,21 @@ impl RemainingView<'_> {
     fn text(&self, full: bool) -> (String, bool) {
         let report = &self.report;
         let mut text = String::new();
+        // [R138-3] A step with a tree intent file: an accepted file states each changed line.
+        if let Some(form) = &report.tree {
+            put_line(
+                &mut text,
+                &format!("step {}: tree intent file `{}`: {}", report.step, form.path, form.result),
+            );
+            if full {
+                form.frame
+                    .lines()
+                    .filter(|line| !line.is_empty())
+                    .for_each(|line| put_line(&mut text, &format!("  {line}")));
+            }
+            put_line(&mut text, &form.remaining_line());
+            return (text, false);
+        }
         let explained = semilla_core::explain::explain(report);
         let nodes = report
             .ast

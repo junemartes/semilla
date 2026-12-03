@@ -87,7 +87,7 @@ impl Command {
     /// `pairs` and `review`: only for a file whose result equals the new tree; else the check.
     fn after_check(&self, verdict: &Verdict) -> bool {
         let shown = if self.name == "pairs" {
-            verdict.pairs().zip(verdict.measure()).map(|(pairs, measure)| pairs + &measure)
+            verdict.pairs_text().zip(verdict.measure()).map(|(pairs, measure)| pairs + &measure)
         } else {
             verdict.review()
         };
