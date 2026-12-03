@@ -1,4 +1,5 @@
 rule-: R56.1-1
+command: verify
 === both Cargo.toml
 [package]
 name = "depot"
@@ -73,70 +74,110 @@ impl Draw<Large> for Source {
         Large::new(value)
     }
 }
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "Replace the check call by a const assertion, and add the impl of Draw for Large after the impl for Small." {
+    in impl { Draw<Small> for Source } {
+        replace { check(seed); } => { const { assert!(true) }; }
+    }
+    add impl { Draw<Large> for Source }
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
+  ! build check: not built: the check did not build the changed code under `#[cfg(target_pointer_width = "32")]` at src/lib.rs:31 (changed lines: src/lib.rs:32): the target of the check (`x86_64-unknown-linux-gnu`) makes the condition false
+  ! build check: not built: the check did not build the changed code under `#[cfg(not(any(target_pointer_width = "32", target_pointer_width = "64")))]` at src/lib.rs:35 (changed lines: src/lib.rs:39): the target of the check (`x86_64-unknown-linux-gnu`) makes the condition false
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed bodies: 0 equal MIR, 0 explained by claims, 4 MIR changes with no claim
-    MIR changes with no claim: `<depot::Source as depot::Draw<depot::Large>>::sample` (src/lib.rs:28): an added body: `#[new(<depot::Source as depot::Draw<depot::Large>>::sample)] fn sample_new() -> bool { … }`
-    MIR changes with no claim: `<depot::Source as depot::Draw<depot::Large>>::sample::{constant#0} { assert!(true) }` (src/lib.rs:29): the template of `<depot::Source as depot::Draw<depot::Large>>::sample` covers its item `depot::<Source as Draw>::sample#1`
-    MIR changes with no claim: `<depot::Source as depot::Draw<depot::Small>>::sample` (src/lib.rs:10): the full compare: `#[same(<depot::Source as depot::Draw<depot::Small>>::sample)] fn sample_same() {}`; a difference: `#[change(<depot::Source as depot::Draw<depot::Small>>::sample)] fn sample_change() -> bool { … }` or `#[different(<depot::Source as depot::Draw<depot::Small>>::sample)] fn sample_different() -> bool { … }`
-    MIR changes with no claim: `<depot::Source as depot::Draw<depot::Small>>::sample::{constant#0} { assert!(true) }` (src/lib.rs:11): the template of `<depot::Source as depot::Draw<depot::Small>>::sample` covers its item `depot::<Source as Draw>::sample`
-  changed lines: 21; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 21; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 21 (3 statements); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 1 open difference(s) (R119-10); changed nodes: 4 in 4 entries, 4 real edits, 0 not mapped; control-flow changes: 15 in entries (0 implicit), 0 in the section of R92.4-1
-  real edits:
-  item `depot::<Source as Draw>::sample#1`:
-  ◆ f4 add (Semilla; R90.2-3, a body of the new MIR only): added `depot::<Source as Draw>::sample#1` (a twin of `depot::<Source as Draw>::sample`) with the body: [1] [added · code different]
-        [1] { const { assert!(true) }; #[cfg(target_pointer_width = "32")] let value = seed as u32 as usize; #[cfg(target_pointer_width = "64")] let value = seed as u64 as usize; #[cfg(not(any( target_pointer_width = "32", target_pointer_width = "64" )))] compile_error!("no width"); Large::new(value) }
-      proposed by Semilla, not confirmed by the agent: a spotlight: inactive code: no checked configuration compiles the changed code (`#[cfg(target_pointer_width = "32")]` at src/lib.rs:31; not on this target); no checked configuration compiles the changed code (`#[cfg(not(any(target_pointer_width = "32", target_pointer_width = "64")))]` at src/lib.rs:35; not on this target), so Semilla did not compare the edit; to confirm it: `s.added("depot::<Source as Draw>::sample#1", "");`
-      affected bodies: depot::<Source as Draw>::sample#1
-      graph: +2 bodys, +1 call (`Large::new`), +2 returns, +3 arrows
-      control flow: + graph of `<depot::Source as depot::Draw<depot::Large>>::sample`: 3 points, 2 arrows (semilla expand --step 0)
-      control flow: + graph of `<depot::Source as depot::Draw<depot::Large>>::sample::{constant#0} { assert!(true) }`: 2 points, 1 arrow (semilla expand --step 0)
-      ! spotlight: inactive code: no checked configuration compiles the changed code (`#[cfg(target_pointer_width = "32")]` at src/lib.rs:31; not on this target); no checked configuration compiles the changed code (`#[cfg(not(any(target_pointer_width = "32", target_pointer_width = "64")))]` at src/lib.rs:35; not on this target), so Semilla did not compare the edit; the form of its edit confirms it (`to confirm it` on the line of its proposal; a reason is a text and confirms nothing on Rust code, R130-18)
-  item `depot::<Source as Draw>::sample`:
-  ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): deleted statement `check(seed)` at `depot::<Source as Draw>::sample/S0` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 1 point(s) go away (graph: −1 call (`check`), +1 arrow, −2 arrows); to confirm it: `s.deleted_in("depot::<Source as Draw>::sample", "check(seed);", "");`
-      affected bodies: depot::<Source as Draw>::sample (with 1 other edit of this body)
-      graph: −1 call (`check`), +1 arrow, −2 arrows
-      control flow: − call `check` (src/lib.rs:-11): return → call `Small::new`
-      control flow: + arrow entry (src/lib.rs:10) → call `Small::new` (src/lib.rs:23)
-      control flow: − arrow entry (src/lib.rs:-10) → call `check` (src/lib.rs:-11)
-      equivalence: MIR changes
-  ◆ f3 replace (Semilla; R90.2-2, 2 changed MIR elements): added `const_block` `const { assert!(true) }` at `depot::<Source as Draw>::sample/S0` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 2 point(s) come in (graph: +1 body, +1 return, +1 arrow); to confirm it: `s.inserted_in("depot::<Source as Draw>::sample", "const { assert!(true) };", "");`
-      affected bodies: depot::<Source as Draw>::sample (with 1 other edit of this body)
-      graph: +1 body, +1 return, +1 arrow
-      control flow: + graph of `<depot::Source as depot::Draw<depot::Small>>::sample::{constant#0} { assert!(true) }`: 2 points, 1 arrow (semilla expand --step 0)
-      equivalence: MIR changes
-      expanded code: open: it comes from f3, and no fact explains f3: (no node) → `if  ! true    {` in the expanded code of `assert!` at src/lib.rs:11 (R119-10)
-  item `depot::impl <Source as Draw>#1`:
-  ◆ f1 add (Semilla; R90.2-3, a body of the new MIR only): trait impl `<Source as Draw<Large>>#1` added with: `fn sample` (the public API can change: a different crate can use the item) [added · code different]
-      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `depot::impl <Source as Draw>#1`; Semilla found no partner; to confirm it: `s.added("depot::impl <Source as Draw>#1", "");`
-      affected bodies: depot::<Source as Draw>::sample#1
-      ! public API: the compare does not cover the code of a different crate
-  cover: each of the 21 changed line(s) is in a fact
-  map check: 4 compiled difference(s): 4 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
-  control flow: 4 bodies
-    <depot::Source as depot::Draw<depot::Large>>::sample (src/lib.rs:28): graph added: 3 points, 2 arrows
-    <depot::Source as depot::Draw<depot::Large>>::sample::{constant#0} { assert!(true) } (src/lib.rs:29): graph added: 2 points, 1 arrow
-    <depot::Source as depot::Draw<depot::Small>>::sample (src/lib.rs:10): graph changes: −1 call, +1 arrow, −2 arrows; MIR changes
-    <depot::Source as depot::Draw<depot::Small>>::sample::{constant#0} { assert!(true) } (src/lib.rs:11): graph added: 2 points, 1 arrow
-  expansions: 2 added
-    2 calls: expansion added: `macro assert` (crate core): 1 line(s) of code; the step adds the call or its input: `depot::<Source as Draw>::sample/S0/body/tail`, `depot::<Source as Draw>::sample#1/S0/body/tail` (semilla expand --step 0)
-  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
-  ! spotlight: cfg attribute: depot::<Source as Draw>::sample#1
-  ! spotlight: cfg attribute: depot::impl <Source as Draw>#1
-  note: twins: `depot::<Source as Draw>::sample` of the old tree and `depot::<Source as Draw>::sample#0` of the new tree are one pair (a pair by its identity); the facts name the pair `depot::<Source as Draw>::sample`
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 3 (own tokens 1); groups 0; added 2; removed 0; moved 0; copied 0
+  changed lines by unit: added 16, one to one 1; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
-remaining diff: 0 hunk(s), 0 of 21 changed line(s) with no proposal; 21 proposed by Semilla (3 statements)
-=== positions
-◆ f4 add (Semilla; R90.2-3, a body of the new MIR only): added `depot::<Source as Draw>::sample#1` (a twin of `depot::<Source as Draw>::sample`) with the body: [1] [added · code different]
-    lines: src/lib.rs:28-42
-◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): deleted statement `check(seed)` at `depot::<Source as Draw>::sample/S0` [semantics · code different]
-    lines: src/lib.rs:-11
-◆ f3 replace (Semilla; R90.2-2, 2 changed MIR elements): added `const_block` `const { assert!(true) }` at `depot::<Source as Draw>::sample/S0` [semantics · code different]
-    lines: src/lib.rs:11-12
-◆ f1 add (Semilla; R90.2-3, a body of the new MIR only): trait impl `<Source as Draw<Large>>#1` added with: `fn sample` (the public API can change: a different crate can use the item) [added · code different]
-    lines: src/lib.rs:26-43
+review view:
+review: 1 files; 2 statements (add 1, replace 1); lines: new 17, removed 0, changed -1 +1, moved 0, copied 0
+flags: none
+
+contents:
+step "Replace the check call by a const assertion, and add the impl of Draw for Large after the impl for Small."
+  [1] replace { check(seed); } => { const { assert!(true) }; }  (changed -1 +1)
+  [2] add impl { Draw<Large> for Source }  (new 17)
+
+step "Replace the check call by a const assertion, and add the impl of Draw for Large after the impl for Small."
+  in impl {  Draw<Small> for Source  }
+    [1] replace { check(seed); } => { const { assert!(true) }; }
+        src/lib.rs:11 -> 11 impl Draw<Small> for Source > fn sample
+        -   11  check(seed);
+        +   11  const { assert!(true) };
+  [2] add impl { Draw<Large> for Source }
+      + src/lib.rs:27-43 impl Draw<Large> for Source
+      +   27  impl Draw<Large> for Source {
+      +   28      fn sample(&self, seed: u32) -> Large {
+      +   29          const { assert!(true) };
+      +   30  
+      +   31          #[cfg(target_pointer_width = "32")]
+      +   32          let value = seed as u32 as usize;
+      +   33          #[cfg(target_pointer_width = "64")]
+      +   34          let value = seed as u64 as usize;
+      +   35          #[cfg(not(any(
+      +   36              target_pointer_width = "32",
+      +   37              target_pointer_width = "64"
+      +   38          )))]
+      +   39          compile_error!("no width");
+      +   40  
+      +   41          Large::new(value)
+      +   42      }
+      +   43  }
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+! `cfg` conditions that Semilla did not check: `not(any(target_pointer_width = "32", target_pointer_width = "64"))` (not on this target), `target_pointer_width = "32"` (not on this target), `target_pointer_width = "64"` (not on this target)
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 2 statements (add 1, replace 1); lines: new 17, removed 0, changed -1 +1, moved 0, copied 0
+  flags: none
+  contents:
+  step "Replace the check call by a const assertion, and add the impl of Draw for Large after the impl for Small."
+    [1] replace { check(seed); } => { const { assert!(true) }; }  (changed -1 +1)
+    [2] add impl { Draw<Large> for Source }  (new 17)
+  remaining diff: 0 hunk(s), 0 of 21 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 2 bodies: 0 with equal compiled code, 2 with a compiled difference
+        differs: `<depot::Source as depot::Draw<depot::Small>>::sample` (src/lib.rs:10): graph changes: −1 call, +1 arrow, −2 arrows; MIR changes
+              − call `depot::check` (src/lib.rs:-11)
+              − arrow call `depot::check` (src/lib.rs:-11) → call `depot::Small::new` (src/lib.rs:-22) (return)
+              + arrow entry (src/lib.rs:10) → call `depot::Small::new` (src/lib.rs:23)
+              − arrow entry (src/lib.rs:-10) → call `depot::check` (src/lib.rs:-11)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+        differs: `<depot::Source as depot::Draw<depot::Small>>::sample::{constant#0}` (src/lib.rs:11): 
+        expansion added ``assert!(true)`` (src/lib.rs:11): 1 line(s) of code
+    [2] 2 bodies: 0 with equal compiled code, 2 with a compiled difference
+        differs: `<depot::Source as depot::Draw<depot::Large>>::sample` (src/lib.rs:28): graph added: 3 points, 2 arrows
+              + entry (src/lib.rs:28)
+              + arrow entry (src/lib.rs:28) → call `depot::Large::new` (src/lib.rs:41)
+              + call `depot::Large::new` (src/lib.rs:41)
+              + arrow call `depot::Large::new` (src/lib.rs:41) → return (src/lib.rs:42) (return)
+              + return (src/lib.rs:42)
+        differs: `<depot::Source as depot::Draw<depot::Large>>::sample::{constant#0}` (src/lib.rs:29): 
+        spotlight: inactive code: no checked configuration compiles the changed code (`#[cfg(target_pointer_width = "32")]` at src/lib.rs:31; not on this target); no checked configuration compiles the changed code (`#[cfg(not(any(target_pointer_width = "32", target_pointer_width = "64")))]` at src/lib.rs:35; not on this target), so Semilla did not compare the edit (in `<depot::Source as depot::Draw<depot::Large>>::sample`)
+        expansion added ``assert!(true)`` (src/lib.rs:29): 1 line(s) of code
+  map check: 4 compiled difference(s): 4 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+result: accepted · 1 step · 2 statements
+  ! spotlight (step 0): cfg attribute: depot::<Source as Draw>::sample#1
+  ! spotlight (step 0): cfg attribute: depot::impl <Source as Draw>#1
+
+~ workspace   (3 other)
+└─ ~ crate depot   (3 other)
+   ├─ ~ <Source as Draw>   (2 other)
+   │  ├─ ~ fn sample   (1 other)
+   │  │  └─ − S0: check (seed) ;
+   │  └─ + fn sample#1
+   └─ + impl <Source as Draw>#1
+

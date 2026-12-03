@@ -1,4 +1,5 @@
 rule+: R56.1-1
+command: verify
 === both Cargo.toml
 [package]
 name = "depot"
@@ -56,45 +57,85 @@ pub fn first(v: &[u32]) -> u32 { v[2] }
 
 #[test]
 fn one() { assert_eq!(first(&[1]), 1); }
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "Change the index in the library function first and in its twin of the test target." {
+    file "src/list.rs" {
+        replace { v[0] } => { v[1] }
+    }
+    file "tests/list.rs" {
+        replace { v[0] } => { v[2] }
+    }
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
-    MIR changes with no claim: `depot::list::first` (src/list.rs:8): the full compare: `#[same(depot::list::first)] fn first_same() {}`; a difference: `#[change(depot::list::first)] fn first_change(v: &[u32]) -> bool { … }` or `#[different(depot::list::first)] fn first_different() -> bool { … }`
-    MIR changes with no claim: `list::first` (tests/list.rs:4): no template: test, bench, or example code (the intent crate links the libraries only, design 78)
-  changed lines: 4; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 4; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 4 (2 statements); no proposal: 0 (0 hunks); changed nodes: 2 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 2 in entries (2 implicit), 0 in the section of R92.4-1
-  real edits:
-  item `depot (test "list")::first`:
-  ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `0` → `2` at `depot (test "list")::first/tail/index` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed check (`bounds: v[0]` → `bounds: v[2]`, implicit)); to confirm it: `s.rewritten(|| 0, || 2, "");`
-      affected bodies: depot (test "list")::first
-      graph: same structure: 1 changed check (`bounds: v[0]` → `bounds: v[2]`, implicit)
-      control flow: ~ check `bounds: v[0]` → `bounds: v[2]` (tests/list.rs:-4, tests/list.rs:4)
-      equivalence: MIR changes
-      docs of `depot (test "list")::first`, no edit in this step (tests/list.rs:3): `/// The first element.`
-      note: Semilla does not check that a comment agrees with the code. A comment with no edit can be out of date.
-  item `depot::list::first`:
-  ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `0` → `1` at `depot::list::first/tail/index` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed check (`bounds: v[0]` → `bounds: v[1]`, implicit)); to confirm it: `s.rewritten_in(after::depot::list::first, || 0, || 1, "");`
-      affected bodies: depot::list::first
-      graph: same structure: 1 changed check (`bounds: v[0]` → `bounds: v[1]`, implicit)
-      control flow: ~ check `bounds: v[0]` → `bounds: v[1]` (src/list.rs:-8, src/list.rs:8)
-      equivalence: MIR changes
-      docs of `depot::list::first`, no edit in this step (src/list.rs:7): `/// The first element.`
-  cover: each of the 4 changed line(s) is in a fact
-  map check: 2 compiled difference(s): 2 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
-  control flow: 2 bodies
-    depot::list::first (src/list.rs:8): same structure: 1 changed check; MIR changes
-    list::first (tests/list.rs:4): same structure: 1 changed check; MIR changes
-  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
-  comments: 2 comment(s) of the changed items have no edit in this step
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 4 (own tokens 2); groups 0; added 0; removed 0; moved 0; copied 0
+  changed lines by unit: one to one 4; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
-remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no proposal; 4 proposed by Semilla (2 statements)
-=== positions
-◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `0` → `2` at `depot (test "list")::first/tail/index` [semantics · code different]
-    lines: tests/list.rs:4, tests/list.rs:-4
-◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `0` → `1` at `depot::list::first/tail/index` [semantics · code different]
-    lines: src/list.rs:8, src/list.rs:-8
+review view:
+review: 2 files; 2 statements (replace 2); lines: new 0, removed 0, changed -2 +2, moved 0, copied 0
+flags: none
+
+contents:
+step "Change the index in the library function first and in its twin of the test target."
+  [1] replace { v[0] } => { v[1] }  (changed -1 +1)
+  [2] replace { v[0] } => { v[2] }  (changed -1 +1)
+
+step "Change the index in the library function first and in its twin of the test target."
+  file "src/list.rs"
+    [1] replace { v[0] } => { v[1] }
+        src/list.rs:8 -> 8 fn first
+        -    8  pub fn first(v: &[u32]) -> u32 { v[0] }
+        +    8  pub fn first(v: &[u32]) -> u32 { v[1] }
+  file "tests/list.rs"
+    [2] replace { v[0] } => { v[2] }
+        tests/list.rs:4 -> 4 fn first
+        -    4  pub fn first(v: &[u32]) -> u32 { v[0] }
+        +    4  pub fn first(v: &[u32]) -> u32 { v[2] }
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 2 files; 2 statements (replace 2); lines: new 0, removed 0, changed -2 +2, moved 0, copied 0
+  flags: none
+  contents:
+  step "Change the index in the library function first and in its twin of the test target."
+    [1] replace { v[0] } => { v[1] }  (changed -1 +1)
+    [2] replace { v[0] } => { v[2] }  (changed -1 +1)
+  remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `depot::list::first` (src/list.rs:8): same structure: 1 changed check; MIR changes
+              ~ check `bounds: v[0]` → `bounds: v[1]` (src/list.rs:-8, src/list.rs:8)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+    [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `list::first` (tests/list.rs:4): same structure: 1 changed check; MIR changes
+              ~ check `bounds: v[0]` → `bounds: v[2]` (tests/list.rs:-4, tests/list.rs:4)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+  map check: 2 compiled difference(s): 2 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+result: accepted · 1 step · 2 statements
+
+~ workspace   (2 other)
+├─ ~ crate depot (test "list")   (1 other)
+│  └─ ~ fn first   (1 other)
+│     └─ ~ tail: v [2]   (1 other)
+│        └─ ~ index: 2   ⟦0⟧→⟦2⟧
+└─ ~ crate depot   (1 other)
+   └─ ~ mod list   (1 other)
+      └─ ~ fn first   (1 other)
+         └─ ~ tail: v [1]   (1 other)
+            └─ ~ index: 1   ⟦0⟧→⟦1⟧
+
