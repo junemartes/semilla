@@ -1,4 +1,5 @@
 note: R124-2, positive: the step adds an enum with `#[derive(Clone, PartialEq)]`; the derived `clone` and `eq` of the new enum are bodies of one side, so they belong to the entry that adds the enum (a direct part of it), not to the class indirect
+command: verify
 === both Cargo.toml
 [package]
 name = "k"
@@ -20,44 +21,74 @@ pub enum Mode {
     Fast,
     Slow,
 }
+=== new .semilla/intent/step.intent
+step "Add the enum Mode with derived Clone and PartialEq." {
+    add enum Mode
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
-    MIR changes with no claim: `<k::Mode as core::clone::Clone>::clone` (src/lib.rs:5): no template: error[S0112]: the scope path `before::k::Mode::clone` names no item of the version; candidates: `before::k::one`
-    MIR changes with no claim: `<k::Mode as core::cmp::PartialEq>::eq` (src/lib.rs:5): no template: error[S0112]: the scope path `before::k::Mode::eq` names no item of the version
-  changed lines: 6; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 6; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 6 (1 statement); no proposal: 0 (0 hunks); changed nodes: 3 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 9 in the section of R92.4-1
-  real edits:
-  item `k::Mode`:
-  ◆ f1 add (Semilla; R90.2-3, a body of the new MIR only; 3 nodes): added `k::Mode` (the public API changes: a different crate can now use the item) [added · code different]
-      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `k::Mode`; Semilla found no partner; to confirm it: `s.added(after::k::Mode, "");`
-      affected bodies: <k::Mode as core::clone::Clone>::clone, <k::Mode as core::cmp::PartialEq>::eq
-      graph: no graph change of its own
-      expansion: derived `Clone` of `k::Mode`: expansion added: makes `impl ::core::clone::Clone for Mode`
-      expansion: derived `PartialEq` of `k::Mode`: expansion added: makes `impl ::core::marker::StructuralPartialEq for Mode`, `impl ::core::cmp::PartialEq for Mode`
-      ! public API: the compare does not cover the code of a different crate
-  compiled code that changes with no edit:
-  body `<k::Mode as core::clone::Clone>::clone` (src/lib.rs:5): graph: +1 body, +1 branch (`Clone`), +1 return, +3 arrows (no entry: no changed node, R98.4-1); the compiled code of the body is in the list of f1
-      control flow: + entry (src/lib.rs:5): → branch `Clone`
-      control flow: + branch `Clone` (src/lib.rs:5): k::Mode::Fast → return, k::Mode::Slow → return
-      control flow: + return (src/lib.rs:5)
-  body `<k::Mode as core::cmp::PartialEq>::eq` (src/lib.rs:5): graph: +1 body, +1 return, +1 arrow (no entry: no changed node, R98.4-1); the compiled code of the body is in the list of f1
-      control flow: + entry (src/lib.rs:5): → return
-      control flow: + return (src/lib.rs:5)
-  cover: each of the 6 changed line(s) is in a fact
-  map check: 2 compiled difference(s): 2 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
-  control flow: 2 bodies
-    <k::Mode as core::clone::Clone>::clone (src/lib.rs:5): graph added: 3 points, 3 arrows; no edit in the body
-    <k::Mode as core::cmp::PartialEq>::eq (src/lib.rs:5): graph added: 2 points, 1 arrow; no edit in the body
-  expansions: 2 added
-    derive `Clone` at `k::Mode` (src/lib.rs:5): expansion added: `derive Clone` (crate core): makes `impl ::core::clone::Clone for Mode`; the step adds the call or its input
-    derive `PartialEq` at `k::Mode` (src/lib.rs:5): expansion added: `derive PartialEq` (crate core): makes `impl ::core::marker::StructuralPartialEq for Mode`, `impl ::core::cmp::PartialEq for Mode`; the step adds the call or its input
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 0 (own tokens 0); groups 0; added 1; removed 0; moved 0; copied 0
+  changed lines by unit: added 5; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 1 statements (add 1); lines: new 5, removed 0, changed -0 +0, moved 0, copied 0
+flags: none
+
+contents:
+step "Add the enum Mode with derived Clone and PartialEq."
+  [1] add enum Mode  (new 5)
+
+step "Add the enum Mode with derived Clone and PartialEq."
+  [1] add enum Mode
+      + src/lib.rs:5-9 enum Mode
+      +    5  #[derive(Clone, PartialEq)]
+      +    6  pub enum Mode {
+      +    7      Fast,
+      +    8      Slow,
+      +    9  }
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 1 statements (add 1); lines: new 5, removed 0, changed -0 +0, moved 0, copied 0
+  flags: none
+  contents:
+  step "Add the enum Mode with derived Clone and PartialEq."
+    [1] add enum Mode  (new 5)
+  remaining diff: 0 hunk(s), 0 of 6 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 2 bodies: 0 with equal compiled code, 2 with a compiled difference
+        differs: `<k::Mode as core::clone::Clone>::clone` (src/lib.rs:5): graph added: 3 points, 3 arrows; no edit in the body
+              + entry (src/lib.rs:5)
+              + arrow entry (src/lib.rs:5) → branch `Clone` (src/lib.rs:5)
+              + branch `Clone` (src/lib.rs:5)
+              + arrow branch `Clone` (src/lib.rs:5) → return (src/lib.rs:5) (k::Mode::Fast)
+              + arrow branch `Clone` (src/lib.rs:5) → return (src/lib.rs:5) (k::Mode::Slow)
+              + return (src/lib.rs:5)
+        differs: `<k::Mode as core::cmp::PartialEq>::eq` (src/lib.rs:5): graph added: 2 points, 1 arrow; no edit in the body
+              + entry (src/lib.rs:5)
+              + arrow entry (src/lib.rs:5) → return (src/lib.rs:5)
+              + return (src/lib.rs:5)
+        expansion added `derive `Clone`` (src/lib.rs:5): makes `impl ::core::clone::Clone for Mode`
+        expansion added `derive `PartialEq`` (src/lib.rs:5): makes `impl ::core::marker::StructuralPartialEq for Mode`, `impl ::core::cmp::PartialEq for Mode`
+  map check: 2 compiled difference(s): 2 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 6 changed line(s) with no proposal; 6 proposed by Semilla (1 statement)
-=== positions
-◆ f1 add (Semilla; R90.2-3, a body of the new MIR only; 3 nodes): added `k::Mode` (the public API changes: a different crate can now use the item) [added · code different]
-    lines: src/lib.rs:4-9
+result: accepted · 1 step · 1 statement
+
+~ workspace   (2 other)
+└─ ~ crate k   (2 other)
+   └─ + enum Mode   (2 other)
+      ├─ + variant Fast
+      └─ + variant Slow
+

@@ -1,4 +1,5 @@
 note: design 125 (R125-2): a new `for` over a slice iterator has no drop: the iterator has no drop glue
+command: verify
 === both Cargo.toml
 [package]
 name = "depot"
@@ -14,41 +15,72 @@ pub fn fill(dst: &mut [usize]) {
         *a = 0;
     }
 }
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "Set each element to 0 in a for loop." {
+    replace { dst.fill(0); } => { for a in dst.iter_mut() { *a = 0; } }
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
-    MIR changes with no claim: `depot::fill` (src/lib.rs:1): the full compare: `#[same(depot::fill)] fn fill_same() {}`; a difference: `#[different(depot::fill)] fn fill_different() -> bool { … }`
-  changed lines: 4; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 4; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 4 (2 statements); no proposal: 0 (0 hunks); changed nodes: 2 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 9 in entries (0 implicit), 0 in the section of R92.4-1
-  real edits:
-  item `depot::fill`:
-  ◆ f1 delete (Semilla; R90.2-3, 1 removed MIR element): deleted statement `dst.fill(0)` at `depot::fill/S0` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: points go away here (−1 call (`slice::<impl [usize]>::fill`), −2 arrows) and other points come in at the same place (f2: +1 call (`slice::<impl [usize]>::iter_mut`), +1 for (`dst.iter_mut()`), +4 arrows); to confirm it: `s.deleted_in(before::depot::fill, "dst.fill(0);", "");`
-      affected bodies: depot::fill (with 1 other edit of this body)
-      graph: −1 call (`slice::<impl [usize]>::fill`), −2 arrows
-      control flow: − call `slice::<impl [usize]>::fill` (src/lib.rs:-2): return → return
-      control flow: − arrow entry (src/lib.rs:-1) → call `slice::<impl [usize]>::fill` (src/lib.rs:-2)
-      equivalence: MIR changes
-  ◆ f2 add (Semilla; R90.2-3, 9 new MIR elements): added loop `for a in dst.iter_mut() { *a = 0; }` at `depot::fill/S0` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: points come in here (+1 call (`slice::<impl [usize]>::iter_mut`), +1 for (`dst.iter_mut()`), +4 arrows) and other points go away at the same place (f1: −1 call (`slice::<impl [usize]>::fill`), −2 arrows); to confirm it: `s.inserted_in(after::depot::fill, "for a in dst.iter_mut() { *a = 0; }", "");`
-      affected bodies: depot::fill (with 1 other edit of this body)
-      graph: +1 call (`slice::<impl [usize]>::iter_mut`), +1 for (`dst.iter_mut()`), +4 arrows
-      control flow: + call `slice::<impl [usize]>::iter_mut` (src/lib.rs:2): return → for `dst.iter_mut()`
-      control flow: + for `dst.iter_mut()` (src/lib.rs:2): done → return, next → return
-      control flow: + arrow entry (src/lib.rs:1) → call `slice::<impl [usize]>::iter_mut` (src/lib.rs:2)
-      equivalence: MIR changes
-  cover: each of the 4 changed line(s) is in a fact
-  map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
-  control flow: 1 body
-    depot::fill (src/lib.rs:1): graph changes: +1 call, +1 for, −1 call, +4 arrows, −2 arrows; MIR changes
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 1 (own tokens 0); groups 1 (1 to 1); added 0; removed 0; moved 0; copied 0
+  changed lines by unit: group 4; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 1 statements (replace 1); lines: new 0, removed 0, changed -1 +3, moved 0, copied 0
+flags: none
+
+contents:
+step "Set each element to 0 in a for loop."
+  [1] replace { dst.fill(0); } => { for a in dst.iter_mut() { *a = 0; } }  (changed -1 +3)
+
+step "Set each element to 0 in a for loop."
+  [1] replace { dst.fill(0); } => { for a in dst.iter_mut() { *a = 0; } }
+      src/lib.rs:2 -> 2-4 fn fill
+      -    2  dst.fill(0);
+      +    2  for a in dst.iter_mut() {
+      +    3      *a = 0;
+      +    4  }
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 1 statements (replace 1); lines: new 0, removed 0, changed -1 +3, moved 0, copied 0
+  flags: none
+  contents:
+  step "Set each element to 0 in a for loop."
+    [1] replace { dst.fill(0); } => { for a in dst.iter_mut() { *a = 0; } }  (changed -1 +3)
+  remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `depot::fill` (src/lib.rs:1): graph changes: +1 call, +1 for, −1 call, +4 arrows, −2 arrows; MIR changes
+              + call `core::slice::<impl [usize]>::iter_mut` (src/lib.rs:2)
+              + arrow call `core::slice::<impl [usize]>::iter_mut` (src/lib.rs:2) → for `dst.iter_mut()` (src/lib.rs:2) (return)
+              + for `dst.iter_mut()` (src/lib.rs:2); callees `<core::slice::iter::IterMut<'_, usize> as core::iter::traits::collect::IntoIterator>::into_iter`, `<core::slice::iter::IterMut<'_, usize> as core::iter::traits::iterator::Iterator>::next`
+              + arrow for `dst.iter_mut()` (src/lib.rs:2) → return (src/lib.rs:5) (done)
+              + arrow for `dst.iter_mut()` (src/lib.rs:2) → return (src/lib.rs:5) (next)
+              − call `core::slice::<impl [usize]>::fill` (src/lib.rs:-2)
+              − arrow call `core::slice::<impl [usize]>::fill` (src/lib.rs:-2) → return (src/lib.rs:-3) (return)
+              + arrow entry (src/lib.rs:1) → call `core::slice::<impl [usize]>::iter_mut` (src/lib.rs:2)
+              − arrow entry (src/lib.rs:-1) → call `core::slice::<impl [usize]>::fill` (src/lib.rs:-2)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+  map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no proposal; 4 proposed by Semilla (2 statements)
-=== positions
-◆ f1 delete (Semilla; R90.2-3, 1 removed MIR element): deleted statement `dst.fill(0)` at `depot::fill/S0` [semantics · code different]
-    lines: src/lib.rs:-2
-◆ f2 add (Semilla; R90.2-3, 9 new MIR elements): added loop `for a in dst.iter_mut() { *a = 0; }` at `depot::fill/S0` [semantics · code different]
-    lines: src/lib.rs:2-4
+result: accepted · 1 step · 1 statement
+
+~ workspace   (1 other)
+└─ ~ crate depot   (1 other)
+   └─ ~ fn fill   (1 other)
+      └─ − S0: dst . fill (0) ;
+

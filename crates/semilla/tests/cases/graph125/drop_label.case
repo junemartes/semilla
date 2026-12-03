@@ -1,4 +1,5 @@
 note: design 125 (R125-4): a removed `let` gives a removed drop that names its own local
+command: verify
 === both Cargo.toml
 [package]
 name = "depot"
@@ -15,65 +16,101 @@ pub fn count(words: &[&str]) -> usize {
     let alliteration: Vec<String> = words.iter().filter(|n| n.starts_with('a')).map(|w| w.to_string()).collect();
     alliteration.len()
 }
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "Filter the words first, and make a string only of each kept word." {
+    rewrite {
+        let names: Vec<String> = $w.map($f).collect();
+        let alliteration: Vec<String> = names.iter().filter($g).cloned().collect();
+    } => {
+        let alliteration: Vec<String> = $w.filter($g).map($f).collect();
+    }
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed bodies: 0 equal MIR, 0 explained by claims, 3 MIR changes with no claim
-    MIR changes with no claim: `depot::count` (src/lib.rs:1): the full compare: `#[same(depot::count)] fn count_same() {}`; a difference: `#[change(depot::count)] fn count_change(words: &[&str]) -> bool { … }` or `#[different(depot::count)] fn count_different() -> bool { … }`
-    MIR changes with no claim: `depot::count::{closure#0} |n| n.starts_with('a') (a pair by similarity (1.00))` (src/lib.rs:2): the template of `depot::count` covers its item `depot::count`
-    MIR changes with no claim: `depot::count::{closure#1} |w| w.to_string()` (src/lib.rs:2): the same MIR text; a changed callee: `depot::count::{closure#0}`, `depot::count::{closure#1}`; the template of `depot::count` covers its item `depot::count`
-  changed lines: 3; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 3; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 3 (2 statements); no proposal: 0 (0 hunks); changed nodes: 3 in 3 entries, 3 real edits, 0 not mapped; control-flow changes: 26 in entries (0 implicit), 0 in the section of R92.4-1
-  real edits:
-  item `depot::count`:
-  ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): changed pattern `names: Vec<String>` → `alliteration: Vec<String>` at `depot::count/S0/pat` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 1 point(s) go away (graph: −1 drop (`names: alloc::vec::Vec<alloc::string::String>`), +1 arrow, −2 arrows); to confirm it: `s.rewritten_in(after::depot::count, |words: &[&str]| { let names: Vec<String> = words.iter().map(|w| w.to_string()).collect(); }, |words: &[&str]| { let alliteration: Vec<String> = words.iter().filter(|n| n.starts_with('a')).map(|w| w.to_string()).collect(); }, "");`
-      affected bodies: depot::count (with 2 other edits of this body)
-      graph: −1 drop (`names: alloc::vec::Vec<alloc::string::String>`), +1 arrow, −2 arrows
-      control flow: − drop `names: alloc::vec::Vec<alloc::string::String>` (src/lib.rs:-5): → return
-      control flow: + arrow drop `alliteration: alloc::vec::Vec<alloc::string::String>` (src/lib.rs:4) → return (src/lib.rs:4)
-      control flow: − arrow drop `alliteration: alloc::vec::Vec<alloc::string::String>` (src/lib.rs:-5) → drop `names: alloc::vec::Vec<alloc::string::String>` (src/lib.rs:-5)
-      equivalence: `depot::count`: not checked alone (the variant with only this edit does not compile); the body: MIR changes
-      equivalence: `depot::count::{closure#0} |n| n.starts_with('a') (a pair by similarity (1.00))`: not checked alone (the variant with only this edit does not compile); the body: MIR changes
-      equivalence: `depot::count::{closure#1} |w| w.to_string()`: no result alone (the body has 3 edits); the body: MIR changes: the same MIR text; a changed callee: `depot::count::{closure#0}`, `depot::count::{closure#1}` (the same line for f2, f3)
-  ◆ f2 replace (Semilla; R90.2-2, 10 changed MIR elements): changed expression `words.iter()` → `words.iter().filter(|n| n.starts_with('a'))` at `depot::count/S0/init/recv/recv` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 1 point(s) come in (graph: +1 call (`<Iter<'_, &str> as Iterator>::filter::<{closure#0}> (trait default)`), 2 changed call targets, +2 arrows, −1 arrow); to confirm it: `s.body_changed(after::depot::count, "{ let names: Vec<String> = words.iter().map(|w| w.to_string()).collect(); let … names … cloned() …", "{ let … words … map(|w| w.to_string()) …", "");`
-      affected bodies: depot::count (with 2 other edits of this body)
-      graph: +1 call (`<Iter<'_, &str> as Iterator>::filter::<{closure#0}> (trait default)`), 2 changed call targets, +2 arrows, −1 arrow
-      control flow: + call `<Iter<'_, &str> as Iterator>::filter::<{closure#0}> (trait default)` (src/lib.rs:2): return → call `<Filter<Iter<'_, &str>, {closure#0}> as Iterator>::map::<String, {closure#1}> (trait default)`
-      control flow: ~ call `<Iter<'_, &str> as Iterator>::map::<String, {closure#1}> (trait default)` → `<Filter<Iter<'_, &str>, {closure#0}> as Iterator>::map::<String, {closure#1}> (trait default)` (src/lib.rs:-2, src/lib.rs:2)
-      control flow: ~ call `<Map<Iter<'_, &str>, {closure#1}> as Iterator>::collect::<Vec<String>> (trait default)` → `<Map<Filter<Iter<'_, &str>, {closure#0}>, {closure#1}> as Iterator>::collect::<Vec<String>> (trait default)` (src/lib.rs:-2, src/lib.rs:2)
-      control flow: … 2 more (semilla expand --step 0)
-      equivalence: `depot::count`: MIR changes alone; the body: MIR changes
-      equivalence: `depot::count::{closure#0} |n| n.starts_with('a') (a pair by similarity (1.00))`: MIR changes alone; the body: MIR changes
-      equivalence: the same line as f1
-  ◆ f3 delete (Semilla; R90.2-3, 6 removed MIR elements): deleted statement [1] at `depot::count/S1` [semantics · code different]
-        [1] let alliteration: Vec<String> = names.iter().filter(|n| n.starts_with('a')).cloned().collect();
-      proposed by Semilla, not confirmed by the agent: removed code with no partner: a part of `depot::count`; Semilla found no partner; to confirm it: `s.deleted_in(before::depot::count, "let alliteration: Vec<String> = names.iter().filter(|n| n.starts_with('a')).cloned().collect();", "");`
-      affected bodies: depot::count (with 2 other edits of this body)
-      graph: −6 calls, +2 arrows, −8 arrows
-      control flow: − call `<Vec<String> as Deref>::deref` (src/lib.rs:-3): return → call `slice::<impl [String]>::iter`
-      control flow: − call `slice::<impl [String]>::iter` (src/lib.rs:-3): return → call `<Iter<'_, String> as Iterator>::filter::<{closure#0}> (trait default)`
-      control flow: − call `<Iter<'_, String> as Iterator>::filter::<{closure#0}> (trait default)` (src/lib.rs:-3): return → call `<Filter<Iter<'_, String>, {closure#0}> as Iterator>::cloned::<'_, String> (trait default)`
-      control flow: … 7 more (semilla expand --step 0)
-      equivalence: `depot::count`: no result alone (the body has 3 edits; an edit of the fact adds or removes a node); the body: MIR changes
-      equivalence: `depot::count::{closure#0} |n| n.starts_with('a') (a pair by similarity (1.00))`: no result alone (the body has 3 edits; an edit of the fact adds or removes a node); the body: MIR changes
-      equivalence: the same line as f1
-  cover: each of the 3 changed line(s) is in a fact
-  map check: 2 compiled difference(s): 2 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
-  control flow: 3 bodies
-    depot::count (src/lib.rs:1): graph changes: +1 call, −5 calls, −1 drop, 2 changed call targets, +4 arrows, −9 arrows; MIR changes
-    depot::count::{closure#0} |n| n.starts_with('a') (a pair by similarity (1.00)) (src/lib.rs:2): graph changes: −1 call, +1 arrow, −2 arrows; MIR changes
-    depot::count::{closure#1} |w| w.to_string() (src/lib.rs:2): same graph (the edit keeps the control flow); MIR changes (the same MIR text; a changed callee: `depot::count::{closure#0}`, `depot::count::{closure#1}`)
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 1 (own tokens 0); groups 1 (2 to 1); added 0; removed 0; moved 0; copied 0
+  changed lines by unit: group 3; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 1 statements (rewrite 1); lines: new 0, removed 0, changed -2 +1, moved 0, copied 0
+flags: none
+
+contents:
+step "Filter the words first, and make a string only of each kept word."
+  [1] rewrite { let names: Vec<String> = $w.map($f).collect(); let alliteration: Vec<S …  (changed -2 +1)
+
+step "Filter the words first, and make a string only of each kept word."
+  [1] rewrite {
+      let names: Vec<String> = $w.map($f).collect();
+      let alliteration: Vec<String> = names.iter().filter($g).cloned().collect();
+      } => {
+      let alliteration: Vec<String> = $w.filter($g).map($f).collect();
+      }
+      src/lib.rs:2-3 -> 2 fn count
+      -    2  let names: Vec<String> = words.iter().map(|w| w.to_string()).collect();
+      -    3  let alliteration: Vec<String> = names.iter().filter(|n| n.starts_with('a')).cloned().collect();
+      +    2  let alliteration: Vec<String> = words.iter().filter(|n| n.starts_with('a')).map(|w| w.to_string()).collect();
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 1 statements (rewrite 1); lines: new 0, removed 0, changed -2 +1, moved 0, copied 0
+  flags: none
+  contents:
+  step "Filter the words first, and make a string only of each kept word."
+    [1] rewrite { let names: Vec<String> = $w.map($f).collect(); let alliteration: Vec<S …  (changed -2 +1)
+  remaining diff: 0 hunk(s), 0 of 3 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 3 bodies: 0 with equal compiled code, 3 with a compiled difference
+        differs: `depot::count` (src/lib.rs:1): graph changes: +1 call, −5 calls, −1 drop, 2 changed call targets, +4 arrows, −9 arrows; MIR changes
+              + call `<core::slice::iter::Iter<'_, &str> as core::iter::traits::iterator::Iterator>::filter::<depot::count::{closure#0}> (trait default)` (src/lib.rs:2)
+              + arrow call `<core::slice::iter::Iter<'_, &str> as core::iter::traits::iterator::Iterator>::filter::<depot::count::{closure#0}> (trait default)` (src/lib.rs:2) → call `<core::iter::adapters::filter::Filter<core::slice::iter::Iter<'_, &str>, depot::count::{closure#0}> as core::iter::traits::iterator::Iterator>::map::<alloc::string::String, depot::count::{closure#1}> (trait default)` (src/lib.rs:2) (return)
+              − call `<alloc::vec::Vec<alloc::string::String> as core::ops::deref::Deref>::deref` (src/lib.rs:-3)
+              − arrow call `<alloc::vec::Vec<alloc::string::String> as core::ops::deref::Deref>::deref` (src/lib.rs:-3) → call `core::slice::<impl [alloc::string::String]>::iter` (src/lib.rs:-3) (return)
+              − call `core::slice::<impl [alloc::string::String]>::iter` (src/lib.rs:-3)
+              − arrow call `core::slice::<impl [alloc::string::String]>::iter` (src/lib.rs:-3) → call `<core::slice::iter::Iter<'_, alloc::string::String> as core::iter::traits::iterator::Iterator>::filter::<depot::count::{closure#0}> (trait default)` (src/lib.rs:-3) (return)
+              − call `<core::slice::iter::Iter<'_, alloc::string::String> as core::iter::traits::iterator::Iterator>::filter::<depot::count::{closure#0}> (trait default)` (src/lib.rs:-3)
+              − arrow call `<core::slice::iter::Iter<'_, alloc::string::String> as core::iter::traits::iterator::Iterator>::filter::<depot::count::{closure#0}> (trait default)` (src/lib.rs:-3) → call `<core::iter::adapters::filter::Filter<core::slice::iter::Iter<'_, alloc::string::String>, depot::count::{closure#0}> as core::iter::traits::iterator::Iterator>::cloned::<'_, alloc::string::String> (trait default)` (src/lib.rs:-3) (return)
+              − call `<core::iter::adapters::filter::Filter<core::slice::iter::Iter<'_, alloc::string::String>, depot::count::{closure#0}> as core::iter::traits::iterator::Iterator>::cloned::<'_, alloc::string::String> (trait default)` (src/lib.rs:-3)
+              − arrow call `<core::iter::adapters::filter::Filter<core::slice::iter::Iter<'_, alloc::string::String>, depot::count::{closure#0}> as core::iter::traits::iterator::Iterator>::cloned::<'_, alloc::string::String> (trait default)` (src/lib.rs:-3) → call `<core::iter::adapters::cloned::Cloned<core::iter::adapters::filter::Filter<core::slice::iter::Iter<'_, alloc::string::String>, depot::count::{closure#0}>> as core::iter::traits::iterator::Iterator>::collect::<alloc::vec::Vec<alloc::string::String>> (trait default)` (src/lib.rs:-3) (return)
+              − call `<core::iter::adapters::cloned::Cloned<core::iter::adapters::filter::Filter<core::slice::iter::Iter<'_, alloc::string::String>, depot::count::{closure#0}>> as core::iter::traits::iterator::Iterator>::collect::<alloc::vec::Vec<alloc::string::String>> (trait default)` (src/lib.rs:-3)
+              − arrow call `<core::iter::adapters::cloned::Cloned<core::iter::adapters::filter::Filter<core::slice::iter::Iter<'_, alloc::string::String>, depot::count::{closure#0}>> as core::iter::traits::iterator::Iterator>::collect::<alloc::vec::Vec<alloc::string::String>> (trait default)` (src/lib.rs:-3) → call `alloc::vec::Vec::<alloc::string::String>::len` (src/lib.rs:-4) (return)
+              − drop `names: alloc::vec::Vec<alloc::string::String>` (src/lib.rs:-5)
+              − arrow drop `names: alloc::vec::Vec<alloc::string::String>` (src/lib.rs:-5) → return (src/lib.rs:-5)
+              ~ call `<core::slice::iter::Iter<'_, &str> as core::iter::traits::iterator::Iterator>::map::<alloc::string::String, depot::count::{closure#1}> (trait default)` → `<core::iter::adapters::filter::Filter<core::slice::iter::Iter<'_, &str>, depot::count::{closure#0}> as core::iter::traits::iterator::Iterator>::map::<alloc::string::String, depot::count::{closure#1}> (trait default)` (src/lib.rs:-2, src/lib.rs:2)
+              ~ call `<core::iter::adapters::map::Map<core::slice::iter::Iter<'_, &str>, depot::count::{closure#1}> as core::iter::traits::iterator::Iterator>::collect::<alloc::vec::Vec<alloc::string::String>> (trait default)` → `<core::iter::adapters::map::Map<core::iter::adapters::filter::Filter<core::slice::iter::Iter<'_, &str>, depot::count::{closure#0}>, depot::count::{closure#1}> as core::iter::traits::iterator::Iterator>::collect::<alloc::vec::Vec<alloc::string::String>> (trait default)` (src/lib.rs:-2, src/lib.rs:2)
+              + arrow call `core::slice::<impl [&str]>::iter` (src/lib.rs:2) → call `<core::slice::iter::Iter<'_, &str> as core::iter::traits::iterator::Iterator>::filter::<depot::count::{closure#0}> (trait default)` (src/lib.rs:2) (return)
+              + arrow call `<core::iter::adapters::map::Map<core::iter::adapters::filter::Filter<core::slice::iter::Iter<'_, &str>, depot::count::{closure#0}>, depot::count::{closure#1}> as core::iter::traits::iterator::Iterator>::collect::<alloc::vec::Vec<alloc::string::String>> (trait default)` (src/lib.rs:2) → call `alloc::vec::Vec::<alloc::string::String>::len` (src/lib.rs:3) (return)
+              + arrow drop `alliteration: alloc::vec::Vec<alloc::string::String>` (src/lib.rs:4) → return (src/lib.rs:4)
+              − arrow call `core::slice::<impl [&str]>::iter` (src/lib.rs:-2) → call `<core::slice::iter::Iter<'_, &str> as core::iter::traits::iterator::Iterator>::map::<alloc::string::String, depot::count::{closure#1}> (trait default)` (src/lib.rs:-2) (return)
+              − arrow call `<core::iter::adapters::map::Map<core::slice::iter::Iter<'_, &str>, depot::count::{closure#1}> as core::iter::traits::iterator::Iterator>::collect::<alloc::vec::Vec<alloc::string::String>> (trait default)` (src/lib.rs:-2) → call `<alloc::vec::Vec<alloc::string::String> as core::ops::deref::Deref>::deref` (src/lib.rs:-3) (return)
+              − arrow drop `alliteration: alloc::vec::Vec<alloc::string::String>` (src/lib.rs:-5) → drop `names: alloc::vec::Vec<alloc::string::String>` (src/lib.rs:-5)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+        differs: `depot::count::{closure#0}` (src/lib.rs:2): 
+        differs: `depot::count::{closure#1}` (src/lib.rs:2): 
+  map check: 3 compiled difference(s): 3 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 3 changed line(s) with no proposal; 3 proposed by Semilla (2 statements)
-=== positions
-◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): changed pattern `names: Vec<String>` → `alliteration: Vec<String>` at `depot::count/S0/pat` [semantics · code different]
-    lines: src/lib.rs:2, src/lib.rs:-2
-◆ f2 replace (Semilla; R90.2-2, 10 changed MIR elements): changed expression `words.iter()` → `words.iter().filter(|n| n.starts_with('a'))` at `depot::count/S0/init/recv/recv` [semantics · code different]
-    lines: src/lib.rs:2, src/lib.rs:-2
-◆ f3 delete (Semilla; R90.2-3, 6 removed MIR elements): deleted statement [1] at `depot::count/S1` [semantics · code different]
-    lines: src/lib.rs:-3
+result: accepted · 1 step · 1 statement
+
+~ workspace   (3 other)
+└─ ~ crate depot   (3 other)
+   └─ ~ fn count   (3 other)
+      ├─ ~ S0: let alliteration : Vec < String > = words . iter …   (2 other)
+      │  ├─ ~ pat: alliteration : Vec < String >   ⟦names: Vec<String>⟧→⟦alliteration: Vec<String>⟧
+      │  └─ ~ init: words . iter () . filter (| n | n . starts_with (…   (1 other)
+      │     └─ ~ recv: words . iter () . filter (| n | n . starts_with (…   (1 other)
+      │        └─ ~ recv: words . iter () . filter (| n | n . starts_with (…   ⟦words.iter()⟧→⟦words.iter().filter(|n| n.starts_with('a'))⟧
+      └─ − S1: let alliteration : Vec < String > = names . iter …
+

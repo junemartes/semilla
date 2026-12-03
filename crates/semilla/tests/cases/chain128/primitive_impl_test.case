@@ -1,4 +1,5 @@
 note: design 128, a form of a mismatch that does not show (128.5): a test function in a `#[cfg(test)]` module calls a trait method of a primitive type (`<char as Width>::width`); the impl method calls a private function whose body changes; the test has no edit and moves down by the new lines of `lookup`
+command: verify
 === both Cargo.toml
 [package]
 name = "k"
@@ -69,40 +70,84 @@ mod tests {
         assert_eq!('a'.width_cjk(), 3);
     }
 }
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "Keep the code of the char in a local value, and move the limit of a width of 1 to 20." {
+    in fn lookup {
+        add { let code = c as u32; } before { if (c as u32) < 10 { 1 } else { 2 } }
+        replace { (c as u32) < 10 } => { code < 20 }
+    }
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
-    MIR changes with no claim: `k::lookup` (src/lib.rs:6): the full compare: `#[same(k::lookup)] fn lookup_same() {}`; a difference: `#[change(k::lookup)] fn lookup_change(c: char) -> bool { … }` or `#[different(k::lookup)] fn lookup_different() -> bool { … }`
-  changed lines: 7; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 7; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 7 (1 statement); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 1 open difference(s) (R119-10); changed nodes: 3 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 1 in entries (0 implicit), 0 in the section of R92.4-1
-  real edits:
-  item `k::lookup`:
-  ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): change condition `10` → `20` at `k::lookup/S0/cond/rhs` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.rewritten_in(after::k::lookup, || 10, || 20, "");`
-      affected bodies: k::lookup (with 1 other edit of this body)
-      graph: no graph change of its own
-      equivalence: MIR changes alone; the body: MIR changes
-  ◆ f1 replace (Semilla; R94.3-2, an extracted variable: the MIR is not equal after the normal form, and it is not a new order of the same parts; 2 nodes): extracted variable `code` = `c as u32` (1 use) at `k::lookup/S0` [move · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed condition (`(c as u32) < 10` → `code < 20`)); to confirm it: `s.body_changed(after::k::lookup, "{ if (c as u32) < 10 …", "{ let code = c as u32; if code < 20 …", "");`
-      ! the compiled code changes: k::lookup (with 1 other edit of this body)
-      graph: same structure: 1 changed condition (`(c as u32) < 10` → `code < 20`)
-      control flow: ~ branch `(c as u32) < 10` → `code < 20` (src/lib.rs:-7, src/lib.rs:8)
-      equivalence: no result alone (the body has 2 edits; an edit of the fact adds or removes a node); the body: MIR changes
-  cover: each of the 7 changed line(s) is in a fact
-  map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
-  control flow: 1 body
-    k::lookup (src/lib.rs:6): same structure: 1 changed condition; MIR changes
-  expansions: 1 changed, 2 equal
-    `#[test]` at `k::tests::widths` (src/lib.rs:29): expansion changed: `attribute macro test` (crate core): only the context of the call changes: a value that the macro makes at the call (`#[test]`); the context of the call changes
-  expanded code with no entry: open: no source edit: the call moves from src/lib.rs:24 to src/lib.rs:29, and code that the compiler makes at a call can hold the place of the call (R119-13; chain: #[test] (crate `core`)): `pub static widths : test ::TestDescAndFn  = … start_line :  25usize ,` → `pub static widths : test ::TestDescAndFn  = … start_line :  30usize ,` in the expanded code of `test!` at src/lib.rs:29 (R119-10)
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 2 (own tokens 1); groups 0; added 1; removed 0; moved 0; copied 0
+  changed lines by unit: added 1, one to one 2; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 2 statements (add 1, replace 1); lines: new 1, removed 0, changed -1 +5, moved 0, copied 0
+flags: none
+
+contents:
+step "Keep the code of the char in a local value, and move the limit of a width of 1 to 20."
+  [1] add { let code = c as u32; } before { if (c as u32) < 10 { 1 } else { 2 } }  (new 1)
+  [2] replace { (c as u32) < 10 } => { code < 20 }  (changed -1 +5)
+
+step "Keep the code of the char in a local value, and move the limit of a width of 1 to 20."
+  in fn lookup
+    [1] add { let code = c as u32; } before { if (c as u32) < 10 { 1 } else { 2 } }
+        + src/lib.rs:7 fn lookup
+        +    7  let code = c as u32;
+    [2] replace { (c as u32) < 10 } => { code < 20 }
+        src/lib.rs:7 -> 8-12 fn lookup
+        -    7  if (c as u32) < 10 { 1 } else { 2 }
+        +    8  if code < 20 {
+        +    9      1
+        +   10  } else {
+        +   11      2
+        +   12  }
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 2 statements (add 1, replace 1); lines: new 1, removed 0, changed -1 +5, moved 0, copied 0
+  flags: none
+  contents:
+  step "Keep the code of the char in a local value, and move the limit of a width of 1 to 20."
+    [1] add { let code = c as u32; } before { if (c as u32) < 10 { 1 } else { 2 } }  (new 1)
+    [2] replace { (c as u32) < 10 } => { code < 20 }  (changed -1 +5)
+  remaining diff: 0 hunk(s), 0 of 7 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `k::lookup` (src/lib.rs:6): same structure: 1 changed condition; MIR changes
+              ~ branch `(c as u32) < 10` → `code < 20` (src/lib.rs:-7, src/lib.rs:8)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+    [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `k::lookup` (src/lib.rs:6): same structure: 1 changed condition; MIR changes
+              ~ branch `(c as u32) < 10` → `code < 20` (src/lib.rs:-7, src/lib.rs:8)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+  map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+    expansion changed ``#[test]`` (src/lib.rs:29): only the context of the call changes: a value that the macro makes at the call (`#[test]`); no pair of a statement is at its place
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 7 changed line(s) with no proposal; 7 proposed by Semilla (1 statement)
-=== positions
-◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): change condition `10` → `20` at `k::lookup/S0/cond/rhs` [semantics · code different]
-    lines: src/lib.rs:8, src/lib.rs:-7
-◆ f1 replace (Semilla; R94.3-2, an extracted variable: the MIR is not equal after the normal form, and it is not a new order of the same parts; 2 nodes): extracted variable `code` = `c as u32` (1 use) at `k::lookup/S0` [move · code different]
-    lines: src/lib.rs:7-12, src/lib.rs:-7
+result: accepted · 1 step · 2 statements
+
+~ workspace   (3 other)
+└─ ~ crate k   (3 other)
+   └─ ~ fn lookup   (3 other)
+      ├─ + S0: let code = c as u32 ;
+      └─ ~ S1: if code < 20 { 1 } else { 2 }   (2 other)
+         └─ ~ cond: code < 20   (2 other)
+            ├─ ~ rhs: 20   ⟦10⟧→⟦20⟧
+            └─ ~ lhs: code   ⟦c as u32⟧→⟦code⟧
+

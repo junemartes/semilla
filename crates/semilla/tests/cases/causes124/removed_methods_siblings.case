@@ -1,4 +1,5 @@
 note: R124-4, positive: a step removes three default methods of a trait (three entries); each of three other bodies calls one of them through a different method that it keeps; each indirect line names only the entry of the method that the body uses
+command: verify
 === both Cargo.toml
 [package]
 name = "k"
@@ -84,190 +85,161 @@ pub fn b(s: &Sq) -> u32 {
 pub fn c(s: &Sq) -> u32 {
     s.half()
 }
+=== new .semilla/intent/step.intent
+step "Remove the default methods of Shape, and make the methods of Sq inherent and public." {
+    remove { fn area(&self) -> u32 { self.side() * self.side() } }
+    remove { fn round(&self) -> u32 { self.side() * 4 } }
+    remove { fn half(&self) -> u32 { self.side() / 2 } }
+    add impl { Sq }
+    in impl { Shape for Sq } {
+        move { fn area(&self) … fn half(&self) … } to impl { Sq } {
+            rewrite { fn $f:ident } => { pub fn $f }
+        }
+    }
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed bodies: 0 equal MIR, 0 explained by claims, 9 MIR changes with no claim
-    MIR changes with no claim: `<k::Sq as k::Shape>::area` (src/lib.rs:20): a removed body: `#[removed(<k::Sq as k::Shape>::area)] fn area_removed() -> bool { … }`
-    MIR changes with no claim: `<k::Sq as k::Shape>::half` (src/lib.rs:26): a removed body: `#[removed(<k::Sq as k::Shape>::half)] fn half_removed() -> bool { … }`
-    MIR changes with no claim: `<k::Sq as k::Shape>::round` (src/lib.rs:23): a removed body: `#[removed(<k::Sq as k::Shape>::round)] fn round_removed() -> bool { … }`
-    MIR changes with no claim: `k::Sq::area` (src/lib.rs:14): no template: the step pairs `k::Shape::area` with `k::Sq::area` (a rename or a twin pair), and one scope path names one item in the two versions: claim each version with its own claim
-    MIR changes with no claim: `k::Sq::half` (src/lib.rs:20): no template: the step pairs `k::Shape::half` with `k::Sq::half` (a rename or a twin pair), and one scope path names one item in the two versions: claim each version with its own claim
-    MIR changes with no claim: `k::Sq::round` (src/lib.rs:17): no template: the step pairs `k::Shape::round` with `k::Sq::round` (a rename or a twin pair), and one scope path names one item in the two versions: claim each version with its own claim
-    MIR changes with no claim: `k::a` (src/lib.rs:25): the full compare: `#[same(k::a)] fn a_same() {}`; a difference: `#[change(k::a)] fn a_change(s_before: &before::k::Sq, s_after: &after::k::Sq) -> bool { … }` or `#[different(k::a)] fn a_different() -> bool { … }`
-    MIR changes with no claim: `k::b` (src/lib.rs:29): the full compare: `#[same(k::b)] fn b_same() {}`; a difference: `#[change(k::b)] fn b_change(s_before: &before::k::Sq, s_after: &after::k::Sq) -> bool { … }` or `#[different(k::b)] fn b_different() -> bool { … }`
-    MIR changes with no claim: `k::c` (src/lib.rs:33): the full compare: `#[same(k::c)] fn c_same() {}`; a difference: `#[change(k::c)] fn c_change(s_before: &before::k::Sq, s_after: &after::k::Sq) -> bool { … }` or `#[different(k::c)] fn c_different() -> bool { … }`
-  changed lines: 18; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 18; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 18 (10 statements); no proposal: 0 (0 hunks); changed nodes: 10 in 16 entries, 9 real edits, 0 not mapped; control-flow changes: 47 in entries (26 implicit), 3 in the section of R92.4-1
-  real edits:
-  item `k::<Sq as Shape>::area`:
-  ◆ f4 delete (Semilla; R90.2-3, a body of the old MIR only): `k::<Sq as Shape>::area` is removed: the impl now uses the default body of `k::Shape::area` (a trait of another crate: Semilla does not show its default body); the removed body: `fn area(&self) -> u32 { self.0 * self.0 }` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: removed code with no partner: the item `k::<Sq as Shape>::area`; Semilla found no partner; to confirm it: `s.removed("k::<Sq as Shape>::area", "");`
-      affected bodies: k::<Sq as Shape>::area, k::a, k::b, k::c
-      through: `<k::Sq as k::Shape>` (3 bodies), `k::<Sq as Shape>::area` (1 body)
-      graph: −1 body, −1 overflow check (implicit), −1 return, −1 panic (implicit), −3 arrows (2 implicit)
-      control flow: − graph of `<k::Sq as k::Shape>::area`: 4 points, 3 arrows (semilla expand --step 0)
-  item `k::<Sq as Shape>::half`:
-  ◆ f5 delete (Semilla; R90.2-3, a body of the old MIR only): `k::<Sq as Shape>::half` is removed: the impl now uses the default body of `k::Shape::half` (a trait of another crate: Semilla does not show its default body); the removed body: `fn half(&self) -> u32 { self.0 / 2 }` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: removed code with no partner: the item `k::<Sq as Shape>::half`; Semilla found no partner; to confirm it: `s.removed("k::<Sq as Shape>::half", "");`
-      affected bodies: k::<Sq as Shape>::half, k::a, k::b, k::c
-      through: `<k::Sq as k::Shape>` (3 bodies), `k::<Sq as Shape>::half` (1 body)
-      graph: −1 body, −1 return, −1 arrow
-      control flow: − graph of `<k::Sq as k::Shape>::half`: 2 points, 1 arrow (semilla expand --step 0)
-  item `k::<Sq as Shape>::round`:
-  ◆ f6 delete (Semilla; R90.2-3, a body of the old MIR only): `k::<Sq as Shape>::round` is removed: the impl now uses the default body of `k::Shape::round` (a trait of another crate: Semilla does not show its default body); the removed body: `fn round(&self) -> u32 { self.0 * 4 }` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: removed code with no partner: the item `k::<Sq as Shape>::round`; Semilla found no partner; to confirm it: `s.removed("k::<Sq as Shape>::round", "");`
-      affected bodies: k::<Sq as Shape>::round, k::a, k::b, k::c
-      through: `<k::Sq as k::Shape>` (3 bodies), `k::<Sq as Shape>::round` (1 body)
-      graph: −1 body, −1 overflow check (implicit), −1 return, −1 panic (implicit), −3 arrows (2 implicit)
-      control flow: − graph of `<k::Sq as k::Shape>::round`: 4 points, 3 arrows (semilla expand --step 0)
-  item `k::Sq::area`:
-  ◆ f7 delete (Semilla; R90.2-3, 4 removed or changed MIR elements): removed `k::Shape::area` (the public API changes: a different crate can no longer use the item) [removed · code different]
-      proposed by Semilla, not confirmed by the agent: removed code with no partner: the entries f10 name it; Semilla found no partner; to confirm it: `s.new_construct("k::Sq::area", "removed 'k::Shape::area'", "");`
-      affected bodies: k::Sq::area, k::a
-      through: `k::Sq::area` (1 body)
-      graph: −2 calls, −1 overflow check (implicit), −1 panic (implicit), −5 arrows (2 implicit)
-      control flow: − call `<Self as Shape>::side` (src/lib.rs:-4): return → call `<Self as Shape>::side`
-      control flow: − call `<Self as Shape>::side` (src/lib.rs:-4): return → check `overflow: self.side() * self.side()`
-      control flow: − check `overflow: self.side() * self.side()` (src/lib.rs:-4): ok → return, fail → panic `overflow`
-      control flow: … 2 more (semilla expand --step 0)
-      equivalence: no result alone (the body has 2 edits; an edit of the fact adds or removes a node); the body: MIR changes (the same line for f8 to f12)
-      ! public API: the compare does not cover the code of a different crate
-  ◆ f10 add (Semilla; R90.2-3, 2 new or changed MIR elements): added `k::Sq::area` (the public API changes: a different crate can now use the item) [added · code different]
-      proposed by Semilla, not confirmed by the agent: added code with no partner: the entries f7 name it; Semilla found no partner; to confirm it: `s.added("k::Sq::area", "");`
-      affected bodies: k::Sq::area, k::a, k::b, k::c
-      through: `k::Sq` (3 bodies), `k::Sq::area` (1 body)
-      graph: +1 overflow check (implicit), +1 panic (implicit), +3 arrows (implicit)
-      control flow: + check `overflow: self.0 * self.0` (src/lib.rs:15): ok → return, fail → panic `overflow`
-      control flow: + panic `overflow` (src/lib.rs:15)
-      control flow: + arrow entry (src/lib.rs:14) → check `overflow: self.0 * self.0` (src/lib.rs:15)
-      equivalence: the same line as f7
-      ! public API: the compare does not cover the code of a different crate
-  item `k::Sq::half`:
-  ◆ f8 delete (Semilla; R90.2-3, 2 removed or changed MIR elements): removed `k::Shape::half` (the public API changes: a different crate can no longer use the item) [removed · code different]
-      proposed by Semilla, not confirmed by the agent: removed code with no partner: the entries f11 name it; Semilla found no partner; to confirm it: `s.new_construct("k::Sq::half", "removed 'k::Shape::half'", "");`
-      affected bodies: k::Sq::half, k::c
-      through: `k::Sq::half` (1 body)
-      graph: −1 call (`<Self as Shape>::side`), +1 arrow, −2 arrows
-      control flow: − call `<Self as Shape>::side` (src/lib.rs:-10): return → return
-      control flow: + arrow entry (src/lib.rs:20) → return (src/lib.rs:22)
-      control flow: − arrow entry (src/lib.rs:-9) → call `<Self as Shape>::side` (src/lib.rs:-10)
-      equivalence: the same line as f7
-      ! public API: the compare does not cover the code of a different crate
-  ◆ f11 add (Semilla; R90.2-3, 1 new or changed MIR element): added `k::Sq::half` (the public API changes: a different crate can now use the item) [added · code different]
-      proposed by Semilla, not confirmed by the agent: added code with no partner: the entries f8 name it; Semilla found no partner; to confirm it: `s.added("k::Sq::half", "");`
-      affected bodies: k::Sq::half, k::a, k::b, k::c
-      through: `k::Sq` (3 bodies), `k::Sq::half` (1 body)
-      graph: no graph change of its own
-      equivalence: the same line as f7
-      ! public API: the compare does not cover the code of a different crate
-  item `k::Sq::round`:
-  ◆ f9 delete (Semilla; R90.2-3, 2 removed or changed MIR elements): removed `k::Shape::round` (the public API changes: a different crate can no longer use the item) [removed · code different]
-      proposed by Semilla, not confirmed by the agent: removed code with no partner: the entries f12 name it; Semilla found no partner; to confirm it: `s.new_construct("k::Sq::round", "removed 'k::Shape::round'", "");`
-      affected bodies: k::Sq::round, k::b
-      through: `k::Sq::round` (1 body)
-      graph: −1 call (`<Self as Shape>::side`), −1 overflow check (implicit), −1 panic (implicit), −4 arrows (2 implicit)
-      control flow: − call `<Self as Shape>::side` (src/lib.rs:-7): return → check `overflow: self.side() * 4`
-      control flow: − check `overflow: self.side() * 4` (src/lib.rs:-7): ok → return, fail → panic `overflow`
-      control flow: − panic `overflow` (src/lib.rs:-7)
-      control flow: … 1 more (semilla expand --step 0)
-      equivalence: the same line as f7
-      ! public API: the compare does not cover the code of a different crate
-  ◆ f12 add (Semilla; R90.2-3, 1 new or changed MIR element): added `k::Sq::round` (the public API changes: a different crate can now use the item) [added · code different]
-      proposed by Semilla, not confirmed by the agent: added code with no partner: the entries f9 name it; Semilla found no partner; to confirm it: `s.added("k::Sq::round", "");`
-      affected bodies: k::Sq::round, k::a, k::b, k::c
-      through: `k::Sq` (3 bodies), `k::Sq::round` (1 body)
-      graph: +1 overflow check (implicit), +1 panic (implicit), +3 arrows (implicit)
-      control flow: + check `overflow: self.0 * 4` (src/lib.rs:18): ok → return, fail → panic `overflow`
-      control flow: + panic `overflow` (src/lib.rs:18)
-      control flow: + arrow entry (src/lib.rs:17) → check `overflow: self.0 * 4` (src/lib.rs:18)
-      equivalence: the same line as f7
-      ! public API: the compare does not cover the code of a different crate
-  compiled code that changes with no edit:
-  item `k::Sq::area`:
-  ◆ f14 move (Semilla; R92.4-1, a line of the public API of a pair; the pair check holds (R90.2-5)): public API: `k::Shape::area` is now `k::Sq::area` (a different crate can no longer use the old path) [move · no code]
-      proposed by Semilla, not confirmed by the agent: compiled code that changes with no edit at its place: no changed line of its own (R92.4-1)
-  item `k::Sq::half`:
-  ◆ f15 move (Semilla; R92.4-1, a line of the public API of a pair; the pair check holds (R90.2-5)): public API: `k::Shape::half` is now `k::Sq::half` (a different crate can no longer use the old path) [move · no code]
-      proposed by Semilla, not confirmed by the agent: compiled code that changes with no edit at its place: no changed line of its own (R92.4-1)
-  item `k::Sq::round`:
-  ◆ f16 move (Semilla; R92.4-1, a line of the public API of a pair; the pair check holds (R90.2-5)): public API: `k::Shape::round` is now `k::Sq::round` (a different crate can no longer use the old path) [move · no code]
-      proposed by Semilla, not confirmed by the agent: compiled code that changes with no edit at its place: no changed line of its own (R92.4-1)
-  body `k::a` (src/lib.rs:25): graph: 1 changed call target (`<Sq as Shape>::area` → `Sq::area`) (no entry: no changed node, R98.4-1); the compiled code of the body is in the list of f4, f5, f6, f7, f10, f11, f12, f13
-      control flow: ~ call `<Sq as Shape>::area` → `Sq::area` (src/lib.rs:-32, src/lib.rs:26)
-  body `k::b` (src/lib.rs:29): graph: 1 changed call target (`<Sq as Shape>::round` → `Sq::round`) (no entry: no changed node, R98.4-1); the compiled code of the body is in the list of f4, f5, f6, f9, f10, f11, f12, f13
-      control flow: ~ call `<Sq as Shape>::round` → `Sq::round` (src/lib.rs:-36, src/lib.rs:30)
-  body `k::c` (src/lib.rs:33): graph: 1 changed call target (`<Sq as Shape>::half` → `Sq::half`) (no entry: no changed node, R98.4-1); the compiled code of the body is in the list of f4, f5, f6, f8, f10, f11, f12, f13
-      control flow: ~ call `<Sq as Shape>::half` → `Sq::half` (src/lib.rs:-40, src/lib.rs:34)
-  transformations:
-  item `k::Shape::area`:
-  ◆ f1 move (Semilla; R90.2-5, the pair check holds; a pair with 2 other entries (R104.1-3): f7, f10; the compiled code of 1 of 1 body(ies) differs under the name map): moved `k::Shape::area` → `k::Sq::area` [move · 1 of 1 bodies differ]
-      proposed by Semilla, not confirmed by the agent: a move whose check holds, with each use; to refuse it: `semilla pair refuse k::Shape::area k::Sq::area --reason '…'` (R104.3-4); pair chosen by Semilla: `k::Shape::area` → `k::Sq::area` (by similarity)
-  item `k::Shape::half`:
-  ◆ f2 move (Semilla; R90.2-5, the pair check holds; a pair with 2 other entries (R104.1-3): f8, f11; the compiled code of 1 of 1 body(ies) differs under the name map): moved `k::Shape::half` → `k::Sq::half` [move · 1 of 1 bodies differ]
-      proposed by Semilla, not confirmed by the agent: a move whose check holds, with each use; to refuse it: `semilla pair refuse k::Shape::half k::Sq::half --reason '…'` (R104.3-4); pair chosen by Semilla: `k::Shape::half` → `k::Sq::half` (by similarity)
-  item `k::Shape::round`:
-  ◆ f3 move (Semilla; R90.2-5, the pair check holds; a pair with 2 other entries (R104.1-3): f9, f12; the compiled code of 1 of 1 body(ies) differs under the name map): moved `k::Shape::round` → `k::Sq::round` [move · 1 of 1 bodies differ]
-      proposed by Semilla, not confirmed by the agent: a move whose check holds, with each use; to refuse it: `semilla pair refuse k::Shape::round k::Sq::round --reason '…'` (R104.3-4); pair chosen by Semilla: `k::Shape::round` → `k::Sq::round` (by similarity)
-  syntax only:
-  item `k::impl Sq`:
-  ◆ f13 add, syntax only (Semilla; R92.3-1, no MIR element and no partner; the head of a container: its members reach it): added `k::impl Sq` with: `fn area`, `fn round`, `fn half` [added · code different]
-      proposed by Semilla, not confirmed by the agent: syntax only: no MIR element (added); Semilla found no partner; to confirm it: `s.added("k::impl Sq", "");`
-      affected bodies: k::a, k::b, k::c
-      through: `k::Sq` (3 bodies)
-  cover: each of the 18 changed line(s) is in a fact
-  map check: 9 compiled difference(s): 6 direct, 3 indirect, 0 with no cause in the source; 0 mismatch(es)
-    indirect: `k::a` (src/lib.rs:25): possible cause f1, f4, f7, f10, f13 (the body names a changed symbol)
-    indirect: `k::b` (src/lib.rs:29): possible cause f3, f6, f9, f12, f13 (the body names a changed symbol)
-    indirect: `k::c` (src/lib.rs:33): possible cause f2, f5, f8, f11, f13 (the body names a changed symbol)
-  control flow: 9 bodies
-    <k::Sq as k::Shape>::area (src/lib.rs:20): graph removed: 4 points, 3 arrows
-    <k::Sq as k::Shape>::half (src/lib.rs:26): graph removed: 2 points, 1 arrow
-    <k::Sq as k::Shape>::round (src/lib.rs:23): graph removed: 4 points, 3 arrows
-    k::Sq::area (src/lib.rs:14): graph changes: +1 check, +1 panic, −2 calls, −1 check, −1 panic, +3 arrows, −5 arrows; MIR changes
-    k::Sq::half (src/lib.rs:20): graph changes: −1 call, +1 arrow, −2 arrows; MIR changes
-    k::Sq::round (src/lib.rs:17): graph changes: +1 check, +1 panic, −1 call, −1 check, −1 panic, +3 arrows, −4 arrows; MIR changes
-    k::a (src/lib.rs:25): same structure: 1 changed call target; no edit in the body; MIR changes
-    k::b (src/lib.rs:29): same structure: 1 changed call target; no edit in the body; MIR changes
-    k::c (src/lib.rs:33): same structure: 1 changed call target; no edit in the body; MIR changes
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 6 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 2 (own tokens 0); groups 0; added 1; removed 3; moved 3; copied 0
+  changed lines by unit: added 2, moved 6, removed 9; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 6 statements (add 1, move 1, remove 3, rewrite 1); lines: new 5, removed 9, changed -0 +0, moved 0, copied 0
+flags: none
+
+contents:
+step "Remove the default methods of Shape, and make the methods of Sq inherent and public."
+  [1] remove { fn area(&self) -> u32 { self.side() * self.side() } }  (removed 3)
+  [2] remove { fn round(&self) -> u32 { self.side() * 4 } }  (removed 3)
+  [3] remove { fn half(&self) -> u32 { self.side() / 2 } }  (removed 3)
+  [4] add impl { Sq }  (new 5)
+  [5] move { fn area(&self) … fn half(&self) … } to impl { Sq }  (see [4])
+    [6] rewrite { fn $f:ident } => { pub fn $f }  (see [4])
+
+step "Remove the default methods of Shape, and make the methods of Sq inherent and public."
+  [1] remove { fn area(&self) -> u32 { self.side() * self.side() } }
+      - src/lib.rs:3-5 trait Shape > fn area
+      -    3  fn area(&self) -> u32 {
+      -    4      self.side() * self.side()
+      -    5  }
+  [2] remove { fn round(&self) -> u32 { self.side() * 4 } }
+      - src/lib.rs:6-8 trait Shape > fn round
+      -    6  fn round(&self) -> u32 {
+      -    7      self.side() * 4
+      -    8  }
+  [3] remove { fn half(&self) -> u32 { self.side() / 2 } }
+      - src/lib.rs:9-11 trait Shape > fn half
+      -    9  fn half(&self) -> u32 {
+      -   10      self.side() / 2
+      -   11  }
+  [4] add impl { Sq }
+      by [4], [5], [6]
+      + src/lib.rs:13-23 impl Sq
+      +   13  impl Sq {
+      +   14      pub fn area(&self) -> u32 {
+             … 2 lines, moved from src/lib.rs:21-22; now inside a new function at src/lib.rs:14 …
+      +   17      pub fn round(&self) -> u32 {
+             … 2 lines, moved from src/lib.rs:24-25; now inside a new function at src/lib.rs:17 …
+      +   20      pub fn half(&self) -> u32 {
+             … 2 lines, moved from src/lib.rs:27-28; now inside a new function at src/lib.rs:20 …
+      +   23  }
+  in impl {  Shape for Sq  }
+    [5] move { fn area(&self) … fn half(&self) … } to impl { Sq } {
+        see [4]: src/lib.rs:13-23
+        [6] rewrite { fn $f:ident } => { pub fn $f }
+            see [4]: src/lib.rs:13-23
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 6 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 6 statements (add 1, move 1, remove 3, rewrite 1); lines: new 5, removed 9, changed -0 +0, moved 0, copied 0
+  flags: none
+  contents:
+  step "Remove the default methods of Shape, and make the methods of Sq inherent and public."
+    [1] remove { fn area(&self) -> u32 { self.side() * self.side() } }  (removed 3)
+    [2] remove { fn round(&self) -> u32 { self.side() * 4 } }  (removed 3)
+    [3] remove { fn half(&self) -> u32 { self.side() / 2 } }  (removed 3)
+    [4] add impl { Sq }  (new 5)
+    [5] move { fn area(&self) … fn half(&self) … } to impl { Sq }  (see [4])
+      [6] rewrite { fn $f:ident } => { pub fn $f }  (see [4])
+  remaining diff: 0 hunk(s), 0 of 18 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `k::Shape::area` (src/lib.rs:3): graph removed: 6 points, 5 arrows
+              − entry (src/lib.rs:-3)
+              − arrow entry (src/lib.rs:-3) → call `<Self as k::Shape>::side` (src/lib.rs:-4)
+              − call `<Self as k::Shape>::side` (src/lib.rs:-4)
+              − arrow call `<Self as k::Shape>::side` (src/lib.rs:-4) → call `<Self as k::Shape>::side` (src/lib.rs:-4) (return)
+              − call `<Self as k::Shape>::side` (src/lib.rs:-4)
+              − arrow call `<Self as k::Shape>::side` (src/lib.rs:-4) → check `overflow: self.side() * self.side()` (src/lib.rs:-4) (return)
+              − check `overflow: self.side() * self.side()` (src/lib.rs:-4)
+              − arrow check `overflow: self.side() * self.side()` (src/lib.rs:-4) → return (src/lib.rs:-5) (ok)
+              − arrow check `overflow: self.side() * self.side()` (src/lib.rs:-4) → panic `overflow` (src/lib.rs:-4) (fail)
+              − return (src/lib.rs:-5)
+              − panic `overflow` (src/lib.rs:-4)
+    [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `k::Shape::round` (src/lib.rs:6): graph removed: 5 points, 4 arrows
+              − entry (src/lib.rs:-6)
+              − arrow entry (src/lib.rs:-6) → call `<Self as k::Shape>::side` (src/lib.rs:-7)
+              − call `<Self as k::Shape>::side` (src/lib.rs:-7)
+              − arrow call `<Self as k::Shape>::side` (src/lib.rs:-7) → check `overflow: self.side() * 4` (src/lib.rs:-7) (return)
+              − check `overflow: self.side() * 4` (src/lib.rs:-7)
+              − arrow check `overflow: self.side() * 4` (src/lib.rs:-7) → return (src/lib.rs:-8) (ok)
+              − arrow check `overflow: self.side() * 4` (src/lib.rs:-7) → panic `overflow` (src/lib.rs:-7) (fail)
+              − return (src/lib.rs:-8)
+              − panic `overflow` (src/lib.rs:-7)
+    [3] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `k::Shape::half` (src/lib.rs:9): graph removed: 3 points, 2 arrows
+              − entry (src/lib.rs:-9)
+              − arrow entry (src/lib.rs:-9) → call `<Self as k::Shape>::side` (src/lib.rs:-10)
+              − call `<Self as k::Shape>::side` (src/lib.rs:-10)
+              − arrow call `<Self as k::Shape>::side` (src/lib.rs:-10) → return (src/lib.rs:-11) (return)
+              − return (src/lib.rs:-11)
+    [4] no body: no pair of the statement is in a body or holds one
+    [5] 3 bodies: 3 with equal compiled code, 0 with a compiled difference
+        equal: `k::Sq::area` (src/lib.rs:14): equivalent (proved by equal MIR)
+        equal: `k::Sq::half` (src/lib.rs:20): equivalent (proved by equal MIR)
+        equal: `k::Sq::round` (src/lib.rs:17): equivalent (proved by equal MIR)
+    [6] 3 bodies: 3 with equal compiled code, 0 with a compiled difference
+        equal: `k::Sq::area` (src/lib.rs:14): equivalent (proved by equal MIR)
+        equal: `k::Sq::half` (src/lib.rs:20): equivalent (proved by equal MIR)
+        equal: `k::Sq::round` (src/lib.rs:17): equivalent (proved by equal MIR)
+  map check: 3 compiled difference(s): 3 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
+result: accepted · 1 step · 6 statements
+  ! spotlight (step 0): inactive code: k::<Sq as Shape>::area (no checked configuration compiles `k::<Sq as Shape>::area`)
+  ! spotlight (step 0): inactive code: k::<Sq as Shape>::half (no checked configuration compiles `k::<Sq as Shape>::half`)
+  ! spotlight (step 0): inactive code: k::<Sq as Shape>::round (no checked configuration compiles `k::<Sq as Shape>::round`)
   ! pair: `k::Shape::half` (removed) and `k::Sq::half` (added) are 86% similar: they can be one item with a new place and a second change. Semilla does not derive one item: no name map of the step has this pair
+      if the two items are really different, run `semilla pair refuse 'k::Shape::half' 'k::Sq::half' --reason "…"` (in a replay plan: add it to `refusals`)
   ! pair: `k::Shape::round` (removed) and `k::Sq::round` (added) are 86% similar: they can be one item with a new place and a second change. Semilla does not derive one item: no name map of the step has this pair
+      if the two items are really different, run `semilla pair refuse 'k::Shape::round' 'k::Sq::round' --reason "…"` (in a replay plan: add it to `refusals`)
   ! pair: `k::Shape::area` (removed) and `k::Sq::area` (added) are 79% similar: they can be one item with a new place and a second change. Semilla does not derive one item: no name map of the step has this pair
-remaining diff: 0 hunk(s), 0 of 18 changed line(s) with no proposal; 18 proposed by Semilla (10 statements)
-=== positions
-◆ f4 delete (Semilla; R90.2-3, a body of the old MIR only): `k::<Sq as Shape>::area` is removed: the impl now uses the default body of `k::Shape::area` (a trait of another crate: Semilla does not show its default body); the removed body: `fn area(&self) -> u32 { self.0 * self.0 }` [semantics · code different]
-    lines: src/lib.rs:-20
-◆ f5 delete (Semilla; R90.2-3, a body of the old MIR only): `k::<Sq as Shape>::half` is removed: the impl now uses the default body of `k::Shape::half` (a trait of another crate: Semilla does not show its default body); the removed body: `fn half(&self) -> u32 { self.0 / 2 }` [semantics · code different]
-    lines: src/lib.rs:-26
-◆ f6 delete (Semilla; R90.2-3, a body of the old MIR only): `k::<Sq as Shape>::round` is removed: the impl now uses the default body of `k::Shape::round` (a trait of another crate: Semilla does not show its default body); the removed body: `fn round(&self) -> u32 { self.0 * 4 }` [semantics · code different]
-    lines: src/lib.rs:-23
-◆ f7 delete (Semilla; R90.2-3, 4 removed or changed MIR elements): removed `k::Shape::area` (the public API changes: a different crate can no longer use the item) [removed · code different]
-    lines: src/lib.rs:-3-5
-◆ f10 add (Semilla; R90.2-3, 2 new or changed MIR elements): added `k::Sq::area` (the public API changes: a different crate can now use the item) [added · code different]
-    lines: src/lib.rs:14
-◆ f8 delete (Semilla; R90.2-3, 2 removed or changed MIR elements): removed `k::Shape::half` (the public API changes: a different crate can no longer use the item) [removed · code different]
-    lines: src/lib.rs:-9-11
-◆ f11 add (Semilla; R90.2-3, 1 new or changed MIR element): added `k::Sq::half` (the public API changes: a different crate can now use the item) [added · code different]
-    lines: src/lib.rs:20
-◆ f9 delete (Semilla; R90.2-3, 2 removed or changed MIR elements): removed `k::Shape::round` (the public API changes: a different crate can no longer use the item) [removed · code different]
-    lines: src/lib.rs:-6-8
-◆ f12 add (Semilla; R90.2-3, 1 new or changed MIR element): added `k::Sq::round` (the public API changes: a different crate can now use the item) [added · code different]
-    lines: src/lib.rs:17
-◆ f14 move (Semilla; R92.4-1, a line of the public API of a pair; the pair check holds (R90.2-5)): public API: `k::Shape::area` is now `k::Sq::area` (a different crate can no longer use the old path) [move · no code]
-    no position
-◆ f15 move (Semilla; R92.4-1, a line of the public API of a pair; the pair check holds (R90.2-5)): public API: `k::Shape::half` is now `k::Sq::half` (a different crate can no longer use the old path) [move · no code]
-    no position
-◆ f16 move (Semilla; R92.4-1, a line of the public API of a pair; the pair check holds (R90.2-5)): public API: `k::Shape::round` is now `k::Sq::round` (a different crate can no longer use the old path) [move · no code]
-    no position
-◆ f1 move (Semilla; R90.2-5, the pair check holds; a pair with 2 other entries (R104.1-3): f7, f10; the compiled code of 1 of 1 body(ies) differs under the name map): moved `k::Shape::area` → `k::Sq::area` [move · 1 of 1 bodies differ]
-    no position
-◆ f2 move (Semilla; R90.2-5, the pair check holds; a pair with 2 other entries (R104.1-3): f8, f11; the compiled code of 1 of 1 body(ies) differs under the name map): moved `k::Shape::half` → `k::Sq::half` [move · 1 of 1 bodies differ]
-    no position
-◆ f3 move (Semilla; R90.2-5, the pair check holds; a pair with 2 other entries (R104.1-3): f9, f12; the compiled code of 1 of 1 body(ies) differs under the name map): moved `k::Shape::round` → `k::Sq::round` [move · 1 of 1 bodies differ]
-    no position
-◆ f13 add, syntax only (Semilla; R92.3-1, no MIR element and no partner; the head of a container: its members reach it): added `k::impl Sq` with: `fn area`, `fn round`, `fn half` [added · code different]
-    lines: src/lib.rs:11-14, src/lib.rs:17, src/lib.rs:20
+      if the two items are really different, run `semilla pair refuse 'k::Shape::area' 'k::Sq::area' --reason "…"` (in a replay plan: add it to `refusals`)
+
+~ workspace   (3 changed · 7 other)
+└─ ~ crate k   (3 changed · 7 other)
+   ├─ ~ <Sq as Shape>   (3 other)
+   │  ├─ − fn area
+   │  ├─ − fn half
+   │  └─ − fn round
+   ├─ ~ trait Shape   (3 other)
+   │  ├─ − fn area
+   │  ├─ − fn half
+   │  └─ − fn round
+   ├─ ~ struct Sq   (3 changed)
+   │  ├─ + area → fn area   [move]
+   │  ├─ + half → fn half   [move]
+   │  └─ + round → fn round   [move]
+   └─ + impl Sq
+

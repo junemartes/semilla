@@ -1,6 +1,7 @@
 note: R124-3, positive: the struct `Opts` with no destructor gets a field of a type with a destructor (on the same line, so no line moves); `wide`, the plain tests, and the test of the second target hold a value of `Opts`: the field entry is their possible cause. R124-5: the function of a test that a `macro_rules!` call writes and its descriptor are two items, so the two macro tests get the field entry as their cause (before: "no cause in the source: the build configuration changes")
-must_match: indirect: `k::tests::by_macro_one` \(src/lib.rs:26\): possible cause f1 \(
+must_match: indirect: `k::tests::by_macro_one` \(src/lib.rs:26\): possible cause \[1\]
 must_not_match: no cause in the source: `k::tests::by_macro
+command: verify
 === both Cargo.toml
 [package]
 name = "k"
@@ -114,79 +115,79 @@ fn outside_one() {
     let opts = Opts::new(7);
     assert_eq!(opts.width, 7);
 }
+=== new .semilla/intent/step.intent
+step "Add an optional label to Opts." {
+    add { pub label: Option<Cow<'static, str>> }
+    in fn new { add { label: None } }
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed bodies: 0 equal MIR, 0 explained by claims, 7 MIR changes with no claim
-    MIR changes with no claim: `k::Opts::new` (src/lib.rs:9): a type of the signature changes (the type `Opts` changes: `k::Opts`: + `label: Option < Cow < 'static , str > >`): `#[same(k::Opts::new)] fn new(width: u32) -> bool { let old = before::k::Opts::new(width); let new = after::k::Opts::new(width); true }`; a difference: `#[change(k::Opts::new)] fn new_change() -> bool { … }` or `#[different(k::Opts::new)] fn new_different() -> bool { … }`
-    MIR changes with no claim: `k::tests::by_macro_one` (src/lib.rs:26): no template: `k::tests::by_macro_one` is no item of the syntax tree (a body that the compiler makes)
-    MIR changes with no claim: `k::tests::by_macro_two` (src/lib.rs:26): no template: `k::tests::by_macro_two` is no item of the syntax tree (a body that the compiler makes)
-    MIR changes with no claim: `k::tests::plain_one` (src/lib.rs:37): no template: test, bench, or example code (the intent crate links the libraries only, design 78)
-    MIR changes with no claim: `k::tests::plain_two` (src/lib.rs:43): no template: test, bench, or example code (the intent crate links the libraries only, design 78)
-    MIR changes with no claim: `k::wide` (src/lib.rs:14): the full compare: `#[same(k::wide)] fn wide_same() {}`; a difference: `#[change(k::wide)] fn wide_change(width: u32) -> bool { … }` or `#[different(k::wide)] fn wide_different() -> bool { … }`
-    MIR changes with no claim: `outside::outside_one` (tests/outside.rs:4): no template: test, bench, or example code (the intent crate links the libraries only, design 78)
-  changed lines: 4; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 4; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 4 (2 statements); no proposal: 0 (0 hunks); changed nodes: 3 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 24 in the section of R92.4-1
-  real edits:
-  item `k::Opts.label`:
-  ◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies; 2 nodes): field `k::Opts.label` added: `Option < Cow < 'static , str > >` (the public API can change: a different crate can use the item) [added · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the data: a field, a variant, or the members of a type change; Semilla does not derive the relation of the old and the new values; to confirm it: `s.added("k::Opts.label", "");`
-      affected bodies: k (test "outside")::outside_one, k::tests::by_macro_one, k::tests::by_macro_two, k::tests::plain_one, k::tests::plain_two, k::wide
-      through: `k::Opts` (6 bodies)
-      graph: no graph change of its own
-      equivalence: MIR changes
-      ! public API: the compare does not cover the code of a different crate
-  item `k::Opts::new`:
-  ◆ f2 replace (Semilla; R90.2-2, 2 changed MIR elements): changed statement `k::Opts::new/tail`: `Opts { width , name : 1 }` → `Opts { width , name : 1 , label : None }` [added · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.rewritten_in(after::k::Opts::new, |width: u32| before::k::Opts { width, name: 1 }, |width: u32| after::k::Opts { width, name: 1, label: None }, "");`
-      affected bodies: k::Opts::new
-      graph: same graph (the edit keeps the control flow)
-  compiled code that changes with no edit:
-  body `k::tests::by_macro_one` (src/lib.rs:26): graph: +1 drop (`opts: k::Opts`), +2 arrows, −1 arrow (no entry: no changed node, R98.4-1); the compiled code of the body is in the list of f1
-      control flow: + drop `opts: k::Opts` (src/lib.rs:33): → return
-      control flow: + arrow branch `width_test!(by_macro_one, 5)` (src/lib.rs:33) → drop `opts: k::Opts` (src/lib.rs:33) (true)
-      control flow: − arrow branch `width_test!(by_macro_one, 5)` (src/lib.rs:-33) → return (src/lib.rs:-33) (true)
-  body `k::tests::by_macro_two` (src/lib.rs:26): graph: +1 drop (`opts: k::Opts`), +2 arrows, −1 arrow (no entry: no changed node, R98.4-1); the compiled code of the body is in the list of f1
-      control flow: + drop `opts: k::Opts` (src/lib.rs:34): → return
-      control flow: + arrow branch `width_test!(by_macro_two, 6)` (src/lib.rs:34) → drop `opts: k::Opts` (src/lib.rs:34) (true)
-      control flow: − arrow branch `width_test!(by_macro_two, 6)` (src/lib.rs:-34) → return (src/lib.rs:-34) (true)
-  body `k::tests::plain_one` (src/lib.rs:37): graph: +1 drop (`opts: k::Opts`), +2 arrows, −1 arrow (no entry: no changed node, R98.4-1); the compiled code of the body is in the list of f1
-      control flow: + drop `opts: k::Opts` (src/lib.rs:40): → return
-      control flow: + arrow branch `assert_eq!(opts.width, 3)` (src/lib.rs:39) → drop `opts: k::Opts` (src/lib.rs:40) (true)
-      control flow: − arrow branch `assert_eq!(opts.width, 3)` (src/lib.rs:-39) → return (src/lib.rs:-40) (true)
-  body `k::tests::plain_two` (src/lib.rs:43): graph: +1 drop (`moved: k::Opts`), +2 arrows, −1 arrow (no entry: no changed node, R98.4-1); the compiled code of the body is in the list of f1
-      control flow: + drop `moved: k::Opts` (src/lib.rs:47): → return
-      control flow: + arrow branch `moved.width > 1` (src/lib.rs:46) → drop `moved: k::Opts` (src/lib.rs:47) (true)
-      control flow: − arrow branch `moved.width > 1` (src/lib.rs:-46) → return (src/lib.rs:-47) (true)
-  body `k::wide` (src/lib.rs:14): graph: +1 drop (`opts: k::Opts`), +2 arrows, −1 arrow (no entry: no changed node, R98.4-1); the compiled code of the body is in the list of f1
-      control flow: + drop `opts: k::Opts` (src/lib.rs:17): → return
-      control flow: + arrow call `Opts::new` (src/lib.rs:15) → drop `opts: k::Opts` (src/lib.rs:17) (return)
-      control flow: − arrow call `Opts::new` (src/lib.rs:-15) → return (src/lib.rs:-17) (return)
-  body `outside::outside_one` (tests/outside.rs:4): graph: +1 drop (`opts: k::Opts`), +2 arrows, −1 arrow (no entry: no changed node, R98.4-1)
-      control flow: + drop `opts: k::Opts` (tests/outside.rs:7): → return
-      control flow: + arrow branch `assert_eq!(opts.width, 7)` (tests/outside.rs:6) → drop `opts: k::Opts` (tests/outside.rs:7) (true)
-      control flow: − arrow branch `assert_eq!(opts.width, 7)` (tests/outside.rs:-6) → return (tests/outside.rs:-7) (true)
-  cover: each of the 4 changed line(s) is in a fact
-  map check: 7 compiled difference(s): 1 direct, 6 indirect, 0 with no cause in the source; 0 mismatch(es)
-    indirect: `k::tests::by_macro_one` (src/lib.rs:26): possible cause f1 (the body names a changed symbol)
-    indirect: `k::tests::by_macro_two` (src/lib.rs:26): possible cause f1 (the body names a changed symbol)
-    indirect: `k::tests::plain_one` (src/lib.rs:37): possible cause f1 (the body names a changed symbol)
-    … 3 more indirect (semilla expand --step 0)
-  control flow: 7 bodies
-    k::Opts::new (src/lib.rs:9): same graph (the edit keeps the control flow); MIR changes
-    k::tests::by_macro_one (src/lib.rs:26): graph changes: +1 drop, +2 arrows, −1 arrow; no edit in the body; MIR changes
-    k::tests::by_macro_two (src/lib.rs:26): graph changes: +1 drop, +2 arrows, −1 arrow; no edit in the body; MIR changes
-    k::tests::plain_one (src/lib.rs:37): graph changes: +1 drop, +2 arrows, −1 arrow; no edit in the body; MIR changes
-    k::tests::plain_two (src/lib.rs:43): graph changes: +1 drop, +2 arrows, −1 arrow; no edit in the body; MIR changes
-    k::wide (src/lib.rs:14): graph changes: +1 drop, +2 arrows, −1 arrow; no edit in the body; MIR changes
-    outside::outside_one (tests/outside.rs:4): graph changes: +1 drop, +2 arrows, −1 arrow; no edit in the body; MIR changes
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 4 (own tokens 2); groups 0; added 1; removed 0; moved 0; copied 0
+  changed lines by unit: added 1, one to one 1; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 2 statements (add 2); lines: new 0, removed 0, changed -2 +2, moved 0, copied 0
+flags: none
+
+contents:
+step "Add an optional label to Opts."
+  [1] add { pub label: Option<Cow<'static, str>> }  (changed -1 +1)
+  [2] add { label: None }  (changed -1 +1)
+
+step "Add an optional label to Opts."
+  [1] add { pub label: Option<Cow<'static, str>> }
+      src/lib.rs:3-6 -> 3-6 struct Opts
+           3  pub struct Opts {
+           4      pub width: u32,
+      -    5      pub name: u32,
+      +    5      pub name: u32, pub label: Option<Cow<'static, str>>,
+           6  }
+  in fn new
+    [2] add { label: None }
+        src/lib.rs:10 -> 10 impl Opts > fn new
+        -   10  Opts { width, name: 1 }
+        +   10  Opts { width, name: 1, label: None }
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 2 statements (add 2); lines: new 0, removed 0, changed -2 +2, moved 0, copied 0
+  flags: none
+  contents:
+  step "Add an optional label to Opts."
+    [1] add { pub label: Option<Cow<'static, str>> }  (changed -1 +1)
+    [2] add { label: None }  (changed -1 +1)
+  remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] no body: no pair of the statement is in a body or holds one
+    [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `k::Opts::new` (src/lib.rs:9): same graph (the edit keeps the control flow); MIR changes
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+  map check: 7 compiled difference(s): 1 in a statement, 6 indirect, 0 with no cause in the source; 0 mismatch(es)
+    indirect: `k::tests::by_macro_one` (src/lib.rs:26): possible cause [1], [2] (the body names a changed symbol); graph changes: +1 drop, +2 arrows, −1 arrow; no edit in the body; MIR changes
+    indirect: `k::tests::by_macro_two` (src/lib.rs:26): possible cause [1], [2] (the body names a changed symbol); graph changes: +1 drop, +2 arrows, −1 arrow; no edit in the body; MIR changes
+    indirect: `k::tests::plain_one` (src/lib.rs:37): possible cause [1], [2] (the body names a changed symbol); graph changes: +1 drop, +2 arrows, −1 arrow; no edit in the body; MIR changes
+    indirect: `k::tests::plain_two` (src/lib.rs:43): possible cause [1], [2] (the body names a changed symbol); graph changes: +1 drop, +2 arrows, −1 arrow; no edit in the body; MIR changes
+    indirect: `k::wide` (src/lib.rs:14): possible cause [1], [2] (the body names a changed symbol); graph changes: +1 drop, +2 arrows, −1 arrow; no edit in the body; MIR changes
+    indirect: `outside::outside_one` (tests/outside.rs:4): possible cause [1], [2] (the body names a changed symbol); graph changes: +1 drop, +2 arrows, −1 arrow; no edit in the body; MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no proposal; 4 proposed by Semilla (2 statements)
-=== positions
-◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies; 2 nodes): field `k::Opts.label` added: `Option < Cow < 'static , str > >` (the public API can change: a different crate can use the item) [added · code different]
-    lines: src/lib.rs:5, src/lib.rs:-5
-◆ f2 replace (Semilla; R90.2-2, 2 changed MIR elements): changed statement `k::Opts::new/tail`: `Opts { width , name : 1 }` → `Opts { width , name : 1 , label : None }` [added · code different]
-    lines: src/lib.rs:10, src/lib.rs:-5, src/lib.rs:-10
+result: accepted · 1 step · 2 statements
+
+~ workspace   (2 other)
+└─ ~ crate k   (2 other)
+   ├─ ~ struct Opts   (1 other)
+   │  └─ ~ fn new   (1 other)
+   │     └─ ~ tail: Opts { width , name : 1 , label : None }   ⟦Opts { width, name: 1 }⟧→⟦Opts { width, name: 1, label: None }⟧
+   └─ + field Opts.label
+

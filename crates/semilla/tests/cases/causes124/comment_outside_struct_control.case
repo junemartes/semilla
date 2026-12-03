@@ -1,4 +1,5 @@
 note: R124-1, control: the struct `Pt` with `#[derive(PartialEq)]` gets a new field, and a comment line comes above the struct, outside its braces; the derived `eq` names only the field entry
+command: verify
 === both Cargo.toml
 [package]
 name = "k"
@@ -28,45 +29,75 @@ pub struct Pt {
 pub fn same(a: &Pt, b: &Pt) -> bool {
     a == b
 }
+=== new .semilla/intent/step.intent
+step "Add the axis z to Pt, and say what Pt is." {
+    add comment "// A point of the plane." before { #[derive(PartialEq)] }
+    add { pub z: u32 }
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
-    MIR changes with no claim: `<k::Pt as core::cmp::PartialEq>::eq` (src/lib.rs:2): the full compare: `#[same(<k::Pt as core::cmp::PartialEq>::eq)] fn eq_same() {}`; a difference: `#[change(<k::Pt as core::cmp::PartialEq>::eq)] fn eq_change() -> bool { … }` or `#[different(<k::Pt as core::cmp::PartialEq>::eq)] fn eq_different() -> bool { … }`
-  changed lines: 2; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (2 statements); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 1 open difference(s) (R119-10); changed nodes: 2 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 5 in the section of R92.4-1
-  real edits:
-  file `src/lib.rs`:
-  ◆ f2 replace (Semilla; R90.3-2, no changed node (the fact of today)): comment in `src/lib.rs`: added `// A point of the plane.` [docs · no code]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit with no change of the compiled code; to confirm it: `s.new_construct("src/lib.rs", "comment in 'src/lib.rs': added '// A point of the plane.'", "");`
-  item `k::Pt.z`:
-  ◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies; 2 nodes): field `k::Pt.z` added: `u32` (the public API can change: a different crate can use the item) [added · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the data: a field, a variant, or the members of a type change; Semilla does not derive the relation of the old and the new values; to confirm it: `s.added("k::Pt.z", "");`
-      affected bodies: <k::Pt as core::cmp::PartialEq>::eq
-      through: `k::Pt` (1 body)
-      graph: no graph change of its own
-      expansion: derived `PartialEq` of `k::Pt`: expansion changed: added operand `&& self.z == other.z` at `k::<Pt as ::core::cmp::PartialEq>::eq/tail` [semantics]
-      expanded code: open: it comes from f1, and no fact explains f1: `self  .x … self  .y   ==` → `self  .x … self  .y` in the expanded code of `derive!` at src/lib.rs:2 (R119-10)
-      ! public API: the compare does not cover the code of a different crate
-  compiled code that changes with no edit:
-  body `<k::Pt as core::cmp::PartialEq>::eq` (src/lib.rs:2): graph: +1 branch (`PartialEq: pub y: u32`), +3 arrows, −1 arrow (no entry: no changed node, R98.4-1); the compiled code of the body is in the list of f1
-      control flow: + branch `PartialEq: pub y: u32` (src/lib.rs:2): false → return, true → return
-      control flow: + arrow branch `PartialEq: pub x: u32` (src/lib.rs:2) → branch `PartialEq: pub y: u32` (src/lib.rs:2) (true)
-      control flow: − arrow branch `PartialEq: pub x: u32` (src/lib.rs:-1) → return (src/lib.rs:-1) (true)
-  cover: each of the 2 changed line(s) is in a fact
-  map check: 1 compiled difference(s): 0 direct, 1 indirect, 0 with no cause in the source; 0 mismatch(es)
-    indirect: `<k::Pt as core::cmp::PartialEq>::eq` (src/lib.rs:2): possible cause f1 (the body names a changed symbol; the expansion of a macro call)
-  control flow: 1 body
-    <k::Pt as core::cmp::PartialEq>::eq (src/lib.rs:2): graph changes: +1 branch, +3 arrows, −1 arrow; no edit in the body; MIR changes; the expansion of derive `PartialEq` changes (semilla expand src/lib.rs:2 --step 0)
-  expansions: 1 changed
-    derive `PartialEq` at `k::Pt` (src/lib.rs:2): expansion changed: `derive PartialEq` (crate core): added operand `&& self.z == other.z` at `k::<Pt as ::core::cmp::PartialEq>::eq/tail` [semantics]; the input of the call changes
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 1 (own tokens 1); groups 0; added 1; removed 0; moved 0; copied 0
+  changed lines by unit: added 1; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 2 statements (add 2); lines: new 0, removed 0, changed -0 +2, moved 0, copied 0
+flags: none
+
+contents:
+step "Add the axis z to Pt, and say what Pt is."
+  [1] add comment "// A point of the plane." before { #[derive(PartialEq)] }  (no own lines)
+  [2] add { pub z: u32 }  (changed -0 +2)
+
+step "Add the axis z to Pt, and say what Pt is."
+  [1] add comment "// A point of the plane." before { #[derive(PartialEq)] }
+  [2] add { pub z: u32 }
+      src/lib.rs:1-5 -> 1-7 struct Pt
+      +    1  // A point of the plane.
+           2  #[derive(PartialEq)]
+           3  pub struct Pt {
+           4      pub x: u32,
+           5      pub y: u32,
+      +    6      pub z: u32,
+           7  }
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 2 statements (add 2); lines: new 0, removed 0, changed -0 +2, moved 0, copied 0
+  flags: none
+  contents:
+  step "Add the axis z to Pt, and say what Pt is."
+    [1] add comment "// A point of the plane." before { #[derive(PartialEq)] }  (no own lines)
+    [2] add { pub z: u32 }  (changed -0 +2)
+  remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] no code: no pair of the statement is in Rust code
+    [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `<k::Pt as core::cmp::PartialEq>::eq` (src/lib.rs:2): graph changes: +1 branch, +3 arrows, −1 arrow; no edit in the body; MIR changes; the expansion of derive `PartialEq` changes (semilla expand src/lib.rs:2 --step 0)
+              + branch `PartialEq: pub y: u32` (src/lib.rs:2)
+              + arrow branch `PartialEq: pub y: u32` (src/lib.rs:2) → return (src/lib.rs:2) (false)
+              + arrow branch `PartialEq: pub y: u32` (src/lib.rs:2) → return (src/lib.rs:2) (true)
+              + arrow branch `PartialEq: pub x: u32` (src/lib.rs:2) → branch `PartialEq: pub y: u32` (src/lib.rs:2) (true)
+              − arrow branch `PartialEq: pub x: u32` (src/lib.rs:-1) → return (src/lib.rs:-1) (true)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+        expansion changed `derive `PartialEq`` (src/lib.rs:2): added operand `&& self.z == other.z` at `k::<Pt as ::core::cmp::PartialEq>::eq/tail` [semantics]
+  map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 2 proposed by Semilla (2 statements)
-=== positions
-◆ f2 replace (Semilla; R90.3-2, no changed node (the fact of today)): comment in `src/lib.rs`: added `// A point of the plane.` [docs · no code]
-    lines: src/lib.rs:1
-◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies; 2 nodes): field `k::Pt.z` added: `u32` (the public API can change: a different crate can use the item) [added · code different]
-    lines: src/lib.rs:6
+result: accepted · 1 step · 2 statements
+
+~ workspace   (2 other)
+└─ ~ crate k   (2 other)
+   ├─ ~ struct Pt
+   └─ + field Pt.z
+

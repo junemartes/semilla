@@ -1,4 +1,5 @@
 note: design 125 (R125-1): a `for` loop that goes away gives a removed drop of the loop variable and of the loop iterator
+command: verify
 === both Cargo.toml
 [package]
 name = "depot"
@@ -33,79 +34,175 @@ fn write(out: &mut Vec<String>, text: &str) -> Result<(), String> {
     out.push(text.to_string());
     Ok(())
 }
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "Read the names with next into one buffer, in place of a for loop." {
+    in fn emit {
+        replace { names: Box<dyn Iterator<Item = String>> } => { mut names: Box<dyn Iterator<Item = String>> }
+        replace { for name in names { write(out, &name)?; } Ok(()) } => { let mut buf = String::new(); loop { buf.clear(); match names.next() { Some(name) => buf.push_str(&name), None => return Ok(()), } write(out, &buf)?; } }
+    }
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
-    MIR changes with no claim: `depot::emit` (src/lib.rs:1): the signature changes (`fn emit (names : Box < dyn Iterator < Item = String > > , out : & mut Vec < String >) -> Result < () , String >` → `fn emit (mut names : Box < dyn Iterator < Item = String > > , out : & mut Vec < String >) -> Result… (180 characters more; `semilla expand --step 0` shows the full line) …t)] fn emit_change() -> bool { … }` or `#[different(depot::emit)] fn emit_different() -> bool { … }`
-  changed lines: 13; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 13; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 13 (5 statements); no proposal: 0 (0 hunks); changed nodes: 5 in 5 entries, 5 real edits, 0 not mapped; control-flow changes: 42 in entries (10 implicit), 0 in the section of R92.4-1
-  real edits:
-  item `depot::emit`:
-  ◆ f2 replace (Semilla; R90.2-2, 10 changed MIR elements): deleted statement `for name in names { write(out, &name)?; }` at `depot::emit/S0` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a body that Semilla pairs with low confidence: 17 of the 25 control-flow points of `depot::emit` have no pair (the limit: more than 1 of 2); to confirm it: `s.deleted_in(before::depot::emit, "for name in names { write(out, &name)?; }", "");`
-      affected bodies: depot::emit (with 4 other edits of this body)
-      graph: −1 for (`names`), −4 drops, −1 try (`write(out, &name)?`, implicit), −10 arrows (3 implicit)
-      control flow: − for `names` (src/lib.rs:-2): done → drop `iter: alloc::boxed::Box<dyn core::iter::traits::iterator::Iterator<Item = alloc::string::String>>`, next → call `<String as Deref>::deref`
-      control flow: − drop `iter: alloc::boxed::Box<dyn core::iter::traits::iterator::Iterator<Item = alloc::string::String>>` (src/lib.rs:-4): → return
-      control flow: − try `write(out, &name)?` (src/lib.rs:-3): continue → drop `name: alloc::string::String`, exit → drop `name: alloc::string::String`
-      control flow: … 4 more (semilla expand --step 0)
-      equivalence: no result alone (the body has 2 edits; the edit adds or removes a node); the body: MIR changes
-  ◆ f3 add (Semilla; R90.2-3, 1 new MIR element): added `let` `let mut buf = String::new();` at `depot::emit/S0` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a body that Semilla pairs with low confidence: 17 of the 25 control-flow points of `depot::emit` have no pair (the limit: more than 1 of 2); to confirm it: `s.inserted_in(after::depot::emit, "let mut buf = String::new();", "");`
-      affected bodies: depot::emit (with 4 other edits of this body)
-      graph: +1 call (`String::new`), +2 arrows
-      control flow: + call `String::new` (src/lib.rs:2): return → loop `loop`
-      control flow: + arrow entry (src/lib.rs:1) → call `String::new` (src/lib.rs:2)
-      equivalence: no result alone (the body has 2 edits; the edit adds or removes a node); the body: MIR changes
-  ◆ f4 add (Semilla; R90.2-3, 4 new MIR elements): added loop [1] at `depot::emit/S1` [semantics · code different]
-        [1] loop {
-                buf.clear();
-                match names.next() {
-                    Some(name) => buf.push_str(&name),
-                    None => return Ok(()),
-                }
-                write(out, &buf)?;
-            }
-      proposed by Semilla, not confirmed by the agent: a body that Semilla pairs with low confidence: 17 of the 25 control-flow points of `depot::emit` have no pair (the limit: more than 1 of 2); to confirm it: `s.inserted_in(after::depot::emit, "loop { buf.clear(); match names.next() { Some(name) => buf.push_str(&name), None => return Ok(()), } write(out, &buf)?; }", "");`
-      affected bodies: depot::emit (with 4 other edits of this body)
-      graph: +1 loop (`loop`), +4 calls (1 implicit), +1 branch (`names.next()`), +1 drop (`name: alloc::string::String`), +1 try (`write(out, &buf)?`, implicit), +11 arrows (4 implicit)
-      control flow: + loop `loop` (src/lib.rs:3): → call `String::clear`
-      control flow: + call `String::clear` (src/lib.rs:4): return → call `iter::<impl Iterator for Box<dyn Iterator<Item = String>>>::next`
-      control flow: + call `iter::<impl Iterator for Box<dyn Iterator<Item = String>>>::next` (src/lib.rs:5): return → branch `names.next()`
-      control flow: … 6 more (semilla expand --step 0)
-      equivalence: no result alone (the body has 2 edits; the edit adds or removes a node); the body: MIR changes
-  ◆ f5 replace (Semilla; R90.2-2, 2 changed MIR elements): deleted statement `Ok(())` at `depot::emit/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a body that Semilla pairs with low confidence: 17 of the 25 control-flow points of `depot::emit` have no pair (the limit: more than 1 of 2); to confirm it: `s.deleted_in(before::depot::emit, "Ok(())", "");`
-      affected bodies: depot::emit (with 4 other edits of this body)
-      graph: no graph change of its own
-      equivalence: no result alone (the body has 2 edits; the edit adds or removes a node); the body: MIR changes
-  ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): parameter of `depot::emit` `names: Box<dyn Iterator<Item = String>>` → `mut names: Box<dyn Iterator<Item = String>>` (the public API can change: a different crate can use the item) [declaration · code different]
-      proposed by Semilla, not confirmed by the agent: a body that Semilla pairs with low confidence: 17 of the 25 control-flow points of `depot::emit` have no pair (the limit: more than 1 of 2); to confirm it: `s.head_changed(after::depot::emit, "… (names …", "… (mut names …", "");`
-      affected bodies: depot::emit (with 4 other edits of this body)
-      through: `depot::emit` (1 body)
-      graph: +2 drops, +2 arrows
-      control flow: + drop `buf: alloc::string::String` (src/lib.rs:11): → drop `names: alloc::boxed::Box<dyn core::iter::traits::iterator::Iterator<Item = alloc::string::String>>`
-      control flow: + drop `names: alloc::boxed::Box<dyn core::iter::traits::iterator::Iterator<Item = alloc::string::String>>` (src/lib.rs:11): → return
-      equivalence: equivalent alone (proved by equal MIR); the body: MIR changes
-      ! public API: the compare does not cover the code of a different crate
-  cover: each of the 13 changed line(s) is in a fact
-  map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
-  control flow: 1 body
-    depot::emit (src/lib.rs:1): graph changes: +1 branch, +5 calls, +3 drops, +1 loop, +1 try, −4 drops, −1 for, −1 try, +15 arrows, −10 arrows; MIR changes
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 2 (own tokens 1); groups 1 (2 to 2); added 0; removed 0; moved 0; copied 0
+  changed lines by unit: group 13, one to one 2; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 2 statements (replace 2); lines: new 0, removed 0, changed -4 +9, moved 0, copied 0
+flags: none
+
+contents:
+step "Read the names with next into one buffer, in place of a for loop."
+  [1] replace { names: Box<dyn Iterator<Item = String>> } => { mut names: Box<dyn Iter …  (changed -1 +1)
+  [2] replace { for name in names { write(out, &name)?; } Ok(()) } => { let mut buf =  …  (changed -3 +8)
+
+step "Read the names with next into one buffer, in place of a for loop."
+  in fn emit
+    [1] replace { names: Box<dyn Iterator<Item = String>> } => { mut names: Box<dyn Iterator<Item = String>>
+        }
+        src/lib.rs:1 -> 1 fn emit
+        -    1  pub fn emit(names: Box<dyn Iterator<Item = String>>, out: &mut Vec<String>) -> Result<(), String> {
+        +    1  pub fn emit(mut names: Box<dyn Iterator<Item = String>>, out: &mut Vec<String>) -> Result<(), String> {
+    [2] replace { for name in names { write(out, &name)?; } Ok(()) } => { let mut buf = String::new(); loop
+        { buf.clear(); match names.next() { Some(name) => buf.push_str(&name), None => return Ok(()), }
+        write(out, &buf)?; } }
+        src/lib.rs:2-5 -> 2-10 fn emit
+        -    2  for name in names {
+        -    3      write(out, &name)?;
+        +    2  let mut buf = String::new();
+        +    3  loop {
+        +    4      buf.clear();
+        +    5      match names.next() {
+        +    6          Some(name) => buf.push_str(&name),
+        +    7          None => return Ok(()),
+             8      }
+        -    5  Ok(())
+        +    9      write(out, &buf)?;
+        +   10  }
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 2 statements (replace 2); lines: new 0, removed 0, changed -4 +9, moved 0, copied 0
+  flags: none
+  contents:
+  step "Read the names with next into one buffer, in place of a for loop."
+    [1] replace { names: Box<dyn Iterator<Item = String>> } => { mut names: Box<dyn Iter …  (changed -1 +1)
+    [2] replace { for name in names { write(out, &name)?; } Ok(()) } => { let mut buf =  …  (changed -3 +8)
+  remaining diff: 0 hunk(s), 0 of 13 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `depot::emit` (src/lib.rs:1): graph changes: +1 branch, +5 calls, +3 drops, +1 loop, +1 try, −4 drops, −1 for, −1 try, +15 arrows, −10 arrows; MIR changes
+              + call `alloc::string::String::new` (src/lib.rs:2)
+              + arrow call `alloc::string::String::new` (src/lib.rs:2) → loop `loop` (src/lib.rs:3) (return)
+              + loop `loop` (src/lib.rs:3)
+              + arrow loop `loop` (src/lib.rs:3) → call `alloc::string::String::clear` (src/lib.rs:4)
+              + call `alloc::string::String::clear` (src/lib.rs:4)
+              + arrow call `alloc::string::String::clear` (src/lib.rs:4) → call `alloc::boxed::iter::<impl core::iter::traits::iterator::Iterator for alloc::boxed::Box<dyn core::iter::traits::iterator::Iterator<Item = alloc::string::String>>>::next` (src/lib.rs:5) (return)
+              + call `alloc::boxed::iter::<impl core::iter::traits::iterator::Iterator for alloc::boxed::Box<dyn core::iter::traits::iterator::Iterator<Item = alloc::string::String>>>::next` (src/lib.rs:5)
+              + arrow call `alloc::boxed::iter::<impl core::iter::traits::iterator::Iterator for alloc::boxed::Box<dyn core::iter::traits::iterator::Iterator<Item = alloc::string::String>>>::next` (src/lib.rs:5) → branch `names.next()` (src/lib.rs:5) (return)
+              + branch `names.next()` (src/lib.rs:5)
+              + arrow branch `names.next()` (src/lib.rs:5) → drop `buf: alloc::string::String` (src/lib.rs:11) (core::option::Option::None)
+              + arrow branch `names.next()` (src/lib.rs:5) → call `<alloc::string::String as core::ops::deref::Deref>::deref` (src/lib.rs:6) (core::option::Option::Some)
+              + drop `buf: alloc::string::String` (src/lib.rs:11)
+              + arrow drop `buf: alloc::string::String` (src/lib.rs:11) → drop `names: alloc::boxed::Box<dyn core::iter::traits::iterator::Iterator<Item = alloc::string::String>>` (src/lib.rs:11)
+              + call `<alloc::string::String as core::ops::deref::Deref>::deref` (src/lib.rs:6)
+              + arrow call `<alloc::string::String as core::ops::deref::Deref>::deref` (src/lib.rs:6) → call `alloc::string::String::push_str` (src/lib.rs:6) (return)
+              + drop `names: alloc::boxed::Box<dyn core::iter::traits::iterator::Iterator<Item = alloc::string::String>>` (src/lib.rs:11)
+              + arrow drop `names: alloc::boxed::Box<dyn core::iter::traits::iterator::Iterator<Item = alloc::string::String>>` (src/lib.rs:11) → return (src/lib.rs:11)
+              + call `alloc::string::String::push_str` (src/lib.rs:6)
+              + arrow call `alloc::string::String::push_str` (src/lib.rs:6) → drop `name: alloc::string::String` (src/lib.rs:6) (return)
+              + drop `name: alloc::string::String` (src/lib.rs:6)
+              + arrow drop `name: alloc::string::String` (src/lib.rs:6) → call `<alloc::string::String as core::ops::deref::Deref>::deref` (src/lib.rs:9)
+              + try `write(out, &buf)?` (src/lib.rs:9); callees `<core::result::Result<(), alloc::string::String> as core::ops::try_trait::FromResidual<core::result::Result<!, alloc::string::String>>>::from_residual`, `<core::result::Result<(), alloc::string::String> as core::ops::try_trait::Try>::branch`
+              + arrow try `write(out, &buf)?` (src/lib.rs:9) → loop `loop` (src/lib.rs:3) (continue)
+              + arrow try `write(out, &buf)?` (src/lib.rs:9) → drop `buf: alloc::string::String` (src/lib.rs:11) (exit)
+              − for `names` (src/lib.rs:-2); callees `<alloc::boxed::Box<dyn core::iter::traits::iterator::Iterator<Item = alloc::string::String>> as core::iter::traits::collect::IntoIterator>::into_iter`, `alloc::boxed::iter::<impl core::iter::traits::iterator::Iterator for alloc::boxed::Box<dyn core::iter::traits::iterator::Iterator<Item = alloc::string::String>>>::next`
+              − arrow for `names` (src/lib.rs:-2) → drop `iter: alloc::boxed::Box<dyn core::iter::traits::iterator::Iterator<Item = alloc::string::String>>` (src/lib.rs:-4) (done)
+              − arrow for `names` (src/lib.rs:-2) → call `<alloc::string::String as core::ops::deref::Deref>::deref` (src/lib.rs:-3) (next)
+              − drop `iter: alloc::boxed::Box<dyn core::iter::traits::iterator::Iterator<Item = alloc::string::String>>` (src/lib.rs:-4)
+              − arrow drop `iter: alloc::boxed::Box<dyn core::iter::traits::iterator::Iterator<Item = alloc::string::String>>` (src/lib.rs:-4) → return (src/lib.rs:-6)
+              − try `write(out, &name)?` (src/lib.rs:-3); callees `<core::result::Result<(), alloc::string::String> as core::ops::try_trait::FromResidual<core::result::Result<!, alloc::string::String>>>::from_residual`, `<core::result::Result<(), alloc::string::String> as core::ops::try_trait::Try>::branch`
+              − arrow try `write(out, &name)?` (src/lib.rs:-3) → drop `name: alloc::string::String` (src/lib.rs:-4) (continue)
+              − arrow try `write(out, &name)?` (src/lib.rs:-3) → drop `name: alloc::string::String` (src/lib.rs:-4) (exit)
+              − drop `name: alloc::string::String` (src/lib.rs:-4)
+              − arrow drop `name: alloc::string::String` (src/lib.rs:-4) → for `names` (src/lib.rs:-2)
+              − drop `name: alloc::string::String` (src/lib.rs:-4)
+              − arrow drop `name: alloc::string::String` (src/lib.rs:-4) → drop `iter: alloc::boxed::Box<dyn core::iter::traits::iterator::Iterator<Item = alloc::string::String>>` (src/lib.rs:-4)
+              − drop `iter: alloc::boxed::Box<dyn core::iter::traits::iterator::Iterator<Item = alloc::string::String>>` (src/lib.rs:-4)
+              − arrow drop `iter: alloc::boxed::Box<dyn core::iter::traits::iterator::Iterator<Item = alloc::string::String>>` (src/lib.rs:-4) → return (src/lib.rs:-6)
+              + arrow entry (src/lib.rs:1) → call `alloc::string::String::new` (src/lib.rs:2)
+              + arrow call `depot::write` (src/lib.rs:9) → try `write(out, &buf)?` (src/lib.rs:9) (return)
+              − arrow entry (src/lib.rs:-1) → for `names` (src/lib.rs:-2)
+              − arrow call `depot::write` (src/lib.rs:-3) → try `write(out, &name)?` (src/lib.rs:-3) (return)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+    [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `depot::emit` (src/lib.rs:1): graph changes: +1 branch, +5 calls, +3 drops, +1 loop, +1 try, −4 drops, −1 for, −1 try, +15 arrows, −10 arrows; MIR changes
+              + call `alloc::string::String::new` (src/lib.rs:2)
+              + arrow call `alloc::string::String::new` (src/lib.rs:2) → loop `loop` (src/lib.rs:3) (return)
+              + loop `loop` (src/lib.rs:3)
+              + arrow loop `loop` (src/lib.rs:3) → call `alloc::string::String::clear` (src/lib.rs:4)
+              + call `alloc::string::String::clear` (src/lib.rs:4)
+              + arrow call `alloc::string::String::clear` (src/lib.rs:4) → call `alloc::boxed::iter::<impl core::iter::traits::iterator::Iterator for alloc::boxed::Box<dyn core::iter::traits::iterator::Iterator<Item = alloc::string::String>>>::next` (src/lib.rs:5) (return)
+              + call `alloc::boxed::iter::<impl core::iter::traits::iterator::Iterator for alloc::boxed::Box<dyn core::iter::traits::iterator::Iterator<Item = alloc::string::String>>>::next` (src/lib.rs:5)
+              + arrow call `alloc::boxed::iter::<impl core::iter::traits::iterator::Iterator for alloc::boxed::Box<dyn core::iter::traits::iterator::Iterator<Item = alloc::string::String>>>::next` (src/lib.rs:5) → branch `names.next()` (src/lib.rs:5) (return)
+              + branch `names.next()` (src/lib.rs:5)
+              + arrow branch `names.next()` (src/lib.rs:5) → drop `buf: alloc::string::String` (src/lib.rs:11) (core::option::Option::None)
+              + arrow branch `names.next()` (src/lib.rs:5) → call `<alloc::string::String as core::ops::deref::Deref>::deref` (src/lib.rs:6) (core::option::Option::Some)
+              + drop `buf: alloc::string::String` (src/lib.rs:11)
+              + arrow drop `buf: alloc::string::String` (src/lib.rs:11) → drop `names: alloc::boxed::Box<dyn core::iter::traits::iterator::Iterator<Item = alloc::string::String>>` (src/lib.rs:11)
+              + call `<alloc::string::String as core::ops::deref::Deref>::deref` (src/lib.rs:6)
+              + arrow call `<alloc::string::String as core::ops::deref::Deref>::deref` (src/lib.rs:6) → call `alloc::string::String::push_str` (src/lib.rs:6) (return)
+              + drop `names: alloc::boxed::Box<dyn core::iter::traits::iterator::Iterator<Item = alloc::string::String>>` (src/lib.rs:11)
+              + arrow drop `names: alloc::boxed::Box<dyn core::iter::traits::iterator::Iterator<Item = alloc::string::String>>` (src/lib.rs:11) → return (src/lib.rs:11)
+              + call `alloc::string::String::push_str` (src/lib.rs:6)
+              + arrow call `alloc::string::String::push_str` (src/lib.rs:6) → drop `name: alloc::string::String` (src/lib.rs:6) (return)
+              + drop `name: alloc::string::String` (src/lib.rs:6)
+              + arrow drop `name: alloc::string::String` (src/lib.rs:6) → call `<alloc::string::String as core::ops::deref::Deref>::deref` (src/lib.rs:9)
+              + try `write(out, &buf)?` (src/lib.rs:9); callees `<core::result::Result<(), alloc::string::String> as core::ops::try_trait::FromResidual<core::result::Result<!, alloc::string::String>>>::from_residual`, `<core::result::Result<(), alloc::string::String> as core::ops::try_trait::Try>::branch`
+              + arrow try `write(out, &buf)?` (src/lib.rs:9) → loop `loop` (src/lib.rs:3) (continue)
+              + arrow try `write(out, &buf)?` (src/lib.rs:9) → drop `buf: alloc::string::String` (src/lib.rs:11) (exit)
+              − for `names` (src/lib.rs:-2); callees `<alloc::boxed::Box<dyn core::iter::traits::iterator::Iterator<Item = alloc::string::String>> as core::iter::traits::collect::IntoIterator>::into_iter`, `alloc::boxed::iter::<impl core::iter::traits::iterator::Iterator for alloc::boxed::Box<dyn core::iter::traits::iterator::Iterator<Item = alloc::string::String>>>::next`
+              − arrow for `names` (src/lib.rs:-2) → drop `iter: alloc::boxed::Box<dyn core::iter::traits::iterator::Iterator<Item = alloc::string::String>>` (src/lib.rs:-4) (done)
+              − arrow for `names` (src/lib.rs:-2) → call `<alloc::string::String as core::ops::deref::Deref>::deref` (src/lib.rs:-3) (next)
+              − drop `iter: alloc::boxed::Box<dyn core::iter::traits::iterator::Iterator<Item = alloc::string::String>>` (src/lib.rs:-4)
+              − arrow drop `iter: alloc::boxed::Box<dyn core::iter::traits::iterator::Iterator<Item = alloc::string::String>>` (src/lib.rs:-4) → return (src/lib.rs:-6)
+              − try `write(out, &name)?` (src/lib.rs:-3); callees `<core::result::Result<(), alloc::string::String> as core::ops::try_trait::FromResidual<core::result::Result<!, alloc::string::String>>>::from_residual`, `<core::result::Result<(), alloc::string::String> as core::ops::try_trait::Try>::branch`
+              − arrow try `write(out, &name)?` (src/lib.rs:-3) → drop `name: alloc::string::String` (src/lib.rs:-4) (continue)
+              − arrow try `write(out, &name)?` (src/lib.rs:-3) → drop `name: alloc::string::String` (src/lib.rs:-4) (exit)
+              − drop `name: alloc::string::String` (src/lib.rs:-4)
+              − arrow drop `name: alloc::string::String` (src/lib.rs:-4) → for `names` (src/lib.rs:-2)
+              − drop `name: alloc::string::String` (src/lib.rs:-4)
+              − arrow drop `name: alloc::string::String` (src/lib.rs:-4) → drop `iter: alloc::boxed::Box<dyn core::iter::traits::iterator::Iterator<Item = alloc::string::String>>` (src/lib.rs:-4)
+              − drop `iter: alloc::boxed::Box<dyn core::iter::traits::iterator::Iterator<Item = alloc::string::String>>` (src/lib.rs:-4)
+              − arrow drop `iter: alloc::boxed::Box<dyn core::iter::traits::iterator::Iterator<Item = alloc::string::String>>` (src/lib.rs:-4) → return (src/lib.rs:-6)
+              + arrow entry (src/lib.rs:1) → call `alloc::string::String::new` (src/lib.rs:2)
+              + arrow call `depot::write` (src/lib.rs:9) → try `write(out, &buf)?` (src/lib.rs:9) (return)
+              − arrow entry (src/lib.rs:-1) → for `names` (src/lib.rs:-2)
+              − arrow call `depot::write` (src/lib.rs:-3) → try `write(out, &name)?` (src/lib.rs:-3) (return)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+  map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 13 changed line(s) with no proposal; 13 proposed by Semilla (5 statements)
-=== positions
-◆ f2 replace (Semilla; R90.2-2, 10 changed MIR elements): deleted statement `for name in names { write(out, &name)?; }` at `depot::emit/S0` [semantics · code different]
-    lines: src/lib.rs:-2-3
-◆ f3 add (Semilla; R90.2-3, 1 new MIR element): added `let` `let mut buf = String::new();` at `depot::emit/S0` [semantics · code different]
-    lines: src/lib.rs:2
-◆ f4 add (Semilla; R90.2-3, 4 new MIR elements): added loop [1] at `depot::emit/S1` [semantics · code different]
-    lines: src/lib.rs:3-9
-◆ f5 replace (Semilla; R90.2-2, 2 changed MIR elements): deleted statement `Ok(())` at `depot::emit/tail` [semantics · code different]
-    lines: src/lib.rs:-5
-◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): parameter of `depot::emit` `names: Box<dyn Iterator<Item = String>>` → `mut names: Box<dyn Iterator<Item = String>>` (the public API can change: a different crate can use the item) [declaration · code different]
-    lines: src/lib.rs:1, src/lib.rs:-1
+result: accepted · 1 step · 2 statements
+
+~ workspace   (4 other)
+└─ ~ crate depot   (4 other)
+   └─ ~ fn emit   (4 other)
+      ├─ ~ sig: fn emit (mut names : Box < dyn Iterator < Item = …   (1 other)
+      │  └─ ~ param[names]: mut names : Box < dyn Iterator < Item = String > >
+      ├─ − S0: for name in names { write (out , & name) ? ; }
+      ├─ + S1: loop { buf . clear () ; match names . next () { S…
+      └─ − tail: Ok (())
+

@@ -1,5 +1,6 @@
 note: a changed macro changes the graph of a body with no edit: the line ends with `no edit in the body`
 rule+: R60.3-6
+command: verify
 === both Cargo.toml
 [package]
 name = "depot"
@@ -34,39 +35,65 @@ pub fn limit(v: u32) -> u32 {
     guard!(v);
     v
 }
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "Make the macro return 5 for the value 5." {
+    add { if $v == 5 { return 5; } } after { if $$v > 9 { return 0; } }
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
-    MIR changes with no claim: `depot::limit` (src/lib.rs:12): the full compare: `#[same(depot::limit)] fn limit_same() {}`; a difference: `#[change(depot::limit)] fn limit_change(v: u32) -> bool { … }` or `#[different(depot::limit)] fn limit_different() -> bool { … }`
-  changed lines: 3; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 3; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 3 (1 statement); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 3 open difference(s) (R119-10); changed nodes: 1 in 1 entries, 0 real edits, 0 not mapped; control-flow changes: 5 in entries (0 implicit), 0 in the section of R92.4-1
-  syntax only:
-  item `depot::guard!`:
-  ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): changed macro `guard`: `macro_rules! guard { ($v:expr) => { if $v > 9 { return 0; } }; }` → [1] [declaration · code different]
-        [1] macro_rules! guard { ($v:expr) => { if $v > 9 { return 0; } if $v == 5 { return 5; } }; }
-      proposed by Semilla, not confirmed by the agent: syntax only (declaration), and Semilla did not compare its compiled code (`code different`); to confirm it: `s.new_construct("depot::guard!", "changed macro 'guard': 'macro_rules! guard { ($v:expr) => { if $v > 9 { return 0; } }; }' → ' macro_rules! guard { ($v:expr) => { if $v > 9 { return 0; } if $v == 5 { return 5; …", "");`
-      affected bodies: depot::limit
-      graph: +1 branch (`guard!(v): v == 5`), +3 arrows, −1 arrow
-      control flow: + branch `guard!(v): v == 5` (src/lib.rs:13): false → return, true → return
-      control flow: + arrow branch `guard!(v): v > 9` (src/lib.rs:13) → branch `guard!(v): v == 5` (src/lib.rs:13) (false)
-      control flow: − arrow branch `guard!(v): v > 9` (src/lib.rs:-10) → return (src/lib.rs:-12) (false)
-      expansion: `guard!(v)` at `depot::limit/S0` (src/lib.rs:13): expansion changed: added early exit `if v == 5 { return 5; }` at `expansion/S1` [semantics]
-      expanded code: open: a changed definition on its chain (`guard`: the `macro_rules!` definition at src/lib.rs:1 changes): (no node) → `if   v   ==  5` in the expanded code of `guard!` at src/lib.rs:13; a proposal, not a guarantee (R119-10)
-  cover: each of the 3 changed line(s) is in a fact
-  map check: 1 compiled difference(s): 0 direct, 1 indirect, 0 with no cause in the source; 0 mismatch(es)
-    indirect: `depot::limit` (src/lib.rs:12): possible cause f1 (the code of a changed macro definition; the expansion of a macro call)
-  control flow: 1 body
-    depot::limit (src/lib.rs:12): graph changes: +1 branch, +3 arrows, −1 arrow; no edit in the body; MIR changes; the expansion of `guard!(v)` changes (semilla expand src/lib.rs:13 --step 0)
-  expansions: 1 changed
-    `guard!(v)` at `depot::limit/S0` (src/lib.rs:13): expansion changed: `macro_rules! guard` (src/lib.rs:1): added early exit `if v == 5 { return 5; }` at `expansion/S1` [semantics]; from `macro_rules! guard` (src/lib.rs:1)
-  expanded code with no entry: open: a changed definition on its chain (`guard`: the `macro_rules!` definition at src/lib.rs:1 changes): `if   v   >  9` → (no node) in the expanded code of `guard!` at src/lib.rs:13; a proposal, not a guarantee (R119-10)
-  expanded code with no entry: open: a changed definition on its chain (`guard`: the `macro_rules!` definition at src/lib.rs:1 changes): (no node) → `if   v   >  9` in the expanded code of `guard!` at src/lib.rs:13; a proposal, not a guarantee (R119-10)
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 1 (own tokens 1); groups 0; added 0; removed 0; moved 0; copied 0
+  changed lines by unit: one to one 3; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 1 statements (add 1); lines: new 0, removed 0, changed -0 +3, moved 0, copied 0
+flags: none
+
+contents:
+step "Make the macro return 5 for the value 5."
+  [1] add { if $v == 5 { return 5; } } after { if $$v > 9 { return 0; } }  (changed -0 +3)
+
+step "Make the macro return 5 for the value 5."
+  [1] add { if $v == 5 { return 5; } } after { if $$v > 9 { return 0; } }
+      src/lib.rs:1-7 -> 1-10 macro guard
+           4              return 0;
+           5          }
+      +    6          if $v == 5 {
+      +    7              return 5;
+      +    8          }
+           9      };
+          10  }
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 1 statements (add 1); lines: new 0, removed 0, changed -0 +3, moved 0, copied 0
+  flags: none
+  contents:
+  step "Make the macro return 5 for the value 5."
+    [1] add { if $v == 5 { return 5; } } after { if $$v > 9 { return 0; } }  (changed -0 +3)
+  remaining diff: 0 hunk(s), 0 of 3 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] no body: no pair of the statement is in a body or holds one
+  map check: 1 compiled difference(s): 0 in a statement, 1 indirect, 0 with no cause in the source; 0 mismatch(es)
+    indirect: `depot::limit` (src/lib.rs:12): possible cause [1] (the code of a changed macro definition; the expansion of a macro call); graph changes: +1 branch, +3 arrows, −1 arrow; no edit in the body; MIR changes; the expansion of `guard!(v)` changes (semilla expand src/lib.rs:13 --step 0)
+    expansion changed ``guard!(v)`` (src/lib.rs:13): added early exit `if v == 5 { return 5; }` at `expansion/S1` [semantics]; no pair of a statement is at its place
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 3 changed line(s) with no proposal; 3 proposed by Semilla (1 statement)
-=== positions
-◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): changed macro `guard`: `macro_rules! guard { ($v:expr) => { if $v > 9 { return 0; } }; }` → [1] [declaration · code different]
-    lines: src/lib.rs:6-8
+result: accepted · 1 step · 1 statement
+
+~ workspace   (1 other)
+└─ ~ crate depot   (1 other)
+   └─ ~ macro guard!
+

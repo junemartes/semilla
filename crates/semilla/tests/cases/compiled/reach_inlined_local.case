@@ -1,6 +1,7 @@
 note: defect 1: the step changes `tier` and inlines a local in `cost`; `cost` has the same MIR but a changed callee, so it is not "equivalent"
 note: design 84: the step has no lines of the walk of the callers (R61.10-6 and R61.10-7 are removed); the case keeps the equal-MIR check of the bodies
 rule+: R61.10-1
+command: verify
 === both Cargo.toml
 [package]
 name = "shop"
@@ -31,41 +32,80 @@ pub fn tier(k: u8) -> u32 {
 pub fn cost(k: u8, n: u32) -> u32 {
     n * tier(k)
 }
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "Give the tier 1 the value 5, and use the tier directly in cost." {
+    replace { 1 => 4 } => { 1 => 5 }
+    inline let t
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
-    MIR changes with no claim: `shop::cost` (src/lib.rs:9): the same MIR text; a changed callee: `shop::tier`; the full compare: `#[same(shop::cost)] fn cost_same() {}`; a difference: `#[change(shop::cost)] fn cost_change(k: u8, n: u32) -> bool { … }` or `#[different(shop::cost)] fn cost_different() -> bool { … }`
-    MIR changes with no claim: `shop::tier` (src/lib.rs:1): the full compare: `#[same(shop::tier)] fn tier_same() {}`; a difference: `#[change(shop::tier)] fn tier_change(k: u8) -> bool { … }` or `#[different(shop::tier)] fn tier_different() -> bool { … }`
-  changed lines: 5; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 5; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 5 (2 statements); no proposal: 0 (0 hunks); changed nodes: 3 in 2 entries, 1 real edits, 0 not mapped; control-flow changes: 1 in entries (1 implicit, 1 explained by the check of a transformation), 0 in the section of R92.4-1
-  real edits:
-  item `shop::tier`:
-  ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `4` → `5` at `shop::tier/S0/arm[1].body` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.rewritten_in(after::shop::tier, || 4, || 5, "");`
-      affected bodies: shop::tier
-      graph: same graph (the edit keeps the control flow)
-      equivalence: MIR changes
-  transformations:
-  item `shop::cost`:
-  ◆ f1 inline (Semilla; R94.3-1, equal MIR after the normal form (the copy and move chains of a local); 2 nodes): inlined variable `t` = `tier(k)` (1 use) at `shop::cost/S0` [move · no compare]
-      proposed by Semilla, not confirmed by the agent: a inline whose check holds; pair chosen by Semilla: the inline that the check finds; to confirm it: `s.body_changed(after::shop::cost, "{ let t = … ; n * t }", "{ n * … }", "");`
-      graph: no change after the check: the equal MIR at `n0` explains 1 graph change(s)
-      equivalence: MIR changes: the same MIR text; a changed callee: `shop::tier`
-      note: no compare: the compare of the body of the entry gives MIR changes: the same MIR text; a changed callee: `shop::tier` (R123-2)
-  cover: each of the 5 changed line(s) is in a fact
-  map check: 2 compiled difference(s): 1 direct, 1 indirect, 0 with no cause in the source; 0 mismatch(es)
-    indirect: `shop::cost` (src/lib.rs:9): possible cause f2 (it calls a changed body)
-  control flow: 2 bodies
-    shop::cost (src/lib.rs:9): same structure: explained by f1 (1 graph change); MIR changes (the same MIR text; a changed callee: `shop::tier`)
-    shop::tier (src/lib.rs:1): same graph (the edit keeps the control flow); MIR changes
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 5 (own tokens 2); groups 0; added 0; removed 1; moved 0; copied 0
+  changed lines by unit: one to one 3, removed 1; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 2 statements (inline 1, replace 1); lines: new 0, removed 1, changed -2 +2, moved 0, copied 0
+flags: none
+
+contents:
+step "Give the tier 1 the value 5, and use the tier directly in cost."
+  [1] replace { 1 => 4 } => { 1 => 5 }  (changed -1 +1)
+  [2] inline let t  (removed 1, changed -1 +1)
+
+step "Give the tier 1 the value 5, and use the tier directly in cost."
+  [1] replace { 1 => 4 } => { 1 => 5 }
+      src/lib.rs:4 -> 4 fn tier
+      -    4  1 => 4,
+      +    4  1 => 5,
+  [2] inline let t
+      - src/lib.rs:10 fn cost
+      -   10  let t = tier(k);
+      src/lib.rs:11 -> 10 fn cost
+      -   11  n * t
+      +   10  n * tier(k)
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 2 statements (inline 1, replace 1); lines: new 0, removed 1, changed -2 +2, moved 0, copied 0
+  flags: none
+  contents:
+  step "Give the tier 1 the value 5, and use the tier directly in cost."
+    [1] replace { 1 => 4 } => { 1 => 5 }  (changed -1 +1)
+    [2] inline let t  (removed 1, changed -1 +1)
+  remaining diff: 0 hunk(s), 0 of 5 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `shop::tier` (src/lib.rs:1): same graph (the edit keeps the control flow); MIR changes
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+    [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `shop::cost` (src/lib.rs:9): same structure: explained by f1 (1 graph change); MIR changes (the same MIR text; a changed callee: `shop::tier`)
+            same structure: 1 changed check
+              ~ check `overflow: n * t` → `overflow: n * tier(k)` (src/lib.rs:-11, src/lib.rs:10)
+            equivalence (in dev): MIR changes: the same MIR text; a changed callee: `shop::tier`; no callee inlined; 0 solver queries; 0 ms
+  map check: 2 compiled difference(s): 2 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 5 changed line(s) with no proposal; 5 proposed by Semilla (2 statements)
-=== positions
-◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `4` → `5` at `shop::tier/S0/arm[1].body` [semantics · code different]
-    lines: src/lib.rs:4, src/lib.rs:-4
-◆ f1 inline (Semilla; R94.3-1, equal MIR after the normal form (the copy and move chains of a local); 2 nodes): inlined variable `t` = `tier(k)` (1 use) at `shop::cost/S0` [move · no compare]
-    lines: src/lib.rs:10, src/lib.rs:-10-11
+result: accepted · 1 step · 2 statements
+
+~ workspace   (3 other)
+└─ ~ crate shop   (3 other)
+   ├─ ~ fn cost   (2 other)
+   │  ├─ ~ tail: n * tier (k)   (1 other)
+   │  │  └─ ~ rhs: tier (k)   ⟦t⟧→⟦tier(k)⟧
+   │  └─ − S0: let t = tier (k) ;
+   └─ ~ fn tier   (1 other)
+      └─ ~ S0: match k { 0 => 2 , 1 => 5 , _ => 8 }   (1 other)
+         └─ ~ arm[1].body: 5   ⟦4⟧→⟦5⟧
+

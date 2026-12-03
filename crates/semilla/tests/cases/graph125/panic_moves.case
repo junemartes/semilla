@@ -1,4 +1,5 @@
 note: design 125 (R125-5): a panic call whose only difference is its place is not a changed panic call; a changed message or argument is one
+command: verify
 === both Cargo.toml
 [package]
 name = "depot"
@@ -45,62 +46,104 @@ mod tests {
         assert_eq!(super::next(4), 5);
     }
 }
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "Test next with a local base, and give the third check a longer message." {
+    in fn first {
+        add { let base = 10; } before { assert_eq!(super::next(1), 2); }
+        replace { assert_eq!(super::next(1), 2); } => { assert_eq!(super::next(base), 11); }
+        replace { "five" } => { "five and one" }
+    }
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
-    MIR changes with no claim: `depot::tests::first` (src/lib.rs:8): no template: test, bench, or example code (the intent crate links the libraries only, design 78)
-  changed lines: 5; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 5; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 5 (3 statements); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 2 open difference(s), 2 copied edit(s) (R119-10); changed nodes: 4 in 4 entries, 4 real edits, 0 not mapped; control-flow changes: 3 in entries (3 implicit), 0 in the section of R92.4-1
-  real edits:
-  item `depot::tests::first`:
-  ◆ f1 add (Semilla; R90.2-3, 1 new MIR element): added `let` `let base = 10;` at `depot::tests::first/S0` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: added code with no partner: a part of `depot::tests::first`; Semilla found no partner; to confirm it: `s.inserted_in(after::depot::tests::first, "let base = 10;", "");`
-      affected bodies: depot::tests::first (with 3 other edits of this body)
-      graph: no graph change of its own
-      equivalence: no result alone (the body has 4 edits; an edit of the fact adds or removes a node); the body: MIR changes
-  ◆ f2 replace (Semilla; R90.2-2, 3 changed MIR elements; the compiled code of this entry and of f3 shares a changed MIR element (R106.12-1)): changed expression `1` → `base` at `depot::tests::first/S0/args[0]/args[0]` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed condition (`assert_eq!(super::next(1), 2)` → `assert_eq!(super::next(base), 11)`, implicit)); to confirm it: `s.rewritten(|| assert_eq!(super::next(1), 2), || assert_eq!(super::next(base), 11), "");`
-      affected bodies: depot::tests::first (with 3 other edits of this body)
-      graph: same structure: 1 changed condition (`assert_eq!(super::next(1), 2)` → `assert_eq!(super::next(base), 11)`, implicit)
-      control flow: ~ branch `assert_eq!(super::next(1), 2)` → `assert_eq!(super::next(base), 11)` (src/lib.rs:-9, src/lib.rs:10)
-      equivalence: not checked alone (the variant with only this edit does not compile); the body: MIR changes
-      expansion: `assert_eq!(super::next(base), 11)` at `depot::tests::first/S1` (src/lib.rs:10): expansion changed: changed expression `1` → `base` at `expansion/S0/body/S0/scrutinee/elems[0]/operand/args[0]` [semantics]; changed literal `2` → `11` at `expansion/S0/body/S0/scrutinee/elems[1]/operand` [semantics] (also the change of f3)
-  ◆ f3 replace (Semilla; R90.2-2, 3 changed MIR elements; the compiled code of this entry and of f2 shares a changed MIR element (R106.12-1)): changed literal `2` → `11` at `depot::tests::first/S0/args[1]` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.rewritten(|| assert_eq!(super::next(1), 2), || assert_eq!(super::next(base), 11), "");`
-      affected bodies: depot::tests::first (with 3 other edits of this body)
-      graph: no graph change of its own
-      equivalence: MIR changes alone; the body: MIR changes
-  ◆ f4 replace (Semilla; R90.2-2, 2 changed MIR elements): changed literal `"five"` → `"five and one"` at `depot::tests::first/S2/args[2]` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed condition (`assert_eq!(super::next(5), 6, "five")` → `assert_eq!(super::next(5), 6, "five and one")`, implicit), 1 changed panic call (`assert_eq!(super::next(5), 6, "five")` → `assert_eq!(super::next(5), 6, "five and one")`, implicit))
-      to confirm it: `s.rewritten_in(after::depot::tests::first, || assert_eq!(super::next(5), 6, "five"), || assert_eq!(super::next(5), 6, "five and one"), "");`
-      affected bodies: depot::tests::first (with 3 other edits of this body)
-      graph: same structure: 1 changed condition (`assert_eq!(super::next(5), 6, "five")` → `assert_eq!(super::next(5), 6, "five and one")`, implicit), 1 changed panic call (`assert_eq!(super::next(5), 6, "five")` → `assert_eq!(super::next(5), 6, "five and one")`, implicit)
-      control flow: ~ branch `assert_eq!(super::next(5), 6, "five")` → `assert_eq!(super::next(5), 6, "five and one")` (src/lib.rs:-11, src/lib.rs:12)
-      control flow: ~ panic `assert_eq!(super::next(5), 6, "five")` → `assert_eq!(super::next(5), 6, "five and one")` (src/lib.rs:-11, src/lib.rs:12)
-      equivalence: MIR changes alone; the body: MIR changes
-      expansion: `assert_eq!(super::next(5), 6, "five and one")` at `depot::tests::first/S3` (src/lib.rs:12): expansion changed: changed literal `"five"` → `"five and one"` at `expansion/S0/body/S0/arm[0].body/S0/then/S1/args[3]/args[0]/args[0]` [semantics]
-      expanded code: open: it comes from f4, and no fact explains f4: `format_args!("five")` → `format_args!("five and one")` in the expanded code of `test!` at src/lib.rs:7 (R119-10)
-  cover: each of the 5 changed line(s) is in a fact
-  map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
-  control flow: 1 body
-    depot::tests::first (src/lib.rs:8): same structure: 2 changed conditions, 1 changed panic call; MIR changes
-  expansions: 3 changed, 4 equal
-    `assert_eq!(super::next(base), 11)` at `depot::tests::first/S1` (src/lib.rs:10): expansion changed: `macro assert_eq` (crate core): changed expression `1` → `base` at `expansion/S0/body/S0/scrutinee/elems[0]/operand/args[0]` [semantics]; changed literal `2` → `11` at `expansion/S0/body/S0/scrutinee/elems[1]/operand` [semantics]; the input of the call changes; the two calls are a pair by similarity (0.85)
-    `assert_eq!(super::next(5), 6, "five and one")` at `depot::tests::first/S3` (src/lib.rs:12): expansion changed: `macro assert_eq` (crate core): changed literal `"five"` → `"five and one"` at `expansion/S0/body/S0/arm[0].body/S0/then/S1/args[3]/args[0]/args[0]` [semantics]; the input of the call changes; the two calls are a pair by similarity (0.94)
-    `#[test]` at `depot::tests::second` (src/lib.rs:15): expansion changed: `attribute macro test` (crate core): only the context of the call changes: a value that the macro makes at the call (`#[test]`); the context of the call changes
-  expanded code with no entry: open: no source edit: the call moves from src/lib.rs:14 to src/lib.rs:15, and code that the compiler makes at a call can hold the place of the call (R119-13; chain: #[test] (crate `core`)): `pub static second : test ::TestDescAndFn  = … start_line :  15usize ,` → `pub static second : test ::TestDescAndFn  = … start_line :  16usize ,` in the expanded code of `test!` at src/lib.rs:15 (R119-10)
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 3 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 4 (own tokens 2); groups 0; added 1; removed 0; moved 0; copied 0
+  changed lines by unit: added 1, one to one 4; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 3 statements (add 1, replace 2); lines: new 1, removed 0, changed -2 +2, moved 0, copied 0
+flags: none
+
+contents:
+step "Test next with a local base, and give the third check a longer message."
+  [1] add { let base = 10; } before { assert_eq!(super::next(1), 2); }  (new 1)
+  [2] replace { assert_eq!(super::next(1), 2); } => { assert_eq!(super::next(base), 11 …  (changed -1 +1)
+  [3] replace { "five" } => { "five and one" }  (changed -1 +1)
+
+step "Test next with a local base, and give the third check a longer message."
+  in fn first
+    [1] add { let base = 10; } before { assert_eq!(super::next(1), 2); }
+        + src/lib.rs:9 mod tests > fn first
+        +    9  let base = 10;
+    [2] replace { assert_eq!(super::next(1), 2); } => { assert_eq!(super::next(base), 11); }
+        src/lib.rs:9 -> 10 mod tests > fn first
+        -    9  assert_eq!(super::next(1), 2);
+        +   10  assert_eq!(super::next(base), 11);
+    [3] replace { "five" } => { "five and one" }
+        src/lib.rs:11 -> 12 mod tests > fn first
+        -   11  assert_eq!(super::next(5), 6, "five");
+        +   12  assert_eq!(super::next(5), 6, "five and one");
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 3 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 3 statements (add 1, replace 2); lines: new 1, removed 0, changed -2 +2, moved 0, copied 0
+  flags: none
+  contents:
+  step "Test next with a local base, and give the third check a longer message."
+    [1] add { let base = 10; } before { assert_eq!(super::next(1), 2); }  (new 1)
+    [2] replace { assert_eq!(super::next(1), 2); } => { assert_eq!(super::next(base), 11 …  (changed -1 +1)
+    [3] replace { "five" } => { "five and one" }  (changed -1 +1)
+  remaining diff: 0 hunk(s), 0 of 5 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `depot::tests::first` (src/lib.rs:8): same structure: 2 changed conditions, 1 changed panic call; MIR changes
+              ~ branch `assert_eq!(super::next(1), 2)` → `assert_eq!(super::next(base), 11)` (src/lib.rs:-9, src/lib.rs:10)
+              ~ branch `assert_eq!(super::next(5), 6, "five")` → `assert_eq!(super::next(5), 6, "five and one")` (src/lib.rs:-11, src/lib.rs:12)
+              ~ panic `assert_eq!(super::next(5), 6, "five")` → `assert_eq!(super::next(5), 6, "five and one")` (src/lib.rs:-11, src/lib.rs:12)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+        expansion changed ``#[test]`` (src/lib.rs:15): only the context of the call changes: a value that the macro makes at the call (`#[test]`)
+    [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `depot::tests::first` (src/lib.rs:8): same structure: 2 changed conditions, 1 changed panic call; MIR changes
+              ~ branch `assert_eq!(super::next(1), 2)` → `assert_eq!(super::next(base), 11)` (src/lib.rs:-9, src/lib.rs:10)
+              ~ branch `assert_eq!(super::next(5), 6, "five")` → `assert_eq!(super::next(5), 6, "five and one")` (src/lib.rs:-11, src/lib.rs:12)
+              ~ panic `assert_eq!(super::next(5), 6, "five")` → `assert_eq!(super::next(5), 6, "five and one")` (src/lib.rs:-11, src/lib.rs:12)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+        expansion changed ``assert_eq!(super::next(base), 11)`` (src/lib.rs:10): changed expression `1` → `base` at `expansion/S0/body/S0/scrutinee/elems[0]/operand/args[0]` [semantics]; changed literal `2` → `11` at `expansion/S0/body/S0/scrutinee/elems[1]/operand` [semantics]
+        expansion changed ``#[test]`` (src/lib.rs:15): only the context of the call changes: a value that the macro makes at the call (`#[test]`)
+    [3] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `depot::tests::first` (src/lib.rs:8): same structure: 2 changed conditions, 1 changed panic call; MIR changes
+              ~ branch `assert_eq!(super::next(1), 2)` → `assert_eq!(super::next(base), 11)` (src/lib.rs:-9, src/lib.rs:10)
+              ~ branch `assert_eq!(super::next(5), 6, "five")` → `assert_eq!(super::next(5), 6, "five and one")` (src/lib.rs:-11, src/lib.rs:12)
+              ~ panic `assert_eq!(super::next(5), 6, "five")` → `assert_eq!(super::next(5), 6, "five and one")` (src/lib.rs:-11, src/lib.rs:12)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+        expansion changed ``assert_eq!(super::next(5), 6, "five and one")`` (src/lib.rs:12): changed literal `"five"` → `"five and one"` at `expansion/S0/body/S0/arm[0].body/S0/then/S1/args[3]/args[0]/args[0]` [semantics]
+        expansion changed ``#[test]`` (src/lib.rs:15): only the context of the call changes: a value that the macro makes at the call (`#[test]`)
+  map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 5 changed line(s) with no proposal; 5 proposed by Semilla (3 statements)
-=== positions
-◆ f1 add (Semilla; R90.2-3, 1 new MIR element): added `let` `let base = 10;` at `depot::tests::first/S0` [semantics · code different]
-    lines: src/lib.rs:9
-◆ f2 replace (Semilla; R90.2-2, 3 changed MIR elements; the compiled code of this entry and of f3 shares a changed MIR element (R106.12-1)): changed expression `1` → `base` at `depot::tests::first/S0/args[0]/args[0]` [semantics · code different]
-    lines: src/lib.rs:10, src/lib.rs:-9
-◆ f3 replace (Semilla; R90.2-2, 3 changed MIR elements; the compiled code of this entry and of f2 shares a changed MIR element (R106.12-1)): changed literal `2` → `11` at `depot::tests::first/S0/args[1]` [semantics · code different]
-    lines: src/lib.rs:10, src/lib.rs:-9
-◆ f4 replace (Semilla; R90.2-2, 2 changed MIR elements): changed literal `"five"` → `"five and one"` at `depot::tests::first/S2/args[2]` [semantics · code different]
-    lines: src/lib.rs:12, src/lib.rs:-11
+result: accepted · 1 step · 3 statements
+
+~ workspace   (4 other)
+└─ ~ crate depot   (4 other)
+   └─ ~ mod tests   (4 other)
+      └─ ~ fn first   (4 other)
+         ├─ + S0: let base = 10 ;
+         ├─ ~ S1: assert_eq ! (super :: next (base) , 11) ;   (2 other)
+         │  ├─ ~ args[0]: super :: next (base)   (1 other)
+         │  │  └─ ~ args[0]: base   ⟦1⟧→⟦base⟧
+         │  └─ ~ args[1]: 11   ⟦2⟧→⟦11⟧
+         └─ ~ S3: assert_eq ! (super :: next (5) , 6 , "five and on… (`"five and on\u{2026}`)   (1 other)
+            └─ ~ args[2]: "five and one"   ⟦"five"⟧→⟦"five and one"⟧
+
