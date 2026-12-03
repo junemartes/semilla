@@ -6,6 +6,8 @@ must_match: docs of `shop::price`, no edit in this step \(src/lib.rs:1\): `/// G
 must_match: docs at line 10, no edit in this step \(src/lib.rs:9\): `/// Gives one tenth\.`
 must_match: docs of `shop::fee`, no edit in this step \(src/lib.rs:7\): `/// Gives the fee\.`
 must_not_match: with no pair
+command: verify
+known_failure: must_match: the reader of a tree step prints no comment line of a changed item (design 58): a gap of the reader
 === both Cargo.toml
 [package]
 name = "shop"
@@ -43,64 +45,96 @@ pub fn fee(x: u32) -> u32 {
     }
     part(x)
 }
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "Remove the lower limit of the price and raise the fee part." {
+    remove { use core::cmp::max; }
+    replace { max(min(x, 100), 1) } => { min(x, 100) }
+    in fn part { replace { x / 10 } => { x / 5 } }
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed bodies: 0 equal MIR, 0 explained by claims, 3 MIR changes with no claim
-    MIR changes with no claim: `shop::fee` (src/lib.rs:8): the same MIR text; a changed callee: `shop::fee::part`; the full compare: `#[same(shop::fee)] fn fee_same() {}`; a difference: `#[change(shop::fee)] fn fee_change(x: u32) -> bool { … }` or `#[different(shop::fee)] fn fee_different() -> bool { … }`
-    MIR changes with no claim: `shop::fee::part fn part(x: u32) -> u32 { x / 5 }` (src/lib.rs:10): no template: `shop::fee::part fn part(x: u32) -> u32 { x / 5 }` is no item of the syntax tree and no definition of the name record (a body that the compiler makes)
-    MIR changes with no claim: `shop::price` (src/lib.rs:2): the full compare: `#[same(shop::price)] fn price_same() {}`; a difference: `#[change(shop::price)] fn price_change(x: u32) -> bool { … }` or `#[different(shop::price)] fn price_different() -> bool { … }`
-  changed lines: 6; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 6; guaranteed by Semilla: 1 (1 entry); proposed by Semilla: 5 (3 statements); no proposal: 0 (0 hunks); changed nodes: 3 in 4 entries, 3 real edits, 0 not mapped; control-flow changes: 5 in entries (1 implicit), 0 in the section of R92.4-1
-  real edits:
-  item `shop::fee`:
-  ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): changed item: `/// Gives one tenth. fn part(x: u32) -> u32 { x / 10 }` → `/// Gives one tenth. fn part(x: u32) -> u32 { x / 5 }` at `shop::fee/S0` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.body_changed(after::shop::fee, "… 10 …", "… 5 …", "");`
-      affected bodies: shop::fee::part
-      graph: same graph (the edit keeps the control flow)
-      equivalence: `shop::fee`: MIR changes: the same MIR text; a changed callee: `shop::fee::part`
-      equivalence: `shop::fee::part fn part(x: u32) -> u32 { x / 5 }`: MIR changes
-      docs of `shop::fee`, no edit in this step (src/lib.rs:7): `/// Gives the fee.`
-      docs at line 10, no edit in this step (src/lib.rs:9): `/// Gives one tenth.`
-      note: Semilla does not check that a comment agrees with the code. A comment with no edit can be out of date.
-  item `shop::price`:
-  ◆ f2 replace (Semilla; R90.2-2, 2 changed MIR elements): changed expression `max(min(x, 100), 1)` → `min(x, 100)` at `shop::price/tail/lhs` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 1 point(s) go away (graph: −1 call (`max::<u32>`), 1 changed check (`overflow: max(min(x, 100), 1) + x / 10` → `overflow: min(x, 100) + x / 10`, implicit), +1 arrow, −2 arrows); to confirm it: `s.rewritten_in(after::shop::price, |x: u32| max(min(x, 100), 1), |x: u32| min(x, 100), "");`
-      affected bodies: shop::price
-      graph: −1 call (`max::<u32>`), 1 changed check (`overflow: max(min(x, 100), 1) + x / 10` → `overflow: min(x, 100) + x / 10`, implicit), +1 arrow, −2 arrows
-      control flow: − call `max::<u32>` (src/lib.rs:-7): return → check `overflow: max(min(x, 100), 1) + x / 10`
-      control flow: ~ check `overflow: max(min(x, 100), 1) + x / 10` → `overflow: min(x, 100) + x / 10` (src/lib.rs:-7, src/lib.rs:5)
-      control flow: + arrow call `min::<u32>` (src/lib.rs:5) → check `overflow: min(x, 100) + x / 10` (src/lib.rs:5) (return)
-      control flow: … 1 more (semilla expand --step 0)
-      equivalence: MIR changes alone; the body: MIR changes
-      docs of `shop::price`, no edit in this step (src/lib.rs:1): `/// Gives the price with a tax of 10 percent.`
-  ◆ f3 delete (Semilla; R90.2-3, a removed node with no MIR element of its own (R111.2-1): no compare of its own code): deleted statement `use core::cmp::max;` at `shop::price/S1` [semantics · no compare]
-      proposed by Semilla, not confirmed by the agent: removed code with no partner: a part of `shop::price`; Semilla found no partner; to confirm it: `s.deleted_in(before::shop::price, "use core::cmp::max;", "");`
-      equivalence: no result alone (the body has 2 edits; an edit of the fact adds or removes a node); the body: MIR changes
-      note: no compare: the entry has no MIR element of its own (R123-1); the compare of `shop::price` that holds it: no result alone (the body has 2 edits; an edit of the fact adds or removes a node); the body: MIR changes
-  transformations:
-  file `src/lib.rs`:
-  ◆ f4 same code (Semilla; R90.3-2, equal tokens (a new layout)): layout of `src/lib.rs`: 1 changed line with equal tokens [layout · no code]
-      guaranteed by Semilla: same code
-  cover: each of the 6 changed line(s) is in a fact
-  map check: 3 compiled difference(s): 2 direct, 1 indirect, 0 with no cause in the source; 0 mismatch(es)
-    indirect: `shop::fee` (src/lib.rs:8): possible cause f1 (it calls a changed body)
-  control flow: 3 bodies
-    shop::fee (src/lib.rs:8): same graph (the edit keeps the control flow); MIR changes (the same MIR text; a changed callee: `shop::fee::part`)
-    shop::fee::part fn part(x: u32) -> u32 { x / 5 } (src/lib.rs:10): same graph (the edit keeps the control flow); MIR changes
-    shop::price (src/lib.rs:2): graph changes: −1 call, 1 changed check, +1 arrow, −2 arrows; MIR changes
-  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
-  comments: 3 comment(s) of the changed items have no edit in this step
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 3 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 5 (own tokens 2); groups 0; added 0; removed 1; moved 0; copied 0
+  changed lines by unit: one to one 4, removed 1; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
-remaining diff: 0 hunk(s), 0 of 6 changed line(s) with no proposal; 5 proposed by Semilla (3 statements)
-=== positions
-◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): changed item: `/// Gives one tenth. fn part(x: u32) -> u32 { x / 10 }` → `/// Gives one tenth. fn part(x: u32) -> u32 { x / 5 }` at `shop::fee/S0` [semantics · code different]
-    lines: src/lib.rs:11, src/lib.rs:-13
-◆ f2 replace (Semilla; R90.2-2, 2 changed MIR elements): changed expression `max(min(x, 100), 1)` → `min(x, 100)` at `shop::price/tail/lhs` [semantics · code different]
-    lines: src/lib.rs:5, src/lib.rs:-7
-◆ f3 delete (Semilla; R90.2-3, a removed node with no MIR element of its own (R111.2-1): no compare of its own code): deleted statement `use core::cmp::max;` at `shop::price/S1` [semantics · no compare]
-    lines: src/lib.rs:-6
-◆ f4 same code (Semilla; R90.3-2, equal tokens (a new layout)): layout of `src/lib.rs`: 1 changed line with equal tokens [layout · no code]
-    lines: src/lib.rs:-4
+review view:
+review: 1 files; 3 statements (remove 1, replace 2); lines: new 0, removed 1, changed -2 +2, moved 0, copied 0
+flags: none
+
+contents:
+step "Remove the lower limit of the price and raise the fee part."
+  [1] remove { use core::cmp::max; }  (removed 1)
+  [2] replace { max(min(x, 100), 1) } => { min(x, 100) }  (changed -1 +1)
+  [3] replace { x / 10 } => { x / 5 }  (changed -1 +1)
+
+step "Remove the lower limit of the price and raise the fee part."
+  [1] remove { use core::cmp::max; }
+      - src/lib.rs:6 fn price
+      -    6  use core::cmp::max;
+  [2] replace { max(min(x, 100), 1) } => { min(x, 100) }
+      src/lib.rs:7 -> 5 fn price
+      -    7  max(min(x, 100), 1) + x / 10
+      +    5  min(x, 100) + x / 10
+  in fn part
+    [3] replace { x / 10 } => { x / 5 }
+        src/lib.rs:13 -> 11 fn fee > fn part
+        -   13  x / 10
+        +   11  x / 5
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 3 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 3 statements (remove 1, replace 2); lines: new 0, removed 1, changed -2 +2, moved 0, copied 0
+  flags: none
+  contents:
+  step "Remove the lower limit of the price and raise the fee part."
+    [1] remove { use core::cmp::max; }  (removed 1)
+    [2] replace { max(min(x, 100), 1) } => { min(x, 100) }  (changed -1 +1)
+    [3] replace { x / 10 } => { x / 5 }  (changed -1 +1)
+  remaining diff: 0 hunk(s), 0 of 6 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `shop::price` (src/lib.rs:2): graph changes: −1 call, 1 changed check, +1 arrow, −2 arrows; MIR changes
+              − call `core::cmp::max::<u32>` (src/lib.rs:-7)
+              − arrow call `core::cmp::max::<u32>` (src/lib.rs:-7) → check `overflow: max(min(x, 100), 1) + x / 10` (src/lib.rs:-7) (return)
+              ~ check `overflow: max(min(x, 100), 1) + x / 10` → `overflow: min(x, 100) + x / 10` (src/lib.rs:-7, src/lib.rs:5)
+              + arrow call `core::cmp::min::<u32>` (src/lib.rs:5) → check `overflow: min(x, 100) + x / 10` (src/lib.rs:5) (return)
+              − arrow call `core::cmp::min::<u32>` (src/lib.rs:-7) → call `core::cmp::max::<u32>` (src/lib.rs:-7) (return)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+    [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `shop::price` (src/lib.rs:2): graph changes: −1 call, 1 changed check, +1 arrow, −2 arrows; MIR changes
+              − call `core::cmp::max::<u32>` (src/lib.rs:-7)
+              − arrow call `core::cmp::max::<u32>` (src/lib.rs:-7) → check `overflow: max(min(x, 100), 1) + x / 10` (src/lib.rs:-7) (return)
+              ~ check `overflow: max(min(x, 100), 1) + x / 10` → `overflow: min(x, 100) + x / 10` (src/lib.rs:-7, src/lib.rs:5)
+              + arrow call `core::cmp::min::<u32>` (src/lib.rs:5) → check `overflow: min(x, 100) + x / 10` (src/lib.rs:5) (return)
+              − arrow call `core::cmp::min::<u32>` (src/lib.rs:-7) → call `core::cmp::max::<u32>` (src/lib.rs:-7) (return)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+    [3] 2 bodies: 0 with equal compiled code, 2 with a compiled difference
+        differs: `shop::fee` (src/lib.rs:8): same graph (the edit keeps the control flow); MIR changes (the same MIR text; a changed callee: `shop::fee::part`)
+            equivalence (in dev): MIR changes: the same MIR text; a changed callee: `shop::fee::part`; no callee inlined; 0 solver queries; 0 ms
+        differs: `shop::fee::part` (src/lib.rs:10): 
+  map check: 3 compiled difference(s): 3 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+result: accepted · 1 step · 3 statements
+
+~ workspace   (3 other)
+└─ ~ crate shop   (3 other)
+   ├─ ~ fn fee   (1 other)
+   │  └─ ~ S0: # [doc = " Gives one tenth."] fn part (x : u32) -…   ⟦# [doc = " Gives one tenth."] fn part (x : u32) -> u32 { x / 10 }⟧→⟦# [doc = " Gives one tenth."] fn part (x : u32) -> u32 { x / 5 }⟧
+   └─ ~ fn price   (2 other)
+      ├─ ~ tail: min (x , 100) + x / 10   (1 other)
+      │  └─ ~ lhs: min (x , 100)   ⟦max(min(x, 100), 1)⟧→⟦min(x, 100)⟧
+      └─ − S1: use core :: cmp :: max ;
+

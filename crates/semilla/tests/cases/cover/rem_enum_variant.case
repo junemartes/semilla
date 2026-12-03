@@ -1,3 +1,4 @@
+command: verify
 === both Cargo.toml
 [package]
 name = "depot"
@@ -29,24 +30,67 @@ pub enum Mode {
 }
 
 pub fn last_item() -> u32 { 0 }
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "Remove the variant Busy." {
+    remove { Busy, }
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed lines: 4; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 4; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 4 (1 statement); no proposal: 0 (0 hunks); changed nodes: 2 in 1 entries, 1 real edits, 0 not mapped
-  real edits:
-  item `depot::Mode::Busy`:
-  ◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies; 2 nodes): variant `depot::Mode::Busy` removed: `Busy` (the public API can change: a different crate can use the item) [removed · no code]
-      proposed by Semilla, not confirmed by the agent: a new shape of the data: a field, a variant, or the members of a type change; Semilla does not derive the relation of the old and the new values; to confirm it: `s.removed(before::depot::Mode::Busy, "");`
-      ! public API: the compare does not cover the code of a different crate
-  cover: each of the 4 changed line(s) is in a fact
-  map check: 0 compiled difference(s): 0 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
-  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
-  ! spotlight: cfg attribute: depot::Mode::Busy
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 1 (own tokens 1); groups 0; added 0; removed 1; moved 0; copied 0
+  changed lines by unit: one to one 1, removed 3; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
-remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no proposal; 4 proposed by Semilla (1 statement)
-=== positions
-◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies; 2 nodes): variant `depot::Mode::Busy` removed: `Busy` (the public API can change: a different crate can use the item) [removed · no code]
-    lines: src/lib.rs:-7-10
+review view:
+review: 1 files; 1 statements (remove 1); lines: new 0, removed 0, changed -4 +0, moved 0, copied 0
+flags: none
+
+contents:
+step "Remove the variant Busy."
+  [1] remove { Busy, }  (changed -4 +0)
+
+step "Remove the variant Busy."
+  [1] remove { Busy, }
+      src/lib.rs:5-12 -> 5-8 enum Mode
+           5  pub enum Mode {
+           6      Idle,
+      -    7      /// The new doc.
+      -    8      /// One more line.
+      -    9      #[cfg(all())]
+      -   10      Busy,
+           7      Done,
+           8  }
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+! `cfg` conditions that Semilla did not check: `all()` (no option of Semilla switches it)
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 1 statements (remove 1); lines: new 0, removed 0, changed -4 +0, moved 0, copied 0
+  flags: none
+  contents:
+  step "Remove the variant Busy."
+    [1] remove { Busy, }  (changed -4 +0)
+  remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] no body: no pair of the statement is in a body or holds one
+  map check: 0 compiled difference(s): 0 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+result: accepted · 1 step · 1 statement
+  ! spotlight (step 0): cfg attribute: depot::Mode::Busy
+
+~ workspace   (1 other)
+└─ ~ crate depot   (1 other)
+   └─ ~ enum Mode   (1 other)
+      └─ − variant Busy
+
