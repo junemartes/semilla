@@ -1,9 +1,5 @@
-note: a stated pair of types maps a field with a new name: the matcher pairs no field of the type, so the declaration and each use follow the statement
-option: --intent
-option: .semilla/intent/step.rs
-must_match: ✓ a1 same: relation `fn pos` .*holds: the item tree resolves the two types
-must_match: judgment: equal code under the map .*`shop::Pos` → `shop::Pos`, 2 field line\(s\)
-must_not_match: renamed `shop::Pos.line` → `shop::Pos.row`
+note: a field with a new name: the declaration and each use follow the statements, and the compiled code of the use is equal
+command: verify
 === both Cargo.toml
 [package]
 name = "shop"
@@ -23,59 +19,71 @@ pub struct Pos { pub row: u32, pub col: u32 }
 pub fn line(p: &Pos) -> u32 {
     p.row
 }
-=== new .semilla/intent/step.rs
-use semilla_intent::prelude::*;
-
-#[relation]
-fn pos(old: before::shop::Pos) -> after::shop::Pos {
-    after::shop::Pos { row: old.line, col: old.col }
+=== new .semilla/intent/step.intent
+step "The line field is now the row." {
+    in struct Pos { rename line => row }
+    rewrite { $p.line } => { $p.row }
 }
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
-  ✓ a1 same: relation `fn pos` (the pair of types, .semilla/intent/step.rs) (holds: the item tree resolves the two types of `fn pos`, and the syntax relates 3 node(s) to them (R106.20-1, R110.1-3))
-      places: shop::Pos, shop::Pos.line, shop::Pos.row
-      entries, in the list below: f1
-  intent (0 claim(s), 1 hint(s); a claim is a proof only if it is proved):
-  · i1 `#[relation()] fn pos(old: before::shop::Pos)` (.semilla/intent/step.rs:3): hint: the pair of types holds (fact a1 of the agent: holds: the item tree resolves the two types of `fn pos`, and the syntax relates 3 node(s) to them (R106.20-1, R110.1-3)); the form check reads the field table and the code that follows; it proves nothing alone
-  semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
-    changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
-      MIR changes with no claim: `shop::line` (src/lib.rs:3): a type of the signature changes (the type `Pos` changes: `shop::Pos`: − `line: u32`, + `row: u32`): `#[same(shop::line)] fn line(p_before: &before::shop::Pos, p_after: &after::shop::Pos) -> bool { !(same(p_before, p_after)) || after::shop::line(p_after) == before::shop::line(p_before) }`; a difference: `#[change(shop::line)] fn line_change() -> bool { … }` or `#[different(shop::line)] fn line_different() -> bool { … }`
-  changed lines: 4; stated: 2 (form: 2, sentence only: 0; 1 statement); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); changed nodes: 4 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
-  what each statement proves:
-  #[relation] fn pos at .semilla/intent/step.rs:3 (a1): the form holds; only it explains 2 changed line(s): src/lib.rs:1, src/lib.rs:-1
-  check: the item tree resolves the two types of `fn pos`, and the syntax relates 3 node(s) to them (R106.20-1, R110.1-3)
-  judgment: equal code under the map for each use that follows (R103.3-1): `shop::Pos` → `shop::Pos`, 2 field line(s), 0 node(s) follow in 1 body(ies); not decided for each other use
-  causes: no control-flow change; 0 indirect difference(s) name it as a possible cause
-  no proposal: 0 of 4 changed line(s) after the file
-  real edits:
-  item `shop::Pos`:
-  ◆ f1 type change (a1; R103.4-1, the pair of types `fn pos` holds: `shop::Pos` (a new shape of one type); 2 field line(s): 2 maps; 0 node(s) follow in 1 body(ies); equal code under the map: 1 body(ies) (a guarantee for each body: the table has only "maps" lines); 0 use(s) that do more (statement 1); 3 nodes; one change (R92.6-1)): changed members `shop::Pos`: `line\ncol` → `row\ncol`; removed field `shop::Pos.line`: `pub struct Pos { pub line: u32, pub col: u32 }`; added field `shop::Pos.row`: `pub struct Pos { pub row: u32, pub col: u32 }` (the public API can change: a different crate can use the item) [removed · no code]
-      stated by a1: the form holds (`--same 'relation `fn pos` (the pair of types, .semilla/intent/step.rs)'`)
-      field 1 (`shop::Pos.col`): maps `shop::Pos.col`
-      field 2 (`shop::Pos.row`): maps `shop::Pos.line`
-      follows (R103.3-1): 0 node(s) in 1 body(ies): `shop::line`
-      equal code under the map (a guarantee for each body: the table has only "maps" lines): `shop::line`
-      ! public API: the compare does not cover the code of a different crate
-  item `shop::line`:
-  ◆ f3 replace (Semilla; R90.2-2, 1 changed MIR element; follows the pair of types of a1 (by the compiled code, R110.1-6): equal code under the map in `shop::line`): changed field: `p.line` → `p.row` at `shop::line/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.rewritten_in(after::shop::line, |p: &before::shop::Pos| p.line, |p: &after::shop::Pos| p.row, "");`
-      affected bodies: shop::line
-      graph: same graph (the edit keeps the control flow)
-      equivalence: MIR changes
-  cover: each of the 4 changed line(s) is in a fact
-  map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
-  control flow: 1 body
-    shop::line (src/lib.rs:3): same graph (the edit keeps the control flow); MIR changes
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 4 (own tokens 2); groups 0; added 0; removed 0; moved 0; copied 0
+  changed lines by unit: one to one 4; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 2 statements (rename 1, rewrite 1); lines: new 0, removed 0, changed -2 +2, moved 0, copied 0
+flags: none
+
+contents:
+step "The line field is now the row."
+  [1] rename line => row  (changed -1 +1)
+  [2] rewrite { $p.line } => { $p.row }  (changed -1 +1)
+
+step "The line field is now the row."
+  in struct Pos
+    [1] rename line => row
+        src/lib.rs:1 -> 1 struct Pos
+        -    1  pub struct Pos { pub line: u32, pub col: u32 }
+        +    1  pub struct Pos { pub row: u32, pub col: u32 }
+  [2] rewrite { $p.line } => { $p.row }
+      src/lib.rs:4 -> 4 fn line
+      -    4  p.line
+      +    4  p.row
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 2 statements (rename 1, rewrite 1); lines: new 0, removed 0, changed -2 +2, moved 0, copied 0
+  flags: none
+  contents:
+  step "The line field is now the row."
+    [1] rename line => row  (changed -1 +1)
+    [2] rewrite { $p.line } => { $p.row }  (changed -1 +1)
+  remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] no body: no pair of the statement is in a body or holds one
+    [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `shop::line` (src/lib.rs:3): same graph (the edit keeps the control flow); MIR changes
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+  map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no proposal; 2 proposed by Semilla (1 statement)
-=== positions
-◆ f1 type change (a1; R103.4-1, the pair of types `fn pos` holds: `shop::Pos` (a new shape of one type); 2 field line(s): 2 maps; 0 node(s) follow in 1 body(ies); equal code under the map: 1 body(ies) (a guarantee for each body: the table has only "maps" lines); 0 use(s) that do more (statement 1); 3 nodes; one change (R92.6-1)): changed members `shop::Pos`: `line\ncol` → `row\ncol`; removed field `shop::Pos.line`: `pub struct Pos { pub line: u32, pub col: u32 }`; added field `shop::Pos.row`: `pub struct Pos { pub row: u32, pub col: u32 }` (the public API can change: a different crate can use the item) [removed · no code]
-    lines: src/lib.rs:1, src/lib.rs:-1
-◆ f3 replace (Semilla; R90.2-2, 1 changed MIR element; follows the pair of types of a1 (by the compiled code, R110.1-6): equal code under the map in `shop::line`): changed field: `p.line` → `p.row` at `shop::line/tail` [semantics · code different]
-    lines: src/lib.rs:4, src/lib.rs:-4
+result: accepted · 1 step · 2 statements
+
+~ workspace   (4 other)
+└─ ~ crate shop   (4 other)
+   ├─ ~ struct Pos
+   ├─ − field Pos.line
+   ├─ ~ fn line   (1 other)
+   │  └─ ~ tail: p . row   ⟦p.line⟧→⟦p.row⟧
+   └─ + field Pos.row
+

@@ -1,3 +1,4 @@
+command: verify
 note: verification of batch 11b (R70.2-1, part c): the shape of a real crate: `src/block/mod.rs` selects one `Block` by `cfg` on the target; `lib.rs` has `use block::Block as SimdBlock;` and `pub type Block = usize;`. Each changed body uses the root `Block` (no `cfg`) and `SimdBlock` (the `sse2` block, which this configuration builds): no note "this body uses … which Semilla did not check"
 rule+: R70.2-1
 must_not_match: which Semilla did not check
@@ -158,83 +159,173 @@ impl Bits {
         count * SimdBlock::USIZE_COUNT
     }
 }
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "Add a first block to the bits and read the first block." {
+    in fn with_capacity_and_blocks {
+        add { let first: Block = 0; } after { let words = blocks.into_iter().count(); }
+        replace { words * BITS } => { words * BITS + first }
+    }
+    in fn get_unchecked { rename subblock => index }
+    add fn first_block
+    in fn blocks {
+        replace { self.data.len() * SimdBlock::USIZE_COUNT } => { let count = self.data.len(); count * SimdBlock::USIZE_COUNT }
+    }
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed bodies: 2 equal MIR, 0 explained by claims, 2 MIR changes with no claim
-    MIR changes with no claim: `shop::Bits::first_block` (src/lib.rs:32): an added body: `#[new(shop::Bits::first_block)] fn first_block_new(this: &after::shop::Bits) -> bool { let new = after::shop::Bits::first_block(this); true }`
-    MIR changes with no claim: `shop::Bits::with_capacity_and_blocks` (src/lib.rs:15): the full compare: `#[same(shop::Bits::with_capacity_and_blocks)] fn with_capacity_and_blocks_same() {}`; a difference: `#[change(shop::Bits::with_capacity_and_blocks)] fn with_capacity_and_blocks_change() -> bool { … }` or `#[different(shop::Bits::with_capacity_and_blocks)] fn with_capacity_and_blocks_different() -> bool { … }`
-    equal MIR: `shop::Bits::blocks` (src/lib.rs:40)
-    equal MIR: `shop::Bits::get_unchecked` (src/lib.rs:24)
-  changed lines: 18; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 18; guaranteed by Semilla: 2 (1 entry); proposed by Semilla: 16 (5 statements); no proposal: 0 (0 hunks); changed nodes: 8 in 6 entries, 4 real edits, 0 not mapped; control-flow changes: 34 in entries (13 implicit, 3 explained by the check of a transformation), 0 in the section of R92.4-1
-  real edits:
-  item `shop::Bits::first_block`:
-  ◆ f6 add (Semilla; R90.2-3, a body of the new MIR only): added `shop::Bits::first_block` (the public API changes: a different crate can now use the item) [added · code different]
-      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `shop::Bits::first_block`; Semilla found no partner; to confirm it: `s.added(after::shop::Bits::first_block, "");`
-      affected bodies: shop::Bits::first_block
-      graph: +1 body, +6 calls, +2 branches, +1 return, +1 bounds check (implicit), +1 panic (implicit), +13 arrows (2 implicit)
-      control flow: + graph of `shop::Bits::first_block`: 12 points, 13 arrows (semilla expand --step 0)
-      ! public API: the compare does not cover the code of a different crate
-      ! unsafe code: the changed body has an `unsafe` block
-  item `shop::Bits::get_unchecked`:
-  ◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies; 2 nodes): parameter `subblock` of `shop::Bits::get_unchecked` renamed to `index`: `usize` [rename · code equal]
-      proposed by Semilla, not confirmed by the agent: a changed declaration; the entry has no line of a use; to confirm it: `s.removed("shop::Bits::get_unchecked/sig/param[subblock]", "");`
-      equivalence: no result alone (the body has 2 edits); the body: equivalent (proved by equal MIR)
-      docs of `shop::Bits::get_unchecked`, no edit in this step (src/lib.rs:22-23):
-          | /// # Safety
-          | /// `subblock` is in bounds.
-      note: Semilla does not check that a comment agrees with the code. A comment with no edit can be out of date.
-  item `shop::Bits::with_capacity_and_blocks`:
-  ◆ f4 add (Semilla; R90.2-3, 1 new MIR element): added `let` `let first: Block = 0;` at `shop::Bits::with_capacity_and_blocks/S1` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: added code with no partner: a part of `shop::Bits::with_capacity_and_blocks`; Semilla found no partner; to confirm it: `s.inserted_in(after::shop::Bits::with_capacity_and_blocks, "let first: Block = 0;", "");`
-      affected bodies: shop::Bits::with_capacity_and_blocks (with 1 other edit of this body)
-      graph: no graph change of its own
-      equivalence: no result alone (the body has 2 edits; an edit of the fact adds or removes a node); the body: MIR changes
-  ◆ f5 replace (Semilla; R90.2-2, 3 changed MIR elements): changed expression `words * BITS` → `words * BITS + first` at `shop::Bits::with_capacity_and_blocks/S1/init/args[0]` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 2 point(s) come in (graph: +1 overflow check (implicit), +1 panic (implicit), +3 arrows (implicit), −1 arrow (implicit)); to confirm it: `s.rewritten_in(after::shop::Bits::with_capacity_and_blocks, |words: _| words * before::shop::BITS, |words: _, first: after::shop::Block| words * after::shop::BITS + first, "");`
-      affected bodies: shop::Bits::with_capacity_and_blocks (with 1 other edit of this body)
-      graph: +1 overflow check (implicit), +1 panic (implicit), +3 arrows (implicit), −1 arrow (implicit)
-      control flow: + check `overflow: words * BITS + first` (src/lib.rs:18): ok → call `impls::<impl Ord for usize>::min`, fail → panic `overflow`
-      control flow: + panic `overflow` (src/lib.rs:18)
-      control flow: + arrow check `overflow: words * BITS` (src/lib.rs:18) → check `overflow: words * BITS + first` (src/lib.rs:18) (ok)
-      control flow: … 1 more (semilla expand --step 0)
-      equivalence: not checked alone (the variant with only this edit does not compile); the body: MIR changes
-  transformations:
-  item `shop::Bits::blocks`:
-  ◆ f2 extract (Semilla; R94.3-1, equal MIR after the normal form (the copy and move chains of a local); 2 nodes): extracted variable `count` = `self.data.len()` (1 use) at `shop::Bits::blocks/S0` [move · code equal]
-      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.body_changed(after::shop::Bits::blocks, "{ … …", "{ let count = … ; count …", "");`
-      graph: no change after the check: the equal MIR at `n0` explains 1 graph change(s)
-      equivalence: equivalent (proved by equal MIR)
-  item `shop::Bits::get_unchecked`:
-  ◆ f3 same code (Semilla; R90.2-1, equal MIR): `shop::Bits::get_unchecked`: renamed local `subblock` → `index`, 1 edit(s) [rename · code equal]
-      guaranteed by Semilla: same code
-      graph: no change after the check: the equal MIR at `n0` explains 2 graph change(s)
-      equivalence: no result alone (the body has 2 edits); the body: equivalent (proved by equal MIR)
-  cover: each of the 18 changed line(s) is in a fact
-  map check: 2 compiled difference(s): 2 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
-  control flow: 4 bodies
-    shop::Bits::blocks (src/lib.rs:40): same structure: explained by f2 (1 graph change); equivalent (proved by equal MIR)
-    shop::Bits::first_block (src/lib.rs:32): graph added: 12 points, 13 arrows
-    shop::Bits::get_unchecked (src/lib.rs:24): same structure: explained by f3 (2 graph changes); equivalent (proved by equal MIR)
-    shop::Bits::with_capacity_and_blocks (src/lib.rs:15): graph changes: +1 check, +1 panic, +3 arrows, −1 arrow; MIR changes
-  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
-  comments: 1 comment(s) of the changed items have no edit in this step
-  ! spotlight: unsafe code: shop::Bits::first_block
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 5 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 7 (own tokens 3); groups 1 (1 to 2); added 2; removed 0; moved 0; copied 0
+  changed lines by unit: added 8, group 3, one to one 6; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
-remaining diff: 0 hunk(s), 0 of 18 changed line(s) with no proposal; 16 proposed by Semilla (5 statements)
-=== positions
-◆ f6 add (Semilla; R90.2-3, a body of the new MIR only): added `shop::Bits::first_block` (the public API changes: a different crate can now use the item) [added · code different]
-    lines: src/lib.rs:32-39
-◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies; 2 nodes): parameter `subblock` of `shop::Bits::get_unchecked` renamed to `index`: `usize` [rename · code equal]
-    lines: src/lib.rs:24, src/lib.rs:-23
-◆ f4 add (Semilla; R90.2-3, 1 new MIR element): added `let` `let first: Block = 0;` at `shop::Bits::with_capacity_and_blocks/S1` [semantics · code different]
-    lines: src/lib.rs:17
-◆ f5 replace (Semilla; R90.2-2, 3 changed MIR elements): changed expression `words * BITS` → `words * BITS + first` at `shop::Bits::with_capacity_and_blocks/S1/init/args[0]` [semantics · code different]
-    lines: src/lib.rs:18, src/lib.rs:-17
-◆ f2 extract (Semilla; R94.3-1, equal MIR after the normal form (the copy and move chains of a local); 2 nodes): extracted variable `count` = `self.data.len()` (1 use) at `shop::Bits::blocks/S0` [move · code equal]
-    lines: src/lib.rs:41-42, src/lib.rs:-32
-◆ f3 same code (Semilla; R90.2-1, equal MIR): `shop::Bits::get_unchecked`: renamed local `subblock` → `index`, 1 edit(s) [rename · code equal]
-    lines: src/lib.rs:25, src/lib.rs:-24
+review view:
+review: 1 files; 5 statements (add 2, rename 1, replace 2); lines: new 8, removed 0, changed -4 +5, moved 0, copied 0
+flags:
+  [4] `unsafe` tokens grow from 0 to 1: src/lib.rs impl Bits > fn first_block
+
+contents:
+step "Add a first block to the bits and read the first block."
+  [1] add { let first: Block = 0; } after { let words = blocks.into_iter().count(); }  (new 1)
+  [2] replace { words * BITS } => { words * BITS + first }  (changed -1 +1)
+  [3] rename subblock => index  (changed -2 +2)
+  [4] add fn first_block  (new 7)
+  [5] replace { self.data.len() * SimdBlock::USIZE_COUNT } => { let count = self.data. …  (changed -1 +2)
+
+step "Add a first block to the bits and read the first block."
+  in fn with_capacity_and_blocks
+    [1] add { let first: Block = 0; } after { let words = blocks.into_iter().count(); }
+        + src/lib.rs:17 impl Bits > fn with_capacity_and_blocks
+        +   17  let first: Block = 0;
+    [2] replace { words * BITS } => { words * BITS + first }
+        src/lib.rs:17 -> 18 impl Bits > fn with_capacity_and_blocks
+        -   17  let length = bits.min(words * BITS);
+        +   18  let length = bits.min(words * BITS + first);
+  in fn get_unchecked
+    [3] rename subblock => index
+        src/lib.rs:23 -> 24 impl Bits > fn get_unchecked
+        -   23  pub unsafe fn get_unchecked(&self, subblock: usize) -> &Block {
+        +   24  pub unsafe fn get_unchecked(&self, index: usize) -> &Block {
+        src/lib.rs:24 -> 25 impl Bits > fn get_unchecked
+        -   24  &*self.data.as_ptr().cast::<Block>().add(subblock)
+        +   25  &*self.data.as_ptr().cast::<Block>().add(index)
+  [4] add fn first_block
+      + src/lib.rs:32-38 impl Bits > fn first_block
+      +   32  pub fn first_block(&self) -> Block {
+      +   33      if self.data.is_empty() || self.data[0] == SimdBlock::NONE {
+      +   34          return 0;
+      +   35      }
+      +   36      let words: &[Block] = unsafe { core::slice::from_raw_parts(self.data.as_ptr().cast::<Block>(), SimdBlock::USIZE_COUNT) };
+      +   37      words[0] | (SimdBlock::BITS as Block)
+      +   38  }
+      ! `unsafe` tokens grow from 0 to 1: src/lib.rs impl Bits > fn first_block
+  in fn blocks
+    [5] replace { self.data.len() * SimdBlock::USIZE_COUNT } => { let count = self.data.len(); count *
+        SimdBlock::USIZE_COUNT }
+        src/lib.rs:32 -> 41-42 impl Bits > fn blocks
+        -   32  self.data.len() * SimdBlock::USIZE_COUNT
+        +   41  let count = self.data.len();
+        +   42  count * SimdBlock::USIZE_COUNT
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+! `cfg` conditions that Semilla did not check: `all(not(target_arch = "wasm32"), target_feature = "avx2")` (not on this target), `all(not(target_arch = "wasm32"), target_feature = "sse2", not(target_feature = "avx2"))` (not on this target), `not(any(target_arch = "wasm32", target_feature = "sse2", target_feature = "avx2"))` (not on this target), `target_arch = "wasm32"` (not on this target)
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 5 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 5 statements (add 2, rename 1, replace 2); lines: new 8, removed 0, changed -4 +5, moved 0, copied 0
+  flags:
+    [4] `unsafe` tokens grow from 0 to 1: src/lib.rs impl Bits > fn first_block
+  contents:
+  step "Add a first block to the bits and read the first block."
+    [1] add { let first: Block = 0; } after { let words = blocks.into_iter().count(); }  (new 1)
+    [2] replace { words * BITS } => { words * BITS + first }  (changed -1 +1)
+    [3] rename subblock => index  (changed -2 +2)
+    [4] add fn first_block  (new 7)
+    [5] replace { self.data.len() * SimdBlock::USIZE_COUNT } => { let count = self.data. …  (changed -1 +2)
+  remaining diff: 0 hunk(s), 0 of 18 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `shop::Bits::with_capacity_and_blocks` (src/lib.rs:15): graph changes: +1 check, +1 panic, +3 arrows, −1 arrow; MIR changes
+              + check `overflow: words * BITS + first` (src/lib.rs:18)
+              + arrow check `overflow: words * BITS + first` (src/lib.rs:18) → call `core::cmp::impls::<impl core::cmp::Ord for usize>::min` (src/lib.rs:18) (ok)
+              + arrow check `overflow: words * BITS + first` (src/lib.rs:18) → panic `overflow` (src/lib.rs:18) (fail)
+              + panic `overflow` (src/lib.rs:18)
+              + arrow check `overflow: words * BITS` (src/lib.rs:18) → check `overflow: words * BITS + first` (src/lib.rs:18) (ok)
+              − arrow check `overflow: words * BITS` (src/lib.rs:-17) → call `core::cmp::impls::<impl core::cmp::Ord for usize>::min` (src/lib.rs:-17) (ok)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+    [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `shop::Bits::with_capacity_and_blocks` (src/lib.rs:15): graph changes: +1 check, +1 panic, +3 arrows, −1 arrow; MIR changes
+              + check `overflow: words * BITS + first` (src/lib.rs:18)
+              + arrow check `overflow: words * BITS + first` (src/lib.rs:18) → call `core::cmp::impls::<impl core::cmp::Ord for usize>::min` (src/lib.rs:18) (ok)
+              + arrow check `overflow: words * BITS + first` (src/lib.rs:18) → panic `overflow` (src/lib.rs:18) (fail)
+              + panic `overflow` (src/lib.rs:18)
+              + arrow check `overflow: words * BITS` (src/lib.rs:18) → check `overflow: words * BITS + first` (src/lib.rs:18) (ok)
+              − arrow check `overflow: words * BITS` (src/lib.rs:-17) → call `core::cmp::impls::<impl core::cmp::Ord for usize>::min` (src/lib.rs:-17) (ok)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+    [3] 1 body: 1 with equal compiled code, 0 with a compiled difference
+        equal: `shop::Bits::get_unchecked` (src/lib.rs:24): equivalent (proved by equal MIR)
+    [4] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `shop::Bits::first_block` (src/lib.rs:32): graph added: 12 points, 13 arrows
+              + entry (src/lib.rs:32)
+              + arrow entry (src/lib.rs:32) → call `alloc::vec::Vec::<shop::block::sse2::Block>::is_empty` (src/lib.rs:33)
+              + call `alloc::vec::Vec::<shop::block::sse2::Block>::is_empty` (src/lib.rs:33)
+              + arrow call `alloc::vec::Vec::<shop::block::sse2::Block>::is_empty` (src/lib.rs:33) → branch `self.data.is_empty()` (src/lib.rs:33) (return)
+              + branch `self.data.is_empty()` (src/lib.rs:33)
+              + arrow branch `self.data.is_empty()` (src/lib.rs:33) → call `<alloc::vec::Vec<shop::block::sse2::Block> as core::ops::index::Index<usize>>::index` (src/lib.rs:33) (false)
+              + arrow branch `self.data.is_empty()` (src/lib.rs:33) → return (src/lib.rs:38) (true)
+              + call `<alloc::vec::Vec<shop::block::sse2::Block> as core::ops::index::Index<usize>>::index` (src/lib.rs:33)
+              + arrow call `<alloc::vec::Vec<shop::block::sse2::Block> as core::ops::index::Index<usize>>::index` (src/lib.rs:33) → call `<shop::block::sse2::Block as core::cmp::PartialEq>::eq` (src/lib.rs:33) (return)
+              + return (src/lib.rs:38)
+              + call `<shop::block::sse2::Block as core::cmp::PartialEq>::eq` (src/lib.rs:33)
+              + arrow call `<shop::block::sse2::Block as core::cmp::PartialEq>::eq` (src/lib.rs:33) → branch `self.data[0] == SimdBlock::NONE` (src/lib.rs:33) (return)
+              + branch `self.data[0] == SimdBlock::NONE` (src/lib.rs:33)
+              + arrow branch `self.data[0] == SimdBlock::NONE` (src/lib.rs:33) → call `alloc::vec::Vec::<shop::block::sse2::Block>::as_ptr` (src/lib.rs:36) (false)
+              + arrow branch `self.data[0] == SimdBlock::NONE` (src/lib.rs:33) → return (src/lib.rs:38) (true)
+              + call `alloc::vec::Vec::<shop::block::sse2::Block>::as_ptr` (src/lib.rs:36)
+              + arrow call `alloc::vec::Vec::<shop::block::sse2::Block>::as_ptr` (src/lib.rs:36) → call `core::ptr::const_ptr::<impl *const shop::block::sse2::Block>::cast::<usize>` (src/lib.rs:36) (return)
+              + call `core::ptr::const_ptr::<impl *const shop::block::sse2::Block>::cast::<usize>` (src/lib.rs:36)
+              + arrow call `core::ptr::const_ptr::<impl *const shop::block::sse2::Block>::cast::<usize>` (src/lib.rs:36) → call `core::slice::raw::from_raw_parts::<'_, usize>` (src/lib.rs:36) (return)
+              + call `core::slice::raw::from_raw_parts::<'_, usize>` (src/lib.rs:36)
+              + arrow call `core::slice::raw::from_raw_parts::<'_, usize>` (src/lib.rs:36) → check `bounds: words[0]` (src/lib.rs:37) (return)
+              + check `bounds: words[0]` (src/lib.rs:37)
+              + arrow check `bounds: words[0]` (src/lib.rs:37) → return (src/lib.rs:38) (ok)
+              + arrow check `bounds: words[0]` (src/lib.rs:37) → panic `bounds` (src/lib.rs:37) (fail)
+              + panic `bounds` (src/lib.rs:37)
+    [5] 1 body: 1 with equal compiled code, 0 with a compiled difference
+        equal: `shop::Bits::blocks` (src/lib.rs:40): equivalent (proved by equal MIR)
+  map check: 2 compiled difference(s): 2 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+result: accepted · 1 step · 5 statements
+  ! spotlight (step 0): unsafe code: shop::Bits::first_block
+
+~ workspace   (8 other)
+└─ ~ crate shop   (8 other)
+   └─ ~ struct Bits   (8 other)
+      ├─ ~ fn blocks   (2 other)
+      │  ├─ + S0: let count = self . data . len () ;
+      │  └─ ~ tail: count * SimdBlock :: USIZE_COUNT   (1 other)
+      │     └─ ~ lhs: count   ⟦self.data.len()⟧→⟦count⟧
+      ├─ ~ fn get_unchecked   (3 other)
+      │  ├─ ~ sig: unsafe fn get_unchecked (& self , subblock : usiz…   (2 other)
+      │  │  ├─ − param[subblock]: subblock : usize
+      │  │  └─ + param[index]: index : usize
+      │  └─ ~ tail: & * self . data . as_ptr () . cast :: < Block > (…   (1 other)
+      │     └─ ~ operand: * self . data . as_ptr () . cast :: < Block > () …   (1 other)
+      │        └─ ~ operand: self . data . as_ptr () . cast :: < Block > () . …   (1 other)
+      │           └─ ~ args[0]: index   ⟦subblock⟧→⟦index⟧
+      ├─ ~ fn with_capacity_and_blocks   (2 other)
+      │  ├─ + S1: let first : Block = 0 ;
+      │  └─ ~ S2: let length = bits . min (words * BITS + first) ;   (1 other)
+      │     └─ ~ init: bits . min (words * BITS + first)   (1 other)
+      │        └─ ~ args[0]: words * BITS + first   ⟦words * BITS⟧→⟦words * BITS + first⟧
+      └─ + fn first_block
+

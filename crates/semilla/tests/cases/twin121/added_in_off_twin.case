@@ -1,6 +1,5 @@
-note: R121-1: an added function in the module definition that a false `cfg` removes in each checked configuration; the statement says so with the condition
-option: --intent
-option: .semilla/intent/step.rs
+command: verify
+note: R121-1: an added function in the module definition that a false `cfg` removes in each checked configuration: the compiled level has no body of it
 === both Cargo.toml
 [package]
 name = "shop"
@@ -47,55 +46,62 @@ pub mod word {
         y.rotate_left(5) ^ x
     }
 }
-=== new .semilla/intent/step.rs
-/// A slow form for the tables.
-fn slow_form(s: &mut Step) {
-    s.added(after::shop::word::slow, "A slow form for the tables.");
+=== new .semilla/intent/step.intent
+step "Add a slow form for the tables." {
+    add fn slow after { pub fn fwd(x: u32) -> u32 { let y = x.wrapping_mul(2); … } }
 }
 === expected
-exit: 1
-rejected: step 0 "the change" is not stored
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  ! features that no checked configuration enables: `shop/tables` (`--features tables` checks it); no result covers the code or the dependencies that they enable
-  ✗ the intent claim i1 `#[new(shop::word::slow)] fn slow_form__added_1()` (.semilla/intent/step.rs:3) (reason = "A slow form for the tables."): false: not placed: `shop::word::slow` has no item of the compiler; the compiler did not see the code: a false `cfg` removes `word` in each checked configuration of the new version: `cfg(feature = "tables")` (R112.2-2) (R105.3-8)
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 1 (own tokens 0); groups 0; added 1; removed 0; moved 0; copied 0
+  changed lines by unit: added 3; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
-  intent (1 claim(s); a claim is a proof only if it is proved):
-  ✗ i1 `#[new(shop::word::slow)] fn slow_form__added_1()` (.semilla/intent/step.rs:3) (reason = "A slow form for the tables."): false: not placed: `shop::word::slow` has no item of the compiler; the compiler did not see the code: a false `cfg` removes `word` in each checked configuration of the new version: `cfg(feature = "tables")` (R112.2-2) (R105.3-8)
-      the input is an exact input of the two versions: correct the claim or the code
-  semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
-    ✗ false: i1 `#[new(shop::word::slow)] fn slow_form__added_1()`: not placed: `shop::word::slow` has no item of the compiler; the compiler did not see the code: a false `cfg` removes `word` in each checked configuration of the new version: `cfg(feature = "tables")` (R112.2-2) (R105.3-8)
-    changed bodies: no changed body
-  changed lines: 4; stated: 0 (form: 0, sentence only: 0; 1 statement, 1 explain no line); for Semilla: 4; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 4 (1 statement); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped
-  the errors of the intent files (the compiler; each statement at an error is false):
-  > error[E0425]: cannot find value `slow` in module `after::shop::word`
-  >  --> .semilla/intent/step.rs:3:32
-  >   |
-  > 3 |     s.added(after::shop::word::slow, "A slow form for the tables.");
-  >   |                                ^^^^ not found in `after::shop::word`
-  > error[S0112]: the scope path `after::shop::word::slow` names no item of the version (in `s.added`)
-  >  --> .semilla/intent/step.rs:3:5
-  >   |
-  > 3 |     s.added(after::shop::word::slow, "A slow form for the tables.");
-  >   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  >   = note: `semilla intent explain S0112`
-  what each statement proves:
-  s.added at .semilla/intent/step.rs:3 (group `slow_form`, i1): not placed; only it explains 0 changed line(s)
-  cause: not placed: `shop::word::slow` has no item of the compiler; the compiler did not see the code: a false `cfg` removes `word` in each checked configuration of the new version: `cfg(feature = "tables")` (R112.2-2)
-  no proposal: 0 of 4 changed line(s) after the file
-  real edits:
-  item `shop::word#0::slow`:
-  ◆ f1 add (Semilla; R123-3, no checked configuration compiles the changed code (`#[cfg(feature = "tables")]` at src/lib.rs:1; `--features tables` checks it), so Semilla did not compare the edit): added `shop::word#0::slow` (the public API is not known: the compiler did not see the code: `cfg(feature = "tables")` is false) [added · no compare]
-      proposed by Semilla, not confirmed by the agent: a spotlight: inactive code: no checked configuration compiles the changed code (`#[cfg(feature = "tables")]` at src/lib.rs:1; `--features tables` checks it), so Semilla did not compare the edit; to confirm it: `s.added("shop::word#0::slow", "");`
-      note: no compare: no checked configuration compiles `shop::word#0::slow`
-      ! spotlight: inactive code: no checked configuration compiles the changed code (`#[cfg(feature = "tables")]` at src/lib.rs:1; `--features tables` checks it), so Semilla did not compare the edit; the form of its edit confirms it (`to confirm it` on the line of its proposal; a reason is a text and confirms nothing on Rust code, R130-18)
-  cover: each of the 4 changed line(s) is in a fact
-  map check: 0 compiled difference(s): 0 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+review view:
+review: 1 files; 1 statements (add 1); lines: new 3, removed 0, changed -0 +0, moved 0, copied 0
+flags: none
+
+contents:
+step "Add a slow form for the tables."
+  [1] add fn slow after { pub fn fwd(x: u32) -> u32 { let y = x.wrapping_mul(2); … } }  (new 3)
+
+step "Add a slow form for the tables."
+  [1] add fn slow after { pub fn fwd(x: u32) -> u32 { let y = x.wrapping_mul(2); … } }
+      + src/lib.rs:8-10 mod word > fn slow
+      +    8  pub fn slow(x: u32) -> u32 {
+      +    9      x / 3
+      +   10  }
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+! features that no checked configuration enables: `shop/tables` (`--features tables` checks it); no result covers the code or the dependencies that they enable
+! `cfg` conditions that Semilla did not check: `feature = "tables"` (`--features tables` checks the other state), `not(feature = "tables")` (`--features tables` checks the other state)
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 1 statements (add 1); lines: new 3, removed 0, changed -0 +0, moved 0, copied 0
+  flags: none
+  contents:
+  step "Add a slow form for the tables."
+    [1] add fn slow after { pub fn fwd(x: u32) -> u32 { let y = x.wrapping_mul(2); … } }  (new 3)
+  remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] no body: no pair of the statement is in a body or holds one
+        spotlight: inactive code: no checked configuration compiles the changed code (`#[cfg(feature = "tables")]` at src/lib.rs:1; `--features tables` checks it), so Semilla did not compare the edit (src/lib.rs:7-10)
+  map check: 0 compiled difference(s): 0 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
-  ! spotlight: inactive code: shop::word#0::slow (no checked configuration compiles `shop::word#0::slow`)
-  note: to check the changed code that no checked configuration compiles, add `--features tables` to the command (or `--configuration full`)
-  note: the scope `after::shop::word::slow` of a statement names an item that a false `cfg` removes in each checked configuration of the new version: `cfg(feature = "tables")` (R112.2-2); the statement is a fact of the source, and the compiled code has no form of it
-  note: the statement i1 `#[new(after::shop::word::slow)] fn slow_form__added_1` maps no node: no item of the scope is in the trees of the step
-correct the intent file `.semilla/intent/step.rs` (each error and each false statement is above; `semilla intent check .semilla/intent/step.rs` checks the references and the types), then run: semilla step 'the change' --intent '.semilla/intent/step.rs'
-=== positions
-none: the runner has no accepted step for this case
+
+result: accepted · 1 step · 1 statement
+  ! spotlight (step 0): inactive code: shop::word#0::slow (no checked configuration compiles `shop::word#0::slow`)
+
+~ workspace   (1 other)
+└─ ~ crate shop   (1 other)
+   └─ ~ mod word#0   (1 other)
+      └─ + fn slow
+

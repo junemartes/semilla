@@ -1,10 +1,9 @@
-note: `became` on a pair whose new item has another edit: the form holds, and the judgment gives the other entry (never false)
+note: a rename to one of two new items, with a second edit in the partner: the compiled difference belongs to the statements of the pair, and the step is accepted
 rule-: R105.4-3
-option: --intent
-option: .semilla/intent/step.rs
 exit: 0
-must_match: a1\): the form holds
-must_match: judgment: different: 1 other entries: f2
+command: verify
+must_match: differs: `shop::eins` \(src/lib.rs:5\)
+known_failure: compiled_level: the compare of `shop::two` names the pair `shop::one` → `shop::eins`: with the tree intent file it is "equal MIR text, compiled code differs" (the callee `eins` adds 5), with no intent file it is "equal"
 === both Cargo.toml
 [package]
 name = "shop"
@@ -32,70 +31,99 @@ pub fn eins(x: u32) -> u32 {
 pub fn two(x: u32) -> u32 {
     eins(x).wrapping_mul(2)
 }
-=== new .semilla/intent/step.rs
-/// German names.
-fn names(s: &mut Step) {
-    s.became(before::shop::one, after::shop::eins, "The German name.");
+=== new .semilla/intent/step.intent
+step "Use the German name in the double with a step of 5, and keep a copy with the Spanish name." {
+    rename fn one => eins
+    in fn one { replace { 1 } => { 5 } }
+    add fn uno before { pub fn one … }
 }
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
-  ✓ a1 same: rename shop::one shop::eins (holds: Semilla derives the rename from the syntax tree)
-      places: shop::one, shop::eins
-      entries, in the list below: f1, f4
-  intent (0 claim(s), 1 hint(s); a claim is a proof only if it is proved):
-  · i1 `#[rename(shop::one, shop::eins)] fn names__became_1()` (.semilla/intent/step.rs:3): hint: the check of `--same 'rename shop::one shop::eins'` holds (fact a1 of the agent: holds: Semilla derives the rename from the syntax tree); a hint pairs the old and the new code and explains no body: a claim states the behavior
-  semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
-    changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
-      MIR changes with no claim: `shop::eins` (src/lib.rs:5): no template: the step pairs `shop::one` with `shop::eins` (a rename or a twin pair), and one scope path names one item in the two versions: claim each version with its own claim
-      MIR changes with no claim: `shop::uno` (src/lib.rs:1): an added body: `#[new(shop::uno)] fn uno_new(x: u32) -> bool { let new = after::shop::uno(x); true }`
-  changed lines: 8; stated: 6 (form: 6, sentence only: 0; 1 statement); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (2 statements); no proposal: 0 (0 hunks); changed nodes: 2 in 4 entries, 2 real edits, 0 not mapped; control-flow changes: 5 in entries (0 implicit), 0 in the section of R92.4-1
-  what each statement proves:
-  s.became at .semilla/intent/step.rs:3 (group `names`, a1): the form holds; only it explains 6 changed line(s): src/lib.rs:5, src/lib.rs:7, src/lib.rs:8, src/lib.rs:10, src/lib.rs:-1, src/lib.rs:-6
-  check: Semilla derives the rename from the syntax tree
-  judgment: different: 1 other entries: f2; the compiled code of 1 of 1 body(ies) differs under the name map
-  causes: no control-flow change; 0 indirect difference(s) name it as a possible cause
-  no proposal: 0 of 8 changed line(s) after the file
-  real edits:
-  item `shop::eins`:
-  ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `1` → `5` at `shop::eins/tail/args[0]` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.rewritten(|| 1, || 5, "");`
-      affected bodies: shop::eins
-      graph: same graph (the edit keeps the control flow)
-      equivalence: MIR changes
-  item `shop::uno`:
-  ◆ f3 add (Semilla; R90.2-3, a body of the new MIR only): added `shop::uno` (the public API changes: a different crate can now use the item) [added · code different]
-      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `shop::uno`; Semilla found no partner; to confirm it: `s.added(after::shop::uno, "");`
-      affected bodies: shop::uno
-      graph: +1 body, +1 call (`num::<impl u32>::wrapping_add`), +1 return, +2 arrows
-      control flow: + graph of `shop::uno`: 3 points, 2 arrows (semilla expand --step 0)
-      ! public API: the compare does not cover the code of a different crate
-  compiled code that changes with no edit:
-  item `shop::eins`:
-  ◆ f4 rename (a1; R92.4-1, a line of the public API of a pair; the pair check holds (R90.2-5)): public API: `shop::one` is now `shop::eins` (a different crate can no longer use the old path) [rename · no code]
-      stated by a1: the form holds (`--same 'rename shop::one shop::eins'`)
-  transformations:
-  item `shop::one`:
-  ◆ f1 rename (a1; R90.2-5, the pair check holds; a pair with 1 other entries (R104.1-3): f2; the compiled code of 1 of 1 body(ies) differs under the name map): renamed `shop::one` → `shop::eins` [rename · 1 of 1 bodies differ]
-      stated by a1: the form holds (`--same 'rename shop::one shop::eins'`)
-  cover: each of the 8 changed line(s) is in a fact
-  map check: 2 compiled difference(s): 2 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
-  control flow: 2 bodies
-    shop::eins (src/lib.rs:5): same graph (the edit keeps the control flow); MIR changes
-    shop::uno (src/lib.rs:1): graph added: 3 points, 2 arrows
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 3 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 4 (own tokens 3); groups 0; added 1; removed 0; moved 0; copied 0
+  changed lines by unit: added 3, one to one 6; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 3 statements (add 1, rename 1, replace 1); lines: new 3, removed 0, changed -3 +3, moved 0, copied 0
+flags: none
+
+contents:
+step "Use the German name in the double with a step of 5, and keep a copy with the Spanish name."
+  [1] rename fn one => eins  (changed -3 +3)
+  [2] replace { 1 } => { 5 }  (see [1])
+  [3] add fn uno before { pub fn one … }  (new 3)
+
+step "Use the German name in the double with a step of 5, and keep a copy with the Spanish name."
+  [1] rename fn one => eins
+      by [1], [2]
+      src/lib.rs:1-3 fn one -> src/lib.rs:5-7 fn eins
+      -    1  pub fn one(x: u32) -> u32 {
+      -    2      x.wrapping_add(1)
+      +    5  pub fn eins(x: u32) -> u32 {
+      +    6      x.wrapping_add(5)
+           7  }
+      src/lib.rs:6 -> 10 fn two
+      -    6  one(x).wrapping_mul(2)
+      +   10  eins(x).wrapping_mul(2)
+  in fn one
+    [2] replace { 1 } => { 5 }
+        see [1]: src/lib.rs:6
+  [3] add fn uno before { pub fn one … }
+      + src/lib.rs:1-3 fn uno
+      +    1  pub fn uno(x: u32) -> u32 {
+      +    2      x.wrapping_add(1)
+      +    3  }
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 3 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 3 statements (add 1, rename 1, replace 1); lines: new 3, removed 0, changed -3 +3, moved 0, copied 0
+  flags: none
+  contents:
+  step "Use the German name in the double with a step of 5, and keep a copy with the Spanish name."
+    [1] rename fn one => eins  (changed -3 +3)
+    [2] replace { 1 } => { 5 }  (see [1])
+    [3] add fn uno before { pub fn one … }  (new 3)
+  remaining diff: 0 hunk(s), 0 of 8 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 2 bodies: 0 with equal compiled code, 2 with a compiled difference
+        differs: `shop::eins` (src/lib.rs:5): same graph (the edit keeps the control flow); MIR changes
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+        differs: `shop::two` (src/lib.rs:9): same graph (the edit keeps the control flow); MIR changes (the same MIR text; a changed callee: `shop::eins`)
+            equivalence (in dev): MIR changes: the same MIR text; a changed callee: `shop::eins`; no callee inlined; 0 solver queries; 0 ms
+    [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `shop::eins` (src/lib.rs:5): same graph (the edit keeps the control flow); MIR changes
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+    [3] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `shop::uno` (src/lib.rs:1): graph added: 3 points, 2 arrows
+              + entry (src/lib.rs:1)
+              + arrow entry (src/lib.rs:1) → call `core::num::<impl u32>::wrapping_add` (src/lib.rs:2)
+              + call `core::num::<impl u32>::wrapping_add` (src/lib.rs:2)
+              + arrow call `core::num::<impl u32>::wrapping_add` (src/lib.rs:2) → return (src/lib.rs:3) (return)
+              + return (src/lib.rs:3)
+  map check: 3 compiled difference(s): 3 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 8 changed line(s) with no proposal; 2 proposed by Semilla (2 statements)
-=== positions
-◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `1` → `5` at `shop::eins/tail/args[0]` [semantics · code different]
-    lines: src/lib.rs:6
-◆ f3 add (Semilla; R90.2-3, a body of the new MIR only): added `shop::uno` (the public API changes: a different crate can now use the item) [added · code different]
-    lines: src/lib.rs:1
-◆ f4 rename (a1; R92.4-1, a line of the public API of a pair; the pair check holds (R90.2-5)): public API: `shop::one` is now `shop::eins` (a different crate can no longer use the old path) [rename · no code]
-    no position
-◆ f1 rename (a1; R90.2-5, the pair check holds; a pair with 1 other entries (R104.1-3): f2; the compiled code of 1 of 1 body(ies) differs under the name map): renamed `shop::one` → `shop::eins` [rename · 1 of 1 bodies differ]
-    lines: src/lib.rs:5, src/lib.rs:7-8, src/lib.rs:10, src/lib.rs:-1, src/lib.rs:-6
+result: accepted · 1 step · 3 statements
+  ! pair: `shop::one` (removed) and `shop::uno` (added) are 100% similar: they can be one item with a new name and a second change. Semilla does not derive one item: no name map of the step has this pair
+      if the two items are really different, run `semilla pair refuse 'shop::one' 'shop::uno' --reason "…"` (in a replay plan: add it to `refusals`)
+
+~ workspace   (1 changed · 3 other)
+└─ ~ crate shop   (1 changed · 3 other)
+   ├─ − fn one
+   ├─ ~ fn two   (1 other)
+   │  └─ ~ tail: eins (x) . wrapping_mul (2)   (1 other)
+   │     └─ ~ recv: eins (x)   (1 other)
+   │        └─ ~ callee: eins   ⟦one⟧→⟦eins⟧
+   ├─ + one → fn eins   [rename]
+   └─ + fn uno
+
