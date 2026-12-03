@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::intent::Entry;
+use crate::intent::{Entry, ScopeName};
 use crate::pairs::{At, Kind, Pairs, Record};
 
 /// One statement of the intent file, as a pair names it.
@@ -21,6 +21,12 @@ pub struct Statement {
     pub step: String,
     /// The text of the statement as the file writes it.
     pub text: String,
+    /// The scopes of the entries that hold the statement, from the outermost, as the file
+    /// writes them: `file "src/a.rs"`, `fn f in impl { S }`.
+    pub scopes: Vec<String>,
+    /// The number of the statement whose inner statements hold it (a `move`, a `copy`, a
+    /// `wrap`, a file move), else `None`.
+    pub outer: Option<usize>,
 }
 
 /// One place of a side of a pair: an element of a file of one tree.
@@ -71,16 +77,29 @@ pub(crate) struct Frame<'a> {
 
 impl Frame<'_> {
     /// Each statement of the file with its step sentence, by number.
-    fn statements(&self) -> BTreeMap<usize, Statement> {
+    pub(crate) fn statements(&self) -> BTreeMap<usize, Statement> {
         let mut out = BTreeMap::new();
-        self.entries.iter().for_each(|entry| self.walk(entry, "", &mut out));
+        let top = Holder::default();
+        self.entries.iter().for_each(|entry| self.walk(entry, &top, &mut out));
         out
     }
 
-    fn walk(&self, entry: &Entry, step: &str, out: &mut BTreeMap<usize, Statement>) {
-        let (step, body) = match entry {
-            Entry::Step { text, body } => (text.as_str(), body.as_slice()),
-            Entry::Files { body, .. } | Entry::In { body, .. } => (step, body.as_slice()),
+    fn walk(&self, entry: &Entry, holder: &Holder, out: &mut BTreeMap<usize, Statement>) {
+        let mut inner = holder.clone();
+        let body = match entry {
+            Entry::Step { text, body } => {
+                inner.step.clone_from(text);
+                body.as_slice()
+            }
+            Entry::Files { paths, body, .. } => {
+                let quoted: Vec<String> = paths.iter().map(|path| format!("{path:?}")).collect();
+                inner.scopes.push(format!("file {}", quoted.join(", ")));
+                body.as_slice()
+            }
+            Entry::In { scope, body, .. } => {
+                inner.scopes.push(Frame::scope_text(scope));
+                body.as_slice()
+            }
             Entry::Stmt(stmt) => {
                 out.insert(
                     stmt.id,
@@ -88,18 +107,43 @@ impl Frame<'_> {
                         number: stmt.id,
                         line: stmt.line,
                         kind: stmt.word.clone(),
-                        step: step.to_string(),
+                        step: holder.step.clone(),
                         text: self.text.get(stmt.span.0..stmt.span.1).unwrap_or_default().to_string(),
+                        scopes: holder.scopes.clone(),
+                        outer: holder.outer,
                     },
                 );
-                (step, stmt.op.inner())
+                inner.outer = Some(stmt.id);
+                stmt.op.inner()
             }
             Entry::Error { .. } => return,
         };
-        for inner in body {
-            self.walk(inner, step, out);
+        for each in body {
+            self.walk(each, &inner, out);
         }
     }
+}
+
+impl Frame<'_> {
+    /// The text of the scope of an `in` entry as a statement writes it: `fn f in impl { S }`.
+    fn scope_text(scope: &ScopeName) -> String {
+        let text = |scope: &ScopeName| match scope.kind.as_str() {
+            "file" => format!("file {:?}", scope.name.trim()),
+            _ => scope.text(),
+        };
+        std::iter::once(text(scope))
+            .chain(scope.within.iter().map(text))
+            .collect::<Vec<_>>()
+            .join(" in ")
+    }
+}
+
+/// What holds a statement: its step sentence, its scopes, and the statement of its body.
+#[derive(Clone, Default)]
+struct Holder {
+    step: String,
+    scopes: Vec<String>,
+    outer: Option<usize>,
 }
 
 impl Pairs {

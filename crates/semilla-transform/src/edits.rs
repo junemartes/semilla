@@ -704,8 +704,8 @@ impl Compose<'_> {
         out.1.push((begin, out.0.len(), edit.stmt, i));
     }
 
-    /// True if an edit lies inside one comment or doc comment: its text goes in with no space
-    /// around it.
+    /// True if an edit lies inside one comment or doc comment, or strictly inside one string
+    /// literal: its text goes in with no space around it.
     fn in_comment(&self, edit: &Edit) -> bool {
         let tokens = &self.old.tokens;
         let docs = tokens
@@ -718,7 +718,10 @@ impl Compose<'_> {
         let spans: Vec<(usize, usize)> = docs.chain(plain).collect();
         let first = spans.iter().any(|(start, end)| *start <= edit.start && edit.start < *end);
         let last = spans.iter().any(|(start, end)| *start < edit.end && edit.end <= *end);
-        edit.start < edit.end && first && last
+        // A `text` edit in a string literal lies strictly inside its token.
+        let string = (tokens.toks.iter())
+            .any(|tok| tok.class == crate::lex::Class::Word && tok.start < edit.start && edit.end < tok.end && tok.text.contains('"'));
+        edit.start < edit.end && ((first && last) || string)
     }
 
     /// Appends a piece of old text and its trace.

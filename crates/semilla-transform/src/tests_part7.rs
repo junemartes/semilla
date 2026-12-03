@@ -209,7 +209,7 @@ fn a_text_over_more_than_one_line() {
     };
     doc("text \"two\nthree\" => \"five\nsix\"").equal();
     // Control: the text of one line does not fit over the break.
-    doc("text \"two three\" => \"five six\"").not_equal("no comment or doc comment in the scope holds the text");
+    doc("text \"two three\" => \"five six\"").not_equal("no comment, doc comment, or string literal in the scope holds the text");
     Case {
         old: "fn a() {\n    // One two\n    // three four.\n    b();\n}\n",
         new: "fn a() {\n    // One five\n    // six four.\n    b();\n}\n",

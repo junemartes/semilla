@@ -12,11 +12,20 @@ pub(crate) struct Named<'a> {
 impl Named<'_> {
     /// Panics when a pair of an accepted file is not kept and names no statement.
     pub(crate) fn each_pair_names_a_statement(&self) {
+        self.images_one_to_one();
         let Some(pairs) = self.checked.pairs.as_ref().filter(|_| self.checked.accepted) else {
             return;
         };
         let lone = pairs.records.iter().find(|record| record.kind != Kind::Kept && record.stmts.is_empty());
         assert!(lone.is_none(), "a pair names no statement: {lone:?}\n{}", self.checked.text);
+    }
+
+    /// The image map of a file whose result equals the new tree is one to one.
+    pub(crate) fn images_one_to_one(&self) {
+        if let Some(pairs) = &self.checked.pairs {
+            let property = pairs.node_map().one_to_one();
+            assert!(property.is_ok(), "{property:?}\n{}", self.checked.text);
+        }
     }
 }
 

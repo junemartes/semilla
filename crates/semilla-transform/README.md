@@ -773,3 +773,54 @@ Worse, or lost:
   chain prints in the order of the statement (`fn h in impl { S } in mod m`). An `add` whose node
   lies inside a node that a different statement adds whole names the rule and its own node. A test
   parses each form in backticks of the answers of its cases.
+
+## Part 12
+
+- **A node at a different depth pairs with its true image.** Under a pair of parents, an old
+  child links to the new child that holds its images. When an element inside that new child
+  holds each image of the old child, the new child is new code around it (a `wrap`, a hole in a
+  new block, a move into a new item). The partner of the old child is the outermost such element
+  with equal tokens, else the deepest one when it has the same kind and starts with the image of
+  the first token of the old child (the head of the node goes with it). The pair is `moved` by the
+  statement of the hole, `and changed` when its tokens differ, and its children pair the same way.
+  Code that leaves its block is the same rule with the two sides swapped. A head that a statement
+  writes again gives no such partner, so the linked child stays the pair.
+- **The image map** (`Verdict::node_map`, `Verdict::image`, `Verdict::origin`, the command
+  `nodes`): a node is a function, a closure, a constant, a static, an impl, a module, or the body
+  of a function, a closure, a constant, or a static. Each old node that no statement removes has
+  exactly one image, the node that the statements make from it: a body is the body of the image of
+  its owner; a list element with a pair of one old and one new element has the new element; else
+  the image is the new node of the same kind at the image of its first token, else the smallest new
+  node of the same kind that holds each image of its tokens. A removed element and an element of a
+  group have the statements of their unit. A new node that is no image is a copy when a `copy`
+  carries its first token (its source is the old node of the same kind there), else it names the
+  statements that write or carry its tokens outside the images in it. A node of a file that the
+  check does not read is its own image when the two texts are equal. The property
+  (`NodeMap::one_to_one`, run on each accepted case of the tests): the image of a node has its
+  kind, no two nodes have one image, and a new node names an old node only when it is its image.
+- **The statements as data** (`Verdict::statements`): the number, the kind, the step, the scopes
+  of the entries around it (`file "P"`, `fn f in impl { S }`) from the outermost, the statement
+  whose inner statements hold it (`outer`), and the line.
+- **The lines of a pair as data** (`Verdict::pair_lines`): each line of the two sides of a pair as
+  kept, changed, added, or removed. The line diff of the view aligns the two sides; in each run of
+  lines that are not kept, the removed lines and the added lines pair in order as changed lines.
+- **A text in a string literal:** `text "A" => "B"` also changes each `A` in the text of a string
+  literal of its scope (the bytes between its first `"` and its last `"`, raw strings too), as it
+  does in a comment. A literal is one token: its element is the pair, `changed`, and the lines of
+  the pair show only the changed lines of the literal.
+- **The forms that exist** (no new rule): an anchor on an item with a visibility writes the
+  visibility (`after { pub(crate) fn snap_start … }`); the answer names the token that the pattern
+  leaves out. An expression that stays inside a new outer expression is a hole with a kind
+  (`replace { $x:expr + &c } => { ($x, c) }`) or a `wrap` (`wrap { a + &b } => { (…, c) }`): the
+  tokens of the hole stay old tokens; an expression is no list element, so the pair is its
+  statement. Two nested conditions that merge are one `replace` with holes:
+  `replace { if $j { if let $p = $e { $..b } $r } } => { if let (true, $p) = ($j, $e) { $..b $r } }`;
+  each statement of `B` is `moved` one level up by it, and `return;` (the hole `$r`) is `kept`.
+- **A rename and a move out of its scope:** an edit applies to the old text of each site in its
+  scope, also inside code that a different statement moves (a moved node is a hole). So
+  `in fn f { rename n => m }` also renames `n` in a statement that a `move` takes out of `f`, and
+  the result differs when the new tree keeps `n` there. A limit by statement
+  (`except in { PATTERN }` on a `rename`) is not built.
+- **A moved run that a new node splits:** when the new tree has the first and the last element of
+  a moved run in one list with a different element between them, the answer is "the run is split
+  at new line N (`…`): each part needs its own `move`".

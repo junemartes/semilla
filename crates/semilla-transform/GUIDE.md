@@ -59,7 +59,7 @@ step "Why the change is made." {                 // a step holds statements for 
     inline fn sum in file "src/a.rs" into { sum(v) } { inner }   // the body of old fn sum at the call
     inline let a                                 // `let a = E; f(a);` becomes `f(E);` (one use)
     rename old_name => new_name   rename fn x => y   // each name token; with a kind: the tokens that can name it
-    text "20 bits" => "26 bits"     // a part of each comment and doc; "\n" is a line end (no marker in TO)
+    text "20 bits" => "26 bits"     // a part of each comment, doc, string literal; "\n" is a line end
     doc fn level   doc variant A   doc field f   doc file "P"   // the doc lines (`//!` of a file) as in the new tree
     comment "part of the old text" => "// the new text"       // a whole comment; "" removes it
     move comment "part" to before { fn b … }    // the one plain comment that holds it, whole
@@ -145,6 +145,6 @@ file "Cargo.toml" changed   file "a/G.md" => "b/G.md" changed   folder "a" => "b
 - A new statement in the body that an extract fills in a new impl: `add { S } after { OLD }`.
 
 ## How to read `check`
-
 - `statement 6 … add: FALSE: the node of new line 40 is at a wrong place: …`; "no effect at": a site is gone.
-- "fits N sites": add tokens or narrow the scope. "DIFFERS": the result is not the new tree.
+  "fits N sites": add tokens or narrow the scope. "DIFFERS": the result is not the new tree.
+- "the run is split at new line N": a new node lies inside the moved run there; move each part.

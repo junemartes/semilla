@@ -51,7 +51,7 @@ impl LineDiff<'_> {
 
     /// Each line as kept (` `), removed (`-`), or added (`+`), with its line number, in the
     /// order of a unified diff.
-    fn ops(&self) -> Vec<(char, usize, &str)> {
+    pub(crate) fn ops(&self) -> Vec<(char, usize, &str)> {
         let ((a, a0), (b, b0)) = (self.old, self.new);
         let eq = |x: &String, y: &String| x.trim() == y.trim();
         let head = a.iter().zip(b).take_while(|(x, y)| eq(x, y)).count();

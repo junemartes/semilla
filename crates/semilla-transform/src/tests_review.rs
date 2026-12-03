@@ -32,6 +32,7 @@ impl View {
         }
         .run();
         assert!(checked.accepted, "{}", checked.text);
+        crate::tests_named::Named { checked: &checked }.images_one_to_one();
         let pairs = checked.pairs.as_ref().unwrap_or_else(|| panic!("{}", checked.text));
         Review {
             pairs,

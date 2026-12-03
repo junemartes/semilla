@@ -72,6 +72,7 @@ impl Tree {
             text: self.intent,
         }
         .run();
+        crate::tests_named::Named { checked: &checked }.images_one_to_one();
         checked
             .pairs
             .as_ref()

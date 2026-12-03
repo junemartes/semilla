@@ -13,7 +13,8 @@ use crate::scope::Place;
 type CommentHits = Vec<(usize, (usize, usize))>;
 
 impl Eval<'_> {
-    /// `text "A" => "B"`: each `A` in a plain comment or a doc comment of the scope becomes `B`.
+    /// `text "A" => "B"`: each `A` in a plain comment, a doc comment, or the text of a string
+    /// literal of the scope becomes `B`.
     pub(crate) fn text(&self, id: usize, (from, to): (&String, &String), ctx: &[Place]) -> Result<Done, String> {
         if from.is_empty() {
             return Err("`text \"\" => …` needs a text to find".to_string());
@@ -23,7 +24,7 @@ impl Eval<'_> {
             .iter()
             .enumerate()
             .flat_map(|(k, place)| {
-                let hits = if from.contains('\n') {
+                let mut hits = if from.contains('\n') {
                     self.line_hits(place, (from, to))
                 } else {
                     self.text_hits(place, from)
@@ -31,12 +32,15 @@ impl Eval<'_> {
                         .map(|(at, gap)| (at, at + from.len(), Eval::broken(to, &gap)))
                         .collect()
                 };
+                hits.extend(self.string_hits(place, (from, to)));
                 hits.into_iter().map(move |hit| (k, hit))
             })
             .collect();
         hits.sort_unstable();
         if hits.is_empty() {
-            return Err(format!("no comment or doc comment in the scope holds the text \"{from}\""));
+            return Err(format!(
+                "no comment, doc comment, or string literal in the scope holds the text \"{from}\""
+            ));
         }
         let edits = hits
             .iter()
@@ -79,6 +83,27 @@ impl Eval<'_> {
                 text[lo..hi]
                     .match_indices(from)
                     .map(move |(at, _)| (lo + at, gap.clone()))
+                    .collect::<Vec<_>>()
+            })
+            .collect()
+    }
+
+    /// The old byte range and the new text of each `from` in the text of a string literal of a
+    /// place: the bytes between its first `"` and its last `"`. A line break is a line break of
+    /// the text.
+    fn string_hits(&self, place: &Place, (from, to): (&str, &str)) -> Vec<(usize, usize, String)> {
+        let src = self.old_src(place);
+        let (start, end) = place.old.outer;
+        src.tokens
+            .toks
+            .iter()
+            .filter(|tok| tok.class == Class::Word && tok.start >= start && tok.end <= end)
+            .filter_map(|tok| Some((tok.start, tok.text.find('"')? + 1, tok.text.rfind('"')?, tok.text.as_str())))
+            .filter(|(_, open, close, _)| open <= close)
+            .flat_map(|(at, open, close, text)| {
+                text[open..close]
+                    .match_indices(from)
+                    .map(move |(k, _)| (at + open + k, at + open + k + from.len(), to.to_string()))
                     .collect::<Vec<_>>()
             })
             .collect()

@@ -5,13 +5,13 @@ use std::collections::BTreeMap;
 use crate::{Files, Mapping};
 
 /// An old file and a new file `src/lib.rs`.
-struct Trees {
+pub(crate) struct Trees {
     old: Files,
     new: Files,
 }
 
 impl Trees {
-    fn of(old: &str, new: &str) -> Trees {
+    pub(crate) fn of(old: &str, new: &str) -> Trees {
         let files = |text: &str| Files::from_texts(BTreeMap::from([("src/lib.rs".to_string(), text.to_string())]));
         Trees {
             old: files(old),
@@ -19,7 +19,7 @@ impl Trees {
         }
     }
 
-    fn mapping<'a>(&'a self, text: &'a str) -> Mapping<'a> {
+    pub(crate) fn mapping<'a>(&'a self, text: &'a str) -> Mapping<'a> {
         Mapping {
             old: &self.old,
             new: &self.new,

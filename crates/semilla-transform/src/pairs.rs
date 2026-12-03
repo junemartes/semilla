@@ -174,10 +174,10 @@ impl Pairs {
             .filter(|(_, b)| !unwrapped.iter().any(|(u, _)| u == b))
             .collect();
         for (a, d) in &wrapped {
-            self.held((ofile.clone(), olds[*a]), d.clone());
+            self.held_at_depth((ofile.clone(), olds[*a]), d.clone());
         }
         for (b, d) in &unwrapped {
-            self.held(d.clone(), (nfile.clone(), news[*b - olds.len()]));
+            self.held_at_depth(d.clone(), (nfile.clone(), news[*b - olds.len()]));
         }
         let mut label: Vec<usize> = (0..olds.len() + news.len()).collect();
         for (a, b) in &edges {
@@ -228,10 +228,10 @@ impl Pairs {
         label.iter_mut().filter(|l| **l == gone).for_each(|l| *l = keep);
     }
 
-    /// The element of the new tree inside new child `f` that is old element `o` with equal
-    /// tokens, when it lies deeper than `f`: new code wraps the old code (`if c { OLD }`). Each
-    /// image of `o` lies in that element; a token that the statement writes again around a
-    /// hole may be new. The new child is new code around it.
+    /// The element of the new tree inside new child `f` that is old element `o`, when it lies
+    /// deeper than `f`: new code wraps the old code (`if c { OLD }`). Each image of `o` lies in
+    /// that element; a token that the statement writes again around a hole may be new. The new
+    /// child is new code around it (see `depth.rs`).
     fn wrapped(&self, o: &At, f: &At) -> Option<At> {
         let el = &self.old_els[&o.0].list[o.1];
         let images: Vec<usize> = self.map.images[&o.0].0[el.lo..el.hi]
@@ -242,15 +242,16 @@ impl Pairs {
             .collect();
         let (first, news) = (images.first()?, &self.new_els[&f.0]);
         let holds = |d: usize| images.iter().all(|tok| news.list[d].lo <= *tok && *tok < news.list[d].hi);
-        std::iter::successors(news.child_at(*first, Some(f.1)).filter(|c| holds(*c)), |d| {
+        let chain: Vec<At> = std::iter::successors(news.child_at(*first, Some(f.1)).filter(|c| holds(*c)), |d| {
             news.child_at(*first, Some(*d)).filter(|c| holds(*c))
         })
         .map(|d| (f.0.clone(), d))
-        .find(|d| self.equal(o, d))
+        .collect();
+        self.depth_image(o, chain, true)
     }
 
-    /// The element of the old tree inside old child `o` that new child `f` is with equal
-    /// tokens, when it lies deeper than `o`: the code leaves its block (`{ let g = 1; RUN }`
+    /// The element of the old tree inside old child `o` that new child `f` is, when it lies
+    /// deeper than `o`: the code leaves its block (`{ let g = 1; RUN }`
     /// becomes `let g = 1; RUN`). Each old token of `f` comes from that element; a token that
     /// the statement writes again around a hole may be new.
     fn unwrapped(&self, o: &At, f: &At) -> Option<At> {
@@ -264,16 +265,17 @@ impl Pairs {
             .collect();
         let (first, olds) = (sources.first()?, &self.old_els[&o.0]);
         let holds = |d: usize| sources.iter().all(|tok| olds.list[d].lo <= *tok && *tok < olds.list[d].hi);
-        std::iter::successors(olds.child_at(*first, Some(o.1)).filter(|c| holds(*c)), |d| {
+        let chain: Vec<At> = std::iter::successors(olds.child_at(*first, Some(o.1)).filter(|c| holds(*c)), |d| {
             olds.child_at(*first, Some(*d)).filter(|c| holds(*c))
         })
         .map(|d| (o.0.clone(), d))
-        .find(|d| self.equal(d, f))
+        .collect();
+        self.depth_image(f, chain, false)
     }
 
     /// The record of an old element that a hole carries unchanged to a new element at a
     /// different depth: moved by the statement of the hole.
-    fn held(&mut self, o: At, f: At) {
+    pub(crate) fn held(&mut self, o: At, f: At) {
         let mut stmts = self.stmts_of(std::slice::from_ref(&o), std::slice::from_ref(&f));
         stmts.extend(self.hole_stmt(&o));
         self.records.push(Record::of(Kind::Moved, (vec![o], vec![f]), stmts));
@@ -587,7 +589,7 @@ impl Pairs {
     }
 
     /// True if the tokens of a pair outside its child elements differ.
-    fn own_change(&self, (ofile, o): &At, (nfile, n): &At) -> bool {
+    pub(crate) fn own_change(&self, (ofile, o): &At, (nfile, n): &At) -> bool {
         let (oe, ne) = (&self.old_els[ofile], &self.new_els[nfile]);
         let (a, b) = (&oe.list[*o], &ne.list[*n]);
         let (ta, tb) = (&self.map.old[ofile].tokens, &self.map.new[nfile].tokens);

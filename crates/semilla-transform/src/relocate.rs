@@ -91,10 +91,12 @@ impl Eval<'_> {
             .new_twin(target, (src, (found.site.lo, found.site.hi)))
             .or_else(|| self.inner_twin(id, (place, &found.site), target))
             .ok_or_else(|| {
-                format!(
-                    "the new tree has no node of the moved code in \"{}\"; state the place with `at end`, `after {{ … }}`, or `before {{ … }}`",
-                    target.new_file
-                )
+                self.split_run(target, (src, (found.site.lo, found.site.hi))).unwrap_or_else(|| {
+                    format!(
+                        "the new tree has no node of the moved code in \"{}\"; state the place with `at end`, `after {{ … }}`, or `before {{ … }}`",
+                        target.new_file
+                    )
+                })
             })?;
         let new_src = self.new_src(target).ok_or("the new tree has no such file")?;
         let (point, partner) = self.place_and_partner(target, new_src, twin)?;
