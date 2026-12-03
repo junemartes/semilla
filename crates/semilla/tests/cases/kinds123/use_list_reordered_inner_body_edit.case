@@ -1,4 +1,5 @@
 note: R123-8: a `use` list inside a body whose names change only their order, and a changed literal of the same body: the line gives the same names, so its entry is "no code" (the MIR change of the body has another cause)
+command: verify
 === both Cargo.toml
 [package]
 name = "depot"
@@ -14,37 +15,73 @@ pub fn pick(n: u32) -> Option<u32> {
     use core::option::Option::{None, Some};
     if n > 2 { Some(n) } else { None }
 }
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "Sort the names of the import, and raise the limit." {
+    rewrite { core::option::Option::{$a, $b} } => { core::option::Option::{$b, $a} }
+    replace { n > 1 } => { n > 2 }
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
-    MIR changes with no claim: `depot::pick` (src/lib.rs:1): the full compare: `#[same(depot::pick)] fn pick_same() {}`; a difference: `#[change(depot::pick)] fn pick_change(n: u32) -> bool { … }` or `#[different(depot::pick)] fn pick_different() -> bool { … }`
-  changed lines: 4; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 4; guaranteed by Semilla: 2 (1 entry); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); changed nodes: 2 in 2 entries, 1 real edits, 0 not mapped; control-flow changes: 1 in entries (0 implicit), 0 in the section of R92.4-1
-  real edits:
-  item `depot::pick`:
-  ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): change condition `1` → `2` at `depot::pick/S1/cond/rhs` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed condition (`n > 1` → `n > 2`)); to confirm it: `s.rewritten_in(after::depot::pick, || 1, || 2, "");`
-      affected bodies: depot::pick
-      graph: same structure: 1 changed condition (`n > 1` → `n > 2`)
-      control flow: ~ branch `n > 1` → `n > 2` (src/lib.rs:-3, src/lib.rs:3)
-      equivalence: MIR changes alone; the body: MIR changes
-  syntax only:
-  item `depot::pick`:
-  ◆ f1 replace, syntax only (Semilla; R123-8, the line gives the same names in a new order (the name record of the compiler): `None` (`core::option::Option::None`), `Some` (`core::option::Option::Some`); no name of its scope changes): changed `use` line: `use core::option::Option::{Some, None};` → `use core::option::Option::{None, Some};` at `depot::pick/S0` [import · code equal]
-      guaranteed by Semilla: syntax only: no MIR element (import)
-      equivalence: equivalent alone (proved by equal MIR); the body: MIR changes
-  cover: each of the 4 changed line(s) is in a fact
-  map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
-  control flow: 1 body
-    depot::pick (src/lib.rs:1): same structure: 1 changed condition; MIR changes
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 3 (own tokens 1); groups 0; added 0; removed 0; moved 0; copied 0
+  changed lines by unit: one to one 4; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 2 statements (replace 1, rewrite 1); lines: new 0, removed 0, changed -1 +1, moved 0, copied 0
+flags: none
+
+contents:
+step "Sort the names of the import, and raise the limit."
+  [1] rewrite { core::option::Option::{$a, $b} } => { core::option::Option::{$b, $a} }  (no own lines)
+  [2] replace { n > 1 } => { n > 2 }  (changed -1 +1)
+
+step "Sort the names of the import, and raise the limit."
+  [1] rewrite { core::option::Option::{$a, $b} } => { core::option::Option::{$b, $a} }
+  [2] replace { n > 1 } => { n > 2 }
+      src/lib.rs:3 -> 3 fn pick
+      -    3  if n > 1 { Some(n) } else { None }
+      +    3  if n > 2 { Some(n) } else { None }
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 2 statements (replace 1, rewrite 1); lines: new 0, removed 0, changed -1 +1, moved 0, copied 0
+  flags: none
+  contents:
+  step "Sort the names of the import, and raise the limit."
+    [1] rewrite { core::option::Option::{$a, $b} } => { core::option::Option::{$b, $a} }  (no own lines)
+    [2] replace { n > 1 } => { n > 2 }  (changed -1 +1)
+  remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `depot::pick` (src/lib.rs:1): same structure: 1 changed condition; MIR changes
+              ~ branch `n > 1` → `n > 2` (src/lib.rs:-3, src/lib.rs:3)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+    [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `depot::pick` (src/lib.rs:1): same structure: 1 changed condition; MIR changes
+              ~ branch `n > 1` → `n > 2` (src/lib.rs:-3, src/lib.rs:3)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+  map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no proposal; 2 proposed by Semilla (1 statement)
-=== positions
-◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): change condition `1` → `2` at `depot::pick/S1/cond/rhs` [semantics · code different]
-    lines: src/lib.rs:3, src/lib.rs:-3
-◆ f1 replace, syntax only (Semilla; R123-8, the line gives the same names in a new order (the name record of the compiler): `None` (`core::option::Option::None`), `Some` (`core::option::Option::Some`); no name of its scope changes): changed `use` line: `use core::option::Option::{Some, None};` → `use core::option::Option::{None, Some};` at `depot::pick/S0` [import · code equal]
-    lines: src/lib.rs:2, src/lib.rs:-2
+result: accepted · 1 step · 2 statements
+
+~ workspace   (2 other)
+└─ ~ crate depot   (2 other)
+   └─ ~ fn pick   (2 other)
+      ├─ ~ S0: use core :: option :: Option :: { None , Some } ;   ⟦use core::option::Option::{Some, None};⟧→⟦use core::option::Option::{None, Some};⟧
+      └─ ~ S1: if n > 2 { Some (n) } else { None }   (1 other)
+         └─ ~ cond: n > 2   (1 other)
+            └─ ~ rhs: 2   ⟦1⟧→⟦2⟧
+

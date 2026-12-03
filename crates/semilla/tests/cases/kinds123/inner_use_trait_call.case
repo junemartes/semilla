@@ -1,5 +1,5 @@
 note: a `use` line inside a body changes the trait of a method call; the two traits and their impls exist in the two versions, so only the inner `use` line changes: its entry has no tag "code equal", and it names the two call targets
-must_not_match: a self-contained edit with no change of the compiled code
+command: verify
 === both Cargo.toml
 [package]
 name = "depot"
@@ -57,40 +57,62 @@ pub fn f(s: &[u32], r: &mut u32) -> u32 {
     use crate::seq::Second;
     s.m(r)
 }
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "Call the method of the trait `Second`." {
+    replace { use crate::seq::First; } => { use crate::seq::Second; }
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
-    MIR changes with no claim: `depot::f` (src/lib.rs:22): the full compare: `#[same(depot::f)] fn f_same() {}`; a difference: `#[change(depot::f)] fn f_change(s: &[u32], mut r_before: u32, mut r_after: u32) -> bool { … }` or `#[different(depot::f)] fn f_different() -> bool { … }`
-  changed lines: 2; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); changed nodes: 1 in 2 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 1 in the section of R92.4-1
-  real edits:
-  item `depot::f`:
-  ◆ f1 replace (Semilla; R90.2-2, a changed inner item with no MIR element of its own (R111.2-1): no compare of its own code; the imports change (R123-8, the name record of the compiler): it no longer gives `First` (`depot::seq::First`); it gives `Second` (`depot::seq::Second`)): changed `use` line: `use crate::seq::First;` → `use crate::seq::Second;` at `depot::f/S0` [import · no compare]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.body_changed(after::depot::f, "… First …", "… Second …", "");`
-      affected bodies: depot::f
-      graph: no graph change of its own
-      equivalence: MIR changes
-      note: no compare: the entry has no MIR element of its own (R123-1); the compare of `depot::f` that holds it: MIR changes; the `use` line changes the target of `m`: `depot::seq::First::m` → `depot::seq::Second::m` (the name record, R123-1)
-  compiled code that changes with no edit:
-  item `depot::f`:
-  ◆ f2 replace (Semilla; R92.4-1, no node and no changed line of its own): the compiled code of `depot::f` changes with no edit at its place: `s.m(r)` [indirect · code different]
-      proposed by Semilla, not confirmed by the agent: compiled code that changes with no edit at its place: no changed line of its own (R92.4-1)
-      affected bodies: depot::f
-      graph: same structure: 1 changed call target (`<[u32] as First>::m` → `<[u32] as Second>::m`, implicit)
-      control flow: ~ call `<[u32] as First>::m` → `<[u32] as Second>::m` (src/lib.rs:-24, src/lib.rs:24)
-      note: lines 24; the cause: the edit of this body at src/lib.rs:23 (the step changes no other input of the body)
-  cover: each of the 2 changed line(s) is in a fact
-  map check: 1 compiled difference(s): 1 direct (1 with an indirect part: f2), 0 indirect, 0 with no cause in the source; 0 mismatch(es)
-  control flow: 1 body
-    depot::f (src/lib.rs:22): same structure: 1 changed call target; MIR changes
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 2 (own tokens 1); groups 0; added 0; removed 0; moved 0; copied 0
+  changed lines by unit: one to one 2; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 1 statements (replace 1); lines: new 0, removed 0, changed -1 +1, moved 0, copied 0
+flags: none
+
+contents:
+step "Call the method of the trait `Second`."
+  [1] replace { use crate::seq::First; } => { use crate::seq::Second; }  (changed -1 +1)
+
+step "Call the method of the trait `Second`."
+  [1] replace { use crate::seq::First; } => { use crate::seq::Second; }
+      src/lib.rs:23 -> 23 fn f
+      -   23  use crate::seq::First;
+      +   23  use crate::seq::Second;
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 1 statements (replace 1); lines: new 0, removed 0, changed -1 +1, moved 0, copied 0
+  flags: none
+  contents:
+  step "Call the method of the trait `Second`."
+    [1] replace { use crate::seq::First; } => { use crate::seq::Second; }  (changed -1 +1)
+  remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `depot::f` (src/lib.rs:22): same structure: 1 changed call target; MIR changes
+              ~ call `<[u32] as depot::seq::First>::m` → `<[u32] as depot::seq::Second>::m` (src/lib.rs:-24, src/lib.rs:24)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+  map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 2 proposed by Semilla (1 statement)
-=== positions
-◆ f1 replace (Semilla; R90.2-2, a changed inner item with no MIR element of its own (R111.2-1): no compare of its own code; the imports change (R123-8, the name record of the compiler): it no longer gives `First` (`depot::seq::First`); it gives `Second` (`depot::seq::Second`)): changed `use` line: `use crate::seq::First;` → `use crate::seq::Second;` at `depot::f/S0` [import · no compare]
-    lines: src/lib.rs:23, src/lib.rs:-23
-◆ f2 replace (Semilla; R92.4-1, no node and no changed line of its own): the compiled code of `depot::f` changes with no edit at its place: `s.m(r)` [indirect · code different]
-    no position
+result: accepted · 1 step · 1 statement
+
+~ workspace   (1 other)
+└─ ~ crate depot   (1 other)
+   └─ ~ fn f   (1 other)
+      └─ ~ S0: use crate :: seq :: Second ;   ⟦use crate::seq::First;⟧→⟦use crate::seq::Second;⟧
+

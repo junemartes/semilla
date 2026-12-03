@@ -1,4 +1,5 @@
 note: control: a `use` list that imports a different set of names: the change of the imports, with the names
+command: verify
 === both Cargo.toml
 [package]
 name = "depot"
@@ -24,33 +25,70 @@ pub fn pick(n: u32) -> u32 {
 pub fn top(n: u32) -> u32 {
     core::cmp::max(n, 4)
 }
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "Import only `min`, and call `max` by its full path." {
+    replace { {max, min} } => { min }
+    replace { max(n, 4) } => { core::cmp::max(n, 4) }
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed bodies: 1 equal MIR, 0 explained by claims, 0 MIR changes with no claim
-    equal MIR: `depot::top` (src/lib.rs:7)
-  changed lines: 4; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 4; guaranteed by Semilla: 4 (2 entries, 2 follow other entries); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); changed nodes: 3 in 2 entries, 0 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
-  transformations:
-  item `depot::top`:
-  ◆ f2 same code (Semilla; R90.2-1, equal MIR): changed path `max` → `core::cmp::max` at `depot::top/tail/callee` [semantics · code equal]
-      guaranteed by Semilla: same code
-      equivalence: equivalent (proved by equal MIR)
-  syntax only:
-  item `depot::use#0`:
-  ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher; an old node and a new node of one fact: the old node becomes the new node (R92.6-1); 2 nodes; the imports change (R123-8, the name record of the compiler): it no longer gives `max` (`core::cmp::max`)): changed `use` line: `use core::cmp::{max, min};` → `use core::cmp::min;` in `depot` [import · code equal]
-      follows the uses of its names: a `use` line that changes only because other entries add or remove the uses of its names (a part of the changes of its readers: `depot::top`)
-  cover: each of the 4 changed line(s) is in a fact
-  map check: 0 compiled difference(s): 0 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
-  control flow: 1 body
-    depot::top (src/lib.rs:7): same graph (the edit keeps the control flow); equivalent (proved by equal MIR)
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 3 (own tokens 2); groups 0; added 0; removed 2; moved 0; copied 0
+  changed lines by unit: one to one 4; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 2 statements (replace 2); lines: new 0, removed 0, changed -2 +2, moved 0, copied 0
+flags: none
+
+contents:
+step "Import only `min`, and call `max` by its full path."
+  [1] replace { {max, min} } => { min }  (changed -1 +1)
+  [2] replace { max(n, 4) } => { core::cmp::max(n, 4) }  (changed -1 +1)
+
+step "Import only `min`, and call `max` by its full path."
+  [1] replace { {max, min} } => { min }
+      src/lib.rs:1 -> 1 item `use core::cmp: …`
+      -    1  use core::cmp::{max, min};
+      +    1  use core::cmp::min;
+  [2] replace { max(n, 4) } => { core::cmp::max(n, 4) }
+      src/lib.rs:8 -> 8 fn top
+      -    8  max(n, 4)
+      +    8  core::cmp::max(n, 4)
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 2 statements (replace 2); lines: new 0, removed 0, changed -2 +2, moved 0, copied 0
+  flags: none
+  contents:
+  step "Import only `min`, and call `max` by its full path."
+    [1] replace { {max, min} } => { min }  (changed -1 +1)
+    [2] replace { max(n, 4) } => { core::cmp::max(n, 4) }  (changed -1 +1)
+  remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] no body: no pair of the statement is in a body or holds one
+    [2] 1 body: 1 with equal compiled code, 0 with a compiled difference
+        equal: `depot::top` (src/lib.rs:7): equivalent (proved by equal MIR)
+  map check: 0 compiled difference(s): 0 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no proposal; 0 proposed by Semilla (0 statements)
-=== positions
-◆ f2 same code (Semilla; R90.2-1, equal MIR): changed path `max` → `core::cmp::max` at `depot::top/tail/callee` [semantics · code equal]
-    lines: src/lib.rs:8, src/lib.rs:-8
-◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher; an old node and a new node of one fact: the old node becomes the new node (R92.6-1); 2 nodes; the imports change (R123-8, the name record of the compiler): it no longer gives `max` (`core::cmp::max`)): changed `use` line: `use core::cmp::{max, min};` → `use core::cmp::min;` in `depot` [import · code equal]
-    lines: src/lib.rs:1, src/lib.rs:-1
+result: accepted · 1 step · 2 statements
+
+~ workspace   (2 other)
+└─ ~ crate depot   (2 other)
+   ├─ ~ fn top   (1 other)
+   │  └─ ~ tail: core :: cmp :: max (n , 4)   (1 other)
+   │     └─ ~ callee: core :: cmp :: max   ⟦max⟧→⟦core::cmp::max⟧
+   └─ ~ use use#0   ⟦use core::cmp::{max, min};⟧→⟦use core::cmp::min;⟧
+
