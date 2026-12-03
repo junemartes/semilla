@@ -274,7 +274,7 @@ impl Eval<'_> {
 
     /// The origin of a node of the new tree: its range and the keys of its neighbors.
     pub(crate) fn origin(place: &Place, src: &Source, (lo, hi): (usize, usize)) -> Option<Origin> {
-        let (prev, next) = src.neighbors(lo, hi)?;
+        let (prev, next, list) = src.neighbors_in_list(lo, hi)?;
         Some(Origin {
             file: place.new_file.clone(),
             lo,
@@ -284,6 +284,7 @@ impl Eval<'_> {
             next,
             taken: None,
             open: Vec::new(),
+            list: list.into(),
         })
     }
 

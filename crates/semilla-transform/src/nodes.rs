@@ -132,6 +132,32 @@ impl Source {
         element.kind() == SyntaxKind::ATTR
     }
 
+    /// The kind of the outermost node whose tokens are `lo..hi`: a path `A` in a type and a
+    /// use-list element `A` have one token, but different kinds.
+    pub(crate) fn outer_kind(&self, lo: usize, hi: usize) -> SyntaxKind {
+        let start = self.covering(lo, hi.max(lo + 1));
+        let up = std::iter::successors(start.parent(), SyntaxNode::parent)
+            .take_while(|node| self.tok_range(&NodeOrToken::Node(node.clone())) == (lo, hi))
+            .last();
+        up.map_or_else(|| start.kind(), |node| node.kind())
+    }
+
+    /// The tokens of the smallest node that holds the run `lo..hi` before `lo`, after the
+    /// attributes and docs of the node: the head tokens that a pattern of the run leaves out
+    /// (a visibility, `unsafe`). `None` when the run starts at the first such token.
+    pub(crate) fn left_out(&self, lo: usize, hi: usize) -> Option<String> {
+        let NodeOrToken::Node(node) = self.covering(lo, hi) else {
+            return None;
+        };
+        let first = node
+            .children_with_tokens()
+            .filter(|child| !Source::attr(child) && child.kind() != SyntaxKind::DOC_COMMENT && !child.kind().is_trivia())
+            .map(|child| self.tok_range(&child))
+            .find(|(a, b)| b > a)?
+            .0;
+        (first < lo).then(|| self.tokens.short(first, lo, 6))
+    }
+
     /// True for a node whose children are list elements.
     pub(crate) fn is_list(node: &SyntaxNode) -> bool {
         LISTS.contains(&node.kind())

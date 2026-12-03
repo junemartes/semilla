@@ -692,8 +692,9 @@ Worse, or lost:
   pattern it is text.
 - **An `add` inside the range that a different `add` leaves open for a move** (the body that
   an extract fills in a new impl) adds no node of that `add`: `add { S } after { OLD }` there is
-  true. Not built: the same `add` with no anchor or as an inner statement of the extract is
-  true but its node goes to a wrong place, and the check finds it only as a file that differs.
+  true. The same `add` with no anchor, or as an inner statement of the extract, is checked at
+  its place too: an added node inside a text that a statement exports keeps its range, and
+  the file that imports the text checks the neighbors of the node there.
 - **A run pattern starts at its first element:** a site over a run of list elements that
   begins after the attributes and docs of its first element starts at that element.
 - **`text` needs no comment prefix:** a line break in TO starts a new comment line of the same
@@ -707,3 +708,27 @@ Worse, or lost:
   `text` or `comment`. A pattern fits only whole tokens, so a file with a site holds its key.
   `check-all-files` reads each file; a property of the test harness compares the two checks on
   each case. `pairs` and `review` show only the files that the check reads.
+- **The place of an added node is a fact of its neighbors, not of their code:** the result
+  must have the neighbors of the new tree on each side of the node. A neighbor of the result
+  and a neighbor of the new tree with different keys are one element whose code differs (a
+  different statement changes it, or a false statement does not) when the result list does
+  not hold the key of the new tree and the new list does not hold the key of the result. So
+  an `add` with no place is false alone ("the place of the added node is not found"), and a
+  true `add` of the same body keeps its node. The edge of a list is in each list.
+- **The sites of a pattern of each kind:** a statement for one site tries a whole list
+  element first, then a node (and a run that names its last element by its first tokens).
+  The first kind that fits gives the form of the site. A fit of a later kind that does not
+  overlap a fit of the first kind is one more site when the outermost node with its tokens has
+  the syntax kind of such a fit: an expression that is the tail of one block and the value of a
+  `let` in a different block is two sites ("fits 2 sites", with each line). A use-list element
+  `A` and a path `A` in a type are different kinds of node.
+- **A pattern starts at the first token of a node after its attributes and docs.** A
+  visibility, `unsafe`, or `async` is a token of the head: a pattern of a whole node writes it.
+  When all elements fit but the site is not a whole node, the message names the head tokens
+  that the pattern leaves out (`the node starts with `pub(crate)``).
+- **An equal element in code that goes to a different item** (a `move`, an extract): the old
+  item and the new item are one item when the new item holds an old token of the old item, so
+  the hint is the one for code that did not change, not an `add` of the target. The first finer
+  form to try is then the statement with a hole for each equal element (`$keep1` on the two
+  sides, at the first occurrence of its text when the text occurs as many times on each side);
+  the tool shows it only when the check accepts it. Doc lines are a `doc` statement.

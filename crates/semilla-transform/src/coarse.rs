@@ -188,7 +188,21 @@ impl Checker<'_> {
         });
         let finer = Finer { pairs, coarse };
         let span = spans.get(&coarse.stmt).copied();
-        let tries = span.map_or_else(Vec::new, |span| finer.tries(span, spans));
+        // The statements of a run between equal elements are in the scope of one item: for an
+        // equal element that goes to a different item, the finer form is the statement with a
+        // hole for it. Doc lines that differ are a `doc` statement.
+        let holes = span
+            .filter(|_| finer.crosses() && !finer.only_docs())
+            .and_then(|span| finer.holes(&self.text[span.0..span.1]).map(|form| (span, form)));
+        let tries = holes
+            .map(|(span, form)| Try {
+                edits: vec![(span, form.clone())],
+                head: "this statement".to_string(),
+                shown: Finer::indent(&form),
+            })
+            .into_iter()
+            .chain(span.map_or_else(Vec::new, |span| finer.tries(span, spans)))
+            .collect::<Vec<Try>>();
         let found = tries.iter().find(|tried| budget.take() && self.accepts_edits(&tried.edits).is_none());
         match found {
             Some(form) => {
@@ -315,6 +329,54 @@ impl Finer<'_> {
             .collect()
     }
 
+    /// True when the first equal element is in a different file or a different item on the
+    /// two sides.
+    fn crosses(&self) -> bool {
+        self.coarse.equal.first().is_some_and(|(o, n)| {
+            let (old_els, new_els) = (&self.pairs.old_els[&o.0], &self.pairs.new_els[&n.0]);
+            let label = |els: &crate::elems::Els, i: usize| Finer::item(els, i).map(|k| els.list[k].label.clone());
+            o.0 != n.0 || label(old_els, o.1) != label(new_els, n.1)
+        })
+    }
+
+    /// The statement `text` with a hole for each equal element whose text occurs as many
+    /// times in its OLD as in its NEW (the two sides of its first `=>`): the first occurrence
+    /// on each side becomes the hole, `fn n($keep1) $b` for `fn n(&mut self) $b`. `None` when
+    /// no element has such a text. The check of the form shows whether the hole is right.
+    fn holes(&self, text: &str) -> Option<String> {
+        let (old, new) = text.split_once("=>")?;
+        let ident = |c: char| c.is_alphanumeric() || c == '_' || c == '$';
+        let once = |side: &str, part: &str| {
+            let at: Vec<usize> = side
+                .match_indices(part)
+                .map(|(at, _)| at)
+                .filter(|at| {
+                    let before = side[..*at].chars().next_back();
+                    let after = side[at + part.len()..].chars().next();
+                    !before.is_some_and(ident) && !after.is_some_and(ident)
+                })
+                .collect();
+            at.first().map(|first| (*first, at.len()))
+        };
+        let texts = self.coarse.equal.iter().filter_map(|(o, n)| {
+            let (eo, en) = (&self.pairs.old_els[&o.0].list[o.1], &self.pairs.new_els[&n.0].list[n.1]);
+            let a = Finer::show(&self.pairs.map.old[&o.0].tokens, (eo.lo, eo.hi), true);
+            let b = Finer::show(&self.pairs.map.new[&n.0].tokens, (en.lo, en.hi), false);
+            (a == b && !a.is_empty()).then_some(a)
+        });
+        let (old, new, count) = texts.fold((old.to_string(), new.to_string(), 0), |(old, new, count), part| {
+            match (once(&old, &part), once(&new, &part)) {
+                (Some((a, many)), Some((b, also))) if many == also => {
+                    let hole = format!("$keep{}", count + 1);
+                    let put = |side: &str, at: usize| format!("{}{hole}{}", &side[..at], &side[at + part.len()..]);
+                    (put(&old, a), put(&new, b), count + 1)
+                }
+                _ => (old, new, count),
+            }
+        });
+        (count > 0).then(|| format!("{old}=>{new}"))
+    }
+
     /// The kind of statement that says the edit, from the place of the first equal pair, with
     /// the scope words that a name with twins needs.
     fn hint(&self) -> String {
@@ -332,7 +394,13 @@ impl Finer<'_> {
         let (old_els, new_els) = (&self.pairs.old_els[&o.0], &self.pairs.new_els[&n.0]);
         let (item_o, item_n) = (Finer::item(old_els, o.1), Finer::item(new_els, n.1));
         let label = |els: &crate::elems::Els, item: Option<usize>| item.map(|k| els.list[k].label.clone());
-        if o.0 != n.0 || label(old_els, item_o) != label(new_els, item_n) {
+        // The old item and the new item are one item when the new item holds an old token of
+        // the old item: a statement moves or extracts that code, so the equal element is code
+        // that did not change.
+        let carried = item_o
+            .zip(item_n)
+            .is_some_and(|(ko, kn)| self.pairs.carries(&(o.0.clone(), ko), &(n.0.clone(), kn)));
+        if !carried && (o.0 != n.0 || label(old_els, item_o) != label(new_els, item_n)) {
             let target = item_n.map_or_else(|| format!("file \"{}\"", n.0), |k| Finer::named(&new_els.list[k].label));
             let scope = item_n.map_or_else(String::new, |k| self.scope_words((&n.0, k), false));
             // A target that the old tree does not have needs its own statement, else the move
@@ -361,7 +429,9 @@ impl Finer<'_> {
                 "the equal elements are code that did not change: write a statement for each run between them, or a hole for each equal element (`$x` on the two sides); an equal element at a different place is a `move { OLD } to after { ANCHOR }`"
             }
         };
-        format!("{head} {kind}{scope}")
+        let el = &old_els.list[o.1];
+        let first = crate::lex::Tokens::cut(&Finer::show(&self.pairs.map.old[&o.0].tokens, (el.lo, el.hi), true));
+        format!("{head} {kind}{scope}; the first equal element is `{first}`")
     }
 
     /// The nearest named item around element `i`.

@@ -58,6 +58,8 @@ mod tests_order;
 #[cfg(test)]
 mod tests_pairs;
 #[cfg(test)]
+mod tests_part10;
+#[cfg(test)]
 mod tests_part5b;
 #[cfg(test)]
 mod tests_part5c;
