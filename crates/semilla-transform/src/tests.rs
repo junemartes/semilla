@@ -39,6 +39,14 @@ impl Case {
             text: self.intent,
         }
         .run();
+        crate::tests_named::Named { checked: &checked }.each_pair_names_a_statement();
+        crate::tests_named::Narrowed {
+            old: &old,
+            new: &new,
+            text: self.intent,
+            checked: &checked,
+        }
+        .same_result();
         (checked.text, checked.accepted)
     }
 

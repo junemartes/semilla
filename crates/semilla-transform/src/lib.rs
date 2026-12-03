@@ -18,6 +18,8 @@ mod into;
 mod inventory;
 mod lex;
 mod mapping;
+mod named;
+mod narrow;
 mod neighbors;
 mod nodes;
 mod ops;
@@ -50,6 +52,8 @@ mod tests_more;
 #[cfg(test)]
 mod tests_mutants;
 #[cfg(test)]
+mod tests_named;
+#[cfg(test)]
 mod tests_order;
 #[cfg(test)]
 mod tests_pairs;
@@ -81,6 +85,8 @@ mod tests_part5m;
 mod tests_part5n;
 #[cfg(test)]
 mod tests_part7;
+#[cfg(test)]
+mod tests_part9;
 #[cfg(test)]
 mod tests_place;
 #[cfg(test)]

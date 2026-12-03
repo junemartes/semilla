@@ -8,6 +8,7 @@ use crate::coarse::{Checked, Checker};
 use crate::files::{Files, Outcome};
 use crate::intent::Parser;
 use crate::inventory::Inventory;
+use crate::narrow::Narrow;
 use crate::pairlist::{Frame, Pair};
 use crate::pairtext::PairText;
 use crate::review::Review;
@@ -36,6 +37,24 @@ impl<'a> Mapping<'a> {
     /// The check with the granularity rule.
     #[must_use]
     pub fn check(&self) -> Verdict<'a> {
+        let (old, new) = Narrow {
+            old: self.old,
+            new: self.new,
+            text: self.text,
+        }
+        .files();
+        let checked = Checker {
+            old: &old,
+            new: &new,
+            text: self.text,
+        }
+        .run();
+        Verdict { mapping: *self, checked }
+    }
+
+    /// The check on each file of the two trees, also the files that it does not need to read.
+    #[must_use]
+    pub fn check_all_files(&self) -> Verdict<'a> {
         let checked = Checker {
             old: self.old,
             new: self.new,

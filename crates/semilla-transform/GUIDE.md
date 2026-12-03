@@ -59,7 +59,7 @@ step "Why the change is made." {                 // a step holds statements for 
     inline fn sum in file "src/a.rs" into { sum(v) } { inner }   // the body of old fn sum at the call
     inline let a                                 // `let a = E; f(a);` becomes `f(E);` (one use)
     rename old_name => new_name   rename fn x => y   // each name token; with a kind: the tokens that can name it
-    text "20 bits" => "26 bits"     // a part of each comment and doc that holds it; a line break fits a line end
+    text "20 bits" => "26 bits"     // a part of each comment and doc; "\n" is a line end (no marker in TO)
     doc fn level   doc variant A   doc field f   doc file "P"   // the doc lines (`//!` of a file) as in the new tree
     comment "part of the old text" => "// the new text"       // a whole comment; "" removes it
     move comment "part" to before { fn b … }    // the one plain comment that holds it, whole
@@ -105,7 +105,7 @@ file "Cargo.toml" changed                         // a changed file that is not 
   `$x:stmt` (with its `;`), `$x:item`, `$x:path`, `$x:block`, `$x:literal`, `$x:lifetime`,
   `$x:ident`, `$x:tt` ask for a kind; `$..xs` fits a run of token trees inside one group;
   `${x}` is `$x` and can be part of a name on a NEW side.
-- `…` (or `$..`) is a run that binds nothing. A run takes whole token trees inside the
+- `…` (or `$..`) is a run that binds nothing (inside a string it is text). A run takes whole token trees inside the
   brackets where it starts; it can run into later items or statements. A pattern that starts
   or ends with `…` fits only whole nodes or whole list elements. The sites are the smallest
   fits: a fit that holds a different fit is no site, unless that fit lies in one hole of it.
@@ -140,6 +140,7 @@ file "Cargo.toml" changed                         // a changed file that is not 
 - In an extract, the head of the new item comes from the new tree and its body is the moved
   run; inner statements change it. In a scope that `add` makes (`add impl`), the run fills it.
 - A move whose code stays is false. `add file "P"` and a `move` into P conflict. Order never counts.
+- A new statement in the body that an extract fills in a new impl: `add { S } after { OLD }`.
 
 ## How to read `check`
 

@@ -673,3 +673,37 @@ Worse, or lost:
 - Not built: an expression into a new `let` (the inverse of `inline let`) and a copy of an
   expression or a run of statements; a scope by the `cfg` text of twin items; point 8 of the
   part 5n brief.
+
+## Part 9
+
+- **Each pair names its statement.** In an accepted file, each pair that is not kept names
+  the statements of its own edit. A pair with none names each statement that writes,
+  removes, or carries a token or a plain comment of it, else each statement whose edit meets
+  its old side (a `replace` that swaps two holes). An added element also names each statement
+  that carries code into it (the extract whose run fills the body of a new fn). A property of
+  the test harness checks it on each accepted case.
+- **A moved node whose first token an inner statement writes** is the new side of its old
+  node: the old node is the smallest one that holds each old token of the new node, and the
+  new node is the smallest one that holds each image of the old node. So a moved and changed
+  statement is one pair "moved and changed by M, S", never "removed" plus "added by S". New
+  code around old code holds the image in a child, so it stays added.
+- **A pair that differs only by a `,` at the end of a list is kept**, as in the compare.
+- **A `…` is a run only as a token of its own:** inside a string literal or a comment of a
+  pattern it is text.
+- **An `add` inside the range that a different `add` leaves open for a move** (the body that
+  an extract fills in a new impl) adds no node of that `add`: `add { S } after { OLD }` there is
+  true. Not built: the same `add` with no anchor or as an inner statement of the extract is
+  true but its node goes to a wrong place, and the check finds it only as a file that differs.
+- **A run pattern starts at its first element:** a site over a run of list elements that
+  begins after the attributes and docs of its first element starts at that element.
+- **`text` needs no comment prefix:** a line break in TO starts a new comment line of the same
+  kind, with the indent and the marker of the line where the text is (also when FROM is one
+  line). A marker of the same kind that TO writes after a line break is the marker of that
+  line, so a line never gets two markers.
+- **The files that a check reads:** a file that is equal in the two trees is read only when a
+  string of the intent file is its path or its text holds each token of one key: the names and
+  literals of a pattern on the tree (outside a `file` entry and outside a list of inner
+  statements), a name after a kind word (with the kind word before it), or the text of a
+  `text` or `comment`. A pattern fits only whole tokens, so a file with a site holds its key.
+  `check-all-files` reads each file; a property of the test harness compares the two checks on
+  each case. `pairs` and `review` show only the files that the check reads.

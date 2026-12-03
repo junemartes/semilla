@@ -30,7 +30,7 @@ impl Command {
         let usage =
             "usage: spike-transform check|result|pairs|review OLD_DIR NEW_DIR FILE | spike-transform inventory OLD_DIR NEW_DIR [FILE]".to_string();
         match args {
-            [name, old, new, intent] if matches!(name.as_str(), "check" | "inventory" | "result" | "pairs" | "review") => {
+            [name, old, new, intent] if matches!(name.as_str(), "check" | "check-all-files" | "inventory" | "result" | "pairs" | "review") => {
                 Ok(Command::new(name, (old, new), Some(intent)))
             }
             [name, old, new] if name == "inventory" => Ok(Command::new(name, (old, new), None)),
@@ -61,6 +61,7 @@ impl Command {
         };
         match self.name.as_str() {
             "check" => Ok(Command::check(&mapping.check())),
+            "check-all-files" => Ok(Command::check(&mapping.check_all_files())),
             "pairs" | "review" => Ok(self.after_check(&mapping.check())),
             "result" => {
                 mapping.result().iter().for_each(|(path, text)| print!("=== {path}\n{text}\n"));

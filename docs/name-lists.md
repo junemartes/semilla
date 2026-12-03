@@ -132,6 +132,10 @@ The decisions of batch 10n for each list of the audit are in design 65.3 and 65.
 | `crates/semilla-transform/src/addsite.rs` | `fn open_list "{"` | language | the open brackets of Rust (`{`, `(`, `[`), where an added node goes into an empty list |
 | `crates/semilla-transform/src/files.rs` | `fn item_head "#"` | language | the tokens of Rust before the kind of an item (attributes, visibility, qualifiers); the kind and the name of an added item come after them |
 | `crates/semilla-transform/src/intent.rs` | `const KINDS` | language | the item kinds of Rust that a target of the tree intent file names (`fn`, `struct`, `enum`, …; the grammar of design 137) |
+| `crates/semilla-transform/src/narrow.rs` | `const KIND_WORDS` | language | the item kinds of Rust whose name follows the kind word directly in the code (`fn x`, `struct X`); a file with such an item holds the two words |
+| `crates/semilla-transform/src/narrow.rs` | `const NAME_WORDS` | language | the words of the tree intent file before a name that the code holds at any place (`static`, `macro`, `variant`, `field`, `let`, `rename`) |
+| `crates/semilla-transform/src/narrow.rs` | `const PATTERN_WORDS` | language | the words of the tree intent file before a pattern on the tree (a site, an anchor, an impl header) |
+| `crates/semilla-transform/src/narrow.rs` | `fn after_paths ","` | language | the tokens of the tree intent file between `file` and the `{` of its entry (strings, `,`, `=>`) |
 | `crates/semilla-transform/src/intent.rs` | `const STARTS` | tool | the words that start a statement of the tree intent file (the own language of Semilla, design 137) |
 | `crates/semilla-transform/src/lex.rs` | `const OPS` | language | the operators of Rust with more than one character (the Rust reference) |
 | `crates/semilla-transform/src/lex.rs` | `fn is_close ")"` | language | the close delimiters of Rust |

@@ -368,7 +368,17 @@ impl Parser {
             .copied()
             .filter(|end| self.is(i, "{") && *end > i + 1 && self.is(end - 1, "}"));
         let end = end.ok_or_else(|| self.no_block(i))?;
-        let text = tokens.text[tokens.toks[i].end..tokens.toks[end - 1].start].replace('…', " $.. ");
+        let (from, to) = (tokens.toks[i].end, tokens.toks[end - 1].start);
+        // A `…` is a run only as a token of its own: inside a literal or a comment it is text.
+        let (text, last) = tokens.toks[i + 1..end - 1]
+            .iter()
+            .filter(|tok| tok.text == "…")
+            .fold((String::new(), from), |(mut text, last), tok| {
+                text.push_str(&tokens.text[last..tok.start]);
+                text.push_str(" $.. ");
+                (text, tok.end)
+            });
+        let text = text + &tokens.text[last..to];
         Ok((Block { text, line: self.line(i) }, end))
     }
 

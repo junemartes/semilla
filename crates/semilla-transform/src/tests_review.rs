@@ -282,9 +282,9 @@ step "helper moves to the new module util, gets a doc line, and multiplies by 4.
            6      c - 1
            7  }
       [6] doc fn helper // the doc line is new
-          see [5]: src/util.rs:1
+          see [5]: src/util.rs:1-7
       [7] replace { b * 3 } => { b * 4 }
-          see [5]: src/util.rs:5
+          see [5]: src/util.rs:1-7
 "#;
 
 /// The view of a pair: three statements in one function each show their own line; a move shows the lines that change on the way, one time.

@@ -163,18 +163,35 @@ impl Source {
     }
 
     /// The start of a site that begins after the attributes and doc comments of its node: the
-    /// start of that node. Each other site keeps its start.
+    /// start of that node. A site over a run of list elements that begins after the
+    /// attributes and doc comments of its first element starts at that element. Each other
+    /// site keeps its start.
     pub(crate) fn snap_start(&self, lo: usize, hi: usize) -> usize {
         let NodeOrToken::Node(node) = self.covering(lo, hi) else {
             return lo;
         };
         let (start, end) = self.tok_range(&NodeOrToken::Node(node.clone()));
-        let prefix_is_trivia = node
-            .children_with_tokens()
-            .filter(|child| self.tok_range(child).0 < lo)
-            .all(|child| matches!(child.kind(), SyntaxKind::ATTR | SyntaxKind::DOC_COMMENT) || child.kind().is_trivia());
         let covers_rest = self.tokens.toks[hi..end].iter().all(|tok| tok.text == "," || tok.text == ";");
-        if start < lo && prefix_is_trivia && covers_rest { start } else { lo }
+        if start < lo && self.prefix_is_trivia(&node, lo) && covers_rest {
+            return start;
+        }
+        let first = match self.covering(lo, lo + 1) {
+            NodeOrToken::Token(tok) => std::iter::successors(tok.parent(), SyntaxNode::parent)
+                .take_while(|element| *element != node)
+                .find(|element| element.parent().is_some_and(|parent| Source::is_list(&parent))),
+            NodeOrToken::Node(_) => None,
+        };
+        first
+            .map(|element| (self.tok_range(&NodeOrToken::Node(element.clone())).0, element))
+            .filter(|(start, element)| *start < lo && element.parent().as_ref() == Some(&node) && self.prefix_is_trivia(element, lo))
+            .map_or(lo, |(start, _)| start)
+    }
+
+    /// True if each child of `node` before token `lo` is an attribute, a doc comment, or trivia.
+    fn prefix_is_trivia(&self, node: &SyntaxNode, lo: usize) -> bool {
+        node.children_with_tokens()
+            .filter(|child| self.tok_range(child).0 < lo)
+            .all(|child| matches!(child.kind(), SyntaxKind::ATTR | SyntaxKind::DOC_COMMENT) || child.kind().is_trivia())
     }
 
     /// The end of the run of whole list elements from `lo` whose last element holds token
