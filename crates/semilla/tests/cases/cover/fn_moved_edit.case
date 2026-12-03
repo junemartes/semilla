@@ -1,3 +1,4 @@
+command: verify
 === both Cargo.toml
 [package]
 name = "depot"
@@ -59,30 +60,77 @@ pub fn beta(v: &[u32]) -> u32 {
     }
     best
 }
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "Move beta to the end of the file, and keep an equal value as the best." {
+    move { pub fn beta … } to after { pub fn delta … } {
+        replace { *x > best } => { *x >= best }
+    }
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
-    MIR changes with no claim: `depot::beta` (src/lib.rs:19): the full compare: `#[same(depot::beta)] fn beta_same() {}`; a difference: `#[change(depot::beta)] fn beta_change(v: &[u32]) -> bool { … }` or `#[different(depot::beta)] fn beta_different() -> bool { … }`
-  changed lines: 20; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 20; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 20 (1 statement); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 1 in entries (0 implicit), 0 in the section of R92.4-1
-  real edits:
-  item `depot::beta`:
-  ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): changed operator `*x > best` → `*x >= best` at `depot::beta/S1/body/S0/cond` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed condition (`*x > best` → `*x >= best`)); to confirm it: `s.rewritten_in(after::depot::beta, |x: _, best: _| *x > best, |x: _, best: _| *x >= best, "");`
-      affected bodies: depot::beta
-      graph: same structure: 1 changed condition (`*x > best` → `*x >= best`)
-      control flow: ~ branch `*x > best` → `*x >= best` (src/lib.rs:-12, src/lib.rs:22)
-      equivalence: MIR changes
-  cover: each of the 20 changed line(s) is in a fact
-  map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
-  control flow: 1 body
-    depot::beta (src/lib.rs:19): same structure: 1 changed condition; MIR changes
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 2 (own tokens 1); groups 0; added 0; removed 0; moved 1; copied 0
+  changed lines by unit: one to one 2; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 2 statements (move 1, replace 1); lines: new 0, removed 0, changed -1 +1, moved 9, copied 0
+flags: none
+
+contents:
+step "Move beta to the end of the file, and keep an equal value as the best."
+  [1] move { pub fn beta … } to after { pub fn delta … }  (changed -1 +1, moved 9)
+    [2] replace { *x > best } => { *x >= best }  (see [1])
+
+step "Move beta to the end of the file, and keep an equal value as the best."
+  [1] move { pub fn beta … } to after { pub fn delta … } {
+      by [1], [2]
+      moved src/lib.rs:9-17 fn beta -> src/lib.rs:19-27 fn beta
+          20  let mut best = 0;
+          21  for x in v {
+      -   12      if *x > best {
+      +   22      if *x >= best {
+          23          best = *x;
+          24      }
+      [2] replace { *x > best } => { *x >= best }
+          see [1]: src/lib.rs:19-27
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 2 statements (move 1, replace 1); lines: new 0, removed 0, changed -1 +1, moved 9, copied 0
+  flags: none
+  contents:
+  step "Move beta to the end of the file, and keep an equal value as the best."
+    [1] move { pub fn beta … } to after { pub fn delta … }  (changed -1 +1, moved 9)
+      [2] replace { *x > best } => { *x >= best }  (see [1])
+  remaining diff: 0 hunk(s), 0 of 20 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] no code: no pair of the statement is in Rust code
+    [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `depot::beta` (src/lib.rs:19): same structure: 1 changed condition; MIR changes
+              ~ branch `*x > best` → `*x >= best` (src/lib.rs:-12, src/lib.rs:22)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+  map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 20 changed line(s) with no proposal; 20 proposed by Semilla (1 statement)
-=== positions
-◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): changed operator `*x > best` → `*x >= best` at `depot::beta/S1/body/S0/cond` [semantics · code different]
-    lines: src/lib.rs:18-27, src/lib.rs:-9-18
+result: accepted · 1 step · 2 statements
+
+~ workspace   (1 other)
+└─ ~ crate depot   (1 other)
+   └─ ~ fn beta   (1 other)
+      └─ ~ S1: for x in v { if * x >= best { best = * x ; } }   (1 other)
+         └─ ~ body: { if * x >= best { best = * x ; } }   (1 other)
+            └─ ~ S0: if * x >= best { best = * x ; }   (1 other)
+               └─ ~ cond: * x >= best   *x ⟦>⟧→⟦>=⟧ best
+
