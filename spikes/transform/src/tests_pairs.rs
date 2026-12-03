@@ -224,7 +224,7 @@ fn a_move_into_a_different_parent_is_a_moved_pair() {
 }
 
 #[test]
-fn the_review_shows_a_new_public_item_in_full_with_its_flags() {
+fn the_review_shows_a_new_item_in_full_with_its_unsafe_flag() {
     let new = &[(
         "src/lib.rs",
         "pub struct Pair(pub u32, pub u16);\n\npub fn depot(g: u32) -> u32 {\n    let a = g + 1;\n    let b = a * 2;\n    b\n}\n\n#[cfg(unix)]\n#[must_use]\npub fn level(g: u32) -> u32 {\n    unsafe { g }\n}\n",
@@ -242,6 +242,6 @@ fn the_review_shows_a_new_public_item_in_full_with_its_flags() {
         ),
         "{text}"
     );
-    assert!(text.contains("  [1] public API is added: src/lib.rs fn level\n"), "{text}");
+    assert!(!text.contains("public API"), "{text}");
     assert!(text.contains("  [1] `unsafe` tokens grow from 0 to 1: src/lib.rs fn level\n"), "{text}");
 }

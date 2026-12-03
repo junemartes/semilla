@@ -1,0 +1,267 @@
+//! The text of a statement in the review view: its lines in the intent file without its inner
+//! statements, with its `//` comments.
+//!
+//! - The `//` lines directly above a statement are its comments, except the lines that go on
+//!   with the end comment of the line above them: a `//` line indented more than the
+//!   statement, after a line with an end comment. Those lines belong to the statement above.
+//! - Long lines wrap at `WIDTH` characters; no line is cut.
+//! - A `replace` whose NEW side has more than `NEW_LINES` lines, with code under it, shows
+//!   `=> { … }`: the code shows the NEW side.
+//! - The contents show the text of a statement on one line, cut at `WIDTH - 20` characters.
+//! - An anchor (`after { … }`, `before { … }`) of more than `ANCHOR_SHORT` characters shows
+//!   one time; a later statement with the same anchor says "after the same anchor as [N]".
+
+use std::collections::BTreeMap;
+
+use crate::intent::{Entry, Op, ScopeName, Stmt};
+use crate::review::{Review, View};
+
+/// The longest line of the text of a statement before it wraps.
+const WIDTH: usize = 100;
+
+/// The most lines of the NEW side of a `replace` that the statement text shows.
+const NEW_LINES: usize = 3;
+
+/// The longest anchor text that each statement shows again.
+const ANCHOR_SHORT: usize = 60;
+
+/// A top-level brace group of the text of a statement: the start of the word before it, its
+/// own range, and the word.
+struct Group<'t> {
+    word_at: usize,
+    range: (usize, usize),
+    word: &'t str,
+}
+
+impl Review<'_> {
+    /// The line (from 1) of a byte of the intent file.
+    fn line_of(&self, byte: usize) -> usize {
+        self.text[..byte].matches('\n').count() + 1
+    }
+
+    /// The line of an entry in the intent file.
+    fn entry_line(entry: &Entry) -> Option<usize> {
+        match entry {
+            Entry::Files { line, .. } | Entry::In { line, .. } | Entry::Error { line, .. } => Some(*line),
+            Entry::Stmt(stmt) => Some(stmt.line),
+            Entry::Step { .. } => None,
+        }
+    }
+
+    /// The byte where the own text of a statement ends: before its inner statements.
+    fn own_end(&self, stmt: &Stmt) -> usize {
+        let first = self.line_of(stmt.span.0);
+        let inner_line = stmt.op.inner().iter().filter_map(Review::entry_line).min();
+        let mut inner_stmts = Vec::new();
+        Entry::stmts(stmt.op.inner(), &mut inner_stmts);
+        match (inner_line, inner_stmts.first()) {
+            (Some(line), _) if line > first => self.text[..stmt.span.1]
+                .match_indices('\n')
+                .nth(line - 2)
+                .map_or(stmt.span.1, |(at, _)| at),
+            (_, Some(inner)) => inner.span.0,
+            _ => stmt.span.1,
+        }
+    }
+
+    /// The count of spaces at the start of a line.
+    fn indent(line: &str) -> usize {
+        line.len() - line.trim_start().len()
+    }
+
+    /// True if a line has code and a `//` comment at its end.
+    fn end_comment(line: &str) -> bool {
+        !line.trim_start().starts_with("//") && line.contains("//")
+    }
+
+    /// The `//` lines directly above a statement that are its own comments.
+    fn above(&self, first: usize) -> Vec<String> {
+        let all: Vec<&str> = self.text.lines().collect();
+        let own = all.get(first - 1).map_or(0, |line| Review::indent(line));
+        let run: Vec<&str> = (1..first)
+            .rev()
+            .map_while(|line| all.get(line - 1).copied().filter(|text| text.trim().starts_with("//")))
+            .collect();
+        let before = (first - 1).checked_sub(run.len() + 1).and_then(|at| all.get(at));
+        let goes_on = before.is_some_and(|line| Review::end_comment(line));
+        run.into_iter()
+            .rev()
+            .skip_while(|line| goes_on && Review::indent(line) > own)
+            .map(|line| line.trim().to_string())
+            .collect()
+    }
+
+    /// The `//` lines after a statement that go on with its end comment.
+    fn below(&self, first: usize, last: usize) -> Vec<String> {
+        let all: Vec<&str> = self.text.lines().collect();
+        let own = all.get(first - 1).map_or(0, |line| Review::indent(line));
+        all.iter()
+            .skip(last)
+            .take_while(|line| line.trim().starts_with("//") && Review::indent(line) > own)
+            .map(|line| line.trim().to_string())
+            .collect()
+    }
+
+    /// A line cut into lines of at most `WIDTH` characters at spaces.
+    fn wrap(line: &str) -> Vec<String> {
+        line.split(' ').fold(Vec::new(), |mut lines: Vec<String>, word| {
+            match lines.last_mut() {
+                Some(last) if last.chars().count() + 1 + word.chars().count() <= WIDTH => {
+                    last.push(' ');
+                    last.push_str(word);
+                }
+                _ => lines.push(word.to_string()),
+            }
+            lines
+        })
+    }
+
+    /// The text of a scope of an `in` entry.
+    pub(crate) fn scope_text(scope: &ScopeName) -> String {
+        let own = match scope.kind.as_str() {
+            "impl" => format!("impl {{ {} }}", scope.name),
+            "file" => format!("file \"{}\"", scope.name),
+            kind => format!("{kind} {}", scope.name),
+        };
+        let within: Vec<String> = scope.within.iter().map(Review::scope_text).collect();
+        std::iter::once(own).chain(within).collect::<Vec<_>>().join(" in ")
+    }
+}
+
+/// Where a byte of the text of a statement is.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    Code,
+    /// In a `//` comment, up to the end of its line.
+    Comment,
+    /// In a string literal; true right after a backslash.
+    Str(bool),
+}
+
+/// The state of a scan for the top-level brace groups of a text.
+struct Scan<'t> {
+    text: &'t str,
+    depth: usize,
+    open: usize,
+    mode: Mode,
+    groups: Vec<Group<'t>>,
+}
+
+impl<'t> Scan<'t> {
+    /// The top-level brace groups of a text, with the word before each. A `//` comment and a
+    /// string literal hold no brace of a group.
+    fn groups(text: &'t str) -> Vec<Group<'t>> {
+        let mut scan = Scan {
+            text,
+            depth: 0,
+            open: 0,
+            mode: Mode::Code,
+            groups: Vec::new(),
+        };
+        text.bytes().enumerate().for_each(|(at, byte)| scan.step(at, byte));
+        scan.groups
+    }
+
+    fn step(&mut self, at: usize, byte: u8) {
+        let next = self.text.as_bytes().get(at + 1).copied();
+        self.mode = match (self.mode, byte) {
+            (Mode::Comment, b'\n') | (Mode::Str(false), b'"') => Mode::Code,
+            (Mode::Str(false), b'\\') => Mode::Str(true),
+            (Mode::Str(_), _) | (Mode::Code, b'"') => Mode::Str(false),
+            (Mode::Comment, _) => Mode::Comment,
+            (Mode::Code, b'/') if next == Some(b'/') => Mode::Comment,
+            (Mode::Code, b'{') => {
+                self.open = if self.depth == 0 { at } else { self.open };
+                self.depth += 1;
+                Mode::Code
+            }
+            (Mode::Code, b'}') if self.depth > 0 => {
+                self.depth -= 1;
+                self.close(at);
+                Mode::Code
+            }
+            (Mode::Code, _) => Mode::Code,
+        };
+    }
+
+    /// Records the group that ends at `at` when it is at the top level.
+    fn close(&mut self, at: usize) {
+        if self.depth > 0 {
+            return;
+        }
+        let head = self.text[..self.open].trim_end();
+        let word_at = head.rfind(char::is_whitespace).map_or(0, |space| space + 1);
+        self.groups.push(Group {
+            word_at,
+            range: (self.open, at + 1),
+            word: &head[word_at..],
+        });
+    }
+}
+
+impl View<'_> {
+    /// The text of a statement without its inner statements, with its comments above and its
+    /// end comment, a short NEW side, and each long anchor one time.
+    pub(crate) fn stmt_text(&mut self, stmt: &Stmt) -> Vec<String> {
+        let review = self.review;
+        let first = review.line_of(stmt.span.0);
+        let end = review.own_end(stmt);
+        let line_end = review.text[end..].find('\n').map_or(review.text.len(), |at| end + at);
+        let rest = review.text[end..line_end].trim();
+        let mut inner_stmts = Vec::new();
+        Entry::stmts(stmt.op.inner(), &mut inner_stmts);
+        let tail = if inner_stmts.is_empty() && rest.starts_with("//") { rest } else { "" };
+        let below = if tail.is_empty() {
+            Vec::new()
+        } else {
+            review.below(first, review.line_of(line_end))
+        };
+        let own = self.short(stmt, &review.text[stmt.span.0..end]);
+        let one = own.split_whitespace().collect::<Vec<_>>().join(" ");
+        let one = one.trim_end_matches('{').trim_end();
+        let head = match one.char_indices().nth(WIDTH - 20) {
+            Some((at, _)) => format!("{} …", &one[..at]),
+            None => one.to_string(),
+        };
+        self.heads.insert(stmt.id, head);
+        let body = format!("{} {tail}", own.trim_end());
+        let lines = review
+            .above(first)
+            .into_iter()
+            .chain(body.trim_end().lines().map(|line| line.trim().to_string()))
+            .chain(below);
+        lines.flat_map(|line| Review::wrap(&line)).collect()
+    }
+
+    /// The own text of a statement with a short NEW side and each long anchor one time.
+    fn short(&mut self, stmt: &Stmt, text: &str) -> String {
+        let has_code = !self.plan.roots(stmt.id).is_empty();
+        let groups = Scan::groups(text);
+        let new_side = groups
+            .iter()
+            .filter(|group| matches!(stmt.op, Op::Replace { .. }) && has_code && group.word == "=>")
+            .filter(|group| text[group.range.0..group.range.1].lines().count() > NEW_LINES)
+            .map(|group| (group.range, "{ … }".to_string()));
+        let anchors: Vec<((usize, usize), String)> = groups
+            .iter()
+            .filter(|group| matches!(group.word, "after" | "before"))
+            .filter_map(|group| {
+                let anchor = text[group.range.0..group.range.1].split_whitespace().collect::<Vec<_>>().join(" ");
+                let key = format!("{} {anchor}", group.word);
+                if anchor.chars().count() <= ANCHOR_SHORT {
+                    return None;
+                }
+                if let Some(owner) = self.anchors.get(&key) {
+                    return Some(((group.word_at, group.range.1), format!("{} the same anchor as [{owner}]", group.word)));
+                }
+                self.anchors.insert(key, stmt.id);
+                None
+            })
+            .collect();
+        let edits: BTreeMap<usize, ((usize, usize), String)> = new_side.chain(anchors).map(|edit| (edit.0.0, edit)).collect();
+        edits.into_values().rev().fold(text.to_string(), |mut text, ((start, end), with)| {
+            text.replace_range(start..end, &with);
+            text
+        })
+    }
+}

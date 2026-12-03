@@ -42,10 +42,13 @@ mod source;
 mod texts;
 mod trace;
 mod viewflags;
+mod viewfold;
 mod viewlines;
+mod viewmove;
 mod viewplan;
+mod viewtable;
+mod viewtext;
 mod viewunit;
-mod viewvis;
 
 #[cfg(test)]
 mod tests;
@@ -99,6 +102,10 @@ mod tests_place;
 mod tests_relations;
 #[cfg(test)]
 mod tests_review;
+#[cfg(test)]
+mod tests_review2;
+#[cfg(test)]
+mod tests_review3;
 
 use std::path::PathBuf;
 use std::process::ExitCode;

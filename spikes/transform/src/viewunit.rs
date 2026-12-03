@@ -1,4 +1,5 @@
-//! The code under one unit of the review view (see the header of `review.rs`).
+//! The code under one unit of the review view (see the header of `review.rs`): a changed
+//! pair, a group, the places of a statement with many units, and a file that is not Rust.
 
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
@@ -6,30 +7,12 @@ use std::fmt::Write as _;
 use crate::intent::{Op, Stmt};
 use crate::pairs::{At, Kind, Record};
 use crate::review::View;
-use crate::trace::{Carry, Prov};
+use crate::trace::Prov;
 use crate::viewlines::{Line, LineDiff};
 
-/// The most lines of a new or a removed node that the view shows in full. A function of 40
-/// lines fits one screen; a larger node is read by its parts, so the view gives the head of
-/// each item in it and each line that a reviewer must not miss.
-const LIMIT: usize = 40;
-
-/// The most diff lines of a file that is not Rust.
-const TEXT_LIMIT: usize = 80;
-
-/// What a line of a new or a removed node holds.
-#[derive(Clone, PartialEq, Eq)]
-enum Class {
-    /// Tokens that a statement writes or removes.
-    Own,
-    /// Only old tokens that a statement carries: the word, the other file, and its line.
-    Carried(&'static str, String, usize),
-    /// No token.
-    Blank,
-}
-
 impl View<'_> {
-    pub(crate) fn unit(&mut self, i: usize, stmt: usize, indent: usize) {
+    /// Writes unit `i` under statement `stmt`; false when its lines show already.
+    pub(crate) fn unit(&mut self, i: usize, stmt: usize, indent: usize) -> bool {
         let stmts = self.own(i, stmt);
         let pairs = self.review.pairs;
         let record = &pairs.records[i];
@@ -39,7 +22,7 @@ impl View<'_> {
             .flat_map(|(old, run)| self.span(run, *old).into_iter().map(|(line, _)| (*old, run[0].0.clone(), line)))
             .collect();
         if lines.is_subset(&self.covered) {
-            return;
+            return false;
         }
         self.covered.extend(lines);
         let pad = " ".repeat(indent);
@@ -62,32 +45,17 @@ impl View<'_> {
                 self.last = Some((stmt, record.kind, run[0].0.clone(), end));
                 self.full(&run[0], old)
             }
-            Kind::Moved | Kind::Copied => {
-                let word = if record.kind == Kind::Moved { "moved" } else { "copied" };
-                let _ = writeln!(
-                    self.out,
-                    "{pad}{word} {} -> {}",
-                    self.place(&record.old, true),
-                    self.place(&record.new, false)
-                );
-                let count = self.span(&record.old, true).len();
-                if record.kind == Kind::Moved {
-                    self.counts.moved += count;
-                } else {
-                    self.counts.copied += count;
-                }
-                if record.changed { self.diff(record) } else { Vec::new() }
-            }
+            Kind::Moved | Kind::Copied => self.moved(record, stmt, &pad),
             _ => {
                 let _ = writeln!(self.out, "{pad}{}", self.pair_place(record));
                 self.diff(record)
             }
         };
         Line::text(&lines, indent, &mut self.out);
-        let flags = self.flags.of_record(record);
-        for flag in flags {
+        if let Some(flag) = self.flags.of_record(record) {
             self.flag(stmt, flag, Some(indent));
         }
+        true
     }
 
     /// Adds a flag of a statement one time, and writes its line when `indent` is given.
@@ -129,7 +97,7 @@ impl View<'_> {
     }
 
     /// The lines of a run of elements of one side.
-    fn span(&self, run: &[At], old: bool) -> Vec<(usize, String)> {
+    pub(crate) fn span(&self, run: &[At], old: bool) -> Vec<(usize, String)> {
         let (Some((file, first)), Some((_, last))) = (run.first(), run.last()) else {
             return Vec::new();
         };
@@ -145,7 +113,7 @@ impl View<'_> {
     }
 
     /// The changed lines of a pair, a group, or a changed move or copy.
-    fn diff(&mut self, record: &Record) -> Vec<Line> {
+    pub(crate) fn diff(&mut self, record: &Record) -> Vec<Line> {
         let (old, new) = (self.span(&record.old, true), self.span(&record.new, false));
         let texts = |side: &[(usize, String)]| side.iter().map(|(_, text)| text.clone()).collect::<Vec<_>>();
         let (a, b) = (texts(&old), texts(&new));
@@ -156,155 +124,7 @@ impl View<'_> {
         .hunks();
         self.counts.changed.0 += hunks.iter().filter(|line| line.is_change('-')).count();
         self.counts.changed.1 += hunks.iter().filter(|line| line.is_change('+')).count();
-        hunks
-    }
-
-    /// The class of each token line of a node of one side.
-    fn classes(&self, (file, i): &At, old: bool) -> Vec<(usize, Class)> {
-        let pairs = self.review.pairs;
-        let els = if old { &pairs.old_els[file] } else { &pairs.new_els[file] };
-        let src = if old { &pairs.map.old[file] } else { &pairs.map.new[file] };
-        let el = &els.list[*i];
-        let class = |k: usize| -> Option<Class> {
-            if old {
-                if pairs.map.deleters[file].0[k].is_some() {
-                    return Some(Class::Own);
-                }
-                let (nfile, tok) = pairs.map.images[file].0[k].as_ref()?;
-                let carry = match pairs.map.toks[nfile].0[*tok] {
-                    Prov::Old { carry: Carry::Copy(_), .. } => "copied to",
-                    Prov::Old { carry: Carry::Move(_), .. } => "moved to",
-                    _ => "kept at",
-                };
-                return Some(Class::Carried(
-                    carry,
-                    nfile.clone(),
-                    pairs.map.new[nfile].tokens.line(pairs.map.new[nfile].tokens.toks[*tok].start),
-                ));
-            }
-            match &pairs.map.toks[file].0[k] {
-                Prov::Made(_) => Some(Class::Own),
-                Prov::Old { file: ofile, index, carry } => {
-                    let word = match carry {
-                        Carry::Copy(_) => "copied from",
-                        Carry::Move(_) => "moved from",
-                        Carry::None => "kept from",
-                    };
-                    Some(Class::Carried(
-                        word,
-                        ofile.clone(),
-                        pairs.map.old[ofile].tokens.line(pairs.map.old[ofile].tokens.toks[*index].start),
-                    ))
-                }
-                Prov::Free => None,
-            }
-        };
-        (el.lo..el.hi)
-            .filter_map(|k| Some((src.tokens.line(src.tokens.toks[k].start), class(k)?)))
-            .collect()
-    }
-
-    /// The lines of a new or a removed node, with the old code in it as one line.
-    fn full(&mut self, at: &At, old: bool) -> Vec<Line> {
-        let span = self.span(std::slice::from_ref(at), old);
-        let classes = self.classes(at, old);
-        let class_of = |line: usize| {
-            let on: Vec<&Class> = classes.iter().filter(|(l, _)| *l == line).map(|(_, class)| class).collect();
-            match on.as_slice() {
-                [] => Class::Blank,
-                _ if on.iter().any(|class| **class == Class::Own) => Class::Own,
-                [first, ..] => (*first).clone(),
-            }
-        };
-        let lined: Vec<(usize, String, Class)> = span.into_iter().map(|(line, text)| (line, text, class_of(line))).collect();
-        // A line with no token joins the run of the line before it.
-        let lined: Vec<(usize, String, Class)> = lined
-            .iter()
-            .scan(Class::Own, |last, (line, text, class)| {
-                if *class != Class::Blank {
-                    *last = class.clone();
-                }
-                Some((*line, text.clone(), last.clone()))
-            })
-            .collect();
-        let sign = if old { '-' } else { '+' };
-        let own: Vec<usize> = lined
-            .iter()
-            .filter(|(_, _, class)| *class == Class::Own)
-            .map(|(line, _, _)| *line)
-            .collect();
-        if old {
-            self.counts.removed += own.len();
-        } else {
-            self.counts.new += own.len();
-        }
-        let keep = if own.len() > LIMIT {
-            self.summary(at, old)
-        } else {
-            own.iter().copied().collect()
-        };
-        let runs =
-            lined.chunk_by(|a, b| matches!((&a.2, &b.2), (Class::Carried(..), Class::Carried(..))) || (a.2 == Class::Own && b.2 == Class::Own));
-        runs.flat_map(|run| match &run[0].2 {
-            Class::Carried(word, file, _) => {
-                let others: Vec<usize> = run
-                    .iter()
-                    .filter_map(|(_, _, class)| match class {
-                        Class::Carried(_, _, line) => Some(*line),
-                        _ => None,
-                    })
-                    .collect();
-                let (lo, hi) = (others.iter().min().copied().unwrap_or(0), others.iter().max().copied().unwrap_or(0));
-                vec![Line::Note(format!("… {} lines, {word} {file}:{lo}-{hi} …", run.len()))]
-            }
-            _ => View::kept_lines(run, &keep, sign),
-        })
-        .collect()
-    }
-
-    /// The lines of a run that the view keeps, with a note for each gap.
-    fn kept_lines(run: &[(usize, String, Class)], keep: &BTreeSet<usize>, sign: char) -> Vec<Line> {
-        run.chunk_by(|a, b| keep.contains(&a.0) == keep.contains(&b.0))
-            .flat_map(|part| {
-                if keep.contains(&part[0].0) {
-                    part.iter().map(|(line, text, _)| Line::Code(sign, *line, text.clone())).collect()
-                } else {
-                    vec![Line::Note(format!("… {} more lines", part.len()))]
-                }
-            })
-            .collect()
-    }
-
-    /// The lines that the view keeps of a node above the limit: its head, the head of each
-    /// item inside it, each line with `unsafe` or `cfg`; with no item inside, its first lines.
-    fn summary(&self, at: &At, old: bool) -> BTreeSet<usize> {
-        let pairs = self.review.pairs;
-        let (file, i) = at;
-        let els = if old { &pairs.old_els[file] } else { &pairs.new_els[file] };
-        let src = if old { &pairs.map.old[file] } else { &pairs.map.new[file] };
-        let el = &els.list[*i];
-        let line = |k: usize| src.tokens.line(src.tokens.toks[k].start);
-        let head_lines = |k: usize| {
-            let (lo, hi) = self.flags.head(&(file.clone(), k), old);
-            let last = line(hi.min(els.list[k].hi - 1));
-            (line(lo)..=last.min(line(lo) + 2)).collect::<Vec<_>>()
-        };
-        let items: Vec<usize> = (i + 1..els.list.len())
-            .take_while(|k| els.list[*k].lo < el.hi)
-            .filter(|k| els.list[*k].node.as_ref().is_some_and(crate::source::Source::is_item))
-            .collect();
-        let marked = (el.lo..el.hi).filter(|k| {
-            let text = &src.tokens.toks[*k].text;
-            text == "unsafe" || text == "cfg" || text == "cfg_attr"
-        });
-        let first = line(el.lo);
-        let start = items.is_empty().then(|| first..first + LIMIT).into_iter().flatten();
-        head_lines(*i)
-            .into_iter()
-            .chain(items.iter().flat_map(|k| head_lines(*k)))
-            .chain(marked.map(line))
-            .chain(start)
-            .collect()
+        self.fold_pair_tables(hunks, record)
     }
 
     /// The other places of a statement with many units, with what its holes took and what it
@@ -338,7 +158,7 @@ impl View<'_> {
         self.own(i, stmt);
         let record = &self.review.pairs.records[i];
         self.files.extend(record.old.iter().chain(&record.new).map(|(file, _)| file.clone()));
-        for flag in self.flags.of_record(record) {
+        if let Some(flag) = self.flags.of_record(record) {
             self.flag(stmt, flag, None);
         }
         (self.place(&record.old, true), self.took(record, stmt), self.wrote(record, stmt))
@@ -396,11 +216,7 @@ impl View<'_> {
         let hunks = LineDiff { old: (a, 1), new: (b, 1) }.hunks();
         self.counts.changed.0 += hunks.iter().filter(|line| line.is_change('-')).count();
         self.counts.changed.1 += hunks.iter().filter(|line| line.is_change('+')).count();
-        let more = hunks.len().saturating_sub(TEXT_LIMIT);
         let _ = writeln!(self.out, "{}{path}", " ".repeat(indent));
-        Line::text(&hunks[..hunks.len() - more], indent, &mut self.out);
-        if more > 0 {
-            let _ = writeln!(self.out, "{}       … {more} more lines of the diff", " ".repeat(indent));
-        }
+        Line::text(&hunks, indent, &mut self.out);
     }
 }
