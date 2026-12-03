@@ -1,9 +1,7 @@
-note: `moved_code` with three bodies and one body is a merge (`inlined` with a list): the map check holds
+note: two functions go back into their one caller (two inlines): the judgment of the caller body
 rule+: R105.4-9
-option: --intent
-option: .semilla/intent/step.rs
-must_match: a1\): the form holds
-must_match: judgment: equal code \(
+command: verify
+must_match: map check: 3 compiled difference\(s\): 3 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch\(es\)
 === both Cargo.toml
 [package]
 name = "shop"
@@ -31,51 +29,122 @@ pub fn total(a: u32, b: u32) -> u32 {
     let t = s.rotate_left(5) ^ b;
     t.wrapping_add(1)
 }
-=== new .semilla/intent/step.rs
-/// The parts in the total.
-fn merged(s: &mut Step) {
-    s.moved_code((before::shop::total, before::shop::part_a, before::shop::part_b), (after::shop::total,), "The parts go back into the total.");
+=== new .semilla/intent/step.intent
+step "The parts go back into the total." {
+    inline fn part_a into { part_a(a, b) }
+    inline fn part_b into { part_b(s, b) }
 }
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
-  ✓ a1 same: inline `shop::total` from `shop::part_a`, `shop::part_b` (holds: the syntax shows the moved code of `shop::part_a`, `shop::part_b` in `shop::total` in 4 node(s) (R110.1-5))
-      places: shop::part_a, shop::part_b, shop::total/S0/init, shop::total/S1/init
-      entries, in the list below: f1
-  intent (1 claim(s); a claim is a proof only if it is proved):
-  · i1 `#[inlined(shop::total, shop::part_a,shop::part_b)] fn merged__moved_code_1()` (.semilla/intent/step.rs:3): hint: the check of `--same 'inline shop::total shop::part_a,shop::part_b'` holds (fact a1 of the agent: holds: the syntax shows the moved code of `shop::part_a`, `shop::part_b` in `shop::total` in 4 node(s) (R110.1-5)); a hint pairs the old and the new code and explains no body: a claim states the behavior
-  semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
-    changed bodies: 0 equal MIR, 0 explained by claims, 3 MIR changes with no claim
-      MIR changes with no claim: `shop::part_a` (src/lib.rs:7): a removed body: `#[removed(shop::part_a)] fn part_a_removed(a: u32, b: u32) -> bool { let old = before::shop::part_a(a, b); true }`
-      MIR changes with no claim: `shop::part_b` (src/lib.rs:11): a removed body: `#[removed(shop::part_b)] fn part_b_removed(s: u32, b: u32) -> bool { let old = before::shop::part_b(s, b); true }`
-      MIR changes with no claim: `shop::total` (src/lib.rs:1): the full compare: `#[same(shop::total)] fn total_same() {}`; a difference: `#[change(shop::total)] fn total_change(a: u32, b: u32) -> bool { … }` or `#[different(shop::total)] fn total_different() -> bool { … }`
-  changed lines: 12; stated: 12 (form: 12, sentence only: 0; 1 statement); for Semilla: 0; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); changed nodes: 4 in 1 entries, 0 real edits, 0 not mapped; control-flow changes: 24 in entries (0 implicit, 24 explained by the check of a transformation), 0 in the section of R92.4-1
-  what each statement proves:
-  s.moved_code at .semilla/intent/step.rs:3 (group `merged`, a1): the form holds; only it explains 12 changed line(s): src/lib.rs:2, src/lib.rs:3, src/lib.rs:-2, src/lib.rs:-3, src/lib.rs:-6, src/lib.rs:-7, and 6 more
-  check: the syntax shows the moved code of `shop::part_a`, `shop::part_b` in `shop::total` in 4 node(s) (R110.1-5)
-  judgment: equal code (4 element place(s) are moved code, equal under the maps)
-  causes: no control-flow change; 0 indirect difference(s) name it as a possible cause
-  no proposal: 0 of 12 changed line(s) after the file
-  transformations:
-  item `shop::part_a`:
-  ◆ f1 inline (a1; R104.4-1, the map of code of the new `shop::total` with the code of the old `shop::part_a`, `shop::part_b` (R104.6-1): 4 element place(s) are moved code (equal under the maps); the check put in 2 call(s): `shop::part_a` in the old `shop::total`, line 2, `shop::part_b` in the old `shop::total`, line 3; 4 nodes; one change (R92.6-1)): removed `shop::part_a`; removed `shop::part_b`; changed expression `part_a(a, b)` → `a.wrapping_mul(3).wrapping_add(b)` at `shop::total/S0/init`; changed expression `part_b(s, b)` → `s.rotate_left(5) ^ b` at `shop::total/S1/init` [removed · code different]
-      stated by a1: the form holds (`--same 'inline `shop::total` from `shop::part_a`, `shop::part_b`'`)
-      affected bodies: shop::part_a, shop::part_b, shop::total
-      graph: no change after the check: the check of the inline explains 24 graph change(s)
-      equivalence: MIR changes alone; the body: MIR changes
-  cover: each of the 12 changed line(s) is in a fact
-  map check: 3 compiled difference(s): 3 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
-  control flow: 3 bodies
-    shop::part_a (src/lib.rs:7): graph removed: 4 points, 3 arrows; explained by f1 (7 graph changes)
-    shop::part_b (src/lib.rs:11): graph removed: 3 points, 2 arrows; explained by f1 (5 graph changes)
-    shop::total (src/lib.rs:1): graph changes: explained by f1 (12 graph changes); MIR changes
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 3 (own tokens 2); groups 0; added 0; removed 2; moved 0; copied 0
+  changed lines by unit: one to one 2, removed 4; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 2 statements (inline 2); lines: new 0, removed 4, changed -2 +2, moved 0, copied 0
+flags: none
+
+contents:
+step "The parts go back into the total."
+  [1] inline fn part_a into { part_a(a, b) }  (removed 2, changed -1 +1)
+  [2] inline fn part_b into { part_b(s, b) }  (removed 2, changed -1 +1)
+
+step "The parts go back into the total."
+  [1] inline fn part_a into { part_a(a, b) }
+      src/lib.rs:2 -> 2 fn total
+      -    2  let s = part_a(a, b);
+      +    2  let s = a.wrapping_mul(3).wrapping_add(b);
+      - src/lib.rs:7-9 fn part_a
+      -    7  fn part_a(a: u32, b: u32) -> u32 {
+             … 1 line, moved to src/lib.rs:2-2 …
+      -    9  }
+  [2] inline fn part_b into { part_b(s, b) }
+      - src/lib.rs:11-13 fn part_b
+      -   11  fn part_b(s: u32, b: u32) -> u32 {
+             … 1 line, moved to src/lib.rs:3-3 …
+      -   13  }
+      src/lib.rs:3 -> 3 fn total
+      -    3  let t = part_b(s, b);
+      +    3  let t = s.rotate_left(5) ^ b;
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 2 statements (inline 2); lines: new 0, removed 4, changed -2 +2, moved 0, copied 0
+  flags: none
+  contents:
+  step "The parts go back into the total."
+    [1] inline fn part_a into { part_a(a, b) }  (removed 2, changed -1 +1)
+    [2] inline fn part_b into { part_b(s, b) }  (removed 2, changed -1 +1)
+  remaining diff: 0 hunk(s), 0 of 12 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 2 bodies: 0 with equal compiled code, 2 with a compiled difference
+        differs: `shop::part_a` (src/lib.rs:7): graph removed: 4 points, 3 arrows; explained by f1 (7 graph changes)
+              − entry (src/lib.rs:-7)
+              − arrow entry (src/lib.rs:-7) → call `core::num::<impl u32>::wrapping_mul` (src/lib.rs:-8)
+              − call `core::num::<impl u32>::wrapping_mul` (src/lib.rs:-8)
+              − arrow call `core::num::<impl u32>::wrapping_mul` (src/lib.rs:-8) → call `core::num::<impl u32>::wrapping_add` (src/lib.rs:-8) (return)
+              − call `core::num::<impl u32>::wrapping_add` (src/lib.rs:-8)
+              − arrow call `core::num::<impl u32>::wrapping_add` (src/lib.rs:-8) → return (src/lib.rs:-9) (return)
+              − return (src/lib.rs:-9)
+        differs: `shop::total` (src/lib.rs:1): graph changes: explained by f3, f4 (12 graph changes); MIR changes
+            graph changes: +3 calls, −2 calls, +4 arrows, −3 arrows
+              + call `core::num::<impl u32>::wrapping_mul` (src/lib.rs:2)
+              + arrow call `core::num::<impl u32>::wrapping_mul` (src/lib.rs:2) → call `core::num::<impl u32>::wrapping_add` (src/lib.rs:2) (return)
+              + call `core::num::<impl u32>::wrapping_add` (src/lib.rs:2)
+              + arrow call `core::num::<impl u32>::wrapping_add` (src/lib.rs:2) → call `core::num::<impl u32>::rotate_left` (src/lib.rs:3) (return)
+              + call `core::num::<impl u32>::rotate_left` (src/lib.rs:3)
+              + arrow call `core::num::<impl u32>::rotate_left` (src/lib.rs:3) → call `core::num::<impl u32>::wrapping_add` (src/lib.rs:4) (return)
+              − call `shop::part_a` (src/lib.rs:-2)
+              − arrow call `shop::part_a` (src/lib.rs:-2) → call `shop::part_b` (src/lib.rs:-3) (return)
+              − call `shop::part_b` (src/lib.rs:-3)
+              − arrow call `shop::part_b` (src/lib.rs:-3) → call `core::num::<impl u32>::wrapping_add` (src/lib.rs:-4) (return)
+              + arrow entry (src/lib.rs:1) → call `core::num::<impl u32>::wrapping_mul` (src/lib.rs:2)
+              − arrow entry (src/lib.rs:-1) → call `shop::part_a` (src/lib.rs:-2)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+    [2] 2 bodies: 0 with equal compiled code, 2 with a compiled difference
+        differs: `shop::part_b` (src/lib.rs:11): graph removed: 3 points, 2 arrows; explained by f2 (5 graph changes)
+              − entry (src/lib.rs:-11)
+              − arrow entry (src/lib.rs:-11) → call `core::num::<impl u32>::rotate_left` (src/lib.rs:-12)
+              − call `core::num::<impl u32>::rotate_left` (src/lib.rs:-12)
+              − arrow call `core::num::<impl u32>::rotate_left` (src/lib.rs:-12) → return (src/lib.rs:-13) (return)
+              − return (src/lib.rs:-13)
+        differs: `shop::total` (src/lib.rs:1): graph changes: explained by f3, f4 (12 graph changes); MIR changes
+            graph changes: +3 calls, −2 calls, +4 arrows, −3 arrows
+              + call `core::num::<impl u32>::wrapping_mul` (src/lib.rs:2)
+              + arrow call `core::num::<impl u32>::wrapping_mul` (src/lib.rs:2) → call `core::num::<impl u32>::wrapping_add` (src/lib.rs:2) (return)
+              + call `core::num::<impl u32>::wrapping_add` (src/lib.rs:2)
+              + arrow call `core::num::<impl u32>::wrapping_add` (src/lib.rs:2) → call `core::num::<impl u32>::rotate_left` (src/lib.rs:3) (return)
+              + call `core::num::<impl u32>::rotate_left` (src/lib.rs:3)
+              + arrow call `core::num::<impl u32>::rotate_left` (src/lib.rs:3) → call `core::num::<impl u32>::wrapping_add` (src/lib.rs:4) (return)
+              − call `shop::part_a` (src/lib.rs:-2)
+              − arrow call `shop::part_a` (src/lib.rs:-2) → call `shop::part_b` (src/lib.rs:-3) (return)
+              − call `shop::part_b` (src/lib.rs:-3)
+              − arrow call `shop::part_b` (src/lib.rs:-3) → call `core::num::<impl u32>::wrapping_add` (src/lib.rs:-4) (return)
+              + arrow entry (src/lib.rs:1) → call `core::num::<impl u32>::wrapping_mul` (src/lib.rs:2)
+              − arrow entry (src/lib.rs:-1) → call `shop::part_a` (src/lib.rs:-2)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+  map check: 3 compiled difference(s): 3 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 12 changed line(s) with no proposal; 0 proposed by Semilla (0 statements)
-=== positions
-◆ f1 inline (a1; R104.4-1, the map of code of the new `shop::total` with the code of the old `shop::part_a`, `shop::part_b` (R104.6-1): 4 element place(s) are moved code (equal under the maps); the check put in 2 call(s): `shop::part_a` in the old `shop::total`, line 2, `shop::part_b` in the old `shop::total`, line 3; 4 nodes; one change (R92.6-1)): removed `shop::part_a`; removed `shop::part_b`; changed expression `part_a(a, b)` → `a.wrapping_mul(3).wrapping_add(b)` at `shop::total/S0/init`; changed expression `part_b(s, b)` → `s.rotate_left(5) ^ b` at `shop::total/S1/init` [removed · code different]
-    lines: src/lib.rs:2-3, src/lib.rs:-2-3, src/lib.rs:-6-13
+result: accepted · 1 step · 2 statements
+
+~ workspace   (4 other)
+└─ ~ crate shop   (4 other)
+   ├─ − fn part_a
+   ├─ − fn part_b
+   └─ ~ fn total   (2 other)
+      ├─ ~ S0: let s = a . wrapping_mul (3) . wrapping_add (b) ;   (1 other)
+      │  └─ ~ init: a . wrapping_mul (3) . wrapping_add (b)   ⟦part_a(a, b)⟧→⟦a.wrapping_mul(3).wrapping_add(b)⟧
+      └─ ~ S1: let t = s . rotate_left (5) ^ b ;   (1 other)
+         └─ ~ init: s . rotate_left (5) ^ b   ⟦part_b(s, b)⟧→⟦s.rotate_left(5) ^ b⟧
+

@@ -1,10 +1,8 @@
-note: `became` on a pair with no other entry: the judgment is equal code
+note: a move of an item to a different module with no other edit: the body of the moved item has equal compiled code
 rule-: R105.4-11
-option: --intent
-option: .semilla/intent/step.rs
-must_match: a1\): the form holds
-must_match: judgment: equal code \(
-must_not_match: judgment: different
+command: verify
+must_match: equal: `shop::b::scale` \(src/lib.rs:4\): equivalent \(proved by equal MIR\)
+must_not_match: differs: `
 === both Cargo.toml
 [package]
 name = "shop"
@@ -30,47 +28,60 @@ pub mod b {
         y.wrapping_add(3)
     }
 }
-=== new .semilla/intent/step.rs
-/// The scale moves.
-fn moved(s: &mut Step) {
-    s.became(before::shop::a::scale, after::shop::b::scale, "The scale moves to `b`.");
+=== new .semilla/intent/step.intent
+step "The scale moves to `b`." {
+    move fn scale in mod a to mod b
 }
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
-  ✓ a1 same: move shop::a::scale shop::b::scale (holds: Semilla derives the move from the syntax tree)
-      places: shop::a::scale, shop::b::scale
-      entries, in the list below: f1, f2
-  intent (0 claim(s), 1 hint(s); a claim is a proof only if it is proved):
-  · i1 `#[moved(shop::a::scale, shop::b::scale)] fn moved__became_1()` (.semilla/intent/step.rs:3): hint: the check of `--same 'move shop::a::scale shop::b::scale'` holds (fact a1 of the agent: holds: Semilla derives the move from the syntax tree); a hint pairs the old and the new code and explains no body: a claim states the behavior
-  semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
-    changed bodies: no changed body
-  changed lines: 6; stated: 6 (form: 6, sentence only: 0; 1 statement); for Semilla: 0; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); changed nodes: 0 in 2 entries, 0 real edits, 0 not mapped
-  what each statement proves:
-  s.became at .semilla/intent/step.rs:3 (group `moved`, a1): the form holds; only it explains 6 changed line(s): src/lib.rs:1, src/lib.rs:2, src/lib.rs:3, src/lib.rs:-1, src/lib.rs:-7, src/lib.rs:-8
-  check: Semilla derives the move from the syntax tree
-  judgment: equal code (the compiled code of 1 body(ies) is equal under the name map)
-  causes: no control-flow change; 0 indirect difference(s) name it as a possible cause
-  no proposal: 0 of 6 changed line(s) after the file
-  compiled code that changes with no edit:
-  item `shop::b::scale`:
-  ◆ f2 move (a1; R92.4-1, a line of the public API of a pair; the pair check holds (R90.2-5)): public API: `shop::a::scale` is now `shop::b::scale` (a different crate can no longer use the old path) [move · no code]
-      stated by a1: the form holds (`--same 'move shop::a::scale shop::b::scale'`)
-  transformations:
-  item `shop::a::scale`:
-  ◆ f1 move (a1; R90.2-5, the pair check holds; equal code (R104.1-3): the compiled code of 1 body(ies) is equal under the name map): moved `shop::a::scale` → `shop::b::scale` [move · code equal]
-      stated by a1: the form holds (`--same 'move shop::a::scale shop::b::scale'`)
-  cover: each of the 6 changed line(s) is in a fact
-  map check: 0 compiled difference(s): 0 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 2 (own tokens 0); groups 0; added 0; removed 0; moved 1; copied 0
+  changed lines by unit: none; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 1 statements (move 1); lines: new 0, removed 0, changed -0 +0, moved 4, copied 0
+flags: none
+
+contents:
+step "The scale moves to `b`."
+  [1] move fn scale in mod a to mod b  (moved 4)
+
+step "The scale moves to `b`."
+  [1] move fn scale in mod a to mod b
+      moved src/lib.rs:2-5 mod a > fn scale -> src/lib.rs:4-7 mod b > fn scale
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 1 statements (move 1); lines: new 0, removed 0, changed -0 +0, moved 4, copied 0
+  flags: none
+  contents:
+  step "The scale moves to `b`."
+    [1] move fn scale in mod a to mod b  (moved 4)
+  remaining diff: 0 hunk(s), 0 of 6 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 1 body: 1 with equal compiled code, 0 with a compiled difference
+        equal: `shop::b::scale` (src/lib.rs:4): equivalent (proved by equal MIR)
+  map check: 0 compiled difference(s): 0 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 6 changed line(s) with no proposal; 0 proposed by Semilla (0 statements)
-=== positions
-◆ f2 move (a1; R92.4-1, a line of the public API of a pair; the pair check holds (R90.2-5)): public API: `shop::a::scale` is now `shop::b::scale` (a different crate can no longer use the old path) [move · no code]
-    no position
-◆ f1 move (a1; R90.2-5, the pair check holds; equal code (R104.1-3): the compiled code of 1 body(ies) is equal under the name map): moved `shop::a::scale` → `shop::b::scale` [move · code equal]
-    lines: src/lib.rs:1-3, src/lib.rs:-1, src/lib.rs:-7-8
+result: accepted · 1 step · 1 statement
+  ! pair: `shop::a::scale` (removed) and `shop::b::scale` (added) are 100% similar: they can be one item with a new place and a second change. Semilla does not derive one item: no name map of the step has this pair
+      if the two items are really different, run `semilla pair refuse 'shop::a::scale' 'shop::b::scale' --reason "…"` (in a replay plan: add it to `refusals`)
+
+~ workspace   (1 changed · 1 other)
+└─ ~ crate shop   (1 changed · 1 other)
+   ├─ ~ mod a   (1 other)
+   │  └─ − fn scale
+   └─ ~ mod b   (1 changed)
+      └─ + scale → fn scale   [move]
+

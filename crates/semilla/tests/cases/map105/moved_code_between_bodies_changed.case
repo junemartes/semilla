@@ -1,8 +1,7 @@
-note: the same move with another constant in the new body: the judgment names the real edit inside the map, or the statement is false
+note: the same move with a different constant in the moved statement: the compiled difference of the new body belongs to the move and to its inner replace
 rule-: R105.4-10
-option: --intent
-option: .semilla/intent/step.rs
-must_not_match: judgment: equal code \(
+command: verify
+must_not_match: equal: `shop::Shop::save`
 === both Cargo.toml
 [package]
 name = "shop"
@@ -44,61 +43,100 @@ impl Shop {
         self.n
     }
 }
-=== new .semilla/intent/step.rs
-/// The scale moves to the save.
-fn scale(s: &mut Step) {
-    s.moved_code((before::shop::Shop::load,), (after::shop::Shop::save,), "Only a save scales the value.");
+=== new .semilla/intent/step.intent
+step "Only a save scales the value, by 4." {
+    move { self.n = self.n.wrapping_mul(3).wrapping_add(1); } to fn save {
+        replace { 3 } => { 4 }
+    }
 }
 === expected
-exit: 1
-rejected: step 0 "the change" is not stored
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  ✗ fact a1 of the agent is false: `--same 'extract shop::Shop::load shop::Shop::save'`
-  ✗ the intent claim i1 `#[extract(shop::Shop::load, shop::Shop::save)] fn scale__moved_code_1()` (.semilla/intent/step.rs:3): false: the check of `--same 'extract shop::Shop::load shop::Shop::save'` fails (fact a1 of the agent: false: the syntax shows no moved code (R110.1-5): the code of fewer than two changed nodes of the old `shop::Shop::load` is in each of `shop::Shop::save`; the first changed node of the body: `self . n = self . n . wrapping_mul (3 . wrapping_add (1` at `shop::Shop::load/S1`)
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 3 (own tokens 0); groups 0; added 0; removed 0; moved 1; copied 0
+  changed lines by unit: moved 2; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
-  facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
-  ✗ a1 same: extract `shop::Shop::load` into `shop::Shop::save` (false: the syntax shows no moved code (R110.1-5): the code of fewer than two changed nodes of the old `shop::Shop::load` is in each of `shop::Shop::save`; the first changed node of the body: `self . n = self . n . wrapping_mul (3 . wrapping_add (1` at `shop::Shop::load/S1`)
-  intent (1 claim(s); a claim is a proof only if it is proved):
-  ✗ i1 `#[extract(shop::Shop::load, shop::Shop::save)] fn scale__moved_code_1()` (.semilla/intent/step.rs:3): false: the check of `--same 'extract shop::Shop::load shop::Shop::save'` fails (fact a1 of the agent: false: the syntax shows no moved code (R110.1-5): the code of fewer than two changed nodes of the old `shop::Shop::load` is in each of `shop::Shop::save`; the first changed node of the body: `self . n = self . n . wrapping_mul (3 . wrapping_add (1` at `shop::Shop::load/S1`)
-      the input is an exact input of the two versions: correct the claim or the code
-  semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
-    ✗ false: i1 `#[extract(shop::Shop::load, shop::Shop::save)] fn scale__moved_code_1()`: the check of `--same 'extract shop::Shop::load shop::Shop::save'` fails (fact a1 of the agent: false: the syntax shows no moved code (R110.1-5): the code of fewer than two changed nodes of the old `shop::Shop::load` is in each of `shop::Shop::save`; the first changed node of the body: `self . n = self . n . wrapping_mul (3 . wrapping_add (1` at `shop::Shop::load/S1`)
-    changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
-      MIR changes with no claim: `shop::Shop::load` (src/lib.rs:6): the full compare: `#[same(shop::Shop::load)] fn load_same() {}`; a difference: `#[change(shop::Shop::load)] fn load_change(mut this_before: before::shop::Shop, mut this_after: after::shop::Shop, x: u32) -> bool { … }` or `#[different(shop::Shop::load)] fn load_different() -> bool { … }`
-      MIR changes with no claim: `shop::Shop::save` (src/lib.rs:11): the full compare: `#[same(shop::Shop::save)] fn save_same() {}`; a difference: `#[change(shop::Shop::save)] fn save_change(mut this_before: before::shop::Shop, mut this_after: after::shop::Shop, x: u32) -> bool { … }` or `#[different(shop::Shop::save)] fn save_different() -> bool { … }`
-  changed lines: 2; stated: 0 (form: 0, sentence only: 0; 1 statement, 1 explain no line); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (2 statements); no proposal: 0 (0 hunks); changed nodes: 2 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 12 in entries (0 implicit), 0 in the section of R92.4-1
-  what each statement proves:
-  s.moved_code at .semilla/intent/step.rs:3 (group `scale`, a1): false; only it explains 0 changed line(s)
-  cause: the syntax shows no moved code (R110.1-5): the code of fewer than two changed nodes of the old `shop::Shop::load` is in each of `shop::Shop::save`; the first changed node of the body: `self . n = self . n . wrapping_mul (3 . wrapping_add (1` at `shop::Shop::load/S1`
-  no proposal: 0 of 2 changed line(s) after the file
-  real edits:
-  item `shop::Shop::load`:
-  ◆ f1 delete (Semilla; R90.2-3, 4 removed MIR elements): deleted statement `self.n = self.n.wrapping_mul(3).wrapping_add(1)` at `shop::Shop::load/S1` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: removed code with no partner: a part of `shop::Shop::load`; Semilla found no partner; to confirm it: `s.deleted_in(before::shop::Shop::load, "self.n = self.n.wrapping_mul(3).wrapping_add(1);", "");`; the statement a1 that names it is false: its places are a part of the rest (R106.2-3)
-      affected bodies: shop::Shop::load
-      graph: −2 calls, +1 arrow, −3 arrows
-      control flow: − call `num::<impl u32>::wrapping_mul` (src/lib.rs:-8): return → call `num::<impl u32>::wrapping_add`
-      control flow: − call `num::<impl u32>::wrapping_add` (src/lib.rs:-8): return → return
-      control flow: + arrow entry (src/lib.rs:6) → return (src/lib.rs:9)
-      control flow: … 1 more (semilla expand --step 0)
-      equivalence: MIR changes
-  item `shop::Shop::save`:
-  ◆ f2 add (Semilla; R90.2-3, 4 new MIR elements): added statement `self.n = self.n.wrapping_mul(4).wrapping_add(1)` at `shop::Shop::save/S1` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: added code with no partner: a part of `shop::Shop::save`; Semilla found no partner; to confirm it: `s.inserted_in(after::shop::Shop::save, "self.n = self.n.wrapping_mul(4).wrapping_add(1);", "");`; the statement a1 that names it is false: its places are a part of the rest (R106.2-3)
-      affected bodies: shop::Shop::save
-      graph: +2 calls, +3 arrows, −1 arrow
-      control flow: + call `num::<impl u32>::wrapping_mul` (src/lib.rs:13): return → call `num::<impl u32>::wrapping_add`
-      control flow: + call `num::<impl u32>::wrapping_add` (src/lib.rs:13): return → return
-      control flow: + arrow entry (src/lib.rs:11) → call `num::<impl u32>::wrapping_mul` (src/lib.rs:13)
-      control flow: … 1 more (semilla expand --step 0)
-      equivalence: MIR changes
-  cover: each of the 2 changed line(s) is in a fact
-  map check: 2 compiled difference(s): 2 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
-  control flow: 2 bodies
-    shop::Shop::load (src/lib.rs:6): graph changes: −2 calls, +1 arrow, −3 arrows; MIR changes
-    shop::Shop::save (src/lib.rs:11): graph changes: +2 calls, +3 arrows, −1 arrow; MIR changes
+review view:
+review: 1 files; 2 statements (move 1, replace 1); lines: new 0, removed 0, changed -1 +1, moved 1, copied 0
+flags: none
+
+contents:
+step "Only a save scales the value, by 4."
+  [1] move { self.n = self.n.wrapping_mul(3).wrapping_add(1); } to fn save  (changed -1 +1, moved 1)
+    [2] replace { 3 } => { 4 }  (see [1])
+
+step "Only a save scales the value, by 4."
+  [1] move { self.n = self.n.wrapping_mul(3).wrapping_add(1); } to fn save {
+      by [1], [2]
+      moved src/lib.rs:8 impl Shop > fn load -> src/lib.rs:13 impl Shop > fn save
+      -    8  self.n = self.n.wrapping_mul(3).wrapping_add(1);
+      +   13  self.n = self.n.wrapping_mul(4).wrapping_add(1);
+      [2] replace { 3 } => { 4 }
+          see [1]: src/lib.rs:13
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 2 statements (move 1, replace 1); lines: new 0, removed 0, changed -1 +1, moved 1, copied 0
+  flags: none
+  contents:
+  step "Only a save scales the value, by 4."
+    [1] move { self.n = self.n.wrapping_mul(3).wrapping_add(1); } to fn save  (changed -1 +1, moved 1)
+      [2] replace { 3 } => { 4 }  (see [1])
+  remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 2 bodies: 0 with equal compiled code, 2 with a compiled difference
+        differs: `shop::Shop::load` (src/lib.rs:6): graph changes: −2 calls, +1 arrow, −3 arrows; MIR changes
+              − call `core::num::<impl u32>::wrapping_mul` (src/lib.rs:-8)
+              − arrow call `core::num::<impl u32>::wrapping_mul` (src/lib.rs:-8) → call `core::num::<impl u32>::wrapping_add` (src/lib.rs:-8) (return)
+              − call `core::num::<impl u32>::wrapping_add` (src/lib.rs:-8)
+              − arrow call `core::num::<impl u32>::wrapping_add` (src/lib.rs:-8) → return (src/lib.rs:-10) (return)
+              + arrow entry (src/lib.rs:6) → return (src/lib.rs:9)
+              − arrow entry (src/lib.rs:-6) → call `core::num::<impl u32>::wrapping_mul` (src/lib.rs:-8)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+        differs: `shop::Shop::save` (src/lib.rs:11): graph changes: +2 calls, +3 arrows, −1 arrow; MIR changes
+              + call `core::num::<impl u32>::wrapping_mul` (src/lib.rs:13)
+              + arrow call `core::num::<impl u32>::wrapping_mul` (src/lib.rs:13) → call `core::num::<impl u32>::wrapping_add` (src/lib.rs:13) (return)
+              + call `core::num::<impl u32>::wrapping_add` (src/lib.rs:13)
+              + arrow call `core::num::<impl u32>::wrapping_add` (src/lib.rs:13) → return (src/lib.rs:15) (return)
+              + arrow entry (src/lib.rs:11) → call `core::num::<impl u32>::wrapping_mul` (src/lib.rs:13)
+              − arrow entry (src/lib.rs:-12) → return (src/lib.rs:-15)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+    [2] 2 bodies: 0 with equal compiled code, 2 with a compiled difference
+        differs: `shop::Shop::load` (src/lib.rs:6): graph changes: −2 calls, +1 arrow, −3 arrows; MIR changes
+              − call `core::num::<impl u32>::wrapping_mul` (src/lib.rs:-8)
+              − arrow call `core::num::<impl u32>::wrapping_mul` (src/lib.rs:-8) → call `core::num::<impl u32>::wrapping_add` (src/lib.rs:-8) (return)
+              − call `core::num::<impl u32>::wrapping_add` (src/lib.rs:-8)
+              − arrow call `core::num::<impl u32>::wrapping_add` (src/lib.rs:-8) → return (src/lib.rs:-10) (return)
+              + arrow entry (src/lib.rs:6) → return (src/lib.rs:9)
+              − arrow entry (src/lib.rs:-6) → call `core::num::<impl u32>::wrapping_mul` (src/lib.rs:-8)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+        differs: `shop::Shop::save` (src/lib.rs:11): graph changes: +2 calls, +3 arrows, −1 arrow; MIR changes
+              + call `core::num::<impl u32>::wrapping_mul` (src/lib.rs:13)
+              + arrow call `core::num::<impl u32>::wrapping_mul` (src/lib.rs:13) → call `core::num::<impl u32>::wrapping_add` (src/lib.rs:13) (return)
+              + call `core::num::<impl u32>::wrapping_add` (src/lib.rs:13)
+              + arrow call `core::num::<impl u32>::wrapping_add` (src/lib.rs:13) → return (src/lib.rs:15) (return)
+              + arrow entry (src/lib.rs:11) → call `core::num::<impl u32>::wrapping_mul` (src/lib.rs:13)
+              − arrow entry (src/lib.rs:-12) → return (src/lib.rs:-15)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+  map check: 2 compiled difference(s): 2 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
-correct the intent file `.semilla/intent/step.rs` (each error and each false statement is above; `semilla intent check .semilla/intent/step.rs` checks the references and the types), then run: semilla step 'the change' --intent '.semilla/intent/step.rs'
-=== positions
-none: the runner has no accepted step for this case
+
+result: accepted · 1 step · 2 statements
+
+~ workspace   (2 other)
+└─ ~ crate shop   (2 other)
+   └─ ~ struct Shop   (2 other)
+      ├─ ~ fn load   (1 other)
+      │  └─ − S1: self . n = self . n . wrapping_mul (3) . wrapping…
+      └─ ~ fn save   (1 other)
+         └─ + S1: self . n = self . n . wrapping_mul (4) . wrapping…
+

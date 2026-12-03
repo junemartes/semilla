@@ -1,10 +1,7 @@
-note: a string for a thing that is not present: false, with the cause
+note: a statement on a file that the old tree does not have is false, and the step is rejected
 rule-: R105.3-8
-option: --intent
-option: .semilla/intent/step.rs
 exit: 1
-must_match: false
-must_match: not in the old tree
+must_match: remove: FALSE: `remove file "src/atomic.rs"`: the old tree must have the file and the new tree must not
 === both Cargo.toml
 [package]
 name = "shop"
@@ -24,44 +21,19 @@ pub fn total(x: u32) -> u32 {
 pub fn clamp(x: u32) -> u32 {
     x.min(100)
 }
-=== new .semilla/intent/step.rs
-/// A limit.
-fn limit(s: &mut Step) {
-    s.removed("Cargo.toml: dependencies.atomic", "Gone.");
+=== new .semilla/intent/step.intent
+step "A limit." {
+    add fn clamp
+    remove file "src/atomic.rs"
 }
 === expected
 exit: 1
 rejected: step 0 "the change" is not stored
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  ✗ fact a1 of the agent is false: a statement of an intent file (its line below gives the cause)
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: NOT EQUAL: 2 statements, 1 false; 0 errors of the intent file; 0 files differ
+  statement 2 (intent line 3) remove: FALSE: `remove file "src/atomic.rs"`: the old tree must have the file and the new tree must not
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
-  facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
-  ✗ a1 change: `Cargo.toml` "Gone." (false: `Cargo.toml: dependencies.atomic` is not in the old tree (R105.3-8))
-      Semilla sees no edit in `Cargo.toml`
-  intent (1 claim(s); a claim is a proof only if it is proved):
-  · i1 `#[change(Cargo.toml)] fn limit__removed_1()` (.semilla/intent/step.rs:3) (reason = "Gone."): hint: a form with a check of its own: the line of its statement gives the result and the lines that it states
-  semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
-    changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
-      MIR changes with no claim: `shop::clamp` (src/lib.rs:5): an added body: `#[new(shop::clamp)] fn clamp_new(x: u32) -> bool { let new = after::shop::clamp(x); true }`
-  changed lines: 4; stated: 0 (form: 0, sentence only: 0; 1 statement, 1 explain no line); for Semilla: 4; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 4 (1 statement); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 5 in entries (0 implicit), 0 in the section of R92.4-1
-  what each statement proves:
-  s.removed at .semilla/intent/step.rs:3 (group `limit`, a1): false; only it explains 0 changed line(s)
-  cause: `Cargo.toml: dependencies.atomic` is not in the old tree
-  no proposal: 0 of 4 changed line(s) after the file
-  real edits:
-  item `shop::clamp`:
-  ◆ f1 add (Semilla; R90.2-3, a body of the new MIR only): added `shop::clamp` (the public API changes: a different crate can now use the item) [added · code different]
-      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `shop::clamp`; Semilla found no partner; to confirm it: `s.added(after::shop::clamp, "");`
-      affected bodies: shop::clamp
-      graph: +1 body, +1 call (`impls::<impl Ord for u32>::min`), +1 return, +2 arrows
-      control flow: + graph of `shop::clamp`: 3 points, 2 arrows (semilla expand --step 0)
-      ! public API: the compare does not cover the code of a different crate
-  cover: each of the 4 changed line(s) is in a fact
-  map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
-  control flow: 1 body
-    shop::clamp (src/lib.rs:5): graph added: 3 points, 2 arrows
-  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
-correct the intent file `.semilla/intent/step.rs` (each error and each false statement is above; `semilla intent check .semilla/intent/step.rs` checks the references and the types), then run: semilla step 'the change' --intent '.semilla/intent/step.rs'
-=== positions
-none: the runner has no accepted step for this case
+not stored: the check of the intent file does not give `EQUAL`; correct the intent file or the code, then run the same command again: semilla step "the change"
