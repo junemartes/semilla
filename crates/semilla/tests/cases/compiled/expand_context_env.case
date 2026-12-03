@@ -2,6 +2,7 @@ note: batch 10n, part A: a macro whose code has `env!("CARGO_PKG_DESCRIPTION")` 
 rule+: R65.1-2
 must_match: only the context of the call changes: the environment variable `CARGO_PKG_DESCRIPTION` \(`env!\("CARGO_PKG_DESCRIPTION"\)`\)
 must_match: only the context of the call changes: the environment variable `CARGO_PKG_HOMEPAGE` \(`option_env!\("CARGO_PKG_HOMEPAGE"\)`\)
+command: verify
 === old Cargo.toml
 [package]
 name = "shop"
@@ -31,47 +32,67 @@ pub fn about() -> &'static str {
 pub fn home() -> Option<&'static str> {
     home!()
 }
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "Change the description and add a homepage." {
+}
+file "Cargo.toml" changed
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
-    MIR changes with no claim: `shop::about` (src/lib.rs:9): the full compare: `#[same(shop::about)] fn about_same() {}`; a difference: `#[change(shop::about)] fn about_change() -> bool { … }` or `#[different(shop::about)] fn about_different() -> bool { … }`
-    MIR changes with no claim: `shop::home` (src/lib.rs:13): the full compare: `#[same(shop::home)] fn home_same() {}`; a difference: `#[change(shop::home)] fn home_change() -> bool { … }` or `#[different(shop::home)] fn home_different() -> bool { … }`
-  changed lines: 3; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 3; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 3 (1 statement); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 2 open difference(s) (R119-10); changed nodes: 0 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
-  real edits:
-  file `Cargo.toml`:
-  ◆ f1 replace (Semilla; R90.3-2, a file edit (no tree)): Cargo.toml: package.description "a shop" → "a small shop" [manifest · code different]
-      proposed by Semilla, not confirmed by the agent: a spotlight: a build input: the MIR of 2 bodies changed with no edit of their text, and this change can reach their crates. The bodies have one of these causes: `Cargo.toml: package.description "a shop" → "a small shop"`, `Cargo.toml: package.homepage added ("https://shop.example")`; to confirm it: `s.reason_for("Cargo.toml:package.description", "");`
-      affected bodies: shop::about, shop::home
-      graph: same graph (the edit keeps the control flow)
-      note: this body uses `env!("CARGO_PKG_DESCRIPTION")`, which Semilla did not check (`shop::about`); this body uses `option_env!("CARGO_PKG_HOMEPAGE")`, which Semilla did not check (`shop::home`) (the same line for f2)
-      ! spotlight: a build input: the MIR of 2 bodies changed with no edit of their text, and this change can reach their crates. The bodies have one of these causes: `Cargo.toml: package.description "a shop" → "a small shop"`, `Cargo.toml: package.homepage added ("https://shop.example")` (the same text for f1, f2); it needs a reason: --reason 'Cargo.toml:package.description=…'
-  ◆ f2 replace (Semilla; R90.3-2, no changed node (the fact of today)): Cargo.toml: package.homepage added ("https://shop.example") [manifest · code different]
-      proposed by Semilla, not confirmed by the agent: a spotlight: a build input: the MIR of 2 bodies changed with no edit of their text, and this change can reach their crates. The bodies have one of these causes: `Cargo.toml: package.description "a shop" → "a small shop"`, `Cargo.toml: package.homepage added ("https://shop.example")`; to confirm it: `s.reason_for("Cargo.toml:package.homepage", "");`
-      affected bodies: shop::about, shop::home
-      graph: same graph (the edit keeps the control flow)
-      note: the same line as f1
-      ! spotlight: a build input: the same text as f1; it needs a reason: --reason 'Cargo.toml:package.homepage=…'
-  cover: each of the 3 changed line(s) is in a fact
-  map check: 2 compiled difference(s): 0 direct, 0 indirect, 2 with no cause in the source; 0 mismatch(es)
-    no cause in the source: `shop::about` (src/lib.rs:9): a manifest, a lock file, or a tool chain file changes (f1, f2)
-    no cause in the source: `shop::home` (src/lib.rs:13): a manifest, a lock file, or a tool chain file changes (f1, f2)
-  control flow: 2 bodies
-    shop::about (src/lib.rs:9): same graph; no edit in the body; MIR changes; the expansion of `env!("CARGO_PKG_DESCRIPTION")` from `about!()` changes (semilla expand src/lib.rs:10 --step 0)
-    shop::home (src/lib.rs:13): same graph; no edit in the body; MIR changes; the expansion of `option_env!("CARGO_PKG_HOMEPAGE")` from `home!()` changes (semilla expand src/lib.rs:14 --step 0)
-  expansions: 2 changed
-    `env!("CARGO_PKG_DESCRIPTION")` from `about!()` at `shop::about/tail` (src/lib.rs:10): expansion changed: `macro env` (crate core): only the context of the call changes: the environment variable `CARGO_PKG_DESCRIPTION` (`env!("CARGO_PKG_DESCRIPTION")`); changed code `shop` → `small shop`; the context of the call changes
-    `option_env!("CARGO_PKG_HOMEPAGE")` from `home!()` at `shop::home/tail` (src/lib.rs:14): expansion changed: `macro option_env` (crate core): only the context of the call changes: the environment variable `CARGO_PKG_HOMEPAGE` (`option_env!("CARGO_PKG_HOMEPAGE")`); changed code `` → `https://shop.example`; the context of the call changes
-  expanded code with no entry: open: no source edit: the step changes `Cargo.toml`, a file that is no Rust source and that the build can read (R119-13; chain: about! (src/lib.rs:1) < env! (crate `core`)): `"a shop"` → `"a small shop"` in the expanded code of `about!` at src/lib.rs:10 (R119-10)
-  expanded code with no entry: open: no source edit: the step changes `Cargo.toml`, a file that is no Rust source and that the build can read (R119-13; chain: home! (src/lib.rs:5) < option_env! (crate `core`)): `""` → `"https://shop.example"` in the expanded code of `home!` at src/lib.rs:14 (R119-10)
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 0 (own tokens 0); groups 0; added 0; removed 0; moved 0; copied 0
+  changed lines by unit: none; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 1 statements (file changed 1); lines: new 0, removed 0, changed -1 +2, moved 0, copied 0
+flags: none
+
+contents:
+step "Change the description and add a homepage."
+  [1] "Cargo.toml" changed  (changed -1 +2)
+
+step "Change the description and add a homepage."
+[1] "Cargo.toml" changed
+    Cargo.toml
+         3  version = "0.1.0"
+         4  edition = "2021"
+    -    5  description = "a shop"
+    +    5  description = "a small shop"
+    +    6  homepage = "https://shop.example"
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 1 statements (file changed 1); lines: new 0, removed 0, changed -1 +2, moved 0, copied 0
+  flags: none
+  contents:
+  step "Change the description and add a homepage."
+    [1] "Cargo.toml" changed  (changed -1 +2)
+  remaining diff: 0 hunk(s), 0 of 3 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] no code: no pair of the statement is in Rust code
+  map check: 2 compiled difference(s): 0 in a statement, 0 indirect, 2 with no cause in the source; 0 mismatch(es)
+    no cause in the source: `shop::about` (src/lib.rs:9): a manifest, a lock file, or a tool chain file changes
+    no cause in the source: `shop::home` (src/lib.rs:13): a manifest, a lock file, or a tool chain file changes
+    spotlight: a build input: the MIR of 2 bodies changed with no edit of their text, and this change can reach their crates. The bodies have one of these causes: `Cargo.toml: package.description "a shop" → "a small shop"`, `Cargo.toml: package.homepage added ("https://shop.example")` (Cargo.toml:5-6, old Cargo.toml:5-5); no pair of a statement is at its place
+    spotlight: a build input: the MIR of 2 bodies changed with no edit of their text, and this change can reach their crates. The bodies have one of these causes: `Cargo.toml: package.description "a shop" → "a small shop"`, `Cargo.toml: package.homepage added ("https://shop.example")` (Cargo.toml:5-6, old Cargo.toml:5-5); no pair of a statement is at its place
+    expansion changed ``env!("CARGO_PKG_DESCRIPTION")` from `about!()`` (src/lib.rs:10): only the context of the call changes: the environment variable `CARGO_PKG_DESCRIPTION` (`env!("CARGO_PKG_DESCRIPTION")`); changed code `shop` → `small shop`; no pair of a statement is at its place
+    expansion changed ``option_env!("CARGO_PKG_HOMEPAGE")` from `home!()`` (src/lib.rs:14): only the context of the call changes: the environment variable `CARGO_PKG_HOMEPAGE` (`option_env!("CARGO_PKG_HOMEPAGE")`); changed code `` → `https://shop.example`; no pair of a statement is at its place
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 3 changed line(s) with no proposal; 3 proposed by Semilla (1 statement)
-=== positions
-◆ f1 replace (Semilla; R90.3-2, a file edit (no tree)): Cargo.toml: package.description "a shop" → "a small shop" [manifest · code different]
-    lines: Cargo.toml:5-6, Cargo.toml:-5
-◆ f2 replace (Semilla; R90.3-2, no changed node (the fact of today)): Cargo.toml: package.homepage added ("https://shop.example") [manifest · code different]
-    lines: Cargo.toml:5-6, Cargo.toml:-5
+result: accepted · 1 step · 1 statement
+
+~ workspace   (1 other)
+└─ ~ files   (1 other)
+   └─ ~ Cargo.toml
+

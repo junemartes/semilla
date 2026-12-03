@@ -1,6 +1,7 @@
 note: an edit in an `async` body: the coroutine has the graph of its MIR before the coroutine transform (R76.2-1, before batch 12b R60.2-5: `graph not shown: coroutine`), so the step shows the added branch; an `async` body with no edit and an equal MIR text has no line
 rule+: R76.2-1
 rule-: R76.2-1
+command: verify
 === both Cargo.toml
 [package]
 name = "depot"
@@ -25,44 +26,63 @@ pub async fn fetch(n: u32) -> u32 {
 pub async fn keep(n: u32) -> u32 {
     n * 2
 }
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "Return zero early for zero." {
+    add { if n == 0 { return 0; } }
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
-    MIR changes with no claim: `depot::fetch` (src/lib.rs:1): the same MIR text; a changed callee: `depot::fetch::{closure#0}`; the full compare: `#[same(depot::fetch)] fn fetch_same() {}`; a difference: `#[change(depot::fetch)] fn fetch_change(n: u32) -> bool { … }` or `#[different(depot::fetch)] fn fetch_different() -> bool { … }`
-    MIR changes with no claim: `depot::fetch::{closure#0} { if n == 0 { return 0; } n + 1 }` (src/lib.rs:1): the template of `depot::fetch` covers its item `depot::fetch`
-  changed lines: 3; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 3; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 3 (1 statement); no proposal: 0 (0 hunks); changed nodes: 1 in 2 entries, 1 real edits, 0 not mapped; control-flow changes: 5 in entries (0 implicit), 0 in the section of R92.4-1
-  real edits:
-  item `depot::fetch`:
-  ◆ f1 add (Semilla; R90.2-3, 5 new MIR elements): added early exit `if n == 0 { return 0; }` at `depot::fetch/S0` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: the added statement brings `+1 branch (`n == 0`)`; to confirm it: `s.inserted_in(after::depot::fetch, "if n == 0 { return 0; }", "");`
-      affected bodies: depot::fetch
-      graph: +1 branch (`n == 0`), +3 arrows, −1 arrow
-      control flow: + branch `n == 0` (src/lib.rs:2): false → check `overflow: n + 1`, true → return
-      control flow: + arrow entry (src/lib.rs:1) → branch `n == 0` (src/lib.rs:2)
-      control flow: − arrow entry (src/lib.rs:-1) → check `overflow: n + 1` (src/lib.rs:-2)
-      equivalence: `depot::fetch`: MIR changes: the same MIR text; a changed callee: `depot::fetch::{closure#0}`
-      equivalence: `depot::fetch::{closure#0} { if n == 0 { return 0; } n + 1 }`: MIR changes
-  compiled code that changes with no edit:
-  item `depot::fetch`:
-  ◆ f2 replace (Semilla; R92.4-1, no node and no changed line of its own): the compiled code of `depot::fetch` changes with no edit at its place: `{ n + 1 }` (before the step) [indirect · code different]
-      proposed by Semilla, not confirmed by the agent: compiled code that changes with no edit at its place: no changed line of its own (R92.4-1)
-      affected bodies: depot::fetch
-      graph: no graph change of its own
-      note: lines before the step 1; the cause: the edit of this body at src/lib.rs:2 (the step changes no other input of the body)
-  cover: each of the 3 changed line(s) is in a fact
-  map check: 2 compiled difference(s): 2 direct (2 with an indirect part: f2), 0 indirect, 0 with no cause in the source; 0 mismatch(es)
-  control flow: 2 bodies
-    depot::fetch (src/lib.rs:1): same graph; MIR changes (the same MIR text; a changed callee: `depot::fetch::{closure#0}`)
-    depot::fetch::{closure#0} { if n == 0 { return 0; } n + 1 } (src/lib.rs:1): graph changes: +1 branch, +3 arrows, −1 arrow; MIR changes
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 1 (own tokens 0); groups 0; added 1; removed 0; moved 0; copied 0
+  changed lines by unit: added 3; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 1 statements (add 1); lines: new 3, removed 0, changed -0 +0, moved 0, copied 0
+flags: none
+
+contents:
+step "Return zero early for zero."
+  [1] add { if n == 0 { return 0; } }  (new 3)
+
+step "Return zero early for zero."
+  [1] add { if n == 0 { return 0; } }
+      + src/lib.rs:2-4 fn fetch
+      +    2  if n == 0 {
+      +    3      return 0;
+      +    4  }
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 1 statements (add 1); lines: new 3, removed 0, changed -0 +0, moved 0, copied 0
+  flags: none
+  contents:
+  step "Return zero early for zero."
+    [1] add { if n == 0 { return 0; } }  (new 3)
+  remaining diff: 0 hunk(s), 0 of 3 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 2 bodies: 0 with equal compiled code, 2 with a compiled difference
+        differs: `depot::fetch` (src/lib.rs:1): same graph; MIR changes (the same MIR text; a changed callee: `depot::fetch::{closure#0}`)
+            equivalence (in dev): MIR changes: the same MIR text; a changed callee: `depot::fetch::{closure#0}`; no callee inlined; 0 solver queries; 0 ms
+        differs: `depot::fetch::{closure#0}` (src/lib.rs:1): 
+  map check: 2 compiled difference(s): 2 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 3 changed line(s) with no proposal; 3 proposed by Semilla (1 statement)
-=== positions
-◆ f1 add (Semilla; R90.2-3, 5 new MIR elements): added early exit `if n == 0 { return 0; }` at `depot::fetch/S0` [semantics · code different]
-    lines: src/lib.rs:2-4
-◆ f2 replace (Semilla; R92.4-1, no node and no changed line of its own): the compiled code of `depot::fetch` changes with no edit at its place: `{ n + 1 }` (before the step) [indirect · code different]
-    no position
+result: accepted · 1 step · 1 statement
+
+~ workspace   (1 other)
+└─ ~ crate depot   (1 other)
+   └─ ~ fn fetch   (1 other)
+      └─ + S0: if n == 0 { return 0 ; }
+
