@@ -171,13 +171,22 @@ derive the finer pairs itself. It does not: the file is the record, so it reject
 
 **`review OLD NEW FILE`** prints the view that a reviewer reads. The intent file is the
 mapping; the view is made from it, one rule for each part (see the headers of `review.rs`,
-`viewplan.rs`, `viewunit.rs`, `viewflags.rs`, `viewvis.rs`):
+`viewtext.rs`, `viewplan.rs`, `viewunit.rs`, `viewfold.rs`, `viewmove.rs`, `viewtable.rs`,
+`viewflags.rs`):
 
 - **The head:** the count of files, of statements by kind, and of lines that are new,
   removed, changed (`-` and `+`), moved, and copied; then the list of flags.
+- **The contents:** the file is the table of contents. Each step with its sentence and, under
+  it, one line for each statement: its number, its text on one line (cut at 80 characters),
+  and the counts of its own lines (new / removed / changed / moved / copied), or `see [N]`
+  when a different statement shows its code. The number leads to the statement below.
 - **The frame is the intent file:** the steps, the `file` and `in` scopes as nested headers,
   and the statements in the order of the file, each with its full text (long lines wrap, no
-  line is cut), its `//` comments, and its inner statements below it.
+  line is cut), its `//` comments, and its inner statements below it. A `//` line indented
+  more than its statement, after a line with an end comment, goes on with that end comment:
+  it belongs to the statement above. A `replace` whose NEW side has more than 3 lines shows
+  `=> { … }` when the code below shows NEW. An anchor of more than 60 characters shows one
+  time; a later statement with the same anchor says `after the same anchor as [N]`.
 - **The own edits of a statement:** a unit is a record of the pairs that is not kept and not
   a pair whose change is only in its children. A changed pair belongs to the statements that
   write or remove its own tokens; a moved or a copied node also to the statement that carries
@@ -186,26 +195,41 @@ mapping; the view is made from it, one rule for each part (see the headers of `r
   that several statements edit shows one time, under the first, with `by [a], [b]`; each
   later statement says `see [a]: FILE:LINE`. A unit whose lines show already is not shown again.
 - **Moved and copied code:** `moved FILE:LINES PATH -> FILE:LINES PATH`, then only the lines
-  that change on the way. An added node that is also the new side of a move (a moved item with
-  a new doc line) is no unit of its own.
-- **New and removed code:** in full up to 40 lines (a function of 40 lines fits one screen).
-  Old code inside new code (a wrap, an extract, a move with a NEW side) is one line
-  `… N lines, moved from FILE:A-B …`. Above the limit: the head of the node, the head of each
-  item inside it, and each line with `unsafe` or `cfg`, with `… N more lines` for each gap; a
-  node with no item inside also shows its first 40 lines. A run of nodes of one statement
-  shows one header.
+  that change on the way. A moved node of 1 to 3 lines with no change shows its lines. The
+  moves of one statement with the same old and new item show one header. An added node that
+  is also the new side of a move (a moved item with a new doc line) is no unit of its own.
+- **A new parent:** the nearest loop, closure, or function around old code in the new tree.
+  When a statement makes its head, each line of the old code with `return`, `break`,
+  `continue`, or `?` shows (in a folded run of old code inside new code, and in a moved node
+  with no change): such a line changes its meaning with its parent.
+- **New and removed code:** a doc text of more than 8 lines shows its first paragraph (at most
+  8 lines) and `… N more doc lines`: a long doc text is mostly an example. The other lines
+  show in full up to 40 lines (a function of 40 lines fits one screen). Old code inside new
+  code (a wrap, an extract, a move with a NEW side) is one line `… N lines, moved from
+  FILE:A-B …`. The limit holds for each item by itself. Above the limit: the attributes
+  and the head of the node; each item directly inside it by the same rule (in full when it
+  fits the limit); with no item inside, its first 10 lines; and each line with `unsafe`,
+  `return`, `?`, `panic`, `unwrap`, `expect`, `cfg`, or `cfg_attr`; `… N more lines` for
+  each gap. A run of nodes of one statement shows
+  one header. A `remove` whose code shows under no unit of it shows each node that it
+  removes by the same rules.
+- **Tables of literals:** a bracket group (an array or a macro input) of at least 16 elements,
+  each one literal, on at least 2 lines between its open and its close line, is one line: in
+  new or removed code its count and its first 3 elements; in a changed pair the two counts,
+  the count of the elements that differ (by an alignment of equal elements), and the first 3
+  of them.
 - **Many places:** a `rewrite`, `rename`, `text`, or `comment` with more than 3 units shows the
   first in full, then the other places, with what the holes took and what the statement wrote
   at each place when the places differ in it.
-- **A file that is not Rust:** its diff hunks (at most 80 lines), under the statement that
-  names it.
-- **Flags, from facts of the two trees,** one line for each at its statement: public API is
-  added, removed, or changes (the effective visibility: `pub` through each parent module,
-  struct, enum, trait; a `mod NAME;` line or a `pub use` of the parent file; a `pub` item of
-  an inherent impl; never `pub(crate)`, test code, or code in a function body; a changed head
-  or parameter of a public item); a `cfg` attribute that changes, or that is added to or
-  removed from an item that stays; a removed test; more `unsafe` tokens on the new side of the
-  units of a statement than on the old side.
+- **A file that is not Rust:** each hunk of its diff, in full, under the statement that names
+  it.
+- **Flags, only complete facts of the two syntax trees,** one line for each at its statement:
+  a `cfg` attribute that changes, or that is added to or removed from an item that stays; more
+  `unsafe` tokens on the new side of the units of a statement than on the old side. The view
+  gives no flag for the public API and for tests: a flag that misses a break is worse than no
+  flag, and the syntax cannot give these facts completely (a removed `impl X for [T]`, a
+  narrowed bound, a removed supertrait, the visibility of a type, two tests merged into one).
+  These facts come from the compiled level.
 
 ## What the prototype builds and what it does not
 

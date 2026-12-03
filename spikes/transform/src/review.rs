@@ -1,36 +1,35 @@
 //! The review view of an accepted intent file. The intent file is the frame: its steps, its
 //! `file` and `in` scopes as nested headers, and each statement in the order of the file with
-//! its full text and its `//` comments. Under each statement the view shows its own edits:
+//! its full text and its `//` comments (see `viewtext.rs`). Under each statement the view
+//! shows its own edits:
 //!
 //! - For each unit of the statement (see `viewplan.rs`) that no other unit of it holds: the old
 //!   and the new lines that differ, with at most 2 kept lines around each changed line, and
 //!   the file and the line numbers. A unit that several statements edit shows one time, under
 //!   the first statement, with the list of the statements; each later statement says "see".
-//! - A moved or a copied node: `moved OLD -> NEW`, then only the lines that change on the way.
-//! - A new or a removed node: its lines in full up to `LIMIT`; old code inside it (a wrap, an
-//!   extract, a move with new code around it) is one line "… N lines, moved from …". Above
-//!   the limit: its head, its count of lines, the head of each item inside it, and each line
-//!   with `unsafe` or `cfg`; a node with no item inside also shows its first `LIMIT` lines.
+//! - A moved or a copied node: `moved OLD -> NEW`, then only the lines that change on the way
+//!   (see `viewmove.rs`).
+//! - A new or a removed node: see `viewfold.rs`. A `remove` whose code shows under no unit of
+//!   it shows each node that it removes by the same rules.
 //! - A `rewrite`, `rename`, `text`, or `comment` with more than 3 units: the first unit in
 //!   full, then a list of the other places, with what the holes took and what the statement
 //!   wrote at each place when the places differ in it.
-//! - A file that is not Rust: its diff hunks.
+//! - A file that is not Rust: each hunk of its diff.
 //! - Flags (see `viewflags.rs`): one line for each, at the statement of its unit.
 //!
-//! The view starts with a head: the counts of files, of statements by kind, of lines, and
-//! the list of flags.
+//! The view starts with a head (the counts of files, of statements by kind, of lines, and the
+//! list of flags), then the contents: each step with its sentence and, under it, one line for
+//! each statement with its number, its text on one line, and the counts of its own lines.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
 use crate::files::Files;
-use crate::intent::{Entry, Op, ScopeName, Stmt};
+use crate::intent::{Entry, Op, Stmt};
 use crate::pairs::Pairs;
 use crate::viewflags::Flags;
+use crate::viewlines::Line;
 use crate::viewplan::Plan;
-
-/// The longest line of the text of a statement before it wraps.
-const WIDTH: usize = 100;
 
 /// The pairs, the entries, the text of an accepted intent file, and the two trees.
 pub(crate) struct Review<'a> {
@@ -42,7 +41,7 @@ pub(crate) struct Review<'a> {
 }
 
 /// The counts of lines of the head.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct Counts {
     pub(crate) new: usize,
     pub(crate) removed: usize,
@@ -70,6 +69,48 @@ pub(crate) struct View<'a> {
     /// The statement, the kind, the file, and the last line of the new or removed node that
     /// the view shows last: a node right after it in its file shows no header of its own.
     pub(crate) last: Option<(usize, crate::pairs::Kind, String, usize)>,
+    /// The statement and the old and new item of the move that the view shows last: a move
+    /// of the same statement with the same items shows no header of its own.
+    pub(crate) last_move: Option<(usize, (String, String))>,
+    /// The first statement of each long anchor, by its word and text.
+    pub(crate) anchors: BTreeMap<String, usize>,
+    /// The counts of the own lines of each statement.
+    pub(crate) per: BTreeMap<usize, Counts>,
+    /// The text of each statement on one line, for the contents.
+    pub(crate) heads: BTreeMap<usize, String>,
+    /// The statements that show the units of each statement that says "see".
+    pub(crate) sees: BTreeMap<usize, BTreeSet<usize>>,
+}
+
+impl Counts {
+    fn minus(&self, before: &Counts) -> Counts {
+        Counts {
+            new: self.new - before.new,
+            removed: self.removed - before.removed,
+            changed: (self.changed.0 - before.changed.0, self.changed.1 - before.changed.1),
+            moved: self.moved - before.moved,
+            copied: self.copied - before.copied,
+        }
+    }
+
+    /// The counts that are not zero, else the statements that show its units, else "no own
+    /// lines".
+    fn text(&self, sees: Option<&BTreeSet<usize>>) -> String {
+        let parts = [
+            (self.new > 0).then(|| format!("new {}", self.new)),
+            (self.removed > 0).then(|| format!("removed {}", self.removed)),
+            (self.changed != (0, 0)).then(|| format!("changed -{} +{}", self.changed.0, self.changed.1)),
+            (self.moved > 0).then(|| format!("moved {}", self.moved)),
+            (self.copied > 0).then(|| format!("copied {}", self.copied)),
+        ];
+        let parts: Vec<String> = parts.into_iter().flatten().collect();
+        let see = sees.map(|owners| owners.iter().map(|owner| format!("[{owner}]")).collect::<Vec<_>>().join(", "));
+        match see {
+            _ if !parts.is_empty() => parts.join(", "),
+            Some(owners) => format!("see {owners}"),
+            None => "no own lines".to_string(),
+        }
+    }
 }
 
 impl Review<'_> {
@@ -93,80 +134,16 @@ impl Review<'_> {
             lines: lines(true, self.old).into_iter().chain(lines(false, self.new)).collect(),
             covered: BTreeSet::new(),
             last: None,
+            last_move: None,
+            anchors: BTreeMap::new(),
+            per: BTreeMap::new(),
+            heads: BTreeMap::new(),
+            sees: BTreeMap::new(),
         };
         self.entries.iter().for_each(|entry| view.entry(entry, 0));
-        view.head() + &view.out
-    }
-
-    /// The line (from 1) of a byte of the intent file.
-    fn line_of(&self, byte: usize) -> usize {
-        self.text[..byte].matches('\n').count() + 1
-    }
-
-    /// The line of an entry in the intent file.
-    fn entry_line(entry: &Entry) -> Option<usize> {
-        match entry {
-            Entry::Files { line, .. } | Entry::In { line, .. } | Entry::Error { line, .. } => Some(*line),
-            Entry::Stmt(stmt) => Some(stmt.line),
-            Entry::Step { .. } => None,
-        }
-    }
-
-    /// The text of a statement without its inner statements, the `//` comment lines directly
-    /// above it, and the comment at the end of its last line.
-    fn stmt_text(&self, stmt: &Stmt) -> Vec<String> {
-        let all: Vec<&str> = self.text.lines().collect();
-        let first = self.line_of(stmt.span.0);
-        let inner_line = stmt.op.inner().iter().filter_map(Review::entry_line).min();
-        let mut inner_stmts = Vec::new();
-        Entry::stmts(stmt.op.inner(), &mut inner_stmts);
-        let end = match (inner_line, inner_stmts.first()) {
-            (Some(line), _) if line > first => self.text[..stmt.span.1]
-                .match_indices('\n')
-                .nth(line - 2)
-                .map_or(stmt.span.1, |(at, _)| at),
-            (_, Some(inner)) => inner.span.0,
-            _ => stmt.span.1,
-        };
-        let line_end = self.text[end..].find('\n').map_or(self.text.len(), |at| end + at);
-        let rest = self.text[end..line_end].trim();
-        let tail = if inner_stmts.is_empty() && rest.starts_with("//") { rest } else { "" };
-        let body = format!("{} {tail}", self.text[stmt.span.0..end].trim_end());
-        let above = (1..first)
-            .rev()
-            .map_while(|line| all.get(line - 1).map(|text| text.trim()).filter(|text| text.starts_with("//")))
-            .collect::<Vec<_>>();
-        let lines = above
-            .into_iter()
-            .rev()
-            .map(str::to_string)
-            .chain(body.trim_end().lines().map(|line| line.trim().to_string()));
-        lines.flat_map(|line| Review::wrap(&line)).collect()
-    }
-
-    /// A line cut into lines of at most `WIDTH` characters at spaces.
-    fn wrap(line: &str) -> Vec<String> {
-        line.split(' ').fold(Vec::new(), |mut lines: Vec<String>, word| {
-            match lines.last_mut() {
-                Some(last) if last.chars().count() + 1 + word.chars().count() <= WIDTH => {
-                    last.push(' ');
-                    last.push_str(word);
-                }
-                _ => lines.push(word.to_string()),
-            }
-            lines
-        })
-    }
-
-    /// The text of a scope of an `in` entry.
-    fn scope_text(scope: &ScopeName) -> String {
-        let own = match scope.kind.as_str() {
-            "impl" => format!("impl {{ {} }}", scope.name),
-            "file" => format!("file \"{}\"", scope.name),
-            kind => format!("{kind} {}", scope.name),
-        };
-        let within: Vec<String> = scope.within.iter().map(Review::scope_text).collect();
-        std::iter::once(own).chain(within).collect::<Vec<_>>().join(" in ")
+        let mut contents = String::from("\ncontents:\n");
+        self.entries.iter().for_each(|entry| view.contents(entry, 1, &mut contents));
+        view.head() + &contents + &view.out
     }
 }
 
@@ -191,9 +168,10 @@ impl View<'_> {
     }
 
     fn stmt(&mut self, stmt: &Stmt, depth: usize) {
+        let before = self.counts.clone();
         let pad = "  ".repeat(depth);
         let label = format!("[{}] ", stmt.id);
-        let text = self.review.stmt_text(stmt);
+        let text = self.stmt_text(stmt);
         text.iter().enumerate().for_each(|(k, line)| {
             let head = if k == 0 { label.clone() } else { " ".repeat(label.len()) };
             let _ = writeln!(self.out, "{pad}{head}{line}");
@@ -203,18 +181,80 @@ impl View<'_> {
         let roots = self.plan.roots(stmt.id);
         let (seen, fresh): (Vec<usize>, Vec<usize>) = roots.into_iter().partition(|i| self.owner.contains_key(i));
         let many = matches!(stmt.op, Op::Rewrite { .. } | Op::Rename { .. } | Op::Text { .. } | Op::Comment { .. }) && fresh.len() > 3;
-        if many {
+        let shown = if many {
             self.unit(fresh[0], stmt.id, indent);
             self.sites(&fresh[1..], stmt.id, indent);
+            true
         } else {
-            for i in &fresh {
-                self.unit(*i, stmt.id, indent);
-            }
+            fresh.iter().filter(|i| self.unit(**i, stmt.id, indent)).count() > 0
+        };
+        self.see(&seen, stmt.id, indent);
+        if !shown && matches!(stmt.op, Op::Remove(_) | Op::RemoveItem(_)) {
+            self.removed_code(stmt.id, indent);
         }
-        self.see(&seen, indent);
         self.unsafe_flag(&fresh, stmt.id, indent);
+        self.per.insert(stmt.id, self.counts.minus(&before));
         for entry in stmt.op.inner() {
             self.entry(entry, depth + 2);
+        }
+    }
+
+    /// The code of each node that a `remove` removes, when no unit of it shows it. The head
+    /// counts each line one time.
+    fn removed_code(&mut self, stmt: usize, indent: usize) {
+        let pairs = self.review.pairs;
+        let nodes: Vec<(String, usize)> = pairs
+            .map
+            .deleters
+            .iter()
+            .filter_map(|(file, dels)| Some((file, dels, pairs.old_els.get(file)?)))
+            .flat_map(|(file, dels, els)| {
+                let gone = move |k: usize| {
+                    let el = &els.list[k];
+                    el.lo < el.hi && (el.lo..el.hi).all(|t| dels.0[t] == Some(stmt))
+                };
+                (0..els.list.len())
+                    .filter(move |k| gone(*k) && !els.list[*k].parent.is_some_and(gone))
+                    .map(move |k| (file.clone(), k))
+            })
+            .collect();
+        let removed = self.counts.removed;
+        for at in nodes {
+            self.removed_node(&at, indent);
+        }
+        self.counts.removed = removed;
+    }
+
+    /// The place and the lines of one removed node.
+    fn removed_node(&mut self, at: &(String, usize), indent: usize) {
+        let _ = writeln!(self.out, "{}- {}", " ".repeat(indent), self.place(std::slice::from_ref(at), true));
+        let lines = self.full(at, true);
+        Line::text(&lines, indent, &mut self.out);
+    }
+
+    /// The line of the contents for an entry: a step with its sentence, a statement with its
+    /// number, its text on one line, and the counts of its own lines.
+    fn contents(&self, entry: &Entry, depth: usize, out: &mut String) {
+        let pad = "  ".repeat(depth);
+        let (body, depth) = match entry {
+            Entry::Step { text, body } => {
+                let _ = writeln!(out, "{}step \"{text}\"", "  ".repeat(depth - 1));
+                (body.as_slice(), depth)
+            }
+            Entry::Files { body, .. } | Entry::In { body, .. } => (body.as_slice(), depth),
+            Entry::Stmt(stmt) => {
+                let counts = self
+                    .per
+                    .get(&stmt.id)
+                    .map_or_else(String::new, |counts| counts.text(self.sees.get(&stmt.id)));
+                let head = self.heads.get(&stmt.id).map_or("", String::as_str);
+                let _ = writeln!(out, "{pad}[{}] {head}  ({counts})", stmt.id);
+                (stmt.op.inner(), depth + 1)
+            }
+            Entry::Error { .. } => return,
+        };
+        for entry in body {
+            self.contents(entry, depth, out);
         }
     }
 
@@ -238,7 +278,7 @@ impl View<'_> {
     }
 
     /// The units of a statement that an earlier statement shows.
-    fn see(&mut self, seen: &[usize], indent: usize) {
+    fn see(&mut self, seen: &[usize], stmt: usize, indent: usize) {
         let by_owner = seen.iter().fold(BTreeMap::new(), |mut map: BTreeMap<usize, Vec<String>>, i| {
             let record = &self.review.pairs.records[*i];
             let side = if record.new.is_empty() {
@@ -251,6 +291,9 @@ impl View<'_> {
             map
         });
         let pad = " ".repeat(indent);
+        if !by_owner.is_empty() {
+            self.sees.insert(stmt, by_owner.keys().copied().collect());
+        }
         let lines = by_owner.into_iter().fold(String::new(), |mut lines, (owner, places)| {
             let _ = writeln!(lines, "{pad}see [{owner}]: {}", places.join(", "));
             lines

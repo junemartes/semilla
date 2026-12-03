@@ -7,10 +7,10 @@ use crate::files::Files;
 use crate::review::Review;
 
 /// An old tree, a new tree, and an intent file.
-struct View {
-    old: &'static [(&'static str, &'static str)],
-    new: &'static [(&'static str, &'static str)],
-    intent: &'static str,
+pub(crate) struct View {
+    pub(crate) old: &'static [(&'static str, &'static str)],
+    pub(crate) new: &'static [(&'static str, &'static str)],
+    pub(crate) intent: &'static str,
 }
 
 impl View {
@@ -23,7 +23,7 @@ impl View {
     }
 
     /// The review view of an accepted file.
-    fn text(&self) -> String {
+    pub(crate) fn text(&self) -> String {
         let (old, new) = (View::files(self.old), View::files(self.new));
         let checked = Checker {
             old: &old,
@@ -121,8 +121,14 @@ step "The feature `std` gets the name `use_std`: a user that names `std` must ch
 };
 
 const PA_VIEW: &str = r#"review: 2 files; 3 statements (add 1, file changed 1, wrap 1); lines: new 10, removed 0, changed -2 +2, moved 0, copied 0
-flags:
-  [2] public API is added: src/lib.rs fn mean
+flags: none
+
+contents:
+step "The total skips the loop for an empty slice, and a new public function `mean` divides the total by the count of values."
+  [1] wrap { for x in xs { sum += x; } } => { if !xs.is_empty() { … } }  (new 2)
+  [2] add fn mean  (new 8)
+step "The feature `std` gets the name `use_std`: a user that names `std` must change."
+  [3] "Cargo.toml" changed  (changed -2 +2)
 
 step "The total skips the loop for an empty slice, and a new public function `mean` divides the total by the count of values."
   file "src/lib.rs"
@@ -143,7 +149,6 @@ step "The total skips the loop for an empty slice, and a new public function `me
         +   16      }
         +   17      Some(total(xs) / n)
         +   18  }
-        ! public API is added: src/lib.rs fn mean
 
 step "The feature `std` gets the name `use_std`: a user that names `std` must change."
   [3] "Cargo.toml" changed
@@ -232,8 +237,18 @@ step "helper moves to the new module util, gets a doc line, and multiplies by 4.
 };
 
 const PB_VIEW: &str = r#"review: 2 files; 7 statements (add 1, doc 1, move 1, replace 4); lines: new 1, removed 0, changed -4 +5, moved 6, copied 0
-flags:
-  [5] public API is removed: src/lib.rs fn helper
+flags: none
+
+contents:
+step "parse trims only the start of the text, names the empty input in its error, and adds 2 in place of 1."
+  [1] replace { s.trim() } => { s.trim_start() }  (changed -1 +1)
+  [2] replace { "empty" } => { "empty input" }  (changed -1 +1)
+  [3] replace { v + 1 } => { v + 2 }  (changed -1 +1)
+  [4] add { mod util; }  (new 1)
+step "helper moves to the new module util, gets a doc line, and multiplies by 4."
+  [5] move { pub fn helper … } to file "src/util.rs"  (changed -1 +2, moved 6)
+    [6] doc fn helper  (see [5])
+    [7] replace { b * 3 } => { b * 4 }  (see [5])
 
 step "parse trims only the start of the text, names the empty input in its error, and adds 2 in place of 1."
   file "src/lib.rs"
@@ -266,7 +281,6 @@ step "helper moves to the new module util, gets a doc line, and multiplies by 4.
       +    5      let c = b * 4;
            6      c - 1
            7  }
-      ! public API is removed: src/lib.rs fn helper
       [6] doc fn helper // the doc line is new
           see [5]: src/util.rs:1
       [7] replace { b * 3 } => { b * 4 }
@@ -390,7 +404,16 @@ step "side is also built for the tests; two crate-private helpers are new; a tes
 const PC_VIEW: &str = r#"review: 2 files; 6 statements (add 3, remove 1, rewrite 2); lines: new 9, removed 4, changed -2 +2, moved 0, copied 0
 flags:
   [2] a `cfg` condition changes: #[cfg(feature = "std")] -> #[cfg(any(feature = "std", test))] on src/lib.rs fn side
-  [4] a test is removed: src/lib.rs mod tests > fn side_one
+
+contents:
+step "Each `unwrap` gets a message with the name of its function."
+  [1] rewrite { $a.unwrap() } => { $a.expect(…) }  (changed -1 +1)
+step "side is also built for the tests; two crate-private helpers are new; a test goes away."
+  [2] rewrite { #[cfg(feature = "std")] } => { #[cfg(any(feature = "std", test))] }  (changed -1 +1)
+  [3] add fn twice  (new 3)
+  [4] remove fn side_one  (removed 4)
+  [5] add fn helper  (new 3)
+  [6] add fn hidden_two  (new 3)
 
 step "Each `unwrap` gets a message with the name of its function."
   [1] rewrite { $a.unwrap() } => { $a.expect(…) }
@@ -421,7 +444,6 @@ step "side is also built for the tests; two crate-private helpers are new; a tes
           -   20  fn side_one() {
           -   21      assert_eq!(super::side(1), 2);
           -   22  }
-          ! a test is removed: src/lib.rs mod tests > fn side_one
       [5] add fn helper
           + src/lib.rs:23-25 mod tests > fn helper
           +   23  pub fn helper() -> u32 {
@@ -435,8 +457,8 @@ step "side is also built for the tests; two crate-private helpers are new; a tes
         +   11  }
 "#;
 
-/// The view of a pair: a rewrite at four places shows one in full; no flag for `pub(crate)`, a private module, or a test helper.
+/// The view of a pair: a rewrite at four places shows one in full; the only flag is the `cfg` condition of kept code (no public API flag, no flag for a removed test).
 #[test]
-fn flags_read_the_effective_visibility_and_the_cfg_of_kept_code() {
+fn the_flags_are_the_cfg_of_kept_code_and_no_public_api() {
     assert_eq!(PC.text(), PC_VIEW);
 }
