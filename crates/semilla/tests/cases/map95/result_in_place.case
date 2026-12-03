@@ -1,7 +1,6 @@
 note: an extract whose result goes to a place that is not a local: the value and its copy into the place are one write
 rule+: R95.5-3
-refactor: yes
-must_match: ◆ f\d+ extract \(Semilla; R95\.5-3, the MIR of `depot::part` put in at the call is the MIR of the old code
+command: verify
 === both Cargo.toml
 [package]
 name = "depot"
@@ -19,38 +18,76 @@ pub fn total(p: &mut u32, a: u32, b: u32) {
 fn part(a: u32, b: u32) -> u32 {
     a ^ b
 }
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "Move the value into a helper." {
+    move { a ^ b } => { part(a, b) } to fn part
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
-    MIR changes with no claim: `depot::part` (src/lib.rs:5): an added body: `#[new(depot::part)] fn part_new(a: u32, b: u32) -> bool { let new = after::depot::part(a, b); true }`
-    MIR changes with no claim: `depot::total` (src/lib.rs:1): the full compare: `#[same(depot::total)] fn total_same() {}`; a difference: `#[change(depot::total)] fn total_change(mut p_before: u32, mut p_after: u32, a: u32, b: u32) -> bool { … }` or `#[different(depot::total)] fn total_different() -> bool { … }`
-  changed lines: 6; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 6; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 6 (2 statements); no proposal: 0 (0 hunks); changed nodes: 2 in 2 entries, 0 real edits, 0 not mapped; control-flow changes: 7 in entries (0 implicit, 7 explained by the check of a transformation), 0 in the section of R92.4-1
-  transformations:
-  item `depot::part`:
-  ◆ f2 extract (Semilla; R95.5-3, the new callee of the extract in `depot::total`; the compiled code of this entry and of f1 is one extract that Semilla derives (R106.13-1)): added `depot::part` [added · code different]
-      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.new_construct("depot::part", "added 'depot::part'", "");`
-      affected bodies: depot::part
-      graph: no change after the check: the check of the extract explains 3 graph change(s)
-  item `depot::total`:
-  ◆ f1 extract (Semilla; R95.5-3, the MIR of `depot::part` put in at the call is the MIR of the old code (1 element place(s) explained); 1 value(s) go to their place with no local (R95.5-3); the compiled code of this entry and of f2 is one extract that Semilla derives (R106.13-1)): changed expression `a ^ b` → `part(a, b)` at `depot::total/S0/rhs` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.rewritten_in(after::depot::total, |a: u32, b: u32| a ^ b, |a: u32, b: u32| after::depot::part(a, b), "");`
-      affected bodies: depot::total
-      graph: no change after the check: the check of the extract explains 4 graph change(s)
-      equivalence: MIR changes
-  cover: each of the 6 changed line(s) is in a fact
-  map check: 2 compiled difference(s): 2 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
-  control flow: 2 bodies
-    depot::part (src/lib.rs:5): graph added: 2 points, 1 arrow; explained by f2 (3 graph changes)
-    depot::total (src/lib.rs:1): graph changes: explained by f1 (4 graph changes); MIR changes
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 2 (own tokens 1); groups 0; added 3; removed 0; moved 1; copied 0
+  changed lines by unit: added 2, one to one 1; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 1 statements (move 1); lines: new 2, removed 0, changed -1 +1, moved 0, copied 0
+flags: none
+
+contents:
+step "Move the value into a helper."
+  [1] move { a ^ b } => { part(a, b) } to fn part  (new 2, changed -1 +1)
+
+step "Move the value into a helper."
+  [1] move { a ^ b } => { part(a, b) } to fn part
+      src/lib.rs:2 -> 2 fn total
+      -    2  *p = a ^ b;
+      +    2  *p = part(a, b);
+      + src/lib.rs:5-7 fn part
+      +    5  fn part(a: u32, b: u32) -> u32 {
+             … 1 line, moved from src/lib.rs:2-2; now inside a new function at src/lib.rs:5 …
+      +    7  }
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 1 statements (move 1); lines: new 2, removed 0, changed -1 +1, moved 0, copied 0
+  flags: none
+  contents:
+  step "Move the value into a helper."
+    [1] move { a ^ b } => { part(a, b) } to fn part  (new 2, changed -1 +1)
+  remaining diff: 0 hunk(s), 0 of 6 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 2 bodies: 0 with equal compiled code, 2 with a compiled difference
+        differs: `depot::part` (src/lib.rs:5): graph added: 2 points, 1 arrow; explained by f2 (3 graph changes)
+              + entry (src/lib.rs:5)
+              + arrow entry (src/lib.rs:5) → return (src/lib.rs:7)
+              + return (src/lib.rs:7)
+        differs: `depot::total` (src/lib.rs:1): graph changes: explained by f1 (4 graph changes); MIR changes
+            graph changes: +1 call, +2 arrows, −1 arrow
+              + call `depot::part` (src/lib.rs:2)
+              + arrow call `depot::part` (src/lib.rs:2) → return (src/lib.rs:3) (return)
+              + arrow entry (src/lib.rs:1) → call `depot::part` (src/lib.rs:2)
+              − arrow entry (src/lib.rs:-1) → return (src/lib.rs:-3)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+  map check: 2 compiled difference(s): 2 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 6 changed line(s) with no proposal; 6 proposed by Semilla (2 statements)
-=== positions
-◆ f2 extract (Semilla; R95.5-3, the new callee of the extract in `depot::total`; the compiled code of this entry and of f1 is one extract that Semilla derives (R106.13-1)): added `depot::part` [added · code different]
-    lines: src/lib.rs:3-6
-◆ f1 extract (Semilla; R95.5-3, the MIR of `depot::part` put in at the call is the MIR of the old code (1 element place(s) explained); 1 value(s) go to their place with no local (R95.5-3); the compiled code of this entry and of f2 is one extract that Semilla derives (R106.13-1)): changed expression `a ^ b` → `part(a, b)` at `depot::total/S0/rhs` [semantics · code different]
-    lines: src/lib.rs:2, src/lib.rs:-2
+result: accepted · 1 step · 1 statement
+
+~ workspace   (2 other)
+└─ ~ crate depot   (2 other)
+   ├─ ~ fn total   (1 other)
+   │  └─ ~ S0: * p = part (a , b) ;   (1 other)
+   │     └─ ~ rhs: part (a , b)   ⟦a ^ b⟧→⟦part(a, b)⟧
+   └─ + fn part
+

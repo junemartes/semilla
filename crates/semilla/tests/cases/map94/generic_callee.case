@@ -1,7 +1,6 @@
 note: a call with generic arguments: since design 95 the generic parameter takes the argument of the call (R95.3-1; before, no extract and a note of R94.5-1)
 rule+: R95.3-1
-refactor: yes
-must_match: ◆ f\d+ extract \(Semilla; R95\.3-1
+command: verify
 === both Cargo.toml
 [package]
 name = "depot"
@@ -21,41 +20,75 @@ pub fn total(a: u32, b: u32) -> u32 {
 fn part<T: Ord>(a: T, b: T) -> T {
     a.max(b)
 }
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "Move the max into a generic helper function." {
+    move { a.max(b) } => { part(a, b) } to fn part
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed bodies: 0 equal MIR, 0 explained by claims, 3 MIR changes with no claim
-    MIR changes with no claim: `depot::part` (src/lib.rs:6): an added body: `#[new(depot::part)] fn part_new() -> bool { … }`
-    MIR changes with no claim: `depot::total` (src/lib.rs:1): the full compare: `#[same(depot::total)] fn total_same() {}`; a difference: `#[change(depot::total)] fn total_change(a: u32, b: u32) -> bool { … }` or `#[different(depot::total)] fn total_different() -> bool { … }`
-    MIR changes with no claim: `depot::part` (no place): no result of the equivalence check; the template of `depot::part` covers its item `depot::part`
-  changed lines: 6; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 6; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 6 (2 statements); no proposal: 0 (0 hunks); changed nodes: 2 in 2 entries, 0 real edits, 0 not mapped; control-flow changes: 11 in entries (0 implicit, 11 explained by the check of a transformation), 0 in the section of R92.4-1
-  transformations:
-  item `depot::part`:
-  ◆ f2 extract (Semilla; R95.3-1, the new callee of the extract in `depot::total`; the compiled code of this entry and of f1 is one extract that Semilla derives (R106.13-1)): added `depot::part` [added · code different]
-      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.new_construct("depot::part", "added 'depot::part'", "");`
-      affected bodies: depot::part
-      graph: no change after the check: the check of the extract explains 5 graph change(s)
-  item `depot::total`:
-  ◆ f1 extract (Semilla; R95.3-1, the MIR of `depot::part` put in at the call is the MIR of the old code (1 element place(s) explained); the generic arguments of the call: `T` = `u32` (R95.3-1); the compiled code of this entry and of f2 is one extract that Semilla derives (R106.13-1)): changed expression `a.max(b)` → `part(a, b)` at `depot::total/S0/init` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a extract whose check holds; pair chosen by Semilla: the extract that the check finds; to confirm it: `s.rewritten_in(after::depot::total, |a: u32, b: u32| a.max(b), |a: u32, b: u32| after::depot::part(a, b), "");`
-      affected bodies: depot::total
-      graph: no change after the check: the check of the extract explains 6 graph change(s)
-      control flow: + instance part::<u32>
-      equivalence: MIR changes
-  cover: each of the 6 changed line(s) is in a fact
-  map check: 2 compiled difference(s): 2 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
-  control flow: 3 bodies
-    depot::part (src/lib.rs:6): graph added: 3 points, 2 arrows; explained by f2 (5 graph changes)
-    depot::total (src/lib.rs:1): graph changes: explained by f1 (6 graph changes); MIR changes
-    depot::part (no place): + instance part::<u32>
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 2 (own tokens 1); groups 0; added 4; removed 0; moved 1; copied 0
+  changed lines by unit: added 2, one to one 1; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 1 statements (move 1); lines: new 2, removed 0, changed -1 +1, moved 0, copied 0
+flags: none
+
+contents:
+step "Move the max into a generic helper function."
+  [1] move { a.max(b) } => { part(a, b) } to fn part  (new 2, changed -1 +1)
+
+step "Move the max into a generic helper function."
+  [1] move { a.max(b) } => { part(a, b) } to fn part
+      src/lib.rs:2 -> 2 fn total
+      -    2  let s = a.max(b);
+      +    2  let s = part(a, b);
+      + src/lib.rs:6-8 fn part
+      +    6  fn part<T: Ord>(a: T, b: T) -> T {
+             … 1 line, moved from src/lib.rs:2-2; now inside a new function at src/lib.rs:6 …
+      +    8  }
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 1 statements (move 1); lines: new 2, removed 0, changed -1 +1, moved 0, copied 0
+  flags: none
+  contents:
+  step "Move the max into a generic helper function."
+    [1] move { a.max(b) } => { part(a, b) } to fn part  (new 2, changed -1 +1)
+  remaining diff: 0 hunk(s), 0 of 6 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 2 bodies: 0 with equal compiled code, 2 with a compiled difference
+        differs: `depot::part` (src/lib.rs:6): + instance part::<u32>
+        differs: `depot::total` (src/lib.rs:1): graph changes: explained by f1 (6 graph changes); MIR changes
+            graph changes: +1 call, −1 call, +2 arrows, −2 arrows
+              + call `depot::part::<u32>` (src/lib.rs:2)
+              + arrow call `depot::part::<u32>` (src/lib.rs:2) → check `overflow: s + 1` (src/lib.rs:3) (return)
+              − call `core::cmp::impls::<impl core::cmp::Ord for u32>::max` (src/lib.rs:-2)
+              − arrow call `core::cmp::impls::<impl core::cmp::Ord for u32>::max` (src/lib.rs:-2) → check `overflow: s + 1` (src/lib.rs:-3) (return)
+              + arrow entry (src/lib.rs:1) → call `depot::part::<u32>` (src/lib.rs:2)
+              − arrow entry (src/lib.rs:-1) → call `core::cmp::impls::<impl core::cmp::Ord for u32>::max` (src/lib.rs:-2)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+  map check: 2 compiled difference(s): 2 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 6 changed line(s) with no proposal; 6 proposed by Semilla (2 statements)
-=== positions
-◆ f2 extract (Semilla; R95.3-1, the new callee of the extract in `depot::total`; the compiled code of this entry and of f1 is one extract that Semilla derives (R106.13-1)): added `depot::part` [added · code different]
-    lines: src/lib.rs:5-8
-◆ f1 extract (Semilla; R95.3-1, the MIR of `depot::part` put in at the call is the MIR of the old code (1 element place(s) explained); the generic arguments of the call: `T` = `u32` (R95.3-1); the compiled code of this entry and of f2 is one extract that Semilla derives (R106.13-1)): changed expression `a.max(b)` → `part(a, b)` at `depot::total/S0/init` [semantics · code different]
-    lines: src/lib.rs:2, src/lib.rs:-2
+result: accepted · 1 step · 1 statement
+
+~ workspace   (2 other)
+└─ ~ crate depot   (2 other)
+   ├─ ~ fn total   (1 other)
+   │  └─ ~ S0: let s = part (a , b) ;   (1 other)
+   │     └─ ~ init: part (a , b)   ⟦a.max(b)⟧→⟦part(a, b)⟧
+   └─ + fn part
+

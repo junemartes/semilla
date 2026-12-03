@@ -1,7 +1,6 @@
 note: the items of a module in another order: one entry "reorder", the compiled code is the same
 rule+: R94.4-1
-refactor: yes
-must_match: ◆ f\d+ reorder \(Semilla; R94\.4-1, the items in another order
+command: verify
 === both Cargo.toml
 [package]
 name = "depot"
@@ -23,22 +22,58 @@ pub fn two() -> u32 {
 pub fn one() -> u32 {
     1
 }
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "Put the function two first." {
+    move { pub fn two … } to before { pub fn one … }
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed lines: 8; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 8; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 8 (1 statement); no proposal: 0 (0 hunks); changed nodes: 0 in 1 entries, 0 real edits, 0 not mapped
-  transformations:
-  file `src/lib.rs`:
-  ◆ f1 reorder (Semilla; R94.4-1, the items in another order with equal tokens; the compiled code is the same): layout of `src/lib.rs`: 2 changed lines with equal tokens; 6 changed lines of 1 item with equal tokens at a new place [layout · no code]
-      proposed by Semilla, not confirmed by the agent: a reorder whose check holds; pair chosen by Semilla: the reorder that the check finds; to confirm it: `s.new_construct("src/lib.rs", "layout of 'src/lib.rs': 2 changed lines with equal tokens; 6 changed lines of 1 item with equal tokens at a new place", "");`
-  cover: each of the 8 changed line(s) is in a fact
-  map check: 0 compiled difference(s): 0 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 0 (own tokens 0); groups 0; added 0; removed 0; moved 1; copied 0
+  changed lines by unit: none; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 1 statements (move 1); lines: new 0, removed 0, changed -0 +0, moved 3, copied 0
+flags: none
+
+contents:
+step "Put the function two first."
+  [1] move { pub fn two … } to before { pub fn one … }  (moved 3)
+
+step "Put the function two first."
+  [1] move { pub fn two … } to before { pub fn one … }
+      moved src/lib.rs:5-7 fn two -> src/lib.rs:1-3 fn two
+           1  pub fn two() -> u32 {
+           2      2
+           3  }
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 1 statements (move 1); lines: new 0, removed 0, changed -0 +0, moved 3, copied 0
+  flags: none
+  contents:
+  step "Put the function two first."
+    [1] move { pub fn two … } to before { pub fn one … }  (moved 3)
+  remaining diff: 0 hunk(s), 0 of 8 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 1 body: 1 with equal compiled code, 0 with a compiled difference
+        equal: `depot::two` (src/lib.rs:1): equal MIR text at n0
+  map check: 0 compiled difference(s): 0 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 8 changed line(s) with no proposal; 8 proposed by Semilla (1 statement)
-=== positions
-◆ f1 reorder (Semilla; R94.4-1, the items in another order with equal tokens; the compiled code is the same): layout of `src/lib.rs`: 2 changed lines with equal tokens; 6 changed lines of 1 item with equal tokens at a new place [layout · no code]
-    lines: src/lib.rs:4-7, src/lib.rs:-1-4
+result: accepted · 1 step · 1 statement
+
+~ workspace
+

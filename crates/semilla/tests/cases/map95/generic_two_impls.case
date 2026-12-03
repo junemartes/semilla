@@ -1,6 +1,6 @@
 note: a generic helper with a bound whose method has two impls, called with the other type: no extract
 rule-: R95.3-1
-must_not_match: ◆ f\d+ extract
+command: verify
 === both Cargo.toml
 [package]
 name = "depot"
@@ -58,50 +58,87 @@ pub fn total(f: &Food, u: &Fuel) -> u32 {
 fn taxed<T: Tax>(x: &T) -> u32 {
     x.rate()
 }
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "Tax the fuel in a generic helper in place of the food." {
+    replace { let _ = u; } => { let _ = f; }
+    add fn taxed
+    replace { f.rate() } => { taxed(u) }
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed bodies: 0 equal MIR, 0 explained by claims, 3 MIR changes with no claim
-    MIR changes with no claim: `depot::taxed` (src/lib.rs:25): an added body: `#[new(depot::taxed)] fn taxed_new() -> bool { … }`
-    MIR changes with no claim: `depot::total` (src/lib.rs:20): the full compare: `#[same(depot::total)] fn total_same() {}`; a difference: `#[change(depot::total)] fn total_change(f_before: &before::depot::Food, f_after: &after::depot::Food, u_before: &before::depot::Fuel, u_after: &after::depot::Fuel) -> bool { … }` or `#[different(depot::total)] fn total_different() -> bool { … }`
-    MIR changes with no claim: `depot::taxed` (no place): no result of the equivalence check; the template of `depot::taxed` covers its item `depot::taxed`
-  changed lines: 8; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 8; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 8 (3 statements); no proposal: 0 (0 hunks); changed nodes: 3 in 3 entries, 3 real edits, 0 not mapped; control-flow changes: 6 in entries (0 implicit), 0 in the section of R92.4-1
-  real edits:
-  item `depot::taxed`:
-  ◆ f3 add (Semilla; R90.2-3, a body of the new MIR only): added `depot::taxed` [added · code different]
-      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `depot::taxed`; Semilla found no partner; to confirm it: `s.added(after::depot::taxed, "");`
-      affected bodies: depot::taxed
-      graph: +1 body, +1 call (`<T as Tax>::rate`), +1 return, +2 arrows
-      control flow: + graph of `depot::taxed`: 3 points, 2 arrows (semilla expand --step 0)
-  item `depot::total`:
-  ◆ f1 replace (Semilla; R134-1, the kind of the edit by the syntax; the alignment gives no unique owner of the compiled elements of its body): changed path `u` → `f` at `depot::total/S0/init` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.body_changed(after::depot::total, "… u; f.rate( …", "… f; taxed(u …", "");`
-      affected bodies: depot::total (with 1 other edit of this body)
-      graph: no graph change of its own
-      equivalence: equivalent alone (proved by equal MIR); the body: MIR changes
-  ◆ f2 replace (Semilla; R90.2-2, 2 changed MIR elements): changed expression `f.rate()` → `taxed(u)` at `depot::total/tail/lhs` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed call target (`<Food as Tax>::rate` → `taxed::<Fuel>`)); to confirm it: `s.body_changed(after::depot::total, "… u; f.rate( …", "… f; taxed(u …", "");`
-      affected bodies: depot::total (with 1 other edit of this body)
-      graph: same structure: 1 changed call target (`<Food as Tax>::rate` → `taxed::<Fuel>`)
-      control flow: ~ call `<Food as Tax>::rate` → `taxed::<Fuel>` (src/lib.rs:-22, src/lib.rs:22)
-      control flow: + instance taxed::<depot::Fuel>
-      equivalence: not checked alone (the variant with only this edit does not compile); the body: MIR changes
-  cover: each of the 8 changed line(s) is in a fact
-  map check: 2 compiled difference(s): 2 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
-  control flow: 3 bodies
-    depot::taxed (src/lib.rs:25): graph added: 3 points, 2 arrows
-    depot::total (src/lib.rs:20): same structure: 1 changed call target; MIR changes
-    depot::taxed (no place): + instance taxed::<depot::Fuel>
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 3 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 3 (own tokens 2); groups 0; added 1; removed 0; moved 0; copied 0
+  changed lines by unit: added 3, one to one 4; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 3 statements (add 1, replace 2); lines: new 3, removed 0, changed -2 +2, moved 0, copied 0
+flags: none
+
+contents:
+step "Tax the fuel in a generic helper in place of the food."
+  [1] replace { let _ = u; } => { let _ = f; }  (changed -1 +1)
+  [2] add fn taxed  (new 3)
+  [3] replace { f.rate() } => { taxed(u) }  (changed -1 +1)
+
+step "Tax the fuel in a generic helper in place of the food."
+  [1] replace { let _ = u; } => { let _ = f; }
+      src/lib.rs:21 -> 21 fn total
+      -   21  let _ = u;
+      +   21  let _ = f;
+  [2] add fn taxed
+      + src/lib.rs:25-27 fn taxed
+      +   25  fn taxed<T: Tax>(x: &T) -> u32 {
+      +   26      x.rate()
+      +   27  }
+  [3] replace { f.rate() } => { taxed(u) }
+      src/lib.rs:22 -> 22 fn total
+      -   22  f.rate() ^ 1
+      +   22  taxed(u) ^ 1
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 3 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 3 statements (add 1, replace 2); lines: new 3, removed 0, changed -2 +2, moved 0, copied 0
+  flags: none
+  contents:
+  step "Tax the fuel in a generic helper in place of the food."
+    [1] replace { let _ = u; } => { let _ = f; }  (changed -1 +1)
+    [2] add fn taxed  (new 3)
+    [3] replace { f.rate() } => { taxed(u) }  (changed -1 +1)
+  remaining diff: 0 hunk(s), 0 of 8 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `depot::total` (src/lib.rs:20): same structure: 1 changed call target; MIR changes
+              ~ call `<depot::Food as depot::Tax>::rate` → `depot::taxed::<depot::Fuel>` (src/lib.rs:-22, src/lib.rs:22)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+    [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `depot::taxed` (src/lib.rs:25): + instance taxed::<depot::Fuel>
+    [3] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `depot::total` (src/lib.rs:20): same structure: 1 changed call target; MIR changes
+              ~ call `<depot::Food as depot::Tax>::rate` → `depot::taxed::<depot::Fuel>` (src/lib.rs:-22, src/lib.rs:22)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+  map check: 2 compiled difference(s): 2 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 8 changed line(s) with no proposal; 8 proposed by Semilla (3 statements)
-=== positions
-◆ f3 add (Semilla; R90.2-3, a body of the new MIR only): added `depot::taxed` [added · code different]
-    lines: src/lib.rs:23-26
-◆ f1 replace (Semilla; R134-1, the kind of the edit by the syntax; the alignment gives no unique owner of the compiled elements of its body): changed path `u` → `f` at `depot::total/S0/init` [semantics · code different]
-    lines: src/lib.rs:21, src/lib.rs:-21
-◆ f2 replace (Semilla; R90.2-2, 2 changed MIR elements): changed expression `f.rate()` → `taxed(u)` at `depot::total/tail/lhs` [semantics · code different]
-    lines: src/lib.rs:22, src/lib.rs:-22
+result: accepted · 1 step · 3 statements
+
+~ workspace   (3 other)
+└─ ~ crate depot   (3 other)
+   ├─ ~ fn total   (2 other)
+   │  ├─ ~ S0: let _ = f ;   (1 other)
+   │  │  └─ ~ init: f   ⟦u⟧→⟦f⟧
+   │  └─ ~ tail: taxed (u) ^ 1   (1 other)
+   │     └─ ~ lhs: taxed (u)   ⟦f.rate()⟧→⟦taxed(u)⟧
+   └─ + fn taxed
+

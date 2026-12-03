@@ -1,7 +1,6 @@
 note: a helper with a const parameter, called with an other value: no transformation
 rule-: R95.3-1
-must_match: ◆ f\d+ (replace|extract .*a real edit of its own)
-must_not_match: ◆ f\d+ extract \(Semilla; R95\.3-1.*equal
+command: verify
 === both Cargo.toml
 [package]
 name = "depot"
@@ -19,53 +18,87 @@ pub fn total(x: usize) -> usize {
 fn scaled<const N: usize>(x: usize) -> usize {
     x.wrapping_mul(N)
 }
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "Move the multiplication into a helper with a const parameter, and use the factor 3." {
+    move { x.wrapping_mul(4) } => { scaled::<3>(x) } to fn scaled { replace { 4 } => { N } }
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed bodies: 0 equal MIR, 0 explained by claims, 3 MIR changes with no claim
-    MIR changes with no claim: `depot::scaled` (src/lib.rs:5): an added body: no template: error[E0284]: type annotations needed
-    MIR changes with no claim: `depot::total` (src/lib.rs:1): the full compare: `#[same(depot::total)] fn total_same() {}`; a difference: `#[change(depot::total)] fn total_change(x: usize) -> bool { … }` or `#[different(depot::total)] fn total_different() -> bool { … }`
-    MIR changes with no claim: `depot::scaled` (no place): no result of the equivalence check; the template of `depot::scaled` covers its item `depot::scaled`
-  changed lines: 6; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 6; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 6 (3 statements); no proposal: 0 (0 hunks); changed nodes: 3 in 3 entries, 3 real edits, 0 not mapped; control-flow changes: 11 in entries (0 implicit), 0 in the section of R92.4-1
-  real edits:
-  item `depot::scaled`:
-  ◆ f3 add (Semilla; R90.2-3, a body of the new MIR only): added `depot::scaled` [added · code different]
-      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `depot::scaled`; Semilla found no partner; to confirm it: `s.added(after::depot::scaled, "");`
-      affected bodies: depot::scaled
-      graph: +1 body, +1 call (`num::<impl usize>::wrapping_mul`), +1 return, +2 arrows
-      control flow: + graph of `depot::scaled`: 3 points, 2 arrows (semilla expand --step 0)
-  item `depot::total`:
-  ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): deleted statement `x.wrapping_mul(4)` at `depot::total/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 1 point(s) go away (graph: −1 call (`num::<impl usize>::wrapping_mul`), −2 arrows); to confirm it: `s.deleted_in(before::depot::total, "x.wrapping_mul(4)", "");`
-      affected bodies: depot::total (with 1 other edit of this body)
-      graph: −1 call (`num::<impl usize>::wrapping_mul`), −2 arrows
-      control flow: − call `num::<impl usize>::wrapping_mul` (src/lib.rs:-2): return → return
-      control flow: − arrow entry (src/lib.rs:-1) → call `num::<impl usize>::wrapping_mul` (src/lib.rs:-2)
-      equivalence: MIR changes
-  ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): added statement `scaled::<3>(x)` at `depot::total/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 1 point(s) come in (graph: +1 call (`scaled::<3>`), +2 arrows); to confirm it: `s.inserted_in(after::depot::total, "scaled::<3>(x)", "");`
-      affected bodies: depot::total (with 1 other edit of this body)
-      graph: +1 call (`scaled::<3>`), +2 arrows
-      control flow: + call `scaled::<3>` (src/lib.rs:2): return → return
-      control flow: + arrow entry (src/lib.rs:1) → call `scaled::<3>` (src/lib.rs:2)
-      control flow: + instance scaled::<3>
-      equivalence: MIR changes
-  cover: each of the 6 changed line(s) is in a fact
-  map check: 2 compiled difference(s): 2 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
-  control flow: 3 bodies
-    depot::scaled (src/lib.rs:5): graph added: 3 points, 2 arrows
-    depot::total (src/lib.rs:1): graph changes: +1 call, −1 call, +2 arrows, −2 arrows; MIR changes
-    depot::scaled (no place): + instance scaled::<3>
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 1 (own tokens 0); groups 0; added 4; removed 0; moved 1; copied 0
+  changed lines by unit: added 3, moved 2; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 2 statements (move 1, replace 1); lines: new 4, removed 0, changed -0 +0, moved 0, copied 0
+flags: none
+
+contents:
+step "Move the multiplication into a helper with a const parameter, and use the factor 3."
+  [1] move { x.wrapping_mul(4) } => { scaled::<3>(x) } to fn scaled  (new 4)
+    [2] replace { 4 } => { N }  (see [1])
+
+step "Move the multiplication into a helper with a const parameter, and use the factor 3."
+  [1] move { x.wrapping_mul(4) } => { scaled::<3>(x) } to fn scaled {
+      + src/lib.rs:2 fn total
+      +    2  scaled::<3>(x)
+      by [1], [2]
+      + src/lib.rs:5-7 fn scaled
+      +    5  fn scaled<const N: usize>(x: usize) -> usize {
+      +    6      x.wrapping_mul(N)
+      +    7  }
+      [2] replace { 4 } => { N }
+          see [1]: src/lib.rs:5-7
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 2 statements (move 1, replace 1); lines: new 4, removed 0, changed -0 +0, moved 0, copied 0
+  flags: none
+  contents:
+  step "Move the multiplication into a helper with a const parameter, and use the factor 3."
+    [1] move { x.wrapping_mul(4) } => { scaled::<3>(x) } to fn scaled  (new 4)
+      [2] replace { 4 } => { N }  (see [1])
+  remaining diff: 0 hunk(s), 0 of 6 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 2 bodies: 0 with equal compiled code, 2 with a compiled difference
+        differs: `depot::scaled` (src/lib.rs:5): + instance scaled::<3>
+        differs: `depot::total` (src/lib.rs:1): graph changes: +1 call, −1 call, +2 arrows, −2 arrows; MIR changes
+              + call `depot::scaled::<3>` (src/lib.rs:2)
+              + arrow call `depot::scaled::<3>` (src/lib.rs:2) → return (src/lib.rs:3) (return)
+              − call `core::num::<impl usize>::wrapping_mul` (src/lib.rs:-2)
+              − arrow call `core::num::<impl usize>::wrapping_mul` (src/lib.rs:-2) → return (src/lib.rs:-3) (return)
+              + arrow entry (src/lib.rs:1) → call `depot::scaled::<3>` (src/lib.rs:2)
+              − arrow entry (src/lib.rs:-1) → call `core::num::<impl usize>::wrapping_mul` (src/lib.rs:-2)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+    [2] 2 bodies: 0 with equal compiled code, 2 with a compiled difference
+        differs: `depot::scaled` (src/lib.rs:5): + instance scaled::<3>
+        differs: `depot::total` (src/lib.rs:1): graph changes: +1 call, −1 call, +2 arrows, −2 arrows; MIR changes
+              + call `depot::scaled::<3>` (src/lib.rs:2)
+              + arrow call `depot::scaled::<3>` (src/lib.rs:2) → return (src/lib.rs:3) (return)
+              − call `core::num::<impl usize>::wrapping_mul` (src/lib.rs:-2)
+              − arrow call `core::num::<impl usize>::wrapping_mul` (src/lib.rs:-2) → return (src/lib.rs:-3) (return)
+              + arrow entry (src/lib.rs:1) → call `depot::scaled::<3>` (src/lib.rs:2)
+              − arrow entry (src/lib.rs:-1) → call `core::num::<impl usize>::wrapping_mul` (src/lib.rs:-2)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+  map check: 2 compiled difference(s): 2 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 6 changed line(s) with no proposal; 6 proposed by Semilla (3 statements)
-=== positions
-◆ f3 add (Semilla; R90.2-3, a body of the new MIR only): added `depot::scaled` [added · code different]
-    lines: src/lib.rs:3-6
-◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): deleted statement `x.wrapping_mul(4)` at `depot::total/tail` [semantics · code different]
-    lines: src/lib.rs:-2
-◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): added statement `scaled::<3>(x)` at `depot::total/tail` [semantics · code different]
-    lines: src/lib.rs:2
+result: accepted · 1 step · 2 statements
+
+~ workspace   (2 other)
+└─ ~ crate depot   (2 other)
+   ├─ ~ fn total   (1 other)
+   │  └─ − tail: x . wrapping_mul (4)
+   └─ + fn scaled
+

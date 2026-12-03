@@ -1,6 +1,6 @@
 note: a `move` closure that owns its capture: the drop place of the capture changes, so the code is not the old code
 rule-: R95.6-1
-must_not_match: ◆ f\d+ extract \(Semilla; R95\.6-1, the MIR of `depot::total::\{closure#0\}` put in at the call is the MIR of the old code
+command: verify
 === both Cargo.toml
 [package]
 name = "depot"
@@ -17,55 +17,102 @@ pub fn total(a: usize, s: String) -> usize {
     let n = part(a);
     n.rotate_left(1)
 }
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "Compute the sum in a move closure." {
+    add { let part = move |x: usize| x.wrapping_add(s.len()); } before { let n = … }
+    replace { a.wrapping_add(s.len()) } => { part(a) }
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
-    MIR changes with no claim: `depot::total` (src/lib.rs:1): the full compare: `#[same(depot::total)] fn total_same() {}`; a difference: `#[change(depot::total)] fn total_change(a: usize, s: String) -> bool { … }` or `#[different(depot::total)] fn total_different() -> bool { … }`
-    MIR changes with no claim: `depot::total::{closure#0} move |x: usize| x.wrapping_add(s.len())` (src/lib.rs:2): the template of `depot::total` covers its item `depot::total`
-  changed lines: 3; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 3; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 3 (2 statements); no proposal: 0 (0 hunks); changed nodes: 3 in 3 entries, 3 real edits, 0 not mapped; control-flow changes: 21 in entries (6 implicit), 0 in the section of R92.4-1
-  real edits:
-  item `depot::total`:
-  ◆ f1 replace (Semilla; R120.7-2, a changed node of a body that the compare has on one side only): changed pattern `n` → `part` at `depot::total/S0/pat` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 1 point(s) go away and 1 point(s) come in (graph: +1 drop (`part: {closure}`, implicit), −1 drop (`s: alloc::string::String`, implicit), +2 arrows (implicit), −2 arrows (implicit)); to confirm it: `s.rewritten_in(after::depot::total, |a: usize, s: String| { let n = a.wrapping_add(s.len()); }, |s: String| { let part = move |x: usize| x.wrapping_add(s.len()); }, "");`
-      affected bodies: depot::total (with 2 other edits of this body)
-      graph: +1 drop (`part: {closure}`, implicit), −1 drop (`s: alloc::string::String`, implicit), +2 arrows (implicit), −2 arrows (implicit)
-      control flow: + drop `part: {closure}` (src/lib.rs:5): → return
-      control flow: − drop `s: alloc::string::String` (src/lib.rs:-4): → return
-      control flow: + arrow call `num::<impl usize>::rotate_left` (src/lib.rs:4) → drop `part: {closure}` (src/lib.rs:5) (return)
-      control flow: … 1 more (semilla expand --step 0)
-      equivalence: equivalent alone (proved by equal MIR); the body: MIR changes
-  ◆ f2 replace (Semilla; R90.2-2, 4 changed MIR elements): changed expression `a.wrapping_add(s.len())` → `move |x: usize| x.wrapping_add(s.len())` at `depot::total/S0/init` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 2 point(s) go away and 4 point(s) come in (graph: +1 body, +2 calls moved in, +1 return, −2 calls moved out, +3 arrows, −3 arrows); to confirm it: `s.body_changed(after::depot::total, "{ let n = a … n …", "{ let part = move |x: usize| x … let n = part(a); n …", "");`
-      affected bodies: depot::total (with 2 other edits of this body)
-      graph: +1 body, +2 calls moved in, +1 return, −2 calls moved out, +3 arrows, −3 arrows
-      control flow: moved call `String::len` (src/lib.rs:-2) to `depot::total::{closure#0}`: return → call `num::<impl usize>::wrapping_add`
-      control flow: moved call `num::<impl usize>::wrapping_add` (src/lib.rs:-2) to `depot::total::{closure#0}`: return → call `num::<impl usize>::rotate_left`
-      control flow: − arrow entry (src/lib.rs:-1) → call `String::len` (src/lib.rs:-2)
-      control flow: + graph of `depot::total::{closure#0} move |x: usize| x.wrapping_add(s.len())`: 4 points, 3 arrows (semilla expand --step 0)
-      equivalence: not checked alone (the variant with only this edit does not compile); the body: MIR changes
-  ◆ f3 replace (Semilla; R90.2-2, 3 changed MIR elements): added `let` `let n = part(a);` at `depot::total/S1` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 1 point(s) come in (graph: +1 call (`part`), +2 arrows); to confirm it: `s.inserted_in(after::depot::total, "let n = part(a);", "");`
-      affected bodies: depot::total (with 2 other edits of this body)
-      graph: +1 call (`part`), +2 arrows
-      control flow: + call `part` [closure] (src/lib.rs:3): return → call `num::<impl usize>::rotate_left`
-      control flow: + arrow entry (src/lib.rs:1) → call `part` [closure] (src/lib.rs:3)
-      equivalence: no result alone (the body has 3 edits; an edit of the fact adds or removes a node); the body: MIR changes
-  cover: each of the 3 changed line(s) is in a fact
-  map check: 2 compiled difference(s): 2 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
-  control flow: 2 bodies
-    depot::total (src/lib.rs:1): graph changes: +1 call, +1 drop, −1 drop, +4 arrows, −5 arrows; moved out to `depot::total::{closure#0}`: 2 calls; MIR changes
-    depot::total::{closure#0} move |x: usize| x.wrapping_add(s.len()) (src/lib.rs:2): graph added: 4 points, 3 arrows; moved in from `depot::total`: 2 calls
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 2 (own tokens 1); groups 0; added 1; removed 0; moved 0; copied 0
+  changed lines by unit: added 1, one to one 2; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 2 statements (add 1, replace 1); lines: new 1, removed 0, changed -1 +1, moved 0, copied 0
+flags: none
+
+contents:
+step "Compute the sum in a move closure."
+  [1] add { let part = move |x: usize| x.wrapping_add(s.len()); } before { let n = … }  (new 1)
+  [2] replace { a.wrapping_add(s.len()) } => { part(a) }  (changed -1 +1)
+
+step "Compute the sum in a move closure."
+  [1] add { let part = move |x: usize| x.wrapping_add(s.len()); } before { let n = … }
+      + src/lib.rs:2 fn total
+      +    2  let part = move |x: usize| x.wrapping_add(s.len());
+  [2] replace { a.wrapping_add(s.len()) } => { part(a) }
+      src/lib.rs:2 -> 3 fn total
+      -    2  let n = a.wrapping_add(s.len());
+      +    3  let n = part(a);
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 2 statements (add 1, replace 1); lines: new 1, removed 0, changed -1 +1, moved 0, copied 0
+  flags: none
+  contents:
+  step "Compute the sum in a move closure."
+    [1] add { let part = move |x: usize| x.wrapping_add(s.len()); } before { let n = … }  (new 1)
+    [2] replace { a.wrapping_add(s.len()) } => { part(a) }  (changed -1 +1)
+  remaining diff: 0 hunk(s), 0 of 3 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 2 bodies: 0 with equal compiled code, 2 with a compiled difference
+        differs: `depot::total` (src/lib.rs:1): graph changes: +1 call, +1 drop, −1 drop, +4 arrows, −5 arrows; moved out to `depot::total::{closure#0}`: 2 calls; MIR changes
+              + call `part` [closure] (src/lib.rs:3)
+              + arrow call `part` [closure] (src/lib.rs:3) → call `core::num::<impl usize>::rotate_left` (src/lib.rs:4) (return)
+              + drop `part: {closure}` (src/lib.rs:5)
+              + arrow drop `part: {closure}` (src/lib.rs:5) → return (src/lib.rs:5)
+              moved call `alloc::string::String::len` (src/lib.rs:-2) to `depot::total::{closure#0}`
+              − arrow call `alloc::string::String::len` (src/lib.rs:-2) → call `core::num::<impl usize>::wrapping_add` (src/lib.rs:-2) (return)
+              moved call `core::num::<impl usize>::wrapping_add` (src/lib.rs:-2) to `depot::total::{closure#0}`
+              − arrow call `core::num::<impl usize>::wrapping_add` (src/lib.rs:-2) → call `core::num::<impl usize>::rotate_left` (src/lib.rs:-3) (return)
+              − drop `s: alloc::string::String` (src/lib.rs:-4)
+              − arrow drop `s: alloc::string::String` (src/lib.rs:-4) → return (src/lib.rs:-4)
+              + arrow entry (src/lib.rs:1) → call `part` [closure] (src/lib.rs:3)
+              + arrow call `core::num::<impl usize>::rotate_left` (src/lib.rs:4) → drop `part: {closure}` (src/lib.rs:5) (return)
+              − arrow entry (src/lib.rs:-1) → call `alloc::string::String::len` (src/lib.rs:-2)
+              − arrow call `core::num::<impl usize>::rotate_left` (src/lib.rs:-3) → drop `s: alloc::string::String` (src/lib.rs:-4) (return)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+        differs: `depot::total::{closure#0}` (src/lib.rs:2): 
+    [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `depot::total` (src/lib.rs:1): graph changes: +1 call, +1 drop, −1 drop, +4 arrows, −5 arrows; moved out to `depot::total::{closure#0}`: 2 calls; MIR changes
+              + call `part` [closure] (src/lib.rs:3)
+              + arrow call `part` [closure] (src/lib.rs:3) → call `core::num::<impl usize>::rotate_left` (src/lib.rs:4) (return)
+              + drop `part: {closure}` (src/lib.rs:5)
+              + arrow drop `part: {closure}` (src/lib.rs:5) → return (src/lib.rs:5)
+              moved call `alloc::string::String::len` (src/lib.rs:-2) to `depot::total::{closure#0}`
+              − arrow call `alloc::string::String::len` (src/lib.rs:-2) → call `core::num::<impl usize>::wrapping_add` (src/lib.rs:-2) (return)
+              moved call `core::num::<impl usize>::wrapping_add` (src/lib.rs:-2) to `depot::total::{closure#0}`
+              − arrow call `core::num::<impl usize>::wrapping_add` (src/lib.rs:-2) → call `core::num::<impl usize>::rotate_left` (src/lib.rs:-3) (return)
+              − drop `s: alloc::string::String` (src/lib.rs:-4)
+              − arrow drop `s: alloc::string::String` (src/lib.rs:-4) → return (src/lib.rs:-4)
+              + arrow entry (src/lib.rs:1) → call `part` [closure] (src/lib.rs:3)
+              + arrow call `core::num::<impl usize>::rotate_left` (src/lib.rs:4) → drop `part: {closure}` (src/lib.rs:5) (return)
+              − arrow entry (src/lib.rs:-1) → call `alloc::string::String::len` (src/lib.rs:-2)
+              − arrow call `core::num::<impl usize>::rotate_left` (src/lib.rs:-3) → drop `s: alloc::string::String` (src/lib.rs:-4) (return)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+  map check: 2 compiled difference(s): 2 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 3 changed line(s) with no proposal; 3 proposed by Semilla (2 statements)
-=== positions
-◆ f1 replace (Semilla; R120.7-2, a changed node of a body that the compare has on one side only): changed pattern `n` → `part` at `depot::total/S0/pat` [semantics · code different]
-    lines: src/lib.rs:2, src/lib.rs:-2
-◆ f2 replace (Semilla; R90.2-2, 4 changed MIR elements): changed expression `a.wrapping_add(s.len())` → `move |x: usize| x.wrapping_add(s.len())` at `depot::total/S0/init` [semantics · code different]
-    lines: src/lib.rs:2, src/lib.rs:-2
-◆ f3 replace (Semilla; R90.2-2, 3 changed MIR elements): added `let` `let n = part(a);` at `depot::total/S1` [semantics · code different]
-    lines: src/lib.rs:3
+result: accepted · 1 step · 2 statements
+
+~ workspace   (3 other)
+└─ ~ crate depot   (3 other)
+   └─ ~ fn total   (3 other)
+      ├─ ~ S0: let part = move | x : usize | x . wrapping_add (s…   (2 other)
+      │  ├─ ~ pat: part   ⟦n⟧→⟦part⟧
+      │  └─ ~ init: move | x : usize | x . wrapping_add (s . len ())   ⟦a.wrapping_add(s.len())⟧→⟦move |x: usize| x.wrapping_add(s.len())⟧
+      └─ + S1: let n = part (a) ;
+

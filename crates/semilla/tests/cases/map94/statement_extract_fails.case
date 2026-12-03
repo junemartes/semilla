@@ -1,11 +1,7 @@
 note: the statement `#[extract]` names a callee whose code is not the old code: the statement is false by the syntax, and the cause names the first changed node of the body
 rule-: R94.6-1
 exit: 1
-option: --intent
-option: .semilla/intent/step.rs
-must_match: ✗ a1 same: extract `depot::total` into `depot::part` \(false: the syntax shows no moved code \(R110\.1-5\)
-must_match: the first changed node of the body: `[^`]*a \* 3
-must_not_match: ◆ f\d+ extract
+command: verify
 === both Cargo.toml
 [package]
 name = "depot"
@@ -27,57 +23,25 @@ fn part(a: u32, b: u32) -> u32 {
 }
 === both .gitignore
 /.semilla/
-=== new .semilla/intent/step.rs
-use semilla_intent::prelude::*;
-
-#[extract(before::depot::total, into = after::depot::part)]
-fn total_into_part() {}
+=== new .semilla/intent/step.intent
+step "Move the sum of the total into a helper function." {
+    move { a * 3 + b } => { part(a, b) } to fn part
+}
 === expected
 exit: 1
 rejected: step 0 "the change" is not stored
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  ✗ fact a1 of the agent is false: `--same 'extract depot::total depot::part'`
-  ✗ the intent claim i1 `#[extract(depot::total, depot::part)] fn total_into_part()` (.semilla/intent/step.rs:3): false: the check of `--same 'extract depot::total depot::part'` fails (fact a1 of the agent: false: the syntax shows no moved code (R110.1-5): the body of `depot::part` (each parameter a hole) fits no run of the code of the old `depot::total`; the first changed node of the body: `a * 3 + b` at `depot::total/S0/init`)
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: NOT EQUAL: 1 statements, 0 false; 0 errors of the intent file; 1 files differ
+  file "src/lib.rs" DIFFERS: first token that differs: the new tree has `^` (line 7) in `> u32 { a ^ b }`; the result has `*` (result line 4) in `> u32 {a * 3 + b`
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
-  facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
-  ✗ a1 same: extract `depot::total` into `depot::part` (false: the syntax shows no moved code (R110.1-5): the body of `depot::part` (each parameter a hole) fits no run of the code of the old `depot::total`; the first changed node of the body: `a * 3 + b` at `depot::total/S0/init`)
-  intent (1 claim(s); a claim is a proof only if it is proved):
-  ✗ i1 `#[extract(depot::total, depot::part)] fn total_into_part()` (.semilla/intent/step.rs:3): false: the check of `--same 'extract depot::total depot::part'` fails (fact a1 of the agent: false: the syntax shows no moved code (R110.1-5): the body of `depot::part` (each parameter a hole) fits no run of the code of the old `depot::total`; the first changed node of the body: `a * 3 + b` at `depot::total/S0/init`)
-      the input is an exact input of the two versions: correct the claim or the code
-  semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
-    ✗ false: i1 `#[extract(depot::total, depot::part)] fn total_into_part()`: the check of `--same 'extract depot::total depot::part'` fails (fact a1 of the agent: false: the syntax shows no moved code (R110.1-5): the body of `depot::part` (each parameter a hole) fits no run of the code of the old `depot::total`; the first changed node of the body: `a * 3 + b` at `depot::total/S0/init`)
-    changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
-      MIR changes with no claim: `depot::part` (src/lib.rs:6): an added body: `#[new(depot::part)] fn part_new(a: u32, b: u32) -> bool { let new = after::depot::part(a, b); true }`
-      MIR changes with no claim: `depot::total` (src/lib.rs:1): the full compare: `#[same(depot::total)] fn total_same() {}`; a difference: `#[change(depot::total)] fn total_change(a: u32, b: u32) -> bool { … }` or `#[different(depot::total)] fn total_different() -> bool { … }`
-  changed lines: 6; stated: 0 (form: 0, sentence only: 0; 1 statement, 1 explain no line); for Semilla: 6; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 6 (2 statements); no proposal: 0 (0 hunks); changed nodes: 2 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 15 in entries (9 implicit), 0 in the section of R92.4-1
-  what each statement proves:
-  #[extract(depot::total, depot::part)] fn total_into_part at .semilla/intent/step.rs:3 (a1): false; only it explains 0 changed line(s)
-  cause: the syntax shows no moved code (R110.1-5): the body of `depot::part` (each parameter a hole) fits no run of the code of the old `depot::total`; the first changed node of the body: `a * 3 + b` at `depot::total/S0/init`
-  no proposal: 0 of 6 changed line(s) after the file
-  real edits:
-  item `depot::part`:
-  ◆ f2 add (Semilla; R90.2-3, a body of the new MIR only): added `depot::part` [added · code different]
-      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `depot::part`; Semilla found no partner; to confirm it: `s.added(after::depot::part, "");`; the statement a1 that names it is false: its places are a part of the rest (R106.2-3)
-      affected bodies: depot::part
-      graph: +1 body, +1 return, +1 arrow
-      control flow: + graph of `depot::part`: 2 points, 1 arrow (semilla expand --step 0)
-  item `depot::total`:
-  ◆ f1 replace (Semilla; R90.2-2, 6 changed MIR elements): changed expression `a * 3 + b` → `part(a, b)` at `depot::total/S0/init` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 4 point(s) go away and 1 point(s) come in (graph: +1 call (`part`), −2 overflow checks (implicit), −2 panics (implicit), +2 arrows, −5 arrows (implicit)); to confirm it: `s.rewritten_in(after::depot::total, |a: u32, b: u32| a * 3 + b, |a: u32, b: u32| after::depot::part(a, b), "");`; the statement a1 that names it is false: its places are a part of the rest (R106.2-3)
-      affected bodies: depot::total
-      graph: +1 call (`part`), −2 overflow checks (implicit), −2 panics (implicit), +2 arrows, −5 arrows (implicit)
-      control flow: + call `part` (src/lib.rs:2): return → check `overflow: s + 1`
-      control flow: − check `overflow: a * 3` (src/lib.rs:-2): ok → check `overflow: a * 3 + b`, fail → panic `overflow`
-      control flow: − check `overflow: a * 3 + b` (src/lib.rs:-2): ok → check `overflow: s + 1`, fail → panic `overflow`
-      control flow: … 3 more (semilla expand --step 0)
-      equivalence: MIR changes
-  cover: each of the 6 changed line(s) is in a fact
-  map check: 2 compiled difference(s): 2 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
-  control flow: 2 bodies
-    depot::part (src/lib.rs:6): graph added: 2 points, 1 arrow
-    depot::total (src/lib.rs:1): graph changes: +1 call, −2 checks, −2 panics, +2 arrows, −5 arrows; MIR changes
-  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
-correct the intent file `.semilla/intent/step.rs` (each error and each false statement is above; `semilla intent check .semilla/intent/step.rs` checks the references and the types), then run: semilla step 'the change' --intent '.semilla/intent/step.rs'
-=== positions
-none: the runner has no accepted step for this case
+not stored: the check of the intent file does not give `EQUAL`; correct the intent file or the code, then run the same command again: semilla step "the change"
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 0 steps, the session of this folder (not a commit)
+result: accepted · 0 steps · 0 facts · 0 claims
+
+~ workspace
+

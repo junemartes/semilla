@@ -1,8 +1,9 @@
 note: a new addition adds an overflow check and its panic: implicit changes; the branch of the same entry is not implicit
 rule+: R98.3-1
 rule-: R98.3-1
-must_match: \+1 branch \(`a > b`\)
-must_match: \+1 overflow check \(implicit\)
+must_match: \+ branch `a > b`
+must_match: \+ check `overflow: a \+ b`
+command: verify
 === both Cargo.toml
 [package]
 name = "depot"
@@ -16,40 +17,71 @@ pub fn total(a: u32, b: u32) -> u32 {
 pub fn total(a: u32, b: u32) -> u32 {
     if a > b { a + b } else { a }
 }
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "Add b when a is larger." {
+    wrap { a } => { if a > b { a + b } else { … } }
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
-    MIR changes with no claim: `depot::total` (src/lib.rs:1): the full compare: `#[same(depot::total)] fn total_same() {}`; a difference: `#[change(depot::total)] fn total_change(a: u32, b: u32) -> bool { … }` or `#[different(depot::total)] fn total_different() -> bool { … }`
-  changed lines: 2; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); changed nodes: 2 in 2 entries, 1 real edits, 0 not mapped; control-flow changes: 9 in entries (4 implicit), 0 in the section of R92.4-1
-  real edits:
-  item `depot::total`:
-  ◆ f2 add (Semilla; R90.2-3, 5 new MIR elements): added `if` `if a > b { a + b } else { a }` (inner statements: 1 moved to a different place; 1 not in a deleted statement: `a + b`) at `depot::total/S0` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: the added statement brings `+1 branch (`a > b`)`; to confirm it: `s.inserted_in(after::depot::total, "if a > b { a + b } else { a }", "");`
-      affected bodies: depot::total
-      graph: +1 branch (`a > b`), +1 overflow check (implicit), +1 panic (implicit), +5 arrows (2 implicit), −1 arrow
-      control flow: + branch `a > b` (src/lib.rs:2): false → return, true → check `overflow: a + b`
-      control flow: + check `overflow: a + b` (src/lib.rs:2): ok → return, fail → panic `overflow`
-      control flow: + panic `overflow` (src/lib.rs:2)
-      control flow: … 2 more (semilla expand --step 0)
-      equivalence: no result alone (the body has 2 edits; an edit of the fact adds or removes a node); the body: MIR changes
-  transformations:
-  item `depot::total`:
-  ◆ f1 move (Semilla; R111.1-1, equal MIR of the node, and its control dependence changes: it moves from the block `depot::total` to the block `depot::total/S0/else`): moved statement `a` from `depot::total/tail` to `depot::total/S0/else/tail` [semantics · code equal]
-      proposed by Semilla, not confirmed by the agent: a move under a new control dependence (R111.1-1): it moves from the block `depot::total` to the block `depot::total/S0/else`; to confirm it: `s.body_changed(after::depot::total, "{ a }", "{ if a > b { a + b } else { a } }", "");`
-      equivalence: equivalent alone (proved by equal MIR); the body: MIR changes
-  cover: each of the 2 changed line(s) is in a fact
-  map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
-  control flow: 1 body
-    depot::total (src/lib.rs:1): graph changes: +1 branch, +1 check, +1 panic, +5 arrows, −1 arrow; MIR changes
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 1 (own tokens 0); groups 0; added 2; removed 0; moved 1; copied 0
+  changed lines by unit: added 1; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 1 statements (wrap 1); lines: new 1, removed 0, changed -0 +0, moved 0, copied 0
+flags: none
+
+contents:
+step "Add b when a is larger."
+  [1] wrap { a } => { if a > b { a + b } else { … } }  (new 1)
+
+step "Add b when a is larger."
+  [1] wrap { a } => { if a > b { a + b } else { … } }
+      + src/lib.rs:2 fn total
+      +    2  if a > b { a + b } else { a }
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 1 statements (wrap 1); lines: new 1, removed 0, changed -0 +0, moved 0, copied 0
+  flags: none
+  contents:
+  step "Add b when a is larger."
+    [1] wrap { a } => { if a > b { a + b } else { … } }  (new 1)
+  remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `depot::total` (src/lib.rs:1): graph changes: +1 branch, +1 check, +1 panic, +5 arrows, −1 arrow; MIR changes
+              + branch `a > b` (src/lib.rs:2)
+              + arrow branch `a > b` (src/lib.rs:2) → return (src/lib.rs:3) (false)
+              + arrow branch `a > b` (src/lib.rs:2) → check `overflow: a + b` (src/lib.rs:2) (true)
+              + check `overflow: a + b` (src/lib.rs:2)
+              + arrow check `overflow: a + b` (src/lib.rs:2) → return (src/lib.rs:3) (ok)
+              + arrow check `overflow: a + b` (src/lib.rs:2) → panic `overflow` (src/lib.rs:2) (fail)
+              + panic `overflow` (src/lib.rs:2)
+              + arrow entry (src/lib.rs:1) → branch `a > b` (src/lib.rs:2)
+              − arrow entry (src/lib.rs:-1) → return (src/lib.rs:-3)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+  map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 2 proposed by Semilla (1 statement)
-=== positions
-◆ f2 add (Semilla; R90.2-3, 5 new MIR elements): added `if` `if a > b { a + b } else { a }` (inner statements: 1 moved to a different place; 1 not in a deleted statement: `a + b`) at `depot::total/S0` [semantics · code different]
-    lines: src/lib.rs:2
-◆ f1 move (Semilla; R111.1-1, equal MIR of the node, and its control dependence changes: it moves from the block `depot::total` to the block `depot::total/S0/else`): moved statement `a` from `depot::total/tail` to `depot::total/S0/else/tail` [semantics · code equal]
-    lines: src/lib.rs:2, src/lib.rs:-2
+result: accepted · 1 step · 1 statement
+
+~ workspace   (1 other)
+└─ ~ crate depot   (1 other)
+   └─ ~ fn total   (1 other)
+      └─ + S0: if a > b { a + b } else { a }   (1 other)
+         └─ ~ else: { a }   (1 other)
+            └─ → tail: a
+
