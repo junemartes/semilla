@@ -7,6 +7,7 @@
 //! proposal, and no map of Semilla.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use anyhow::{Context, Result, bail};
 use semilla_core::treeform::TreeForm;
@@ -14,12 +15,14 @@ use semilla_core::treejudge::{Judge, Lines, PairPlaces};
 use semilla_core::{ChangeSet, IntentFile, Step, StepReport};
 
 use super::App;
+use crate::oracle::NormalOracle;
 
 /// The key of a checked tree intent file: the old tree, the new tree, and the text of the file.
 type FormKey = (String, String, String);
 
-/// The form and the pairs that are not kept of a checked tree intent file.
-type Checked = (TreeForm, Vec<PairPlaces>);
+/// A checked tree intent file: its form, the pairs that are not kept (the map of the judgment),
+/// and each pair (the pairs of the bodies, R140-1).
+type Checked = (TreeForm, Vec<PairPlaces>, Arc<Vec<PairPlaces>>);
 
 /// The checked tree intent files of this process, by their key.
 #[derive(Default)]
@@ -41,11 +44,29 @@ impl App {
         let Some(file) = &step.agent.tree_intent else {
             return Ok(false);
         };
-        let (mut form, pairs) = self.tree_form(step, file)?;
+        let (mut form, pairs, _) = self.tree_form(step, file)?;
         form.changed_lines = report.changed_lines;
-        form.judgment = Judge { report, pairs: &pairs }.judgment();
+        form.judgment = Judge {
+            report,
+            pairs: &pairs,
+            statements: &form.statements,
+        }
+        .judgment();
         *report = TreeStep { report }.reduced(form);
         Ok(true)
+    }
+
+    /// [R140-1] Gives the oracle the pairs of each step with a tree intent file: they pair the
+    /// bodies of the compare of the step.
+    pub(crate) fn put_tree_pairs(&mut self, set: &ChangeSet, oracle: &NormalOracle) -> Result<()> {
+        set.steps.iter().try_for_each(|step| {
+            let Some(file) = &step.agent.tree_intent else {
+                return Ok(());
+            };
+            let (_, _, all) = self.tree_form(step, file)?;
+            oracle.put_tree_pairs((step.tree_before.clone(), step.tree_after.clone(), file.text.clone()), all);
+            Ok(())
+        })
     }
 
     /// The form and the pairs of one step, from the memo of this process or from a new check.
@@ -76,14 +97,19 @@ impl App {
         let form = TreeForm {
             path: file.path.clone(),
             result: verdict.result_line().to_string(),
+            statements: TreeStep::numbers(&frame),
             frame,
             ..TreeForm::default()
         };
-        let checked = (form, pairs.iter().filter_map(TreeStep::places).collect());
+        let all = TreeStep::with_copies(pairs.iter().map(TreeStep::all_places).collect());
+        let checked = (form, pairs.iter().filter_map(TreeStep::places).collect(), Arc::new(all));
         self.tree_forms.0.insert(key, checked.clone());
         Ok(checked)
     }
 }
+
+/// [R140-2] The kinds of the statements that write only comments and docs.
+const NO_CODE: [&str; 3] = ["comment", "text", "doc"];
 
 /// The result of a check of one step with a tree intent file.
 struct TreeStep<'r> {
@@ -110,8 +136,51 @@ impl TreeStep<'_> {
         }
     }
 
-    /// The statements and the places of a pair that is not kept.
+    /// [R140-2] The number of each statement of the file: the contents of the frame name each
+    /// statement as `[N]` at the start of its line.
+    fn numbers(frame: &str) -> Vec<usize> {
+        let numbers: std::collections::BTreeSet<usize> = frame
+            .lines()
+            .filter_map(|line| line.trim_start().strip_prefix('[')?.split_once("] ")?.0.parse().ok())
+            .collect();
+        numbers.into_iter().collect()
+    }
+
+    /// The statements and the places of a pair that is not kept, for the judgment. A statement
+    /// that writes only comments and docs (`comment`, `text`, `doc`) has no code: its pairs are
+    /// never the place of a compiled difference and never a cause.
     fn places(pair: &semilla_transform::Pair) -> Option<PairPlaces> {
+        let code: Vec<usize> = pair
+            .statements
+            .iter()
+            .filter(|statement| !NO_CODE.contains(&statement.kind.as_str()))
+            .map(|statement| statement.number)
+            .filter(|number| *number > 0)
+            .collect();
+        let all = PairPlaces {
+            statements: code,
+            ..TreeStep::all_places(pair)
+        };
+        (pair.kind != semilla_transform::PairKind::Kept && !all.statements.is_empty()).then_some(all)
+    }
+
+    /// [R141-5] Marks each pair inside the new places of a copied pair as a pair of the copy.
+    fn with_copies(mut all: Vec<PairPlaces>) -> Vec<PairPlaces> {
+        let copies: Vec<Lines> = all
+            .iter()
+            .filter(|pair| pair.copy)
+            .flat_map(|pair| pair.places.iter().filter(|place| !place.old).cloned())
+            .collect();
+        for pair in &mut all {
+            let mut new = pair.places.iter().filter(|place| !place.old).peekable();
+            let inside = new.peek().is_some() && new.all(|place| copies.iter().any(|copy| place.inside(copy)));
+            pair.copy |= inside;
+        }
+        all
+    }
+
+    /// The statements and the places of a pair.
+    fn all_places(pair: &semilla_transform::Pair) -> PairPlaces {
         let statements: Vec<usize> = pair
             .statements
             .iter()
@@ -129,9 +198,10 @@ impl TreeStep<'_> {
                 })
                 .collect()
         };
-        (pair.kind != semilla_transform::PairKind::Kept && !statements.is_empty()).then(|| PairPlaces {
+        PairPlaces {
             statements,
             places: side(true, &pair.old).into_iter().chain(side(false, &pair.new)).collect(),
-        })
+            copy: pair.kind == semilla_transform::PairKind::Copied,
+        }
     }
 }

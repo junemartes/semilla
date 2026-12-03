@@ -1,0 +1,127 @@
+note: one statement renames a constant that three bodies read, and one of the bodies also changes; the statement has three bodies, two with equal compiled code and one with a compiled difference
+must_match: accepted: step 0
+exit: 0
+command: verify
+=== both Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+=== both .gitignore
+/.semilla/
+=== old src/lib.rs
+pub const RATE: u32 = 3;
+
+pub fn low(a: u32) -> u32 {
+    a * RATE
+}
+
+pub fn mid(a: u32) -> u32 {
+    a + RATE
+}
+
+pub fn high(a: u32) -> u32 {
+    a - RATE
+}
+=== new src/lib.rs
+pub const FACTOR: u32 = 3;
+
+pub fn low(a: u32) -> u32 {
+    a * FACTOR
+}
+
+pub fn mid(a: u32) -> u32 {
+    a + FACTOR
+}
+
+pub fn high(a: u32) -> u32 {
+    a - FACTOR - 1
+}
+=== new .semilla/intent/step.intent
+step "Call the rate a factor, and lower the high value." {
+    rename RATE => FACTOR
+    rewrite { a - RATE } => { a - FACTOR - 1 }
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (<TIME>)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 7 (own tokens 4); groups 0; added 0; removed 0; moved 0; copied 0
+  changed lines by unit: one to one 8; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 2 statements (rename 1, rewrite 1); lines: new 0, removed 0, changed -4 +4, moved 0, copied 0
+flags: none
+
+contents:
+step "Call the rate a factor, and lower the high value."
+  [1] rename RATE => FACTOR  (changed -3 +3)
+  [2] rewrite { a - RATE } => { a - FACTOR - 1 }  (changed -1 +1)
+
+step "Call the rate a factor, and lower the high value."
+  [1] rename RATE => FACTOR
+      src/lib.rs:1 const RATE -> src/lib.rs:1 const FACTOR
+      -    1  pub const RATE: u32 = 3;
+      +    1  pub const FACTOR: u32 = 3;
+      src/lib.rs:4 -> 4 fn low
+      -    4  a * RATE
+      +    4  a * FACTOR
+      src/lib.rs:8 -> 8 fn mid
+      -    8  a + RATE
+      +    8  a + FACTOR
+  [2] rewrite { a - RATE } => { a - FACTOR - 1 }
+      src/lib.rs:12 -> 12 fn high
+      -   12  a - RATE
+      +   12  a - FACTOR - 1
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 2 statements (rename 1, rewrite 1); lines: new 0, removed 0, changed -4 +4, moved 0, copied 0
+  flags: none
+  contents:
+  step "Call the rate a factor, and lower the high value."
+    [1] rename RATE => FACTOR  (changed -3 +3)
+    [2] rewrite { a - RATE } => { a - FACTOR - 1 }  (changed -1 +1)
+  remaining diff: 0 hunk(s), 0 of 8 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 2 bodies: 2 with equal compiled code, 0 with a compiled difference
+        equal: `shop::low` (src/lib.rs:3): equivalent (proved by equal MIR)
+        equal: `shop::mid` (src/lib.rs:7): equivalent (proved by equal MIR)
+    [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `shop::high` (src/lib.rs:11): graph changes: +1 check, +1 panic, +3 arrows, −1 arrow; MIR changes
+              + check `overflow: a - FACTOR - 1` (src/lib.rs:12)
+              + arrow check `overflow: a - FACTOR - 1` (src/lib.rs:12) → return (src/lib.rs:13) (ok)
+              + arrow check `overflow: a - FACTOR - 1` (src/lib.rs:12) → panic `overflow` (src/lib.rs:12) (fail)
+              + panic `overflow` (src/lib.rs:12)
+              + arrow check `overflow: a - FACTOR` (src/lib.rs:12) → check `overflow: a - FACTOR - 1` (src/lib.rs:12) (ok)
+              − arrow check `overflow: a - RATE` (src/lib.rs:-12) → return (src/lib.rs:-13) (ok)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+  map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+result: accepted · 1 step · 2 statements
+  ! pair: `shop::RATE` (removed) and `shop::FACTOR` (added) are 100% similar: they can be one item with a new name and a second change. Semilla does not derive one item: no name map of the step has this pair
+      if the two items are really different, run `semilla pair refuse 'shop::RATE' 'shop::FACTOR' --reason "…"` (in a replay plan: add it to `refusals`)
+
+~ workspace   (5 other)
+└─ ~ crate shop   (5 other)
+   ├─ − const RATE
+   ├─ ~ fn high   (1 other)
+   │  └─ ~ tail: a - FACTOR - 1   ⟦a - RATE⟧→⟦a - FACTOR - 1⟧
+   ├─ ~ fn low   (1 other)
+   │  └─ ~ tail: a * FACTOR   (1 other)
+   │     └─ ~ rhs: FACTOR   ⟦RATE⟧→⟦FACTOR⟧
+   ├─ ~ fn mid   (1 other)
+   │  └─ ~ tail: a + FACTOR   (1 other)
+   │     └─ ~ rhs: FACTOR   ⟦RATE⟧→⟦FACTOR⟧
+   └─ + const FACTOR
+

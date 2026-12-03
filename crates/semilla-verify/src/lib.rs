@@ -128,6 +128,10 @@ pub struct BodyComparison {
     /// the outermost macro call. Empty: no record gives a place.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub places: Vec<semilla_core::treejudge::Lines>,
+    /// [R141-1] The pairs of the definitions that the old body names: each entry `OLD → NEW` of
+    /// the rename map of the compare whose old path is in the MIR text of the old body.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub names: Vec<String>,
     /// The MIR elements that differ, for a body that is `Different` (design 40.3). `None`: no
     /// element data, and each edit of the body keeps the rule of design 38 (the doubt rule).
     pub elements: Option<MirDiff>,
@@ -901,6 +905,18 @@ pub trait BodyOracle {
         Vec::new()
     }
 
+    /// [R140-1] The rename map of the bodies of a step with a tree intent file, by the pairs of
+    /// the file (`semilla_core::treebodies`). `None`: the step has no such file, or no data.
+    fn tree_renames(&self, _step: &Step) -> Option<BTreeMap<String, String>> {
+        None
+    }
+
+    /// [R140-2] The pairs of the tree intent file of a step (each pair, the kept ones too).
+    /// `None`: the step has no such file.
+    fn tree_pairs(&self, _step: &Step) -> Option<std::sync::Arc<Vec<semilla_core::treejudge::PairPlaces>>> {
+        None
+    }
+
     /// The walk of the reverse call graph from the changed bodies of the step (design 61.10,
     /// part A): each reached caller with its result in each configuration. `None`: no data.
     fn reach(&self, _step: &Step, _renames: &BTreeMap<String, String>) -> Option<equiv::ReachReport> {
@@ -1399,7 +1415,9 @@ fn verify_step_records<'a, B: BodyOracle, E: ExprOracle>(
     if guessed.fits(input.before, input.after) {
         bases.adopt(guessed);
     }
-    if !derive_edits || input.step.claims.iter().any(is_identity) {
+    // [R140-1] The pairs of a tree intent file pair the items of its step: no search for an
+    // identity runs.
+    if !derive_edits || input.step.claims.iter().any(is_identity) || input.step.agent.tree_intent.is_some() {
         let mut plain = semilla_core::timing::phase(CORE_PHASE, || verify_core(input, bodies, exprs, derive_edits, false, &bases));
         if derive_edits {
             identity_api_facts(input, &mut plain);
@@ -2007,12 +2025,15 @@ pub(crate) fn verify_core<'a, B: BodyOracle, E: ExprOracle>(
 
     // 1. The renames from the identity claims, then the syntax edits.
     let mut renames = checks::renames(step, input.before);
-    checks::moved_impls(step, input.before, input.after, &mut renames);
-    // The impl blocks of a renamed type or trait (design 37.2).
-    report.notes.extend(checks::renamed_impls(step, input.before, input.after, &mut renames));
+    // [R140-1] The pairs of a tree intent file pair the items of its step, so the rules of
+    // Semilla for moved and renamed impl blocks do not run for it.
+    if step.agent.tree_intent.is_none() {
+        checks::moved_impls(step, input.before, input.after, &mut renames);
+        // The impl blocks of a renamed type or trait (design 37.2).
+        report.notes.extend(checks::renamed_impls(step, input.before, input.after, &mut renames));
+    }
     // The map of a rename is a map of the references to the item (design section 51).
     sites::resolve(&mut renames, input.before, input.after);
-    let renames = renames;
     // [R99.7-1] Each part of the main chain is a task on the time line (design 99).
     let diff_span = semilla_core::tasks::span("the syntax diff of the step");
     let (edits, body_maps) = semilla_syntax::diff_maps(input.before, input.after, &renames);
@@ -2081,7 +2102,16 @@ pub(crate) fn verify_core<'a, B: BodyOracle, E: ExprOracle>(
         })
         .collect();
     let read = |side: usize| read_files.get(side).filter(|files| !files.is_empty());
-    let body_renames = checks::body_renames_read(&renames.items, input.before, input.after, [read(0), read(1)]);
+    // [R140-1] The rename map of a tree step comes from the pairs of its file: each reader of the
+    // map (the compare, the graphs, the equal-MIR checks) pairs the bodies by them.
+    let tree_renames = step.agent.tree_intent.as_ref().and_then(|_| bodies.tree_renames(step));
+    report.tree_pairs = step.agent.tree_intent.as_ref().and_then(|_| bodies.tree_pairs(step));
+    if let Some(map) = &tree_renames {
+        let kept = map.iter().filter(|(_, to)| !to.ends_with(semilla_core::treebodies::REMOVED));
+        renames.items.extend(kept.map(|(from, to)| (from.clone(), to.clone())));
+    }
+    let renames = renames;
+    let body_renames = tree_renames.unwrap_or_else(|| checks::body_renames_read(&renames.items, input.before, input.after, [read(0), read(1)]));
     let settled = loop {
         let truths = bodies.truths(step).unwrap_or_default();
         let cover = cfgcond::Cover::cached(&[(input.before, &truths[0]), (input.after, &truths[1])]);

@@ -1,0 +1,109 @@
+note: two functions have equal bodies and one is removed; the removed body is in the remove statement, and the kept one has equal compiled code
+must_match: accepted: step 0
+exit: 0
+command: verify
+=== both Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+=== both .gitignore
+/.semilla/
+=== old src/lib.rs
+pub fn low() -> u32 {
+    let a = 3;
+    a * 7
+}
+
+pub fn high() -> u32 {
+    let a = 3;
+    a * 7
+}
+
+pub fn run() -> u32 {
+    low() + high()
+}
+=== new src/lib.rs
+pub fn high() -> u32 {
+    let a = 3;
+    a * 7
+}
+
+pub fn run() -> u32 {
+    high() + high()
+}
+=== new .semilla/intent/step.intent
+step "Remove the low function." {
+    remove fn low
+    rewrite { low() } => { high() }
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (<TIME>)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 2 (own tokens 1); groups 0; added 0; removed 1; moved 0; copied 0
+  changed lines by unit: one to one 2, removed 4; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 2 statements (remove 1, rewrite 1); lines: new 0, removed 4, changed -1 +1, moved 0, copied 0
+flags: none
+
+contents:
+step "Remove the low function."
+  [1] remove fn low  (removed 4)
+  [2] rewrite { low() } => { high() }  (changed -1 +1)
+
+step "Remove the low function."
+  [1] remove fn low
+      - src/lib.rs:1-4 fn low
+      -    1  pub fn low() -> u32 {
+      -    2      let a = 3;
+      -    3      a * 7
+      -    4  }
+  [2] rewrite { low() } => { high() }
+      src/lib.rs:12 -> 7 fn run
+      -   12  low() + high()
+      +    7  high() + high()
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 2 statements (remove 1, rewrite 1); lines: new 0, removed 4, changed -1 +1, moved 0, copied 0
+  flags: none
+  contents:
+  step "Remove the low function."
+    [1] remove fn low  (removed 4)
+    [2] rewrite { low() } => { high() }  (changed -1 +1)
+  remaining diff: 0 hunk(s), 0 of 7 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `shop::low` (src/lib.rs:1): graph removed: 2 points, 1 arrow
+              − entry (src/lib.rs:-1)
+              − arrow entry (src/lib.rs:-1) → return (src/lib.rs:-4)
+              − return (src/lib.rs:-4)
+    [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `shop::run` (src/lib.rs:6): same structure: 1 changed call target, 1 changed check; MIR changes
+              ~ call `shop::low` → `shop::high` (src/lib.rs:-12, src/lib.rs:7)
+              ~ check `overflow: low() + high()` → `overflow: high() + high()` (src/lib.rs:-12, src/lib.rs:7)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+  map check: 2 compiled difference(s): 2 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+result: accepted · 1 step · 2 statements
+
+~ workspace   (2 other)
+└─ ~ crate shop   (2 other)
+   ├─ − fn low
+   └─ ~ fn run   (1 other)
+      └─ ~ tail: high () + high ()   (1 other)
+         └─ ~ lhs: high ()   (1 other)
+            └─ ~ callee: high   ⟦low⟧→⟦high⟧
+

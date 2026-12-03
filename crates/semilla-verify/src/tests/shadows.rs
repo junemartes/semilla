@@ -201,6 +201,7 @@ pub(super) fn a_condition_with_the_name() {
         stopped: stopped.iter().map(std::string::ToString::to_string).collect(),
         range: None,
         places: Vec::new(),
+        names: Vec::new(),
         elements: None,
     };
     let report = run_derived_with(

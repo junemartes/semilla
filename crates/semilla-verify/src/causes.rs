@@ -744,6 +744,8 @@ pub(crate) fn apply(input: &crate::StepInput, outcome: &mut crate::StepOutcome) 
         })
         .collect();
     let compiled = CompiledCauses {
+        equal: TreeEqual { outcome }.bodies(),
+        pairs: TreeEqual { outcome }.pairs(flow),
         differences,
         ..CompiledCauses::default()
     };
@@ -849,6 +851,88 @@ fn compiled_change(
             && verdicts
                 .get(&body.name)
                 .is_some_and(|list| list.iter().any(|(_, verdict)| matches!(verdict, crate::equiv::Verdict::MirChanges(_)))))
+}
+
+/// [R140-2] The bodies with equal compiled code at the pairs of a tree intent file.
+struct TreeEqual<'a> {
+    outcome: &'a crate::StepOutcome,
+}
+
+impl TreeEqual<'_> {
+    /// Each body with equal compiled code that a pair of a statement is inside, with its
+    /// proof. Empty for a step with no tree intent file.
+    fn bodies(&self) -> Vec<semilla_core::causes::EqualBody> {
+        let outcome = self.outcome;
+        let Some(pairs) = &outcome.report.tree_pairs else {
+            return Vec::new();
+        };
+        let stated: Vec<&semilla_core::treejudge::PairPlaces> = pairs.iter().filter(|pair| !pair.statements.is_empty()).collect();
+        outcome
+            .bodies
+            .iter()
+            .filter(|body| !compiled_change(body, &outcome.bodies, &outcome.verdicts))
+            .filter(|body| stated.iter().any(|pair| pair.inside(&body.places)))
+            .map(|body| semilla_core::causes::EqualBody {
+                body: body.name.clone(),
+                place: body
+                    .span
+                    .as_ref()
+                    .map_or_else(|| "no place".to_string(), |(file, line)| format!("{file}:{line}")),
+                places: body.places.clone(),
+                proof: self.proof(body),
+            })
+            .collect()
+    }
+
+    /// [R141-1] Each pair of bodies of the compare, with its verdict and its graph changes.
+    fn pairs(&self, flow: &FlowReport) -> Vec<semilla_core::causes::BodyPair> {
+        let outcome = self.outcome;
+        let graphs: BTreeMap<(&str, &str), &semilla_core::report::FlowBody> =
+            flow.bodies.iter().map(|body| ((body.name.as_str(), body.place.as_str()), body)).collect();
+        let mut pairs: Vec<semilla_core::causes::BodyPair> = outcome
+            .bodies
+            .iter()
+            .map(|body| {
+                let place = body.span.as_ref().map_or_default(|(file, line)| format!("{file}:{line}"));
+                let verdict = match &body.status {
+                    crate::BodyStatus::Equal { .. } if compiled_change(body, &outcome.bodies, &outcome.verdicts) => {
+                        "equal MIR text, compiled code differs"
+                    }
+                    crate::BodyStatus::Equal { .. } => "equal",
+                    crate::BodyStatus::Different { .. } => "different",
+                    crate::BodyStatus::BeforeOnly => "removed",
+                    crate::BodyStatus::AfterOnly => "added",
+                };
+                // The graph changes: the indented lines of the details, one for each changed
+                // point and each arrow that is not shared. The other lines name facts and proofs.
+                let graph = graphs.get(&(body.name.as_str(), place.as_str())).map_or_else(Vec::new, |found| {
+                    found.details.iter().filter(|line| line.starts_with("  ")).cloned().collect()
+                });
+                semilla_core::causes::BodyPair {
+                    name: body.name.clone(),
+                    places: body.places.clone(),
+                    names: body.names.clone(),
+                    verdict: verdict.to_string(),
+                    graph,
+                }
+            })
+            .collect();
+        pairs.sort();
+        pairs
+    }
+
+    /// The proof of a body with equal compiled code: the result of the equivalence check, else
+    /// the normal form whose texts are equal.
+    fn proof(&self, body: &crate::BodyComparison) -> String {
+        if let Some(list) = self.outcome.verdicts.get(&body.name) {
+            return crate::equiv::joined(list, true, false);
+        }
+        match &body.status {
+            crate::BodyStatus::Equal { level, proof } if proof.is_empty() => format!("equal MIR text at {level}"),
+            crate::BodyStatus::Equal { level, proof } => format!("equal MIR text at {level} after {}", proof.join(", ")),
+            _ => String::new(),
+        }
+    }
 }
 
 /// The data of the part "what it causes" of the statements of a step.

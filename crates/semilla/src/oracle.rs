@@ -39,7 +39,11 @@ mod merge;
 
 #[path = "oracle_forms.rs"]
 mod forms;
+
+#[path = "oracle_tree.rs"]
+mod tree;
 use checked::with_hint;
+pub(crate) use tree::TreeKey;
 
 /// Runs the MIR driver on the snapshots, and compares the bodies with the normal forms.
 ///
@@ -146,6 +150,9 @@ pub(crate) struct Added {
     /// records of a configuration): a second reader waits for the first one, then reads the
     /// result in memory.
     waits: std::sync::Arc<semilla_core::tasks::Keyed<String, ()>>,
+    /// [R140-1] The pairs of the checked tree intent file of each tree step (all pairs, the kept
+    /// ones too), by the two trees and the text of the file.
+    tree_pairs: BTreeMap<TreeKey, std::sync::Arc<Vec<semilla_core::treejudge::PairPlaces>>>,
 }
 
 /// The key of a record set: the two trees of a step, and the configuration.
@@ -1529,7 +1536,11 @@ impl NormalOracle {
         opaque: &(impl semilla_verify::OpaqueInputs + ?Sized),
     ) -> Result<SetState> {
         let sides = self.sides(step, features)?;
-        let renames = self.moved_closures(step, features, renames, added, &sides);
+        // [R140-1] The pairs of a tree intent file pair the bodies of its step.
+        let renames = match self.tree_pairs_of(step) {
+            Some(pairs) => sides.tree_renames(&pairs),
+            None => self.moved_closures(step, features, renames, added, &sides),
+        };
         let renames = &renames;
         let started = std::time::Instant::now();
         // The bodies that the build configuration selects, by the syntax tree (batch 5l). No
@@ -2288,6 +2299,7 @@ type PreparedSets = Vec<(SetState, BTreeMap<String, (String, usize)>)>;
 /// the names with two places in one configuration.
 fn merge_prepared(prepared: PreparedSets, many: &std::collections::BTreeSet<String>) -> Vec<BodyComparison> {
     let mut merged = merge::Merged::new(merge::body_ranges(&prepared), merge::body_places(&prepared));
+    merged.names = merge::body_names(&prepared);
     // The names with N0 records in two files in one tree of a checked configuration: each
     // file is a source body (R61.14-1). In each configuration, each comparison of such a name
     // has the key of the file of its records, also in a configuration that compiles only one
@@ -2925,6 +2937,14 @@ impl BodyOracle for NormalOracle {
 
     fn compare(&self, step: &Step, renames: &BTreeMap<String, String>, added: &[String]) -> Result<Vec<BodyComparison>> {
         self.compare_with(step, renames, added, &AllOpaque)
+    }
+
+    fn tree_renames(&self, step: &Step) -> Option<BTreeMap<String, String>> {
+        self.tree_body_renames(step)
+    }
+
+    fn tree_pairs(&self, step: &Step) -> Option<std::sync::Arc<Vec<semilla_core::treejudge::PairPlaces>>> {
+        self.tree_pairs_of(step)
     }
 
     fn instances(&self, step: &Step, renames: &BTreeMap<String, String>) -> Vec<semilla_verify::equiv::InstanceLine> {

@@ -262,6 +262,7 @@ mod tests {
             stopped: Vec::new(),
             range: None,
             places: Vec::new(),
+            names: Vec::new(),
             elements: None,
             graphs: Vec::new(),
         }

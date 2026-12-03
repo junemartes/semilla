@@ -112,21 +112,41 @@ step 0  "the change"
     [2] replace { Tool } => { super::Tool }  (see [1])
   remaining diff: 0 hunk(s), 0 of 20 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
-    [1] code equal (5 facts); no compiled difference in its bodies
-    [2] code equal (5 facts); no compiled difference in its bodies
+    [1] 3 bodies: 3 with equal compiled code, 0 with a compiled difference
+        equal: `depot::ops::<impl depot::Tool>::a` (src/lib.rs:7): equivalent (proved by equal MIR)
+        equal: `depot::ops::<impl depot::Tool>::b` (src/lib.rs:11): equivalent (proved by equal MIR)
+        equal: `depot::ops::<impl depot::Tool>::c` (src/lib.rs:15): equivalent (proved by equal MIR)
+    [2] no body: no pair of the statement is in a body or holds one
   map check: 0 compiled difference(s): 0 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-result: accepted · 1 step · 0 facts · 0 claims
+result: accepted · 1 step · 2 statements
+  ! spotlight (step 0): inactive code: depot::Tool::a (no checked configuration compiles `depot::Tool::a`)
+  ! spotlight (step 0): inactive code: depot::Tool::b (no checked configuration compiles `depot::Tool::b`)
+  ! spotlight (step 0): inactive code: depot::Tool::c (no checked configuration compiles `depot::Tool::c`)
+  ! pair: `depot::Tool::a` (removed) and `depot::ops::super::Tool::a` (added) are 100% similar: they can be one item with a new place and a second change. Semilla does not derive one item: no name map of the step has this pair
+      if the two items are really different, run `semilla pair refuse 'depot::Tool::a' 'depot::ops::super::Tool::a' --reason "…"` (in a replay plan: add it to `refusals`)
+  ! pair: `depot::Tool::b` (removed) and `depot::ops::super::Tool::b` (added) are 100% similar: they can be one item with a new place and a second change. Semilla does not derive one item: no name map of the step has this pair
+      if the two items are really different, run `semilla pair refuse 'depot::Tool::b' 'depot::ops::super::Tool::b' --reason "…"` (in a replay plan: add it to `refusals`)
+  ! pair: `depot::Tool::c` (removed) and `depot::ops::super::Tool::c` (added) are 100% similar: they can be one item with a new place and a second change. Semilla does not derive one item: no name map of the step has this pair
+      if the two items are really different, run `semilla pair refuse 'depot::Tool::c' 'depot::ops::super::Tool::c' --reason "…"` (in a replay plan: add it to `refusals`)
 
-~ workspace   (3 changed · 1 other)
-└─ ~ crate depot   (3 changed · 1 other)
-   └─ + mod ops   (3 changed · 1 other)
+~ workspace   (3 changed · 7 other)
+└─ ~ crate depot   (3 changed · 7 other)
+   ├─ ~ struct Tool   (3 other)
+   │  ├─ − fn a
+   │  ├─ − fn b
+   │  └─ − fn c
+   └─ + mod ops   (3 changed · 4 other)
       ├─ ~ impl super   (1 other)
       │  └─ ~ impl Tool
-      └─ ~ super   (3 changed)
-         └─ ~ Tool   (3 changed)
-            ├─ → a → fn a   [move]
-            ├─ → b → fn b   [move]
-            └─ → c → fn c   [move]
+      ├─ ~ super   (3 other)
+      │  └─ ~ Tool   (3 other)
+      │     ├─ + fn a
+      │     ├─ + fn b
+      │     └─ + fn c
+      └─ ~ Tool>   (3 changed)
+         ├─ → a → a   [move]
+         ├─ → b → b   [move]
+         └─ → c → c   [move]
 

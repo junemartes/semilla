@@ -143,6 +143,43 @@ pub struct CompiledCauses {
     /// Semilla, so the map of the full run can differ from the map of pass A.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub false_statements: Vec<String>,
+    /// [R140-2] For a step with a tree intent file: each body with equal compiled code that a pair
+    /// of a statement is inside, with its proof.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub equal: Vec<EqualBody>,
+    /// [R141-1] Each pair of bodies that the compare of the step compares, with its verdict and
+    /// its graph changes.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pairs: Vec<BodyPair>,
+}
+
+/// [R141-1] One pair of bodies of the compare of a step: an old body and a new body (one side
+/// only for an added or a removed body). The two bodies are the name after the renames and the
+/// places of the records of the driver on each side. The compare of the two bodies is a function
+/// of the two bodies and of the pairs of the definitions that the old body names.
+#[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct BodyPair {
+    pub name: String,
+    pub places: Vec<crate::treejudge::Lines>,
+    /// The pairs of the definitions that the old body names (`OLD → NEW`), from the rename map
+    /// of the compare.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub names: Vec<String>,
+    /// `equal`, `equal MIR text, compiled code differs`, `different`, `added`, or `removed`.
+    pub verdict: String,
+    /// The graph changes: a line for each changed point and each arrow that is not shared.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub graph: Vec<String>,
+}
+
+/// [R140-2] A body with equal compiled code at the pairs of a tree intent file.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EqualBody {
+    pub body: String,
+    pub place: String,
+    pub places: Vec<crate::treejudge::Lines>,
+    /// The proof: `equal MIR text`, or the result of the equivalence check.
+    pub proof: String,
 }
 
 impl CompiledCauses {
@@ -317,6 +354,8 @@ mod tests {
                 text: "the entry f1 is \"syntax only\"".into(),
             }],
             false_statements: vec!["a1".into()],
+            equal: Vec::new(),
+            pairs: Vec::new(),
         };
         let lines = unknown.lines(true, "semilla expand --step 0");
         assert!(lines[0].ends_with("0 with no cause in the source; 1 mismatch(es)"), "{lines:?}");
