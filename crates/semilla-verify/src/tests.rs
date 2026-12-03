@@ -52,6 +52,7 @@ impl BodyOracle for FakeBodies {
                 equal_in: Vec::new(),
                 stopped: Vec::new(),
                 range: None,
+                places: Vec::new(),
                 elements: None,
             })
             .collect())
@@ -2362,6 +2363,7 @@ impl BodyOracle for CallBodies {
                 equal_in: Vec::new(),
                 stopped: Vec::new(),
                 range: None,
+                places: Vec::new(),
                 elements: None,
             })
             .collect())
@@ -3024,6 +3026,7 @@ impl BodyOracle for ExternalCalls {
                 equal_in: Vec::new(),
                 stopped: Vec::new(),
                 range: None,
+                places: Vec::new(),
                 elements: None,
             })
             .collect())
@@ -3515,6 +3518,7 @@ fn a_hand_written_impl_that_replaces_a_derive_is_not_neutral() {
         equal_in: Vec::new(),
         stopped: Vec::new(),
         range: None,
+        places: Vec::new(),
         elements: None,
     }]);
     let report = verify_step(
@@ -3577,6 +3581,7 @@ fn the_final_assertion_finds_a_changed_body_with_no_owner() {
         equal_in: Vec::new(),
         stopped: Vec::new(),
         range: None,
+        places: Vec::new(),
         elements: None,
     }];
     let index = checks::BodyIndex::new(&bodies, &ws, &ws);
@@ -3762,6 +3767,7 @@ fn body(name: &str, file: &str, line: usize, status: BodyStatus) -> BodyComparis
         equal_in: Vec::new(),
         stopped: Vec::new(),
         range: None,
+        places: Vec::new(),
         elements: None,
     }
 }
@@ -4859,6 +4865,7 @@ impl BodyOracle for MemberBodies {
                 equal_in: Vec::new(),
                 stopped: Vec::new(),
                 range: None,
+                places: Vec::new(),
                 elements: None,
             })
             .collect())
@@ -5281,6 +5288,7 @@ fn a_new_local_const_that_reads_a_file_needs_a_reason() {
         equal_in: Vec::new(),
         stopped: Vec::new(),
         range: None,
+        places: Vec::new(),
         elements: None,
     }]);
     let report = run_derived_with(before, &after, &bodies);
@@ -5883,6 +5891,7 @@ fn config_causes(old: &Workspace, new: &Workspace) -> String {
         equal_in: Vec::new(),
         stopped: Vec::new(),
         range: None,
+        places: Vec::new(),
         elements: None,
     }];
     crate::srcconfig::apply(&mut bodies, old, new, &BTreeMap::new());
@@ -6198,6 +6207,7 @@ fn an_impl_under_cfg_of_a_trait_of_another_crate_makes_its_type_opaque() {
         equal_in: Vec::new(),
         stopped: Vec::new(),
         range: None,
+        places: Vec::new(),
         elements: None,
     };
     let mut bodies = vec![body("demo::same", equal("n2")), body("demo::other", equal("n2"))];
@@ -6251,6 +6261,7 @@ fn the_items_of_the_build_configuration_are_opaque_inputs() {
         equal_in: Vec::new(),
         stopped: Vec::new(),
         range: None,
+        places: Vec::new(),
         elements: None,
     };
     // The call of `strict` is a node (batch 5o, A3): the driver gives the item under `cfg`,
@@ -6454,6 +6465,7 @@ fn the_exact_rule_uses_the_kind_and_the_scope_of_a_name() {
         equal_in: Vec::new(),
         stopped: Vec::new(),
         range: None,
+        places: Vec::new(),
         elements: None,
     };
     let mut bodies = vec![
@@ -6505,6 +6517,7 @@ fn an_inner_cfg_attr_puts_no_item_under_cfg_and_a_note_has_a_name() {
         equal_in: Vec::new(),
         stopped: Vec::new(),
         range: None,
+        places: Vec::new(),
         elements: None,
     };
     let src = "#![cfg_attr(not(feature = \"std\"), no_std)]\npub struct Held(u8);\npub fn hold() -> Held {\n    Held(1)\n}\npub fn keep() -> u8 {\n    let _h = hold();\n    1\n}\n";
@@ -6768,6 +6781,7 @@ fn a_name_from_an_expansion_belongs_to_its_macro_call() {
         equal_in: Vec::new(),
         stopped: Vec::new(),
         range: None,
+        places: Vec::new(),
         elements: None,
     };
     let lim = |mac: &str, count: usize| [expanded("lim", Some(mac), count)];
@@ -6883,6 +6897,7 @@ fn the_spotlight_rule_uses_the_token_diff() {
         equal_in: Vec::new(),
         stopped: Vec::new(),
         range: None,
+        places: Vec::new(),
         elements: None,
     };
     let mut bodies = vec![body("demo::between"), body("demo::moved")];
@@ -7221,6 +7236,7 @@ impl BodyOracle for StatusFacts {
                 equal_in: Vec::new(),
                 stopped: Vec::new(),
                 range: None,
+                places: Vec::new(),
                 elements: None,
             })
             .collect())
@@ -7598,6 +7614,7 @@ fn equal_code_in_only_some_configurations_is_a_note() {
         equal_in: names(&["dev", "dev, all features"]),
         stopped: Vec::new(),
         range: None,
+        places: Vec::new(),
         elements: None,
     };
     let report = run_derived_with(before, &after, &Comparisons(vec![partial("demo::f")]));
@@ -7635,6 +7652,7 @@ fn equal_code_in_only_some_configurations_is_a_note() {
         equal_in: Vec::new(),
         stopped: Vec::new(),
         range: None,
+        places: Vec::new(),
         elements: None,
     };
     let report = run_derived_with(before, &all, &Comparisons(vec![partial("demo::f"), none]));
@@ -7661,6 +7679,7 @@ fn equal_code_in_only_some_configurations_is_a_note() {
             equal_in: Vec::new(),
             stopped: Vec::new(),
             range: None,
+            places: Vec::new(),
             elements: None,
         }]),
     );
@@ -7684,6 +7703,7 @@ fn a_condition_that_semilla_did_not_check_is_a_note() {
         equal_in: Vec::new(),
         stopped: stopped.iter().map(std::string::ToString::to_string).collect(),
         range: None,
+        places: Vec::new(),
         elements: None,
     };
     let cause = "`l0` (under `#[cfg(feature=\"fa\")]`)";
@@ -7761,6 +7781,7 @@ impl BodyOracle for UnitBodies {
                 equal_in: Vec::new(),
                 stopped: Vec::new(),
                 range: None,
+                places: Vec::new(),
                 elements: None,
             })
             .collect())
@@ -9335,6 +9356,7 @@ fn the_spotlight_of_an_include_call_names_the_file() {
             equal_in: Vec::new(),
             stopped: Vec::new(),
             range: None,
+            places: Vec::new(),
             elements: None,
         }])
     };
@@ -9584,6 +9606,7 @@ fn under_cfg_bodies(status: &BodyStatus) -> Comparisons {
         equal_in: Vec::new(),
         stopped: Vec::new(),
         range: None,
+        places: Vec::new(),
         elements: None,
     };
     Comparisons(vec![body("demo::S::size"), body("demo::S::size::{closure#0}")])
@@ -11691,6 +11714,7 @@ fn changed_body(name: &str, old: Vec<MirElement>, new: Vec<MirElement>) -> BodyC
         equal_in: Vec::new(),
         stopped: Vec::new(),
         range: None,
+        places: Vec::new(),
         elements: Some(MirDiff {
             transforms: Vec::new(),
             reorder: None,

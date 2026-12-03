@@ -1,0 +1,105 @@
+note: two impls of one trait for two types in one file: the edit in one method belongs to its statement, and the method of the other impl has no compiled difference
+must_match: accepted: step 0
+exit: 0
+command: verify
+=== both Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+=== both .gitignore
+/.semilla/
+=== old src/lib.rs
+pub trait Area {
+    fn area(&self) -> u32;
+}
+
+pub struct Square(pub u32);
+pub struct Strip(pub u32, pub u32);
+
+impl Area for Square {
+    fn area(&self) -> u32 {
+        self.0 * self.0
+    }
+}
+
+impl Area for Strip {
+    fn area(&self) -> u32 {
+        self.0 * self.1
+    }
+}
+=== new src/lib.rs
+pub trait Area {
+    fn area(&self) -> u32;
+}
+
+pub struct Square(pub u32);
+pub struct Strip(pub u32, pub u32);
+
+impl Area for Square {
+    fn area(&self) -> u32 {
+        self.0 * self.0
+    }
+}
+
+impl Area for Strip {
+    fn area(&self) -> u32 {
+        self.0.saturating_mul(self.1)
+    }
+}
+=== new .semilla/intent/step.intent
+step "Saturate the area of a strip." {
+    replace { self.0 * self.1 } => { self.0.saturating_mul(self.1) }
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (<TIME>)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 2 (own tokens 0); groups 1 (1 to 1); added 0; removed 0; moved 0; copied 0
+  changed lines by unit: group 2; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 1 statements (replace 1); lines: new 0, removed 0, changed -1 +1, moved 0, copied 0
+flags: none
+
+contents:
+step "Saturate the area of a strip."
+  [1] replace { self.0 * self.1 } => { self.0.saturating_mul(self.1) }  (changed -1 +1)
+
+step "Saturate the area of a strip."
+  [1] replace { self.0 * self.1 } => { self.0.saturating_mul(self.1) }
+      src/lib.rs:16 -> 16 impl Area for Strip > fn area
+      -   16  self.0 * self.1
+      +   16  self.0.saturating_mul(self.1)
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 1 statements (replace 1); lines: new 0, removed 0, changed -1 +1, moved 0, copied 0
+  flags: none
+  contents:
+  step "Saturate the area of a strip."
+    [1] replace { self.0 * self.1 } => { self.0.saturating_mul(self.1) }  (changed -1 +1)
+  remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] code different (1 fact); compiled differences in 1 body:
+        `<shop::Strip as shop::Area>::area` (src/lib.rs:15): graph changes: +1 call, −1 check, −1 panic, +2 arrows, −3 arrows; MIR changes
+  map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+result: accepted · 1 step · 0 facts · 0 claims
+
+~ workspace   (1 other)
+└─ ~ crate shop   (1 other)
+   └─ ~ <Strip as Area>   (1 other)
+      └─ ~ fn area   (1 other)
+         └─ ~ tail: self . 0 . saturating_mul (self . 1)   ⟦self.0 * self.1⟧→⟦self.0.saturating_mul(self.1)⟧
+

@@ -371,6 +371,10 @@ pub struct SpanInfo {
     /// body from a macro expansion).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub range: Option<(usize, usize)>,
+    /// [R139-2] For a body from a macro expansion: the file, the first line, and the last line of
+    /// the outermost macro call (only at N0).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub call: Option<(String, usize, usize)>,
 }
 
 /// The records of one version, by level name (`n0`, `n2`, `n3`).

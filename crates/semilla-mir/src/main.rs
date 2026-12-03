@@ -432,6 +432,10 @@ struct SpanInfo {
     /// file of the workspace and not from a macro expansion. At n0 only.
     #[serde(skip_serializing_if = "Option::is_none")]
     range: Option<(i64, i64)>,
+    /// [R139-2] For a body from a macro expansion: the file, the first line, and the last line of
+    /// the outermost macro call, if the call is in a file of the local crate. At n0 only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    call: Option<(String, usize, usize)>,
 }
 
 /// [R93.3-1] The member of a pointer line (the key of a record of the store of Semilla).
@@ -1108,6 +1112,17 @@ fn body_site(body: &Body) -> Option<(String, usize, usize)> {
     })
 }
 
+/// [R139-2] The lines of the outermost macro call of a body from a macro expansion.
+fn body_call(body: &Body) -> Option<(String, usize, usize)> {
+    guarded(|| {
+        rustc_middle::ty::tls::with(|tcx| {
+            let span = rustc_public::rustc_internal::internal(tcx, body.span);
+            if span.from_expansion() { made::lines(tcx, span) } else { None }
+        })
+    })
+    .flatten()
+}
+
 /// The record of a constant with no MIR body whose value comes from the build configuration.
 /// The text names the source and not the value.
 fn config_record(name: String, identity: String, span: rustc_public::ty::Span, level: Level, target: &str) -> BodyRecord {
@@ -1123,6 +1138,7 @@ fn config_record(name: String, identity: String, span: rustc_public::ty::Span, l
             line_start: lines.start_line,
             line_end: lines.end_line,
             range: None,
+            call: None,
         }
     });
     found.config = vec![identity];
@@ -1400,6 +1416,7 @@ fn places(body: &Body, level: Level, item: Option<rustc_public::DefId>) -> Place
             line_start: lines.start_line,
             line_end: lines.end_line,
             range: if level == Level::N0 { spans::body_range(body.span) } else { None },
+            call: if level == Level::N0 { body_call(body) } else { None },
         }
     });
     let site = if level == Level::N0 {

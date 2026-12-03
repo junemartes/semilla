@@ -1188,6 +1188,7 @@ mod tests {
             stopped: Vec::new(),
             span: None,
             range: None,
+            places: Vec::new(),
             elements: None,
         };
         let equal = |level: &str| BodyStatus::Equal {
@@ -1277,6 +1278,7 @@ mod tests {
             stopped: Vec::new(),
             span: Some((LIB.to_string(), line)),
             range: Some(range),
+            places: Vec::new(),
             elements: None,
         };
         let list: &[&[&str]] = &[&[], &["fa", "fb"], &["fa"], &["fb"]];
@@ -1365,6 +1367,7 @@ mod tests {
             stopped: Vec::new(),
             span: None,
             range: None,
+            places: Vec::new(),
             elements: None,
         };
         let list: &[&[&str]] = &[&[], &["fa", "fb"]];
@@ -1478,6 +1481,7 @@ mod tests {
             stopped: Vec::new(),
             span: None,
             range: None,
+            places: Vec::new(),
             elements: None,
         };
         let equal = BodyStatus::Equal {

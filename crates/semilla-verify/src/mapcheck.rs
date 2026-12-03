@@ -261,6 +261,7 @@ mod tests {
             equal_in: Vec::new(),
             stopped: Vec::new(),
             range: None,
+            places: Vec::new(),
             elements: None,
             graphs: Vec::new(),
         }
