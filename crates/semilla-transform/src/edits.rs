@@ -426,15 +426,7 @@ impl Compose<'_> {
         let pairs = origins.iter().enumerate().flat_map(|(k, a)| origins[k + 1..].iter().map(move |b| (a, b)));
         pairs
             .filter(|((a, x), (b, y))| a != b && x.overlaps(y) && !self.inside(*a, *b) && !self.inside(*b, *a))
-            .flat_map(|((a, x), (b, _))| {
-                let text = |other: usize| {
-                    format!(
-                        "it adds the node of new line {} that statement {other} adds too; one statement must add it",
-                        x.line
-                    )
-                };
-                [(*a, text(*b)), (*b, text(*a))]
-            })
+            .flat_map(|((a, x), (b, y))| [(*a, x.twin_text(y, *b)), (*b, y.twin_text(x, *a))])
             .collect()
     }
 

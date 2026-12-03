@@ -68,8 +68,13 @@ pub(crate) struct Outcome {
     pub(crate) traces: BTreeMap<String, crate::trace::Trace>,
     /// The new path of each old file that the intent file renames.
     pub(crate) renames: BTreeMap<String, String>,
+    /// The statement of each old file that a file move or a folder move renames.
+    pub(crate) file_moves: BTreeMap<String, usize>,
     /// The outer statement of each inner statement.
     pub(crate) parents: BTreeMap<usize, usize>,
+    /// The parsed Rust files of the old tree and of the new tree: the map of the pairs takes
+    /// each one whose text it reads, so no file is parsed two times.
+    pub(crate) sources: (BTreeMap<String, Source>, BTreeMap<String, Source>),
 }
 
 impl Outcome {
@@ -87,20 +92,23 @@ impl Outcome {
             errors: eval.errors,
             traces: BTreeMap::new(),
             renames: trees.renames.clone(),
+            file_moves: trees.file_moves.clone(),
             parents: eval.parents.clone(),
+            sources: (BTreeMap::new(), BTreeMap::new()),
         };
         let by_file: BTreeMap<&String, Vec<Edit>> = eval.edits.iter().fold(BTreeMap::new(), |mut map, edit| {
             map.entry(&edit.file).or_default().push(edit.clone());
             map
         });
         outcome.compose_all(&trees, &by_file, &eval.parents);
-        for op in &eval.file_ops {
-            outcome.file_op(new, op);
-        }
         for (from, to) in &trees.renames {
             outcome.rename(from, to);
         }
+        for op in &eval.file_ops {
+            outcome.file_op(new, op);
+        }
         outcome.not_checked(entries);
+        outcome.sources = (trees.old, trees.new);
         outcome
     }
 
@@ -335,8 +343,12 @@ impl Trees {
             item_renames: Vec::new(),
             old_files: old.texts.keys().cloned().collect(),
             new_files: new.texts.keys().cloned().collect(),
+            file_moves: BTreeMap::new(),
+            folders: Vec::new(),
+            removed_files: BTreeSet::new(),
         };
         trees.scan(entries);
+        trees.folder_moves();
         trees
     }
 
@@ -348,20 +360,25 @@ impl Trees {
 
     fn scan_one(&mut self, entry: &Entry) {
         match entry {
-            Entry::Files {
-                paths, to: Some(to), body, ..
-            } => {
-                self.renames.insert(paths[0].clone(), to.clone());
+            Entry::Files { paths, body, .. } => {
+                self.empty_olds(paths);
                 self.scan(body);
             }
-            Entry::Files { body, .. } | Entry::In { body, .. } | Entry::Step { body, .. } => self.scan(body),
+            Entry::In { body, .. } | Entry::Step { body, .. } => self.scan(body),
             Entry::Stmt(stmt) => self.scan_stmt(stmt),
             Entry::Error { .. } => {}
         }
     }
 
+    /// An empty old source for each new Rust file of a `file` entry.
+    fn empty_olds(&mut self, paths: &[String]) {
+        for path in paths {
+            self.empty_old(path);
+        }
+    }
+
     /// An empty old source for a new Rust file of the new tree that statements change.
-    fn empty_old(&mut self, path: &str) {
+    pub(crate) fn empty_old(&mut self, path: &str) {
         if FileDiff::is_rust(path) && !self.old.contains_key(path) && self.new.contains_key(path) {
             self.old.insert(path.to_string(), Source::parse(""));
             self.added.insert(path.to_string());
@@ -369,7 +386,17 @@ impl Trees {
     }
 
     fn scan_stmt(&mut self, stmt: &Stmt) {
+        self.scan_paths(&stmt.op);
         match &stmt.op {
+            Op::MoveFile { from, to, inner, .. } => {
+                self.renames.insert(from.clone(), to.clone());
+                self.file_moves.insert(from.clone(), stmt.id);
+                self.scan(inner);
+            }
+            Op::MoveFolder { from, to } => self.folders.push((from.clone(), to.clone(), stmt.id)),
+            Op::RemoveFile(path) => {
+                self.removed_files.insert(path.clone());
+            }
             Op::AddFile { path, body: Some(body) } => {
                 self.empty_old(path);
                 self.scan(body);

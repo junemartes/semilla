@@ -33,6 +33,9 @@ const PATTERN_WORDS: [&str; 10] = ["add", "remove", "replace", "rewrite", "move"
 struct Key {
     names: BTreeSet<String>,
     texts: BTreeSet<String>,
+    /// The runs of adjacent tokens of a pattern with no hole between them: a site holds each
+    /// run in order, with only spaces, comments, and a `,` between its tokens.
+    runs: BTreeSet<Vec<String>>,
     /// A kind word and a name that follows it.
     item: Option<(String, String)>,
 }
@@ -76,7 +79,8 @@ impl Narrow<'_> {
             .filter(|i| toks[*i].text == "{" && (Narrow::after_paths(tokens, *i) || Narrow::inner_list(tokens, *i)))
             .map(|i| (i, tokens.tree_end[i]))
             .collect();
-        let free = |i: &usize| !scoped.iter().any(|(lo, hi)| lo < i && i < hi);
+        let targets = Narrow::targets(tokens);
+        let free = |i: &usize| !scoped.iter().any(|(lo, hi)| lo < i && i < hi) && !targets.iter().any(|(lo, hi)| lo <= i && i < hi);
         // A name after a kind word inside code (`{ let depth = … }`) is code of a pattern.
         let code: Vec<(usize, usize)> = (1..toks.len())
             .filter(|i| toks[*i].text == "{" && (PATTERN_WORDS.contains(&toks[i - 1].text.as_str()) || toks[i - 1].text == ">"))
@@ -107,6 +111,32 @@ impl Narrow<'_> {
                 ..Key::default()
             });
         groups.chain(names).chain(items).chain(strings).collect()
+    }
+
+    /// The token ranges of the targets after `to` (`move … to fn p in file "P"`, `copy fn a to
+    /// b in impl { S }`): a target is an item of the new tree, so its name is no key of a site.
+    fn targets(tokens: &Tokens) -> Vec<(usize, usize)> {
+        let toks = &tokens.toks;
+        let is = |i: usize, text: &str| toks.get(i).is_some_and(|tok| tok.text == text);
+        // One name of a chain: a kind and a name or an impl header, or `file "P"`.
+        let name = |i: usize| -> Option<usize> {
+            let i = i + usize::from(is(i, "old") || is(i, "new"));
+            let tok = toks.get(i)?;
+            match tok.text.as_str() {
+                "impl" if is(i + 1, "{") => Some(tokens.tree_end[i + 1]),
+                "file" => Some(i + 2),
+                kind if crate::intent::KINDS.contains(&kind) => Some(i + 2),
+                _ => None,
+            }
+        };
+        (0..toks.len())
+            .filter(|i| toks[*i].text == "to")
+            .filter_map(|i| {
+                let first = name(i + 1).or_else(|| (toks.get(i + 1)?.class == Class::Ident).then_some(i + 2))?;
+                let end = std::iter::successors(Some(first), |at| is(*at, "in").then(|| name(at + 1)).flatten()).last()?;
+                Some((i + 1, end))
+            })
+            .collect()
     }
 
     /// True if the `{` at token `i` opens a list of inner statements: of a statement (after its
@@ -143,10 +173,86 @@ impl Narrow<'_> {
             .flat_map(|i| Narrow::words(&toks[i].text).map(str::to_string).collect::<Vec<_>>())
             .collect();
         let texts = range
+            .clone()
             .filter(|i| toks[*i].class == Class::Word && toks[*i].text != "…" && toks[*i].text.starts_with(|c: char| !c.is_alphabetic() && c != '_'))
             .map(|i| toks[i].text.clone())
             .collect();
-        Key { names, texts, item: None }
+        // A run ends at a hole, a `…`, and a doc comment; a `,` is no part of a run, because a
+        // pattern and a site may differ by a `,` at the end of a list.
+        let holes = Narrow::hole_tokens(tokens, range.clone());
+        let stop = |i: &usize| toks[*i].text == "…" || toks[*i].class == Class::Doc || holes.contains(i);
+        let runs = range
+            .collect::<Vec<usize>>()
+            .split(stop)
+            .map(|run| {
+                run.iter()
+                    .filter(|i| toks[**i].text != ",")
+                    .map(|i| toks[*i].text.clone())
+                    .collect::<Vec<_>>()
+            })
+            .filter(|run| !run.is_empty())
+            .collect();
+        Key {
+            names,
+            texts,
+            runs,
+            item: None,
+        }
+    }
+
+    /// The tokens of the holes in a range: `$x`, `$x:kind`, `$..x`, `$..`, `${x}`, and `$$`.
+    fn hole_tokens(tokens: &Tokens, range: std::ops::Range<usize>) -> BTreeSet<usize> {
+        let toks = &tokens.toks;
+        let is = |i: usize, text: &str| toks.get(i).is_some_and(|tok| tok.text == text);
+        let ident = |i: usize| toks.get(i).is_some_and(|tok| tok.class != Class::Punct);
+        range
+            .filter(|i| is(*i, "$"))
+            .flat_map(|i| {
+                let end = if is(i + 1, "{") {
+                    tokens.tree_end[i + 1]
+                } else if is(i + 1, ".") && is(i + 2, ".") {
+                    i + 3 + usize::from(ident(i + 3))
+                } else if ident(i + 1) && is(i + 2, ":") && ident(i + 3) {
+                    i + 4
+                } else {
+                    i + 1 + usize::from(ident(i + 1))
+                };
+                i..end
+            })
+            .collect()
+    }
+
+    /// True if the text holds the tokens of a run in order, with only spaces, comments, and
+    /// `,` between them.
+    fn holds_run(text: &str, run: &[String]) -> bool {
+        let Some((first, rest)) = run.split_first() else {
+            return true;
+        };
+        text.match_indices(first.as_str()).any(|(at, _)| {
+            rest.iter()
+                .try_fold(at + first.len(), |end, tok| {
+                    let next = Narrow::skip(text, end);
+                    text[next..].starts_with(tok.as_str()).then(|| next + tok.len())
+                })
+                .is_some()
+        })
+    }
+
+    /// The first byte at or after `at` that is no space, no comment, and no `,`.
+    fn skip(text: &str, at: usize) -> usize {
+        std::iter::successors(Some(at), |at| {
+            let rest = &text[*at..];
+            let gap = if rest.starts_with("//") {
+                rest.find('\n').unwrap_or(rest.len())
+            } else if rest.starts_with("/*") {
+                rest.find("*/").map_or(rest.len(), |end| end + 2)
+            } else {
+                rest.chars().next().filter(|c| c.is_whitespace() || *c == ',').map_or(0, char::len_utf8)
+            };
+            (gap > 0).then_some(at + gap)
+        })
+        .last()
+        .unwrap_or(at)
     }
 
     /// The text of a string token, with no quotes, or `None`.
@@ -165,6 +271,7 @@ impl Narrow<'_> {
         keys.iter().any(|key| {
             key.names.iter().all(|name| words.contains(name.as_str()))
                 && key.texts.iter().all(|piece| text.contains(piece.as_str()))
+                && key.runs.iter().all(|run| Narrow::holds_run(text, run))
                 && key
                     .item
                     .as_ref()

@@ -176,7 +176,10 @@ fn an_item_that_a_removed_file_has_and_an_added_file_has_is_coarse() {
         intent: "file \"src/a.rs\" => \"src/b.rs\" {}",
     }
     .pairs();
-    assert!(accepted && text.contains("kept src/a.rs:1-3 fn keep -> src/b.rs:1-3 fn keep"), "{text}");
+    assert!(
+        accepted && text.contains("moved with its file src/a.rs:1-3 fn keep -> src/b.rs:1-3 fn keep by 1"),
+        "{text}"
+    );
 }
 
 #[test]

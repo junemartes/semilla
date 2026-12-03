@@ -70,6 +70,8 @@ impl Eval<'_> {
             }
             Op::Text { from, to } => self.text(id, (from, to), ctx),
             Op::ChangeFile(path) => self.change_file(path),
+            Op::MoveFile { from, to, changed, inner } => self.move_file((from, to, *changed), inner),
+            Op::MoveFolder { from, .. } => self.move_folder(id, from),
             Op::Rename { kind, from, to } => self.rename(id, (kind.as_deref(), from, to), ctx),
             Op::Comment { from, to } => self.comment(id, (from, to), ctx),
             Op::MoveComment { from, at, line } => self.move_comment(id, (from, at, *line), ctx),

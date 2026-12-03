@@ -12,8 +12,10 @@ for the writer.
 ```
 file    := entry*
 entry   := "step" STRING "{" entry* "}"
-         | "file" STRING ("," STRING)* ("=>" STRING)? "{" entry* "}"
-         | "in" TARGET "{" entry* "}"
+         | "file" STRING ("," STRING)* "{" entry* "}"
+         | "file" STRING "=>" STRING ("{" entry* "}" | "changed")?      (a statement)
+         | "folder" STRING "=>" STRING                                 (a statement)
+         | "in" TARGET ("in" (TARGET | "file" STRING))* "{" entry* "}"
          | stmt ";"?
 TARGET  := KIND NAME | "impl" "{" HEADER "}"      KIND := fn struct enum union trait mod const static type macro
 SCOPED  := TARGET ("in" (TARGET | "file" STRING))*   (an `in TARGET {` on a later line than the name of `remove`, `replace`, `doc`, a copy, or an extract starts an entry)
@@ -732,3 +734,42 @@ Worse, or lost:
   form to try is then the statement with a hole for each equal element (`$keep1` on the two
   sides, at the first occurrence of its text when the text occurs as many times on each side);
   the tool shows it only when the check accepts it. Doc lines are a `doc` statement.
+
+## Part 11
+
+- **A file that moves is a statement:** `file "A" => "B"` has a number, like each statement. It
+  is true when the old tree has A and the new tree has B. A Rust file takes inner statements in
+  `{ … }`; they apply in the file and name its items by their old names. A file that is not Rust
+  takes no statement; `file "A" => "B" changed` gives it the bytes of B. The DIFFERS answer for a
+  file that the new tree does not have proposes this form, and the check reads it.
+- **A folder that moves:** `folder "A" => "B"` gives each old file under A the same path under B,
+  Rust or not. A file that `remove file` names, or that a `file "A/x" => …` statement moves, is
+  not part of it. It is true when the old tree has a file under A that it moves and each such file
+  has its partner in the new tree; else the answer names the first file with no partner. A file in
+  the folder keeps its own statements (`file "P" { … }`, `file "P" changed`): P is its old path or
+  its new path. A path names the old file of that path first.
+- **A unit is kept only at its place.** In a file that a file move or a folder move moves, a unit
+  whose tokens and comments are equal is `moved with its file by N` (kind `moved`, the field
+  `with_file` of `Pair`), with the statement N of the move; a unit that changes keeps its own
+  statements. So each body of a moved file lies in a pair with a statement. `pairs` prints a run
+  of such units under the same two parents as one line `moved with its file xK … by N`. The
+  measure gives their count on a line of its own (`K units move only with their file`), not in
+  `moved`. The review view shows no lines for them: the statement of the move is its own line.
+- **A new file that a statement names starts empty:** a `file "P"` entry, `in file "P"` after a
+  target (`move … to fn p in file "P"`, an extract, a copy), and `doc file "P"` give a new Rust file
+  P of the new tree an empty old text, as `move … to file "P"` does. The statements fill it, and an
+  `add` there takes its place from the new tree. `add file "P"` with no body still takes the whole
+  file and conflicts with a move into P.
+- **An `in` entry takes the chain of a target:** `in fn f in impl { T } { … }` (also `in file
+  "P"`); the scopes narrow from the outermost.
+- **The files that a check reads, with stronger keys:** a key of a pattern also holds its runs: the
+  tokens between two holes (or a `…`, or a doc comment), with no `,`. A file holds a run when its
+  text has the tokens in order with only spaces, comments, and `,` between them. A site of the
+  pattern holds each run, so a file with a site holds its key. The target of a move or a copy
+  (the names after `to`, with their `in` scopes) is an item of the new tree, so it gives no key. A
+  Rust file whose result bytes equal the new bytes is equal with no parse, and the map of the pairs
+  takes each source that the apply parsed from the same text.
+- **Messages:** a target prints as a statement writes it (`add impl { P }`, not `add impl P`), and a
+  chain prints in the order of the statement (`fn h in impl { S } in mod m`). An `add` whose node
+  lies inside a node that a different statement adds whole names the rule and its own node. A test
+  parses each form in backticks of the answers of its cases.

@@ -51,6 +51,9 @@ pub(crate) struct Record {
     pub(crate) changed: bool,
     /// For a changed pair: true when tokens outside its child elements change.
     pub(crate) own: bool,
+    /// For a moved pair that only moves with its file: the statement that moves the file
+    /// (`file "A" => "B"`, `folder`).
+    pub(crate) with_file: Option<usize>,
 }
 
 /// A unit of one statement whose old side and new side have elements with equal tokens.
@@ -78,13 +81,16 @@ pub(crate) struct Pairs {
     pub(crate) small: Vec<(At, At)>,
     /// The children that a move or a copy takes out of their parent, for the second pass.
     pending: (Vec<At>, Vec<At>),
+    /// The statement of each old file that a file move or a folder move renames.
+    file_moves: BTreeMap<String, usize>,
 }
 
 /// A pair of parents: the old file and parent, the new file and parent.
 type Parents = ((String, Option<usize>), (String, Option<usize>));
 
 impl Pairs {
-    pub(crate) fn build(map: Map, renames: &BTreeMap<String, String>) -> Pairs {
+    /// The pairs of a token map, with the new path and the statement of each moved file.
+    pub(crate) fn build(map: Map, (renames, file_moves): (&BTreeMap<String, String>, &BTreeMap<String, usize>)) -> Pairs {
         let old_els = map.old.iter().map(|(path, src)| (path.clone(), Els::of(src))).collect();
         let new_els = map.new.iter().map(|(path, src)| (path.clone(), Els::of(src))).collect();
         let mut pairs = Pairs {
@@ -95,6 +101,7 @@ impl Pairs {
             coarse: Vec::new(),
             small: Vec::new(),
             pending: (Vec::new(), Vec::new()),
+            file_moves: file_moves.clone(),
         };
         let olds: Vec<String> = pairs.old_els.keys().cloned().collect();
         let news: Vec<String> = pairs.new_els.keys().cloned().collect();
@@ -322,13 +329,21 @@ impl Pairs {
         let moved = self
             .carry(&f)
             .filter(|carry| matches!(carry, Carry::Move(_)) && self.carry_root(&f, *np, *carry));
+        // A unit is kept only at its place: in a file that a statement moves, an equal unit
+        // moves with its file by that statement.
+        let with_file = (moved.is_none() && same && o.0 != f.0)
+            .then(|| self.file_moves.get(&o.0).copied())
+            .flatten();
         let kind = match (moved, same) {
             (Some(_), _) => Kind::Moved,
+            (None, true) if with_file.is_some() => Kind::Moved,
             (None, true) => Kind::Kept,
             (None, false) => Kind::Changed,
         };
         let own = !same && self.own_change(&o, &f);
         let mut record = Record::of(kind, (vec![o.clone()], vec![f.clone()]), stmts);
+        record.stmts.extend(with_file);
+        record.with_file = with_file;
         record.changed = !same;
         record.own = own;
         self.records.push(record);
@@ -643,6 +658,7 @@ impl Record {
             stmts,
             changed: false,
             own: false,
+            with_file: None,
         }
     }
 }

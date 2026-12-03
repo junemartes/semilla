@@ -25,6 +25,8 @@ impl FileDiff {
     /// A text that names the first difference of `result` against `new`.
     pub(crate) fn of(path: &str, result: Option<&String>, new: Option<&String>) -> Option<String> {
         match (result, new) {
+            // Equal bytes are equal tokens and comments: no parse is necessary.
+            (Some(result), Some(new)) if result == new => None,
             (Some(result), Some(new)) if FileDiff::is_rust(path) => FileDiff::rust(result, new),
             (Some(result), Some(new)) => {
                 (result != new).then(|| format!("the file is not Rust code and its bytes differ: name it with `file \"{path}\" changed`"))

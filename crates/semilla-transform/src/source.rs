@@ -62,6 +62,7 @@ impl HoleKind {
 }
 
 /// A parsed text. A text with a parse error still has its tokens and its tree.
+#[derive(Clone, Debug)]
 pub(crate) struct Source {
     pub(crate) tokens: Tokens,
     pub(crate) root: SyntaxNode,

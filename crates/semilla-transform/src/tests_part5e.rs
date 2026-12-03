@@ -162,7 +162,7 @@ fn the_target_of_a_move_with_twins_is_named_with_its_scope() {
     };
     case("in impl { S } { move fn g to impl { S } in mod m }\nin mod m { add impl { S } }").equal();
     case("in impl { S } { move fn g to impl { S } }\nin mod m { add impl { S } }")
-        .not_equal("the new tree has 2 items `impl S`; one is needed: name its scope with `in KIND NAME` or `in file \"P\"` after the target");
+        .not_equal("the new tree has 2 items `impl { S }`; one is needed: name its scope with `in KIND NAME` or `in file \"P\"` after the target");
 }
 
 #[test]

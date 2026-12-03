@@ -121,7 +121,7 @@ impl Checker<'_> {
             entries: &entries,
         }
         .map();
-        let pairs = Pairs::build(map, &outcome.renames);
+        let pairs = Pairs::build(map, (&outcome.renames, &outcome.file_moves));
         let (pairs, part) = if equal { (Some(pairs), None) } else { (None, Some(pairs)) };
         let checked = Checked {
             text,

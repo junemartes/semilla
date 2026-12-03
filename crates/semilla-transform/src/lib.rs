@@ -11,6 +11,7 @@ mod edits;
 mod elems;
 mod eval;
 mod extract;
+mod filemoves;
 mod files;
 mod inlet;
 mod intent;
@@ -59,6 +60,8 @@ mod tests_order;
 mod tests_pairs;
 #[cfg(test)]
 mod tests_part10;
+#[cfg(test)]
+mod tests_part11;
 #[cfg(test)]
 mod tests_part5b;
 #[cfg(test)]

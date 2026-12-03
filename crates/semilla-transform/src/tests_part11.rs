@@ -1,0 +1,229 @@
+//! The tests of the files and the folders that move, the targets in a new file, and the
+//! scope chain of an `in` entry.
+
+use crate::tests::Case;
+use crate::tests_map::Tree;
+
+const LIB: (&str, &str) = ("src/lib.rs", "pub fn a() {}\n");
+
+#[test]
+fn a_file_that_is_not_rust_gets_a_new_path() {
+    let moved = |intent| Tree {
+        old: &[LIB, ("a/G.md", "# G\n")],
+        new: &[LIB, ("b/G.md", "# G\n")],
+        intent,
+    };
+    moved("file \"a/G.md\" => \"b/G.md\"").equal();
+    moved("file \"a/G.md\" => \"b/G.md\" { }").equal();
+    // Controls: statements in a file that is not Rust, and a path that the new tree does not have.
+    moved("file \"a/G.md\" => \"b/G.md\" { text \"G\" => \"H\" }").not_equal("is not Rust code, so it takes no statements");
+    moved("file \"a/G.md\" => \"c/G.md\"").not_equal("the new tree must have \"c/G.md\"");
+    let changed = |intent| Tree {
+        old: &[LIB, ("a/G.md", "# G\n")],
+        new: &[LIB, ("b/G.md", "# G two\n")],
+        intent,
+    };
+    changed("file \"a/G.md\" => \"b/G.md\" changed").equal();
+    changed("file \"a/G.md\" => \"b/G.md\"").not_equal("its bytes differ");
+}
+
+const FOLDER_OLD: &[(&str, &str)] = &[
+    ("a/src/lib.rs", "mod m;\npub fn f() {}\n"),
+    ("a/src/m.rs", "pub fn g() -> u8 {\n    1\n}\n"),
+    ("a/README.md", "# A\n"),
+];
+const FOLDER_NEW: &[(&str, &str)] = &[
+    ("b/src/lib.rs", "mod m;\npub fn f() {}\n"),
+    ("b/src/m.rs", "pub fn g() -> u8 {\n    2\n}\n"),
+    ("b/README.md", "# A\n"),
+];
+
+#[test]
+fn a_folder_moves_and_a_file_in_it_keeps_its_statements() {
+    let case = |intent| Tree {
+        old: FOLDER_OLD,
+        new: FOLDER_NEW,
+        intent,
+    };
+    case("folder \"a\" => \"b\"\nfile \"a/src/m.rs\" { replace { 1 } => { 2 } }").equal();
+    case("folder \"a\" => \"b\"\nfile \"b/src/m.rs\" { replace { 1 } => { 2 } }").equal();
+    let pairs = case("folder \"a\" => \"b\"\nfile \"a/src/m.rs\" { replace { 1 } => { 2 } }").pairs();
+    assert!(
+        pairs.contains("moved with its file x2 a/src/lib.rs:1-2 mod m … fn f -> b/src/lib.rs:1-2 mod m … fn f by 1"),
+        "{pairs}"
+    );
+    assert!(
+        pairs.contains("changed (in parts) a/src/m.rs:1-3 fn g -> b/src/m.rs:1-3 fn g by 2"),
+        "{pairs}"
+    );
+    assert!(pairs.contains("2 units move only with their file"), "{pairs}");
+    // Controls: the changed file with no statement, and a folder with no file.
+    case("folder \"a\" => \"b\"").not_equal("DIFFERS");
+    case("folder \"c\" => \"b\"\nfolder \"a\" => \"b\"\nfile \"a/src/m.rs\" { replace { 1 } => { 2 } }")
+        .not_equal("the old tree has no file under \"c\"");
+}
+
+#[test]
+fn a_folder_move_is_true_only_when_each_file_has_its_partner() {
+    let case = |intent| Tree {
+        old: &[("a/src/lib.rs", "pub fn f() {}\n"), ("a/NOTES.md", "x\n")],
+        new: &[("b/src/lib.rs", "pub fn f() {}\n")],
+        intent,
+    };
+    case("folder \"a\" => \"b\"").not_equal("1 of 2 files under \"a\" have no partner in the new tree: \"a/NOTES.md\"");
+    case("folder \"a\" => \"b\"\nremove file \"a/NOTES.md\"").equal();
+}
+
+const NEW_FILE_OLD: (&str, &str) = ("src/lib.rs", "mod n;\nfn f() {\n    let a = 1;\n    let b = 2;\n}\n");
+
+#[test]
+fn a_target_in_a_new_file_needs_no_add_file() {
+    let case = |new, intent| Tree {
+        old: &[NEW_FILE_OLD],
+        new,
+        intent,
+    };
+    let moved: &[(&str, &str)] = &[
+        ("src/lib.rs", "mod n;\nfn f() {\n    let a = 1;\n}\n"),
+        ("src/n.rs", "//! The part n.\n\npub fn p() {\n    let b = 2;\n}\n"),
+    ];
+    case(
+        moved,
+        "in file \"src/n.rs\" { add fn p }\nmove { let b = 2; } to fn p in file \"src/n.rs\"\ndoc file \"src/n.rs\"",
+    )
+    .equal();
+    case(
+        moved,
+        "add file \"src/n.rs\" { add fn p }\nmove { let b = 2; } to fn p in file \"src/n.rs\"\ndoc file \"src/n.rs\"",
+    )
+    .equal();
+    // Control: the doc lines of the new file need a statement.
+    case(
+        moved,
+        "in file \"src/n.rs\" { add fn p }\nmove { let b = 2; } to fn p in file \"src/n.rs\"",
+    )
+    .not_equal("DIFFERS");
+    let extracted: &[(&str, &str)] = &[
+        ("src/lib.rs", "mod n;\nfn f() {\n    let a = 1;\n    n::p();\n}\n"),
+        ("src/n.rs", "pub fn p() {\n    let b = 2;\n}\n"),
+    ];
+    case(extracted, "move { let b = 2; } => { n::p(); } to fn p in file \"src/n.rs\"").equal();
+    case(extracted, "move { let b = 2; } => { n::p(); } to fn q in file \"src/n.rs\"").not_equal("FALSE");
+}
+
+#[test]
+fn an_in_entry_takes_a_chain_of_scopes() {
+    let case = |intent| Case {
+        old: "struct S;\nstruct T;\n\nimpl S {\n    fn f() -> u8 {\n        1\n    }\n}\n\nimpl T {\n    fn f() -> u8 {\n        1\n    }\n}\n",
+        new: "struct S;\nstruct T;\n\nimpl S {\n    fn f() -> u8 {\n        2\n    }\n}\n\nimpl T {\n    fn f() -> u8 {\n        1\n    }\n}\n",
+        intent,
+    };
+    case("in fn f in impl { S } { replace { 1 } => { 2 } }").equal();
+    case("in fn f in impl { S } in file \"src/lib.rs\" { replace { 1 } => { 2 } }").equal();
+    // Controls: the chain names the other impl, and a scope with no chain fits two items.
+    case("in fn f in impl { T } { replace { 1 } => { 2 } }").not_equal("DIFFERS");
+    case("in fn f { replace { 1 } => { 2 } }").not_equal("FALSE");
+}
+
+/// The files that a check reads, by their paths.
+struct Read {
+    files: &'static [(&'static str, &'static str)],
+    intent: &'static str,
+}
+
+impl Read {
+    fn paths(&self) -> Vec<String> {
+        let mut files = crate::files::Files::default();
+        files
+            .texts
+            .extend(self.files.iter().map(|(path, text)| ((*path).to_string(), (*text).to_string())));
+        let (old, _) = crate::narrow::Narrow {
+            old: &files,
+            new: &files,
+            text: self.intent,
+        }
+        .files();
+        old.texts.into_keys().collect()
+    }
+}
+
+/// A key holds the runs of adjacent tokens of its pattern: a file with each name of the
+/// pattern at other places is not read; spaces, comments, and a `,` between the tokens do not
+/// count. The target of a move is no key.
+#[test]
+fn a_file_is_read_only_when_it_holds_the_runs_of_a_pattern() {
+    let files: &[(&str, &str)] = &[
+        ("src/a.rs", "fn a(s: &S) {\n    s.printed(1);\n}\n"),
+        ("src/b.rs", "fn printed() {}\nfn b(s: &S) {\n    s.other(1);\n}\n"),
+        ("src/c.rs", "fn c(s: &S) {\n    s /* why */ . printed(\n        1,\n    );\n}\n"),
+        ("src/d.rs", "fn p() {}\n"),
+    ];
+    let read = Read {
+        files,
+        intent: "rewrite { s.printed($a) } => { s.printed($a)? }",
+    };
+    assert_eq!(read.paths(), ["src/a.rs", "src/c.rs"]);
+    let moved = Read {
+        files,
+        intent: "move { s.other(1); } to fn p in file \"src/d.rs\"",
+    };
+    assert_eq!(moved.paths(), ["src/b.rs", "src/d.rs"]);
+    // Controls: a hole between two runs, and a `…` run.
+    let holes = Read {
+        files,
+        intent: "rewrite { $s.printed($..a) } => { 1 }",
+    };
+    assert_eq!(holes.paths(), ["src/a.rs", "src/c.rs"]);
+    let item = Read {
+        files,
+        intent: "remove fn printed",
+    };
+    assert_eq!(item.paths(), ["src/b.rs"]);
+}
+
+/// Each form in backticks that an answer shows, and that starts with the word of a statement,
+/// parses with no error. A template with a word in capitals (`in KIND NAME`) is no form.
+fn forms_parse(text: &str) {
+    let words = [
+        "add ", "remove ", "replace ", "rewrite ", "move ", "doc ", "folder ", "wrap ", "copy ", "inline ",
+    ];
+    let template = |form: &str| {
+        form.split(|c: char| !c.is_alphanumeric())
+            .any(|word| word.len() > 2 && word.chars().all(|c| c.is_ascii_uppercase()))
+    };
+    let forms = text
+        .split('`')
+        .skip(1)
+        .step_by(2)
+        .filter(|form| words.iter().any(|word| form.starts_with(word)) && !template(form));
+    for form in forms {
+        let entries = crate::intent::Parser::parse(form);
+        let error = entries.iter().find(|entry| matches!(entry, crate::intent::Entry::Error { .. }));
+        assert!(error.is_none(), "the form `{form}` of this answer does not parse: {error:?}\n{text}");
+    }
+}
+
+#[test]
+fn each_form_that_an_answer_shows_parses() {
+    let moved = |intent| Case {
+        old: "pub struct S;\npub struct P;\n\nimpl S {\n    fn g() {}\n}\n",
+        new: "pub struct S;\npub struct P;\n\nimpl S {}\n\nimpl P {\n    fn g() {}\n}\n",
+        intent,
+    };
+    let (text, _) = moved("in impl { S } { move fn g to impl { P } }").check();
+    assert!(text.contains("write `add impl { P }`"), "{text}");
+    forms_parse(&text);
+    moved("in impl { S } { move fn g to impl { P } }\nadd impl { P }").equal();
+    // The chain of a target in the order of the statement, and an `add` inside an added item.
+    let chain = |intent| Case {
+        old: "pub struct S;\n\nimpl S {\n    fn g() {}\n}\n\nmod m {\n    pub struct S;\n}\n",
+        new: "pub struct S;\n\nimpl S {}\n\nmod m {\n    pub struct S;\n\n    impl S {\n        fn g() {}\n    }\n}\n",
+        intent,
+    };
+    let (text, _) = chain("in impl { S } { move fn g to fn h in impl { S } in mod m }\nin mod m { add impl { S } }").check();
+    assert!(text.contains("the new tree has 0 items `fn h in impl { S } in mod m`"), "{text}");
+    forms_parse(&text);
+    let (text, _) = chain("in impl { S } { remove fn g }\nin mod m { add impl { S }\nadd { fn g() {} } after { pub struct S; } }").check();
+    assert!(text.contains("lies inside the node of new line 8 that statement 2 adds whole"), "{text}");
+    forms_parse(&text);
+}

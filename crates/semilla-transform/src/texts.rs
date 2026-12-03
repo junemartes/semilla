@@ -265,12 +265,14 @@ impl Eval<'_> {
         if FileDiff::is_rust(path) {
             return Err(format!("\"{path}\" is a Rust file: its statements explain its tree"));
         }
-        if !self.trees.old_files.contains(path) || !self.trees.new_files.contains(path) {
+        let old = self.trees.old_path(path);
+        let new = self.trees.renames.get(old).map_or(old, String::as_str);
+        if !self.trees.old_files.contains(old) || !self.trees.new_files.contains(new) {
             return Err(format!(
                 "`file \"{path}\" changed`: the old tree and the new tree must both have the file"
             ));
         }
-        self.file_ops.push(FileOp::Change(path.to_string()));
+        self.file_ops.push(FileOp::Change(new.to_string()));
         Ok((Vec::new(), vec![(path.to_string(), 1)]))
     }
 

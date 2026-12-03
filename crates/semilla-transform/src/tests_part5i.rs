@@ -63,7 +63,7 @@ fn the_target_of_a_move_takes_a_file_scope() {
     };
     tree("move fn f to impl { S } in file \"src/b.rs\"").equal();
     tree("move fn f in file \"src/a.rs\" to impl { S } in file \"src/b.rs\"").equal();
-    tree("move fn f to impl { S }").not_equal("the new tree has 2 items `impl S`");
+    tree("move fn f to impl { S }").not_equal("the new tree has 2 items `impl { S }`");
     tree("move fn f to impl { S } in file \"src/a.rs\"").not_equal("move: FALSE");
     tree("move fn f to impl { S } in file \"src/c.rs\"").not_equal("move: FALSE");
 }

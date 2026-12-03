@@ -43,6 +43,7 @@ impl<'a> Plan<'a> {
             .iter()
             .map(|record| {
                 let hidden = record.kind == Kind::Kept
+                    || record.with_file.is_some()
                     || (record.kind == Kind::Changed && !record.own)
                     || (record.kind == Kind::Added && record.new.iter().all(|at| carried.contains(at)));
                 (!hidden).then(|| Plan::stmts_of(pairs, record))

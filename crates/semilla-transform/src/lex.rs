@@ -45,7 +45,7 @@ pub(crate) struct Comment {
 }
 
 /// The tokens and the plain comments of a text, with the pairs of the delimiters.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct Tokens {
     pub(crate) text: String,
     pub(crate) toks: Vec<Tok>,
