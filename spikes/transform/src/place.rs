@@ -331,6 +331,7 @@ impl Eval<'_> {
             kind: item.kind.to_string(),
             name: item.name.clone(),
             within: Vec::new(),
+            pick: crate::renames::Pick::Any,
         };
         if self.moved(&name) {
             return None;
@@ -456,7 +457,11 @@ impl Eval<'_> {
             .or_else(|| nexts.first().and_then(before))
             .or_else(|| prevs.iter().skip(1).find_map(after))
             .or_else(|| nexts.iter().skip(1).find_map(before));
-        found.or_else(|| Eval::empty_list(place, new, &list).map(|point| (point, None))).ok_or_else(|| {
+        let alone = prevs.is_empty() && nexts.is_empty();
+        found
+            .or_else(|| Eval::empty_list(place, new, &list).map(|point| (point, None)))
+            .or_else(|| self.open_list(place, new, (&list, alone)).map(|point| (point, None)))
+            .ok_or_else(|| {
             let show = |elem: Option<&&(usize, usize, SyntaxKind)>| {
                 elem.map_or("none".to_string(), |(a, b, _)| format!("`{}` (new line {})", new.tokens.short(*a, *b, 6), new.tokens.line(new.tokens.bytes(*a, *a).0)))
             };
@@ -565,7 +570,7 @@ impl Eval<'_> {
     /// scope; else the item of the same kind and name, or the one node of the same kind with
     /// equal tokens; else the node at the same index among the children of the same kind of
     /// the old partner of its parent, when the two parents have as many such children.
-    fn old_partner(&self, place: &Place, new: &Source, node: &semilla_syntax::rs::SyntaxNode) -> Option<(usize, usize)> {
+    pub(crate) fn old_partner(&self, place: &Place, new: &Source, node: &semilla_syntax::rs::SyntaxNode) -> Option<(usize, usize)> {
         let old = self.old_src(place);
         let range = new.tok_range(&NodeOrToken::Node(node.clone()));
         if place.new.is_some_and(|scope| scope.owned && (scope.lo, scope.hi) == range) {
@@ -614,6 +619,7 @@ impl Eval<'_> {
                 kind: item.kind.to_string(),
                 name: item.name.clone(),
                 within: Vec::new(),
+                pick: crate::renames::Pick::Any,
             };
             let found = Eval::items(to, scope, &name);
             return (found.len() == 1).then(|| (found[0].lo, found[0].hi));

@@ -631,3 +631,45 @@ Worse, or lost:
 - Not built: the scopes of a renamed item (`old`/`new`), a move into code that an `add` adds
   (form 4), point 8, group 3. Not reproduced: the `add` before the first item with two equal
   places in the message, the move after the tail expression.
+
+## Part 7
+
+- **A move into new code:** a move into an old item first makes a slot: the node of the moved
+  code in the new tree. When a different statement writes the new node around the slot (an
+  `add` whose text comes from the new tree, or the NEW of a `wrap`), the slot is cut out of
+  that text and the move fills it (`fill_slots`, as for `add trait B` with `move fn g to trait
+  B`). With no such statement, the move keeps its place among the old neighbors, or its old
+  message. This holds for statements, a closure body, the elements of an array or a call, and
+  a condition in the NEW of a `wrap`, at each depth. The NEW of a `wrap` takes the text of the
+  new tree before its `…` only when a move fills a slot there; the comments above the wrapped
+  code stay with the old code. A move out of code that a different statement removes still
+  exports its code. A round of the compose whose live import is not known yet does not judge
+  the parse (the next round has it). `pairs` gives the moved statement as `moved`, statement
+  with statement.
+- **An `add` into an empty list:** an added node with no neighbor in the new list, or in a list
+  whose old partner is empty, goes after the open bracket of the old partner of the list
+  (`fn new() {}` takes `let m = …;`). More added nodes there take the order of the new tree.
+- **The scopes of a renamed item:** a scope and a `doc` name an item of the old tree by its old
+  name. Its new side is the item of the name that a `rename` with the kind gives it (`rename fn
+  new => with_seed`), not a new item that takes the old name. `in old fn new` and `doc old fn
+  new` say this explicitly. `in new fn new` is an error: the text of an added item comes from
+  the new tree, so no statement in it changes it. A scope or an item by its new name gets the
+  hint "name the old item by its old name". Only a rename with a kind counts: a plain rename can
+  be the rename of a local name, and with plain renames one closed file lost its `remove fn`
+  (the new side of the removed fn became an other item).
+  The brief asks for an error when a name means two items and has no word; the tool does not
+  give it, because the old meaning is the only one that has old code, and the error broke the
+  accepted form `in fn level { rename … }` with `add fn level` (part 5, A2).
+- **A moved item and its docs:** the site of a moved item holds the docs above it, so an inner
+  `doc` and `text` find them; a scope inside a move or a copy can name the moved item itself,
+  by its old or its new name.
+- **Doc forms:** `doc variant A`, `doc field f` (with scopes: `doc field f in struct S`), and
+  `doc file "P"` (the `//!` lines at the top of a crate or module root file) pair their doc
+  lines as `doc fn x` does. A `text` with a line break fits a run of comment lines with one
+  marker on adjacent lines: the break stands for the end of a line and the marker and spaces of
+  the next line; in TO it becomes that old text. `move comment "PART" to before { … }` takes the
+  one plain comment that holds PART, whole, to the anchor. A doc line moves with `move { /// … }`;
+  `comment "PART" => "/// …"` makes a plain comment a doc.
+- Not built: an expression into a new `let` (the inverse of `inline let`) and a copy of an
+  expression or a run of statements; a scope by the `cfg` text of twin items; point 8 of the
+  part 5n brief.

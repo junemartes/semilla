@@ -4,10 +4,13 @@
 use crate::check::FileDiff;
 use crate::edits::{Edit, Part};
 use crate::eval::{Done, Eval, FileOp, SiteLine};
-use crate::intent::ScopeName;
+use crate::intent::{Anchor, Block, ScopeName};
 use crate::lex::Class;
 use crate::ops::Found;
 use crate::scope::Place;
+
+/// The place index and the byte range of each plain comment that a statement names.
+type CommentHits = Vec<(usize, (usize, usize))>;
 
 impl Eval<'_> {
     /// `text "A" => "B"`: each `A` in a plain comment or a doc comment of the scope becomes `B`.
@@ -15,10 +18,21 @@ impl Eval<'_> {
         if from.is_empty() {
             return Err("`text \"\" => …` needs a text to find".to_string());
         }
-        let mut hits: Vec<(usize, usize)> = ctx
+        // A text over more than one line fits a run of comment lines (see `line_hits`).
+        let mut hits: Vec<(usize, (usize, usize, String))> = ctx
             .iter()
             .enumerate()
-            .flat_map(|(k, place)| self.text_hits(place, from).into_iter().map(move |at| (k, at)))
+            .flat_map(|(k, place)| {
+                let hits = if from.contains('\n') {
+                    self.line_hits(place, (from, to))
+                } else {
+                    self.text_hits(place, from)
+                        .into_iter()
+                        .map(|at| (at, at + from.len(), to.clone()))
+                        .collect()
+                };
+                hits.into_iter().map(move |hit| (k, hit))
+            })
             .collect();
         hits.sort_unstable();
         if hits.is_empty() {
@@ -26,12 +40,12 @@ impl Eval<'_> {
         }
         let edits = hits
             .iter()
-            .map(|(k, at)| Edit {
+            .map(|(k, (start, end, text))| Edit {
                 file: ctx[*k].file.clone(),
-                start: *at,
-                end: at + from.len(),
+                start: *start,
+                end: *end,
                 stmt: id,
-                parts: vec![Part::Text(to.clone())],
+                parts: vec![Part::Text(text.clone())],
                 order: None,
                 origin: None,
                 claim: None,
@@ -39,7 +53,7 @@ impl Eval<'_> {
             .collect();
         let sites: Vec<SiteLine> = hits
             .iter()
-            .map(|(k, at)| (ctx[*k].file.clone(), self.old_src(&ctx[*k]).tokens.line(*at)))
+            .map(|(k, (at, _, _))| (ctx[*k].file.clone(), self.old_src(&ctx[*k]).tokens.line(*at)))
             .collect();
         Ok((edits, sites))
     }
@@ -64,6 +78,146 @@ impl Eval<'_> {
                     .collect::<Vec<_>>()
             })
             .collect()
+    }
+
+    /// The edits of a text with line breaks in the runs of comment lines of a place: a run
+    /// is a series of doc comments of one kind (`///` or `//!`) on adjacent lines, or the
+    /// lines of one plain comment. A line break of FROM is the end of one line and the marker
+    /// and the spaces at the start of the next one; in TO it becomes the same old text. The
+    /// old byte range and the new text of each fit.
+    fn line_hits(&self, place: &Place, (from, to): (&str, &str)) -> Vec<(usize, usize, String)> {
+        let src = self.old_src(place);
+        let (start, end) = place.old.outer;
+        let text = &src.tokens.text;
+        Eval::comment_runs(src)
+            .into_iter()
+            .filter(|run| run.first().is_some_and(|line| line.0 >= start) && run.last().is_some_and(|line| line.1 <= end))
+            .flat_map(|run| {
+                let joined: Vec<&str> = run.iter().map(|(lo, hi)| &text[*lo..*hi]).collect();
+                let joined = joined.join("\n");
+                // The start of each line in the joined text: each line adds its length and one break.
+                let starts: Vec<usize> = run
+                    .iter()
+                    .scan(0, |at, (lo, hi)| {
+                        let start = *at;
+                        *at += hi - lo + 1;
+                        Some(start)
+                    })
+                    .collect();
+                let byte = |at: usize| {
+                    let line = starts.partition_point(|start| *start <= at) - 1;
+                    (line, run[line].0 + at - starts[line])
+                };
+                let hits: Vec<(usize, usize, String)> = joined
+                    .match_indices(from)
+                    .filter_map(|(at, _)| {
+                        let ((line, lo), (_, hi)) = (byte(at), byte(at + from.len()));
+                        let gap = text.get(run[line].1..run.get(line + 1)?.0)?;
+                        Some((lo, hi, to.replace('\n', gap)))
+                    })
+                    .collect();
+                hits
+            })
+            .collect()
+    }
+
+    /// The runs of comment lines of a source: the lines with one marker (`///`, `//!`, or
+    /// `//`) on adjacent lines. Each line is the byte range of its text after the marker and
+    /// its spaces.
+    fn comment_runs(src: &crate::source::Source) -> Vec<Vec<(usize, usize)>> {
+        let text = &src.tokens.text;
+        let docs = src
+            .tokens
+            .toks
+            .iter()
+            .filter(|tok| tok.class == Class::Doc)
+            .map(|tok| (tok.start, tok.end));
+        let plain = src.tokens.comments.iter().flat_map(|comment| {
+            comment.text.split_inclusive('\n').scan(comment.start, |at, line| {
+                let lo = *at;
+                *at += line.len();
+                Some((lo + line.len() - line.trim_start().len(), lo + line.trim_end().len()))
+            })
+        });
+        let mut lines: Vec<(usize, usize, &str)> = docs
+            .chain(plain)
+            .filter_map(|(lo, hi)| {
+                let line = text.get(lo..hi)?;
+                let marker = line.len() - line.trim_start_matches('/').trim_start_matches('!').len();
+                (marker >= 2).then(|| (lo, hi, &line[..marker]))
+            })
+            .collect();
+        lines.sort_unstable();
+        let next = |a: &(usize, usize, &str), b: &(usize, usize, &str)| {
+            a.2 == b.2
+                && text
+                    .get(a.1..b.0)
+                    .is_some_and(|gap| gap.trim().is_empty() && gap.matches('\n').count() == 1)
+        };
+        let body = |(lo, hi, marker): &(usize, usize, &str)| {
+            let rest = &text[lo + marker.len()..*hi];
+            (hi - rest.trim_start().len(), lo + text[*lo..*hi].trim_end().len())
+        };
+        lines.chunk_by(|a, b| next(a, b)).map(|run| run.iter().map(body).collect()).collect()
+    }
+
+    pub(crate) fn comment(&self, id: usize, (from, to): (&String, &String), ctx: &[Place]) -> Result<Done, String> {
+        let hits = self.comment_hits(from, ctx)?;
+        let edits = hits
+            .iter()
+            .map(|(k, range)| Edit {
+                parts: vec![Part::Text(to.clone())],
+                ..Eval::cut(&ctx[*k], *range, id)
+            })
+            .collect();
+        let sites = hits
+            .iter()
+            .map(|(k, range)| (ctx[*k].file.clone(), self.old_src(&ctx[*k]).tokens.line(range.0)))
+            .collect();
+        Ok((edits, sites))
+    }
+
+    /// `move comment "PART" to ANCHOR`: the one plain comment that holds PART leaves its
+    /// place, and its whole text goes to the anchor as with `add comment`.
+    pub(crate) fn move_comment(&mut self, id: usize, (from, at, line): (&String, &Anchor, usize), ctx: &[Place]) -> Result<Done, String> {
+        let hits = self.comment_hits(from, ctx)?;
+        let [(k, (lo, hi))] = hits.as_slice() else {
+            return Err(format!("{} plain comments hold the text \"{from}\"; one is needed", hits.len()));
+        };
+        let place = &ctx[*k];
+        let text = self.old_src(place).tokens.text[*lo..*hi].to_string();
+        let new = Block {
+            text: format!("{text}\n"),
+            line,
+        };
+        let (mut edits, mut sites) = self.add(id, &new, Some(at), ctx)?;
+        edits.push(Edit {
+            parts: vec![Part::Text(String::new())],
+            ..Eval::cut(place, (*lo, *hi), id)
+        });
+        sites.insert(0, (place.file.clone(), self.old_src(place).tokens.line(*lo)));
+        Ok((edits, sites))
+    }
+
+    /// The place index and the byte range of each plain comment of the scope that holds `from`.
+    fn comment_hits(&self, from: &str, ctx: &[Place]) -> Result<CommentHits, String> {
+        let hits: CommentHits = ctx
+            .iter()
+            .enumerate()
+            .flat_map(|(k, place)| {
+                let src = self.old_src(place);
+                let (start, end) = place.old.outer;
+                src.tokens
+                    .comment_units()
+                    .into_iter()
+                    .filter(move |(lo, hi)| *lo >= start && *hi <= end && src.tokens.text[*lo..*hi].contains(from))
+                    .map(move |unit| (k, unit))
+            })
+            .collect();
+        if hits.is_empty() {
+            return Err(format!("no plain comment with the text \"{from}\" in the scope"));
+        }
+        Ok(hits)
     }
 
     /// `file "PATH" changed`: a file that is not Rust, in the two trees, with other bytes.

@@ -97,6 +97,8 @@ mod tests_part5m;
 #[cfg(test)]
 mod tests_part5n;
 #[cfg(test)]
+mod tests_part7;
+#[cfg(test)]
 mod tests_place;
 #[cfg(test)]
 mod tests_relations;

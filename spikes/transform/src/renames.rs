@@ -115,3 +115,29 @@ impl NameUse {
         }
     }
 }
+
+/// Which item a name means when the old tree has an item of the name that a `rename` renames,
+/// and a statement adds a new item of the name: `in old fn new`, `in new fn new`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Pick {
+    Any,
+    Old,
+    New,
+}
+
+impl crate::intent::ScopeName {
+    /// A scope and a `doc` (the statement `word`) name an item of the old tree by its old
+    /// name; its new side is the item of the name that a `rename` gives it. The word `old`
+    /// says this when a statement adds a new item of the old name. The word `new` names the
+    /// added item: an error, because its text comes from the new tree, so no statement in it
+    /// changes it.
+    pub(crate) fn picked(&self, word: &str) -> Result<(), String> {
+        let (kind, shown) = (&self.kind, self.name.trim());
+        match self.pick {
+            Pick::New => Err(format!(
+                "`{word} new {kind} {shown}` names the item that a statement adds: its text comes from the new tree, so no statement in it changes it; `{word} {kind} {shown}` names the old item"
+            )),
+            Pick::Old | Pick::Any => Ok(()),
+        }
+    }
+}

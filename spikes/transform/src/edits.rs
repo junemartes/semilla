@@ -147,7 +147,13 @@ impl Compose<'_> {
             return Some(still);
         }
         let (text, spans, segs) = self.render(&edits, &homes, (0, self.old.tokens.text.len()), Home::Top);
-        let mut broken = self.broken(&text, &spans);
+        // A round before the text of a live import is known does not judge the parse: the
+        // next round has the import (a move into code that the same file adds).
+        let waiting = edits
+            .iter()
+            .flat_map(|edit| &edit.parts)
+            .any(|part| matches!(part, Part::Import(stmt) if !self.imports.contains_key(stmt) && !self.dead(*stmt, &composed.fails)));
+        let mut broken = if waiting { BTreeMap::new() } else { self.broken(&text, &spans) };
         if broken.is_empty() && self.places {
             broken = Compose::misplaced(&edits, &text, &spans, &segs);
         }
@@ -690,8 +696,11 @@ impl Compose<'_> {
             .filter(|tok| tok.class == crate::lex::Class::Doc)
             .map(|tok| (tok.start, tok.end));
         let plain = tokens.comments.iter().map(|comment| (comment.start, comment.end));
-        docs.chain(plain)
-            .any(|(start, end)| start <= edit.start && edit.end <= end && edit.start < edit.end)
+        // An edit over a run of comment lines starts in one comment and ends in an other one.
+        let spans: Vec<(usize, usize)> = docs.chain(plain).collect();
+        let first = spans.iter().any(|(start, end)| *start <= edit.start && edit.start < *end);
+        let last = spans.iter().any(|(start, end)| *start < edit.end && edit.end <= *end);
+        edit.start < edit.end && first && last
     }
 
     /// Appends a piece of old text and its trace.

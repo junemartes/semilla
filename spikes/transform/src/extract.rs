@@ -174,6 +174,7 @@ impl Eval<'_> {
             lo: open + 1,
             hi: close,
             target,
+            unplaced: None,
         });
         let export = Edit {
             file: place.file.clone(),
@@ -215,6 +216,7 @@ impl Eval<'_> {
         let src = self.old_src(&place);
         let (whole, hole) = Eval::elem_bytes(src, &found.site, false);
         let hole = hole.unwrap_or(whole);
+        self.wrap_node(id, new, ctx);
         let edit = Edit {
             file: place.file.clone(),
             start: hole.0,
@@ -226,6 +228,29 @@ impl Eval<'_> {
             claim: None,
         };
         Ok((vec![edit], vec![self.site_line(&place, Side::Old, found.site.lo)]))
+    }
+
+    /// Records the one node of the new tree that the NEW of a wrap fits, with the text of
+    /// the new tree before its `…`: a move can fill a slot in that text (see `fill_slots`).
+    /// The comments above the wrapped code belong to it, so the text ends before them.
+    fn wrap_node(&mut self, id: usize, new: &Block, ctx: &[Place]) -> Option<()> {
+        let block = Block {
+            text: new.text.replacen(if new.text.contains('…') { "…" } else { "$.." }, "$..wrapped", 1),
+            line: new.line,
+        };
+        let (_, found) = self.one(&block, ctx, (Side::New, Holes::Strict, Accept::Node)).ok()?;
+        let place = &ctx[found.place];
+        let src = self.new_src(place)?;
+        let bind = found.site.binds.iter().find(|bind| bind.name == "wrapped")?;
+        let before = src.tokens.text.get(src.tokens.toks[found.site.lo].start..src.lead_of(bind.lo, bind.hi))?;
+        self.wraps.push(crate::into::WrapNode {
+            stmt: id,
+            file: place.new_file.clone(),
+            lo: found.site.lo,
+            hi: found.site.hi,
+            before: before.to_string(),
+        });
+        Some(())
     }
 
     /// The edits of an inline: the old item goes away, and the statements of its body take
