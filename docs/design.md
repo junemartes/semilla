@@ -16731,3 +16731,76 @@ Each form has a case of the group `ident135/`, written on the base first.
 - The identity of R136-1 needs the name record of the two versions; with no record the pair waits (R122-1).
 - Forms 2 and 5 are not corrected; forms 1, 3, and 4 are not reproduced.
 - The training set has no step with the defect, so the measure shows no change.
+
+## 137. Integration part 1: `semilla step` reads a tree intent file
+
+Date: 2026-12-03.
+
+**The decision of the user.** The intent language has no way to mark an edit as "a new construct that the language cannot say". The typed language (`.semilla/intent/step.rs`) has `s.new_construct`, and Semilla prints it for each edit that no typed form states: on a real change of this repository it states 79 % of the changed lines. The hard part of a review tool is the mapping of the old syntax tree to the new one. The agent gives the mapping in the intent file, Semilla checks it, and the rest is deterministic. The mapping must be granular.
+
+**The new form.** A tree intent file is a list of transformations of the old syntax tree (the grammar and the rules: `crates/semilla-transform/README.md`; the guide for a writer: `GUIDE.md` of that crate). The check applies the file to the old tree and compares the result with the new tree. It accepts a file only when each statement is true, the result equals the new tree, and no statement pairs more code than what changes. A changed line with no statement makes the file not complete. The form has no `new_construct` and needs none.
+
+This part only adds a path. The typed language stays as it is.
+
+### 137.1 The library
+
+1. [R137-3] **The check of the tree form is the library crate `semilla-transform`.** Its interface takes the two trees (`Files`, the text of each file by its relative path) and the text of an intent file (`Mapping`), and gives data:
+   - `Mapping::check` gives a `Verdict`: accepted or not, the result line, the full report, each answer that rejects the file (a false statement or a coarse statement with its indented lines, an error of the file, a file that differs), the measure, the pairs, and the review view.
+   - `Mapping::result` gives the text of each result file that differs from the old file. `Mapping::inventory` gives the units that are not equal, and their count.
+   - The binary `spike-transform` is a thin target of the crate. Its commands (`check`, `result`, `pairs`, `review`, `inventory`), its output, and its exit codes do not change. No rule of the check changes.
+
+### 137.2 The two paths side by side
+
+| | typed intent file | tree intent file |
+|---|---|---|
+| file | `.semilla/intent/step.rs` with `--intent` | `.semilla/intent/step.intent`, with no option |
+| statements | methods of `Step` (`s.rewritten`, `s.added`, …, `s.new_construct`) | transformations (`rewrite`, `move`, `add`, `replace`, …) |
+| check | pass A, the compiled compare, the map check, the claims | apply to the old tree, compare with the new tree, the granularity rule |
+| lines with no statement | a proposal of Semilla (a checked form or `s.new_construct`) | the file is not complete: the step is rejected |
+| intent crate | a second build of the intent crate | none |
+| build check | yes | yes, the same check |
+
+### 137.3 What a step with a tree intent file does
+
+2. [R137-2] **A step with a tree intent file.** When `.semilla/intent/step.intent` is in the repository folder, `semilla step "<intent>"` (and the MCP tool `step`) takes this path:
+   - The old tree is the tree that a typed step compares against (the end of the last step, or the tree of `HEAD` for the first step). The new tree is the tree of the working files. The two trees come from the same git trees as for a typed step (`Repo::materialize`); git ignores the folder `.semilla/` (as for a typed intent file), so the intent file is not in them.
+   - The step is accepted only when the check gives `EQUAL` and the build check of the new tree passes. The build check is the check of a typed step (`build_check_with`); it runs also when the check does not give `EQUAL`, so one result shows each cause. The option `--no-check` is an error, as for a typed step.
+   - The output: the result line of the step and the lines of the build check; then the result line and the measure of the check; each `FALSE`, `COARSE`, and `DIFFERS` answer in full; one line that says that the compiled level is not connected to this form; then the review view.
+   - The exit codes of a typed step: 0 when the step is stored, 1 when it is not stored, 2 for an error of the file (an `ERROR` entry of the check, for example a syntax error: `error: the intent file has errors:` with each error, and nothing is stored).
+   - The path has no typed statement, no `new_construct`, no proposal of Semilla, no pass A, no compiled compare, and no build of an intent crate.
+3. [R137-1] **The stored step.** An accepted step is stored as a typed step is stored (the session, the step with its two trees, the record of the build check, its group). The text of the file is in the new field `tree_intent` of the facts of the agent (`AgentFacts`; a stored step with no field has no tree intent file). The next step compares against the end of this step. `semilla status` works after it; it shows phase 1 of the typed check of the step, as for a step with no statement.
+4. [R137-5] **The errors of the form.** Each of these is an error (exit 2) with a clear text:
+   - `step.rs` and `step.intent` together, or `step.intent` with `--intent`: "a step has one form of the intent file".
+   - `--intent FILE.intent`: Semilla reads a tree intent file only from `.semilla/intent/step.intent`.
+   - `--same`, `--change`, `--claim`, `--reason`, or `--tag` with a tree intent file.
+5. [R137-4] **The guide.** `semilla intent doc --tree` prints the guide of the tree form (`GUIDE.md` of the library). `semilla intent doc` with no option prints the documentation of the method form, as before.
+
+### 137.4 What it does not do yet (the next parts)
+
+- The pairs of the mapping are not the map of pass A, and the compiled compare does not run on them.
+- The typed language and `new_construct` are not removed.
+- The MCP tools and the local UI have no view of the new form (the MCP tool `step` takes the path, with the same text).
+- Semilla does not predict a tree intent file.
+- `semilla status`, `semilla review`, and a tag after the commit check a stored step of this form with the typed check, as a step with no statement: they do not check the tree intent file again.
+
+### 137.5 The cases
+
+6. [R137-6] **The case runner.** A case whose new tree has `.semilla/intent/step.intent` checks the expected text, the exit code, the patterns, the same result in a second run, and that `semilla status` works after an accepted step. The step after the step (the side `next`) is a part of the expected text (`=== next step`). The properties of the typed output do not apply to such a case. A failed build check has its time masked (`<TIME>`).
+
+The group `tree137/` (3 accepted, 6 rejected or an error):
+- `accepted`: two files, a move between them, and a rewrite at three sites: accepted.
+- `granular`: a step with a granular form of each edit: accepted.
+- `second_step`: an accepted step, then a step after it that compares against its end: two accepted steps.
+- `not_complete`: one changed line with no statement: `file "src/lib.rs" DIFFERS`, rejected.
+- `false_statement`: a statement whose pattern fits no site: `FALSE`, rejected.
+- `coarse`: `replace fn price` where one line changes: `COARSE` with the finer form, rejected.
+- `build_fails`: a true file (`EQUAL`) with code that does not build: rejected by the build check.
+- `both_files`: `step.rs` and `step.intent` together: exit 2.
+- `syntax_error`: a syntax error of the file: exit 2.
+
+### 137.6 Limits
+
+- The check reads each file of the two trees as text. A file that is not UTF-8 is read with a replacement of the bytes that are not valid.
+- The review view and the answers are the text of the library: the step prints them with no change, so a long view is long in the step output.
+- The record of a rejected step has no checked step: the output of the step is its full text.
+- When git does not ignore `.semilla/`, the intent file is a file of the new tree, and the check says that the result does not have it.

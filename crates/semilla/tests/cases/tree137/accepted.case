@@ -1,0 +1,95 @@
+note: a tree intent file whose check gives EQUAL, with a build that passes, makes an accepted step: a rewrite at three sites and a move between two files
+must_match: accepted: step 0
+exit: 0
+=== both Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+=== both .gitignore
+/.semilla/
+=== old src/lib.rs
+pub mod util;
+
+pub fn total(a: u32, b: u32) -> u32 {
+    a.checked_add(b).unwrap()
+}
+
+pub fn double(a: u32) -> u32 {
+    a.checked_mul(2).unwrap()
+}
+
+pub fn triple(a: u32) -> u32 {
+    a.checked_mul(3).unwrap()
+}
+
+pub fn label() -> &'static str {
+    "shop"
+}
+=== old src/util.rs
+pub fn zero() -> u32 {
+    0
+}
+=== new src/lib.rs
+pub mod util;
+
+pub fn total(a: u32, b: u32) -> u32 {
+    a.checked_add(b).unwrap_or(u32::MAX)
+}
+
+pub fn double(a: u32) -> u32 {
+    a.checked_mul(2).unwrap_or(u32::MAX)
+}
+
+pub fn triple(a: u32) -> u32 {
+    a.checked_mul(3).unwrap_or(u32::MAX)
+}
+=== new src/util.rs
+pub fn zero() -> u32 {
+    0
+}
+
+pub fn label() -> &'static str {
+    "shop"
+}
+=== new .semilla/intent/step.intent
+step "Saturate on overflow, and keep the label with the helpers." {
+    rewrite { $e.unwrap() } => { $e.unwrap_or(u32::MAX) }
+    move { pub fn label … } to file "src/util.rs"
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (<TIME>)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 6 (own tokens 3); groups 0; added 0; removed 0; moved 1; copied 0
+  changed lines by unit: one to one 6; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the compiled level (the compare of the compiled code and the map of pass A) is not connected to a tree intent file in this version: the step checks the mapping of the two syntax trees and the build
+
+review view:
+review: 2 files; 2 statements (move 1, rewrite 1); lines: new 0, removed 0, changed -3 +3, moved 3, copied 0
+flags: none
+
+contents:
+step "Saturate on overflow, and keep the label with the helpers."
+  [1] rewrite { $e.unwrap() } => { $e.unwrap_or(u32::MAX) }  (changed -3 +3)
+  [2] move { pub fn label … } to file "src/util.rs"  (moved 3)
+
+step "Saturate on overflow, and keep the label with the helpers."
+  [1] rewrite { $e.unwrap() } => { $e.unwrap_or(u32::MAX) }
+      src/lib.rs:4 -> 4 fn total
+      -    4  a.checked_add(b).unwrap()
+      +    4  a.checked_add(b).unwrap_or(u32::MAX)
+      src/lib.rs:8 -> 8 fn double
+      -    8  a.checked_mul(2).unwrap()
+      +    8  a.checked_mul(2).unwrap_or(u32::MAX)
+      src/lib.rs:12 -> 12 fn triple
+      -   12  a.checked_mul(3).unwrap()
+      +   12  a.checked_mul(3).unwrap_or(u32::MAX)
+  [2] move { pub fn label … } to file "src/util.rs"
+      moved src/lib.rs:15-17 fn label -> src/util.rs:5-7 fn label
+           5  pub fn label() -> &'static str {
+           6      "shop"
+           7  }

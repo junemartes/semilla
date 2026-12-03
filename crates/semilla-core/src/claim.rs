@@ -111,6 +111,11 @@ pub struct AgentFacts {
     /// refusal.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub refusals: Vec<PairRefusal>,
+    /// [R137-1] The tree intent file of the step (design 137): the path and the text of a
+    /// list of transformations of the old syntax tree. A step with it has no other fact of
+    /// the agent. A stored step with no field has no tree intent file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tree_intent: Option<IntentFile>,
 }
 
 /// An intent file of a step (design 67): the path as the agent gave it, and the text.
@@ -123,7 +128,7 @@ pub struct IntentFile {
 impl AgentFacts {
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.same.is_empty() && self.change.is_empty() && self.intent.is_empty()
+        self.same.is_empty() && self.change.is_empty() && self.intent.is_empty() && self.tree_intent.is_none()
     }
 
     /// [R104.3-4] True if the serde form has no field: no fact and no refusal (a refusal is an

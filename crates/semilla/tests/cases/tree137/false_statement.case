@@ -1,0 +1,56 @@
+note: a false statement rejects the step: the answer of the statement is in full in the output
+must_match: replace: FALSE: the pattern fits no site
+exit: 1
+=== both Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+=== both .gitignore
+/.semilla/
+=== old src/lib.rs
+pub fn total(a: u32, b: u32) -> u32 {
+    a.checked_add(b).unwrap()
+}
+
+pub fn price(base: u32) -> u32 {
+    let tax = base / 10;
+    let fee = 2;
+    base + tax + fee
+}
+
+pub fn limit() -> u32 {
+    10
+}
+=== new src/lib.rs
+pub fn total(a: u32, b: u32) -> u32 {
+    a.checked_add(b).unwrap_or(0)
+}
+
+pub fn price(base: u32) -> u32 {
+    let tax = base / 10;
+    let fee = 3;
+    base + tax + fee
+}
+
+pub fn limit() -> u32 {
+    20
+}
+=== new .semilla/intent/step.intent
+step "Saturate the total, and raise the fee and the limit." {
+    rewrite { $e.unwrap() } => { $e.unwrap_or(0) }
+    replace { let fee = 2; } => { let fee = 3; }
+    replace { 11 } => { 20 }
+}
+=== expected
+exit: 1
+rejected: step 0 "the change" is not stored
+build check: passes (<TIME>)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: NOT EQUAL: 3 statements, 1 false; 0 errors of the intent file; 1 files differ
+  statement 3 (intent line 4) replace: FALSE: the pattern fits no site in lines 1-13: no token fits its first element `11`
+  file "src/lib.rs" DIFFERS: first token that differs: the new tree has `20` (line 12) in `-> u32 { 20 }`; the result has `10` (result line 12) in `-> u32 { 10 }`
+  note: the compiled level (the compare of the compiled code and the map of pass A) is not connected to a tree intent file in this version: the step checks the mapping of the two syntax trees and the build
+
+not stored: the check of the intent file does not give `EQUAL`; correct the intent file or the code, then run the same command again: semilla step "the change"

@@ -982,6 +982,7 @@ dependencies = [
  "semilla-normal",
  "semilla-smt",
  "semilla-syntax",
+ "semilla-transform",
  "semilla-ui",
  "semilla-verify",
  "serde",
@@ -1061,13 +1062,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "semilla-spike-transform"
-version = "0.1.0"
-dependencies = [
- "semilla-syntax",
-]
-
-[[package]]
 name = "semilla-syntax"
 version = "0.1.0"
 dependencies = [
@@ -1077,6 +1071,13 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+]
+
+[[package]]
+name = "semilla-transform"
+version = "0.1.0"
+dependencies = [
+ "semilla-syntax",
 ]
 
 [[package]]

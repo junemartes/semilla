@@ -8,15 +8,58 @@ use anyhow::Result;
 
 use super::end::StepEnd;
 use super::run::StepRun;
-use super::{fast_step_lines, remaining_end};
+use super::{StepRequest, fast_step_lines, remaining_end};
 use crate::app::{App, Session};
 
 /// The group of a stored step.
-struct StoredGroup {
-    id: String,
-    title: String,
+pub(super) struct StoredGroup {
+    pub(super) id: String,
+    pub(super) title: String,
     /// The base tree of the change set.
-    base_tree: String,
+    pub(super) base_tree: String,
+}
+
+impl App {
+    /// Puts the stored step `index` in its group: the group with the title of the step, or a
+    /// new group.
+    pub(super) fn store_group(&mut self, request: &StepRequest, index: usize, step_kind: GroupKind) -> Result<StoredGroup> {
+        let title = request.group.clone().unwrap_or_else(|| request.intent.clone());
+        let session = self.load_session()?;
+        let found = session.changeset.groups.iter().find(|g| g.title == title).cloned();
+        let (id, kind, why, mut steps) = match found {
+            Some(group) => (
+                group.id,
+                semilla_verify::organize::merge_kinds(group.kind, step_kind),
+                group.why,
+                group.steps,
+            ),
+            None => (format!("G{}", session.changeset.groups.len() + 1), step_kind, String::new(), Vec::new()),
+        };
+        steps.push(index);
+        self.group_set(&id, kind, &title, &why, steps)?;
+        Ok(StoredGroup {
+            id,
+            title,
+            base_tree: session.changeset.base_tree,
+        })
+    }
+
+    /// B4: a commit between the steps makes `tag` fail. Puts a note with the fix in `text`.
+    pub(super) fn put_head_note(&self, index: usize, text: &mut String, base_tree: &str) {
+        if index > 0 {
+            let head = self.repo.commit_tree("HEAD").unwrap_or_default();
+            if head != base_tree {
+                let route = match self.base_commit(base_tree) {
+                    Some(base) => format!("; before `semilla tag`, run `git reset --soft {base}` and make one commit"),
+                    None => String::new(),
+                };
+                put_line(
+                    text,
+                    &format!("note: HEAD moved since the change set began (do not commit between steps){route}"),
+                );
+            }
+        }
+    }
 }
 
 impl StepRun<'_> {
@@ -28,7 +71,7 @@ impl StepRun<'_> {
         self.store_step(app, end)?;
         let group = self.store_group(app, &end.report)?;
         self.store_result(app)?;
-        self.put_head_note(app, &mut text, &group.base_tree);
+        app.put_head_note(self.index, &mut text, &group.base_tree);
         let fast_lines = self.fast_states(app)?;
         let result_line = if self.full {
             "accepted"
@@ -92,33 +135,16 @@ impl StepRun<'_> {
         Ok(())
     }
 
-    /// Puts the stored step in its group: the group with the title of the step, or a new group.
+    /// Puts the stored step in its group, with the kind from the facts and the compare results.
     fn store_group(&self, app: &mut App, report: &semilla_core::report::StepReport) -> Result<StoredGroup> {
-        let title = self.request.group.clone().unwrap_or_else(|| self.request.intent.clone());
         let mut session = app.load_session()?;
+        session.last_claim = self.highest + self.claim_count;
+        app.save_session(&session)?;
         // The kind comes from the facts and the compare results (phase 2). In phase 1 a compare
         // result is pending, so the kind is `change`, and the review computes it again from the
         // full report.
         let step_kind = semilla_verify::organize::derived_kind(&[report]).unwrap_or(GroupKind::Change);
-        let found = session.changeset.groups.iter().find(|g| g.title == title).cloned();
-        let (id, kind, why, mut steps) = match found {
-            Some(group) => (
-                group.id,
-                semilla_verify::organize::merge_kinds(group.kind, step_kind),
-                group.why,
-                group.steps,
-            ),
-            None => (format!("G{}", session.changeset.groups.len() + 1), step_kind, String::new(), Vec::new()),
-        };
-        steps.push(self.index);
-        session.last_claim = self.highest + self.claim_count;
-        app.save_session(&session)?;
-        app.group_set(&id, kind, &title, &why, steps)?;
-        Ok(StoredGroup {
-            id,
-            title,
-            base_tree: session.changeset.base_tree,
-        })
+        app.store_group(self.request, self.index, step_kind)
     }
 
     /// Stores the result of the change set after the output, or queues the background check.
@@ -144,23 +170,6 @@ impl StepRun<'_> {
             app.queue_session(&stored_set)?;
         }
         Ok(())
-    }
-
-    /// B4: a commit between the steps makes `tag` fail. Puts a note with the fix in `text`.
-    fn put_head_note(&self, app: &App, text: &mut String, base_tree: &str) {
-        if self.index > 0 {
-            let head = app.repo.commit_tree("HEAD").unwrap_or_default();
-            if head != base_tree {
-                let route = match app.base_commit(base_tree) {
-                    Some(base) => format!("; before `semilla tag`, run `git reset --soft {base}` and make one commit"),
-                    None => String::new(),
-                };
-                put_line(
-                    text,
-                    &format!("note: HEAD moved since the change set began (do not commit between steps){route}"),
-                );
-            }
-        }
     }
 
     /// D7 (brief 5h, C2): a step of `--fast` has no final result. Each later step prints the

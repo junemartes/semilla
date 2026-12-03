@@ -15,15 +15,26 @@ use crate::source::Source;
 /// The text of each file of a folder by its relative path. The folders `.git` and `target`
 /// are skipped.
 #[derive(Clone, Debug, Default)]
-pub(crate) struct Files {
+pub struct Files {
     pub(crate) texts: BTreeMap<String, String>,
 }
 
 impl Files {
-    pub(crate) fn load(root: &Path) -> std::io::Result<Files> {
+    /// The files of the folder `root`.
+    ///
+    /// # Errors
+    ///
+    /// An error of the file system.
+    pub fn load(root: &Path) -> std::io::Result<Files> {
         let mut files = Files::default();
         files.walk(root, root)?;
         Ok(files)
+    }
+
+    /// The files with the text of each file by its relative path.
+    #[must_use]
+    pub fn from_texts(texts: BTreeMap<String, String>) -> Files {
+        Files { texts }
     }
 
     fn walk(&mut self, root: &Path, dir: &Path) -> std::io::Result<()> {

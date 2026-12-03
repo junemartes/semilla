@@ -1,0 +1,108 @@
+//! The check of an intent file in the tree form: a list of transformations of the old syntax
+//! tree. The check applies the file to the old tree and compares the result with the new tree.
+//! See `README.md` for the grammar and the rules, and `GUIDE.md` for the writer.
+
+mod addsite;
+mod carried;
+mod check;
+mod coarse;
+mod docs;
+mod edits;
+mod elems;
+mod eval;
+mod extract;
+mod files;
+mod inlet;
+mod intent;
+mod into;
+mod inventory;
+mod lex;
+mod mapping;
+mod neighbors;
+mod nodes;
+mod ops;
+mod pairs;
+mod pairtext;
+mod pattern;
+mod place;
+mod relocate;
+mod renames;
+mod review;
+mod scope;
+mod source;
+#[cfg(test)]
+mod tests;
+#[cfg(test)]
+mod tests_attr;
+#[cfg(test)]
+mod tests_cover;
+#[cfg(test)]
+mod tests_docs;
+#[cfg(test)]
+mod tests_forms;
+#[cfg(test)]
+mod tests_map;
+#[cfg(test)]
+mod tests_mapping;
+#[cfg(test)]
+mod tests_more;
+#[cfg(test)]
+mod tests_mutants;
+#[cfg(test)]
+mod tests_order;
+#[cfg(test)]
+mod tests_pairs;
+#[cfg(test)]
+mod tests_part5b;
+#[cfg(test)]
+mod tests_part5c;
+#[cfg(test)]
+mod tests_part5d;
+#[cfg(test)]
+mod tests_part5e;
+#[cfg(test)]
+mod tests_part5f;
+#[cfg(test)]
+mod tests_part5g;
+#[cfg(test)]
+mod tests_part5h;
+#[cfg(test)]
+mod tests_part5i;
+#[cfg(test)]
+mod tests_part5j;
+#[cfg(test)]
+mod tests_part5k;
+#[cfg(test)]
+mod tests_part5l;
+#[cfg(test)]
+mod tests_part5m;
+#[cfg(test)]
+mod tests_part5n;
+#[cfg(test)]
+mod tests_part7;
+#[cfg(test)]
+mod tests_place;
+#[cfg(test)]
+mod tests_relations;
+#[cfg(test)]
+mod tests_review;
+#[cfg(test)]
+mod tests_review2;
+#[cfg(test)]
+mod tests_review3;
+mod texts;
+mod trace;
+mod viewflags;
+mod viewfold;
+mod viewlines;
+mod viewmove;
+mod viewplan;
+mod viewtable;
+mod viewtext;
+mod viewunit;
+
+pub use files::Files;
+pub use mapping::{Inventoried, Mapping, Verdict};
+
+/// The guide for a writer of an intent file in the tree form.
+pub const GUIDE: &str = include_str!("../GUIDE.md");

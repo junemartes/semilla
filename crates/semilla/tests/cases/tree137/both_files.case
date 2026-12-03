@@ -1,0 +1,53 @@
+note: a typed intent file and a tree intent file together are an error: a step has one form of the intent file
+must_match: a step has one form of the intent file
+exit: 2
+=== both Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+=== both .gitignore
+/.semilla/
+=== old src/lib.rs
+pub fn total(a: u32, b: u32) -> u32 {
+    a.checked_add(b).unwrap()
+}
+
+pub fn price(base: u32) -> u32 {
+    let tax = base / 10;
+    let fee = 2;
+    base + tax + fee
+}
+
+pub fn limit() -> u32 {
+    10
+}
+=== new src/lib.rs
+pub fn total(a: u32, b: u32) -> u32 {
+    a.checked_add(b).unwrap_or(0)
+}
+
+pub fn price(base: u32) -> u32 {
+    let tax = base / 10;
+    let fee = 3;
+    base + tax + fee
+}
+
+pub fn limit() -> u32 {
+    20
+}
+=== new .semilla/intent/step.intent
+step "Saturate the total, and raise the fee and the limit." {
+    rewrite { $e.unwrap() } => { $e.unwrap_or(0) }
+    replace { let fee = 2; } => { let fee = 3; }
+    in fn limit { replace { 10 } => { 20 } }
+}
+=== new .semilla/intent/step.rs
+/// The limit is 20.
+fn limit(s: &mut Step) {
+    s.changed("src/lib.rs", "The limit is 20.");
+}
+=== expected
+exit: 2
+=== stderr
+error: the step has a tree intent file (`.semilla/intent/step.intent`) and a typed intent file (`.semilla/intent/step.rs` or `--intent`); a step has one form of the intent file: remove one of them

@@ -616,7 +616,12 @@ fn normal(text: &str, folder: &Path) -> String {
                 .and_then(|rest| rest.rsplit_once(" ("))
             {
                 Some((result, time)) if time.parse::<f64>().is_ok() => format!("build check: {result} (<TIME>)"),
-                _ => line.to_string(),
+                // [R137-6] A step with a tree intent file has no compiled build: its build
+                // check that fails has its own time.
+                _ => match line.strip_prefix("  ✗ build check: fails (").and_then(|rest| rest.split_once(" s): ")) {
+                    Some((time, rest)) if time.parse::<f64>().is_ok() => format!("  ✗ build check: fails (<TIME>): {rest}"),
+                    _ => line.to_string(),
+                },
             }
         })
         .collect::<Vec<_>>()
@@ -3291,6 +3296,53 @@ fn line_text((file, old, line): &Line) -> String {
     format!("{file}:{}{line}", if *old { "-" } else { "" })
 }
 
+/// The path of the tree intent file of a step (design 137).
+const TREE_INTENT: &str = ".semilla/intent/step.intent";
+
+/// [R137-6] The rest of a case with a tree intent file: the same result in a second run, the
+/// step after the step (the side `next`) in the expected text, and each command of the case.
+/// `semilla status` works after an accepted step.
+fn tree_case(work: &mut Work, case: &Case, (first, step): (&Path, &Run), mut text: String) -> Result<Outcome, String> {
+    let second = work.copy("b")?;
+    let again = work.step(&second, &case.options)?;
+    if again != *step {
+        work.fail(
+            "same_result",
+            format!("the second run is different:\n{}", difference(&step.text(), &again.text())),
+        );
+    }
+    if step.code == 0 {
+        NO_WORKER.with(|flag| flag.set(true));
+        let status = work.semilla(first, &["status".to_string()]);
+        NO_WORKER.with(|flag| flag.set(false));
+        let status = status?;
+        if status.code != 0 {
+            work.fail("reader", format!("`semilla status` after the step fails:\n{}", status.text()));
+        }
+    }
+    if !case.next.is_empty() && step.code == 0 {
+        case.next.iter().try_for_each(|(path, bytes)| {
+            let full = first.join("repo").join(path);
+            std::fs::create_dir_all(full.parent().unwrap())
+                .and_then(|()| std::fs::write(&full, bytes))
+                .map_err(|error| format!("the file `{path}`: {error}"))
+        })?;
+        let _ = write!(text, "=== next step\n{}", work.step(first, &[])?.text());
+    }
+    case.commands.iter().try_for_each(|command| -> Result<(), String> {
+        let args: Vec<String> = command.split_whitespace().map(str::to_string).collect();
+        let _ = write!(text, "=== command semilla {command}\n{}", work.semilla(first, &args)?.text());
+        Ok(())
+    })?;
+    Ok(Outcome {
+        failed: std::mem::take(&mut work.failed),
+        text,
+        runs: work.runs,
+        positions: false,
+        pass_b: None,
+    })
+}
+
 /// The result of the checks of one case.
 struct Outcome {
     /// The failed checks: the name and the message.
@@ -3361,6 +3413,12 @@ fn check(case: &Case) -> Result<Outcome, String> {
                 );
             }
         }
+    }
+
+    // [R137-6] A step with a tree intent file prints no fact: the properties of the typed output
+    // do not apply to it.
+    if case.new.contains_key(TREE_INTENT) {
+        return tree_case(&mut work, case, (&first, &step), text);
     }
 
     // Property 10: a fact that the case marks `different` never gets "equivalent" (design 61,
