@@ -1,5 +1,6 @@
 note: a new `mod` token in the input gives the fact of the changed call (A-i), and the items of the new file are added items
 rule+: R59.1-9
+command: verify
 === both Cargo.toml
 [package]
 name = "depot"
@@ -30,36 +31,76 @@ pub fn open() -> u32 {
 pub fn more() -> u32 {
     7
 }
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "A new module in the macro input." {
+    add { mod extra; } after { mod unix; }
+}
+add file "src/extra.rs"
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
-    MIR changes with no claim: `depot::extra::more` (src/extra.rs:1): an added body: `#[new(depot::extra::more)] fn more_new() -> bool { let new = after::depot::extra::more(); true }`
-  changed lines: 4; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 4; guaranteed by Semilla: 1 (1 entry); proposed by Semilla: 3 (1 statement); no proposal: 0 (0 hunks); changed nodes: 2 in 2 entries, 1 real edits, 0 not mapped; control-flow changes: 3 in entries (0 implicit), 0 in the section of R92.4-1
-  real edits:
-  item `depot::extra::more`:
-  ◆ f2 add (Semilla; R90.2-3, a body of the new MIR only): added `depot::extra::more` [added · code different]
-      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `depot::extra::more`; Semilla found no partner; to confirm it: `s.added(after::depot::extra::more, "");`
-      affected bodies: depot::extra::more
-      graph: +1 body, +1 return, +1 arrow
-      control flow: + graph of `depot::extra::more`: 2 points, 1 arrow (semilla expand --step 0)
-  syntax only:
-  item `depot::pick!#0`:
-  ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): changed macro call `pick! { mod unix; }` → `pick! { mod unix; mod extra; }` (made: `mod unix`; makes: `mod unix`, `mod extra`) [declaration · code equal]
-      guaranteed by Semilla: syntax only: no MIR element (declaration)
-  cover: each of the 4 changed line(s) is in a fact
-  map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
-  control flow: 1 body
-    depot::extra::more (src/extra.rs:1): graph added: 2 points, 1 arrow
-  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
-  ! spotlight: module of a macro input: `depot::extra` (`src/extra.rs`) has its line `mod extra;` in the input of the macro call `depot::pick!#0` (`src/lib.rs:7`); Semilla does not expand the macro, so it does not know if the build has this module
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 1 (own tokens 1); groups 0; added 1; removed 0; moved 0; copied 0
+  changed lines by unit: added 3, one to one 1; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
-remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no proposal; 3 proposed by Semilla (1 statement)
-=== positions
-◆ f2 add (Semilla; R90.2-3, a body of the new MIR only): added `depot::extra::more` [added · code different]
-    lines: src/extra.rs:1-3
-◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): changed macro call `pick! { mod unix; }` → `pick! { mod unix; mod extra; }` (made: `mod unix`; makes: `mod unix`, `mod extra`) [declaration · code equal]
-    lines: src/lib.rs:7
+review view:
+review: 2 files; 2 statements (add 2); lines: new 3, removed 0, changed -0 +1, moved 0, copied 0
+flags: none
+
+contents:
+step "A new module in the macro input."
+  [1] add { mod extra; } after { mod unix; }  (changed -0 +1)
+  [2] add file "src/extra.rs"  (new 3)
+
+step "A new module in the macro input."
+  [1] add { mod extra; } after { mod unix; }
+      src/lib.rs:5-7 -> 5-8 item `pick! { mod unix; …`
+           5  pick! {
+           6      mod unix;
+      +    7      mod extra;
+           8  }
+[2] add file "src/extra.rs"
+    + src/extra.rs:1-3 fn more
+    +    1  pub fn more() -> u32 {
+    +    2      7
+    +    3  }
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 2 files; 2 statements (add 2); lines: new 3, removed 0, changed -0 +1, moved 0, copied 0
+  flags: none
+  contents:
+  step "A new module in the macro input."
+    [1] add { mod extra; } after { mod unix; }  (changed -0 +1)
+    [2] add file "src/extra.rs"  (new 3)
+  remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] no body: no pair of the statement is in a body or holds one
+    [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `depot::extra::more` (src/extra.rs:1): graph added: 2 points, 1 arrow
+              + entry (src/extra.rs:1)
+              + arrow entry (src/extra.rs:1) → return (src/extra.rs:3)
+              + return (src/extra.rs:3)
+  map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+result: accepted · 1 step · 2 statements
+  ! spotlight (step 0): module of a macro input: `depot::extra` (`src/extra.rs`) has its line `mod extra;` in the input of the macro call `depot::pick!#0` (`src/lib.rs:7`); Semilla does not expand the macro, so it does not know if the build has this module
+
+~ workspace   (2 other)
+└─ ~ crate depot   (2 other)
+   ├─ ~ macro pick!#0
+   └─ ~ extra   (1 other)
+      └─ + fn more
+

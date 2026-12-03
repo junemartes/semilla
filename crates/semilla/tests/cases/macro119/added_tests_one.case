@@ -1,6 +1,5 @@
-note: the control of `added_tests_five`: one test function with `assert_eq!` comes at the end of a test module with no comment; the `added` statement states its entry
-option: --intent
-option: .semilla/intent/step.rs
+note: the control of `added_tests_five`: one test function with `assert_eq!` comes at the end of a test module with no comment, stated by `add fn`
+command: verify
 === both Cargo.toml
 [package]
 name = "probe"
@@ -41,53 +40,77 @@ mod tests {
 }
 === both .gitignore
 /.semilla/
-=== new .semilla/intent/step.rs
-/// The step.
-fn step(s: &mut Step) {
-    s.added("probe::tests::sum_is_four", "A test of the sum.");
+=== new .semilla/intent/step.intent
+step "A test of the sum." {
+    add fn sum_is_four
 }
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
-  ✓ a1 change: `probe::tests::sum_is_four` "A test of the sum." (holds: no reject)
-      places: probe::tests::sum_is_four
-      note: Semilla shows `probe::tests::sum_is_four` as added: the fact covers no existing code
-  intent (1 claim(s); a claim is a proof only if it is proved):
-  · i1 `#[change(probe::tests::sum_is_four)] fn step__added_1()` (.semilla/intent/step.rs:3) (reason = "A test of the sum."): hint: a form with a check of its own: the line of its statement gives the result and the lines that it states
-  semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
-    changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
-      MIR changes with no claim: `probe::tests::sum_is_four` (src/lib.rs:15): no template: test, bench, or example code (the intent crate links the libraries only, design 78)
-  changed lines: 5; stated: 5 (form: 5, sentence only: 0; 1 statement); for Semilla: 0; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); expanded code: 1 consequence(s), 0 open difference(s) (R119-10); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 15 in entries (7 implicit), 0 in the section of R92.4-1
-  what each statement proves:
-  s.added at .semilla/intent/step.rs:3 (group `step`, a1): the form holds; only it explains 5 changed line(s): src/lib.rs:13, src/lib.rs:14, src/lib.rs:15, src/lib.rs:16, src/lib.rs:17
-  check: the step adds `probe::tests::sum_is_four` (R105.3-8, R119-11)
-  judgment: not decided: new code with no old partner
-  causes: hidden effects: +1 overflow check (implicit), +1 branch (`assert_eq!(two() + two(), 4)`, implicit), +1 panic (implicit), +4 arrows (implicit); control flow: +1 body, +2 calls, +1 panic (`assert_eq!(two() + two(), 4)`), +1 return, +3 arrows; 0 indirect difference(s) name it as a possible cause
-  no proposal: 0 of 5 changed line(s) after the file
-  real edits:
-  item `probe::tests::sum_is_four`:
-  ◆ f1 add (a1; R90.2-3, a body of the new MIR only): added `probe::tests::sum_is_four` [added · code different]
-      stated by a1: the form holds (s.added: the step adds `probe::tests::sum_is_four` (R105.3-8, R119-11))
-      affected bodies: probe::tests::sum_is_four
-      graph: +1 body, +2 calls, +1 overflow check (implicit), +1 branch (`assert_eq!(two() + two(), 4)`, implicit), +2 panics (1 implicit), +1 return, +7 arrows (4 implicit)
-      control flow: + graph of `probe::tests::sum_is_four`: 8 points, 7 arrows (semilla expand --step 0)
-      expansion: `#[test]` at `probe::tests::sum_is_four` (src/lib.rs:14): expansion added: makes `probe::tests::test`, `probe::tests::sum_is_four`
-      expanded code: consequence: follows from f1 (the definition of each macro on its chain is equal): `[ & two_is_two   ]` → `[ & sum_is_four   ,` in the code of the compiler pass `test harness` (a pass has no call site in the source) (R119-10)
-      note: the item that `#[test]` makes next to its item follows it (1 item, 2 bodies; R112.1-4)
-  cover: each of the 5 changed line(s) is in a fact
-  map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
-  control flow: 1 body
-    probe::tests::sum_is_four (src/lib.rs:15): graph added: 8 points, 7 arrows
-  expansions: 2 added, 2 equal
-    `#[test]` at `probe::tests::sum_is_four` (src/lib.rs:14): expansion added: `attribute macro test` (crate core): makes `probe::tests::test`, `probe::tests::sum_is_four`; the step adds the call or its input
-    `assert_eq!(two() + two(), 4)` at `probe::tests::sum_is_four/S0` (src/lib.rs:16): expansion added: `macro assert_eq` (crate core): 11 line(s) of code; the step adds the call or its input
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 1 (own tokens 0); groups 0; added 1; removed 0; moved 0; copied 0
+  changed lines by unit: added 4; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 1 statements (add 1); lines: new 4, removed 0, changed -0 +0, moved 0, copied 0
+flags: none
+
+contents:
+step "A test of the sum."
+  [1] add fn sum_is_four  (new 4)
+
+step "A test of the sum."
+  [1] add fn sum_is_four
+      + src/lib.rs:14-17 mod tests > fn sum_is_four
+      +   14  #[test]
+      +   15  fn sum_is_four() {
+      +   16      assert_eq!(two() + two(), 4);
+      +   17  }
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 1 statements (add 1); lines: new 4, removed 0, changed -0 +0, moved 0, copied 0
+  flags: none
+  contents:
+  step "A test of the sum."
+    [1] add fn sum_is_four  (new 4)
+  remaining diff: 0 hunk(s), 0 of 5 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `probe::tests::sum_is_four` (src/lib.rs:15): graph added: 8 points, 7 arrows
+              + entry (src/lib.rs:15)
+              + arrow entry (src/lib.rs:15) → call `probe::two` (src/lib.rs:16)
+              + call `probe::two` (src/lib.rs:16)
+              + arrow call `probe::two` (src/lib.rs:16) → call `probe::two` (src/lib.rs:16) (return)
+              + call `probe::two` (src/lib.rs:16)
+              + arrow call `probe::two` (src/lib.rs:16) → check `overflow: two() + two()` (src/lib.rs:16) (return)
+              + check `overflow: two() + two()` (src/lib.rs:16)
+              + arrow check `overflow: two() + two()` (src/lib.rs:16) → branch `assert_eq!(two() + two(), 4)` (src/lib.rs:16) (ok)
+              + arrow check `overflow: two() + two()` (src/lib.rs:16) → panic `overflow` (src/lib.rs:16) (fail)
+              + branch `assert_eq!(two() + two(), 4)` (src/lib.rs:16)
+              + arrow branch `assert_eq!(two() + two(), 4)` (src/lib.rs:16) → panic `assert_eq!(two() + two(), 4)` (src/lib.rs:16) (false)
+              + arrow branch `assert_eq!(two() + two(), 4)` (src/lib.rs:16) → return (src/lib.rs:17) (true)
+              + panic `overflow` (src/lib.rs:16)
+              + panic `assert_eq!(two() + two(), 4)` (src/lib.rs:16); callees `core::panicking::assert_failed::<u32, u32>`
+              + return (src/lib.rs:17)
+        expansion added ``#[test]`` (src/lib.rs:14): makes `probe::tests::test`, `probe::tests::sum_is_four`
+        expansion added ``assert_eq!(two() + two(), 4)`` (src/lib.rs:16): 11 line(s) of code
+  map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 5 changed line(s) with no proposal; 0 proposed by Semilla (0 statements)
-=== positions
-◆ f1 add (a1; R90.2-3, a body of the new MIR only): added `probe::tests::sum_is_four` [added · code different]
-    lines: src/lib.rs:13-17
+result: accepted · 1 step · 1 statement
+
+~ workspace   (1 other)
+└─ ~ crate probe   (1 other)
+   └─ ~ mod tests   (1 other)
+      └─ + fn sum_is_four
+
