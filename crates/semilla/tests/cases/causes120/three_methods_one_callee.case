@@ -1,5 +1,5 @@
 note: R120.1-1, negative (control): three inherent methods of `Tool` go into a trait impl; the compare pairs the removed and the added bodies of `a`, so `use_a` (no edit, it calls `a`) has equal MIR and no indirect line
-must_match: map check mismatch \(part 1, a defect of Semilla\): the compiled code differs at `depot::use_a` \(src/lib\.rs:25\), and the map has no entry there
+command: verify
 === both Cargo.toml
 [package]
 name = "depot"
@@ -57,90 +57,109 @@ impl Ops for Tool {
 pub fn use_a(t: &Tool) -> u32 {
     t.a()
 }
+=== new .semilla/intent/step.intent
+step "The methods of Tool are the trait Ops." {
+    add trait Ops
+    replace { impl Tool } => { impl Ops for Tool }
+    in impl { Tool } { rewrite { pub } => { } }
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed bodies: 0 equal MIR, 0 explained by claims, 7 MIR changes with no claim
-    MIR changes with no claim: `<depot::Tool as depot::Ops>::a` (src/lib.rs:12): an added body: `#[new(<depot::Tool as depot::Ops>::a)] fn a_new() -> bool { … }`
-    MIR changes with no claim: `<depot::Tool as depot::Ops>::b` (src/lib.rs:16): an added body: `#[new(<depot::Tool as depot::Ops>::b)] fn b_new() -> bool { … }`
-    MIR changes with no claim: `<depot::Tool as depot::Ops>::c` (src/lib.rs:20): an added body: `#[new(<depot::Tool as depot::Ops>::c)] fn c_new() -> bool { … }`
-    MIR changes with no claim: `depot::Tool::a` (src/lib.rs:6): a removed body: `#[removed(depot::Tool::a)] fn a_removed(this: &before::depot::Tool) -> bool { let old = before::depot::Tool::a(this); true }`
-    MIR changes with no claim: `depot::Tool::b` (src/lib.rs:10): a removed body: `#[removed(depot::Tool::b)] fn b_removed(this: &before::depot::Tool) -> bool { let old = before::depot::Tool::b(this); true }`
-    MIR changes with no claim: `depot::Tool::c` (src/lib.rs:14): a removed body: `#[removed(depot::Tool::c)] fn c_removed(this: &before::depot::Tool) -> bool { let old = before::depot::Tool::c(this); true }`
-    MIR changes with no claim: `depot::use_a` (src/lib.rs:25): the full compare: `#[same(depot::use_a)] fn use_a_same() {}`; a difference: `#[change(depot::use_a)] fn use_a_change(t_before: &before::depot::Tool, t_after: &after::depot::Tool) -> bool { … }` or `#[different(depot::use_a)] fn use_a_different() -> bool { … }`
-  changed lines: 14; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 14; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 14 (6 statements); no proposal: 0 (0 hunks); changed nodes: 12 in 6 entries, 5 real edits, 0 not mapped; control-flow changes: 34 in entries (16 implicit), 1 in the section of R92.4-1
-  real edits:
-  item `depot::Tool::a`:
-  ◆ f2 delete (Semilla; R90.2-3, a body of the old MIR only): removed `depot::Tool::a` (the public API changes: a different crate can no longer use the item) [removed · code different]
-      proposed by Semilla, not confirmed by the agent: removed code with no partner: the item `depot::Tool::a`; Semilla found no partner; to confirm it: `s.removed("depot::Tool::a", "");`
-      affected bodies: depot::Tool::a
-      graph: −1 body, −1 return, −1 arrow
-      control flow: − graph of `depot::Tool::a`: 2 points, 1 arrow (semilla expand --step 0)
-      ! public API: the compare does not cover the code of a different crate
-  item `depot::Tool::b`:
-  ◆ f3 delete (Semilla; R90.2-3, a body of the old MIR only): removed `depot::Tool::b` (the public API changes: a different crate can no longer use the item) [removed · code different]
-      proposed by Semilla, not confirmed by the agent: removed code with no partner: the item `depot::Tool::b`; Semilla found no partner; to confirm it: `s.removed("depot::Tool::b", "");`
-      affected bodies: depot::Tool::b
-      graph: −1 body, −1 overflow check (implicit), −1 return, −1 panic (implicit), −3 arrows (2 implicit)
-      control flow: − graph of `depot::Tool::b`: 4 points, 3 arrows (semilla expand --step 0)
-      ! public API: the compare does not cover the code of a different crate
-  item `depot::Tool::c`:
-  ◆ f4 delete (Semilla; R90.2-3, a body of the old MIR only): removed `depot::Tool::c` (the public API changes: a different crate can no longer use the item) [removed · code different]
-      proposed by Semilla, not confirmed by the agent: removed code with no partner: the item `depot::Tool::c`; Semilla found no partner; to confirm it: `s.removed("depot::Tool::c", "");`
-      affected bodies: depot::Tool::c
-      graph: −1 body, −1 overflow check (implicit), −1 return, −1 panic (implicit), −3 arrows (2 implicit)
-      control flow: − graph of `depot::Tool::c`: 4 points, 3 arrows (semilla expand --step 0)
-      ! public API: the compare does not cover the code of a different crate
-  item `depot::impl <Tool as Ops>`:
-  ◆ f1 add (Semilla; R90.2-3, a body of the new MIR only; 4 nodes): trait impl `<Tool as Ops>` added with: `fn a`, `fn b`, `fn c` (the public API can change: a different crate can use the item) [added · code different]
-      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `depot::impl <Tool as Ops>`; Semilla found no partner; to confirm it: `s.added("depot::impl <Tool as Ops>", "");`
-      affected bodies: depot::<Tool as Ops>::a, depot::<Tool as Ops>::b, depot::<Tool as Ops>::c
-      graph: +3 bodys, +3 returns, +2 overflow checks (implicit), +2 panics (implicit), +7 arrows (4 implicit)
-      control flow: + graph of `<depot::Tool as depot::Ops>::a`: 2 points, 1 arrow (semilla expand --step 0)
-      control flow: + graph of `<depot::Tool as depot::Ops>::b`: 4 points, 3 arrows (semilla expand --step 0)
-      control flow: + graph of `<depot::Tool as depot::Ops>::c`: 4 points, 3 arrows (semilla expand --step 0)
-      ! public API: the compare does not cover the code of a different crate
-  item `depot::impl Tool`:
-  ◆ f5 delete (Semilla; R90.2-3, a body of the old MIR only): removed `depot::impl Tool` with: `fn a`, `fn b`, `fn c` [removed · code different]
-      proposed by Semilla, not confirmed by the agent: removed code with no partner: the item `depot::impl Tool`; Semilla found no partner; to confirm it: `s.removed("depot::impl Tool", "");`
-      affected bodies: depot::Tool::a, depot::Tool::b, depot::Tool::c
-      graph: no graph change of its own
-  compiled code that changes with no edit:
-  body `depot::use_a` (src/lib.rs:25): graph: 1 changed call target (`Tool::a` → `<Tool as Ops>::a`) (no entry: no changed node, R98.4-1)
-      control flow: ~ call `Tool::a` → `<Tool as Ops>::a` (src/lib.rs:-20, src/lib.rs:26)
-  syntax only:
-  item `depot::Ops`:
-  ◆ f6 add, syntax only (Semilla; R92.3-1, no MIR element and no partner; the head of a container: its members reach it; 4 nodes): added `depot::Ops` (the public API changes: a different crate can now use the item) [added · no code]
-      proposed by Semilla, not confirmed by the agent: syntax only: no MIR element (added); Semilla found no partner; to confirm it: `s.added(after::depot::Ops, "");`
-      ! public API: the compare does not cover the code of a different crate
-  cover: each of the 14 changed line(s) is in a fact
-  map check: 7 compiled difference(s): 6 direct, 0 indirect, 0 with no cause in the source; 1 mismatch(es)
-  the map check finds 1 mismatch(es) (an alarm: the compiled diff does not match the map; the map is not complete, and the step is not rejected):
-  ! map check mismatch (part 1, a defect of Semilla): the compiled code differs at `depot::use_a` (src/lib.rs:25), and the map has no entry there
-  control flow: 7 bodies
-    <depot::Tool as depot::Ops>::a (src/lib.rs:12): graph added: 2 points, 1 arrow
-    <depot::Tool as depot::Ops>::b (src/lib.rs:16): graph added: 4 points, 3 arrows
-    <depot::Tool as depot::Ops>::c (src/lib.rs:20): graph added: 4 points, 3 arrows
-    depot::Tool::a (src/lib.rs:6): graph removed: 2 points, 1 arrow
-    depot::Tool::b (src/lib.rs:10): graph removed: 4 points, 3 arrows
-    depot::Tool::c (src/lib.rs:14): graph removed: 4 points, 3 arrows
-    depot::use_a (src/lib.rs:25): same structure: 1 changed call target; no edit in the body; MIR changes
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 3 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 4 (own tokens 4); groups 0; added 1; removed 0; moved 0; copied 0
+  changed lines by unit: added 5, one to one 5; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 3 statements (add 1, replace 1, rewrite 1); lines: new 5, removed 0, changed -4 +4, moved 0, copied 0
+flags: none
+
+contents:
+step "The methods of Tool are the trait Ops."
+  [1] add trait Ops  (new 5)
+  [2] replace { impl Tool } => { impl Ops for Tool }  (changed -4 +4)
+  [3] rewrite { pub } => { }  (see [2])
+
+step "The methods of Tool are the trait Ops."
+  [1] add trait Ops
+      + src/lib.rs:5-9 trait Ops
+      +    5  pub trait Ops {
+      +    6      fn a(&self) -> u32;
+      +    7      fn b(&self) -> u32;
+      +    8      fn c(&self) -> u32;
+      +    9  }
+  [2] replace { impl Tool } => { impl Ops for Tool }
+      by [2], [3]
+      src/lib.rs:5-17 impl Tool -> src/lib.rs:11-23 impl Ops for Tool
+      -    5  impl Tool {
+      -    6      pub fn a(&self) -> u32 {
+      +   11  impl Ops for Tool {
+      +   12      fn a(&self) -> u32 {
+          13          self.n
+          14      }
+          15  
+      -   10      pub fn b(&self) -> u32 {
+      +   16      fn b(&self) -> u32 {
+          17          self.n + 1
+          18      }
+          19  
+      -   14      pub fn c(&self) -> u32 {
+      +   20      fn c(&self) -> u32 {
+          21          self.n + 2
+          22      }
+  in impl {  Tool  }
+    [3] rewrite { pub } => { }
+        see [2]: src/lib.rs:12-14, src/lib.rs:16-18, src/lib.rs:20-22
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 3 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 3 statements (add 1, replace 1, rewrite 1); lines: new 5, removed 0, changed -4 +4, moved 0, copied 0
+  flags: none
+  contents:
+  step "The methods of Tool are the trait Ops."
+    [1] add trait Ops  (new 5)
+    [2] replace { impl Tool } => { impl Ops for Tool }  (changed -4 +4)
+    [3] rewrite { pub } => { }  (see [2])
+  remaining diff: 0 hunk(s), 0 of 14 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] no code (1 fact); no compiled difference in its bodies
+    [2] code different (5 facts); no compiled difference in its bodies
+    [3] code different (5 facts); compiled differences in 6 bodies:
+        `<depot::Tool as depot::Ops>::a` (src/lib.rs:12): graph added: 2 points, 1 arrow
+        `<depot::Tool as depot::Ops>::b` (src/lib.rs:16): graph added: 4 points, 3 arrows
+        `<depot::Tool as depot::Ops>::c` (src/lib.rs:20): graph added: 4 points, 3 arrows
+        `depot::Tool::a` (src/lib.rs:6): graph removed: 2 points, 1 arrow
+        `depot::Tool::b` (src/lib.rs:10): graph removed: 4 points, 3 arrows
+        `depot::Tool::c` (src/lib.rs:14): graph removed: 4 points, 3 arrows
+  map check: 7 compiled difference(s): 6 in a statement, 0 indirect, 0 with no cause in the source; 1 mismatch(es)
+    ! map check mismatch: `depot::use_a` (src/lib.rs:25): no edit in the body, and the dependence data names no entry and no build input
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 14 changed line(s) with no proposal; 14 proposed by Semilla (6 statements); the map is not complete: 1 mismatch(es) of the map check
-=== positions
-◆ f2 delete (Semilla; R90.2-3, a body of the old MIR only): removed `depot::Tool::a` (the public API changes: a different crate can no longer use the item) [removed · code different]
-    lines: src/lib.rs:-6
-◆ f3 delete (Semilla; R90.2-3, a body of the old MIR only): removed `depot::Tool::b` (the public API changes: a different crate can no longer use the item) [removed · code different]
-    lines: src/lib.rs:-10
-◆ f4 delete (Semilla; R90.2-3, a body of the old MIR only): removed `depot::Tool::c` (the public API changes: a different crate can no longer use the item) [removed · code different]
-    lines: src/lib.rs:-14
-◆ f1 add (Semilla; R90.2-3, a body of the new MIR only; 4 nodes): trait impl `<Tool as Ops>` added with: `fn a`, `fn b`, `fn c` (the public API can change: a different crate can use the item) [added · code different]
-    lines: src/lib.rs:10-12, src/lib.rs:16, src/lib.rs:20
-◆ f5 delete (Semilla; R90.2-3, a body of the old MIR only): removed `depot::impl Tool` with: `fn a`, `fn b`, `fn c` [removed · code different]
-    lines: src/lib.rs:-5-6, src/lib.rs:-10, src/lib.rs:-14
-◆ f6 add, syntax only (Semilla; R92.3-1, no MIR element and no partner; the head of a container: its members reach it; 4 nodes): added `depot::Ops` (the public API changes: a different crate can now use the item) [added · no code]
-    lines: src/lib.rs:5-9
+result: accepted · 1 step · 0 facts · 0 claims
+
+~ workspace   (11 other)
+└─ ~ crate depot   (11 other)
+   ├─ ~ struct Tool   (3 other)
+   │  ├─ − fn a
+   │  ├─ − fn b
+   │  └─ − fn c
+   ├─ − impl Tool
+   ├─ ~ <Tool as Ops>   (3 other)
+   │  ├─ + fn a
+   │  ├─ + fn b
+   │  └─ + fn c
+   ├─ + trait Ops   (3 other)
+   │  ├─ + fn a
+   │  ├─ + fn b
+   │  └─ + fn c
+   └─ + impl <Tool as Ops>
+

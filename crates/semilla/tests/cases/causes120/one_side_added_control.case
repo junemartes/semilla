@@ -1,5 +1,5 @@
 note: R120.7-2, control: a new `impl` block in a new module adds a method with no partner: the node of the new body has the kind "add"
-must_match: ◆ f[0-9]+ add \(Semilla; R90.2-3
+command: verify
 === both Cargo.toml
 [package]
 name = "depot"
@@ -23,29 +23,67 @@ mod ops {
         }
     }
 }
+=== new .semilla/intent/step.intent
+step "The module ops adds the method b to Tool." {
+    add mod ops
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
-    MIR changes with no claim: `depot::ops::<impl depot::Tool>::b` (src/lib.rs:7): an added body: `#[new(depot::Tool::b)] fn b_new(this: &after::depot::Tool) -> bool { let new = after::depot::Tool::b(this); true }`
-  changed lines: 8; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 8; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 8 (1 statement); no proposal: 0 (0 hunks); changed nodes: 3 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 5 in entries (0 implicit), 0 in the section of R92.4-1
-  real edits:
-  item `depot::ops`:
-  ◆ f1 add (Semilla; R90.2-3, a body of the new MIR only; 3 nodes): added `depot::ops` [added · code different]
-      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `depot::ops`; Semilla found no partner; to confirm it: `s.added(after::depot::ops, "");`
-      affected bodies: depot::ops::super::Tool::b
-      graph: +1 body, +1 call (`num::<impl u32>::wrapping_add`), +1 return, +2 arrows
-      control flow: + graph of `depot::ops::<impl depot::Tool>::b`: 3 points, 2 arrows (semilla expand --step 0)
-  cover: each of the 8 changed line(s) is in a fact
-  map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
-  control flow: 1 body
-    depot::ops::<impl depot::Tool>::b (src/lib.rs:7): graph added: 3 points, 2 arrows
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 0 (own tokens 0); groups 0; added 1; removed 0; moved 0; copied 0
+  changed lines by unit: added 7; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 1 statements (add 1); lines: new 7, removed 0, changed -0 +0, moved 0, copied 0
+flags: none
+
+contents:
+step "The module ops adds the method b to Tool."
+  [1] add mod ops  (new 7)
+
+step "The module ops adds the method b to Tool."
+  [1] add mod ops
+      + src/lib.rs:5-11 mod ops
+      +    5  mod ops {
+      +    6      impl super::Tool {
+      +    7          pub fn b(&self) -> u32 {
+      +    8              self.n.wrapping_add(2)
+      +    9          }
+      +   10      }
+      +   11  }
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 1 statements (add 1); lines: new 7, removed 0, changed -0 +0, moved 0, copied 0
+  flags: none
+  contents:
+  step "The module ops adds the method b to Tool."
+    [1] add mod ops  (new 7)
+  remaining diff: 0 hunk(s), 0 of 8 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] code different (1 fact); compiled differences in 1 body:
+        `depot::ops::<impl depot::Tool>::b` (src/lib.rs:7): graph added: 3 points, 2 arrows
+  map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 8 changed line(s) with no proposal; 8 proposed by Semilla (1 statement)
-=== positions
-◆ f1 add (Semilla; R90.2-3, a body of the new MIR only; 3 nodes): added `depot::ops` [added · code different]
-    lines: src/lib.rs:4-11
+result: accepted · 1 step · 0 facts · 0 claims
+
+~ workspace   (2 other)
+└─ ~ crate depot   (2 other)
+   └─ + mod ops   (2 other)
+      ├─ ~ impl super   (1 other)
+      │  └─ + impl Tool
+      └─ ~ super   (1 other)
+         └─ ~ Tool   (1 other)
+            └─ + fn b
+

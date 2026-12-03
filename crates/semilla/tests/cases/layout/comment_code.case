@@ -1,4 +1,5 @@
 note: a removed statement (not a comment fact only)
+command: verify
 === both Cargo.toml
 [package]
 name = "depot"
@@ -46,39 +47,65 @@ impl Shape for Pair {
     fn area(&self) -> u32 { self.left }
     fn sides(&self) -> u32 { 2 }
 }
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "The total no longer adds the values." {
+    remove { for x in v { n += x; } }
+    add comment "// for x in v { n += x; }" after { n += $text.len() as u32; }
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
-    MIR changes with no claim: `depot::total` (src/lib.rs:6): the full compare: `#[same(depot::total)] fn total_same() {}`; a difference: `#[change(depot::total)] fn total_change(a: bool, b: &bool, v: &[u32]) -> bool { … }` or `#[different(depot::total)] fn total_different() -> bool { … }`
-  changed lines: 2; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 2; guaranteed by Semilla: 1 (1 entry); proposed by Semilla: 1 (1 statement); no proposal: 0 (0 hunks); changed nodes: 2 in 2 entries, 1 real edits, 0 not mapped; control-flow changes: 7 in entries (0 implicit), 0 in the section of R92.4-1
-  real edits:
-  item `depot::total`:
-  ◆ f2 delete (Semilla; R90.2-3, 9 removed MIR elements): deleted statement `for x in v { n += x; }` at `depot::total/S4` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: removed code with no partner: a part of `depot::total`; Semilla found no partner; to confirm it: `s.deleted_in(before::depot::total, "for x in v { n += x; }", "");`
-      affected bodies: depot::total
-      graph: −1 for (`v`), −1 call (`<u32 as AddAssign<&u32>>::add_assign`), +1 arrow, −4 arrows
-      control flow: − for `v` (src/lib.rs:-11): done → return, next → call `<u32 as AddAssign<&u32>>::add_assign`
-      control flow: − call `<u32 as AddAssign<&u32>>::add_assign` (src/lib.rs:-11): return → for `v`
-      control flow: + arrow check `overflow: n += s.len() as u32` (src/lib.rs:10) → return (src/lib.rs:13) (ok)
-      control flow: … 1 more (semilla expand --step 0)
-      equivalence: MIR changes
-  syntax only:
-  item `depot::total`:
-  ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): added comment `// for x in v { n += x; }` [docs · no code]
-      guaranteed by Semilla: syntax only: no MIR element (docs)
-  cover: each of the 2 changed line(s) is in a fact
-  map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
-  control flow: 1 body
-    depot::total (src/lib.rs:6): graph changes: −1 call, −1 for, +1 arrow, −4 arrows; MIR changes
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 2 (own tokens 0); groups 0; added 0; removed 1; moved 0; copied 0
+  changed lines by unit: removed 1; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 2 statements (add 1, remove 1); lines: new 0, removed 1, changed -0 +0, moved 0, copied 0
+flags: none
+
+contents:
+step "The total no longer adds the values."
+  [1] remove { for x in v { n += x; } }  (removed 1)
+  [2] add comment "// for x in v { n += x; }" after { n += $text.len() as u32; }  (no own lines)
+
+step "The total no longer adds the values."
+  [1] remove { for x in v { n += x; } }
+      - src/lib.rs:11 fn total
+      -   11  for x in v { n += x; }
+  [2] add comment "// for x in v { n += x; }" after { n += $text.len() as u32; }
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 2 statements (add 1, remove 1); lines: new 0, removed 1, changed -0 +0, moved 0, copied 0
+  flags: none
+  contents:
+  step "The total no longer adds the values."
+    [1] remove { for x in v { n += x; } }  (removed 1)
+    [2] add comment "// for x in v { n += x; }" after { n += $text.len() as u32; }  (no own lines)
+  remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] code different (1 fact), no code (1 fact); compiled differences in 1 body:
+        `depot::total` (src/lib.rs:6): graph changes: −1 call, −1 for, +1 arrow, −4 arrows; MIR changes
+    [2] no fact of the compiled level; compiled differences in 1 body:
+        `depot::total` (src/lib.rs:6): graph changes: −1 call, −1 for, +1 arrow, −4 arrows; MIR changes
+  map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 1 proposed by Semilla (1 statement)
-=== positions
-◆ f2 delete (Semilla; R90.2-3, 9 removed MIR elements): deleted statement `for x in v { n += x; }` at `depot::total/S4` [semantics · code different]
-    lines: src/lib.rs:-11
-◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): added comment `// for x in v { n += x; }` [docs · no code]
-    lines: src/lib.rs:11
+result: accepted · 1 step · 0 facts · 0 claims
+
+~ workspace   (1 other)
+└─ ~ crate depot   (1 other)
+   └─ ~ fn total   (1 other)
+      └─ − S4: for x in v { n += x ; }
+

@@ -1,4 +1,5 @@
 note: design 128 (R128-2, R128-10): a body drops a `Vec` of a type of the workspace whose glue changes; the graph lists no part of the glue of a type from outside the workspace (R125-3), and the record of the body has the glue of the element type and the layout that the `Vec` reads, so the body has a line with the cause of the field entry; `top` drops an `Item` (a line), and its line names `count` as a changed callee
+command: verify
 === both Cargo.toml
 [package]
 name = "k"
@@ -31,31 +32,63 @@ pub fn count(_items: Vec<Item>) -> usize {
 pub fn top(items: Vec<Item>, single: Item) -> usize {
     count(items) + single.id as usize
 }
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "An item gets a list of tags." {
+    add { pub tags: Vec<String> }
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
-    MIR changes with no claim: `k::count` (src/lib.rs:7): the same MIR text; a changed drop glue: `k::Item`; a changed layout: `k::Item`; a type of the signature changes (the type `Item` changes: `k::Item`: + `tags: Vec < String >`): `#[same(k::count)] fn count(_items_before: Vec<before::k::Item>, _… (185 characters more; `semilla expand --step 0` shows the full line) …nt)] fn count_change() -> bool { … }` or `#[different(k::count)] fn count_different() -> bool { … }`
-    MIR changes with no claim: `k::top` (src/lib.rs:11): the same MIR text; a changed callee: `k::count`; a changed drop glue: `k::Item`; a type of the signature changes (the type `Item` changes: `k::Item`: + `tags: Vec < String >`): `#[same(k::top)] fn top(items_before: Vec<before::k::Item>, items_… (293 characters more; `semilla expand --step 0` shows the full line) …e(k::top)] fn top_change() -> bool { … }` or `#[different(k::top)] fn top_different() -> bool { … }`
-  changed lines: 1; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 1; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 1 (1 statement); no proposal: 0 (0 hunks); changed nodes: 2 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 1 in the section of R92.4-1
-  real edits:
-  item `k::Item.tags`:
-  ◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies; 2 nodes): field `k::Item.tags` added: `Vec < String >` (the public API can change: a different crate can use the item) [added · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the data: a field, a variant, or the members of a type change; Semilla does not derive the relation of the old and the new values; to confirm it: `s.added("k::Item.tags", "");`
-      ! public API: the compare does not cover the code of a different crate
-  cover: each of the 1 changed line(s) is in a fact
-  map check: 2 compiled difference(s): 0 direct, 2 indirect, 0 with no cause in the source; 0 mismatch(es)
-    indirect: `k::count` (src/lib.rs:7): possible cause f1 (the drop glue of a type that it drops changes; the layout of a type that it reads changes)
-    indirect: `k::top` (src/lib.rs:11): possible cause f1 (the drop glue of a type that it drops changes)
-  control flow: 2 bodies
-    k::count (src/lib.rs:7): same graph; no edit in the body; reads a changed layout: `k::Item` (size 32 align 8 → size 56 align 8); MIR changes (the same MIR text; a changed drop glue: `k::Item`; a changed layout: `k::Item`)
-    k::top (src/lib.rs:11): same structure: 1 changed `drop` point; no edit in the body; MIR changes (the same MIR text; a changed callee: `k::count`; a changed drop glue: `k::Item`)
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 1 (own tokens 1); groups 0; added 1; removed 0; moved 0; copied 0
+  changed lines by unit: added 1; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 1 statements (add 1); lines: new 0, removed 0, changed -0 +1, moved 0, copied 0
+flags: none
+
+contents:
+step "An item gets a list of tags."
+  [1] add { pub tags: Vec<String> }  (changed -0 +1)
+
+step "An item gets a list of tags."
+  [1] add { pub tags: Vec<String> }
+      src/lib.rs:1-4 -> 1-5 struct Item
+           2      pub id: u32,
+           3      pub name: String,
+      +    4      pub tags: Vec<String>,
+           5  }
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 1 statements (add 1); lines: new 0, removed 0, changed -0 +1, moved 0, copied 0
+  flags: none
+  contents:
+  step "An item gets a list of tags."
+    [1] add { pub tags: Vec<String> }  (changed -0 +1)
+  remaining diff: 0 hunk(s), 0 of 1 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] code different (1 fact); no compiled difference in its bodies
+  map check: 2 compiled difference(s): 0 in a statement, 1 indirect, 0 with no cause in the source; 1 mismatch(es)
+    indirect: `k::count` (src/lib.rs:7): possible cause [1] (the drop glue of a type that it drops changes; the layout of a type that it reads changes)
+    ! map check mismatch: `k::top` (src/lib.rs:11): no pair of the intent file is in a changed definition that the body names: `k::count` (src/lib.rs:7-9, old src/lib.rs:6-8)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 1 changed line(s) with no proposal; 1 proposed by Semilla (1 statement)
-=== positions
-◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies; 2 nodes): field `k::Item.tags` added: `Vec < String >` (the public API can change: a different crate can use the item) [added · code different]
-    lines: src/lib.rs:4
+result: accepted · 1 step · 0 facts · 0 claims
+
+~ workspace   (2 other)
+└─ ~ crate k   (2 other)
+   ├─ ~ struct Item
+   └─ + field Item.tags
+

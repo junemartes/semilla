@@ -1,4 +1,5 @@
 note: design 128 (R128-2, R128-3): an enum gets a variant with a destructor; a body that drops a value of the enum has a changed glue, with the entry of the variant as the cause
+command: verify
 === both Cargo.toml
 [package]
 name = "k"
@@ -23,33 +24,64 @@ pub enum Shape {
 pub fn drop_shape(_shape: Shape, size: u32) -> u32 {
     size
 }
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "A shape can be a path." {
+    add { Path(Vec<String>) }
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
-    MIR changes with no claim: `k::Shape::Path` (src/lib.rs:4): no template: error[S0112]: the scope path `before::k::Shape::Path` names no item of the version
-    MIR changes with no claim: `k::drop_shape` (src/lib.rs:7): the same MIR text; a changed drop glue: `k::Shape`; a type of the signature changes (the type `Shape` changes: `k::Shape`: `enum Shape { }` → `enum Shape { }`): `#[same(k::drop_shape)] fn drop_shape(_shape_before: before::k::Shape, _shap… (230 characters more; `semilla expand --step 0` shows the full line) …ape_change() -> bool { … }` or `#[different(k::drop_shape)] fn drop_shape_different() -> bool { … }`
-  changed lines: 1; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 1; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 1 (1 statement); no proposal: 0 (0 hunks); changed nodes: 3 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 3 in entries (0 implicit), 1 in the section of R92.4-1
-  real edits:
-  item `k::Shape::Path`:
-  ◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies; 3 nodes): variant `k::Shape::Path` added: `Path(Vec < String >)` (the public API can change: a different crate can use the item) [added · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the data: a field, a variant, or the members of a type change; Semilla does not derive the relation of the old and the new values; to confirm it: `s.added(after::k::Shape::Path, "");`
-      affected bodies: k::Shape::Path
-      graph: +1 body, +1 return, +1 arrow
-      control flow: + graph of `k::Shape::Path`: 2 points, 1 arrow (semilla expand --step 0)
-      ! public API: the compare does not cover the code of a different crate
-  cover: each of the 1 changed line(s) is in a fact
-  map check: 2 compiled difference(s): 1 direct, 1 indirect, 0 with no cause in the source; 0 mismatch(es)
-    indirect: `k::drop_shape` (src/lib.rs:7): possible cause f1 (the drop glue of a type that it drops changes)
-  control flow: 2 bodies
-    k::Shape::Path (src/lib.rs:4): graph added: 2 points, 1 arrow
-    k::drop_shape (src/lib.rs:7): same structure: 1 changed `drop` point; no edit in the body; MIR changes (the same MIR text; a changed drop glue: `k::Shape`)
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 1 (own tokens 1); groups 0; added 1; removed 0; moved 0; copied 0
+  changed lines by unit: added 1; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 1 statements (add 1); lines: new 0, removed 0, changed -0 +1, moved 0, copied 0
+flags: none
+
+contents:
+step "A shape can be a path."
+  [1] add { Path(Vec<String>) }  (changed -0 +1)
+
+step "A shape can be a path."
+  [1] add { Path(Vec<String>) }
+      src/lib.rs:1-4 -> 1-5 enum Shape
+           2      Dot,
+           3      Named(String),
+      +    4      Path(Vec<String>),
+           5  }
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 1 statements (add 1); lines: new 0, removed 0, changed -0 +1, moved 0, copied 0
+  flags: none
+  contents:
+  step "A shape can be a path."
+    [1] add { Path(Vec<String>) }  (changed -0 +1)
+  remaining diff: 0 hunk(s), 0 of 1 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] code different (1 fact); compiled differences in 1 body:
+        `k::Shape::Path` (src/lib.rs:4): graph added: 2 points, 1 arrow
+  map check: 2 compiled difference(s): 1 in a statement, 1 indirect, 0 with no cause in the source; 0 mismatch(es)
+    indirect: `k::drop_shape` (src/lib.rs:7): possible cause [1] (the drop glue of a type that it drops changes)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 1 changed line(s) with no proposal; 1 proposed by Semilla (1 statement)
-=== positions
-◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies; 3 nodes): variant `k::Shape::Path` added: `Path(Vec < String >)` (the public API can change: a different crate can use the item) [added · code different]
-    lines: src/lib.rs:4
+result: accepted · 1 step · 0 facts · 0 claims
+
+~ workspace   (2 other)
+└─ ~ crate k   (2 other)
+   └─ ~ enum Shape   (2 other)
+      ├─ + variant Path
+      └─ + field Path.0
+

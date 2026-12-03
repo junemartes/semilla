@@ -1,4 +1,5 @@
 note: R120.1-1, positive: the `impl` block of `Tool` with three methods moves into the module `ops` (three removed and three added methods with new def paths); the body `use_a` has no edit and calls only `a`: only the entries of `a` are its possible causes
+command: verify
 === both Cargo.toml
 [package]
 name = "depot"
@@ -52,43 +53,80 @@ mod ops {
 pub fn use_a(t: &Tool) -> u32 {
     t.a()
 }
+=== new .semilla/intent/step.intent
+step "The impl of Tool goes into the module ops." {
+    wrap { impl Tool … } => { mod ops { … } }
+    in impl { Tool } { replace { Tool } => { super::Tool } }
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed lines: 20; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 20; guaranteed by Semilla: 1 (1 entry); proposed by Semilla: 19 (4 statements); no proposal: 0 (0 hunks); changed nodes: 2 in 5 entries, 0 real edits, 0 not mapped
-  transformations:
-  item `depot::Tool::a`:
-  ◆ f1 move (Semilla; R90.2-5, the pair check holds; equal code (R104.1-3): the compiled code of 1 body(ies) is equal under the name map): moved `depot::Tool::a` → `depot::ops::super::Tool::a` [move · code equal]
-      proposed by Semilla, not confirmed by the agent: a move whose check holds, with each use; to refuse it: `semilla pair refuse depot::Tool::a depot::ops::super::Tool::a --reason '…'` (R104.3-4); pair chosen by Semilla: `depot::Tool::a` → `depot::ops::super::Tool::a` (by identity (R122-1): one self type and one name `depot::Tool::a`, and an equal head `impl depot::Tool` by the record of the compiler); to confirm it: `s.became(before::depot::Tool::a, after::depot::ops::super::Tool::a, "");`
-  item `depot::Tool::b`:
-  ◆ f2 move (Semilla; R90.2-5, the pair check holds; equal code (R104.1-3): the compiled code of 1 body(ies) is equal under the name map): moved `depot::Tool::b` → `depot::ops::super::Tool::b` [move · code equal]
-      proposed by Semilla, not confirmed by the agent: a move whose check holds, with each use; to refuse it: `semilla pair refuse depot::Tool::b depot::ops::super::Tool::b --reason '…'` (R104.3-4); pair chosen by Semilla: `depot::Tool::b` → `depot::ops::super::Tool::b` (by identity (R122-1): one self type and one name `depot::Tool::b`, and an equal head `impl depot::Tool` by the record of the compiler); to confirm it: `s.became(before::depot::Tool::b, after::depot::ops::super::Tool::b, "");`
-  item `depot::Tool::c`:
-  ◆ f3 move (Semilla; R90.2-5, the pair check holds; equal code (R104.1-3): the compiled code of 1 body(ies) is equal under the name map): moved `depot::Tool::c` → `depot::ops::super::Tool::c` [move · code equal]
-      proposed by Semilla, not confirmed by the agent: a move whose check holds, with each use; to refuse it: `semilla pair refuse depot::Tool::c depot::ops::super::Tool::c --reason '…'` (R104.3-4); pair chosen by Semilla: `depot::Tool::c` → `depot::ops::super::Tool::c` (by identity (R122-1): one self type and one name `depot::Tool::c`, and an equal head `impl depot::Tool` by the record of the compiler); to confirm it: `s.became(before::depot::Tool::c, after::depot::ops::super::Tool::c, "");`
-  syntax only:
-  item `depot::ops::impl super::Tool`:
-  ◆ f4 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): spelling of the head of `depot::ops::impl super::Tool`: `impl Tool { }` → `impl super::Tool { }`; one head by the record of the compiler: `impl depot::Tool` (R122-1) [declaration · code equal]
-      guaranteed by Semilla: syntax only: no MIR element (declaration); one head by the record of the compiler (R122-1)
-  item `depot::ops`:
-  ◆ f5 add, syntax only (Semilla; R92.3-1, no MIR element and no partner; reached from `depot::use_a` (the name record)): added `depot::ops` [added · code equal]
-      proposed by Semilla, not confirmed by the agent: syntax only: no MIR element (added); Semilla found no partner; to confirm it: `s.added(after::depot::ops, "");`
-  cover: each of the 20 changed line(s) is in a fact
-  map check: 0 compiled difference(s): 0 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 1 (own tokens 1); groups 0; added 1; removed 0; moved 3; copied 0
+  changed lines by unit: added 1, one to one 3; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 2 statements (replace 1, wrap 1); lines: new 0, removed 0, changed -1 +3, moved 0, copied 0
+flags: none
+
+contents:
+step "The impl of Tool goes into the module ops."
+  [1] wrap { impl Tool … } => { mod ops { … } }  (changed -1 +3)
+  [2] replace { Tool } => { super::Tool }  (see [1])
+
+step "The impl of Tool goes into the module ops."
+  [1] wrap { impl Tool … } => { mod ops { … } }
+      by [1], [2]
+      src/lib.rs:5-17 impl Tool -> src/lib.rs:5-19 mod ops
+      -    5  impl Tool {
+      +    5  mod ops {
+      +    6      impl super::Tool {
+           7          pub fn a(&self) -> u32 {
+           8              self.n
+             …
+          15          pub fn c(&self) -> u32 {
+          16              self.n + 2
+      +   17          }
+          18      }
+          19  }
+  in impl {  Tool  }
+    [2] replace { Tool } => { super::Tool }
+        see [1]: src/lib.rs:5-19
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 2 statements (replace 1, wrap 1); lines: new 0, removed 0, changed -1 +3, moved 0, copied 0
+  flags: none
+  contents:
+  step "The impl of Tool goes into the module ops."
+    [1] wrap { impl Tool … } => { mod ops { … } }  (changed -1 +3)
+    [2] replace { Tool } => { super::Tool }  (see [1])
+  remaining diff: 0 hunk(s), 0 of 20 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] code equal (5 facts); no compiled difference in its bodies
+    [2] code equal (5 facts); no compiled difference in its bodies
+  map check: 0 compiled difference(s): 0 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 20 changed line(s) with no proposal; 19 proposed by Semilla (4 statements)
-=== positions
-◆ f1 move (Semilla; R90.2-5, the pair check holds; equal code (R104.1-3): the compiled code of 1 body(ies) is equal under the name map): moved `depot::Tool::a` → `depot::ops::super::Tool::a` [move · code equal]
-    lines: src/lib.rs:-6-8
-◆ f2 move (Semilla; R90.2-5, the pair check holds; equal code (R104.1-3): the compiled code of 1 body(ies) is equal under the name map): moved `depot::Tool::b` → `depot::ops::super::Tool::b` [move · code equal]
-    lines: src/lib.rs:-10-12
-◆ f3 move (Semilla; R90.2-5, the pair check holds; equal code (R104.1-3): the compiled code of 1 body(ies) is equal under the name map): moved `depot::Tool::c` → `depot::ops::super::Tool::c` [move · code equal]
-    lines: src/lib.rs:-14-15
-◆ f4 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): spelling of the head of `depot::ops::impl super::Tool`: `impl Tool { }` → `impl super::Tool { }`; one head by the record of the compiler: `impl depot::Tool` (R122-1) [declaration · code equal]
-    lines: src/lib.rs:6, src/lib.rs:-5
-◆ f5 add, syntax only (Semilla; R92.3-1, no MIR element and no partner; reached from `depot::use_a` (the name record)): added `depot::ops` [added · code equal]
-    lines: src/lib.rs:5-9, src/lib.rs:11-13, src/lib.rs:15-17
+result: accepted · 1 step · 0 facts · 0 claims
+
+~ workspace   (3 changed · 1 other)
+└─ ~ crate depot   (3 changed · 1 other)
+   └─ + mod ops   (3 changed · 1 other)
+      ├─ ~ impl super   (1 other)
+      │  └─ ~ impl Tool
+      └─ ~ super   (3 changed)
+         └─ ~ Tool   (3 changed)
+            ├─ → a → fn a   [move]
+            ├─ → b → fn b   [move]
+            └─ → c → fn c   [move]
+
