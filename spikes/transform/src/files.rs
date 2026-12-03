@@ -1,0 +1,462 @@
+//! The files of a folder, and the result tree of an intent file.
+
+use std::collections::BTreeMap;
+use std::path::Path;
+
+use std::collections::BTreeSet;
+
+use crate::check::FileDiff;
+use crate::edits::{Compose, Composed, Edit};
+use crate::eval::{Eval, FileOp, Outcome as StmtOutcome, StmtResult, Trees};
+use crate::intent::{Entry, KINDS, Moved, Op, ScopeName, Stmt};
+use crate::scope::ItemScope;
+use crate::source::Source;
+
+/// The text of each file of a folder by its relative path. The folders `.git` and `target`
+/// are skipped.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Files {
+    pub(crate) texts: BTreeMap<String, String>,
+}
+
+impl Files {
+    pub(crate) fn load(root: &Path) -> std::io::Result<Files> {
+        let mut files = Files::default();
+        files.walk(root, root)?;
+        Ok(files)
+    }
+
+    fn walk(&mut self, root: &Path, dir: &Path) -> std::io::Result<()> {
+        std::fs::read_dir(dir)?.try_for_each(|entry| self.visit(root, &entry?.path()))
+    }
+
+    fn visit(&mut self, root: &Path, path: &Path) -> std::io::Result<()> {
+        let name = path.file_name().and_then(|name| name.to_str()).unwrap_or_default();
+        if path.is_dir() {
+            return if matches!(name, ".git" | "target") {
+                Ok(())
+            } else {
+                self.walk(root, path)
+            };
+        }
+        let relative = path.strip_prefix(root).unwrap_or(path).to_string_lossy().replace('\\', "/");
+        let text = String::from_utf8_lossy(&std::fs::read(path)?).into_owned();
+        self.texts.insert(relative, text);
+        Ok(())
+    }
+}
+
+/// The result of an intent file: the result tree, the result of each statement, and the
+/// errors of the file entries.
+#[derive(Debug, Default)]
+pub(crate) struct Outcome {
+    pub(crate) files: Files,
+    pub(crate) stmts: Vec<StmtResult>,
+    pub(crate) errors: Vec<String>,
+    /// The trace of each old Rust file with edits, by its old path.
+    pub(crate) traces: BTreeMap<String, crate::trace::Trace>,
+    /// The new path of each old file that the intent file renames.
+    pub(crate) renames: BTreeMap<String, String>,
+    /// The outer statement of each inner statement.
+    pub(crate) parents: BTreeMap<usize, usize>,
+}
+
+impl Outcome {
+    /// Applies the entries of an intent file to the old tree.
+    pub(crate) fn apply(old: &Files, new: &Files, entries: &[Entry]) -> Outcome {
+        let trees = Trees::build(old, new, entries);
+        let mut eval = Eval::new(&trees);
+        let top = eval.top();
+        eval.entries(entries, &top);
+        eval.run_deferred();
+        eval.fill_slots();
+        let mut outcome = Outcome {
+            files: old.clone(),
+            stmts: eval.results,
+            errors: eval.errors,
+            traces: BTreeMap::new(),
+            renames: trees.renames.clone(),
+            parents: eval.parents.clone(),
+        };
+        let by_file: BTreeMap<&String, Vec<Edit>> = eval.edits.iter().fold(BTreeMap::new(), |mut map, edit| {
+            map.entry(&edit.file).or_default().push(edit.clone());
+            map
+        });
+        outcome.compose_all(&trees, &by_file, &eval.parents);
+        for op in &eval.file_ops {
+            outcome.file_op(new, op);
+        }
+        for (from, to) in &trees.renames {
+            outcome.rename(from, to);
+        }
+        outcome.not_checked(entries);
+        outcome
+    }
+
+    /// Composes each file until no new statement is false and the texts that move between
+    /// files are stable. A statement that is false in one file gives no edit in any file.
+    fn compose_all(&mut self, trees: &Trees, by_file: &BTreeMap<&String, Vec<Edit>>, parents: &BTreeMap<usize, usize>) {
+        let fails: BTreeMap<usize, String> = self
+            .stmts
+            .iter()
+            .filter_map(|result| match &result.outcome {
+                StmtOutcome::Fail(reason) => Some((result.id, reason.clone())),
+                StmtOutcome::Sites(_) => None,
+            })
+            .collect();
+        let moves = Rounds {
+            trees,
+            by_file,
+            parents,
+            places: false,
+        };
+        let (state, _) = moves.settle(&(fails, BTreeMap::new()), 8);
+        let rounds = Rounds { places: true, ..moves };
+        let ((fails, _), done) = rounds.settle(&state, 8);
+        let effect = done.iter().flat_map(|(_, composed)| &composed.effect).fold(
+            BTreeMap::new(),
+            |mut sum: BTreeMap<usize, (usize, usize)>, (stmt, (all, gone))| {
+                let entry = sum.entry(*stmt).or_default();
+                *entry = (entry.0 + all, entry.1 + gone);
+                sum
+            },
+        );
+        let no_effect: BTreeMap<usize, String> = done
+            .iter()
+            .flat_map(|(_, composed)| &composed.gone)
+            .filter(|(stmt, _)| effect.get(stmt).is_some_and(|(all, gone)| all == gone) && !fails.contains_key(stmt))
+            .map(|(stmt, (lost, _))| {
+                let outer: BTreeSet<usize> = lost.iter().map(|(outer, _)| *outer).collect();
+                let names: Vec<String> = outer.iter().map(|id| format!("statement {id}")).collect();
+                (
+                    *stmt,
+                    format!(
+                        "no site has an effect: each site lies in code that {} removes or replaces",
+                        names.join(", ")
+                    ),
+                )
+            })
+            .collect();
+        for (path, composed) in done {
+            self.files.texts.insert(path.clone(), composed.text);
+            composed.gone.iter().for_each(|(stmt, gone)| self.note_gone(&path, *stmt, gone));
+            self.traces.insert(path, composed.trace);
+        }
+        let fails: BTreeMap<usize, String> = fails.into_iter().chain(no_effect).collect();
+        for (stmt, reason) in &fails {
+            self.fail(*stmt, reason);
+        }
+        self.cascade(parents, &fails);
+    }
+
+    /// A note on each true inner statement of a false statement: its edit does not apply.
+    fn cascade(&mut self, parents: &BTreeMap<usize, usize>, fails: &BTreeMap<usize, String>) {
+        let dead = |mut stmt: usize| {
+            std::iter::from_fn(|| {
+                stmt = *parents.get(&stmt)?;
+                Some(stmt)
+            })
+            .find(|outer| fails.contains_key(outer))
+        };
+        self.stmts
+            .iter_mut()
+            .filter(|result| matches!(result.outcome, StmtOutcome::Sites(_)))
+            .for_each(|result| {
+                if let Some(outer) = dead(result.id) {
+                    result.notes.push(format!("not applied: its outer statement {outer} is false"));
+                }
+            });
+    }
+
+    /// A result for each statement of the file that has none: its scope or its outer
+    /// statement did not apply, so it is not checked. The results are in the order of the
+    /// statement numbers.
+    fn not_checked(&mut self, entries: &[Entry]) {
+        let mut all = Vec::new();
+        Entry::stmts(entries, &mut all);
+        let missing: Vec<StmtResult> = all
+            .into_iter()
+            .filter(|stmt| !self.stmts.iter().any(|result| result.id == stmt.id))
+            .map(|stmt| StmtResult {
+                id: stmt.id,
+                line: stmt.line,
+                word: stmt.word.clone(),
+                outcome: StmtOutcome::Fail("not checked: its scope or its outer statement did not apply".to_string()),
+                notes: Vec::new(),
+                binds: Vec::new(),
+            })
+            .collect();
+        self.stmts.extend(missing);
+        self.stmts.sort_by_key(|result| result.id);
+        self.stmts.dedup_by_key(|result| result.id);
+    }
+
+    fn fail(&mut self, stmt: usize, reason: &str) {
+        self.stmts
+            .iter_mut()
+            .filter(|result| result.id == stmt)
+            .for_each(|result| result.outcome = StmtOutcome::Fail(reason.to_string()));
+    }
+
+    /// A site of a statement where each of its edits goes away with the code of a different
+    /// statement has no effect: it leaves the list of the sites, and a note names it.
+    fn note_gone(&mut self, path: &str, stmt: usize, (lost, live): &crate::edits::Gone) {
+        let dead: BTreeMap<usize, BTreeSet<usize>> =
+            lost.iter()
+                .filter(|(_, line)| !live.contains(line))
+                .fold(BTreeMap::new(), |mut dead, (outer, line)| {
+                    dead.entry(*line).or_default().insert(*outer);
+                    dead
+                });
+        let notes: Vec<String> = dead
+            .iter()
+            .map(|(line, outer)| {
+                let names: Vec<String> = outer.iter().map(|id| format!("statement {id}")).collect();
+                format!(
+                    "no effect at \"{path}\" line {line}: the code there is removed or replaced by {}",
+                    names.join(", ")
+                )
+            })
+            .collect();
+        self.stmts.iter_mut().filter(|result| result.id == stmt).for_each(|result| {
+            if let StmtOutcome::Sites(sites) = &mut result.outcome {
+                sites.retain(|(file, line)| file != path || !dead.contains_key(line));
+            }
+            result.notes.extend(notes.iter().cloned());
+        });
+    }
+
+    fn file_op(&mut self, new: &Files, op: &FileOp) {
+        match op {
+            FileOp::Add(path) if !self.files.texts.contains_key(path) => {
+                self.files.texts.insert(path.clone(), new.texts[path].clone());
+            }
+            FileOp::Add(_) => {}
+            FileOp::Remove(path) => {
+                self.files.texts.remove(path);
+            }
+            FileOp::Change(path) => {
+                self.files.texts.insert(path.clone(), new.texts[path].clone());
+            }
+        }
+    }
+
+    fn rename(&mut self, from: &str, to: &str) {
+        if let Some(text) = self.files.texts.remove(from) {
+            self.files.texts.insert(to.to_string(), text);
+        }
+    }
+}
+
+/// The false statements and the texts that move between files.
+type State = (BTreeMap<usize, String>, BTreeMap<usize, String>);
+
+/// The rounds of the composition of all files.
+struct Rounds<'a> {
+    trees: &'a Trees,
+    by_file: &'a BTreeMap<&'a String, Vec<Edit>>,
+    parents: &'a BTreeMap<usize, usize>,
+    /// True when the place of each added node counts (see `Compose`).
+    places: bool,
+}
+
+impl Rounds<'_> {
+    /// Composes rounds until the state does not change, at most `left` more rounds.
+    fn settle(&self, state: &State, left: usize) -> (State, Vec<(String, Composed)>) {
+        let done = self.round(state);
+        let next = done.iter().fold(state.clone(), |(mut fails, mut imports), (_, composed)| {
+            fails.extend(composed.fails.clone());
+            imports.extend(composed.exports.clone());
+            (fails, imports)
+        });
+        if next == *state || left == 0 {
+            (next, done)
+        } else {
+            self.settle(&next, left - 1)
+        }
+    }
+
+    fn round(&self, (fails, imports): &State) -> Vec<(String, Composed)> {
+        self.by_file
+            .iter()
+            .map(|(path, edits)| ((*path).clone(), self.compose(path, edits, (fails, imports))))
+            .collect()
+    }
+
+    fn compose(&self, path: &str, edits: &[Edit], (fails, imports): (&BTreeMap<usize, String>, &BTreeMap<usize, String>)) -> Composed {
+        let old = &self.trees.old[path];
+        let new_path = self.trees.renames.get(path).map_or(path, String::as_str);
+        let new_parses = self.trees.new.get(new_path).is_some_and(|src| src.errors.is_empty());
+        Compose {
+            old,
+            new_parses,
+            imports,
+            parents: self.parents,
+            places: self.places,
+        }
+        .run(edits, fails)
+    }
+}
+
+impl Trees {
+    /// The parsed Rust files of the two trees, an empty old source for each added Rust file
+    /// with statements, and the renames of the intent file.
+    fn build(old: &Files, new: &Files, entries: &[Entry]) -> Trees {
+        let rust = |files: &Files| -> BTreeMap<String, Source> {
+            files
+                .texts
+                .iter()
+                .filter(|(path, _)| FileDiff::is_rust(path))
+                .map(|(path, text)| (path.clone(), Source::parse(text)))
+                .collect()
+        };
+        let mut trees = Trees {
+            old: rust(old),
+            new: rust(new),
+            renames: BTreeMap::new(),
+            added: BTreeSet::new(),
+            move_targets: BTreeSet::new(),
+            whole_adds: BTreeSet::new(),
+            made_items: BTreeSet::new(),
+            moved_items: BTreeSet::new(),
+            old_files: old.texts.keys().cloned().collect(),
+            new_files: new.texts.keys().cloned().collect(),
+        };
+        trees.scan(entries);
+        trees
+    }
+
+    fn scan(&mut self, entries: &[Entry]) {
+        for entry in entries {
+            self.scan_one(entry);
+        }
+    }
+
+    fn scan_one(&mut self, entry: &Entry) {
+        match entry {
+            Entry::Files {
+                paths, to: Some(to), body, ..
+            } => {
+                self.renames.insert(paths[0].clone(), to.clone());
+                self.scan(body);
+            }
+            Entry::Files { body, .. } | Entry::In { body, .. } | Entry::Step { body, .. } => self.scan(body),
+            Entry::Stmt(stmt) => self.scan_stmt(stmt),
+            Entry::Error { .. } => {}
+        }
+    }
+
+    /// An empty old source for a new Rust file of the new tree that statements change.
+    fn empty_old(&mut self, path: &str) {
+        if FileDiff::is_rust(path) && !self.old.contains_key(path) && self.new.contains_key(path) {
+            self.old.insert(path.to_string(), Source::parse(""));
+            self.added.insert(path.to_string());
+        }
+    }
+
+    fn scan_stmt(&mut self, stmt: &Stmt) {
+        match &stmt.op {
+            Op::AddFile { path, body: Some(body) } => {
+                self.empty_old(path);
+                self.scan(body);
+            }
+            Op::AddFile { path, body: None } => {
+                self.whole_adds.insert(path.clone());
+            }
+            Op::Move {
+                inner,
+                file: Some(path),
+                old,
+                ..
+            } => {
+                self.moved_head(&old.text);
+                self.empty_old(path);
+                if !self.old_files.contains(path) {
+                    self.move_targets.insert(path.clone());
+                }
+                self.scan(inner);
+            }
+            Op::AddItem(name, _) => self.made(name),
+            Op::Add { new, .. } => {
+                if let Some(name) = Trees::item_head(&new.text) {
+                    self.made(&name);
+                }
+            }
+            Op::Copy { from, to, inner, .. } => {
+                self.made(&ScopeName::plain(&from.kind, to));
+                self.scan(inner);
+            }
+            Op::Extract { item, inner, .. } => {
+                self.made(item);
+                self.scan(inner);
+            }
+            Op::MoveInto {
+                old: Moved::Item(name),
+                inner,
+                ..
+            } => {
+                self.moved_items
+                    .insert((name.kind.clone(), ItemScope::normal_name(&name.kind, &name.name)));
+                self.scan(inner);
+            }
+            Op::MoveInto {
+                old: Moved::Pattern(old),
+                inner,
+                ..
+            }
+            | Op::Move { old, inner, .. } => {
+                self.moved_head(&old.text);
+                self.scan(inner);
+            }
+            Op::Replace { inner, .. } | Op::Rewrite { inner, .. } | Op::Wrap { inner, .. } | Op::Inline { inner, .. } => self.scan(inner),
+            _ => {}
+        }
+    }
+
+    /// Records the item that the text of a moved pattern starts with.
+    fn moved_head(&mut self, text: &str) {
+        if let Some(name) = Trees::item_head(text) {
+            self.moved_items
+                .insert((name.kind.clone(), ItemScope::normal_name(&name.kind, &name.name)));
+        }
+    }
+
+    fn made(&mut self, name: &ScopeName) {
+        self.made_items
+            .insert((name.kind.clone(), ItemScope::normal_name(&name.kind, &name.name)));
+    }
+
+    /// The kind and the name of the item that the text of an `add` starts with, after its
+    /// attributes, docs, and qualifiers: `pub fn x …` gives `fn x`.
+    fn item_head(text: &str) -> Option<ScopeName> {
+        let src = Source::parse(text);
+        let toks = &src.tokens.toks;
+        let at = toks
+            .iter()
+            .position(|tok| (KINDS.contains(&tok.text.as_str()) && tok.text != "impl") || tok.text == "macro_rules")?;
+        let macro_rules = toks[at].text == "macro_rules";
+        let attrs = toks[..at].iter().fold((0_usize, true), |(depth, ok), tok| match tok.text.as_str() {
+            "[" => (depth + 1, ok),
+            "]" => (depth.saturating_sub(1), ok),
+            _ if depth > 0 => (depth, ok),
+            text => (
+                depth,
+                ok && (tok.class == crate::lex::Class::Doc
+                    || matches!(
+                        text,
+                        "#" | "pub" | "crate" | "(" | ")" | "unsafe" | "async" | "extern" | "default" | "super" | "in" | "self"
+                    )),
+            ),
+        });
+        let skipped = attrs.1;
+        let name = toks
+            .get(at + 1 + usize::from(macro_rules))
+            .filter(|tok| tok.class != crate::lex::Class::Punct)?;
+        let kind = if macro_rules { "macro" } else { toks[at].text.as_str() };
+        skipped.then(|| ScopeName {
+            kind: kind.to_string(),
+            name: name.text.clone(),
+            within: Vec::new(),
+        })
+    }
+}

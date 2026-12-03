@@ -1,0 +1,499 @@
+//! A pattern with holes in the style of `macro_rules!`, and its match on the tokens of a tree.
+//!
+//! - A literal token fits a token with the same text.
+//! - `$x` fits one syntax node of the old tree or one token tree. `$x:KIND` asks for a node of
+//!   that kind (`expr`, `ty`, `pat`, `stmt`, `item`, `path`, `block`, `literal`, `lifetime`) or
+//!   for one `tt` or one `ident`.
+//! - `$..x` fits a run of zero or more token trees inside one group. `$..` (and `…`) with no
+//!   name is a run that binds nothing.
+//! - A pattern that ends with `;` fits only whole list elements (statements, items).
+//! - A pattern that starts or ends with `…` fits only one whole node or whole list elements.
+//! - A plain comment of a pattern must be a comment of the site, in the same order.
+//! - A hole that occurs again fits only the same tokens.
+//! - `$$` is one literal `$`, for the text of a macro.
+//! - `${x}` is the hole `$x`; on a NEW side it can be part of a name: `${f}_impl`.
+//!
+//! The match tries the shortest binding first and backtracks. The sites of a pattern are its
+//! smallest fits: a fit that holds a different fit is no site.
+
+use crate::lex::Class;
+use crate::source::{HoleKind, Source};
+
+/// One element of a pattern.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Elem {
+    Tok(String),
+    Hole(String, HoleKind),
+    Run(String),
+}
+
+/// The elements of a text, each with its token range.
+type Walked = Vec<(Elem, (usize, usize))>;
+
+/// A parsed pattern.
+#[derive(Clone, Debug)]
+pub(crate) struct Pattern {
+    pub(crate) elems: Vec<Elem>,
+    /// The plain comments of the pattern, with their spaces cut to one.
+    pub(crate) comments: Vec<String>,
+    /// True if the last token at the top level is `;`.
+    pub(crate) stmt: bool,
+}
+
+/// What a whole site must be.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Accept {
+    /// One node or a run of whole children of one node.
+    Node,
+    /// A run of whole elements of a list (items, statements, fields, variants, arms).
+    Elem,
+    /// A run of whole elements of a list whose last element the pattern names by its first
+    /// tokens: the site grows to the end of that element.
+    Head,
+}
+
+/// How a `$` of a text reads.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Holes {
+    /// `$x` is a hole; a `$` with no name is an error.
+    Strict,
+    /// `$x` is a hole; a `$` with no name is text, as in `$(`.
+    Text,
+    /// Only `$..` is a hole; each other `$` is text.
+    RunsOnly,
+}
+
+/// The binding of one hole: its name and its token range in the old tree.
+#[derive(Clone, Debug)]
+pub(crate) struct Bind {
+    pub(crate) name: String,
+    pub(crate) lo: usize,
+    pub(crate) hi: usize,
+}
+
+/// One site where a pattern fits.
+#[derive(Clone, Debug)]
+pub(crate) struct Site {
+    pub(crate) lo: usize,
+    pub(crate) hi: usize,
+    pub(crate) binds: Vec<Bind>,
+}
+
+/// The nearest fit when a pattern fits nowhere: the count of elements that fit and the
+/// token where the next element does not fit.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Near {
+    pub(crate) fit: usize,
+    pub(crate) start: usize,
+    pub(crate) at: usize,
+}
+
+impl Pattern {
+    /// Parses a pattern from the tokens of a text. An error names the problem.
+    pub(crate) fn parse(text: &str, holes: Holes) -> Result<Pattern, String> {
+        let src = Source::parse(text);
+        let elems: Vec<Elem> = Pattern::walk(&src, holes)?.into_iter().map(|(elem, _)| elem).collect();
+        let comments = src.tokens.comments.iter().map(|comment| Pattern::normal(&comment.text)).collect();
+        let top = src.tokens.toks.len().checked_sub(1).filter(|last| src.tokens.toks[*last].text == ";");
+        let stmt = top.is_some_and(|last| Pattern::depth(&src, last) == 0);
+        Ok(Pattern { elems, comments, stmt })
+    }
+
+    /// The count of open groups at token `at`.
+    fn depth(src: &Source, at: usize) -> usize {
+        let toks = &src.tokens.toks[..at];
+        let opens = toks.iter().filter(|tok| matches!(tok.text.as_str(), "(" | "[" | "{")).count();
+        let closes = toks.iter().filter(|tok| matches!(tok.text.as_str(), ")" | "]" | "}")).count();
+        opens.saturating_sub(closes)
+    }
+
+    /// A comment text with each run of spaces cut to one space.
+    pub(crate) fn normal(text: &str) -> String {
+        text.split_whitespace().collect::<Vec<_>>().join(" ")
+    }
+
+    /// The byte range and the name of each hole of a text. An escape `$$` is a hole with
+    /// the name `$`.
+    pub(crate) fn spans(text: &str) -> Result<Vec<(usize, usize, String)>, String> {
+        let src = Source::parse(text);
+        let spans = Pattern::walk(&src, Holes::Text)?.into_iter().filter_map(|(elem, (lo, hi))| match elem {
+            Elem::Hole(name, _) | Elem::Run(name) => Some((src.tokens.toks[lo].start, src.tokens.toks[hi - 1].end, name)),
+            Elem::Tok(text) if hi - lo == 2 => Some((src.tokens.toks[lo].start, src.tokens.toks[hi - 1].end, text)),
+            Elem::Tok(_) => None,
+        });
+        Ok(spans.collect())
+    }
+
+    /// Each element of a text with its token range. In a pattern (`strict`), a `$` must
+    /// start a hole; in a new text, a `$` with no name after it is text, as in `$(`.
+    fn walk(src: &Source, holes: Holes) -> Result<Walked, String> {
+        let mut elems = Vec::new();
+        let mut i = 0;
+        while i < src.tokens.toks.len() {
+            let (elem, next) = Pattern::elem(src, i, holes)?;
+            elems.push((elem, (i, next)));
+            i = next;
+        }
+        Ok(elems)
+    }
+
+    fn elem(src: &Source, i: usize, holes: Holes) -> Result<(Elem, usize), String> {
+        let toks = &src.tokens.toks;
+        let glued = |a: usize| toks.get(a + 1).is_some_and(|next| next.start == toks[a].end);
+        let word = |a: usize| toks.get(a).is_some_and(|tok| tok.class != Class::Punct);
+        if toks[i].text != "$" || !glued(i) {
+            return Ok((Elem::Tok(toks[i].text.clone()), i + 1));
+        }
+        if toks[i + 1].text == "$" {
+            return Ok((Elem::Tok("$".to_string()), i + 2));
+        }
+        let braced =
+            holes != Holes::RunsOnly && toks[i + 1].text == "{" && glued(i + 1) && word(i + 2) && toks.get(i + 3).is_some_and(|tok| tok.text == "}");
+        if braced {
+            return Ok((Elem::Hole(toks[i + 2].text.clone(), HoleKind::Any), i + 4));
+        }
+        let run = toks[i + 1].text == "." && glued(i + 1) && toks.get(i + 2).is_some_and(|tok| tok.text == ".");
+        if run && word(i + 3) && glued(i + 2) {
+            return Ok((Elem::Run(toks[i + 3].text.clone()), i + 4));
+        }
+        if run {
+            return Ok((Elem::Run(format!("..{i}")), i + 3));
+        }
+        if holes == Holes::RunsOnly || (!word(i + 1) && holes == Holes::Text) {
+            return Ok((Elem::Tok("$".to_string()), i + 1));
+        }
+        if !word(i + 1) {
+            return Err(format!(
+                "a `$` must start a hole `$name`, `$name:kind`, or `$..name` (write `$$` for a `$` of a macro), at `{}`",
+                toks[i + 1].text
+            ));
+        }
+        let name = toks[i + 1].text.clone();
+        let kinded = glued(i + 1) && toks.get(i + 2).is_some_and(|tok| tok.text == ":") && glued(i + 2) && word(i + 3);
+        match kinded.then(|| HoleKind::parse(&toks[i + 3].text)) {
+            Some(Some(kind)) => Ok((Elem::Hole(name, kind), i + 4)),
+            Some(None) => Err(format!("the hole kind `{}` is not known", toks[i + 3].text)),
+            None => Ok((Elem::Hole(name, HoleKind::Any), i + 2)),
+        }
+    }
+}
+
+/// What a failed (element index, token) pair says.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Mark {
+    /// The elements from the index do not fit at the token.
+    At,
+    /// The run at the index ends at no token tree from the token on with a fit of the rest.
+    Tail,
+}
+
+/// The search of a pattern in a token range of a source.
+pub(crate) struct Matcher<'a> {
+    src: &'a Source,
+    elems: &'a [Elem],
+    pattern: &'a Pattern,
+    accept: Accept,
+    limit: usize,
+    pub(crate) near: Near,
+    start: usize,
+    /// For each element index: true when no hole name of the rest of the pattern occurs
+    /// before it, so the fit of the rest from a token depends only on the two indexes.
+    free: Vec<bool>,
+    /// The marks whose fit failed from the current start.
+    failed: std::collections::HashSet<(Mark, usize, usize)>,
+    /// The marks from which the rest of the pattern fits no tokens at all: this holds for
+    /// each start.
+    dead: std::collections::HashSet<(Mark, usize, usize)>,
+    /// The count of the fits of the whole pattern, before the check of the site shape.
+    fits: usize,
+    /// The count of the calls of `go`: each pair of indexes fails at most once for a start.
+    pub(crate) steps: usize,
+}
+
+impl<'a> Matcher<'a> {
+    pub(crate) fn new(src: &'a Source, pattern: &'a Pattern, (limit, accept): (usize, Accept)) -> Matcher<'a> {
+        Matcher {
+            src,
+            elems: &pattern.elems,
+            pattern,
+            accept,
+            limit,
+            near: Near::default(),
+            start: 0,
+            free: Matcher::free(&pattern.elems),
+            failed: std::collections::HashSet::new(),
+            dead: std::collections::HashSet::new(),
+            fits: 0,
+            steps: 0,
+        }
+    }
+
+    /// For each element index, true when no name of a hole at or after it occurs before it.
+    fn free(elems: &[Elem]) -> Vec<bool> {
+        let name = |elem: &Elem| match elem {
+            Elem::Hole(name, _) | Elem::Run(name) => Some(name.clone()),
+            Elem::Tok(_) => None,
+        };
+        (0..=elems.len())
+            .map(|k| {
+                let before: std::collections::HashSet<String> = elems[..k].iter().filter_map(name).collect();
+                !elems[k..].iter().filter_map(name).any(|name| before.contains(&name))
+            })
+            .collect()
+    }
+
+    /// Each site in `lo..limit`: the sites of a pattern are its smallest fits. For each start
+    /// the search keeps one fit, the one where each run and hole takes as little as it can. A
+    /// fit that holds a different fit is no site, unless that fit lies inside one hole of it
+    /// (then it is code of the hole). Of two sites that overlap, the left one stays.
+    pub(crate) fn sites(&mut self, lo: usize) -> Vec<Site> {
+        let fits: Vec<Site> = (lo..self.limit).filter_map(|at| self.shortest(at)).collect();
+        let mut end = lo;
+        fits.iter()
+            .filter(|fit| !Matcher::holds_other(fit, &fits))
+            .filter(|fit| {
+                let free = fit.lo >= end;
+                if free {
+                    end = fit.hi;
+                }
+                free
+            })
+            .cloned()
+            .collect()
+    }
+
+    /// The fit from token `at` where each run and hole takes as little as it can.
+    fn shortest(&mut self, at: usize) -> Option<Site> {
+        if self.src.tokens.cuts(at) {
+            return None;
+        }
+        self.start = at;
+        self.failed.clear();
+        let mut binds = Vec::new();
+        self.go(0, at, &mut binds).filter(|hi| *hi > at).map(|hi| Site { lo: at, hi, binds })
+    }
+
+    /// True if `fit` holds a different fit of `fits` (in the order of their starts) that lies
+    /// in no one hole of `fit`. A longer fit from the same start holds the shortest one, so
+    /// only the shortest fit of each start can be a site.
+    fn holds_other(fit: &Site, fits: &[Site]) -> bool {
+        let first = fits.partition_point(|other| other.lo <= fit.lo);
+        let last = fits.partition_point(|other| other.lo < fit.hi);
+        fits[first..last]
+            .iter()
+            .any(|other| other.hi <= fit.hi && !fit.binds.iter().any(|bind| bind.lo <= other.lo && other.hi <= bind.hi))
+    }
+
+    fn note(&mut self, k: usize, at: usize) {
+        if k > self.near.fit {
+            self.near = Near {
+                fit: k,
+                start: self.start,
+                at,
+            };
+        }
+    }
+
+    /// The end of the fit of the elements from `k` at token `at`. When the rest has no hole
+    /// that is bound already, a failed pair of indexes is not tried again: from the same
+    /// start, or from any start when the rest fit no tokens at all (the shape of the site was
+    /// not the cause). Then each pair is tried about once, and the time grows with the size
+    /// of the scope, not with its power.
+    fn go(&mut self, k: usize, at: usize, binds: &mut Vec<Bind>) -> Option<usize> {
+        self.steps += 1;
+        self.note(k, at);
+        if self.free[k] && self.marked((Mark::At, k, at)) {
+            return None;
+        }
+        let fits = self.fits;
+        let found = self.fit(k, at, binds);
+        if found.is_none() && self.free[k] {
+            let set = if self.fits == fits { &mut self.dead } else { &mut self.failed };
+            set.insert((Mark::At, k, at));
+        }
+        found
+    }
+
+    fn fit(&mut self, k: usize, at: usize, binds: &mut Vec<Bind>) -> Option<usize> {
+        let Some(elem) = self.elems.get(k) else {
+            self.fits += 1;
+            return self.accepts(self.start, at);
+        };
+        match elem {
+            Elem::Tok(text) => {
+                // A joined token of the tree needs the next character in the pattern too.
+                let whole = |tok: &crate::lex::Tok| !tok.joined || matches!(self.elems.get(k + 1), Some(Elem::Tok(_)));
+                let here = self
+                    .src
+                    .tokens
+                    .toks
+                    .get(at)
+                    .filter(|tok| at < self.limit && tok.text == *text && whole(tok));
+                here.and_then(|_| self.go(k + 1, at + 1, binds))
+                    .or_else(|| self.trailing(k, (text.as_str(), at), binds))
+            }
+            Elem::Hole(name, kind) => self.bind(k, at, binds, (name, self.src.hole_ends(at, *kind, self.limit))),
+            Elem::Run(name) if self.free[k + 1] => self.bind_run(k, at, binds, name),
+            Elem::Run(name) => self.bind(k, at, binds, (name, self.run_ends_of(k, at, name))),
+        }
+    }
+
+    /// A trailing `,` does not count in the fit: a `,` of the pattern before a close bracket
+    /// or at its end may be missing in the tree, and a `,` of the tree before a close bracket
+    /// may be missing in the pattern when the compare does not count it (not in a token tree).
+    fn trailing(&mut self, k: usize, (text, at): (&str, usize), binds: &mut Vec<Bind>) -> Option<usize> {
+        let close = |text: &str| matches!(text, ")" | "]" | "}");
+        let toks = &self.src.tokens.toks;
+        let before_close = self.elems.get(k + 1).is_none_or(|elem| matches!(elem, Elem::Tok(next) if close(next)));
+        if text == "," && before_close {
+            return self.go(k + 1, at, binds);
+        }
+        // The token tests come first: the syntax test is for a `,` that the pattern skips only.
+        let tree_comma =
+            at + 1 < self.limit && toks[at].text == "," && text == toks[at + 1].text && crate::check::FileDiff::trailing_comma(self.src, at);
+        tree_comma.then(|| self.go(k, at + 1, binds)).flatten()
+    }
+
+    fn bind(&mut self, k: usize, at: usize, binds: &mut Vec<Bind>, (name, ends): (&String, Vec<usize>)) -> Option<usize> {
+        if let Some(old) = binds.iter().find(|bind| bind.name == *name).cloned() {
+            return self.same(&old, at).and_then(|end| self.go(k + 1, end, binds));
+        }
+        ends.into_iter().filter(|end| !self.src.tokens.cuts(*end)).find_map(|end| {
+            binds.push(Bind {
+                name: name.clone(),
+                lo: at,
+                hi: end,
+            });
+            let found = self.go(k + 1, end, binds);
+            if found.is_none() {
+                binds.pop();
+            }
+            found
+        })
+    }
+
+    /// True if a mark failed before, for each start or for this start.
+    fn marked(&self, mark: (Mark, usize, usize)) -> bool {
+        self.dead.contains(&mark) || self.failed.contains(&mark)
+    }
+
+    /// The fit of a run `k` whose rest does not depend on the binds. The ends of a run are
+    /// the token trees of one group in order, so the ends of a run at a later token are a
+    /// tail of these ends: when each end from token `e` on fails, no run reaches a fit from
+    /// `e` on, and a later search stops there. Each end is then tried about once.
+    fn bind_run(&mut self, k: usize, at: usize, binds: &mut Vec<Bind>, name: &String) -> Option<usize> {
+        let fits = self.fits;
+        let mut seen = Vec::new();
+        let found = self
+            .run_ends_of(k, at, name)
+            .into_iter()
+            .map_while(|end| {
+                if self.marked((Mark::Tail, k, end)) {
+                    return None;
+                }
+                seen.push(end);
+                Some(self.bind(k, at, binds, (name, vec![end])))
+            })
+            .flatten()
+            .next();
+        if found.is_none() {
+            let set = if self.fits == fits { &mut self.dead } else { &mut self.failed };
+            set.extend(seen.into_iter().map(|end| (Mark::Tail, k, end)));
+        }
+        found
+    }
+
+    /// The end of the site when the tokens `lo..hi` can be a site: a node or a run of nodes, a run of list
+    /// elements for a statement pattern or for `Accept::Elem`, and the comments of the
+    /// pattern in the site.
+    fn accepts(&self, lo: usize, hi: usize) -> Option<usize> {
+        let start = self.src.snap_start(lo, hi);
+        if self.accept == Accept::Head {
+            return self
+                .src
+                .grow_end(start, hi)
+                .filter(|end| self.has_comments(self.src.lead(start), self.src.tokens.bytes(lo, *end).1));
+        }
+        let end = self.src.snap_end(start, hi);
+        let open = [self.elems.first(), self.elems.last()]
+            .into_iter()
+            .flatten()
+            .any(|elem| matches!(elem, Elem::Run(name) if name.starts_with("..")));
+        let elem = || self.src.list_of(start, end).is_some();
+        let whole = || elem() || (self.accept == Accept::Node && self.src.is_one_node(lo, hi));
+        let shape = if open {
+            whole()
+        } else if self.pattern.stmt || self.accept == Accept::Elem {
+            self.src.list_of(start, end).is_some()
+        } else {
+            self.src.is_node_run(lo, hi)
+        };
+        (shape && self.has_comments(self.src.lead(start), self.src.tokens.bytes(lo, hi).1)).then_some(hi)
+    }
+
+    /// True if each comment of the pattern is a comment in the byte range, in order.
+    fn has_comments(&self, start: usize, end: usize) -> bool {
+        let mut found = self
+            .src
+            .tokens
+            .comments
+            .iter()
+            .filter(|comment| comment.start >= start && comment.end <= end)
+            .map(|comment| Pattern::normal(&comment.text));
+        self.pattern.comments.iter().all(|wanted| found.any(|text| text == *wanted))
+    }
+
+    /// The end of a run at `at` with the same token texts as the binding `old`.
+    fn same(&self, old: &Bind, at: usize) -> Option<usize> {
+        let end = at + (old.hi - old.lo);
+        let toks = &self.src.tokens.toks;
+        (end <= self.limit && !self.src.tokens.cuts(end) && toks[old.lo..old.hi].iter().zip(&toks[at..end]).all(|(a, b)| a.text == b.text))
+            .then_some(end)
+    }
+
+    /// The ends of each run of whole token trees at `at`, shortest first. A run stays inside
+    /// the brackets where it starts, and it can leave the item or statement where it starts.
+    /// The ends of run `k` from `at`. A `…` at the end of a pattern after other elements
+    /// binds one token tree or more: an empty `…` there would say nothing, and the smallest
+    /// fit would leave out the code that the writer means (`move { let s = 0; … }`). A named
+    /// end run outside a macro input ends only at the end of a list element (before `,`, `;`,
+    /// a close bracket, the next element, or the end): else it could stop before the `else`
+    /// of `if x { $..b } $..c`, or after it.
+    fn run_ends_of(&self, k: usize, at: usize, name: &str) -> Vec<usize> {
+        let mut ends = self.run_ends(at);
+        if k == 0 || k + 1 != self.elems.len() {
+            return ends;
+        }
+        if name.starts_with("..") {
+            ends.retain(|end| *end > at);
+        } else if !self.src.in_macro_input(at) {
+            ends.retain(|end| self.elem_end(*end));
+        }
+        ends
+    }
+
+    /// True if token `at` ends a list element: it is the end, a close bracket, `,`, `;`, or
+    /// the start of the next element.
+    fn elem_end(&self, at: usize) -> bool {
+        let next_elem = || self.src.nodes_at(at).iter().any(|(end, _)| self.src.list_of(at, *end).is_some());
+        at >= self.limit || self.src.tokens.is_close(at) || matches!(self.src.tokens.toks[at].text.as_str(), "," | ";") || next_elem()
+    }
+
+    fn run_ends(&self, at: usize) -> Vec<usize> {
+        let tokens = &self.src.tokens;
+        std::iter::successors(Some(at), |i| (*i < self.limit && !tokens.is_close(*i)).then(|| tokens.tree_end[*i]))
+            .take_while(|end| *end <= self.limit)
+            .collect()
+    }
+}
+
+impl Elem {
+    pub(crate) fn show(&self) -> String {
+        match self {
+            Elem::Tok(text) => format!("`{text}`"),
+            Elem::Hole(name, _) => format!("the hole `${name}`"),
+            Elem::Run(name) if name.starts_with("..") => "the run `…`".to_string(),
+            Elem::Run(name) => format!("the run `$..{name}`"),
+        }
+    }
+}

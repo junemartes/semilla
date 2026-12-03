@@ -1,0 +1,154 @@
+//! The list elements of a source as a tree: the unit of a pair.
+//!
+//! An element is a child of a list of the grammar (the items of a file, a module, an impl, a
+//! trait, an extern block; the statements and the tail of a block; the fields, the variants,
+//! the arms, the parameters, the generic parameters, the leaves of a `use` tree), or an
+//! attribute or a doc comment of an item. The parent of an element is the nearest element
+//! around it; the file is the root.
+
+use semilla_syntax::rs::{AstNode as _, NodeOrToken, SyntaxElement, SyntaxKind, SyntaxNode};
+
+use crate::scope::ItemScope;
+use crate::source::Source;
+
+/// The kinds of the nodes whose children are elements.
+const LISTS: &[SyntaxKind] = &[
+    SyntaxKind::SOURCE_FILE,
+    SyntaxKind::ITEM_LIST,
+    SyntaxKind::ASSOC_ITEM_LIST,
+    SyntaxKind::EXTERN_ITEM_LIST,
+    SyntaxKind::STMT_LIST,
+    SyntaxKind::RECORD_FIELD_LIST,
+    SyntaxKind::TUPLE_FIELD_LIST,
+    SyntaxKind::VARIANT_LIST,
+    SyntaxKind::MATCH_ARM_LIST,
+    SyntaxKind::PARAM_LIST,
+    SyntaxKind::GENERIC_PARAM_LIST,
+    SyntaxKind::USE_TREE_LIST,
+];
+
+/// One element: its token range, its byte range with the comments that belong to it, its
+/// parent, its kind, and a label.
+#[derive(Clone, Debug)]
+pub(crate) struct El {
+    pub(crate) lo: usize,
+    pub(crate) hi: usize,
+    pub(crate) start: usize,
+    pub(crate) end: usize,
+    pub(crate) parent: Option<usize>,
+    pub(crate) kind: SyntaxKind,
+    /// `fn name` for a named item, else the kind word and the first tokens.
+    pub(crate) label: String,
+    /// The byte where the list node (or the item) of the element starts: two elements with
+    /// the same value are in one list.
+    pub(crate) list: usize,
+    /// The node, for a node element.
+    pub(crate) node: Option<SyntaxNode>,
+}
+
+/// The elements of a source, in the order of their start, a parent before its children.
+pub(crate) struct Els {
+    pub(crate) list: Vec<El>,
+    /// The innermost element of each token.
+    owner: Vec<Option<usize>>,
+}
+
+impl Els {
+    pub(crate) fn of(src: &Source) -> Els {
+        let mut els = Els {
+            list: Vec::new(),
+            owner: vec![None; src.tokens.toks.len()],
+        };
+        els.walk(src, &src.root, None);
+        let spans: Vec<(usize, usize)> = els
+            .list
+            .iter()
+            .enumerate()
+            .flat_map(|(i, el)| (el.lo..el.hi).map(move |tok| (tok, i)))
+            .collect();
+        for (tok, i) in spans {
+            els.owner[tok] = Some(i);
+        }
+        els
+    }
+
+    fn walk(&mut self, src: &Source, node: &SyntaxNode, parent: Option<usize>) {
+        let list = LISTS.contains(&node.kind());
+        let item = Source::is_item(node);
+        node.children_with_tokens()
+            .for_each(|child| self.child(src, (&child, list, item), parent));
+    }
+
+    fn child(&mut self, src: &Source, (child, list, item): (&SyntaxElement, bool, bool), parent: Option<usize>) {
+        let doc = child.as_token().is_some_and(|tok| crate::lex::Comment::is_doc(tok.text()));
+        let attr = item && (matches!(child.kind(), SyntaxKind::ATTR | SyntaxKind::DOC_COMMENT) || doc);
+        let element = (list && (child.as_node().is_some() || doc)) || attr;
+        let (lo, hi) = src.tok_range(child);
+        if element && hi > lo {
+            let index = self.list.len();
+            self.list.push(El {
+                lo,
+                hi,
+                start: src.lead_of(lo, hi),
+                end: src.trail(hi, false),
+                parent,
+                kind: child.kind(),
+                label: Els::label(src, child, (lo, hi)),
+                node: child.as_node().cloned(),
+                list: child.parent().map_or(0, |node| usize::from(node.text_range().start())),
+            });
+            if let NodeOrToken::Node(node) = child {
+                self.walk(src, node, Some(index));
+            }
+            return;
+        }
+        if let NodeOrToken::Node(node) = child {
+            self.walk(src, node, parent);
+        }
+    }
+
+    fn label(src: &Source, child: &SyntaxElement, (lo, hi): (usize, usize)) -> String {
+        let named = child.as_node().and_then(|node| ItemScope::of(src, node.clone()));
+        if let Some(item) = named {
+            return format!("{} {}", item.kind, item.name);
+        }
+        let word = match child.kind() {
+            SyntaxKind::ATTR => "attr",
+            SyntaxKind::COMMENT | SyntaxKind::DOC_COMMENT => "doc",
+            SyntaxKind::RECORD_FIELD | SyntaxKind::TUPLE_FIELD => "field",
+            SyntaxKind::VARIANT => "variant",
+            SyntaxKind::MATCH_ARM => "arm",
+            SyntaxKind::PARAM | SyntaxKind::SELF_PARAM => "param",
+            SyntaxKind::USE_TREE => "use-leaf",
+            kind if format!("{kind:?}").contains("PARAM") => "generic",
+            kind if semilla_syntax::rs::ast::Item::can_cast(kind) => "item",
+            kind if semilla_syntax::rs::ast::Stmt::can_cast(kind) => "stmt",
+            _ => "expr",
+        };
+        format!("{word} `{}`", src.tokens.short(lo, hi, 6))
+    }
+
+    /// The children of an element, or of the root for `None`.
+    pub(crate) fn children(&self, parent: Option<usize>) -> Vec<usize> {
+        (0..self.list.len()).filter(|i| self.list[*i].parent == parent).collect()
+    }
+
+    /// The innermost element that holds token `tok`.
+    pub(crate) fn at_tok(&self, tok: usize) -> Option<usize> {
+        self.owner.get(tok).copied().flatten()
+    }
+
+    /// The child of `parent` that holds token `tok`, if `parent` holds it.
+    pub(crate) fn child_at(&self, tok: usize, parent: Option<usize>) -> Option<usize> {
+        let mut chain = std::iter::successors(self.at_tok(tok), |i| self.list[*i].parent);
+        chain.find(|i| self.list[*i].parent == parent)
+    }
+
+    /// The path of an element: the labels of its named ancestors and its own label.
+    pub(crate) fn path(&self, at: usize) -> String {
+        let chain: Vec<&str> = std::iter::successors(Some(at), |i| self.list[*i].parent)
+            .map(|i| self.list[i].label.as_str())
+            .collect();
+        chain.into_iter().rev().collect::<Vec<_>>().join(" > ")
+    }
+}

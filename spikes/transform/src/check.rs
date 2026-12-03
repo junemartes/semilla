@@ -1,0 +1,340 @@
+//! The check: the result tree of an intent file against the new tree.
+//!
+//! A Rust file is equal when its tokens are equal (doc comments are tokens; the layout is
+//! not) and its plain comment units are equal in text and in place (the token after each). A
+//! `,` at the end of a list does not count (each list, also a `where` clause), except in a macro
+//! input and in a tuple of one element, where it can change the meaning. A file that is not Rust is equal when its bytes
+//! are equal.
+
+use std::collections::BTreeSet;
+use std::fmt::Write as _;
+
+use crate::eval::{Outcome as StmtOutcome, StmtResult};
+use crate::files::{Files, Outcome};
+use crate::source::Source;
+use crate::trace::{Carry, Src};
+
+/// The difference of one file, or `None` when the file is equal.
+pub(crate) struct FileDiff;
+
+/// A comment unit: the counted index of the token after it, its text, its line, and its
+/// byte range.
+type Unit = (usize, String, usize, (usize, usize));
+
+impl FileDiff {
+    /// A text that names the first difference of `result` against `new`.
+    pub(crate) fn of(path: &str, result: Option<&String>, new: Option<&String>) -> Option<String> {
+        match (result, new) {
+            (Some(result), Some(new)) if FileDiff::is_rust(path) => FileDiff::rust(result, new),
+            (Some(result), Some(new)) => {
+                (result != new).then(|| format!("the file is not Rust code and its bytes differ: name it with `file \"{path}\" changed`"))
+            }
+            (Some(_), None) => Some("the result has this file and the new tree does not (`remove file`, or `file \"OLD\" => \"NEW\"`)".to_string()),
+            (None, Some(_)) => Some("the new tree has this file and the result does not (`add file`)".to_string()),
+            (None, None) => None,
+        }
+    }
+
+    /// True for the path of a Rust file.
+    pub(crate) fn is_rust(path: &str) -> bool {
+        std::path::Path::new(path).extension().is_some_and(|ext| ext.eq_ignore_ascii_case("rs"))
+    }
+
+    fn rust(result: &str, new: &str) -> Option<String> {
+        let (result, new) = (Source::parse(result), Source::parse(new));
+        let parse = result
+            .errors
+            .first()
+            .filter(|_| new.errors.is_empty())
+            .map(|(line, message)| format!("the result does not parse at result line {line}: {message}"));
+        parse
+            .or_else(|| FileDiff::tokens(&result, &new))
+            .or_else(|| FileDiff::comments(&result, &new))
+    }
+
+    /// The index of each token that counts in the compare.
+    pub(crate) fn counted(src: &Source) -> Vec<usize> {
+        (0..src.tokens.toks.len()).filter(|i| !FileDiff::trailing_comma(src, *i)).collect()
+    }
+
+    /// True for a `,` at the end of a list (see `Source::end_commas`).
+    pub(crate) fn trailing_comma(src: &Source, i: usize) -> bool {
+        src.end_commas.contains(&i)
+    }
+
+    /// The index of the first token that differs in the result and in the new tree.
+    fn first_token(result: &Source, new: &Source) -> Option<(usize, usize)> {
+        let (a, b) = (&result.tokens, &new.tokens);
+        let (ka, kb) = (FileDiff::counted(result), FileDiff::counted(new));
+        let differ = ka.iter().zip(&kb).position(|(x, y)| a.toks[*x].text != b.toks[*y].text);
+        let at = differ.or_else(|| (ka.len() != kb.len()).then(|| ka.len().min(kb.len())))?;
+        let index = |k: &[usize], tokens: &crate::lex::Tokens| k.get(at).copied().unwrap_or(tokens.toks.len());
+        Some((index(&ka, a), index(&kb, b)))
+    }
+
+    /// The result byte of the first token that differs, when the tokens differ.
+    fn first_byte(result: &str, new: &str) -> Option<usize> {
+        let (result, new) = (Source::parse(result), Source::parse(new));
+        let (ia, _) = FileDiff::first_token(&result, &new)?;
+        Some(result.tokens.toks.get(ia).map_or(result.tokens.text.len(), |tok| tok.start))
+    }
+
+    fn tokens(result: &Source, new: &Source) -> Option<String> {
+        let (a, b) = (&result.tokens, &new.tokens);
+        let (ia, ib) = FileDiff::first_token(result, new)?;
+        let context = |tokens: &crate::lex::Tokens, i: usize| tokens.short(i.saturating_sub(4), (i + 4).min(tokens.toks.len()), 8);
+        Some(format!(
+            "first token that differs: the new tree has {} in `{}`; the result has {} in `{}`",
+            b.tok_or_end(ib),
+            context(b, ib),
+            a.tok_or_end(ia).replace("(line", "(result line"),
+            context(a, ia)
+        ))
+    }
+
+    /// The comment units of a source: the counted index of the token after each, the text,
+    /// the line, and the byte range.
+    fn units(src: &Source) -> Vec<Unit> {
+        let counted = FileDiff::counted(src);
+        src.tokens
+            .comment_units()
+            .into_iter()
+            .map(|(start, end)| {
+                let next = src.tokens.index_at(end);
+                let place = counted.partition_point(|i| *i < next);
+                let text = src.tokens.text[start..end].lines().map(str::trim).collect::<Vec<_>>().join("\n");
+                (place, text, src.tokens.line(start), (start, end))
+            })
+            .collect()
+    }
+
+    /// The index of the first comment unit that differs, and true when the result has an
+    /// extra unit there.
+    fn first_unit(a: &[Unit], b: &[Unit]) -> Option<(usize, bool)> {
+        let same = |x: &Unit, y: &Unit| x.0 == y.0 && x.1 == y.1;
+        let at = a
+            .iter()
+            .zip(b)
+            .position(|(x, y)| !same(x, y))
+            .or_else(|| (a.len() != b.len()).then(|| a.len().min(b.len())))?;
+        Some((at, a.get(at + 1).zip(b.get(at)).is_some_and(|(x, y)| same(x, y)) || b.len() == at))
+    }
+
+    fn comments(result: &Source, new: &Source) -> Option<String> {
+        let (a, b) = (FileDiff::units(result), FileDiff::units(new));
+        let (at, extra_in_result) = FileDiff::first_unit(&a, &b)?;
+        let show = |unit: Option<&Unit>, side: &str| {
+            unit.map_or_else(
+                || "no comment there".to_string(),
+                |(_, text, line, _)| format!("`{}` ({side} line {line})", FileDiff::cut(text)),
+            )
+        };
+        let near = |units: &[Unit], side: &str| show(units.get(at), side);
+        Some(if extra_in_result {
+            format!(
+                "the tokens are equal, a plain comment differs: the result has {} and the new tree does not",
+                near(&a, "result")
+            )
+        } else {
+            format!(
+                "the tokens are equal, a plain comment differs: the new tree has {}; the result has {}",
+                near(&b, "new"),
+                near(&a, "result")
+            )
+        })
+    }
+
+    /// The comment units of a result that the new tree does not have when the tokens are
+    /// equal: the first extra unit, and each other unit of the result with an equal text.
+    fn extra_comments(result: &str, new: &str) -> Vec<Unit> {
+        let (result, new) = (Source::parse(result), Source::parse(new));
+        if FileDiff::tokens(&result, &new).is_some() {
+            return Vec::new();
+        }
+        let (a, b) = (FileDiff::units(&result), FileDiff::units(&new));
+        let Some((at, true)) = FileDiff::first_unit(&a, &b) else {
+            return Vec::new();
+        };
+        let twins = a
+            .iter()
+            .enumerate()
+            .filter(|(k, unit)| *k != at && unit.1 == a[at].1)
+            .map(|(_, unit)| unit.clone());
+        std::iter::once(a[at].clone()).chain(twins).collect()
+    }
+
+    fn cut(text: &str) -> String {
+        let first = text.lines().next().unwrap_or_default();
+        if first.chars().count() > 80 || text.contains('\n') {
+            format!("{} …", first.chars().take(80).collect::<String>())
+        } else {
+            first.to_string()
+        }
+    }
+}
+
+/// The report of `check`.
+pub(crate) struct Report<'a> {
+    pub(crate) outcome: &'a Outcome,
+    pub(crate) new: &'a Files,
+    /// The messages of each statement that is true but coarse: one for each coarse unit.
+    pub(crate) coarse: &'a std::collections::BTreeMap<usize, Vec<String>>,
+}
+
+impl Report<'_> {
+    /// The report text and true when the result equals the new tree with no false statement.
+    pub(crate) fn text(&self) -> (String, bool) {
+        let mut out = String::new();
+        let false_count = self
+            .outcome
+            .stmts
+            .iter()
+            .map(|stmt| self.stmt_line(stmt, &mut out))
+            .filter(|ok| !ok)
+            .count();
+        self.outcome.errors.iter().for_each(|error| {
+            let _ = writeln!(out, "ERROR {error}");
+        });
+        let differ = self.paths().into_iter().filter(|path| self.file_line(path, &mut out)).count();
+        let equal = false_count == 0 && differ == 0 && self.outcome.errors.is_empty();
+        let verdict = match (equal, self.coarse.is_empty()) {
+            (false, _) => "NOT EQUAL",
+            (true, true) => "EQUAL",
+            (true, false) => "COARSE",
+        };
+        let units: usize = self.coarse.values().map(Vec::len).sum();
+        let coarse = if units == 0 { String::new() } else { format!(", {units} coarse") };
+        let _ = writeln!(
+            out,
+            "result: {verdict}: {} statements, {false_count} false{coarse}; {} errors of the intent file; {differ} files differ",
+            self.outcome.stmts.len(),
+            self.outcome.errors.len()
+        );
+        let equal = equal && self.coarse.is_empty();
+        (out, equal)
+    }
+
+    fn paths(&self) -> BTreeSet<&String> {
+        self.outcome.files.texts.keys().chain(self.new.texts.keys()).collect()
+    }
+
+    fn stmt_line(&self, stmt: &StmtResult, out: &mut String) -> bool {
+        let head = format!("statement {} (intent line {}) {}", stmt.id, stmt.line, stmt.word);
+        let (text, ok) = match &stmt.outcome {
+            StmtOutcome::Sites(sites) => (format!("{head}: true at {}", Report::join(sites)), true),
+            StmtOutcome::Fail(reason) => (format!("{head}: FALSE: {reason}"), false),
+        };
+        let _ = writeln!(out, "{text}");
+        if !ok && !stmt.binds.is_empty() {
+            let _ = writeln!(out, "    the holes at its first site: {}", stmt.binds.join(", "));
+        }
+        stmt.notes.iter().for_each(|note| {
+            let _ = writeln!(out, "    note: {note}");
+        });
+        self.coarse.get(&stmt.id).into_iter().flatten().for_each(|message| {
+            let _ = writeln!(out, "    COARSE: {message}");
+        });
+        ok
+    }
+
+    /// The sites by file: `"src/a.rs" lines 3, 7; "src/b.rs" line 2`.
+    fn join(sites: &[(String, usize)]) -> String {
+        let files = sites.iter().fold(Vec::new(), |mut files: Vec<(&String, Vec<String>)>, (file, line)| {
+            match files.last_mut() {
+                Some((last, lines)) if *last == file => lines.push(line.to_string()),
+                _ => files.push((file, vec![line.to_string()])),
+            }
+            files
+        });
+        let parts: Vec<String> = files
+            .iter()
+            .map(|(file, lines)| format!("\"{file}\" line{} {}", if lines.len() > 1 { "s" } else { "" }, lines.join(", ")))
+            .collect();
+        parts.join("; ")
+    }
+
+    fn file_line(&self, path: &str, out: &mut String) -> bool {
+        let (result, new) = (self.outcome.files.texts.get(path), self.new.texts.get(path));
+        let diff = FileDiff::of(path, result, new);
+        if let Some(diff) = &diff {
+            let sources = match (result, new) {
+                (Some(result), Some(new)) if FileDiff::is_rust(path) => {
+                    let copied = FileDiff::first_byte(result, new).map_or_else(String::new, |at| self.copy_sources(path, at));
+                    copied + &self.comment_sources(path, &FileDiff::extra_comments(result, new))
+                }
+                _ => String::new(),
+            };
+            let _ = writeln!(out, "file \"{path}\" DIFFERS: {diff}{sources}");
+        }
+        diff.is_some()
+    }
+
+    /// The statements that put an extra comment of a result file there, and those that put
+    /// each equal comment: a comment at the end of the line of a node belongs to the node, so
+    /// a move carries it, and a statement that writes it again makes a second one.
+    fn comment_sources(&self, path: &str, units: &[Unit]) -> String {
+        let Some(trace) = self.trace(path) else {
+            return String::new();
+        };
+        let source = |(_, _, line, (start, _)): &Unit| {
+            let k = trace.segs.partition_point(|seg| seg.at <= *start).checked_sub(1)?;
+            let who = match trace.segs[k].src {
+                Src::Text(stmt) => format!("statement {stmt} writes it"),
+                Src::Import(stmt) | Src::Old(_, Carry::Move(stmt)) => format!("statement {stmt} moves it with its node"),
+                Src::Old(_, Carry::Copy(stmt)) => format!("statement {stmt} copies it"),
+                Src::Old(_, Carry::None) => return None,
+            };
+            Some(format!("result line {line}: {who}"))
+        };
+        let found: Vec<String> = units.iter().filter_map(source).collect();
+        if found.len() < 2 {
+            return String::new();
+        }
+        format!(
+            " ({}); a comment at the end of the line of a node belongs to the node, and a move takes it along: one statement must give it",
+            found.join("; ")
+        )
+    }
+
+    /// The trace of the result file `path`, by the old path of the file.
+    fn trace(&self, path: &str) -> Option<&crate::trace::Trace> {
+        let old = self
+            .outcome
+            .renames
+            .iter()
+            .find(|(_, to)| *to == path)
+            .map_or(path, |(from, _)| from.as_str());
+        self.outcome.traces.get(old)
+    }
+
+    /// The statements that change the old item at the place where a copy differs: a copy is
+    /// made from the old item, so an edit of a statement outside the copy is not in the copy.
+    /// `at` is the result byte of the first token that differs.
+    fn copy_sources(&self, path: &str, at: usize) -> String {
+        let Some(trace) = self.trace(path) else {
+            return String::new();
+        };
+        let Some(seg) = trace.segs.partition_point(|seg| seg.at <= at).checked_sub(1).map(|k| trace.segs[k]) else {
+            return String::new();
+        };
+        let Src::Old(byte, Carry::Copy(copy)) = seg.src else {
+            return String::new();
+        };
+        let point = byte + at - seg.at;
+        let inner = |stmt: usize| std::iter::successors(Some(stmt), |stmt| self.outcome.parents.get(stmt).copied()).any(|outer| outer == copy);
+        let outside: BTreeSet<usize> = trace
+            .edits
+            .iter()
+            .filter(|(start, end, stmt, _)| *start <= point && point <= *end && !inner(*stmt))
+            .map(|(_, _, stmt, _)| *stmt)
+            .collect();
+        let names: Vec<String> = outside.iter().map(|stmt| format!("statement {stmt}")).collect();
+        if names.is_empty() {
+            return String::new();
+        }
+        format!(
+            " (the result has a copy there that statement {copy} makes from the old item; {} changes the old item at this place, and a statement outside a copy does not change the copy: state that edit inside the `copy` too)",
+            names.join(", ")
+        )
+    }
+}

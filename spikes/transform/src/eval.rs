@@ -1,0 +1,339 @@
+//! The evaluation of the entries of an intent file: the scopes, the statements, and their
+//! edits.
+//!
+//! A scope is a set of places. The top scope is each Rust file of the old tree; `file` and
+//! `in` narrow it. A statement applies at each place of its scope: a statement for one site
+//! must fit exactly one site over all the places.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use crate::edits::Edit;
+use crate::intent::{Entry, ScopeName, Stmt};
+use crate::scope::{ItemScope, Place, Scope};
+use crate::source::Source;
+
+/// The parsed Rust files of the two trees.
+pub(crate) struct Trees {
+    /// Each Rust file of the old tree, and an empty source for each file that `add file` names.
+    pub(crate) old: BTreeMap<String, Source>,
+    pub(crate) new: BTreeMap<String, Source>,
+    /// The old path and the new path of each renamed file.
+    pub(crate) renames: BTreeMap<String, String>,
+    /// The Rust files that `add file "PATH" { … }` names, with an empty old source.
+    pub(crate) added: BTreeSet<String>,
+    /// The new files that a `move` fills, and the new files that `add file "PATH"` with no
+    /// body takes whole from the new tree: a path in both sets is a conflict.
+    pub(crate) move_targets: BTreeSet<String>,
+    pub(crate) whole_adds: BTreeSet<String>,
+    /// The kind and the normal name of each item that a statement makes whole: `add fn x`,
+    /// `add { fn x … }`, the target of a `copy` or of an extract. A site of an `add` inside
+    /// such an item is no site.
+    pub(crate) made_items: BTreeSet<(String, String)>,
+    /// The kind and the normal name of each item that a statement moves: its name is free
+    /// at its old place, so a new item of that name there is no change of it.
+    pub(crate) moved_items: BTreeSet<(String, String)>,
+    /// The paths of each file of the old tree and of the new tree.
+    pub(crate) old_files: BTreeSet<String>,
+    pub(crate) new_files: BTreeSet<String>,
+}
+
+/// One site of a statement: the file and the line.
+pub(crate) type SiteLine = (String, usize);
+
+/// The result of a statement: its sites, or the reason why it is false.
+#[derive(Clone, Debug)]
+pub(crate) enum Outcome {
+    Sites(Vec<SiteLine>),
+    Fail(String),
+}
+
+/// The result of one statement.
+#[derive(Clone, Debug)]
+pub(crate) struct StmtResult {
+    pub(crate) id: usize,
+    pub(crate) line: usize,
+    pub(crate) word: String,
+    pub(crate) outcome: Outcome,
+    pub(crate) notes: Vec<String>,
+    /// The text that each hole bound at the first site, shown when the statement is false.
+    pub(crate) binds: Vec<String>,
+}
+
+/// A file that a statement adds or removes.
+#[derive(Clone, Debug)]
+pub(crate) enum FileOp {
+    Add(String),
+    Remove(String),
+    /// A changed file that is not Rust: the result has its new bytes.
+    Change(String),
+}
+
+/// The edits and the sites of a true statement.
+pub(crate) type Done = (Vec<Edit>, Vec<SiteLine>);
+
+/// The evaluation of an intent file.
+pub(crate) struct Eval<'a> {
+    pub(crate) trees: &'a Trees,
+    pub(crate) results: Vec<StmtResult>,
+    pub(crate) edits: Vec<Edit>,
+    pub(crate) errors: Vec<String>,
+    pub(crate) file_ops: Vec<FileOp>,
+    /// The outer statement of each inner statement.
+    pub(crate) parents: BTreeMap<usize, usize>,
+    /// The statements that run now, the innermost last.
+    outer: Vec<usize>,
+    /// The hole texts of the first site of each statement with holes.
+    /// The notes of a statement that its op gives with a true result (a plain rename of a
+    /// name with two kinds).
+    pub(crate) hints: BTreeMap<usize, Vec<String>>,
+    pub(crate) binds: BTreeMap<usize, Vec<String>>,
+    /// The ranges of the new tree that a move into a new item fills.
+    pub(crate) slots: Vec<crate::into::Slot>,
+    /// The places that a move to a different file makes: the old range of the moved node and
+    /// its range in the new file. A statement that names the new file finds the node there.
+    pub(crate) made: Vec<Place>,
+    /// The `file` entries that name only new files: they run after each other entry, so the
+    /// places that moves make are known.
+    deferred: Vec<(Vec<String>, usize, Vec<Entry>)>,
+}
+
+impl<'a> Eval<'a> {
+    pub(crate) fn new(trees: &'a Trees) -> Eval<'a> {
+        Eval {
+            trees,
+            results: Vec::new(),
+            edits: Vec::new(),
+            errors: Vec::new(),
+            file_ops: Vec::new(),
+            parents: BTreeMap::new(),
+            outer: Vec::new(),
+            binds: BTreeMap::new(),
+            hints: BTreeMap::new(),
+            slots: Vec::new(),
+            made: Vec::new(),
+            deferred: Vec::new(),
+        }
+    }
+
+    /// The places of the top scope: each Rust file of the old tree that the new tree keeps
+    /// (by its path or by a rename).
+    pub(crate) fn top(&self) -> Vec<Place> {
+        let kept = |path: &&String| self.trees.new.contains_key(self.trees.renames.get(*path).unwrap_or(path));
+        let paths = self.trees.old.keys().filter(|path| !self.trees.added.contains(*path)).filter(kept);
+        paths.filter_map(|path| self.file_place(path)).collect()
+    }
+
+    /// The place of a whole old file, with the new file of its path or of its rename.
+    pub(crate) fn file_place(&self, path: &str) -> Option<Place> {
+        let src = self.trees.old.get(path)?;
+        let new_file = self.trees.renames.get(path).cloned().unwrap_or_else(|| path.to_string());
+        let new = self.trees.new.get(&new_file).map(Scope::file);
+        Some(Place {
+            file: path.to_string(),
+            new_file,
+            old: Scope::file(src),
+            new,
+        })
+    }
+
+    pub(crate) fn old_src(&self, place: &Place) -> &'a Source {
+        &self.trees.old[&place.file]
+    }
+
+    pub(crate) fn new_src(&self, place: &Place) -> Option<&'a Source> {
+        self.trees.new.get(&place.new_file)
+    }
+
+    pub(crate) fn entries(&mut self, entries: &[Entry], ctx: &[Place]) {
+        for entry in entries {
+            self.entry(entry, ctx);
+        }
+    }
+
+    fn entry(&mut self, entry: &Entry, ctx: &[Place]) {
+        match entry {
+            Entry::Files { paths, line, body, .. } => self.files(paths, *line, body),
+            Entry::In { scope, line, body } => match self.find_in(scope, ctx) {
+                Ok(places) => self.entries(body, &places),
+                Err(message) => self.fail_all(
+                    body,
+                    &format!("the scope `in {} …` of intent line {line} is not found: {message}", scope.kind),
+                ),
+            },
+            Entry::Step { body, .. } => self.entries(body, ctx),
+            Entry::Stmt(stmt) => self.stmt(stmt, ctx),
+            Entry::Error { line, message } => self.errors.push(format!("intent line {line}: {message}")),
+        }
+    }
+
+    fn files(&mut self, paths: &[String], line: usize, body: &[Entry]) {
+        if paths.iter().all(|path| self.trees.added.contains(path)) {
+            self.deferred.push((paths.to_vec(), line, body.to_vec()));
+            return;
+        }
+        let missing: Vec<&String> = paths.iter().filter(|path| self.file_place(path).is_none()).collect();
+        if missing.is_empty() {
+            let places: Vec<Place> = paths.iter().filter_map(|path| self.file_place(path)).collect();
+            return self.entries(body, &places);
+        }
+        let names: Vec<String> = missing.iter().map(|path| format!("\"{path}\"")).collect();
+        let message = format!(
+            "intent line {line}: the old tree has no Rust file {} (a new file is `add file \"PATH\"`)",
+            names.join(", ")
+        );
+        self.fail_all(body, &message);
+        self.errors.push(message);
+    }
+
+    /// The `file` entries of new files: their places are the nodes that moves put into those
+    /// files (by the new range of each node, and the old range where its text comes from),
+    /// then the whole new files. A statement there names a moved node by its new place, and
+    /// its anchors fit the moved text.
+    pub(crate) fn run_deferred(&mut self) {
+        for (paths, _, body) in std::mem::take(&mut self.deferred) {
+            let made = self.made.iter().filter(|place| paths.contains(&place.new_file)).cloned();
+            let places: Vec<Place> = made.chain(paths.iter().filter_map(|path| self.file_place(path))).collect();
+            self.entries(&body, &places);
+        }
+    }
+
+    pub(crate) fn fail_all(&mut self, body: &[Entry], message: &str) {
+        for entry in body {
+            self.fail_entry(entry, message);
+        }
+    }
+
+    fn fail_entry(&mut self, entry: &Entry, message: &str) {
+        match entry {
+            Entry::In { body, .. } | Entry::Step { body, .. } | Entry::Files { body, .. } => self.fail_all(body, message),
+            Entry::Stmt(stmt) => self.record(stmt, Outcome::Fail(message.to_string())),
+            Entry::Error { line, message } => self.errors.push(format!("intent line {line}: {message}")),
+        }
+    }
+
+    pub(crate) fn record(&mut self, stmt: &Stmt, outcome: Outcome) {
+        self.results.push(StmtResult {
+            id: stmt.id,
+            line: stmt.line,
+            word: stmt.word.clone(),
+            outcome,
+            notes: self.hints.remove(&stmt.id).unwrap_or_default(),
+            binds: self.binds.remove(&stmt.id).unwrap_or_default(),
+        });
+    }
+
+    fn stmt(&mut self, stmt: &Stmt, ctx: &[Place]) {
+        if let Some(outer) = self.outer.last() {
+            self.parents.insert(stmt.id, *outer);
+        }
+        self.outer.push(stmt.id);
+        let done = self.edits_of(stmt, ctx);
+        self.outer.pop();
+        match done {
+            Ok((edits, sites)) => {
+                self.record(stmt, Outcome::Sites(sites));
+                self.edits.extend(edits);
+            }
+            Err(message) => self.record(stmt, Outcome::Fail(message)),
+        }
+    }
+
+    /// The items of a kind and a name in a scope of a source, in the order of the source.
+    pub(crate) fn items(src: &Source, scope: &Scope, name: &ScopeName) -> Vec<Scope> {
+        let wanted = ItemScope::normal_name(&name.kind, &name.name);
+        ItemScope::all(src)
+            .into_iter()
+            .filter(|item| item.kind == name.kind && ItemScope::normal_name(item.kind, &item.name) == wanted)
+            .filter(|item| scope.holds(item.range(src)))
+            .map(|item| Scope::of_item(src, &item))
+            .collect()
+    }
+
+    /// The places of a path of scopes in `ctx`, outermost first. A scope of the kind `file`
+    /// keeps the places of that file; with no such place in `ctx`, it is the whole file.
+    pub(crate) fn narrow(&self, within: &[ScopeName], ctx: &[Place]) -> Result<Vec<Place>, String> {
+        within.iter().try_fold(ctx.to_vec(), |places, scope| {
+            if scope.kind != "file" {
+                return self.find_in(scope, &places);
+            }
+            let path = scope.name.as_str();
+            let kept: Vec<Place> = places
+                .iter()
+                .filter(|place| place.file == path || place.new_file == path)
+                .cloned()
+                .collect();
+            if !kept.is_empty() {
+                return Ok(kept);
+            }
+            let whole = self.file_place(path).or_else(|| {
+                let (old, _) = self.trees.renames.iter().find(|(_, to)| to.as_str() == path)?;
+                self.file_place(old)
+            });
+            whole.map(|place| vec![place]).ok_or_else(|| format!("no file \"{path}\" in the scope"))
+        })
+    }
+
+    /// True for an item scope that no other item of the source holds: an item at the top
+    /// level of its file.
+    pub(crate) fn top_level(src: &Source, scope: &Scope) -> bool {
+        !ItemScope::all(src).iter().any(|item| {
+            let (lo, hi) = item.range(src);
+            (lo, hi) != (scope.lo, scope.hi) && lo <= scope.lo && scope.hi <= hi
+        })
+    }
+
+    /// The places of the items of `name` in each place of `ctx`. The new side of the k-th item
+    /// of a place is the k-th item of that name in the new side of the place.
+    fn find_in(&self, name: &ScopeName, ctx: &[Place]) -> Result<Vec<Place>, String> {
+        let found: Vec<Place> = ctx.iter().flat_map(|place| self.items_of(place, name)).collect();
+        if found.is_empty() {
+            return Err(format!(
+                "no {} `{}`; the candidates: {}",
+                name.kind,
+                name.name.trim(),
+                self.candidates(name, ctx)
+            ));
+        }
+        Ok(found)
+    }
+
+    /// The pairs of the old and the new items of `name` in one place.
+    pub(crate) fn items_of(&self, place: &Place, name: &ScopeName) -> Vec<Place> {
+        let old = Eval::items(self.old_src(place), &place.old, name);
+        let new = match (self.new_src(place), &place.new) {
+            (Some(src), Some(scope)) => Eval::items(src, scope, name),
+            _ => Vec::new(),
+        };
+        old.into_iter()
+            .enumerate()
+            .map(|(k, scope)| Place {
+                file: place.file.clone(),
+                new_file: place.new_file.clone(),
+                old: scope,
+                new: new.get(k).copied(),
+            })
+            .collect()
+    }
+
+    fn candidates(&self, name: &ScopeName, ctx: &[Place]) -> String {
+        let all: Vec<String> = ctx
+            .iter()
+            .flat_map(|place| {
+                let src = self.old_src(place);
+                ItemScope::all(src)
+                    .into_iter()
+                    .filter(|item| item.kind == name.kind && place.old.holds(item.range(src)))
+                    .map(move |item| {
+                        format!(
+                            "{} (\"{}\" line {})",
+                            item.label(),
+                            place.file,
+                            src.tokens.line(src.tokens.bytes(item.range(src).0, item.range(src).0).0)
+                        )
+                    })
+            })
+            .take(12)
+            .collect();
+        if all.is_empty() { "none".to_string() } else { all.join(", ") }
+    }
+}
