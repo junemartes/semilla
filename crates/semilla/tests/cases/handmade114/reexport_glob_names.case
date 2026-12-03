@@ -1,7 +1,6 @@
 note: design 114 (R114-6): a glob re-export gives each public name of the module that the resolver gives it, and no private one
-option: --intent
-option: .semilla/intent/step.rs
 exit: 0
+command: verify
 === both Cargo.toml
 [package]
 name = "shop"
@@ -55,36 +54,55 @@ pub use inner::*;
 pub fn run(x: u32) -> u32 {
     inner::total(x)
 }
-=== new .semilla/intent/step.rs
-/// The change.
-fn input(s: &mut Step) {
-    s.intent("The root re-exports the public functions of inner.");
+=== new .semilla/intent/step.intent
+step "The root re-exports the public functions of inner." {
+    add { pub use inner::*; }
 }
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  intent (0 claim(s); a claim is a proof only if it is proved):
-  · i1 "The root re-exports the public functions of inner." (.semilla/intent/step.rs:8): shown
-  semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
-    intent: "The root re-exports the public functions of inner."
-    changed bodies: no changed body
-  changed lines: 2; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 2; guaranteed by Semilla: 2 (1 entry); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 0 real edits, 0 not mapped
-  what each statement proves:
-  s.intent at .semilla/intent/step.rs:3 (group `input`): shown
-  check: the intent of the step: Semilla does not check it
-  no proposal: 0 of 2 changed line(s) after the file
-  syntax only:
-  item `shop::use#0`:
-  ◆ f1 add, syntax only (Semilla; R92.3-1, no MIR element and no partner; its names: no data of the name record): added `use` line: `pub use inner::*;` in `shop`: added the public name `shop::fee` (`shop::inner::fee`) through a glob import; added the public name `shop::tax` (`shop::inner::tax`) through a glob import; added the public name `shop::total` (`shop::inner::total`) through a glob import [import · code equal]
-      guaranteed by Semilla: syntax only: no MIR element (import)
-  cover: each of the 2 changed line(s) is in a fact
-  map check: 0 compiled difference(s): 0 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 0 (own tokens 0); groups 0; added 1; removed 0; moved 0; copied 0
+  changed lines by unit: added 1; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 1 statements (add 1); lines: new 1, removed 0, changed -0 +0, moved 0, copied 0
+flags: none
+
+contents:
+step "The root re-exports the public functions of inner."
+  [1] add { pub use inner::*; }  (new 1)
+
+step "The root re-exports the public functions of inner."
+  [1] add { pub use inner::*; }
+      + src/lib.rs:19 item `pub use inner::* …`
+      +   19  pub use inner::*;
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 1 statements (add 1); lines: new 1, removed 0, changed -0 +0, moved 0, copied 0
+  flags: none
+  contents:
+  step "The root re-exports the public functions of inner."
+    [1] add { pub use inner::*; }  (new 1)
+  remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] no body: no pair of the statement is in a body or holds one
+  map check: 0 compiled difference(s): 0 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 0 proposed by Semilla (0 statements)
-=== positions
-◆ f1 add, syntax only (Semilla; R92.3-1, no MIR element and no partner; its names: no data of the name record): added `use` line: `pub use inner::*;` in `shop`: added the public name `shop::fee` (`shop::inner::fee`) through a glob import; added the public name `shop::tax` (`shop::inner::tax`) through a glob import; added the public name `shop::total` (`shop::inner::total`) through a glob import [import · code equal]
-    lines: src/lib.rs:19-20
+result: accepted · 1 step · 1 statement
+
+~ workspace   (1 other)
+└─ ~ crate shop   (1 other)
+   └─ + use use#0
+

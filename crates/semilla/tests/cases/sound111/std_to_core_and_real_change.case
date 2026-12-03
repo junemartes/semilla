@@ -1,6 +1,7 @@
 note: one edit names `min` by another path (equal code), and the edit next to it changes the callee (`min` → `max`): that edit stays a change of the call target
-must_match: 1 changed call target \(`min::<u32>` → `max::<u32>`\)
-must_match: equivalence: MIR changes
+must_match: ~ call `core::cmp::min::<u32>` → `core::cmp::max::<u32>`
+must_match: equivalence \(in dev\): MIR changes
+command: verify
 === both Cargo.toml
 [package]
 name = "depot"
@@ -22,41 +23,78 @@ pub fn f(a: u32, b: u32) -> u32 {
 pub fn g(a: u32, b: u32) -> u32 {
     core::cmp::max(a, b) + 2
 }
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "Name min by core, and use max in the second body." {
+    replace { std::cmp::min(a, b) + 1 } => { core::cmp::min(a, b) + 1 }
+    replace { std::cmp::min(a, b) + 2 } => { core::cmp::max(a, b) + 2 }
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed bodies: 1 equal MIR, 0 explained by claims, 1 MIR changes with no claim
-    MIR changes with no claim: `depot::g` (src/lib.rs:5): the full compare: `#[same(depot::g)] fn g_same() {}`; a difference: `#[change(depot::g)] fn g_change(a: u32, b: u32) -> bool { … }` or `#[different(depot::g)] fn g_different() -> bool { … }`
-    equal MIR: `depot::f` (src/lib.rs:1)
-  changed lines: 4; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 4; guaranteed by Semilla: 2 (1 entry); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); changed nodes: 2 in 2 entries, 1 real edits, 0 not mapped; control-flow changes: 3 in entries (2 implicit, 1 explained by the check of a transformation), 0 in the section of R92.4-1
-  real edits:
-  item `depot::g`:
-  ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): changed path `std::cmp::min` → `core::cmp::max` at `depot::g/tail/lhs/callee` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed call target (`min::<u32>` → `max::<u32>`), 1 changed check (`overflow: std::cmp::min(a, b) + 2` → `overflow: core::cmp::max(a, b) + 2`, implicit)); to confirm it: `s.rewritten_in(after::depot::g, || std::cmp::min, || core::cmp::max, "");`
-      affected bodies: depot::g
-      graph: same structure: 1 changed call target (`min::<u32>` → `max::<u32>`), 1 changed check (`overflow: std::cmp::min(a, b) + 2` → `overflow: core::cmp::max(a, b) + 2`, implicit)
-      control flow: ~ call `min::<u32>` → `max::<u32>` (src/lib.rs:-6, src/lib.rs:6)
-      control flow: ~ check `overflow: std::cmp::min(a, b) + 2` → `overflow: core::cmp::max(a, b) + 2` (src/lib.rs:-6, src/lib.rs:6)
-      equivalence: MIR changes
-  transformations:
-  item `depot::f`:
-  ◆ f1 same code (Semilla; R90.2-1, equal MIR): changed path `std::cmp::min` → `core::cmp::min` at `depot::f/tail/lhs/callee` [semantics · code equal]
-      guaranteed by Semilla: same code
-      graph: no change after the check: the equal MIR at `n0` explains 1 graph change(s)
-      equivalence: equivalent (proved by equal MIR)
-  cover: each of the 4 changed line(s) is in a fact
-  map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
-  control flow: 2 bodies
-    depot::f (src/lib.rs:1): same structure: explained by f1 (1 graph change); equivalent (proved by equal MIR)
-    depot::g (src/lib.rs:5): same structure: 1 changed call target, 1 changed check; MIR changes
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 4 (own tokens 2); groups 0; added 0; removed 0; moved 0; copied 0
+  changed lines by unit: one to one 4; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 2 statements (replace 2); lines: new 0, removed 0, changed -2 +2, moved 0, copied 0
+flags: none
+
+contents:
+step "Name min by core, and use max in the second body."
+  [1] replace { std::cmp::min(a, b) + 1 } => { core::cmp::min(a, b) + 1 }  (changed -1 +1)
+  [2] replace { std::cmp::min(a, b) + 2 } => { core::cmp::max(a, b) + 2 }  (changed -1 +1)
+
+step "Name min by core, and use max in the second body."
+  [1] replace { std::cmp::min(a, b) + 1 } => { core::cmp::min(a, b) + 1 }
+      src/lib.rs:2 -> 2 fn f
+      -    2  std::cmp::min(a, b) + 1
+      +    2  core::cmp::min(a, b) + 1
+  [2] replace { std::cmp::min(a, b) + 2 } => { core::cmp::max(a, b) + 2 }
+      src/lib.rs:6 -> 6 fn g
+      -    6  std::cmp::min(a, b) + 2
+      +    6  core::cmp::max(a, b) + 2
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 2 statements (replace 2); lines: new 0, removed 0, changed -2 +2, moved 0, copied 0
+  flags: none
+  contents:
+  step "Name min by core, and use max in the second body."
+    [1] replace { std::cmp::min(a, b) + 1 } => { core::cmp::min(a, b) + 1 }  (changed -1 +1)
+    [2] replace { std::cmp::min(a, b) + 2 } => { core::cmp::max(a, b) + 2 }  (changed -1 +1)
+  remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 1 body: 1 with equal compiled code, 0 with a compiled difference
+        equal: `depot::f` (src/lib.rs:1): equivalent (proved by equal MIR)
+    [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `depot::g` (src/lib.rs:5): same structure: 1 changed call target, 1 changed check; MIR changes
+              ~ call `core::cmp::min::<u32>` → `core::cmp::max::<u32>` (src/lib.rs:-6, src/lib.rs:6)
+              ~ check `overflow: std::cmp::min(a, b) + 2` → `overflow: core::cmp::max(a, b) + 2` (src/lib.rs:-6, src/lib.rs:6)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+  map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no proposal; 2 proposed by Semilla (1 statement)
-=== positions
-◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): changed path `std::cmp::min` → `core::cmp::max` at `depot::g/tail/lhs/callee` [semantics · code different]
-    lines: src/lib.rs:6, src/lib.rs:-6
-◆ f1 same code (Semilla; R90.2-1, equal MIR): changed path `std::cmp::min` → `core::cmp::min` at `depot::f/tail/lhs/callee` [semantics · code equal]
-    lines: src/lib.rs:2, src/lib.rs:-2
+result: accepted · 1 step · 2 statements
+
+~ workspace   (2 other)
+└─ ~ crate depot   (2 other)
+   ├─ ~ fn f   (1 other)
+   │  └─ ~ tail: core :: cmp :: min (a , b) + 1   (1 other)
+   │     └─ ~ lhs: core :: cmp :: min (a , b)   (1 other)
+   │        └─ ~ callee: core :: cmp :: min   ⟦std::cmp::min⟧→⟦core::cmp::min⟧
+   └─ ~ fn g   (1 other)
+      └─ ~ tail: core :: cmp :: max (a , b) + 2   (1 other)
+         └─ ~ lhs: core :: cmp :: max (a , b)   (1 other)
+            └─ ~ callee: core :: cmp :: max   ⟦std::cmp::min⟧→⟦core::cmp::max⟧
+

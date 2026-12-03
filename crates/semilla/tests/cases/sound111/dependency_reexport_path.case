@@ -1,7 +1,7 @@
 note: the step adds the dependency `base` next to `facade`, which re-exports its function (`pub use base::deep::twice;`): the compiler prints `base::deep::twice` where it printed `facade::twice`, also in `four`, which has no edit; the definition stays one item, so no call target changes
 must_not_match: changed call target
-must_not_match: MIR changes with no claim: `
-must_not_match: equivalence: MIR changes
+must_not_match: equivalence.*: MIR changes
+command: verify
 === both Cargo.toml
 [workspace]
 members = ["shop", "base", "facade"]
@@ -62,34 +62,75 @@ pub fn four(n: u32) -> u32 {
 pub fn eight(n: u32) -> u32 {
     base::deep::twice(four(n))
 }
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "Add the dependency base, and eight calls twice by its own path." {
+    file "shop/Cargo.toml" changed
+    in fn eight { replace { facade::twice } => { base::deep::twice } }
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed bodies: 1 equal MIR, 0 explained by claims, 0 MIR changes with no claim
-    equal MIR: `shop::eight` (shop/src/lib.rs:6)
-  changed lines: 3; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 3; guaranteed by Semilla: 2 (1 entry); proposed by Semilla: 1 (1 statement); no proposal: 0 (0 hunks); changed nodes: 1 in 2 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
-  real edits:
-  file `shop/Cargo.toml`:
-  ◆ f1 replace (Semilla; R90.3-2, a file edit (no tree)): shop/Cargo.toml: dependencies.base.path added ("../base") [manifest · no code]
-      proposed by Semilla, not confirmed by the agent: a spotlight: a new dependency; to confirm it: `s.dependency_added("shop/Cargo.toml: base", "");`
-      ! spotlight: a new dependency; it needs a reason: --reason 'shop/Cargo.toml:dependencies.base.path=…'
-  transformations:
-  item `shop::eight`:
-  ◆ f2 same code (Semilla; R90.2-1, equal MIR): changed path `facade::twice` → `base::deep::twice` at `shop::eight/tail/callee` [semantics · code equal]
-      guaranteed by Semilla: same code
-      equivalence: equivalent (proved by equal MIR)
-  cover: each of the 3 changed line(s) is in a fact
-  map check: 0 compiled difference(s): 0 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
-  control flow: 1 body
-    shop::eight (shop/src/lib.rs:6): same graph (the edit keeps the control flow); equivalent (proved by equal MIR)
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 2 (own tokens 1); groups 0; added 0; removed 0; moved 0; copied 0
+  changed lines by unit: one to one 2; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 2 files; 2 statements (file changed 1, replace 1); lines: new 0, removed 0, changed -1 +2, moved 0, copied 0
+flags: none
+
+contents:
+step "Add the dependency base, and eight calls twice by its own path."
+  [1] "shop/Cargo.toml" changed  (changed -0 +1)
+  [2] replace { facade::twice } => { base::deep::twice }  (changed -1 +1)
+
+step "Add the dependency base, and eight calls twice by its own path."
+  [1] "shop/Cargo.toml" changed
+      shop/Cargo.toml
+           5  
+           6  [dependencies]
+      +    7  base = { path = "../base" }
+           8  facade = { path = "../facade" }
+  in fn eight
+    [2] replace { facade::twice } => { base::deep::twice }
+        shop/src/lib.rs:7 -> 7 fn eight
+        -    7  facade::twice(four(n))
+        +    7  base::deep::twice(four(n))
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 2 files; 2 statements (file changed 1, replace 1); lines: new 0, removed 0, changed -1 +2, moved 0, copied 0
+  flags: none
+  contents:
+  step "Add the dependency base, and eight calls twice by its own path."
+    [1] "shop/Cargo.toml" changed  (changed -0 +1)
+    [2] replace { facade::twice } => { base::deep::twice }  (changed -1 +1)
+  remaining diff: 0 hunk(s), 0 of 3 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] no code: no pair of the statement is in Rust code
+    [2] 1 body: 1 with equal compiled code, 0 with a compiled difference
+        equal: `shop::eight` (shop/src/lib.rs:6): equivalent (proved by equal MIR)
+  map check: 0 compiled difference(s): 0 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+    spotlight: a new dependency (shop/Cargo.toml:7-7); no pair of a statement is at its place
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 3 changed line(s) with no proposal; 1 proposed by Semilla (1 statement)
-=== positions
-◆ f1 replace (Semilla; R90.3-2, a file edit (no tree)): shop/Cargo.toml: dependencies.base.path added ("../base") [manifest · no code]
-    lines: shop/Cargo.toml:7
-◆ f2 same code (Semilla; R90.2-1, equal MIR): changed path `facade::twice` → `base::deep::twice` at `shop::eight/tail/callee` [semantics · code equal]
-    lines: shop/src/lib.rs:7, shop/src/lib.rs:-7
+result: accepted · 1 step · 2 statements
+
+~ workspace   (2 other)
+├─ ~ crate shop   (1 other)
+│  └─ ~ fn eight   (1 other)
+│     └─ ~ tail: base :: deep :: twice (four (n))   (1 other)
+│        └─ ~ callee: base :: deep :: twice   ⟦facade::twice⟧→⟦base::deep::twice⟧
+└─ ~ files   (1 other)
+   └─ ~ shop/Cargo.toml
+

@@ -1,5 +1,5 @@
 note: the code of a closure changes: the closure is a change, also with its new line
-must_match: ◆ f\d+ replace .*`1` → `2`
+command: verify
 === both Cargo.toml
 [package]
 name = "depot"
@@ -24,38 +24,76 @@ pub fn first_where<F: Fn(&u32) -> bool>(v: &[u32], f: F) -> Option<u32> {
 pub fn has_one(v: &[u32]) -> bool {
     first_where(v, |x| *x == 2).is_some()
 }
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "The closure of has_one looks for 2. The doc of first_where goes away." {
+    doc fn first_where
+    replace { *x == 1 } => { *x == 2 }
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
-    MIR changes with no claim: `depot::has_one` (src/lib.rs:5): the same MIR text; a changed callee: `depot::has_one::{closure#0}`; the full compare: `#[same(depot::has_one)] fn has_one_same() {}`; a difference: `#[change(depot::has_one)] fn has_one_change(v: &[u32]) -> bool { … }` or `#[different(depot::has_one)] fn has_one_different() -> bool { … }`
-    MIR changes with no claim: `depot::has_one::{closure#0} |x| *x == 2` (src/lib.rs:6): the template of `depot::has_one` covers its item `depot::has_one`
-  changed lines: 5; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 5; guaranteed by Semilla: 3 (1 entry); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); changed nodes: 2 in 2 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
-  real edits:
-  item `depot::has_one`:
-  ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `1` → `2` at `depot::has_one/tail/recv/args[1]/body/rhs` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.rewritten_in(after::depot::has_one, || 1, || 2, "");`
-      affected bodies: depot::has_one
-      graph: same graph (the edit keeps the control flow)
-      equivalence: `depot::has_one`: MIR changes: the same MIR text; a changed callee: `depot::has_one::{closure#0}`
-      equivalence: `depot::has_one::{closure#0} |x| *x == 2`: MIR changes
-  syntax only:
-  item `depot::first_where`:
-  ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): removed docs `/// The values. /// /// More text.` [docs · no code]
-      guaranteed by Semilla: syntax only: no MIR element (docs)
-  cover: each of the 5 changed line(s) is in a fact
-  map check: 2 compiled difference(s): 2 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
-  control flow: 2 bodies
-    depot::has_one (src/lib.rs:5): same graph (the edit keeps the control flow); MIR changes (the same MIR text; a changed callee: `depot::has_one::{closure#0}`)
-    depot::has_one::{closure#0} |x| *x == 2 (src/lib.rs:6): same graph (the edit keeps the control flow); MIR changes
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 3 (own tokens 1); groups 0; added 0; removed 3; moved 0; copied 0
+  changed lines by unit: one to one 2, removed 3; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 2 statements (doc 1, replace 1); lines: new 0, removed 3, changed -1 +1, moved 0, copied 0
+flags: none
+
+contents:
+step "The closure of has_one looks for 2. The doc of first_where goes away."
+  [1] doc fn first_where  (removed 3)
+  [2] replace { *x == 1 } => { *x == 2 }  (changed -1 +1)
+
+step "The closure of has_one looks for 2. The doc of first_where goes away."
+  [1] doc fn first_where
+      - src/lib.rs:1 fn first_where
+      -    1  /// The values.
+      -    2  ///
+      -    3  /// More text.
+  [2] replace { *x == 1 } => { *x == 2 }
+      src/lib.rs:9 -> 6 fn has_one
+      -    9  first_where(v, |x| *x == 1).is_some()
+      +    6  first_where(v, |x| *x == 2).is_some()
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 2 statements (doc 1, replace 1); lines: new 0, removed 3, changed -1 +1, moved 0, copied 0
+  flags: none
+  contents:
+  step "The closure of has_one looks for 2. The doc of first_where goes away."
+    [1] doc fn first_where  (removed 3)
+    [2] replace { *x == 1 } => { *x == 2 }  (changed -1 +1)
+  remaining diff: 0 hunk(s), 0 of 5 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] no code: no pair of the statement is in Rust code
+    [2] 2 bodies: 0 with equal compiled code, 2 with a compiled difference
+        differs: `depot::has_one` (src/lib.rs:5): same graph (the edit keeps the control flow); MIR changes (the same MIR text; a changed callee: `depot::has_one::{closure#0}`)
+            equivalence (in dev): MIR changes: the same MIR text; a changed callee: `depot::has_one::{closure#0}`; no callee inlined; 0 solver queries; 0 ms
+        differs: `depot::has_one::{closure#0}` (src/lib.rs:6): 
+  map check: 2 compiled difference(s): 2 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 5 changed line(s) with no proposal; 2 proposed by Semilla (1 statement)
-=== positions
-◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `1` → `2` at `depot::has_one/tail/recv/args[1]/body/rhs` [semantics · code different]
-    lines: src/lib.rs:6, src/lib.rs:-9
-◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): removed docs `/// The values. /// /// More text.` [docs · no code]
-    lines: src/lib.rs:-1-3
+result: accepted · 1 step · 2 statements
+
+~ workspace   (2 other)
+└─ ~ crate depot   (2 other)
+   ├─ ~ fn first_where
+   └─ ~ fn has_one   (1 other)
+      └─ ~ tail: first_where (v , | x | * x == 2) . is_some ()   (1 other)
+         └─ ~ recv: first_where (v , | x | * x == 2)   (1 other)
+            └─ ~ args[1]: | x | * x == 2   (1 other)
+               └─ ~ body: * x == 2   (1 other)
+                  └─ ~ rhs: 2   ⟦1⟧→⟦2⟧
+

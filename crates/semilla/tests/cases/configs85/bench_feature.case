@@ -1,6 +1,8 @@
 note: design 85: the default list (`dev`) does not build the bench, because it needs the feature `fast` (`required-features`); the line of the code that no checked configuration compiles names the option `--features fast`, and one note gives it for the step
+known_failure: must_match: the reader of a tree step does not print the spotlight of a changed file that no checked unit reads, with the option that checks it
 rule+: R85.4-1 R85.4-2
 must_match: no checked unit reads the file `benches/probe.rs`; `--features fast` checks it
+command: verify
 === both Cargo.toml
 [package]
 name = "shop"
@@ -67,33 +69,63 @@ pub fn hash(x: u64) -> u64 {
 fn test_hash() {
     assert!(hash(2) > 0);
 }
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "The hash of 0 is 1." {
+    add { if x == 0 { return 1; } } before { x.wrapping_mul(31) ^ 7 }
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  ! features that no checked configuration enables: `shop/fast` (`--features fast` checks it), `shop/small` (`--features small` checks it); no result covers the code or the dependencies that they enable
-  changed lines: 3; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 3; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 3 (1 statement); no proposal: 0 (0 hunks); changed nodes: 1 in 2 entries, 2 real edits, 0 not mapped
-  real edits:
-  file `benches/probe.rs`:
-  ◆ f2 replace (Semilla; R90.3-2, no changed node (the fact of today)): benches/probe.rs: each edit of this file is in code that no checked configuration compiles [text · no compare]
-      proposed by Semilla, not confirmed by the agent: a spotlight: inactive code: no checked configuration compiles the changed code (no checked unit reads the file `benches/probe.rs`; `--features fast` checks it), so Semilla did not compare the edit
-      note: no compare: no checked configuration compiles `benches/probe.rs`
-      ! spotlight: inactive code: no checked configuration compiles the changed code (no checked unit reads the file `benches/probe.rs`; `--features fast` checks it), so Semilla did not compare the edit
-  item `shop (bench "probe")::hash`:
-  ◆ f1 add (Semilla; R123-3, no checked configuration compiles): added early exit `if x == 0 { return 1; }` at `shop (bench "probe")::hash/S0` [semantics · no compare]
-      proposed by Semilla, not confirmed by the agent: added code with no partner: a part of `shop (bench "probe")::hash`; Semilla found no partner; to confirm it: `s.inserted_in("shop (bench \"probe\")::hash", "if x == 0 { return 1; }", "");`
-      note: no compare: no checked configuration compiles `shop (bench "probe")::hash`
-  cover: each of the 3 changed line(s) is in a fact
-  map check: 0 compiled difference(s): 0 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
-  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
-  ! spotlight: inactive code: benches/probe.rs (no checked unit reads the file)
-  note: to check the changed code that no checked configuration compiles, add `--features fast` to the command (or `--configuration full`)
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 1 (own tokens 0); groups 0; added 1; removed 0; moved 0; copied 0
+  changed lines by unit: added 3; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
-remaining diff: 0 hunk(s), 0 of 3 changed line(s) with no proposal; 3 proposed by Semilla (1 statement)
-=== positions
-◆ f2 replace (Semilla; R90.3-2, no changed node (the fact of today)): benches/probe.rs: each edit of this file is in code that no checked configuration compiles [text · no compare]
-    no position
-◆ f1 add (Semilla; R123-3, no checked configuration compiles): added early exit `if x == 0 { return 1; }` at `shop (bench "probe")::hash/S0` [semantics · no compare]
-    lines: benches/probe.rs:2-4
+review view:
+review: 1 files; 1 statements (add 1); lines: new 3, removed 0, changed -0 +0, moved 0, copied 0
+flags: none
+
+contents:
+step "The hash of 0 is 1."
+  [1] add { if x == 0 { return 1; } } before { x.wrapping_mul(31) ^ 7 }  (new 3)
+
+step "The hash of 0 is 1."
+  [1] add { if x == 0 { return 1; } } before { x.wrapping_mul(31) ^ 7 }
+      + benches/probe.rs:2-4 fn hash
+      +    2  if x == 0 {
+      +    3      return 1;
+      +    4  }
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+! features that no checked configuration enables: `shop/fast` (`--features fast` checks it), `shop/small` (`--features small` checks it); no result covers the code or the dependencies that they enable
+! `cfg` conditions that Semilla did not check: `feature = "fast"` (`--features fast` checks the other state), `feature = "small"` (`--features small` checks the other state), `not(feature = "fast")` (`--features fast` checks the other state)
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 1 statements (add 1); lines: new 3, removed 0, changed -0 +0, moved 0, copied 0
+  flags: none
+  contents:
+  step "The hash of 0 is 1."
+    [1] add { if x == 0 { return 1; } } before { x.wrapping_mul(31) ^ 7 }  (new 3)
+  remaining diff: 0 hunk(s), 0 of 3 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] no body: no pair of the statement is in a body or holds one
+  map check: 0 compiled difference(s): 0 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+result: accepted · 1 step · 1 statement
+  ! spotlight (step 0): inactive code: benches/probe.rs (no checked unit reads the file)
+
+~ workspace   (1 other)
+└─ ~ crate shop (bench "probe")   (1 other)
+   └─ ~ fn hash   (1 other)
+      └─ + S0: if x == 0 { return 1 ; }
+

@@ -1,5 +1,6 @@
 note: R91.3-1: the step after the step changes a type in another file; the file that uses the type comes from the store
 rule+: R91.3-1
+command: verify
 === both Cargo.toml
 [package]
 name = "shop"
@@ -21,33 +22,113 @@ pub fn cost(p: &price::Price) -> u64 {
 }
 === next src/price.rs
 pub struct Price(pub u16);
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "The cost adds 1." {
+    replace { u64::from(p.0) } => { u64::from(p.0) + 1 }
+}
+=== next .semilla/intent/step.intent
+step "A price holds a u16." {
+    replace { pub u32 } => { pub u16 }
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
-    MIR changes with no claim: `shop::cost` (src/lib.rs:3): the full compare: `#[same(shop::cost)] fn cost_same() {}`; a difference: `#[change(shop::cost)] fn cost_change(p_before: &before::shop::price::Price, p_after: &after::shop::price::Price) -> bool { … }` or `#[different(shop::cost)] fn cost_different() -> bool { … }`
-  changed lines: 2; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 6 in entries (6 implicit), 0 in the section of R92.4-1
-  real edits:
-  item `shop::cost`:
-  ◆ f1 replace (Semilla; R90.2-2, 3 changed MIR elements): changed expression `u64::from(p.0)` → `u64::from(p.0) + 1` at `shop::cost/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 2 point(s) come in (graph: +1 overflow check (implicit), +1 panic (implicit), +3 arrows (implicit), −1 arrow (implicit)); to confirm it: `s.rewritten_in(after::shop::cost, |p: &before::shop::price::Price| u64::from(p.0), |p: &after::shop::price::Price| u64::from(p.0) + 1, "");`
-      affected bodies: shop::cost
-      graph: +1 overflow check (implicit), +1 panic (implicit), +3 arrows (implicit), −1 arrow (implicit)
-      control flow: + check `overflow: u64::from(p.0) + 1` (src/lib.rs:4): ok → return, fail → panic `overflow`
-      control flow: + panic `overflow` (src/lib.rs:4)
-      control flow: + arrow call `num::<impl From<u32> for u64>::from` (src/lib.rs:4) → check `overflow: u64::from(p.0) + 1` (src/lib.rs:4) (return)
-      control flow: … 1 more (semilla expand --step 0)
-      equivalence: MIR changes
-  cover: each of the 2 changed line(s) is in a fact
-  map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
-  control flow: 1 body
-    shop::cost (src/lib.rs:3): graph changes: +1 check, +1 panic, +3 arrows, −1 arrow; MIR changes
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 1 (own tokens 0); groups 1 (1 to 1); added 0; removed 0; moved 0; copied 0
+  changed lines by unit: group 2; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 1 statements (replace 1); lines: new 0, removed 0, changed -1 +1, moved 0, copied 0
+flags: none
+
+contents:
+step "The cost adds 1."
+  [1] replace { u64::from(p.0) } => { u64::from(p.0) + 1 }  (changed -1 +1)
+
+step "The cost adds 1."
+  [1] replace { u64::from(p.0) } => { u64::from(p.0) + 1 }
+      src/lib.rs:4 -> 4 fn cost
+      -    4  u64::from(p.0)
+      +    4  u64::from(p.0) + 1
+=== next step
+exit: 0
+accepted: step 1 "the change" stored in group G1 "the change"
+build check: passes (<TIME>)
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 2 (own tokens 1); groups 0; added 0; removed 0; moved 0; copied 0
+  changed lines by unit: one to one 2; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 1 statements (replace 1); lines: new 0, removed 0, changed -1 +1, moved 0, copied 0
+flags: none
+
+contents:
+step "A price holds a u16."
+  [1] replace { pub u32 } => { pub u16 }  (changed -1 +1)
+
+step "A price holds a u16."
+  [1] replace { pub u32 } => { pub u16 }
+      src/price.rs:1 -> 1 struct Price
+      -    1  pub struct Price(pub u32);
+      +    1  pub struct Price(pub u16);
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 2 steps, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 1 statements (replace 1); lines: new 0, removed 0, changed -1 +1, moved 0, copied 0
+  flags: none
+  contents:
+  step "The cost adds 1."
+    [1] replace { u64::from(p.0) } => { u64::from(p.0) + 1 }  (changed -1 +1)
+  remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `shop::cost` (src/lib.rs:3): graph changes: +1 check, +1 panic, +3 arrows, −1 arrow; MIR changes
+              + check `overflow: u64::from(p.0) + 1` (src/lib.rs:4)
+              + arrow check `overflow: u64::from(p.0) + 1` (src/lib.rs:4) → return (src/lib.rs:5) (ok)
+              + arrow check `overflow: u64::from(p.0) + 1` (src/lib.rs:4) → panic `overflow` (src/lib.rs:4) (fail)
+              + panic `overflow` (src/lib.rs:4)
+              + arrow call `core::convert::num::<impl core::convert::From<u32> for u64>::from` (src/lib.rs:4) → check `overflow: u64::from(p.0) + 1` (src/lib.rs:4) (return)
+              − arrow call `core::convert::num::<impl core::convert::From<u32> for u64>::from` (src/lib.rs:-4) → return (src/lib.rs:-5) (return)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+  map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 2 proposed by Semilla (1 statement)
-=== positions
-◆ f1 replace (Semilla; R90.2-2, 3 changed MIR elements): changed expression `u64::from(p.0)` → `u64::from(p.0) + 1` at `shop::cost/tail` [semantics · code different]
-    lines: src/lib.rs:4, src/lib.rs:-4
+step 1  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 1 statements (replace 1); lines: new 0, removed 0, changed -1 +1, moved 0, copied 0
+  flags: none
+  contents:
+  step "A price holds a u16."
+    [1] replace { pub u32 } => { pub u16 }  (changed -1 +1)
+  remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `shop::price::Price` (src/price.rs:1): same graph; no edit in the body; MIR changes
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+  map check: 2 compiled difference(s): 1 in a statement, 1 indirect, 0 with no cause in the source; 0 mismatch(es)
+    indirect: `shop::cost` (src/lib.rs:3): possible cause [1] (the body names a changed symbol); same structure: 1 changed call target; no edit in the body; MIR changes
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+result: accepted · 2 steps · 2 statements
+
+~ workspace   (2 other)
+└─ ~ crate shop   (2 other)   steps 0, 1
+   ├─ ~ fn cost   (1 other)   step 0
+   │  └─ ~ tail: u64 :: from (p . 0) + 1   ⟦u64::from(p.0)⟧→⟦u64::from(p.0) + 1⟧   step 0
+   └─ ~ mod price   (1 other)   step 1
+      └─ ~ field Price.0   step 1
+

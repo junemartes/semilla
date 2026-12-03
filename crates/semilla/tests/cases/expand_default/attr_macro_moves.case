@@ -1,6 +1,7 @@
 note: batch 10n2, part A: an attribute macro of the proc macro crate `depot` moves across a derive; the attribute macro gets the item before or after the derive, so the input of the derive can change: the fact has the spotlight (with no build check too)
 rule+: R65.9-2
 must_match: spotlight: an attribute macro moves across a derive \(`#\[depot::tag\]`, `#\[derive\(Debug\)\]`\)
+command: verify
 === both Cargo.toml
 [workspace]
 members = ["shop", "depot"]
@@ -40,25 +41,62 @@ pub struct Item {
 pub struct Item {
     pub a: u8,
 }
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "The attribute macro tag runs before the derive." {
+    move { #[depot::tag] } to before { #[derive(Debug)] }
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed lines: 2; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 2 open difference(s) (R119-10); changed nodes: 1 in 1 entries, 0 real edits, 0 not mapped
-  syntax only:
-  item `shop::Item`:
-  ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): attributes of `shop::Item`: `#[derive(Debug)] #[depot::tag]` → `#[depot::tag] #[derive(Debug)]` [attribute · code equal]
-      proposed by Semilla, not confirmed by the agent: a spotlight: an attribute macro moves across a derive (`#[depot::tag]`, `#[derive(Debug)]`): the macro gets the item before the derive or after it, so the input of the derive can change; to confirm it: `s.head_changed(after::shop::Item, "#[derive(Debug)] #[depot::tag] pub struct Item", "#[depot::tag] #[derive(Debug)] pub struct Item", "");`
-      ! spotlight: an attribute macro moves across a derive (`#[depot::tag]`, `#[derive(Debug)]`): the macro gets the item before the derive or after it, so the input of the derive can change; the form of its edit confirms it (`to confirm it` on the line of its proposal; a reason is a text and confirms nothing on Rust code, R130-18)
-  cover: each of the 2 changed line(s) is in a fact
-  map check: 0 compiled difference(s): 0 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
-  expanded code with no entry: open: no source edit: the record has no other data of the expansion (the environment and the settings of the build are not in it) (R119-13; chain: #[depot::tag] (depot/src/lib.rs:4) < #[derive] (crate `core`) < #[derive(Debug)] (crate `core`)): (no node) → `impl ::core ::fmt ::Debug  for Item  {` in the expanded code of `depot::tag!` at shop/src/lib.rs:1 (R119-10)
-  expanded code with no entry: open: no source edit: the record has no other data of the expansion (the environment and the settings of the build are not in it) (R119-13; chain: #[derive] (crate `core`) < #[derive(Debug)] (crate `core`)): `impl ::core ::fmt ::Debug  for Item  {` → (no node) in the expanded code of `derive!` at shop/src/lib.rs:1 (R119-10)
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 0 (own tokens 0); groups 0; added 0; removed 0; moved 1; copied 0
+  changed lines by unit: none; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 1 statements (move 1); lines: new 0, removed 0, changed -1 +1, moved 5, copied 0
+flags: none
+
+contents:
+step "The attribute macro tag runs before the derive."
+  [1] move { #[depot::tag] } to before { #[derive(Debug)] }  (changed -1 +1, moved 5)
+
+step "The attribute macro tag runs before the derive."
+  [1] move { #[depot::tag] } to before { #[derive(Debug)] }
+      moved shop/src/lib.rs:1-5 struct Item -> shop/src/lib.rs:1-5 struct Item
+      -    1  #[derive(Debug)]
+           1  #[depot::tag]
+      +    2  #[derive(Debug)]
+           3  pub struct Item {
+           4      pub a: u8,
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 1 statements (move 1); lines: new 0, removed 0, changed -1 +1, moved 5, copied 0
+  flags: none
+  contents:
+  step "The attribute macro tag runs before the derive."
+    [1] move { #[depot::tag] } to before { #[derive(Debug)] }  (changed -1 +1, moved 5)
+  remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] no body: no pair of the statement is in a body or holds one
+        spotlight: an attribute macro moves across a derive (`#[depot::tag]`, `#[derive(Debug)]`): the macro gets the item before the derive or after it, so the input of the derive can change (in `<shop::Item as core::fmt::Debug>::fmt`)
+  map check: 0 compiled difference(s): 0 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 2 proposed by Semilla (1 statement)
-=== positions
-◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): attributes of `shop::Item`: `#[derive(Debug)] #[depot::tag]` → `#[depot::tag] #[derive(Debug)]` [attribute · code equal]
-    lines: shop/src/lib.rs:2, shop/src/lib.rs:-1
+result: accepted · 1 step · 1 statement
+
+~ workspace   (1 other)
+└─ ~ crate shop   (1 other)
+   └─ ~ struct Item
+

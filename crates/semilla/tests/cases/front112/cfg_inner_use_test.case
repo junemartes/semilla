@@ -1,8 +1,7 @@
 note: front end record, positive: a test function with one inner `use` line under a `cfg` that is off is compiled in the test configuration; only the inner line is inactive, and the edit of the body has a compare
-option: --intent
-option: .semilla/intent/step.rs
 exit: 0
 must_not_match: did not compare the edit
+command: verify
 === both Cargo.toml
 [package]
 name = "shop"
@@ -41,56 +40,67 @@ mod tests {
         assert_eq!(super::fee(200), 20);
     }
 }
-=== new .semilla/intent/step.rs
-/// The test input.
-fn input(s: &mut Step) {
-    s.intent("The test uses a larger input.");
+=== new .semilla/intent/step.intent
+step "The test uses a larger input." {
+    replace { assert_eq!(super::fee(100), 10); } => { assert_eq!(super::fee(200), 20); }
 }
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  ! features that no checked configuration enables: `shop/no_std` (`--features no_std` checks it); no result covers the code or the dependencies that they enable
-  intent (0 claim(s); a claim is a proof only if it is proved):
-  · i1 "The test uses a larger input." (.semilla/intent/step.rs:8): shown
-  semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
-    intent: "The test uses a larger input."
-    changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
-      MIR changes with no claim: `shop::tests::t` (src/lib.rs:8): no template: test, bench, or example code (the intent crate links the libraries only, design 78)
-  changed lines: 2; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 0 open difference(s), 2 copied edit(s) (R119-10); changed nodes: 2 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 1 in entries (1 implicit), 0 in the section of R92.4-1
-  what each statement proves:
-  s.intent at .semilla/intent/step.rs:3 (group `input`): shown
-  check: the intent of the step: Semilla does not check it
-  no proposal: 0 of 2 changed line(s) after the file
-  real edits:
-  item `shop::tests::t`:
-  ◆ f1 replace (Semilla; R90.2-2, 3 changed MIR elements; the compiled code of this entry and of f2 shares a changed MIR element (R106.12-1)): changed literal `100` → `200` at `shop::tests::t/S1/args[0]/args[0]` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed condition (`assert_eq!(super::fee(100), 10)` → `assert_eq!(super::fee(200), 20)`, implicit)); to confirm it: `s.rewritten(|| assert_eq!(super::fee(100), 10), || assert_eq!(super::fee(200), 20), "");`
-      affected bodies: shop::tests::t (with 1 other edit of this body)
-      graph: same structure: 1 changed condition (`assert_eq!(super::fee(100), 10)` → `assert_eq!(super::fee(200), 20)`, implicit)
-      control flow: ~ branch `assert_eq!(super::fee(100), 10)` → `assert_eq!(super::fee(200), 20)` (src/lib.rs:-11, src/lib.rs:11)
-      equivalence: MIR changes alone; the body: MIR changes
-      expansion: `assert_eq!(super::fee(200), 20)` at `shop::tests::t/S1` (src/lib.rs:11): expansion changed: changed literal `100` → `200` at `expansion/S0/body/S0/scrutinee/elems[0]/operand/args[0]` [semantics]; changed literal `10` → `20` at `expansion/S0/body/S0/scrutinee/elems[1]/operand` [semantics] (also the change of f2)
-      note: this body uses `#[cfg(feature="no_std")]`, which Semilla did not check (`shop::tests::t`)
-  ◆ f2 replace (Semilla; R90.2-2, 3 changed MIR elements; the compiled code of this entry and of f1 shares a changed MIR element (R106.12-1)): changed literal `10` → `20` at `shop::tests::t/S1/args[1]` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.rewritten(|| assert_eq!(super::fee(100), 10), || assert_eq!(super::fee(200), 20), "");`
-      affected bodies: shop::tests::t (with 1 other edit of this body)
-      graph: no graph change of its own
-      equivalence: MIR changes alone; the body: MIR changes
-      note: this body uses `#[cfg(feature="no_std")]`, which Semilla did not check (`shop::tests::t`)
-  cover: each of the 2 changed line(s) is in a fact
-  map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
-  control flow: 1 body
-    shop::tests::t (src/lib.rs:8): same structure: 1 changed condition; MIR changes
-  expansions: 1 changed, 1 equal
-    `assert_eq!(super::fee(200), 20)` at `shop::tests::t/S1` (src/lib.rs:11): expansion changed: `macro assert_eq` (crate core): changed literal `100` → `200` at `expansion/S0/body/S0/scrutinee/elems[0]/operand/args[0]` [semantics]; changed literal `10` → `20` at `expansion/S0/body/S0/scrutinee/elems[1]/operand` [semantics]; the input of the call changes
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 3 (own tokens 1); groups 0; added 0; removed 0; moved 0; copied 0
+  changed lines by unit: one to one 2; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 1 statements (replace 1); lines: new 0, removed 0, changed -1 +1, moved 0, copied 0
+flags: none
+
+contents:
+step "The test uses a larger input."
+  [1] replace { assert_eq!(super::fee(100), 10); } => { assert_eq!(super::fee(200), 20 …  (changed -1 +1)
+
+step "The test uses a larger input."
+  [1] replace { assert_eq!(super::fee(100), 10); } => { assert_eq!(super::fee(200), 20); }
+      src/lib.rs:11 -> 11 mod tests > fn t
+      -   11  assert_eq!(super::fee(100), 10);
+      +   11  assert_eq!(super::fee(200), 20);
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+! features that no checked configuration enables: `shop/no_std` (`--features no_std` checks it); no result covers the code or the dependencies that they enable
+! `cfg` conditions that Semilla did not check: `feature = "no_std"` (`--features no_std` checks the other state)
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 1 statements (replace 1); lines: new 0, removed 0, changed -1 +1, moved 0, copied 0
+  flags: none
+  contents:
+  step "The test uses a larger input."
+    [1] replace { assert_eq!(super::fee(100), 10); } => { assert_eq!(super::fee(200), 20 …  (changed -1 +1)
+  remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `shop::tests::t` (src/lib.rs:8): same structure: 1 changed condition; MIR changes
+              ~ branch `assert_eq!(super::fee(100), 10)` → `assert_eq!(super::fee(200), 20)` (src/lib.rs:-11, src/lib.rs:11)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+        expansion changed ``assert_eq!(super::fee(200), 20)`` (src/lib.rs:11): changed literal `100` → `200` at `expansion/S0/body/S0/scrutinee/elems[0]/operand/args[0]` [semantics]; changed literal `10` → `20` at `expansion/S0/body/S0/scrutinee/elems[1]/operand` [semantics]
+  map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 2 proposed by Semilla (1 statement)
-=== positions
-◆ f1 replace (Semilla; R90.2-2, 3 changed MIR elements; the compiled code of this entry and of f2 shares a changed MIR element (R106.12-1)): changed literal `100` → `200` at `shop::tests::t/S1/args[0]/args[0]` [semantics · code different]
-    lines: src/lib.rs:11, src/lib.rs:-11
-◆ f2 replace (Semilla; R90.2-2, 3 changed MIR elements; the compiled code of this entry and of f1 shares a changed MIR element (R106.12-1)): changed literal `10` → `20` at `shop::tests::t/S1/args[1]` [semantics · code different]
-    lines: src/lib.rs:11, src/lib.rs:-11
+result: accepted · 1 step · 1 statement
+
+~ workspace   (2 other)
+└─ ~ crate shop   (2 other)
+   └─ ~ mod tests   (2 other)
+      └─ ~ fn t   (2 other)
+         └─ ~ S1: assert_eq ! (super :: fee (200) , 20) ;   (2 other)
+            ├─ ~ args[0]: super :: fee (200)   (1 other)
+            │  └─ ~ args[0]: 200   ⟦100⟧→⟦200⟧
+            └─ ~ args[1]: 20   ⟦10⟧→⟦20⟧
+

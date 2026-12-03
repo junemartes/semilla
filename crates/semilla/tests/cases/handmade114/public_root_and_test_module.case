@@ -1,7 +1,6 @@
 note: design 114, the side that stays right: a public function of the crate root is public, and a function of a `cfg(test)` module is test code
-option: --intent
-option: .semilla/intent/step.rs
 exit: 0
+command: verify
 === both Cargo.toml
 [package]
 name = "shop"
@@ -33,67 +32,83 @@ mod tests {
         assert_eq!(super::fee(200), 20);
     }
 }
-=== new .semilla/intent/step.rs
-/// The change.
-fn input(s: &mut Step) {
-    s.intent("The fee takes a wider type, and the test a larger input.");
+=== new .semilla/intent/step.intent
+step "The fee takes a wider type, and the test a larger input." {
+    in fn fee { rewrite { u32 } => { u64 } }
+    replace { assert_eq!(super::fee(100), 10); } => { assert_eq!(super::fee(200), 20); }
 }
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  intent (0 claim(s); a claim is a proof only if it is proved):
-  · i1 "The fee takes a wider type, and the test a larger input." (.semilla/intent/step.rs:8): shown
-  semantic changes (the claims that Semilla proves or refutes; a proved claim explains each changed body that its proof uses):
-    intent: "The fee takes a wider type, and the test a larger input."
-    changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
-      MIR changes with no claim: `shop::fee` (src/lib.rs:1): the signature changes (`fn fee (x : u32) -> u32` → `fn fee (x : u64) -> u64`): a difference: `#[change(shop::fee)] fn fee_change() -> bool { … }` or `#[different(shop::fee)] fn fee_different() -> bool { … }`
-      MIR changes with no claim: `shop::tests::t` (src/lib.rs:8): no template: test, bench, or example code (the intent crate links the libraries only, design 78)
-  changed lines: 4; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 4; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 4 (2 statements); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 0 open difference(s), 2 copied edit(s) (R119-10); changed nodes: 4 in 3 entries, 3 real edits, 0 not mapped; control-flow changes: 2 in entries (2 implicit), 0 in the section of R92.4-1
-  what each statement proves:
-  s.intent at .semilla/intent/step.rs:3 (group `input`): shown
-  check: the intent of the step: Semilla does not check it
-  no proposal: 0 of 4 changed line(s) after the file
-  real edits:
-  item `shop::fee`:
-  ◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies; 2 nodes): type `u32` → `u64` in 2 places: parameter `x` of `shop::fee`, return type of `shop::fee` (the public API can change: a different crate can use the item) [declaration · code different]
-      proposed by Semilla, not confirmed by the agent: a changed declaration; the entry has no line of a use; to confirm it: `s.head_changed(after::shop::fee, "pub fn fee(x: u32) -> u32", "pub fn fee(x: u64) -> u64", "");`
-      affected bodies: shop::fee, shop::tests::t (with 1 other edit of this body)
-      through: `shop::fee` (2 bodies)
-      graph: no graph change of its own
-      equivalence: MIR changes
-      ! public API: the compare does not cover the code of a different crate
-  item `shop::tests::t`:
-  ◆ f2 replace (Semilla; R90.2-2, 5 changed MIR elements; the compiled code of this entry and of f3 shares a changed MIR element (R106.12-1)): changed literal `100` → `200` at `shop::tests::t/S0/args[0]/args[0]` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed condition (`assert_eq!(super::fee(100), 10)` → `assert_eq!(super::fee(200), 20)`, implicit), 1 changed panic call (`assert_eq!(super::fee(100), 10)` → `assert_eq!(super::fee(200), 20)`, implicit)); to confirm it: `s.rewritten(|| assert_eq!(super::fee(100), 10), || assert_eq!(super::fee(200), 20), "");`
-      affected bodies: shop::tests::t (with 1 other edit of this body)
-      graph: same structure: 1 changed condition (`assert_eq!(super::fee(100), 10)` → `assert_eq!(super::fee(200), 20)`, implicit), 1 changed panic call (`assert_eq!(super::fee(100), 10)` → `assert_eq!(super::fee(200), 20)`, implicit)
-      control flow: ~ branch `assert_eq!(super::fee(100), 10)` → `assert_eq!(super::fee(200), 20)` (src/lib.rs:-9, src/lib.rs:9)
-      control flow: ~ panic `assert_eq!(super::fee(100), 10)` → `assert_eq!(super::fee(200), 20)` (src/lib.rs:-9, src/lib.rs:9)
-      equivalence: MIR changes alone; the body: MIR changes
-      expansion: `assert_eq!(super::fee(200), 20)` at `shop::tests::t/S0` (src/lib.rs:9): expansion changed: changed literal `100` → `200` at `expansion/S0/body/S0/scrutinee/elems[0]/operand/args[0]` [semantics]; changed literal `10` → `20` at `expansion/S0/body/S0/scrutinee/elems[1]/operand` [semantics] (also the change of f3)
-  ◆ f3 replace (Semilla; R90.2-2, 5 changed MIR elements; the compiled code of this entry and of f2 shares a changed MIR element (R106.12-1)): changed literal `10` → `20` at `shop::tests::t/S0/args[1]` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.rewritten(|| assert_eq!(super::fee(100), 10), || assert_eq!(super::fee(200), 20), "");`
-      affected bodies: shop::tests::t (with 1 other edit of this body)
-      graph: no graph change of its own
-      equivalence: MIR changes alone; the body: MIR changes
-  cover: each of the 4 changed line(s) is in a fact
-  map check: 2 compiled difference(s): 1 direct, 1 indirect, 0 with no cause in the source; 0 mismatch(es)
-    indirect: `shop::fee` (src/lib.rs:1): possible cause f1 (the body names a changed symbol)
-  control flow: 2 bodies
-    shop::fee (src/lib.rs:1): same graph; no edit in the body; MIR changes
-    shop::tests::t (src/lib.rs:8): same structure: 1 changed condition, 1 changed panic call; MIR changes
-  expansions: 1 changed, 1 equal
-    `assert_eq!(super::fee(200), 20)` at `shop::tests::t/S0` (src/lib.rs:9): expansion changed: `macro assert_eq` (crate core): changed literal `100` → `200` at `expansion/S0/body/S0/scrutinee/elems[0]/operand/args[0]` [semantics]; changed literal `10` → `20` at `expansion/S0/body/S0/scrutinee/elems[1]/operand` [semantics]; the input of the call changes
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 5 (own tokens 3); groups 0; added 0; removed 0; moved 0; copied 0
+  changed lines by unit: one to one 4; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 2 statements (replace 1, rewrite 1); lines: new 0, removed 0, changed -2 +2, moved 0, copied 0
+flags: none
+
+contents:
+step "The fee takes a wider type, and the test a larger input."
+  [1] rewrite { u32 } => { u64 }  (changed -1 +1)
+  [2] replace { assert_eq!(super::fee(100), 10); } => { assert_eq!(super::fee(200), 20 …  (changed -1 +1)
+
+step "The fee takes a wider type, and the test a larger input."
+  in fn fee
+    [1] rewrite { u32 } => { u64 }
+        src/lib.rs:1-3 -> 1-3 fn fee
+        -    1  pub fn fee(x: u32) -> u32 {
+        +    1  pub fn fee(x: u64) -> u64 {
+             2      x / 10
+             3  }
+  [2] replace { assert_eq!(super::fee(100), 10); } => { assert_eq!(super::fee(200), 20); }
+      src/lib.rs:9 -> 9 mod tests > fn t
+      -    9  assert_eq!(super::fee(100), 10);
+      +    9  assert_eq!(super::fee(200), 20);
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 2 statements (replace 1, rewrite 1); lines: new 0, removed 0, changed -2 +2, moved 0, copied 0
+  flags: none
+  contents:
+  step "The fee takes a wider type, and the test a larger input."
+    [1] rewrite { u32 } => { u64 }  (changed -1 +1)
+    [2] replace { assert_eq!(super::fee(100), 10); } => { assert_eq!(super::fee(200), 20 …  (changed -1 +1)
+  remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `shop::fee` (src/lib.rs:1): same graph; no edit in the body; MIR changes
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+    [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `shop::tests::t` (src/lib.rs:8): same structure: 1 changed condition, 1 changed panic call; MIR changes
+              ~ branch `assert_eq!(super::fee(100), 10)` → `assert_eq!(super::fee(200), 20)` (src/lib.rs:-9, src/lib.rs:9)
+              ~ panic `assert_eq!(super::fee(100), 10)` → `assert_eq!(super::fee(200), 20)` (src/lib.rs:-9, src/lib.rs:9); callees −`core::panicking::assert_failed::<u32, u32>` +`core::panicking::assert_failed::<u64, u64>`
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+        expansion changed ``assert_eq!(super::fee(200), 20)`` (src/lib.rs:9): changed literal `100` → `200` at `expansion/S0/body/S0/scrutinee/elems[0]/operand/args[0]` [semantics]; changed literal `10` → `20` at `expansion/S0/body/S0/scrutinee/elems[1]/operand` [semantics]
+  map check: 2 compiled difference(s): 2 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no proposal; 4 proposed by Semilla (2 statements)
-=== positions
-◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies; 2 nodes): type `u32` → `u64` in 2 places: parameter `x` of `shop::fee`, return type of `shop::fee` (the public API can change: a different crate can use the item) [declaration · code different]
-    lines: src/lib.rs:1, src/lib.rs:-1
-◆ f2 replace (Semilla; R90.2-2, 5 changed MIR elements; the compiled code of this entry and of f3 shares a changed MIR element (R106.12-1)): changed literal `100` → `200` at `shop::tests::t/S0/args[0]/args[0]` [semantics · code different]
-    lines: src/lib.rs:9, src/lib.rs:-9
-◆ f3 replace (Semilla; R90.2-2, 5 changed MIR elements; the compiled code of this entry and of f2 shares a changed MIR element (R106.12-1)): changed literal `10` → `20` at `shop::tests::t/S0/args[1]` [semantics · code different]
-    lines: src/lib.rs:9, src/lib.rs:-9
+result: accepted · 1 step · 2 statements
+
+~ workspace   (4 other)
+└─ ~ crate shop   (4 other)
+   ├─ ~ fn fee   (2 other)
+   │  └─ ~ sig: fn fee (x : u64) -> u64   (2 other)
+   │     ├─ ~ param[x]: x : u64
+   │     └─ ~ ret: -> u64
+   └─ ~ mod tests   (2 other)
+      └─ ~ fn t   (2 other)
+         └─ ~ S0: assert_eq ! (super :: fee (200) , 20) ;   (2 other)
+            ├─ ~ args[0]: super :: fee (200)   (1 other)
+            │  └─ ~ args[0]: 200   ⟦100⟧→⟦200⟧
+            └─ ~ args[1]: 20   ⟦10⟧→⟦20⟧
+
