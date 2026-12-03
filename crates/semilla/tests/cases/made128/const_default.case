@@ -1,4 +1,5 @@
 note: design 128 (point 1 of part 5): as `promoted_generic` (the field `level` of `Gauge` becomes `Option<i32>`), with the default of a const parameter of a struct; each body that the compiler makes for a part of a source body belongs to that source body
+command: verify
 === both Cargo.toml
 [package]
 name = "depot"
@@ -46,32 +47,59 @@ impl<const N: usize> Tagged<N> {
 pub fn read_default(depot: &Depot) -> bool {
     Tagged::<3>.read(depot)
 }
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "The field level of Gauge holds an Option<i32>." {
+    replace { level: Option<i16> } => { level: Option<i32> }
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
-    MIR changes with no claim: `depot::Tagged::<N>::read` (src/lib.rs:12): the full compare: `#[same(depot::Tagged::read)] fn read_same() {}`; a difference: `#[change(depot::Tagged::read)] fn read_change() -> bool { … }` or `#[different(depot::Tagged::read)] fn read_different() -> bool { … }`
-  changed lines: 2; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 1 in the section of R92.4-1
-  real edits:
-  item `depot::Gauge.level`:
-  ◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): type of `depot::Gauge.level`: `Option<i16>` → `Option<i32>` [declaration · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the data: a field, a variant, or the members of a type change; Semilla does not derive the relation of the old and the new values; to confirm it: `s.new_construct("depot::Gauge.level", "type of 'depot::Gauge.level': 'Option<i16>' → 'Option<i32>'", "");`
-      affected bodies: depot::Tagged::read
-      through: `depot::Depot` (1 body), `depot::Gauge` (1 body), `depot::Gauge.level` (1 body), and 1 more
-  compiled code that changes with no edit:
-  body `depot::Tagged::<N>::read` (src/lib.rs:12): graph: 1 changed call target (`Option::<i16>::is_some` → `Option::<i32>::is_some`) (no entry: no changed node, R98.4-1)
-      control flow: ~ call `Option::<i16>::is_some` → `Option::<i32>::is_some` (src/lib.rs:-14, src/lib.rs:14)
-  cover: each of the 2 changed line(s) is in a fact
-  map check: 1 compiled difference(s): 0 direct, 1 indirect, 0 with no cause in the source; 0 mismatch(es)
-    indirect: `depot::Tagged::<N>::read` (src/lib.rs:12): possible cause f1 (the body names a changed symbol)
-  control flow: 1 body
-    depot::Tagged::<N>::read (src/lib.rs:12): same structure: 1 changed call target; no edit in the body; MIR changes
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 2 (own tokens 1); groups 0; added 0; removed 0; moved 0; copied 0
+  changed lines by unit: one to one 2; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 1 statements (replace 1); lines: new 0, removed 0, changed -1 +1, moved 0, copied 0
+flags: none
+
+contents:
+step "The field level of Gauge holds an Option<i32>."
+  [1] replace { level: Option<i16> } => { level: Option<i32> }  (changed -1 +1)
+
+step "The field level of Gauge holds an Option<i32>."
+  [1] replace { level: Option<i16> } => { level: Option<i32> }
+      src/lib.rs:2 -> 2 struct Gauge
+      -    2  level: Option<i16>,
+      +    2  level: Option<i32>,
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 1 statements (replace 1); lines: new 0, removed 0, changed -1 +1, moved 0, copied 0
+  flags: none
+  contents:
+  step "The field level of Gauge holds an Option<i32>."
+    [1] replace { level: Option<i16> } => { level: Option<i32> }  (changed -1 +1)
+  remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] no body: no pair of the statement is in a body or holds one
+  map check: 1 compiled difference(s): 0 in a statement, 1 indirect, 0 with no cause in the source; 0 mismatch(es)
+    indirect: `depot::Tagged::<N>::read` (src/lib.rs:12): possible cause [1] (the body names a changed symbol); same structure: 1 changed call target; no edit in the body; MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 2 proposed by Semilla (1 statement)
-=== positions
-◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): type of `depot::Gauge.level`: `Option<i16>` → `Option<i32>` [declaration · code different]
-    lines: src/lib.rs:2, src/lib.rs:-2
+result: accepted · 1 step · 1 statement
+
+~ workspace   (1 other)
+└─ ~ crate depot   (1 other)
+   └─ ~ field Gauge.level
+

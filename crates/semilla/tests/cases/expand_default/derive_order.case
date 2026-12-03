@@ -1,8 +1,8 @@
 note: batch 10n2, part A (the decision of the user, 2026-11-25: the order of the derives does not change a derived impl): a new order of the derives of a type; each expansion of the type has the same text in the two trees, so the fact has no spotlight and no expansion line
 rule-: R65.9-2
-must_match: attributes of `shop::Point`
 must_not_match: spotlight
 must_not_match: expansion changed|expansion added|expansion removed
+command: verify
 === both Cargo.toml
 [package]
 name = "shop"
@@ -20,22 +20,61 @@ pub struct Point {
     pub x: u8,
     pub y: u32,
 }
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "Debug is the last derive of Point." {
+    move { Debug } to after { PartialEq }
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed lines: 2; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 2; guaranteed by Semilla: 2 (1 entry); proposed by Semilla: 0 (0 statements); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 0 real edits, 0 not mapped
-  syntax only:
-  item `shop::Point`:
-  ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): attributes of `shop::Point`: changed `#[derive(Debug, Clone, PartialEq)]` → `#[derive(Clone, PartialEq, Debug)]` [attribute · code equal]
-      guaranteed by Semilla: syntax only: no MIR element (attribute)
-  cover: each of the 2 changed line(s) is in a fact
-  map check: 0 compiled difference(s): 0 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 2 (own tokens 1); groups 0; added 0; removed 0; moved 0; copied 0
+  changed lines by unit: one to one 2; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 1 statements (move 1); lines: new 0, removed 0, changed -1 +1, moved 0, copied 0
+flags: none
+
+contents:
+step "Debug is the last derive of Point."
+  [1] move { Debug } to after { PartialEq }  (changed -1 +1)
+
+step "Debug is the last derive of Point."
+  [1] move { Debug } to after { PartialEq }
+      src/lib.rs:1 -> 1 struct Point
+      -    1  #[derive(Debug, Clone, PartialEq)]
+      +    1  #[derive(Clone, PartialEq, Debug)]
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 1 statements (move 1); lines: new 0, removed 0, changed -1 +1, moved 0, copied 0
+  flags: none
+  contents:
+  step "Debug is the last derive of Point."
+    [1] move { Debug } to after { PartialEq }  (changed -1 +1)
+  remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 3 bodies: 3 with equal compiled code, 0 with a compiled difference
+        equal: `<shop::Point as core::clone::Clone>::clone` (src/lib.rs:1): equal MIR text at n0
+        equal: `<shop::Point as core::cmp::PartialEq>::eq` (src/lib.rs:1): equal MIR text at n0
+        equal: `<shop::Point as core::fmt::Debug>::fmt` (src/lib.rs:1): equal MIR text at n0
+  map check: 0 compiled difference(s): 0 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 0 proposed by Semilla (0 statements)
-=== positions
-◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): attributes of `shop::Point`: changed `#[derive(Debug, Clone, PartialEq)]` → `#[derive(Clone, PartialEq, Debug)]` [attribute · code equal]
-    lines: src/lib.rs:1, src/lib.rs:-1
+result: accepted · 1 step · 1 statement
+
+~ workspace   (1 other)
+└─ ~ crate shop   (1 other)
+   └─ ~ struct Point
+

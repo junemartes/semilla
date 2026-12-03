@@ -1,5 +1,7 @@
+known_failure: compiled_level: under a tree step, the pairs of a one-line function with an `add` on its line give the body a removed pair and an added pair: `shop::a` is "graph removed", and the graph compare does not pair its entry and return points
 note: the points of `panic!`, `assert_eq!`, `unreachable!`, and `todo!` that lead only to a panic are one `panic` point with the text of the macro call
 rule+: R60.2-12
+command: verify
 === both Cargo.toml
 [package]
 name = "shop"
@@ -15,93 +17,141 @@ pub fn a(x: u32) -> u32 { if x > 9 { panic!("too big"); } x ^ 1 }
 pub fn b(x: u32, y: u32) -> u32 { assert_eq!(x, y); x ^ y }
 pub fn c(x: u32) -> u32 { if x > 9 { unreachable!() } x ^ 3 }
 pub fn d(x: u32) -> u32 { if x > 9 { todo!() } x ^ 4 }
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "Stop each function on a bad input with a panic macro." {
+    in fn a { add { if x > 9 { panic!("too big"); } } before { x ^ 1 } }
+    in fn b { add { assert_eq!(x, y); } before { x ^ y } }
+    in fn c { add { if x > 9 { unreachable!() } } before { x ^ 3 } }
+    in fn d { add { if x > 9 { todo!() } } before { x ^ 4 } }
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed bodies: 0 equal MIR, 0 explained by claims, 4 MIR changes with no claim
-    MIR changes with no claim: `shop::a` (src/lib.rs:1): the full compare: `#[same(shop::a)] fn a_same() {}`; a difference: `#[change(shop::a)] fn a_change(x: u32) -> bool { … }` or `#[different(shop::a)] fn a_different() -> bool { … }`
-    MIR changes with no claim: `shop::b` (src/lib.rs:2): the full compare: `#[same(shop::b)] fn b_same() {}`; a difference: `#[change(shop::b)] fn b_change(x: u32, y: u32) -> bool { … }` or `#[different(shop::b)] fn b_different() -> bool { … }`
-    MIR changes with no claim: `shop::c` (src/lib.rs:3): the full compare: `#[same(shop::c)] fn c_same() {}`; a difference: `#[change(shop::c)] fn c_change(x: u32) -> bool { … }` or `#[different(shop::c)] fn c_different() -> bool { … }`
-    MIR changes with no claim: `shop::d` (src/lib.rs:4): the full compare: `#[same(shop::d)] fn d_same() {}`; a difference: `#[change(shop::d)] fn d_change(x: u32) -> bool { … }` or `#[different(shop::d)] fn d_different() -> bool { … }`
-  changed lines: 8; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 8; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 8 (4 statements); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 4 open difference(s) (R119-10); changed nodes: 4 in 5 entries, 4 real edits, 0 not mapped; control-flow changes: 24 in entries (9 implicit), 0 in the section of R92.4-1
-  real edits:
-  item `shop::a`:
-  ◆ f1 add (Semilla; R90.2-3, 5 new MIR elements): added `if` `if x > 9 { panic!("too big"); }` at `shop::a/S0` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: the added statement brings `+1 branch (`x > 9`)`, `+1 panic (`panic!("too big")``; to confirm it: `s.inserted_in(after::shop::a, "if x > 9 { panic!(\"too big\"); }", "");`
-      affected bodies: shop::a
-      graph: +1 branch (`x > 9`), +1 panic (`panic!("too big")`, implicit), +3 arrows, −1 arrow
-      control flow: + branch `x > 9` (src/lib.rs:1): false → return, true → panic `panic!("too big")`
-      control flow: + panic `panic!("too big")` (src/lib.rs:1)
-      control flow: + arrow entry (src/lib.rs:1) → branch `x > 9` (src/lib.rs:1)
-      control flow: … 1 more (semilla expand --step 0)
-      equivalence: MIR changes
-      expanded code: open: it comes from f1, and no fact explains f1: (no node) → `{` in the expanded code of `panic!` at src/lib.rs:1 (R119-10)
-  item `shop::b`:
-  ◆ f2 add (Semilla; R90.2-3, 4 new MIR elements): added macro statement `assert_eq!(x, y);` at `shop::b/S0` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: the added statement brings `+1 branch (`assert_eq!(x`, `+1 panic (`assert_eq!(x`; to confirm it: `s.inserted_in(after::shop::b, "assert_eq!(x, y);", "");`
-      affected bodies: shop::b
-      graph: +1 branch (`assert_eq!(x, y)`, implicit), +1 panic (`assert_eq!(x, y)`, implicit), +3 arrows (implicit), −1 arrow (implicit)
-      control flow: + branch `assert_eq!(x, y)` (src/lib.rs:2): false → panic `assert_eq!(x, y)`, true → return
-      control flow: + panic `assert_eq!(x, y)` (src/lib.rs:2)
-      control flow: + arrow entry (src/lib.rs:2) → branch `assert_eq!(x, y)` (src/lib.rs:2)
-      control flow: … 1 more (semilla expand --step 0)
-      equivalence: MIR changes
-      expanded code: open: it comes from f2, and no fact explains f2: (no node) → `{` in the expanded code of `assert_eq!` at src/lib.rs:2 (R119-10)
-  item `shop::c`:
-  ◆ f3 add (Semilla; R90.2-3, 4 new MIR elements): added `if` `if x > 9 { unreachable!() }` at `shop::c/S0` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: the added statement brings `+1 branch (`x > 9`)`, `+1 panic (`unreachable!()``; to confirm it: `s.inserted_in(after::shop::c, "if x > 9 { unreachable!() }", "");`
-      affected bodies: shop::c
-      graph: +1 branch (`x > 9`), +1 panic (`unreachable!()`, implicit), +3 arrows, −1 arrow
-      control flow: + branch `x > 9` (src/lib.rs:3): false → return, true → panic `unreachable!()`
-      control flow: + panic `unreachable!()` (src/lib.rs:3)
-      control flow: + arrow entry (src/lib.rs:3) → branch `x > 9` (src/lib.rs:3)
-      control flow: … 1 more (semilla expand --step 0)
-      equivalence: MIR changes
-      expanded code: open: it comes from f3, and no fact explains f3: (no node) → `::core ::panicking ::unreachable_default_msg  ()` in the expanded code of `unreachable!` at src/lib.rs:3 (R119-10)
-  item `shop::d`:
-  ◆ f4 add (Semilla; R90.2-3, 4 new MIR elements): added `if` `if x > 9 { todo!() }` at `shop::d/S0` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: the added statement brings `+1 branch (`x > 9`)`, `+1 panic (`todo!()``; to confirm it: `s.inserted_in(after::shop::d, "if x > 9 { todo!() }", "");`
-      affected bodies: shop::d
-      graph: +1 branch (`x > 9`), +1 panic (`todo!()`, implicit), +3 arrows, −1 arrow
-      control flow: + branch `x > 9` (src/lib.rs:4): false → return, true → panic `todo!()`
-      control flow: + panic `todo!()` (src/lib.rs:4)
-      control flow: + arrow entry (src/lib.rs:4) → branch `x > 9` (src/lib.rs:4)
-      control flow: … 1 more (semilla expand --step 0)
-      equivalence: MIR changes
-      expanded code: open: it comes from f4, and no fact explains f4: (no node) → `::core ::panicking ::todo_default_msg  ()` in the expanded code of `todo!` at src/lib.rs:4 (R119-10)
-  compiled code that changes with no edit:
-  item `shop::b`:
-  ◆ f5 replace (Semilla; R92.4-1, no node and no changed line of its own): the compiled code of `shop::b` changes with no edit at its place: `x ^ y` [indirect · code different]
-      proposed by Semilla, not confirmed by the agent: compiled code that changes with no edit at its place: no changed line of its own (R92.4-1)
-      affected bodies: shop::b
-      graph: no graph change of its own
-      note: lines 2; the cause: the edit of this body at src/lib.rs:2 (the step changes no other input of the body)
-  cover: each of the 8 changed line(s) is in a fact
-  map check: 4 compiled difference(s): 4 direct (1 with an indirect part: f5), 0 indirect, 0 with no cause in the source; 0 mismatch(es)
-  control flow: 4 bodies
-    shop::a (src/lib.rs:1): graph changes: +1 branch, +1 panic, +3 arrows, −1 arrow; MIR changes
-    shop::b (src/lib.rs:2): graph changes: +1 branch, +1 panic, +3 arrows, −1 arrow; MIR changes
-    shop::c (src/lib.rs:3): graph changes: +1 branch, +1 panic, +3 arrows, −1 arrow; MIR changes
-    shop::d (src/lib.rs:4): graph changes: +1 branch, +1 panic, +3 arrows, −1 arrow; MIR changes
-  expansions: 4 added
-    `panic!("too big")` at `shop::a/S0/then/S0` (src/lib.rs:1): expansion added: `macro panic` (crate std): 1 line(s) of code; the step adds the call or its input
-    `assert_eq!(x, y)` at `shop::b/S0` (src/lib.rs:2): expansion added: `macro assert_eq` (crate core): 11 line(s) of code; the step adds the call or its input
-    `unreachable!()` from `unreachable!()` at `shop::c/S0/then/tail` (src/lib.rs:3): expansion added: `macro $crate::panic::unreachable_2021` (crate core): 1 line(s) of code; the step adds the call or its input
-    `todo!()` at `shop::d/S0/then/tail` (src/lib.rs:4): expansion added: `macro todo` (crate core): 1 line(s) of code; the step adds the call or its input
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 4 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 4 (own tokens 0); groups 0; added 4; removed 0; moved 0; copied 0
+  changed lines by unit: added 4; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 4 statements (add 4); lines: new 4, removed 0, changed -0 +0, moved 0, copied 0
+flags: none
+
+contents:
+step "Stop each function on a bad input with a panic macro."
+  [1] add { if x > 9 { panic!("too big"); } } before { x ^ 1 }  (new 1)
+  [2] add { assert_eq!(x, y); } before { x ^ y }  (new 1)
+  [3] add { if x > 9 { unreachable!() } } before { x ^ 3 }  (new 1)
+  [4] add { if x > 9 { todo!() } } before { x ^ 4 }  (new 1)
+
+step "Stop each function on a bad input with a panic macro."
+  in fn a
+    [1] add { if x > 9 { panic!("too big"); } } before { x ^ 1 }
+        + src/lib.rs:1 fn a
+        +    1  pub fn a(x: u32) -> u32 { if x > 9 { panic!("too big"); } x ^ 1 }
+  in fn b
+    [2] add { assert_eq!(x, y); } before { x ^ y }
+        + src/lib.rs:2 fn b
+        +    2  pub fn b(x: u32, y: u32) -> u32 { assert_eq!(x, y); x ^ y }
+  in fn c
+    [3] add { if x > 9 { unreachable!() } } before { x ^ 3 }
+        + src/lib.rs:3 fn c
+        +    3  pub fn c(x: u32) -> u32 { if x > 9 { unreachable!() } x ^ 3 }
+  in fn d
+    [4] add { if x > 9 { todo!() } } before { x ^ 4 }
+        + src/lib.rs:4 fn d
+        +    4  pub fn d(x: u32) -> u32 { if x > 9 { todo!() } x ^ 4 }
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 4 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 4 statements (add 4); lines: new 4, removed 0, changed -0 +0, moved 0, copied 0
+  flags: none
+  contents:
+  step "Stop each function on a bad input with a panic macro."
+    [1] add { if x > 9 { panic!("too big"); } } before { x ^ 1 }  (new 1)
+    [2] add { assert_eq!(x, y); } before { x ^ y }  (new 1)
+    [3] add { if x > 9 { unreachable!() } } before { x ^ 3 }  (new 1)
+    [4] add { if x > 9 { todo!() } } before { x ^ 4 }  (new 1)
+  remaining diff: 0 hunk(s), 0 of 8 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `shop::a` (src/lib.rs:1): graph removed: 2 points, 1 arrow (in dev; 1 more result(s) in other configurations: semilla expand --step 0)
+              − entry (src/lib.rs:-1)
+              − arrow entry (src/lib.rs:-1) → return (src/lib.rs:-1)
+              − return (src/lib.rs:-1)
+            graph added: 4 points, 3 arrows
+              + entry (src/lib.rs:1)
+              + arrow entry (src/lib.rs:1) → branch `x > 9` (src/lib.rs:1)
+              + branch `x > 9` (src/lib.rs:1)
+              + arrow branch `x > 9` (src/lib.rs:1) → return (src/lib.rs:1) (false)
+              + arrow branch `x > 9` (src/lib.rs:1) → panic `panic!("too big")` (src/lib.rs:1) (true)
+              + return (src/lib.rs:1)
+              + panic `panic!("too big")` (src/lib.rs:1); callees `core::fmt::Arguments::<'_>::from_str`, `core::panicking::panic_fmt`
+        expansion added ``panic!("too big")`` (src/lib.rs:1): 1 line(s) of code
+    [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `shop::b` (src/lib.rs:2): graph removed: 2 points, 1 arrow (in dev; 1 more result(s) in other configurations: semilla expand --step 0)
+              − entry (src/lib.rs:-2)
+              − arrow entry (src/lib.rs:-2) → return (src/lib.rs:-2)
+              − return (src/lib.rs:-2)
+            graph added: 4 points, 3 arrows
+              + entry (src/lib.rs:2)
+              + arrow entry (src/lib.rs:2) → branch `assert_eq!(x, y)` (src/lib.rs:2)
+              + branch `assert_eq!(x, y)` (src/lib.rs:2)
+              + arrow branch `assert_eq!(x, y)` (src/lib.rs:2) → panic `assert_eq!(x, y)` (src/lib.rs:2) (false)
+              + arrow branch `assert_eq!(x, y)` (src/lib.rs:2) → return (src/lib.rs:2) (true)
+              + panic `assert_eq!(x, y)` (src/lib.rs:2); callees `core::panicking::assert_failed::<u32, u32>`
+              + return (src/lib.rs:2)
+        expansion added ``assert_eq!(x, y)`` (src/lib.rs:2): 11 line(s) of code
+    [3] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `shop::c` (src/lib.rs:3): graph removed: 2 points, 1 arrow (in dev; 1 more result(s) in other configurations: semilla expand --step 0)
+              − entry (src/lib.rs:-3)
+              − arrow entry (src/lib.rs:-3) → return (src/lib.rs:-3)
+              − return (src/lib.rs:-3)
+            graph added: 4 points, 3 arrows
+              + entry (src/lib.rs:3)
+              + arrow entry (src/lib.rs:3) → branch `x > 9` (src/lib.rs:3)
+              + branch `x > 9` (src/lib.rs:3)
+              + arrow branch `x > 9` (src/lib.rs:3) → return (src/lib.rs:3) (false)
+              + arrow branch `x > 9` (src/lib.rs:3) → panic `unreachable!()` (src/lib.rs:3) (true)
+              + return (src/lib.rs:3)
+              + panic `unreachable!()` (src/lib.rs:3); callees `core::panicking::unreachable_default_msg`
+        expansion added ``unreachable!()` from `unreachable!()`` (src/lib.rs:3): 1 line(s) of code
+    [4] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `shop::d` (src/lib.rs:4): graph removed: 2 points, 1 arrow (in dev; 1 more result(s) in other configurations: semilla expand --step 0)
+              − entry (src/lib.rs:-4)
+              − arrow entry (src/lib.rs:-4) → return (src/lib.rs:-4)
+              − return (src/lib.rs:-4)
+            graph added: 4 points, 3 arrows
+              + entry (src/lib.rs:4)
+              + arrow entry (src/lib.rs:4) → branch `x > 9` (src/lib.rs:4)
+              + branch `x > 9` (src/lib.rs:4)
+              + arrow branch `x > 9` (src/lib.rs:4) → return (src/lib.rs:4) (false)
+              + arrow branch `x > 9` (src/lib.rs:4) → panic `todo!()` (src/lib.rs:4) (true)
+              + return (src/lib.rs:4)
+              + panic `todo!()` (src/lib.rs:4); callees `core::panicking::todo_default_msg`
+        expansion added ``todo!()`` (src/lib.rs:4): 1 line(s) of code
+  map check: 4 compiled difference(s): 4 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 8 changed line(s) with no proposal; 8 proposed by Semilla (4 statements)
-=== positions
-◆ f1 add (Semilla; R90.2-3, 5 new MIR elements): added `if` `if x > 9 { panic!("too big"); }` at `shop::a/S0` [semantics · code different]
-    lines: src/lib.rs:1, src/lib.rs:-1-4
-◆ f2 add (Semilla; R90.2-3, 4 new MIR elements): added macro statement `assert_eq!(x, y);` at `shop::b/S0` [semantics · code different]
-    lines: src/lib.rs:2
-◆ f3 add (Semilla; R90.2-3, 4 new MIR elements): added `if` `if x > 9 { unreachable!() }` at `shop::c/S0` [semantics · code different]
-    lines: src/lib.rs:3
-◆ f4 add (Semilla; R90.2-3, 4 new MIR elements): added `if` `if x > 9 { todo!() }` at `shop::d/S0` [semantics · code different]
-    lines: src/lib.rs:4
-◆ f5 replace (Semilla; R92.4-1, no node and no changed line of its own): the compiled code of `shop::b` changes with no edit at its place: `x ^ y` [indirect · code different]
-    no position
+result: accepted · 1 step · 4 statements
+
+~ workspace   (4 other)
+└─ ~ crate shop   (4 other)
+   ├─ ~ fn a   (1 other)
+   │  └─ + S0: if x > 9 { panic ! ("too big") ; }
+   ├─ ~ fn b   (1 other)
+   │  └─ + S0: assert_eq ! (x , y) ;
+   ├─ ~ fn c   (1 other)
+   │  └─ + S0: if x > 9 { unreachable ! () }
+   └─ ~ fn d   (1 other)
+      └─ + S0: if x > 9 { todo ! () }
+

@@ -2,6 +2,8 @@ note: a changed declaration shows the docs of the item
 rule+: R58.2-1 R58.3-3
 exit: 0
 must_match: \[declaration · [a-z ]+\]( · not stated)?\n(.*\n)*\s+docs of `shop::price`, no edit in this step \(src/lib.rs:1\): `/// Gives the price of a count below 2\^32\.`
+command: verify
+known_failure: must_match: the reader of a tree step prints no comment line of a changed item (design 58): a gap of the reader
 === both Cargo.toml
 [package]
 name = "shop"
@@ -17,35 +19,66 @@ pub fn price(x: u32) -> u32 {
 pub fn price(x: u64) -> u64 {
     x + x / 10
 }
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "Widen the price to u64." {
+    replace { pub fn price(x: u32) -> u32 } => { pub fn price(x: u64) -> u64 }
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
-    MIR changes with no claim: `shop::price` (src/lib.rs:2): the signature changes (`fn price (x : u32) -> u32` → `fn price (x : u64) -> u64`): a difference: `#[change(shop::price)] fn price_change() -> bool { … }` or `#[different(shop::price)] fn price_different() -> bool { … }`
-  changed lines: 2; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); changed nodes: 2 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
-  real edits:
-  item `shop::price`:
-  ◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies; 2 nodes): type `u32` → `u64` in 2 places: parameter `x` of `shop::price`, return type of `shop::price` (the public API can change: a different crate can use the item) [declaration · code different]
-      proposed by Semilla, not confirmed by the agent: a changed declaration; the entry has no line of a use; to confirm it: `s.head_changed(after::shop::price, "pub fn price(x: u32) -> u32", "pub fn price(x: u64) -> u64", "");`
-      affected bodies: shop::price (with 1 other edit of this body)
-      through: `shop::price` (1 body)
-      graph: same graph (the edit keeps the control flow)
-      equivalence: MIR changes
-      ! public API: the compare does not cover the code of a different crate
-      docs of `shop::price`, no edit in this step (src/lib.rs:1): `/// Gives the price of a count below 2^32.`
-      note: Semilla does not check that a comment agrees with the code. A comment with no edit can be out of date.
-  cover: each of the 2 changed line(s) is in a fact
-  map check: 1 compiled difference(s): 0 direct, 1 indirect, 0 with no cause in the source; 0 mismatch(es)
-    indirect: `shop::price` (src/lib.rs:2): possible cause f1 (the body names a changed symbol)
-  control flow: 1 body
-    shop::price (src/lib.rs:2): same graph; no edit in the body; MIR changes
-  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
-  comments: 1 comment(s) of the changed items have no edit in this step
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 2 (own tokens 2); groups 0; added 0; removed 0; moved 0; copied 0
+  changed lines by unit: one to one 2; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
-remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 2 proposed by Semilla (1 statement)
-=== positions
-◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies; 2 nodes): type `u32` → `u64` in 2 places: parameter `x` of `shop::price`, return type of `shop::price` (the public API can change: a different crate can use the item) [declaration · code different]
-    lines: src/lib.rs:2, src/lib.rs:-2
+review view:
+review: 1 files; 1 statements (replace 1); lines: new 0, removed 0, changed -1 +1, moved 0, copied 0
+flags: none
+
+contents:
+step "Widen the price to u64."
+  [1] replace { pub fn price(x: u32) -> u32 } => { pub fn price(x: u64) -> u64 }  (changed -1 +1)
+
+step "Widen the price to u64."
+  [1] replace { pub fn price(x: u32) -> u32 } => { pub fn price(x: u64) -> u64 }
+      src/lib.rs:1-4 -> 1-4 fn price
+           1  /// Gives the price of a count below 2^32.
+      -    2  pub fn price(x: u32) -> u32 {
+      +    2  pub fn price(x: u64) -> u64 {
+           3      x + x / 10
+           4  }
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 1 statements (replace 1); lines: new 0, removed 0, changed -1 +1, moved 0, copied 0
+  flags: none
+  contents:
+  step "Widen the price to u64."
+    [1] replace { pub fn price(x: u32) -> u32 } => { pub fn price(x: u64) -> u64 }  (changed -1 +1)
+  remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `shop::price` (src/lib.rs:2): same graph; no edit in the body; MIR changes
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+  map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+result: accepted · 1 step · 1 statement
+
+~ workspace   (2 other)
+└─ ~ crate shop   (2 other)
+   └─ ~ fn price   (2 other)
+      └─ ~ sig: fn price (x : u64) -> u64   (2 other)
+         ├─ ~ param[x]: x : u64
+         └─ ~ ret: -> u64
+

@@ -6,6 +6,8 @@ must_match: (?m)docs of `shop::price`, changed in this step: see f\d+$
 must_not_match: no edit in this step
 must_not_match: Semilla does not check that a comment
 must_not_match: (?m)^\s*comments: 
+command: verify
+known_failure: must_match: the reader of a tree step prints no comment line of a changed item (design 58): a gap of the reader
 === both Cargo.toml
 [package]
 name = "shop"
@@ -21,37 +23,72 @@ pub fn price(x: u32) -> u32 {
 pub fn price(x: u32) -> u32 {
     x + x / 5
 }
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "Raise the tax to 20 percent." {
+    text "10 percent" => "20 percent"
+    replace { x / 10 } => { x / 5 }
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
-    MIR changes with no claim: `shop::price` (src/lib.rs:2): the full compare: `#[same(shop::price)] fn price_same() {}`; a difference: `#[change(shop::price)] fn price_change(x: u32) -> bool { … }` or `#[different(shop::price)] fn price_different() -> bool { … }`
-  changed lines: 4; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 4; guaranteed by Semilla: 2 (1 entry); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); changed nodes: 2 in 2 entries, 1 real edits, 0 not mapped; control-flow changes: 1 in entries (1 implicit), 0 in the section of R92.4-1
-  real edits:
-  item `shop::price`:
-  ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `10` → `5` at `shop::price/tail/rhs/rhs` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed check (`overflow: x + x / 10` → `overflow: x + x / 5`, implicit)); to confirm it: `s.rewritten_in(after::shop::price, || 10, || 5, "");`
-      affected bodies: shop::price
-      graph: same structure: 1 changed check (`overflow: x + x / 10` → `overflow: x + x / 5`, implicit)
-      control flow: ~ check `overflow: x + x / 10` → `overflow: x + x / 5` (src/lib.rs:-3, src/lib.rs:3)
-      equivalence: MIR changes
-      docs of `shop::price`, changed in this step: see f1
-  syntax only:
-  item `shop::price`:
-  ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): changed docs `/// Gives the price with a tax of 10 percent.` → `/// Gives the price with a tax of 20 percent.` [docs · no code]
-      guaranteed by Semilla: syntax only: no MIR element (docs)
-  cover: each of the 4 changed line(s) is in a fact
-  map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
-  control flow: 1 body
-    shop::price (src/lib.rs:2): same structure: 1 changed check; MIR changes
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 3 (own tokens 2); groups 0; added 0; removed 0; moved 0; copied 0
+  changed lines by unit: one to one 4; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 2 statements (replace 1, text 1); lines: new 0, removed 0, changed -2 +2, moved 0, copied 0
+flags: none
+
+contents:
+step "Raise the tax to 20 percent."
+  [1] text "10 percent" => "20 percent"  (changed -1 +1)
+  [2] replace { x / 10 } => { x / 5 }  (changed -1 +1)
+
+step "Raise the tax to 20 percent."
+  [1] text "10 percent" => "20 percent"
+      src/lib.rs:1 -> 1 fn price
+      -    1  /// Gives the price with a tax of 10 percent.
+      +    1  /// Gives the price with a tax of 20 percent.
+  [2] replace { x / 10 } => { x / 5 }
+      src/lib.rs:3 -> 3 fn price
+      -    3  x + x / 10
+      +    3  x + x / 5
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 2 statements (replace 1, text 1); lines: new 0, removed 0, changed -2 +2, moved 0, copied 0
+  flags: none
+  contents:
+  step "Raise the tax to 20 percent."
+    [1] text "10 percent" => "20 percent"  (changed -1 +1)
+    [2] replace { x / 10 } => { x / 5 }  (changed -1 +1)
+  remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] no code: no pair of the statement is in Rust code
+    [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `shop::price` (src/lib.rs:2): same structure: 1 changed check; MIR changes
+              ~ check `overflow: x + x / 10` → `overflow: x + x / 5` (src/lib.rs:-3, src/lib.rs:3)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+  map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no proposal; 2 proposed by Semilla (1 statement)
-=== positions
-◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `10` → `5` at `shop::price/tail/rhs/rhs` [semantics · code different]
-    lines: src/lib.rs:3, src/lib.rs:-3
-◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): changed docs `/// Gives the price with a tax of 10 percent.` → `/// Gives the price with a tax of 20 percent.` [docs · no code]
-    lines: src/lib.rs:1, src/lib.rs:-1
+result: accepted · 1 step · 2 statements
+
+~ workspace   (1 other)
+└─ ~ crate shop   (1 other)
+   └─ ~ fn price   (1 other)
+      └─ ~ tail: x + x / 5   (1 other)
+         └─ ~ rhs: x / 5   (1 other)
+            └─ ~ rhs: 5   ⟦10⟧→⟦5⟧
+

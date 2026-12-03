@@ -1,5 +1,6 @@
 note: two packages, each with a test target `integration`; a macro of each target reads the file that the step changes: each source body has its own check (design 61.14), and the fact of the file owns the two bodies and the two expansion lines (R63.9-6)
 rule+: R61.14-1 R73.2-1 R73.1-1
+command: verify
 === both Cargo.toml
 [package]
 name = "lexer"
@@ -72,43 +73,64 @@ one
 === new testdata/regression.txt
 one
 two
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "Add the line two to the regression data." {
+    file "testdata/regression.txt" changed
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed bodies: 2 equal MIR, 0 explained by claims, 2 MIR changes with no claim
-    MIR changes with no claim: `integration::suite` (lexer-core/tests/lib.rs:1): no template: test, bench, or example code (the intent crate links the libraries only, design 78)
-    MIR changes with no claim: `integration::suite` (tests/lib.rs:1): the template of `integration::suite` covers its item `lexer (test "integration")::suite`
-    equal MIR: `integration::suite::DATA` (lexer-core/tests/lib.rs:5)
-    equal MIR: `integration::suite::DATA load!("anchored")` (tests/lib.rs:9)
-  changed lines: 1; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 1; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 1 (1 statement); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 1 open difference(s) (R119-10); changed nodes: 0 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
-  real edits:
-  file `testdata/regression.txt`:
-  ◆ f1 replace (Semilla; R90.3-2, a file edit (no tree)): testdata/regression.txt: changed [file · code different]
-      proposed by Semilla, not confirmed by the agent: no graph data: Semilla is not sure that the edit keeps the shape of the control flow; to confirm it: `s.changed("testdata/regression.txt", "");`
-      affected bodies: lexer (test "integration")::suite, lexer_core (test "integration")::suite
-      expansion: `load!("regression")` at `lexer (test "integration")::suite/S3` (tests/lib.rs:10): expansion changed: only the context of the call changes: the file `testdata/regression.txt` (`include_bytes!(concat!("../testdata/", $name, ".txt"))`); changed code `n` → `ntwo\n`
-      expansion: `load!("regression")` at `lexer_core (test "integration")::suite/S3` (lexer-core/tests/lib.rs:10): expansion changed: only the context of the call changes: the file `testdata/regression.txt` (`include_bytes!(concat!("../../testdata/", $name, ".txt"))`); changed code `n` → `ntwo\n`
-  cover: each of the 1 changed line(s) is in a fact
-  map check: 4 compiled difference(s): 0 direct, 4 indirect, 0 with no cause in the source; 0 mismatch(es)
-    indirect: `integration::suite` (lexer-core/tests/lib.rs:1): possible cause f1 (the expansion of a macro call)
-    indirect: `integration::suite` (tests/lib.rs:1): possible cause f1 (the expansion of a macro call)
-    indirect: `integration::suite::DATA` (lexer-core/tests/lib.rs:5): possible cause f1 (the expansion of a macro call)
-    … 1 more indirect (semilla expand --step 0)
-  control flow: 4 bodies
-    integration::suite (lexer-core/tests/lib.rs:1): same graph; no edit in the body; MIR changes; the expansion of `load!("regression")` changes (semilla expand lexer-core/tests/lib.rs:10 --step 0)
-    integration::suite (tests/lib.rs:1): same graph; no edit in the body; MIR changes; the expansion of `load!("regression")` changes (semilla expand tests/lib.rs:10 --step 0)
-    integration::suite::DATA (lexer-core/tests/lib.rs:5): same graph; no edit in the body; equivalent (proved by equal MIR); the expansion of `load!("regression")` changes (semilla expand lexer-core/tests/lib.rs:10 --step 0)
-    integration::suite::DATA load!("anchored") (tests/lib.rs:9): same graph; no edit in the body; equivalent (proved by equal MIR); the expansion of `load!("regression")` changes (semilla expand tests/lib.rs:10 --step 0)
-  expansions: 2 changed, 6 equal
-    `load!("regression")` at `lexer (test "integration")::suite/S3` (tests/lib.rs:10): expansion changed: `macro_rules! load` (tests/lib.rs:3): only the context of the call changes: the file `testdata/regression.txt` (`include_bytes!(concat!("../testdata/", $name, ".txt"))`); changed code `n` → `ntwo\n`; the code of the call reads `testdata/regression.txt`, which the step changes
-    `load!("regression")` at `lexer_core (test "integration")::suite/S3` (lexer-core/tests/lib.rs:10): expansion changed: `macro_rules! load` (lexer-core/tests/lib.rs:3): only the context of the call changes: the file `testdata/regression.txt` (`include_bytes!(concat!("../../testdata/", $name, ".txt"))`); changed code `n` → `ntwo\n`; the code of the call reads `testdata/regression.txt`, which the step changes
-  expanded code with no entry: open: no source edit: the step changes `testdata/regression.txt`, a file that is no Rust source and that the build can read (R119-13; chain: load! (tests/lib.rs:3) < include_bytes! (crate `core`)): `const DATA : &[u8 ] =  b"one\n" ;` → `const DATA : &[u8 ] =` in the expanded code of `load!` at tests/lib.rs:10 (R119-10)
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 0 (own tokens 0); groups 0; added 0; removed 0; moved 0; copied 0
+  changed lines by unit: none; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 1 statements (file changed 1); lines: new 0, removed 0, changed -0 +1, moved 0, copied 0
+flags: none
+
+contents:
+step "Add the line two to the regression data."
+  [1] "testdata/regression.txt" changed  (changed -0 +1)
+
+step "Add the line two to the regression data."
+  [1] "testdata/regression.txt" changed
+      testdata/regression.txt
+           1  one
+      +    2  two
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 1 statements (file changed 1); lines: new 0, removed 0, changed -0 +1, moved 0, copied 0
+  flags: none
+  contents:
+  step "Add the line two to the regression data."
+    [1] "testdata/regression.txt" changed  (changed -0 +1)
+  remaining diff: 0 hunk(s), 0 of 1 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] no code: no pair of the statement is in Rust code
+  map check: 4 compiled difference(s): 0 in a statement, 0 indirect, 0 with no cause in the source; 4 mismatch(es)
+    ! map check mismatch: `integration::suite` (lexer-core/tests/lib.rs:1): no pair of the intent file is in a changed definition that the body names: `integration::suite::DATA` (lexer-core/tests/lib.rs:5-5, lexer-core/tests/lib.rs:9-9, lexer-core/tests/lib.rs:10-10, tests/lib.rs:5-5, tests/lib.rs:9-9, tests/lib.rs:10-10, old lexer-core/tests/lib.rs:5-5, old lexer-core/tests/lib.rs:9-9, old lexer-core/tests/lib.rs:10-10, old tests/lib.rs:5-5, old tests/lib.rs:9-9, old tests/lib.rs:10-10)
+    ! map check mismatch: `integration::suite` (tests/lib.rs:1): no pair of the intent file is in a changed definition that the body names: `integration::suite::DATA` (lexer-core/tests/lib.rs:5-5, lexer-core/tests/lib.rs:9-9, lexer-core/tests/lib.rs:10-10, tests/lib.rs:5-5, tests/lib.rs:9-9, tests/lib.rs:10-10, old lexer-core/tests/lib.rs:5-5, old lexer-core/tests/lib.rs:9-9, old lexer-core/tests/lib.rs:10-10, old tests/lib.rs:5-5, old tests/lib.rs:9-9, old tests/lib.rs:10-10)
+    ! map check mismatch: `integration::suite::DATA` (lexer-core/tests/lib.rs:5): no pair of the intent file holds a cause that the dependence data names
+    ! map check mismatch: `integration::suite::DATA` (tests/lib.rs:5): no pair of the intent file holds a cause that the dependence data names
+    expansion changed ``load!("regression")`` (tests/lib.rs:10): only the context of the call changes: the file `testdata/regression.txt` (`include_bytes!(concat!("../testdata/", $name, ".txt"))`); changed code `n` → `ntwo\n`; no pair of a statement is at its place
+    expansion changed ``load!("regression")`` (lexer-core/tests/lib.rs:10): only the context of the call changes: the file `testdata/regression.txt` (`include_bytes!(concat!("../../testdata/", $name, ".txt"))`); changed code `n` → `ntwo\n`; no pair of a statement is at its place
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 1 changed line(s) with no proposal; 1 proposed by Semilla (1 statement)
-=== positions
-◆ f1 replace (Semilla; R90.3-2, a file edit (no tree)): testdata/regression.txt: changed [file · code different]
-    lines: testdata/regression.txt:2
+result: accepted · 1 step · 1 statement
+
+~ workspace   (1 other)
+└─ ~ files   (1 other)
+   └─ ~ testdata/regression.txt
+

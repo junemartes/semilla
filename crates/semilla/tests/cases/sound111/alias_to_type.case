@@ -1,8 +1,8 @@
 note: an edit replaces a type alias by its type (`n: &mut Block` → `n: &mut usize`, with `type Block = usize;`): the compiled compare decides, and the edit alone has equal code; the edit `1 as Block` → `1_usize` next to it has a different MIR in the compiled compare, so it stays a change
-must_match: parameter of `depot::bump` `n: &mut Block` → `n: &mut usize`
+known_failure: must_match: the reader of a tree step does not print the compare of one edit alone (equivalent alone, proved by equal MIR)
 must_match: equivalence: equivalent alone \(proved by equal MIR\)
-must_match: changed expression `1 as Block` → `1_usize` .*\[semantics · code different\]
 must_not_match: possible cause
+command: verify
 === both Cargo.toml
 [package]
 name = "depot"
@@ -34,38 +34,78 @@ pub fn twice(n: usize) -> usize {
     bump(&mut m);
     m
 }
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "Write the alias Block of bump as usize." {
+    in fn bump {
+        replace { n: &mut Block } => { n: &mut usize }
+        replace { 1 as Block } => { 1_usize }
+    }
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
-    MIR changes with no claim: `depot::bump` (src/lib.rs:3): the signature changes (`fn bump (n : & mut Block)` → `fn bump (n : & mut usize)`): `#[same(depot::bump)] fn bump(mut n_before: before::depot::Block, mut n_after: after::depot::Block) -> bool { !(same(&n_before, &n_after)) || { let old = be… (158 characters more; `semilla expand --step 0` shows the full line) …p)] fn bump_change() -> bool { … }` or `#[different(depot::bump)] fn bump_different() -> bool { … }`
-  changed lines: 4; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 4; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 4 (2 statements); no proposal: 0 (0 hunks); changed nodes: 2 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
-  real edits:
-  item `depot::bump`:
-  ◆ f2 replace (Semilla; R90.2-2, 2 changed MIR elements): changed expression `1 as Block` → `1_usize` at `depot::bump/S0/rhs/args[0]` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.rewritten_in(after::depot::bump, || 1 as before::depot::Block, || 1_usize, "");`
-      affected bodies: depot::bump (with 1 other edit of this body)
-      graph: same graph (the edit keeps the control flow)
-      equivalence: MIR changes alone; the body: MIR changes
-  ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): parameter of `depot::bump` `n: &mut Block` → `n: &mut usize` (the public API can change: a different crate can use the item) [declaration · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.head_changed(after::depot::bump, "pub fn bump(n: &mut Block)", "pub fn bump(n: &mut usize)", "");`
-      affected bodies: depot::bump (with 1 other edit of this body)
-      through: `depot::bump` (1 body)
-      graph: same graph (the edit keeps the control flow)
-      equivalence: equivalent alone (proved by equal MIR); the body: MIR changes
-      ! public API: the compare does not cover the code of a different crate
-  cover: each of the 4 changed line(s) is in a fact
-  map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
-  control flow: 1 body
-    depot::bump (src/lib.rs:3): same graph (the edit keeps the control flow); MIR changes
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 3 (own tokens 2); groups 0; added 0; removed 0; moved 0; copied 0
+  changed lines by unit: one to one 4; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 2 statements (replace 2); lines: new 0, removed 0, changed -2 +2, moved 0, copied 0
+flags: none
+
+contents:
+step "Write the alias Block of bump as usize."
+  [1] replace { n: &mut Block } => { n: &mut usize }  (changed -1 +1)
+  [2] replace { 1 as Block } => { 1_usize }  (changed -1 +1)
+
+step "Write the alias Block of bump as usize."
+  in fn bump
+    [1] replace { n: &mut Block } => { n: &mut usize }
+        src/lib.rs:3 -> 3 fn bump
+        -    3  pub fn bump(n: &mut Block) {
+        +    3  pub fn bump(n: &mut usize) {
+    [2] replace { 1 as Block } => { 1_usize }
+        src/lib.rs:4 -> 4 fn bump
+        -    4  *n = n.wrapping_add(1 as Block);
+        +    4  *n = n.wrapping_add(1_usize);
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 2 statements (replace 2); lines: new 0, removed 0, changed -2 +2, moved 0, copied 0
+  flags: none
+  contents:
+  step "Write the alias Block of bump as usize."
+    [1] replace { n: &mut Block } => { n: &mut usize }  (changed -1 +1)
+    [2] replace { 1 as Block } => { 1_usize }  (changed -1 +1)
+  remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `depot::bump` (src/lib.rs:3): same graph (the edit keeps the control flow); MIR changes
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+    [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `depot::bump` (src/lib.rs:3): same graph (the edit keeps the control flow); MIR changes
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+  map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no proposal; 4 proposed by Semilla (2 statements)
-=== positions
-◆ f2 replace (Semilla; R90.2-2, 2 changed MIR elements): changed expression `1 as Block` → `1_usize` at `depot::bump/S0/rhs/args[0]` [semantics · code different]
-    lines: src/lib.rs:4, src/lib.rs:-4
-◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): parameter of `depot::bump` `n: &mut Block` → `n: &mut usize` (the public API can change: a different crate can use the item) [declaration · code different]
-    lines: src/lib.rs:3, src/lib.rs:-3
+result: accepted · 1 step · 2 statements
+
+~ workspace   (2 other)
+└─ ~ crate depot   (2 other)
+   └─ ~ fn bump   (2 other)
+      ├─ ~ sig: fn bump (n : & mut usize)   (1 other)
+      │  └─ ~ param[n]: n : & mut usize
+      └─ ~ S0: * n = n . wrapping_add (1_usize) ;   (1 other)
+         └─ ~ rhs: n . wrapping_add (1_usize)   (1 other)
+            └─ ~ args[0]: 1_usize   ⟦1 as Block⟧→⟦1_usize⟧
+

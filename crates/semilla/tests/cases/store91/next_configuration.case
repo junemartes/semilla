@@ -1,5 +1,6 @@
 note: R91.3-1: the step after the step changes the configuration (a default feature); the file with the `cfg` code comes from the store, and the check has the new configuration
 rule+: R91.3-1
+command: verify
 === both Cargo.toml
 [package]
 name = "shop"
@@ -34,31 +35,115 @@ edition = "2021"
 [features]
 default = ["fast"]
 fast = []
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "Add the function base." {
+    add fn base
+}
+=== next .semilla/intent/step.intent
+step "The feature fast is on by default." {
+    file "Cargo.toml" changed
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  ! features that no checked configuration enables: `shop/fast` (`--features fast` checks it); no result covers the code or the dependencies that they enable
-  changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
-    MIR changes with no claim: `shop::base` (src/lib.rs:3): an added body: `#[new(shop::base)] fn base_new() -> bool { let new = after::shop::base(); true }`
-  changed lines: 4; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 4; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 4 (1 statement); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 3 in entries (0 implicit), 0 in the section of R92.4-1
-  real edits:
-  item `shop::base`:
-  ◆ f1 add (Semilla; R90.2-3, a body of the new MIR only): added `shop::base` (the public API changes: a different crate can now use the item) [added · code different]
-      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `shop::base`; Semilla found no partner; to confirm it: `s.added(after::shop::base, "");`
-      affected bodies: shop::base
-      graph: +1 body, +1 return, +1 arrow
-      control flow: + graph of `shop::base`: 2 points, 1 arrow (semilla expand --step 0)
-      ! public API: the compare does not cover the code of a different crate
-  cover: each of the 4 changed line(s) is in a fact
-  map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
-  control flow: 1 body
-    shop::base (src/lib.rs:3): graph added: 2 points, 1 arrow
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 0 (own tokens 0); groups 0; added 1; removed 0; moved 0; copied 0
+  changed lines by unit: added 3; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 1 statements (add 1); lines: new 3, removed 0, changed -0 +0, moved 0, copied 0
+flags: none
+
+contents:
+step "Add the function base."
+  [1] add fn base  (new 3)
+
+step "Add the function base."
+  [1] add fn base
+      + src/lib.rs:3-5 fn base
+      +    3  pub fn base() -> u32 {
+      +    4      1
+      +    5  }
+=== next step
+exit: 0
+accepted: step 1 "the change" stored in group G1 "the change"
+build check: passes (<TIME>)
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 0 (own tokens 0); groups 0; added 0; removed 0; moved 0; copied 0
+  changed lines by unit: none; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 1 statements (file changed 1); lines: new 0, removed 0, changed -0 +1, moved 0, copied 0
+flags: none
+
+contents:
+step "The feature fast is on by default."
+  [1] "Cargo.toml" changed  (changed -0 +1)
+
+step "The feature fast is on by default."
+  [1] "Cargo.toml" changed
+      Cargo.toml
+           5  
+           6  [features]
+      +    7  default = ["fast"]
+           8  fast = []
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 2 steps, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+! features that no checked configuration enables: `shop/fast` (`--features fast` checks it); no result covers the code or the dependencies that they enable
+! `cfg` conditions that Semilla did not check: `feature = "fast"` (`--features fast` checks the other state)
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 1 statements (add 1); lines: new 3, removed 0, changed -0 +0, moved 0, copied 0
+  flags: none
+  contents:
+  step "Add the function base."
+    [1] add fn base  (new 3)
+  remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `shop::base` (src/lib.rs:3): graph added: 2 points, 1 arrow
+              + entry (src/lib.rs:3)
+              + arrow entry (src/lib.rs:3) → return (src/lib.rs:5)
+              + return (src/lib.rs:5)
+  map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no proposal; 4 proposed by Semilla (1 statement)
-=== positions
-◆ f1 add (Semilla; R90.2-3, a body of the new MIR only): added `shop::base` (the public API changes: a different crate can now use the item) [added · code different]
-    lines: src/lib.rs:2-5
+step 1  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 1 statements (file changed 1); lines: new 0, removed 0, changed -0 +1, moved 0, copied 0
+  flags: none
+  contents:
+  step "The feature fast is on by default."
+    [1] "Cargo.toml" changed  (changed -0 +1)
+  remaining diff: 0 hunk(s), 0 of 1 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] no code: no pair of the statement is in Rust code
+  map check: 2 compiled difference(s): 0 in a statement, 0 indirect, 2 with no cause in the source; 0 mismatch(es)
+    no cause in the source: `shop::speed::boost` (src/speed.rs:6): a manifest, a lock file, or a tool chain file changes
+    no cause in the source: `shop::speed::speed` (src/speed.rs:1): a manifest, a lock file, or a tool chain file changes
+    spotlight: a build setting (profile, patch, features, lints, or a target table); a build input: the MIR of 2 bodies changed with no edit of their text, and this change can reach their crates (Cargo.toml:7-7); no pair of a statement is at its place
+    expansion changed ``cfg!(feature = "fast")`` (src/speed.rs:2): only the context of the call changes: a value that the macro makes at the call (`cfg!(feature = "fast")`); no pair of a statement is at its place
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+result: accepted · 2 steps · 2 statements
+  ! spotlight (step 1): features: Cargo.toml (the key of the reason: `Cargo.toml:features.default: "fast"`)
+
+~ workspace   (2 other)
+├─ ~ crate shop   (1 other)   step 0
+│  └─ + fn base   step 0
+└─ ~ files   (1 other)   step 1
+   └─ ~ Cargo.toml   step 1
+

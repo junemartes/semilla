@@ -1,5 +1,6 @@
 note: a new conversion to `dyn Speak` is a new candidate of each call through `dyn Speak`
 rule+: R61.3-3
+command: verify
 === both Cargo.toml
 [package]
 name = "shop"
@@ -29,35 +30,67 @@ impl Speak for Cat { fn speak(&self) -> u32 { 2 } }
 pub fn talk(s: &dyn Speak) -> u32 { s.speak() }
 
 pub fn all() -> u32 { talk(&Dog).wrapping_add(talk(&Cat)) }
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "Add the talk of a cat to the result of all." {
+    wrap { talk(&Dog) } => { ….wrapping_add(talk(&Cat)) }
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
-    MIR changes with no claim: `shop::all` (src/lib.rs:11): the full compare: `#[same(shop::all)] fn all_same() {}`; a difference: `#[change(shop::all)] fn all_change() -> bool { … }` or `#[different(shop::all)] fn all_different() -> bool { … }`
-    MIR changes with no claim: `dyn shop::Speak` (no place): no result of the equivalence check; no template: `dyn shop::Speak` is no item of the syntax tree and no definition of the name record (a body that the compiler makes)
-  changed lines: 2; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 6 in entries (0 implicit), 0 in the section of R92.4-1
-  real edits:
-  item `shop::all`:
-  ◆ f1 replace (Semilla; R90.2-2, 5 changed MIR elements): changed method_call: `talk(&Dog)` → `talk(&Dog).wrapping_add(talk(&Cat))` at `shop::all/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 2 point(s) come in (graph: +2 calls, +3 arrows, −1 arrow); to confirm it: `s.rewritten_in(after::shop::all, || before::shop::talk(&before::shop::Dog), || after::shop::talk(&after::shop::Dog).wrapping_add(after::shop::talk(&after::shop::Cat)), "");`
-      affected bodies: shop::all
-      graph: +2 calls, +3 arrows, −1 arrow
-      control flow: + call `talk` (src/lib.rs:11): return → call `num::<impl u32>::wrapping_add`
-      control flow: + call `num::<impl u32>::wrapping_add` (src/lib.rs:11): return → return
-      control flow: + arrow call `talk` (src/lib.rs:11) → call `talk` (src/lib.rs:11) (return)
-      control flow: … 1 more (semilla expand --step 0)
-      equivalence: MIR changes
-  cover: each of the 2 changed line(s) is in a fact
-  map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
-  control flow: 2 bodies
-    shop::all (src/lib.rs:11): graph changes: +2 calls, +3 arrows, −1 arrow; MIR changes
-    dyn shop::Speak (no place): the candidates of a call through `dyn shop::Speak`: +`shop::Cat`
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 2 (own tokens 1); groups 0; added 0; removed 0; moved 0; copied 0
+  changed lines by unit: one to one 1; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 1 statements (wrap 1); lines: new 0, removed 0, changed -1 +1, moved 0, copied 0
+flags: none
+
+contents:
+step "Add the talk of a cat to the result of all."
+  [1] wrap { talk(&Dog) } => { ….wrapping_add(talk(&Cat)) }  (changed -1 +1)
+
+step "Add the talk of a cat to the result of all."
+  [1] wrap { talk(&Dog) } => { ….wrapping_add(talk(&Cat)) }
+      src/lib.rs:11 -> 11 fn all
+      -   11  pub fn all() -> u32 { talk(&Dog) }
+      +   11  pub fn all() -> u32 { talk(&Dog).wrapping_add(talk(&Cat)) }
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 1 statements (wrap 1); lines: new 0, removed 0, changed -1 +1, moved 0, copied 0
+  flags: none
+  contents:
+  step "Add the talk of a cat to the result of all."
+    [1] wrap { talk(&Dog) } => { ….wrapping_add(talk(&Cat)) }  (changed -1 +1)
+  remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `shop::all` (src/lib.rs:11): graph changes: +2 calls, +3 arrows, −1 arrow; MIR changes
+              + call `shop::talk` (src/lib.rs:11)
+              + arrow call `shop::talk` (src/lib.rs:11) → call `core::num::<impl u32>::wrapping_add` (src/lib.rs:11) (return)
+              + call `core::num::<impl u32>::wrapping_add` (src/lib.rs:11)
+              + arrow call `core::num::<impl u32>::wrapping_add` (src/lib.rs:11) → return (src/lib.rs:11) (return)
+              + arrow call `shop::talk` (src/lib.rs:11) → call `shop::talk` (src/lib.rs:11) (return)
+              − arrow call `shop::talk` (src/lib.rs:-11) → return (src/lib.rs:-11) (return)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+  map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 2 proposed by Semilla (1 statement)
-=== positions
-◆ f1 replace (Semilla; R90.2-2, 5 changed MIR elements): changed method_call: `talk(&Dog)` → `talk(&Dog).wrapping_add(talk(&Cat))` at `shop::all/tail` [semantics · code different]
-    lines: src/lib.rs:11, src/lib.rs:-11
+result: accepted · 1 step · 1 statement
+
+~ workspace   (1 other)
+└─ ~ crate shop   (1 other)
+   └─ ~ fn all   (1 other)
+      └─ ~ tail: talk (& Dog) . wrapping_add (talk (& Cat))   ⟦talk(&Dog)⟧→⟦talk(&Dog).wrapping_add(talk(&Cat))⟧
+

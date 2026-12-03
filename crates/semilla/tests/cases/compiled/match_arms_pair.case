@@ -1,5 +1,6 @@
 note: the arms of a replaced `match` (a new arm) pair through the tree compare: the call of the arm `Line` pairs with the call of its own arm, and the call of the new arm `Box` is the new point
 rule+: R72.1-1
+command: verify
 === both Cargo.toml
 [package]
 name = "shop"
@@ -30,41 +31,83 @@ pub fn cost(s: Shape) -> u32 {
         _ => 0,
     }
 }
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "Give a box a cost, and raise the cost of a line." {
+    add { Shape::Box => cost_of(9) } before { Shape::Dot => cost_of(1) }
+    replace { cost_of(2) } => { cost_of(3) }
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
-    MIR changes with no claim: `shop::cost` (src/lib.rs:5): the full compare: `#[same(shop::cost)] fn cost_same() {}`; a difference: `#[change(shop::cost)] fn cost_change(s_before: before::shop::Shape, s_after: after::shop::Shape) -> bool { … }` or `#[different(shop::cost)] fn cost_different() -> bool { … }`
-  changed lines: 3; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 3; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 3 (2 statements); no proposal: 0 (0 hunks); changed nodes: 2 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 5 in entries (0 implicit), 0 in the section of R92.4-1
-  real edits:
-  item `shop::cost`:
-  ◆ f1 add (Semilla; R90.2-3, 1 new MIR element): added match arm `Shape::Box => cost_of(9)` at `shop::cost/S0/arm[0].pat` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: added code with no partner: a part of `shop::cost`; Semilla found no partner
-      to confirm it: `s.rewritten_in(after::shop::cost, |s: before::shop::Shape| match s { before::shop::Shape::Dot => before::shop::cost_of(1), before::shop::Shape::Line => before::shop::cost_of(2), _ => 0, }, |s: after::shop::Shape| match s { after::shop::Shape::Box => after::shop::cost_of(9), after::shop::Shape::Dot => after::shop::cost_of(1), after::shop::Shape::Line => after::shop::cost_of(3), _ => 0, }, "");`
-      affected bodies: shop::cost (with 1 other edit of this body)
-      graph: +1 call (`cost_of`), +3 arrows, −1 arrow
-      control flow: + call `cost_of` (src/lib.rs:7): return → return
-      control flow: + arrow branch `s` (src/lib.rs:6) → call `cost_of` (src/lib.rs:7) (shop::Shape::Box)
-      control flow: + arrow branch `s` (src/lib.rs:6) → return (src/lib.rs:12) (shop::Shape::Ring)
-      control flow: … 1 more (semilla expand --step 0)
-      equivalence: no result alone (the body has 2 edits; an edit of the fact adds or removes a node); the body: MIR changes
-  ◆ f2 replace (Semilla; R90.2-2, 2 changed MIR elements): changed literal `2` → `3` at `shop::cost/S0/arm[1].body/args[0]` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: no graph change of its own); to confirm it: `s.body_changed(after::shop::cost, "… … 2 …", "… Box => cost_of(9), Shape:: … 3 …", "");`
-      affected bodies: shop::cost (with 1 other edit of this body)
-      graph: no graph change of its own
-      equivalence: MIR changes alone; the body: MIR changes
-  cover: each of the 3 changed line(s) is in a fact
-  map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
-  control flow: 1 body
-    shop::cost (src/lib.rs:5): graph changes: +1 call, +3 arrows, −1 arrow; MIR changes
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 3 (own tokens 1); groups 0; added 1; removed 0; moved 0; copied 0
+  changed lines by unit: added 1, one to one 2; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 2 statements (add 1, replace 1); lines: new 1, removed 0, changed -1 +1, moved 0, copied 0
+flags: none
+
+contents:
+step "Give a box a cost, and raise the cost of a line."
+  [1] add { Shape::Box => cost_of(9) } before { Shape::Dot => cost_of(1) }  (new 1)
+  [2] replace { cost_of(2) } => { cost_of(3) }  (changed -1 +1)
+
+step "Give a box a cost, and raise the cost of a line."
+  [1] add { Shape::Box => cost_of(9) } before { Shape::Dot => cost_of(1) }
+      + src/lib.rs:7 fn cost
+      +    7  Shape::Box => cost_of(9),
+  [2] replace { cost_of(2) } => { cost_of(3) }
+      src/lib.rs:8 -> 9 fn cost
+      -    8  Shape::Line => cost_of(2),
+      +    9  Shape::Line => cost_of(3),
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 2 statements (add 1, replace 1); lines: new 1, removed 0, changed -1 +1, moved 0, copied 0
+  flags: none
+  contents:
+  step "Give a box a cost, and raise the cost of a line."
+    [1] add { Shape::Box => cost_of(9) } before { Shape::Dot => cost_of(1) }  (new 1)
+    [2] replace { cost_of(2) } => { cost_of(3) }  (changed -1 +1)
+  remaining diff: 0 hunk(s), 0 of 3 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `shop::cost` (src/lib.rs:5): graph changes: +1 call, +3 arrows, −1 arrow; MIR changes
+              + call `shop::cost_of` (src/lib.rs:7)
+              + arrow call `shop::cost_of` (src/lib.rs:7) → return (src/lib.rs:12) (return)
+              + arrow branch `s` (src/lib.rs:6) → call `shop::cost_of` (src/lib.rs:7) (shop::Shape::Box)
+              + arrow branch `s` (src/lib.rs:6) → return (src/lib.rs:12) (shop::Shape::Ring)
+              − arrow branch `s` (src/lib.rs:-6) → return (src/lib.rs:-11) (otherwise)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+    [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `shop::cost` (src/lib.rs:5): graph changes: +1 call, +3 arrows, −1 arrow; MIR changes
+              + call `shop::cost_of` (src/lib.rs:7)
+              + arrow call `shop::cost_of` (src/lib.rs:7) → return (src/lib.rs:12) (return)
+              + arrow branch `s` (src/lib.rs:6) → call `shop::cost_of` (src/lib.rs:7) (shop::Shape::Box)
+              + arrow branch `s` (src/lib.rs:6) → return (src/lib.rs:12) (shop::Shape::Ring)
+              − arrow branch `s` (src/lib.rs:-6) → return (src/lib.rs:-11) (otherwise)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+  map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 3 changed line(s) with no proposal; 3 proposed by Semilla (2 statements)
-=== positions
-◆ f1 add (Semilla; R90.2-3, 1 new MIR element): added match arm `Shape::Box => cost_of(9)` at `shop::cost/S0/arm[0].pat` [semantics · code different]
-    lines: src/lib.rs:7
-◆ f2 replace (Semilla; R90.2-2, 2 changed MIR elements): changed literal `2` → `3` at `shop::cost/S0/arm[1].body/args[0]` [semantics · code different]
-    lines: src/lib.rs:9, src/lib.rs:-8
+result: accepted · 1 step · 2 statements
+
+~ workspace   (2 other)
+└─ ~ crate shop   (2 other)
+   └─ ~ fn cost   (2 other)
+      └─ ~ S0: match s { Shape :: Box => cost_of (9) , Shape :: …   (2 other)
+         ├─ + arm[0].pat: Shape :: Box
+         └─ ~ arm[2].body: cost_of (3)   (1 other)
+            └─ ~ args[0]: 3   ⟦2⟧→⟦3⟧
+

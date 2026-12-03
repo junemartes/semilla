@@ -1,9 +1,7 @@
-option: --same
-option: rename Mode State
-option: --same
-option: rename Mode::Idle State::Rest
+note: the rename of an enum and of a variant, and one use that changes to a different variant: only that body has a compiled difference
 exit: 0
-must_match: ✓ a2 same
+command: verify
+must_match: accepted: step 0
 must_match: (Rest|Idle).*Busy|Busy
 === both Cargo.toml
 [package]
@@ -108,60 +106,114 @@ pub fn guard(v: &mut Vec<u8>) -> usize {
     let g = G(v);
     g.0.len()
 }
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "Rename the enum Mode to State and its variant Idle to Rest, and start in Busy." {
+    rename Mode => State
+    rename Idle => Rest
+    in fn start { replace { Mode::Idle } => { State::Busy } }
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
-  ✓ a1 same: rename Mode State (holds: Semilla derives the rename from the syntax tree)
-      places: depot::Mode, depot::State
-      entries, in the list below: f1, f4
-  ✓ a2 same: rename Mode::Idle State::Rest (holds: Semilla derives the rename from the syntax tree)
-      places: depot::Mode::Idle, depot::State::Rest
-      entries, in the list below: f2, f5
-  changed bodies: 1 equal MIR, 0 explained by claims, 1 MIR changes with no claim
-    MIR changes with no claim: `depot::start` (src/lib.rs:24): the signature changes (`fn start () -> Mode` → `fn start () -> State`): `#[same(depot::start)] fn start() -> bool { let old = before::depot::start(); let new = after::depot::start(); true }`; a difference: `#[change(depot::start)] fn start_change() -> bool { … }` or `#[different(depot::start)] fn start_different() -> bool { … }`
-    equal MIR: `depot::mode_name` (src/lib.rs:23)
-  changed lines: 6; stated: 4 (form: 4, sentence only: 0; 1 statement); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); changed nodes: 1 in 5 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 4 in the section of R92.4-1
-  real edits:
-  item `depot::start`:
-  ◆ f3 replace (Semilla; R90.2-2, 1 changed MIR element): changed path `Mode::Idle` → `State::Busy` at `depot::start/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.rewritten_in(after::depot::start, || before::depot::Mode::Idle, || after::depot::State::Busy, "");`
-      affected bodies: depot::start
-      graph: same graph (the edit keeps the control flow)
-      equivalence: MIR changes
-  compiled code that changes with no edit:
-  item `depot::State::Rest`:
-  ◆ f5 rename (a2; R92.4-1, a line of the public API of a pair; the pair check holds (R90.2-5)): public API: `depot::Mode::Idle` is now `depot::State::Rest` (a different crate can no longer use the old path) [rename · no code]
-      stated by a2: the form holds (`--same 'rename Mode::Idle State::Rest'`)
-  item `depot::State`:
-  ◆ f4 rename (a1; R92.4-1, a line of the public API of a pair; the pair check holds (R90.2-5)): public API: `depot::Mode` is now `depot::State` (a different crate can no longer use the old path) [rename · no code]
-      stated by a1: the form holds (`--same 'rename Mode State'`)
-  transformations:
-  item `depot::Mode::Idle`:
-  ◆ f2 rename (a2; R90.2-5, the pair check holds; equal code (R104.1-3): no other difference, and the pair has no compiled body): renamed `depot::Mode::Idle` → `depot::State::Rest` [rename · code equal]
-      stated by a2: the form holds (`--same 'rename Mode::Idle State::Rest'`)
-  item `depot::Mode`:
-  ◆ f1 rename (a1; R90.2-5, the pair check holds; equal code (R104.1-3): no other difference, and the pair has no compiled body): renamed `depot::Mode` → `depot::State` [rename · code equal]
-      stated by a1: the form holds (`--same 'rename Mode State'`)
-  cover: each of the 6 changed line(s) is in a fact
-  map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
-  control flow: 2 bodies
-    depot::mode_name (src/lib.rs:23): graph changes: +2 arrows, −2 arrows; the only edit of the body is a renamed path of f1, f2 (R124-9); equivalent (proved by equal MIR)
-    depot::start (src/lib.rs:24): same graph (the edit keeps the control flow); MIR changes
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 3 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 9 (own tokens 7); groups 0; added 0; removed 0; moved 0; copied 0
+  changed lines by unit: one to one 6; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 3 statements (rename 2, replace 1); lines: new 0, removed 0, changed -1 +1, moved 0, copied 0
+flags: none
+
+contents:
+step "Rename the enum Mode to State and its variant Idle to Rest, and start in Busy."
+  [1] rename Mode => State  (changed -1 +1)
+  [2] rename Idle => Rest  (see [1])
+  [3] replace { Mode::Idle } => { State::Busy }  (see [1])
+
+step "Rename the enum Mode to State and its variant Idle to Rest, and start in Busy."
+  [1] rename Mode => State
+      by [1], [2]
+      src/lib.rs:22 enum Mode -> src/lib.rs:22 enum State
+      -   22  pub enum Mode { Idle, Busy }
+      +   22  pub enum State { Rest, Busy }
+      and 4 more places:
+        src/lib.rs:23 fn mode_name
+        src/lib.rs:23 fn mode_name
+        src/lib.rs:23 fn mode_name
+        src/lib.rs:24 fn start
+  [2] rename Idle => Rest
+      see [1]: src/lib.rs:22, src/lib.rs:23
+  in fn start
+    [3] replace { Mode::Idle } => { State::Busy }
+        see [1]: src/lib.rs:24
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 3 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 3 statements (rename 2, replace 1); lines: new 0, removed 0, changed -1 +1, moved 0, copied 0
+  flags: none
+  contents:
+  step "Rename the enum Mode to State and its variant Idle to Rest, and start in Busy."
+    [1] rename Mode => State  (changed -1 +1)
+    [2] rename Idle => Rest  (see [1])
+    [3] replace { Mode::Idle } => { State::Busy }  (see [1])
+  remaining diff: 0 hunk(s), 0 of 6 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 2 bodies: 0 with equal compiled code, 2 with a compiled difference
+        differs: `depot::mode_name` (src/lib.rs:23): graph changes: +2 arrows, −2 arrows; MIR changes
+              + arrow branch `m` (src/lib.rs:23) → return (src/lib.rs:23) (depot::State::Rest)
+              + arrow branch `m` (src/lib.rs:23) → return (src/lib.rs:23) (depot::State::Busy)
+              − arrow branch `m` (src/lib.rs:-23) → return (src/lib.rs:-23) (depot::Mode::Idle)
+              − arrow branch `m` (src/lib.rs:-23) → return (src/lib.rs:-23) (depot::Mode::Busy)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+        differs: `depot::start` (src/lib.rs:24): same graph (the edit keeps the control flow); MIR changes
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+    [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `depot::mode_name` (src/lib.rs:23): graph changes: +2 arrows, −2 arrows; MIR changes
+              + arrow branch `m` (src/lib.rs:23) → return (src/lib.rs:23) (depot::State::Rest)
+              + arrow branch `m` (src/lib.rs:23) → return (src/lib.rs:23) (depot::State::Busy)
+              − arrow branch `m` (src/lib.rs:-23) → return (src/lib.rs:-23) (depot::Mode::Idle)
+              − arrow branch `m` (src/lib.rs:-23) → return (src/lib.rs:-23) (depot::Mode::Busy)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+    [3] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `depot::start` (src/lib.rs:24): same graph (the edit keeps the control flow); MIR changes
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+  map check: 2 compiled difference(s): 2 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 6 changed line(s) with no proposal; 2 proposed by Semilla (1 statement)
-=== positions
-◆ f3 replace (Semilla; R90.2-2, 1 changed MIR element): changed path `Mode::Idle` → `State::Busy` at `depot::start/tail` [semantics · code different]
-    lines: src/lib.rs:24, src/lib.rs:-24
-◆ f5 rename (a2; R92.4-1, a line of the public API of a pair; the pair check holds (R90.2-5)): public API: `depot::Mode::Idle` is now `depot::State::Rest` (a different crate can no longer use the old path) [rename · no code]
-    no position
-◆ f4 rename (a1; R92.4-1, a line of the public API of a pair; the pair check holds (R90.2-5)): public API: `depot::Mode` is now `depot::State` (a different crate can no longer use the old path) [rename · no code]
-    no position
-◆ f2 rename (a2; R90.2-5, the pair check holds; equal code (R104.1-3): no other difference, and the pair has no compiled body): renamed `depot::Mode::Idle` → `depot::State::Rest` [rename · code equal]
-    no position
-◆ f1 rename (a1; R90.2-5, the pair check holds; equal code (R104.1-3): no other difference, and the pair has no compiled body): renamed `depot::Mode` → `depot::State` [rename · code equal]
-    lines: src/lib.rs:22-23, src/lib.rs:-22-23
+result: accepted · 1 step · 3 statements
+  ! pair: `depot::Mode::Busy` (removed) and `depot::State::Busy` (added) are 100% similar: they can be one item with a new place and a second change. Semilla does not derive one item: no name map of the step has this pair
+      if the two items are really different, run `semilla pair refuse 'depot::Mode::Busy' 'depot::State::Busy' --reason "…"` (in a replay plan: add it to `refusals`)
+  ! pair: `depot::Mode::Idle` (removed) and `depot::State::Rest` (added) are 100% similar: they can be one item with a new place and a second change. Semilla does not derive one item: the name and the module are new: Semilla derives a rename in the same module, or a move with the same name
+      if the two items are really different, run `semilla pair refuse 'depot::Mode::Idle' 'depot::State::Rest' --reason "…"` (in a replay plan: add it to `refusals`)
+  ! pair: `depot::Mode` (removed) and `depot::State` (added) are 88% similar: they can be one item with a new name and a second change. Semilla does not derive one item: no name map of the step has this pair
+      if the two items are really different, run `semilla pair refuse 'depot::Mode' 'depot::State' --reason "…"` (in a replay plan: add it to `refusals`)
+
+~ workspace   (9 other)
+└─ ~ crate depot   (9 other)
+   ├─ − enum Mode   (2 other)
+   │  ├─ − variant Busy
+   │  └─ − variant Idle
+   ├─ ~ fn mode_name   (3 other)
+   │  ├─ ~ sig: fn mode_name (m : & State) -> & 'static str   (1 other)
+   │  │  └─ ~ param[m]: m : & State
+   │  └─ ~ S0: match m { State :: Rest => "idle" , State :: Busy…   (2 other)
+   │     ├─ ~ arm[0].pat: State :: Rest   ⟦Mode::Idle⟧→⟦State::Rest⟧
+   │     └─ ~ arm[1].pat: State :: Busy   ⟦Mode::Busy⟧→⟦State::Busy⟧
+   ├─ ~ fn start   (2 other)
+   │  ├─ ~ sig: fn start () -> State   (1 other)
+   │  │  └─ ~ ret: -> State
+   │  └─ ~ tail: State :: Busy   ⟦Mode::Idle⟧→⟦State::Busy⟧
+   └─ + enum State   (2 other)
+      ├─ + variant Busy
+      └─ + variant Rest
+

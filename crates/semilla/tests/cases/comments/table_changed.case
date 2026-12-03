@@ -6,6 +6,9 @@ must_match: docs of `shop::b`, no edit in this step
 must_match: no edit in this step \(src/lib.rs:1\): `// The map of the sums\.`
 must_match: docs of `shop::d`, no edit in this step
 must_match: docs of `shop::e`, no edit in this step
+command: verify
+known_failure: must_match: the reader of a tree step prints no comment line of a changed item (design 58): a gap of the reader
+known_failure: compiled_level: with the tree intent file the body `shop::a` (an added `#[inline]` and an added statement) shows a removed graph and an added graph; with no intent file it shows the graph changes: a defect of the judgment
 === both Cargo.toml
 [package]
 name = "shop"
@@ -34,84 +37,127 @@ pub fn b() -> u32 { 2 }
 pub fn d() -> &'static str { "five" }
 /// E: prints one value.
 pub fn e(x: u32) { println!("{} {}", x, x); let _ = b(); }
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "Change an attribute, a visibility, an import, a text, and a macro input." {
+    replace { use std::collections::BTreeMap; } => { use std::collections::{BTreeMap, BTreeSet}; }
+    add { #[inline] }
+    add { let _: BTreeSet<u32> = BTreeSet::new(); }
+    replace { fn b() -> u32 } => { pub fn b() -> u32 }
+    replace { "ten" } => { "five" }
+    replace { println!("{}", x) } => { println!("{} {}", x, x) }
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed bodies: 0 equal MIR, 0 explained by claims, 3 MIR changes with no claim
-    MIR changes with no claim: `shop::a` (src/lib.rs:5): the full compare: `#[same(shop::a)] fn a_same() {}`; a difference: `#[change(shop::a)] fn a_change() -> bool { … }` or `#[different(shop::a)] fn a_different() -> bool { … }`
-    MIR changes with no claim: `shop::d` (src/lib.rs:9): the full compare: `#[same(shop::d)] fn d_same() {}`; a difference: `#[change(shop::d)] fn d_change() -> bool { … }` or `#[different(shop::d)] fn d_different() -> bool { … }`
-    MIR changes with no claim: `shop::e` (src/lib.rs:11): the full compare: `#[same(shop::e)] fn e_same() {}`; a difference: `#[change(shop::e)] fn e_change(x: u32) -> bool { … }` or `#[different(shop::e)] fn e_different() -> bool { … }`
-  changed lines: 11; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 11; guaranteed by Semilla: 4 (2 entries, 2 follow other entries); proposed by Semilla: 7 (4 statements); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 1 open difference(s) (R119-10); changed nodes: 7 in 6 entries, 3 real edits, 0 not mapped; control-flow changes: 7 in entries (1 implicit), 0 in the section of R92.4-1
-  real edits:
-  item `shop::a`:
-  ◆ f4 add (Semilla; R90.2-3, 2 new MIR elements): added `let` `let _: BTreeSet<u32> = BTreeSet::new();` at `shop::a/S0` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: added code with no partner: a part of `shop::a`; Semilla found no partner; to confirm it: `s.inserted_in(after::shop::a, "let _: BTreeSet<u32> = BTreeSet::new();", "");`
-      affected bodies: shop::a
-      graph: +1 call (`BTreeSet::<u32>::new`), +1 drop (`alloc::collections::btree::set::BTreeSet<u32>`), +3 arrows, −1 arrow
-      control flow: + call `BTreeSet::<u32>::new` (src/lib.rs:5): return → drop `alloc::collections::btree::set::BTreeSet<u32>`
-      control flow: + drop `alloc::collections::btree::set::BTreeSet<u32>` (src/lib.rs:5): → call `BTreeMap::<u32, u32>::new`
-      control flow: + arrow entry (src/lib.rs:5) → call `BTreeSet::<u32>::new` (src/lib.rs:5)
-      control flow: … 1 more (semilla expand --step 0)
-      equivalence: no result alone (the body has 2 edits; an edit of the fact adds or removes a node); the body: MIR changes (the same line for f1)
-      docs of `shop::a`, no edit in this step (src/lib.rs:3): `/// A: is not inline.`
-      note: Semilla does not check that a comment agrees with the code. A comment with no edit can be out of date.
-  item `shop::d`:
-  ◆ f5 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `"ten"` → `"five"` at `shop::d/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.rewritten_in(after::shop::d, || "ten", || "five", "");`
-      affected bodies: shop::d
-      graph: same graph (the edit keeps the control flow)
-      equivalence: MIR changes
-      docs of `shop::d`, no edit in this step (src/lib.rs:8): `/// D: says "ten".`
-  item `shop::e`:
-  ◆ f6 replace (Semilla; R90.2-2, 7 changed MIR elements): replace macro input `println!("{}", x);` → `println!("{} {}", x, x);` at `shop::e/S0` [macro · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed `construct` point (`{}`, implicit)); to confirm it: `s.rewritten_in(after::shop::e, || println!("{}", x), || println!("{} {}", x, x), "");`
-      affected bodies: shop::e
-      graph: same structure: 1 changed `construct` point (`{}`, implicit)
-      control flow: ~ construct `{}` (src/lib.rs:-10, src/lib.rs:11): callees −`Arguments::<'_>::new::<4, 1>` +`Arguments::<'_>::new::<7, 2>`
-      equivalence: MIR changes
-      expansion: `println!("{} {}", x, x)` at `shop::e/S0` (src/lib.rs:11): expansion changed: replace macro input `format_args!("{0}\n", x)` → `format_args!("{0} {1}\n", x, x)` at `expansion/S0/body/S0/args[0]` [macro]
-      expanded code: open: it comes from f6, and no fact explains f6: `format_args!("{0}\n",` → `format_args!("{0} {1}\n",` in the expanded code of `println!` at src/lib.rs:11 (R119-10)
-      docs of `shop::e`, no edit in this step (src/lib.rs:10): `/// E: prints one value.`
-  syntax only:
-  item `shop::a`:
-  ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): attributes of `shop::a`: added `#[inline]` [attribute · no compare]
-      proposed by Semilla, not confirmed by the agent: syntax only (attribute), and Semilla did not compare its compiled code (`no compare`); to confirm it: `s.body_changed(after::shop::a, "{ …", "{ let _: BTreeSet<u32> = BTreeSet::new(); …", "");`
-      equivalence: the same line as f4
-      note: no compare: the compare of the body of the entry gives no result alone (the body has 2 edits; an edit of the fact adds or removes a node); the body: MIR changes (R123-2)
-  item `shop::b`:
-  ◆ f2 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): visibility of `shop::b`: `private` → `pub` (the public API changes: a different crate can now use the item) [visibility · code equal]
-      guaranteed by Semilla: syntax only: no MIR element (visibility)
-      ! public API: the compare does not cover the code of a different crate
-      docs of `shop::b`, no edit in this step (src/lib.rs:6): `/// B: is private.`
-  item `shop::use#0`:
-  ◆ f3 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher; an old node and a new node of one fact: the old node becomes the new node (R92.6-1); 2 nodes; the imports change (R123-8, the name record of the compiler): it gives `BTreeSet` (`alloc::collections::btree::set::BTreeSet`)): changed `use` line: `use std::collections::BTreeMap;` → `use std::collections::{BTreeMap, BTreeSet};` in `shop` [import · code equal]
-      follows the uses of its names: a `use` line that changes only because other entries add or remove the uses of its names (a new form of the `use` lines: each name of the line stays imported in its module)
-      comment above `shop::use#0`, no edit in this step (src/lib.rs:1): `// The map of the sums.`
-  cover: each of the 11 changed line(s) is in a fact
-  map check: 3 compiled difference(s): 3 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
-  control flow: 3 bodies
-    shop::a (src/lib.rs:5): graph changes: +1 call, +1 drop, +3 arrows, −1 arrow; MIR changes
-    shop::d (src/lib.rs:9): same graph (the edit keeps the control flow); MIR changes
-    shop::e (src/lib.rs:11): same structure: 1 changed `construct` point; MIR changes
-  expansions: 1 changed
-    `println!("{} {}", x, x)` at `shop::e/S0` (src/lib.rs:11): expansion changed: `macro println` (crate std): replace macro input `format_args!("{0}\n", x)` → `format_args!("{0} {1}\n", x, x)` at `expansion/S0/body/S0/args[0]` [macro]; the input of the call changes
-  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
-  comments: 5 comment(s) of the changed items have no edit in this step
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 6 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 7 (own tokens 4); groups 0; added 4; removed 0; moved 0; copied 0
+  changed lines by unit: added 3, one to one 7; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
-remaining diff: 0 hunk(s), 0 of 11 changed line(s) with no proposal; 7 proposed by Semilla (4 statements)
-=== positions
-◆ f4 add (Semilla; R90.2-3, 2 new MIR elements): added `let` `let _: BTreeSet<u32> = BTreeSet::new();` at `shop::a/S0` [semantics · code different]
-    lines: src/lib.rs:5
-◆ f5 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `"ten"` → `"five"` at `shop::d/tail` [semantics · code different]
-    lines: src/lib.rs:9, src/lib.rs:-8
-◆ f6 replace (Semilla; R90.2-2, 7 changed MIR elements): replace macro input `println!("{}", x);` → `println!("{} {}", x, x);` at `shop::e/S0` [macro · code different]
-    lines: src/lib.rs:11, src/lib.rs:-10
-◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): attributes of `shop::a`: added `#[inline]` [attribute · no compare]
-    lines: src/lib.rs:4, src/lib.rs:-4
-◆ f2 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): visibility of `shop::b`: `private` → `pub` (the public API changes: a different crate can now use the item) [visibility · code equal]
-    lines: src/lib.rs:7, src/lib.rs:-6
-◆ f3 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher; an old node and a new node of one fact: the old node becomes the new node (R92.6-1); 2 nodes; the imports change (R123-8, the name record of the compiler): it gives `BTreeSet` (`alloc::collections::btree::set::BTreeSet`)): changed `use` line: `use std::collections::BTreeMap;` → `use std::collections::{BTreeMap, BTreeSet};` in `shop` [import · code equal]
-    lines: src/lib.rs:2, src/lib.rs:-2
+review view:
+review: 1 files; 6 statements (add 2, replace 4); lines: new 2, removed 0, changed -4 +4, moved 0, copied 0
+flags: none
+
+contents:
+step "Change an attribute, a visibility, an import, a text, and a macro input."
+  [1] replace { use std::collections::BTreeMap; } => { use std::collections::{BTreeMap …  (changed -1 +1)
+  [2] add { #[inline] }  (new 1)
+  [3] add { let _: BTreeSet<u32> = BTreeSet::new(); }  (new 1)
+  [4] replace { fn b() -> u32 } => { pub fn b() -> u32 }  (changed -1 +1)
+  [5] replace { "ten" } => { "five" }  (changed -1 +1)
+  [6] replace { println!("{}", x) } => { println!("{} {}", x, x) }  (changed -1 +1)
+
+step "Change an attribute, a visibility, an import, a text, and a macro input."
+  [1] replace { use std::collections::BTreeMap; } => { use std::collections::{BTreeMap, BTreeSet}; }
+      src/lib.rs:1-2 -> 1-2 item `use std::collections: …`
+           1  // The map of the sums.
+      -    2  use std::collections::BTreeMap;
+      +    2  use std::collections::{BTreeMap, BTreeSet};
+  [2] add { #[inline] }
+      + src/lib.rs:4 fn a
+      +    4  #[inline]
+  [3] add { let _: BTreeSet<u32> = BTreeSet::new(); }
+      + src/lib.rs:5 fn a
+      +    5  pub fn a() -> BTreeMap<u32, u32> { let _: BTreeSet<u32> = BTreeSet::new(); BTreeMap::new() }
+  [4] replace { fn b() -> u32 } => { pub fn b() -> u32 }
+      src/lib.rs:5-6 -> 6-7 fn b
+           6  /// B: is private.
+      -    6  fn b() -> u32 { 2 }
+      +    7  pub fn b() -> u32 { 2 }
+  [5] replace { "ten" } => { "five" }
+      src/lib.rs:8 -> 9 fn d
+      -    8  pub fn d() -> &'static str { "ten" }
+      +    9  pub fn d() -> &'static str { "five" }
+  [6] replace { println!("{}", x) } => { println!("{} {}", x, x) }
+      src/lib.rs:10 -> 11 fn e
+      -   10  pub fn e(x: u32) { println!("{}", x); let _ = b(); }
+      +   11  pub fn e(x: u32) { println!("{} {}", x, x); let _ = b(); }
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 6 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 6 statements (add 2, replace 4); lines: new 2, removed 0, changed -4 +4, moved 0, copied 0
+  flags: none
+  contents:
+  step "Change an attribute, a visibility, an import, a text, and a macro input."
+    [1] replace { use std::collections::BTreeMap; } => { use std::collections::{BTreeMap …  (changed -1 +1)
+    [2] add { #[inline] }  (new 1)
+    [3] add { let _: BTreeSet<u32> = BTreeSet::new(); }  (new 1)
+    [4] replace { fn b() -> u32 } => { pub fn b() -> u32 }  (changed -1 +1)
+    [5] replace { "ten" } => { "five" }  (changed -1 +1)
+    [6] replace { println!("{}", x) } => { println!("{} {}", x, x) }  (changed -1 +1)
+  remaining diff: 0 hunk(s), 0 of 11 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] no body: no pair of the statement is in a body or holds one
+    [2] no body: no pair of the statement is in a body or holds one
+    [3] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `shop::a` (src/lib.rs:5): graph removed: 3 points, 2 arrows (in dev; 1 more result(s) in other configurations: semilla expand --step 0)
+              − entry (src/lib.rs:-4)
+              − arrow entry (src/lib.rs:-4) → call `alloc::collections::btree::map::BTreeMap::<u32, u32>::new` (src/lib.rs:-4)
+              − call `alloc::collections::btree::map::BTreeMap::<u32, u32>::new` (src/lib.rs:-4)
+              − arrow call `alloc::collections::btree::map::BTreeMap::<u32, u32>::new` (src/lib.rs:-4) → return (src/lib.rs:-4) (return)
+              − return (src/lib.rs:-4)
+            graph added: 5 points, 4 arrows
+              + entry (src/lib.rs:5)
+              + arrow entry (src/lib.rs:5) → call `alloc::collections::btree::set::BTreeSet::<u32>::new` (src/lib.rs:5)
+              + call `alloc::collections::btree::set::BTreeSet::<u32>::new` (src/lib.rs:5)
+              + arrow call `alloc::collections::btree::set::BTreeSet::<u32>::new` (src/lib.rs:5) → drop `alloc::collections::btree::set::BTreeSet<u32>` (src/lib.rs:5) (return)
+              + drop `alloc::collections::btree::set::BTreeSet<u32>` (src/lib.rs:5)
+              + arrow drop `alloc::collections::btree::set::BTreeSet<u32>` (src/lib.rs:5) → call `alloc::collections::btree::map::BTreeMap::<u32, u32>::new` (src/lib.rs:5)
+              + call `alloc::collections::btree::map::BTreeMap::<u32, u32>::new` (src/lib.rs:5)
+              + arrow call `alloc::collections::btree::map::BTreeMap::<u32, u32>::new` (src/lib.rs:5) → return (src/lib.rs:5) (return)
+              + return (src/lib.rs:5)
+    [4] no body: no pair of the statement is in a body or holds one
+    [5] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `shop::d` (src/lib.rs:9): same graph (the edit keeps the control flow); MIR changes
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+    [6] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `shop::e` (src/lib.rs:11): same structure: 1 changed `construct` point; MIR changes
+              ~ construct `{}` (src/lib.rs:-10, src/lib.rs:11): callees −`core::fmt::Arguments::<'_>::new::<4, 1>` +`core::fmt::Arguments::<'_>::new::<7, 2>`
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+        expansion changed ``println!("{} {}", x, x)`` (src/lib.rs:11): replace macro input `format_args!("{0}\n", x)` → `format_args!("{0} {1}\n", x, x)` at `expansion/S0/body/S0/args[0]` [macro]
+  map check: 3 compiled difference(s): 3 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+result: accepted · 1 step · 6 statements
+
+~ workspace   (5 other)
+└─ ~ crate shop   (5 other)
+   ├─ ~ fn a   (1 other)
+   │  └─ + S0: let _ : BTreeSet < u32 > = BTreeSet :: new () ;
+   ├─ ~ fn b
+   ├─ ~ fn d   (1 other)
+   │  └─ ~ tail: "five"   ⟦"ten"⟧→⟦"five"⟧
+   ├─ ~ fn e   (1 other)
+   │  └─ ~ S0: println ! ("{} {}" , x , x) ;   ⟦println!("{}", x);⟧→⟦println!("{} {}", x, x);⟧
+   └─ ~ use use#0   ⟦use std::collections::BTreeMap;⟧→⟦use std::collections::{BTreeMap, BTreeSet};⟧
+

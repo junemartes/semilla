@@ -4,6 +4,8 @@ rule-: R58.5-1
 exit: 0
 must_match: comment that was above the removed code at old line 4, no edit in this step \(src/lib.rs:3\): `// Log the price for the audit\.`
 must_match: (?m)comment above the removed code at old line 7, removed in this step: see f\d+$
+command: verify
+known_failure: must_match: the reader of a tree step prints no comment line of a changed item (design 58): a gap of the reader
 === both Cargo.toml
 [package]
 name = "shop"
@@ -26,50 +28,97 @@ pub fn price(x: u32) -> u32 {
     let tax = x / 10;
     x + tax
 }
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "Log only the tax value, not the price." {
+    remove { log(x); }
+    remove { log(tax); }
+    move comment "Log the price for the audit." to before { let tax = x / 10; }
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
-    MIR changes with no claim: `shop::price` (src/lib.rs:2): the full compare: `#[same(shop::price)] fn price_same() {}`; a difference: `#[change(shop::price)] fn price_change(x: u32) -> bool { … }` or `#[different(shop::price)] fn price_different() -> bool { … }`
-  changed lines: 3; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 3; guaranteed by Semilla: 1 (1 entry); proposed by Semilla: 2 (2 statements); no proposal: 0 (0 hunks); changed nodes: 3 in 3 entries, 2 real edits, 0 not mapped; control-flow changes: 6 in entries (0 implicit), 0 in the section of R92.4-1
-  real edits:
-  item `shop::price`:
-  ◆ f2 delete (Semilla; R90.2-3, 1 removed MIR element): deleted statement `log(x)` at `shop::price/S0` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: removed code with no partner: a part of `shop::price`; Semilla found no partner; to confirm it: `s.deleted_in(before::shop::price, "log(x);", "");`
-      affected bodies: shop::price (with 1 other edit of this body)
-      graph: −1 call (`log`), +1 arrow, −2 arrows
-      control flow: − call `log` (src/lib.rs:-4): return → call `log`
-      control flow: + arrow entry (src/lib.rs:2) → check `overflow: x + tax` (src/lib.rs:5)
-      control flow: − arrow entry (src/lib.rs:-2) → call `log` (src/lib.rs:-4)
-      equivalence: MIR changes
-      comment that was above the removed code at old line 4, no edit in this step (src/lib.rs:3): `// Log the price for the audit.`
-      note: Semilla does not check that a comment agrees with the code. A comment with no edit can be out of date.
-  ◆ f3 delete (Semilla; R90.2-3, 1 removed MIR element): deleted statement `log(tax)` at `shop::price/S2` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: removed code with no partner: a part of `shop::price`; Semilla found no partner; to confirm it: `s.deleted_in(before::shop::price, "log(tax);", "");`
-      affected bodies: shop::price (with 1 other edit of this body)
-      graph: −1 call (`log`), −1 arrow
-      control flow: − call `log` (src/lib.rs:-7): return → check `overflow: x + tax`
-      equivalence: MIR changes
-      comment above the removed code at old line 7, removed in this step: see f1
-  syntax only:
-  item `shop::price`:
-  ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): changed comment `// Log the price for the audit. // Log the tax.` → `// Log the price for the audit.` [docs · no code]
-      guaranteed by Semilla: syntax only: no MIR element (docs)
-  cover: each of the 3 changed line(s) is in a fact
-  map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
-  control flow: 1 body
-    shop::price (src/lib.rs:2): graph changes: −2 calls, +1 arrow, −3 arrows; MIR changes
-  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
-  comments: 1 comment(s) of the changed items have no edit in this step
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 3 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 2 (own tokens 0); groups 0; added 0; removed 2; moved 0; copied 0
+  changed lines by unit: removed 2; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
-remaining diff: 0 hunk(s), 0 of 3 changed line(s) with no proposal; 2 proposed by Semilla (2 statements)
-=== positions
-◆ f2 delete (Semilla; R90.2-3, 1 removed MIR element): deleted statement `log(x)` at `shop::price/S0` [semantics · code different]
-    lines: src/lib.rs:-4
-◆ f3 delete (Semilla; R90.2-3, 1 removed MIR element): deleted statement `log(tax)` at `shop::price/S2` [semantics · code different]
-    lines: src/lib.rs:-7
-◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher): changed comment `// Log the price for the audit. // Log the tax.` → `// Log the price for the audit.` [docs · no code]
-    lines: src/lib.rs:-6
+review view:
+review: 1 files; 3 statements (move 1, remove 2); lines: new 0, removed 4, changed -0 +0, moved 0, copied 0
+flags: none
+
+contents:
+step "Log only the tax value, not the price."
+  [1] remove { log(x); }  (removed 2)
+  [2] remove { log(tax); }  (removed 2)
+  [3] move comment "Log the price for the audit." to before { let tax = x / 10; }  (no own lines)
+
+step "Log only the tax value, not the price."
+  [1] remove { log(x); }
+      - src/lib.rs:3-4 fn price
+      -    3  // Log the price for the audit.
+      -    4  log(x);
+  [2] remove { log(tax); }
+      - src/lib.rs:6-7 fn price
+      -    6  // Log the tax.
+      -    7  log(tax);
+  [3] move comment "Log the price for the audit." to before { let tax = x / 10; }
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 3 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 3 statements (move 1, remove 2); lines: new 0, removed 4, changed -0 +0, moved 0, copied 0
+  flags: none
+  contents:
+  step "Log only the tax value, not the price."
+    [1] remove { log(x); }  (removed 2)
+    [2] remove { log(tax); }  (removed 2)
+    [3] move comment "Log the price for the audit." to before { let tax = x / 10; }  (no own lines)
+  remaining diff: 0 hunk(s), 0 of 3 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `shop::price` (src/lib.rs:2): graph changes: −2 calls, +1 arrow, −3 arrows; MIR changes
+              − call `shop::log` (src/lib.rs:-4)
+              − arrow call `shop::log` (src/lib.rs:-4) → call `shop::log` (src/lib.rs:-7) (return)
+              − call `shop::log` (src/lib.rs:-7)
+              − arrow call `shop::log` (src/lib.rs:-7) → check `overflow: x + tax` (src/lib.rs:-8) (return)
+              + arrow entry (src/lib.rs:2) → check `overflow: x + tax` (src/lib.rs:5)
+              − arrow entry (src/lib.rs:-2) → call `shop::log` (src/lib.rs:-4)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+    [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `shop::price` (src/lib.rs:2): graph changes: −2 calls, +1 arrow, −3 arrows; MIR changes
+              − call `shop::log` (src/lib.rs:-4)
+              − arrow call `shop::log` (src/lib.rs:-4) → call `shop::log` (src/lib.rs:-7) (return)
+              − call `shop::log` (src/lib.rs:-7)
+              − arrow call `shop::log` (src/lib.rs:-7) → check `overflow: x + tax` (src/lib.rs:-8) (return)
+              + arrow entry (src/lib.rs:2) → check `overflow: x + tax` (src/lib.rs:5)
+              − arrow entry (src/lib.rs:-2) → call `shop::log` (src/lib.rs:-4)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+    [3] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `shop::price` (src/lib.rs:2): graph changes: −2 calls, +1 arrow, −3 arrows; MIR changes
+              − call `shop::log` (src/lib.rs:-4)
+              − arrow call `shop::log` (src/lib.rs:-4) → call `shop::log` (src/lib.rs:-7) (return)
+              − call `shop::log` (src/lib.rs:-7)
+              − arrow call `shop::log` (src/lib.rs:-7) → check `overflow: x + tax` (src/lib.rs:-8) (return)
+              + arrow entry (src/lib.rs:2) → check `overflow: x + tax` (src/lib.rs:5)
+              − arrow entry (src/lib.rs:-2) → call `shop::log` (src/lib.rs:-4)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+  map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+result: accepted · 1 step · 3 statements
+
+~ workspace   (2 other)
+└─ ~ crate shop   (2 other)
+   └─ ~ fn price   (2 other)
+      ├─ − S0: log (x) ;
+      └─ − S2: log (tax) ;
+

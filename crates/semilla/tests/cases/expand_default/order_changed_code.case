@@ -1,9 +1,9 @@
 note: batch 10n2, part A: the negative cases of the order rule with the expansion records: `Debug` prints the fields in order, so its expansion changes and the spotlight stays with the expansion line; `#[repr(C)]` on a second type keeps its spotlight though its derive makes the same code
 rule-: R65.9-1
-must_match: expansion: derived `Debug` of `shop::Item`: expansion changed
+must_match: expansion changed `derive `Debug`` \(shop/src/lib.rs:1\)
 must_match: spotlight: an order change in a type with `#\[repr\]`, a derive, or an attribute macro \(`depot::Marker`, `Debug`\)
 must_match: spotlight: an order change in a type with `#\[repr\]`, a derive, or an attribute macro \(`depot::Marker`\)
-must_not_match: the member order needs no reason
+command: verify
 === both Cargo.toml
 [workspace]
 members = ["shop", "depot"]
@@ -60,47 +60,72 @@ pub struct Packed {
     pub b: u32,
     pub a: u8,
 }
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "The field b comes first in Item and in Packed." {
+    in struct Item { move { pub b: u32 } to before { pub a: u8 } }
+    in struct Packed { move { pub b: u32 } to before { pub a: u8 } }
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
-    MIR changes with no claim: `<shop::Item as core::fmt::Debug>::fmt` (shop/src/lib.rs:1): the full compare: `#[same(<shop::Item as core::fmt::Debug>::fmt)] fn fmt_same() {}`; a difference: `#[change(<shop::Item as core::fmt::Debug>::fmt)] fn fmt_change() -> bool { … }` or `#[different(<shop::Item as core::fmt::Debug>::fmt)] fn fmt_different() -> bool { … }`
-    MIR changes with no claim: `dyn core::fmt::Debug` (no place): no result of the equivalence check; no template: `dyn core::fmt::Debug` is no item of the syntax tree and no definition of the name record (a body that the compiler makes)
-  changed lines: 4; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 4; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 4 (2 statements); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 4 open difference(s) (R119-10); changed nodes: 2 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
-  real edits:
-  item `shop::Item`:
-  ◆ f1 reorder, the order can matter (Semilla; R94.4-3, the MIR of 1 body(ies) reads the order of the fields: `<shop::Item as core::fmt::Debug>::fmt`): member order of `shop::Item`: `a, b` → `b, a` [declaration · code different]
-      proposed by Semilla, not confirmed by the agent: a spotlight: an order change in a type with `#[repr]`, a derive, or an attribute macro (`depot::Marker`, `Debug`): the code that it makes reads the members in order; to confirm it: `s.body_changed(after::shop::Item, "{ pub a: u8, pub b: u32, }", "{ pub b: u32, pub a: u8, }", "");`
-      affected bodies: <shop::Item as core::fmt::Debug>::fmt
-      through: `shop::Item` (1 body)
-      graph: same graph (the edit keeps the control flow)
-      expansion: derived `Debug` of `shop::Item`: expansion changed: changed literal `"a"` → `"b"` at `shop::<Item as ::core::fmt::Debug>::fmt/tail/args[2]` [semantics]; changed expression `self.a` → `self.b` at `shop::<Item as ::core::fmt::Debug>::fmt/tail/args[3]/operand` [semantics]; changed lite… (113 characters more; `semilla expand f1 --step 0` shows the full line) ….b` → `self.a` at `shop::<Item as ::core::fmt::Debug>::fmt/tail/args[5]/operand/operand` [semantics]
-      expanded code: open: it comes from f1, and no fact explains f1: `"a"` → `"b"` in the expanded code of `derive!` at shop/src/lib.rs:1 (R119-10)
-      expanded code: open: it comes from f1, and no fact explains f1: `self  .a` → `self  .b` in the expanded code of `derive!` at shop/src/lib.rs:1 (R119-10)
-      expanded code: open: it comes from f1, and no fact explains f1: `"b"` → `"a"` in the expanded code of `derive!` at shop/src/lib.rs:1 (R119-10)
-      expanded code: … 1 more (semilla expand --macros --step 0)
-      ! spotlight: an order change in a type with `#[repr]`, a derive, or an attribute macro (`depot::Marker`, `Debug`): the code that it makes reads the members in order; the form of its edit confirms it (`to confirm it` on the line of its proposal; a reason is a text and confirms nothing on Rust code, R130-18)
-  item `shop::Packed`:
-  ◆ f2 reorder, the order can matter (Semilla; R94.4-3, a `#[repr]` of the type fixes the layout: the order of the fields is a part of it): member order of `shop::Packed`: `a, b` → `b, a` [declaration · no compare]
-      proposed by Semilla, not confirmed by the agent: a spotlight: an order change in a type with `#[repr]`, a derive, or an attribute macro (`depot::Marker`): the code that it makes reads the members in order; to confirm it: `s.body_changed(after::shop::Packed, "{ pub a: u8, pub b: u32, }", "{ pub b: u32, pub a: u8, }", "");`
-      note: no compare: the MIR bodies do not show each effect of a member order
-      ! spotlight: an order change in a type with `#[repr]`, a derive, or an attribute macro (`depot::Marker`): the code that it makes reads the members in order; the form of its edit confirms it (`to confirm it` on the line of its proposal; a reason is a text and confirms nothing on Rust code, R130-18)
-  cover: each of the 4 changed line(s) is in a fact
-  map check: 1 compiled difference(s): 0 direct, 1 indirect, 0 with no cause in the source; 0 mismatch(es)
-    indirect: `<shop::Item as core::fmt::Debug>::fmt` (shop/src/lib.rs:1): possible cause f1 (the body names a changed symbol; the expansion of a macro call)
-  control flow: 2 bodies
-    <shop::Item as core::fmt::Debug>::fmt (shop/src/lib.rs:1): same graph; no edit in the body; MIR changes; the expansion of derive `Debug` changes (semilla expand shop/src/lib.rs:1 --step 0)
-    dyn core::fmt::Debug (no place): the candidates of a call through `dyn core::fmt::Debug`: +`&u8`, +`u32`, −`&u32`, −`u8`
-  expansions: 1 changed, 3 equal
-    derive `Debug` at `shop::Item` (shop/src/lib.rs:1): expansion changed: `derive Debug` (crate core): changed literal `"a"` → `"b"` at `shop::<Item as ::core::fmt::Debug>::fmt/tail/args[2]` [semantics]; changed expression `self.a` → `self.b` at `shop::<Item as ::core::fmt::Debug>::fmt/tail/args[3]… (179 characters more; `semilla expand --step 0` shows the full line) …as ::core::fmt::Debug>::fmt/tail/args[5]/operand/operand` [semantics]; the input of the call changes
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 2 (own tokens 0); groups 0; added 0; removed 0; moved 2; copied 0
+  changed lines by unit: one to one 4; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 2 statements (move 2); lines: new 0, removed 0, changed -0 +0, moved 2, copied 0
+flags: none
+
+contents:
+step "The field b comes first in Item and in Packed."
+  [1] move { pub b: u32 } to before { pub a: u8 }  (moved 1)
+  [2] move { pub b: u32 } to before { pub a: u8 }  (moved 1)
+
+step "The field b comes first in Item and in Packed."
+  in struct Item
+    [1] move { pub b: u32 } to before { pub a: u8 }
+        moved shop/src/lib.rs:4 struct Item -> shop/src/lib.rs:3 struct Item
+             3  pub b: u32,
+  in struct Packed
+    [2] move { pub b: u32 } to before { pub a: u8 }
+        moved shop/src/lib.rs:11 struct Packed -> shop/src/lib.rs:10 struct Packed
+            10  pub b: u32,
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 2 statements (move 2); lines: new 0, removed 0, changed -0 +0, moved 2, copied 0
+  flags: none
+  contents:
+  step "The field b comes first in Item and in Packed."
+    [1] move { pub b: u32 } to before { pub a: u8 }  (moved 1)
+    [2] move { pub b: u32 } to before { pub a: u8 }  (moved 1)
+  remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `<shop::Item as core::fmt::Debug>::fmt` (shop/src/lib.rs:1): same graph; no edit in the body; MIR changes; the expansion of derive `Debug` changes (semilla expand shop/src/lib.rs:1 --step 0)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+        spotlight: an order change in a type with `#[repr]`, a derive, or an attribute macro (`depot::Marker`, `Debug`): the code that it makes reads the members in order (shop/src/lib.rs:4-4, old shop/src/lib.rs:3-3)
+        expansion changed `derive `Debug`` (shop/src/lib.rs:1): changed literal `"a"` → `"b"` at `shop::<Item as ::core::fmt::Debug>::fmt/tail/args[2]` [semantics]; changed expression `self.a` → `self.b` at `shop::<Item as ::core::fmt::Debug>::fmt/tail/args[3]/operand` [semantics]; changed literal `"b"` → `"a"` at `shop::<Item as ::core::fmt::Debug>::fmt/tail/args[4]` [semantics]; changed expression `self.b` → `self.a` at `shop::<Item as ::core::fmt::Debug>::fmt/tail/args[5]/operand/operand` [semantics]
+    [2] no body: no pair of the statement is in a body or holds one
+        spotlight: an order change in a type with `#[repr]`, a derive, or an attribute macro (`depot::Marker`): the code that it makes reads the members in order (shop/src/lib.rs:11-11, old shop/src/lib.rs:10-10)
+  map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no proposal; 4 proposed by Semilla (2 statements)
-=== positions
-◆ f1 reorder, the order can matter (Semilla; R94.4-3, the MIR of 1 body(ies) reads the order of the fields: `<shop::Item as core::fmt::Debug>::fmt`): member order of `shop::Item`: `a, b` → `b, a` [declaration · code different]
-    lines: shop/src/lib.rs:4, shop/src/lib.rs:-3
-◆ f2 reorder, the order can matter (Semilla; R94.4-3, a `#[repr]` of the type fixes the layout: the order of the fields is a part of it): member order of `shop::Packed`: `a, b` → `b, a` [declaration · no compare]
-    lines: shop/src/lib.rs:11, shop/src/lib.rs:-10
+result: accepted · 1 step · 2 statements
+
+~ workspace   (2 other)
+└─ ~ crate shop   (2 other)
+   ├─ ~ struct Item
+   └─ ~ struct Packed
+

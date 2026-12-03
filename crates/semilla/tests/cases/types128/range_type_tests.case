@@ -1,4 +1,5 @@
 note: design 128 (point 1 of part 4): the range types come from a `macro_rules!`; two fields of `B` change from aliases of them to plain integers; `Formatter` (a generic struct with a bound) reads the fields, and the test functions build a `B` and call it; each body with no edit has an indirect difference with its field entry
+command: verify
 === both Cargo.toml
 [package]
 name = "k"
@@ -131,91 +132,119 @@ mod tests {
         assert_eq!(run(&b), "");
     }
 }
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "Store the hour and the sub-second part as plain integers." {
+    replace { Option<t::Hour> } => { Option<i8> }
+    replace { subsec: Option<t::Nanos> } => { subsec: Option<i32> }
+    replace { v.and_then(t::Nanos::new) } => { v }
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed bodies: 0 equal MIR, 0 explained by claims, 10 MIR changes with no claim
-    MIR changes with no claim: `<k::m::B as core::default::Default>::default` (src/m/mod.rs:11): the full compare: `#[same(<k::m::B as core::default::Default>::default)] fn default_same() {}`; a difference: `#[change(<k::m::B as core::default::Default>::default)] fn default_change() -> bool { … }` or `#[different(<k::m::B as core::default::Default>::default)] fn default_different() -> bool { … }`
-    MIR changes with no claim: `<k::m::B as core::fmt::Debug>::fmt` (src/m/mod.rs:11): the full compare: `#[same(<k::m::B as core::fmt::Debug>::fmt)] fn fmt_same() {}`; a difference: `#[change(<k::m::B as core::fmt::Debug>::fmt)] fn fmt_change() -> bool { … }` or `#[different(<k::m::B as core::fmt::Debug>::fmt)] fn fmt_different() -> bool { … }`
-    MIR changes with no claim: `k::m::B::set_subsec` (src/m/mod.rs:21): a type of the signature changes (the type of `self` changes: `k::m::B`: `hour: Option < t :: Hour >` → `hour: Option < i8 >`, `subsec: Option < t :: Nanos >` → `subsec: Option < i32 >`): `#[same(k::m::B::set_subsec)] fn set_subs… (367 characters more; `semilla expand --step 0` shows the full line) …ange() -> bool { … }` or `#[different(k::m::B::set_subsec)] fn set_subsec_different() -> bool { … }`
-    MIR changes with no claim: `k::m::format::Formatter::<'a, 'b, L>::fmt_hour` (src/m/format.rs:15): the full compare: `#[same(k::m::format::Formatter::fmt_hour)] fn fmt_hour_same() {}`; a difference: `#[change(k::m::format::Formatter::fmt_hour)] fn fmt_hour_change() -> bool { … }` or `#[different(k::m::format::Formatter::fmt_hour)] fn fmt_hour_different() -> bool { … }`
-    MIR changes with no claim: `k::m::format::Formatter::<'a, 'b, L>::fmt_subsec` (src/m/format.rs:9): the full compare: `#[same(k::m::format::Formatter::fmt_subsec)] fn fmt_subsec_same() {}`; a difference: `#[change(k::m::format::Formatter::fmt_subsec)] fn fmt_subsec_change() -> bool { … }` or `#[different(k::m::format::Formatter::fmt_subsec)] fn fmt_subsec_different() -> bool { … }`
-    MIR changes with no claim: `k::m::format::tests::two` (src/m/format.rs:45): no template: test, bench, or example code (the intent crate links the libraries only, design 78)
-    MIR changes with no claim: `<k::t::Ri32<MIN, MAX> as core::fmt::Debug>::fmt` (no place): no result of the equivalence check; the full compare: `#[same(<k::t::Ri32<MIN, MAX> as core::fmt::Debug>::fmt)] fn fmt_same_2() {}`; a difference: `#[change(<k::t::Ri32<MIN, MAX> as core::fmt::Debug>::fmt)] fn fmt_change_2() -> bool { … }` or `#[different(<k::t::Ri32<MIN, MAX> as core::fmt::Debug>::fmt)] fn fmt_different_2() -> bool { … }`
-    MIR changes with no claim: `<k::t::Ri8<MIN, MAX> as core::fmt::Debug>::fmt` (no place): no result of the equivalence check; the full compare: `#[same(<k::t::Ri8<MIN, MAX> as core::fmt::Debug>::fmt)] fn fmt_same_3() {}`; a difference: `#[change(<k::t::Ri8<MIN, MAX> as core::fmt::Debug>::fmt)] fn fmt_change_3() -> bool { … }` or `#[different(<k::t::Ri8<MIN, MAX> as core::fmt::Debug>::fmt)] fn fmt_different_3() -> bool { … }`
-    MIR changes with no claim: `k::t::Ri32::<MIN, MAX>::new` (no place): no result of the equivalence check; no template: `k::t::Ri32::<MIN, MAX>::new` is no item of the syntax tree (a body that the compiler makes)
-    MIR changes with no claim: `dyn core::fmt::Debug` (no place): no result of the equivalence check; no template: `dyn core::fmt::Debug` is no item of the syntax tree and no definition of the name record (a body that the compiler makes)
-  changed lines: 6; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 6; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 6 (3 statements); no proposal: 0 (0 hunks); changed nodes: 3 in 3 entries, 3 real edits, 0 not mapped; control-flow changes: 4 in entries (0 implicit), 16 in the section of R92.4-1
-  real edits:
-  item `k::m::B.hour`:
-  ◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): type of `k::m::B.hour`: `Option<t::Hour>` → `Option<i8>` [declaration · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the data: a field, a variant, or the members of a type change; Semilla does not derive the relation of the old and the new values; to confirm it: `s.new_construct("k::m::B.hour", "type of 'k::m::B.hour': 'Option<t::Hour>' → 'Option<i8>'", "");`
-      affected bodies: <k::m::B as core::default::Default>::default, <k::m::B as core::fmt::Debug>::fmt, k::m::B::set_subsec, k::m::format::Formatter::fmt_hour, k::m::format::Formatter::fmt_subsec, k::m::format::tests::two (the same list for f1, f2)
-      through: `k::m::B` (6 bodies), `k::m::B.hour` (4 bodies)
-      graph: no graph change of its own
-      control flow: the candidates of a call through `dyn core::fmt::Debug`: +`core::option::Option<i32>`, +`core::option::Option<i8>`, −`core::option::Option<k::t::Ri32<0, 999999999>>`, −`core::option::Option<k::t::Ri8<0, 23>>` (the same line for f2)
-      docs of `k::m::B`, no edit in this step (src/m/mod.rs:10): `/// The parts of a time — each one optional.`
-      docs of `k::m::B.hour`, no edit in this step (src/m/mod.rs:13): `/// The hour.`
-      note: Semilla does not check that a comment agrees with the code. A comment with no edit can be out of date.
-  item `k::m::B.subsec`:
-  ◆ f2 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): type of `k::m::B.subsec`: `Option<t::Nanos>` → `Option<i32>` [declaration · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the data: a field, a variant, or the members of a type change; Semilla does not derive the relation of the old and the new values; to confirm it: `s.new_construct("k::m::B.subsec", "type of 'k::m::B.subsec': 'Option<t::Nanos>' → 'Option<i32>'", "");`
-      affected bodies: the same list as f1
-      through: `k::m::B` (6 bodies), `k::m::B.subsec` (5 bodies)
-      graph: no graph change of its own
-      control flow: the same line as f1
-      docs of `k::m::B.subsec`, no edit in this step (src/m/mod.rs:15): `/// The sub-second part — in nanoseconds.`
-  item `k::m::B::set_subsec`:
-  ◆ f3 replace (Semilla; R90.2-2, 2 changed MIR elements): changed expression `v.and_then(t::Nanos::new)` → `v` at `k::m::B::set_subsec/S0/rhs` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 1 point(s) go away (graph: −1 call (`Option::<i32>::and_then::<Ri32<0, 999999999>, fn(i32) -> Option<Ri32<0, 999999999>> {Ri32::<0, 999999999>::new}>`), +1 arrow, −2 arrows); to confirm it: `s.rewritten_in(after::k::m::B::set_subsec, |v: Option<i32>| v.and_then(t::Nanos::new), |v: Option<i32>| v, "");`
-      affected bodies: k::m::B::set_subsec
-      graph: −1 call (`Option::<i32>::and_then::<Ri32<0, 999999999>, fn(i32) -> Option<Ri32<0, 999999999>> {Ri32::<0, 999999999>::new}>`), +1 arrow, −2 arrows
-      control flow: − call `Option::<i32>::and_then::<Ri32<0, 999999999>, fn(i32) -> Option<Ri32<0, 999999999>> {Ri32::<0, 999999999>::new}>` (src/m/mod.rs:-22): return → return
-      control flow: + arrow entry (src/m/mod.rs:21) → return (src/m/mod.rs:23)
-      control flow: − arrow entry (src/m/mod.rs:-21) → call `Option::<i32>::and_then::<Ri32<0, 999999999>, fn(i32) -> Option<Ri32<0, 999999999>> {Ri32::<0, 999999999>::new}>` (src/m/mod.rs:-22)
-      control flow: − instance Ri32::<0, 999999999>::new
-      equivalence: MIR changes
-  compiled code that changes with no edit:
-  body `<k::m::B as core::default::Default>::default` (src/m/mod.rs:11): graph: +2 calls, −2 calls, +3 arrows, −3 arrows (no entry: no changed node, R98.4-1); the compiled code of the body is in the list of f1, f2
-      control flow: + call `<Option<i8> as Default>::default` (src/m/mod.rs:11): return → call `<Option<i32> as Default>::default`
-      control flow: + call `<Option<i32> as Default>::default` (src/m/mod.rs:11): return → call `<u8 as Default>::default`
-      control flow: − call `<Option<Ri8<0, 23>> as Default>::default` (src/m/mod.rs:-11): return → call `<Option<Ri32<0, 999999999>> as Default>::default`
-  body `k::m::format::Formatter::<'a, 'b, L>::fmt_hour` (src/m/format.rs:15): graph: 1 changed call target (`Option::<Ri8<0, 23>>::ok_or::<E>` → `Option::<i8>::ok_or::<E>`), 1 changed `try` point (`self.tm.hour.ok_or(E::NeedsTime)?`), 1 changed `construct` point (`{h:?}`, implicit) (no entry: no changed node, R98.4-1)
-      control flow: ~ call `Option::<Ri8<0, 23>>::ok_or::<E>` → `Option::<i8>::ok_or::<E>` (src/m/format.rs:-16, src/m/format.rs:16)
-      control flow: ~ try `self.tm.hour.ok_or(E::NeedsTime)?` (src/m/format.rs:-16, src/m/format.rs:16): callees −`<Result<Ri8<0, 23>, E> as Try>::branch` +`<Result<i8, E> as Try>::branch`
-      control flow: ~ construct `{h:?}` (src/m/format.rs:-17, src/m/format.rs:17): callees −`Argument::<'_>::new_debug::<Ri8<0, 23>>` +`Argument::<'_>::new_debug::<i8>`
-  body `k::m::format::Formatter::<'a, 'b, L>::fmt_subsec` (src/m/format.rs:9): graph: 1 changed call target (`Option::<Ri32<0, 999999999>>::ok_or::<E>` → `Option::<i32>::ok_or::<E>`), 1 changed `try` point (`self.tm.subsec.ok_or(E::NeedsTime)?`), 1 changed `construct` point (`{v:?}`, implicit) (no entry: no changed node, R98.4-1)
-      control flow: ~ call `Option::<Ri32<0, 999999999>>::ok_or::<E>` → `Option::<i32>::ok_or::<E>` (src/m/format.rs:-10, src/m/format.rs:10)
-      control flow: ~ try `self.tm.subsec.ok_or(E::NeedsTime)?` (src/m/format.rs:-10, src/m/format.rs:10): callees −`<Result<Ri32<0, 999999999>, E> as Try>::branch` +`<Result<i32, E> as Try>::branch`
-      control flow: ~ construct `{v:?}` (src/m/format.rs:-11, src/m/format.rs:11): callees −`Argument::<'_>::new_debug::<Ri32<0, 999999999>>` +`Argument::<'_>::new_debug::<i32>`
-  cover: each of the 6 changed line(s) is in a fact
-  map check: 6 compiled difference(s): 1 direct, 5 indirect, 0 with no cause in the source; 0 mismatch(es)
-    indirect: `<k::m::B as core::default::Default>::default` (src/m/mod.rs:11): possible cause f1, f2 (the body names a changed symbol)
-    indirect: `<k::m::B as core::fmt::Debug>::fmt` (src/m/mod.rs:11): possible cause f1, f2 (the body names a changed symbol)
-    indirect: `k::m::format::Formatter::<'a, 'b, L>::fmt_hour` (src/m/format.rs:15): possible cause f1 (the body names a changed symbol)
-    … 2 more indirect (semilla expand --step 0)
-  control flow: 10 bodies
-    <k::m::B as core::default::Default>::default (src/m/mod.rs:11): graph changes: +2 calls, −2 calls, +3 arrows, −3 arrows; no edit in the body; MIR changes
-    <k::m::B as core::fmt::Debug>::fmt (src/m/mod.rs:11): same graph; no edit in the body; MIR changes
-    k::m::B::set_subsec (src/m/mod.rs:21): graph changes: −1 call, +1 arrow, −2 arrows; MIR changes
-    k::m::format::Formatter::<'a, 'b, L>::fmt_hour (src/m/format.rs:15): same structure: 1 changed call target, 1 changed `construct` point, 1 changed `try` point; no edit in the body; MIR changes
-    k::m::format::Formatter::<'a, 'b, L>::fmt_subsec (src/m/format.rs:9): same structure: 1 changed call target, 1 changed `construct` point, 1 changed `try` point; no edit in the body; MIR changes
-    k::m::format::tests::two (src/m/format.rs:45): same graph; no edit in the body; MIR changes
-    <k::t::Ri32<MIN, MAX> as core::fmt::Debug>::fmt (no place): − instance <k::t::Ri32<0, 999999999> as core::fmt::Debug>::fmt
-    <k::t::Ri8<MIN, MAX> as core::fmt::Debug>::fmt (no place): − instance <k::t::Ri8<0, 23> as core::fmt::Debug>::fmt
-    k::t::Ri32::<MIN, MAX>::new (no place): − instance Ri32::<0, 999999999>::new
-    dyn core::fmt::Debug (no place): the candidates of a call through `dyn core::fmt::Debug`: +`core::option::Option<i32>`, +`core::option::Option<i8>`, −`core::option::Option<k::t::Ri32<0, 999999999>>`, −`core::option::Option<k::t::Ri8<0, 23>>`
-  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
-  comments: 3 comment(s) of the changed items have no edit in this step
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 3 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 6 (own tokens 3); groups 0; added 0; removed 0; moved 0; copied 0
+  changed lines by unit: one to one 6; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
-remaining diff: 0 hunk(s), 0 of 6 changed line(s) with no proposal; 6 proposed by Semilla (3 statements)
-=== positions
-◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): type of `k::m::B.hour`: `Option<t::Hour>` → `Option<i8>` [declaration · code different]
-    lines: src/m/mod.rs:14, src/m/mod.rs:-14
-◆ f2 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): type of `k::m::B.subsec`: `Option<t::Nanos>` → `Option<i32>` [declaration · code different]
-    lines: src/m/mod.rs:16, src/m/mod.rs:-16
-◆ f3 replace (Semilla; R90.2-2, 2 changed MIR elements): changed expression `v.and_then(t::Nanos::new)` → `v` at `k::m::B::set_subsec/S0/rhs` [semantics · code different]
-    lines: src/m/mod.rs:22, src/m/mod.rs:-22
+review view:
+review: 1 files; 3 statements (replace 3); lines: new 0, removed 0, changed -3 +3, moved 0, copied 0
+flags: none
+
+contents:
+step "Store the hour and the sub-second part as plain integers."
+  [1] replace { Option<t::Hour> } => { Option<i8> }  (changed -1 +1)
+  [2] replace { subsec: Option<t::Nanos> } => { subsec: Option<i32> }  (changed -1 +1)
+  [3] replace { v.and_then(t::Nanos::new) } => { v }  (changed -1 +1)
+
+step "Store the hour and the sub-second part as plain integers."
+  [1] replace { Option<t::Hour> } => { Option<i8> }
+      src/m/mod.rs:13-14 -> 13-14 struct B
+          13  /// The hour.
+      -   14  hour: Option<t::Hour>,
+      +   14  hour: Option<i8>,
+  [2] replace { subsec: Option<t::Nanos> } => { subsec: Option<i32> }
+      src/m/mod.rs:15-16 -> 15-16 struct B
+          15  /// The sub-second part — in nanoseconds.
+      -   16  subsec: Option<t::Nanos>,
+      +   16  subsec: Option<i32>,
+  [3] replace { v.and_then(t::Nanos::new) } => { v }
+      src/m/mod.rs:22 -> 22 impl B > fn set_subsec
+      -   22  self.subsec = v.and_then(t::Nanos::new);
+      +   22  self.subsec = v;
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 3 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 3 statements (replace 3); lines: new 0, removed 0, changed -3 +3, moved 0, copied 0
+  flags: none
+  contents:
+  step "Store the hour and the sub-second part as plain integers."
+    [1] replace { Option<t::Hour> } => { Option<i8> }  (changed -1 +1)
+    [2] replace { subsec: Option<t::Nanos> } => { subsec: Option<i32> }  (changed -1 +1)
+    [3] replace { v.and_then(t::Nanos::new) } => { v }  (changed -1 +1)
+  remaining diff: 0 hunk(s), 0 of 6 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 2 bodies: 0 with equal compiled code, 2 with a compiled difference
+        differs: `<k::m::B as core::default::Default>::default` (src/m/mod.rs:11): graph changes: +2 calls, −2 calls, +3 arrows, −3 arrows; no edit in the body; MIR changes
+              + call `<core::option::Option<i8> as core::default::Default>::default` (src/m/mod.rs:11)
+              + arrow call `<core::option::Option<i8> as core::default::Default>::default` (src/m/mod.rs:11) → call `<core::option::Option<i32> as core::default::Default>::default` (src/m/mod.rs:11) (return)
+              + call `<core::option::Option<i32> as core::default::Default>::default` (src/m/mod.rs:11)
+              + arrow call `<core::option::Option<i32> as core::default::Default>::default` (src/m/mod.rs:11) → call `<u8 as core::default::Default>::default` (src/m/mod.rs:11) (return)
+              − call `<core::option::Option<k::t::Ri8<0, 23>> as core::default::Default>::default` (src/m/mod.rs:-11)
+              − arrow call `<core::option::Option<k::t::Ri8<0, 23>> as core::default::Default>::default` (src/m/mod.rs:-11) → call `<core::option::Option<k::t::Ri32<0, 999999999>> as core::default::Default>::default` (src/m/mod.rs:-11) (return)
+              − call `<core::option::Option<k::t::Ri32<0, 999999999>> as core::default::Default>::default` (src/m/mod.rs:-11)
+              − arrow call `<core::option::Option<k::t::Ri32<0, 999999999>> as core::default::Default>::default` (src/m/mod.rs:-11) → call `<u8 as core::default::Default>::default` (src/m/mod.rs:-11) (return)
+              + arrow entry (src/m/mod.rs:11) → call `<core::option::Option<i8> as core::default::Default>::default` (src/m/mod.rs:11)
+              − arrow entry (src/m/mod.rs:-11) → call `<core::option::Option<k::t::Ri8<0, 23>> as core::default::Default>::default` (src/m/mod.rs:-11)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+        differs: `<k::m::B as core::fmt::Debug>::fmt` (src/m/mod.rs:11): same graph; no edit in the body; MIR changes
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+    [2] 2 bodies: 0 with equal compiled code, 2 with a compiled difference
+        differs: `<k::m::B as core::default::Default>::default` (src/m/mod.rs:11): graph changes: +2 calls, −2 calls, +3 arrows, −3 arrows; no edit in the body; MIR changes
+              + call `<core::option::Option<i8> as core::default::Default>::default` (src/m/mod.rs:11)
+              + arrow call `<core::option::Option<i8> as core::default::Default>::default` (src/m/mod.rs:11) → call `<core::option::Option<i32> as core::default::Default>::default` (src/m/mod.rs:11) (return)
+              + call `<core::option::Option<i32> as core::default::Default>::default` (src/m/mod.rs:11)
+              + arrow call `<core::option::Option<i32> as core::default::Default>::default` (src/m/mod.rs:11) → call `<u8 as core::default::Default>::default` (src/m/mod.rs:11) (return)
+              − call `<core::option::Option<k::t::Ri8<0, 23>> as core::default::Default>::default` (src/m/mod.rs:-11)
+              − arrow call `<core::option::Option<k::t::Ri8<0, 23>> as core::default::Default>::default` (src/m/mod.rs:-11) → call `<core::option::Option<k::t::Ri32<0, 999999999>> as core::default::Default>::default` (src/m/mod.rs:-11) (return)
+              − call `<core::option::Option<k::t::Ri32<0, 999999999>> as core::default::Default>::default` (src/m/mod.rs:-11)
+              − arrow call `<core::option::Option<k::t::Ri32<0, 999999999>> as core::default::Default>::default` (src/m/mod.rs:-11) → call `<u8 as core::default::Default>::default` (src/m/mod.rs:-11) (return)
+              + arrow entry (src/m/mod.rs:11) → call `<core::option::Option<i8> as core::default::Default>::default` (src/m/mod.rs:11)
+              − arrow entry (src/m/mod.rs:-11) → call `<core::option::Option<k::t::Ri8<0, 23>> as core::default::Default>::default` (src/m/mod.rs:-11)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+        differs: `<k::m::B as core::fmt::Debug>::fmt` (src/m/mod.rs:11): same graph; no edit in the body; MIR changes
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+    [3] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `k::m::B::set_subsec` (src/m/mod.rs:21): graph changes: −1 call, +1 arrow, −2 arrows; MIR changes
+              − call `core::option::Option::<i32>::and_then::<k::t::Ri32<0, 999999999>, fn(i32) -> core::option::Option<k::t::Ri32<0, 999999999>> {k::t::Ri32::<0, 999999999>::new}>` (src/m/mod.rs:-22)
+              − arrow call `core::option::Option::<i32>::and_then::<k::t::Ri32<0, 999999999>, fn(i32) -> core::option::Option<k::t::Ri32<0, 999999999>> {k::t::Ri32::<0, 999999999>::new}>` (src/m/mod.rs:-22) → return (src/m/mod.rs:-23) (return)
+              + arrow entry (src/m/mod.rs:21) → return (src/m/mod.rs:23)
+              − arrow entry (src/m/mod.rs:-21) → call `core::option::Option::<i32>::and_then::<k::t::Ri32<0, 999999999>, fn(i32) -> core::option::Option<k::t::Ri32<0, 999999999>> {k::t::Ri32::<0, 999999999>::new}>` (src/m/mod.rs:-22)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+  map check: 6 compiled difference(s): 3 in a statement, 3 indirect, 0 with no cause in the source; 0 mismatch(es)
+    indirect: `k::m::format::Formatter::<'a, 'b, L>::fmt_hour` (src/m/format.rs:15): possible cause [1], [2] (the body names a changed symbol); same structure: 1 changed call target, 1 changed `construct` point, 1 changed `try` point; no edit in the body; MIR changes
+    indirect: `k::m::format::Formatter::<'a, 'b, L>::fmt_subsec` (src/m/format.rs:9): possible cause [1], [2] (the body names a changed symbol); same structure: 1 changed call target, 1 changed `construct` point, 1 changed `try` point; no edit in the body; MIR changes
+    indirect: `k::m::format::tests::two` (src/m/format.rs:45): possible cause [1], [2] (the body names a changed symbol); same graph; no edit in the body; MIR changes
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+result: accepted · 1 step · 3 statements
+
+~ workspace   (3 other)
+└─ ~ crate k   (3 other)
+   └─ ~ mod m   (3 other)
+      ├─ ~ field B.hour
+      ├─ ~ field B.subsec
+      └─ ~ struct B   (1 other)
+         └─ ~ fn set_subsec   (1 other)
+            └─ ~ S0: self . subsec = v ;   (1 other)
+               └─ ~ rhs: v   ⟦v.and_then(t::Nanos::new)⟧→⟦v⟧
+

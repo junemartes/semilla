@@ -1,4 +1,5 @@
 note: R124-3, positive: the table constant `TABLE` and the static `NAMES` change their data; each body that reads them gets its class (indirect, with the entry of the item); `name` reads the static with an equal MIR text and a changed value: the equal-MIR check finds a change, so it is a compiled difference and the count line of the map check agrees with the bodies that show "MIR changes"
+command: verify
 === both Cargo.toml
 [package]
 name = "k"
@@ -116,70 +117,76 @@ mod tests {
         assert_eq!(super::twice(0), 2);
     }
 }
+=== new .semilla/intent/step.intent
+step "Change the last value of TABLE and the second name of NAMES." {
+    replace { 3, 4 } => { 3, 5 }
+    replace { "b" } => { "c" }
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed bodies: 0 equal MIR, 0 explained by claims, 9 MIR changes with no claim
-    MIR changes with no claim: `k::NAMES` (src/lib.rs:3): the full compare: `#[same(k::NAMES)] fn names_same() {}`; a difference: `#[change(k::NAMES)] fn names_change() -> bool { … }` or `#[different(k::NAMES)] fn names_different() -> bool { … }`
-    MIR changes with no claim: `k::TABLE` (src/lib.rs:1): the full compare: `#[same(k::TABLE)] fn table_same() {}`; a difference: `#[change(k::TABLE)] fn table_change() -> bool { … }` or `#[different(k::TABLE)] fn table_different() -> bool { … }`
-    MIR changes with no claim: `k::by_closure::{closure#0} |index: usize| TABLE[index % 4]` (src/lib.rs:35): the full compare: `#[same(k::by_closure)] fn by_closure_same() {}`; a difference: `#[change(k::by_closure)] fn by_closure_change(at: usize) -> bool { … }` or `#[different(k::by_closure)] fn by_closure_different() -> bool { … }`
-    MIR changes with no claim: `k::look` (src/lib.rs:5): the full compare: `#[same(k::look)] fn look_same() {}`; a difference: `#[change(k::look)] fn look_change(at: usize) -> bool { … }` or `#[different(k::look)] fn look_different() -> bool { … }`
-    MIR changes with no claim: `k::look_inline` (src/lib.rs:26): the full compare: `#[same(k::look_inline)] fn look_inline_same() {}`; a difference: `#[change(k::look_inline)] fn look_inline_change(at: usize) -> bool { … }` or `#[different(k::look_inline)] fn look_inline_different() -> bool { … }`
-    MIR changes with no claim: `k::name` (src/lib.rs:39): the same MIR text; a constant that it names changes or has no value to compare: `k::NAMES`; the full compare: `#[same(k::name)] fn name_same() {}`; a difference: `#[change(k::name)] fn name_change(at: usize) -> bool { … }` or `#[different(k::name)] fn name_different() -> bool { … }`
-    MIR changes with no claim: `k::pick` (src/lib.rs:17): the full compare: `#[same(k::pick)] fn pick_same() {}`; a difference: `#[change(k::pick)] fn pick_change() -> bool { … }` or `#[different(k::pick)] fn pick_different() -> bool { … }`
-    MIR changes with no claim: `k::sum` (src/lib.rs:9): the full compare: `#[same(k::sum)] fn sum_same() {}`; a difference: `#[change(k::sum)] fn sum_change() -> bool { … }` or `#[different(k::sum)] fn sum_different() -> bool { … }`
-    MIR changes with no claim: `k::tests::first` (src/lib.rs:46): no template: test, bench, or example code (the intent crate links the libraries only, design 78)
-  changed lines: 4; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 4; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 4 (2 statements); no proposal: 0 (0 hunks); changed nodes: 2 in 3 entries, 2 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
-  real edits:
-  item `k::NAMES`:
-  ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): value of `k::NAMES` changed: ["a", "b"] → ["a", "c"] (the public API can change: a different crate can use the item) [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.head_changed(after::k::NAMES, "pub static NAMES: [&str; 2] = [\"a\", \"b\"];", "pub static NAMES: [&str; 2] = [\"a\", \"c\"];", "");`
-      affected bodies: k::NAMES, k::name
-      through: `k::NAMES` (1 body)
-      graph: same graph (the edit keeps the control flow)
-      equivalence: MIR changes
-      ! public API: the compare does not cover the code of a different crate
-  item `k::TABLE`:
-  ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): value of `k::TABLE` changed: [1, 2, 3, 4] → [1, 2, 3, 5] (the public API can change: a different crate can use the item) [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.head_changed(after::k::TABLE, "pub const TABLE: [u8; 4] = [1, 2, 3, 4];", "pub const TABLE: [u8; 4] = [1, 2, 3, 5];", "");`
-      affected bodies: k::TABLE, k::by_closure, k::look, k::look_inline, k::pick, k::sum, k::tests::first
-      through: `k::TABLE` (6 bodies)
-      graph: same graph (the edit keeps the control flow)
-      equivalence: MIR changes
-      ! public API: the compare does not cover the code of a different crate
-  compiled code that changes with no edit:
-  item `k::tests::first`:
-  ◆ f3 replace (Semilla; R92.4-1, no node and no changed line of its own): the compiled code of `k::tests::first` changes with no edit at its place: `assert_eq!(super::TABLE[0], 1)` [indirect · code different]
-      proposed by Semilla, not confirmed by the agent: compiled code that changes with no edit at its place: no changed line of its own (R92.4-1)
-      affected bodies: k::tests::first
-      graph: same graph (the edit keeps the control flow)
-      note: lines 47; the cause: a changed definition that the body uses (f2); the step changes no other input of the body
-  cover: each of the 4 changed line(s) is in a fact
-  map check: 9 compiled difference(s): 2 direct, 7 indirect, 0 with no cause in the source; 0 mismatch(es)
-    indirect: `k::by_closure::{closure#0}` (src/lib.rs:35): possible cause f2 (the body names a changed symbol; an edit of the item that defines it)
-    indirect: `k::look` (src/lib.rs:5): possible cause f2 (the body names a changed symbol)
-    indirect: `k::look_inline` (src/lib.rs:26): possible cause f2 (the body names a changed symbol)
-    … 4 more indirect (semilla expand --step 0)
-  control flow: 9 bodies
-    k::NAMES (src/lib.rs:3): same graph (the edit keeps the control flow); MIR changes
-    k::TABLE (src/lib.rs:1): same graph (the edit keeps the control flow); MIR changes
-    k::by_closure::{closure#0} |index: usize| TABLE[index % 4] (src/lib.rs:35): same graph; no edit in the body; MIR changes
-    k::look (src/lib.rs:5): same graph; no edit in the body; MIR changes
-    k::look_inline (src/lib.rs:26): same graph; no edit in the body; MIR changes
-    k::name (src/lib.rs:39): same graph; reads a changed constant: `k::NAMES` (value #32595556b7929a58 → value #b3d570c35939cadf); MIR changes (the same MIR text; a constant that it names changes or has no value to compare: `k::NAMES`)
-    k::pick (src/lib.rs:17): same graph; no edit in the body; MIR changes
-    k::sum (src/lib.rs:9): same graph; no edit in the body; MIR changes
-    k::tests::first (src/lib.rs:46): same graph; no edit in the body; MIR changes
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 2 (own tokens 2); groups 0; added 0; removed 0; moved 0; copied 0
+  changed lines by unit: one to one 4; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 2 statements (replace 2); lines: new 0, removed 0, changed -2 +2, moved 0, copied 0
+flags: none
+
+contents:
+step "Change the last value of TABLE and the second name of NAMES."
+  [1] replace { 3, 4 } => { 3, 5 }  (changed -1 +1)
+  [2] replace { "b" } => { "c" }  (changed -1 +1)
+
+step "Change the last value of TABLE and the second name of NAMES."
+  [1] replace { 3, 4 } => { 3, 5 }
+      src/lib.rs:1 -> 1 const TABLE
+      -    1  pub const TABLE: [u8; 4] = [1, 2, 3, 4];
+      +    1  pub const TABLE: [u8; 4] = [1, 2, 3, 5];
+  [2] replace { "b" } => { "c" }
+      src/lib.rs:3 -> 3 static NAMES
+      -    3  pub static NAMES: [&str; 2] = ["a", "b"];
+      +    3  pub static NAMES: [&str; 2] = ["a", "c"];
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 2 statements (replace 2); lines: new 0, removed 0, changed -2 +2, moved 0, copied 0
+  flags: none
+  contents:
+  step "Change the last value of TABLE and the second name of NAMES."
+    [1] replace { 3, 4 } => { 3, 5 }  (changed -1 +1)
+    [2] replace { "b" } => { "c" }  (changed -1 +1)
+  remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `k::TABLE` (src/lib.rs:1): same graph (the edit keeps the control flow); MIR changes
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+    [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `k::NAMES` (src/lib.rs:3): same graph (the edit keeps the control flow); MIR changes
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+  map check: 9 compiled difference(s): 2 in a statement, 7 indirect, 0 with no cause in the source; 0 mismatch(es)
+    indirect: `k::by_closure::{closure#0}` (src/lib.rs:35): possible cause [1] (the body names a changed symbol; an edit of the item that defines it)
+    indirect: `k::look` (src/lib.rs:5): possible cause [1] (the body names a changed symbol); same graph; no edit in the body; MIR changes
+    indirect: `k::look_inline` (src/lib.rs:26): possible cause [1] (the body names a changed symbol); same graph; no edit in the body; MIR changes
+    indirect: `k::name` (src/lib.rs:39): possible cause [2] (the body names a changed symbol); same graph; reads a changed constant: `k::NAMES` (value #32595556b7929a58 → value #b3d570c35939cadf); MIR changes (the same MIR text; a constant that it names changes or has no value to compare: `k::NAMES`)
+    indirect: `k::pick` (src/lib.rs:17): possible cause [1] (the body names a changed symbol); same graph; no edit in the body; MIR changes
+    indirect: `k::sum` (src/lib.rs:9): possible cause [1] (the body names a changed symbol); same graph; no edit in the body; MIR changes
+    indirect: `k::tests::first` (src/lib.rs:46): possible cause [1] (the body names a changed symbol); same graph; no edit in the body; MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no proposal; 4 proposed by Semilla (2 statements)
-=== positions
-◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): value of `k::NAMES` changed: ["a", "b"] → ["a", "c"] (the public API can change: a different crate can use the item) [semantics · code different]
-    lines: src/lib.rs:3, src/lib.rs:-3
-◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): value of `k::TABLE` changed: [1, 2, 3, 4] → [1, 2, 3, 5] (the public API can change: a different crate can use the item) [semantics · code different]
-    lines: src/lib.rs:1, src/lib.rs:-1
-◆ f3 replace (Semilla; R92.4-1, no node and no changed line of its own): the compiled code of `k::tests::first` changes with no edit at its place: `assert_eq!(super::TABLE[0], 1)` [indirect · code different]
-    no position
+result: accepted · 1 step · 2 statements
+
+~ workspace   (2 other)
+└─ ~ crate k   (2 other)
+   ├─ ~ static NAMES
+   └─ ~ const TABLE
+

@@ -1,6 +1,7 @@
 note: the walk stops at its depth limit and tells the count of the callers that it did not check; no such caller gets a result
 note: design 84: the step has no lines of the walk of the callers (R61.10-6 and R61.10-7 are removed); the case keeps the equal-MIR check of the bodies
 must_not_match: reached bodies
+command: verify
 === both Cargo.toml
 [package]
 name = "shop"
@@ -36,29 +37,62 @@ pub fn c3(k: u8) -> u32 { c2(k).wrapping_add(1) }
 pub fn c4(k: u8) -> u32 { c3(k).wrapping_add(1) }
 pub fn c5(k: u8) -> u32 { c4(k).wrapping_add(1) }
 pub fn c6(k: u8) -> u32 { c5(k).wrapping_add(1) }
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "Give the tier 1 the value 5." {
+    replace { 1 => 4 } => { 1 => 5 }
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
-    MIR changes with no claim: `shop::tier` (src/lib.rs:1): the full compare: `#[same(shop::tier)] fn tier_same() {}`; a difference: `#[change(shop::tier)] fn tier_change(k: u8) -> bool { … }` or `#[different(shop::tier)] fn tier_different() -> bool { … }`
-  changed lines: 2; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
-  real edits:
-  item `shop::tier`:
-  ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `4` → `5` at `shop::tier/S0/arm[1].body` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.rewritten_in(after::shop::tier, || 4, || 5, "");`
-      affected bodies: shop::tier
-      graph: same graph (the edit keeps the control flow)
-      equivalence: MIR changes
-  cover: each of the 2 changed line(s) is in a fact
-  map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
-  control flow: 1 body
-    shop::tier (src/lib.rs:1): same graph (the edit keeps the control flow); MIR changes
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 3 (own tokens 1); groups 0; added 0; removed 0; moved 0; copied 0
+  changed lines by unit: one to one 2; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 1 statements (replace 1); lines: new 0, removed 0, changed -1 +1, moved 0, copied 0
+flags: none
+
+contents:
+step "Give the tier 1 the value 5."
+  [1] replace { 1 => 4 } => { 1 => 5 }  (changed -1 +1)
+
+step "Give the tier 1 the value 5."
+  [1] replace { 1 => 4 } => { 1 => 5 }
+      src/lib.rs:4 -> 4 fn tier
+      -    4  1 => 4,
+      +    4  1 => 5,
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 1 statements (replace 1); lines: new 0, removed 0, changed -1 +1, moved 0, copied 0
+  flags: none
+  contents:
+  step "Give the tier 1 the value 5."
+    [1] replace { 1 => 4 } => { 1 => 5 }  (changed -1 +1)
+  remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `shop::tier` (src/lib.rs:1): same graph (the edit keeps the control flow); MIR changes
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+  map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 2 proposed by Semilla (1 statement)
-=== positions
-◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `4` → `5` at `shop::tier/S0/arm[1].body` [semantics · code different]
-    lines: src/lib.rs:4, src/lib.rs:-4
+result: accepted · 1 step · 1 statement
+
+~ workspace   (1 other)
+└─ ~ crate shop   (1 other)
+   └─ ~ fn tier   (1 other)
+      └─ ~ S0: match k { 0 => 2 , 1 => 5 , _ => 8 }   (1 other)
+         └─ ~ arm[1].body: 5   ⟦4⟧→⟦5⟧
+

@@ -1,4 +1,5 @@
 note: design 128 (R128-6): a generic function gives the function item `T::area` to `Iterator::map` of the standard library
+command: verify
 === both Cargo.toml
 [package]
 name = "k"
@@ -64,44 +65,87 @@ pub fn plain(x: u32) -> u32 {
     let second = side(x);
     second
 }
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "The fn side adds 2. The callers name their local second." {
+    replace { x.wrapping_add(1) } => { x.wrapping_add(2) }
+    rename first => second
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed bodies: 0 equal MIR, 0 explained by claims, 3 MIR changes with no claim
-    MIR changes with no claim: `k::plain` (src/lib.rs:26): the same MIR text; a changed callee: `k::side`; the full compare: `#[same(k::plain)] fn plain_same() {}`; a difference: `#[change(k::plain)] fn plain_change(x: u32) -> bool { … }` or `#[different(k::plain)] fn plain_different() -> bool { … }`
-    MIR changes with no claim: `k::report` (src/lib.rs:21): the same MIR text; a changed callee: `<k::Square as k::Shape>::area`, `k::total`; the way of a changed callee to a changed body: `<k::Square as k::Shape>::area → k::side`, `k::total → <k::Square as k::Shape>::area → k::side`; the full compa… (148 characters more; `semilla expand --step 0` shows the full line) …&[after::k::Square]) -> bool { … }` or `#[different(k::report)] fn report_different() -> bool { … }`
-    MIR changes with no claim: `k::side` (src/lib.rs:7): the full compare: `#[same(k::side)] fn side_same() {}`; a difference: `#[change(k::side)] fn side_change(x: u32) -> bool { … }` or `#[different(k::side)] fn side_different() -> bool { … }`
-  changed lines: 10; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 10; guaranteed by Semilla: 8 (1 entry); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); changed nodes: 5 in 2 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
-  real edits:
-  item `k::side`:
-  ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `1` → `2` at `k::side/tail/args[0]` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.rewritten_in(after::k::side, || 1, || 2, "");`
-      affected bodies: k::side
-      graph: same graph (the edit keeps the control flow)
-      equivalence: MIR changes
-  transformations:
-  item `k::plain`:
-  ◆ f1 same code (Semilla; R90.2-1, the edit keeps the MIR text; a body of the entry changes through a definition that its text names (its `equivalence:` line); 4 nodes): 2 bodies: renamed local `first` → `second` [rename · code equal]
-      guaranteed by Semilla: same code
-      in: k::plain, k::report
-      equivalence: `k::plain`: MIR changes: the same MIR text; a changed callee: `k::side`
-      equivalence: `k::report`: MIR changes: the same MIR text; a changed callee: `<k::Square as k::Shape>::area`, `k::total`; the way of a changed callee to a changed body: `<k::Square as k::Shape>::area → k::side`, `k::total → <k::Square as k::Shape>::area → k::side`
-  cover: each of the 10 changed line(s) is in a fact
-  map check: 3 compiled difference(s): 1 direct, 2 indirect, 0 with no cause in the source; 0 mismatch(es)
-    indirect: `k::plain` (src/lib.rs:26): possible cause f2 (it calls a changed body)
-    indirect: `k::report` (src/lib.rs:21): possible cause f2 (it names a changed definition: `<k::Square as k::Shape>::area` (a chain of 2 links))
-  control flow: 3 bodies
-    k::plain (src/lib.rs:26): same graph (the edit keeps the control flow); MIR changes (the same MIR text; a changed callee: `k::side`)
-    k::report (src/lib.rs:21): same graph (the edit keeps the control flow); MIR changes (the same MIR text; a changed callee: `<k::Square as k::Shape>::area`, `k::total`; the way of a changed callee to a changed body: `<k::Square as k::Shape>::area → k::side`, `k::total → <k::Square as k::Shape>::area → k::side`)
-    k::side (src/lib.rs:7): same graph (the edit keeps the control flow); MIR changes
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 8 (own tokens 5); groups 0; added 0; removed 0; moved 0; copied 0
+  changed lines by unit: one to one 10; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 2 statements (rename 1, replace 1); lines: new 0, removed 0, changed -2 +2, moved 0, copied 0
+flags: none
+
+contents:
+step "The fn side adds 2. The callers name their local second."
+  [1] replace { x.wrapping_add(1) } => { x.wrapping_add(2) }  (changed -1 +1)
+  [2] rename first => second  (changed -1 +1)
+
+step "The fn side adds 2. The callers name their local second."
+  [1] replace { x.wrapping_add(1) } => { x.wrapping_add(2) }
+      src/lib.rs:8 -> 8 fn side
+      -    8  x.wrapping_add(1)
+      +    8  x.wrapping_add(2)
+  [2] rename first => second
+      src/lib.rs:22 -> 22 fn report
+      -   22  let first = items;
+      +   22  let second = items;
+      and 3 more places:
+        src/lib.rs:23 fn report
+        src/lib.rs:27 fn plain
+        src/lib.rs:28 fn plain
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 2 statements (rename 1, replace 1); lines: new 0, removed 0, changed -2 +2, moved 0, copied 0
+  flags: none
+  contents:
+  step "The fn side adds 2. The callers name their local second."
+    [1] replace { x.wrapping_add(1) } => { x.wrapping_add(2) }  (changed -1 +1)
+    [2] rename first => second  (changed -1 +1)
+  remaining diff: 0 hunk(s), 0 of 10 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `k::side` (src/lib.rs:7): same graph (the edit keeps the control flow); MIR changes
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+    [2] 2 bodies: 0 with equal compiled code, 2 with a compiled difference
+        differs: `k::plain` (src/lib.rs:26): same graph (the edit keeps the control flow); MIR changes (the same MIR text; a changed callee: `k::side`)
+            equivalence (in dev): MIR changes: the same MIR text; a changed callee: `k::side`; no callee inlined; 0 solver queries; 0 ms
+        differs: `k::report` (src/lib.rs:21): same graph (the edit keeps the control flow); MIR changes (the same MIR text; a changed callee: `<k::Square as k::Shape>::area`, `k::total`; the way of a changed callee to a changed body: `<k::Square as k::Shape>::area → k::side`, `k::total → <k::Square as k::Shape>::area → k::side`)
+            equivalence (in dev): MIR changes: the same MIR text; a changed callee: `<k::Square as k::Shape>::area`, `k::total`; the way of a changed callee to a changed body: `<k::Square as k::Shape>::area → k::side`, `k::total → <k::Square as k::Shape>::area → k::side`; no callee inlined; 0 solver queries; 0 ms
+  map check: 3 compiled difference(s): 3 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 10 changed line(s) with no proposal; 2 proposed by Semilla (1 statement)
-=== positions
-◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `1` → `2` at `k::side/tail/args[0]` [semantics · code different]
-    lines: src/lib.rs:8, src/lib.rs:-8
-◆ f1 same code (Semilla; R90.2-1, the edit keeps the MIR text; a body of the entry changes through a definition that its text names (its `equivalence:` line); 4 nodes): 2 bodies: renamed local `first` → `second` [rename · code equal]
-    lines: src/lib.rs:22-23, src/lib.rs:27-28, src/lib.rs:-22-23, src/lib.rs:-27-28
+result: accepted · 1 step · 2 statements
+
+~ workspace   (5 other)
+└─ ~ crate k   (5 other)
+   ├─ ~ fn plain   (2 other)
+   │  ├─ ~ S0: let second = side (x) ;   (1 other)
+   │  │  └─ ~ pat: second   ⟦first⟧→⟦second⟧
+   │  └─ ~ tail: second   ⟦first⟧→⟦second⟧
+   ├─ ~ fn report   (2 other)
+   │  ├─ ~ S0: let second = items ;   (1 other)
+   │  │  └─ ~ pat: second   ⟦first⟧→⟦second⟧
+   │  └─ ~ tail: total (second)   (1 other)
+   │     └─ ~ args[0]: second   ⟦first⟧→⟦second⟧
+   └─ ~ fn side   (1 other)
+      └─ ~ tail: x . wrapping_add (2)   (1 other)
+         └─ ~ args[0]: 2   ⟦1⟧→⟦2⟧
+

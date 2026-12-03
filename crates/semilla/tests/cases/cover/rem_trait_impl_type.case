@@ -1,3 +1,4 @@
+command: verify
 === both Cargo.toml
 [package]
 name = "depot"
@@ -31,30 +32,72 @@ impl Seq for Up {
 }
 
 pub fn last_item() -> u32 { 0 }
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "Remove the associated type Item from the trait and its impl." {
+    remove { type Item; }
+    remove { type Item = u32; }
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed lines: 6; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 6; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 6 (2 statements); no proposal: 0 (0 hunks); changed nodes: 2 in 2 entries, 0 real edits, 0 not mapped
-  syntax only:
-  item `depot::<Up as Seq>::Item`:
-  ◆ f1 delete, syntax only (Semilla; R92.3-1, no MIR element and no partner; a use of its trait reaches it): removed `depot::<Up as Seq>::Item` (the public API changes: a different crate can no longer use the item) [removed · no code]
-      proposed by Semilla, not confirmed by the agent: syntax only: no MIR element (removed); Semilla found no partner; to confirm it: `s.removed("depot::<Up as Seq>::Item", "");`
-      ! public API: the compare does not cover the code of a different crate
-  item `depot::Seq::Item`:
-  ◆ f2 delete, syntax only (Semilla; R92.3-1, no MIR element and no partner; a different crate can use it (a public item)): removed `depot::Seq::Item` (the public API changes: a different crate can no longer use the item) [removed · no code]
-      proposed by Semilla, not confirmed by the agent: syntax only: no MIR element (removed); Semilla found no partner; to confirm it: `s.removed(before::depot::Seq::Item, "");`
-      ! public API: the compare does not cover the code of a different crate
-  cover: each of the 6 changed line(s) is in a fact
-  map check: 0 compiled difference(s): 0 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
-  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
-  ! spotlight: cfg attribute: depot::<Up as Seq>::Item
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 2 (own tokens 0); groups 0; added 0; removed 2; moved 0; copied 0
+  changed lines by unit: removed 5; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
-remaining diff: 0 hunk(s), 0 of 6 changed line(s) with no proposal; 6 proposed by Semilla (2 statements)
-=== positions
-◆ f1 delete, syntax only (Semilla; R92.3-1, no MIR element and no partner; a use of its trait reaches it): removed `depot::<Up as Seq>::Item` (the public API changes: a different crate can no longer use the item) [removed · no code]
-    lines: src/lib.rs:-8-11
-◆ f2 delete, syntax only (Semilla; R92.3-1, no MIR element and no partner; a different crate can use it (a public item)): removed `depot::Seq::Item` (the public API changes: a different crate can no longer use the item) [removed · no code]
-    lines: src/lib.rs:6, src/lib.rs:-6
+review view:
+review: 1 files; 2 statements (remove 2); lines: new 0, removed 5, changed -0 +0, moved 0, copied 0
+flags: none
+
+contents:
+step "Remove the associated type Item from the trait and its impl."
+  [1] remove { type Item; }  (removed 1)
+  [2] remove { type Item = u32; }  (removed 4)
+
+step "Remove the associated type Item from the trait and its impl."
+  [1] remove { type Item; }
+      - src/lib.rs:6 trait Seq > type Item
+      -    6  pub trait Seq { type Item; fn next(&mut self) -> Option<u32>; }
+  [2] remove { type Item = u32; }
+      - src/lib.rs:8-11 impl Seq for Up > type Item
+      -    8  /// The new doc.
+      -    9  /// One more line.
+      -   10  #[cfg(all())]
+      -   11  type Item = u32;
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+! `cfg` conditions that Semilla did not check: `all()` (no option of Semilla switches it)
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 2 statements (remove 2); lines: new 0, removed 5, changed -0 +0, moved 0, copied 0
+  flags: none
+  contents:
+  step "Remove the associated type Item from the trait and its impl."
+    [1] remove { type Item; }  (removed 1)
+    [2] remove { type Item = u32; }  (removed 4)
+  remaining diff: 0 hunk(s), 0 of 6 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] no body: no pair of the statement is in a body or holds one
+    [2] no body: no pair of the statement is in a body or holds one
+  map check: 0 compiled difference(s): 0 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+result: accepted · 1 step · 2 statements
+  ! spotlight (step 0): cfg attribute: depot::<Up as Seq>::Item
+
+~ workspace   (2 other)
+└─ ~ crate depot   (2 other)
+   ├─ ~ <Up as Seq>   (1 other)
+   │  └─ − type Item
+   └─ ~ trait Seq   (1 other)
+      └─ − type Item
+

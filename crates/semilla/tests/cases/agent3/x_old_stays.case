@@ -1,7 +1,6 @@
-option: --same
-option: rename limit cap
+note: a rename where the old function stays and a new one is added: the result is not the new tree, so the step is rejected
 exit: 1
-must_not_match: ✓ a1
+must_match: file "src/lib.rs" DIFFERS
 === both Cargo.toml
 [package]
 name = "depot"
@@ -106,50 +105,20 @@ pub fn guard(v: &mut Vec<u8>) -> usize {
     let g = G(v);
     g.0.len()
 }
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "Rename limit to cap." {
+    rename fn limit => cap
+}
 === expected
 exit: 1
 rejected: step 0 "the change" is not stored
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  ✗ fact a1 of the agent is false: `--same 'rename limit cap'`
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: NOT EQUAL: 1 statements, 0 false; 0 errors of the intent file; 1 files differ
+  file "src/lib.rs" DIFFERS: first token that differs: the new tree has `limit` (line 25) in `Idle } pub fn limit() -`; the result has `cap` (result line 25) in `Idle } pub fn cap () -`
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
-  facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
-  ✗ a1 same: rename limit cap (false: Semilla derives no rename `limit` → `cap` from the syntax tree)
-      the stated pair is no fact: the new tree has the item `depot::limit` too
-      Semilla sees: f1 2 site(s): changed path `limit` → `cap` [semantics]
-      Semilla sees: f2 added `depot::cap` (the public API changes: a different crate can now use the item) [added]
-  changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
-    MIR changes with no claim: `depot::cap` (src/lib.rs:26): an added body: `#[new(depot::cap)] fn cap_new() -> bool { let new = after::depot::cap(); true }`
-    MIR changes with no claim: `depot::uses_limit` (src/lib.rs:27): the full compare: `#[same(depot::uses_limit)] fn uses_limit_same() {}`; a difference: `#[change(depot::uses_limit)] fn uses_limit_change() -> bool { … }` or `#[different(depot::uses_limit)] fn uses_limit_different() -> bool { … }`
-  changed lines: 3; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 3; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 3 (2 statements); no proposal: 0 (0 hunks); changed nodes: 3 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 6 in entries (1 implicit), 0 in the section of R92.4-1
-  real edits:
-  item `depot::cap`:
-  ◆ f2 add (Semilla; R90.2-3, a body of the new MIR only): added `depot::cap` (the public API changes: a different crate can now use the item) [added · code different]
-      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `depot::cap`; Semilla found no partner; to confirm it: `s.added(after::depot::cap, "");`
-      affected bodies: depot::cap
-      graph: +1 body, +1 return, +1 arrow
-      control flow: + graph of `depot::cap`: 2 points, 1 arrow (semilla expand --step 0)
-      ! public API: the compare does not cover the code of a different crate
-  item `depot::uses_limit`:
-  ◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element; 2 nodes): 2 site(s): changed path `limit` → `cap` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 2 changed call targets, 1 changed check (`overflow: limit() + limit()` → `overflow: cap() + cap()`, implicit)); to confirm it: `s.rewritten_in(after::depot::uses_limit, || before::depot::limit() + before::depot::limit(), || after::depot::cap() + after::depot::cap(), "");`
-      in: depot::uses_limit (2)
-      affected bodies: depot::uses_limit (with 1 other edit of this body)
-      graph: same structure: 2 changed call targets, 1 changed check (`overflow: limit() + limit()` → `overflow: cap() + cap()`, implicit)
-      control flow: ~ call `limit` → `cap` (src/lib.rs:-26, src/lib.rs:27)
-      control flow: ~ check `overflow: limit() + limit()` → `overflow: cap() + cap()` (src/lib.rs:-26, src/lib.rs:27)
-      equivalence: MIR changes
-  cover: each of the 3 changed line(s) is in a fact
-  map check: 2 compiled difference(s): 2 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
-  control flow: 2 bodies
-    depot::cap (src/lib.rs:26): graph added: 2 points, 1 arrow
-    depot::uses_limit (src/lib.rs:27): same structure: 2 changed call targets, 1 changed check; MIR changes
-  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
-correct each false fact and run the step again. Or run the step with no false fact: Semilla then shows the edits of its items as facts, and the gap list names the items that can change the behavior.
-run again (without the false fact): semilla step 'the change'
-=== positions
-the step is not accepted; the positions are from: semilla step 'the change'
-◆ f2 add (Semilla; R90.2-3, a body of the new MIR only): added `depot::cap` (the public API changes: a different crate can now use the item) [added · code different]
-    lines: src/lib.rs:26
-◆ f1 replace (Semilla; R90.2-2, 1 changed MIR element; 2 nodes): 2 site(s): changed path `limit` → `cap` [semantics · code different]
-    lines: src/lib.rs:27, src/lib.rs:-26
+not stored: the check of the intent file does not give `EQUAL`; correct the intent file or the code, then run the same command again: semilla step "the change"

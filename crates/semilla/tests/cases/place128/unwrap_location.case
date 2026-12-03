@@ -1,4 +1,5 @@
 note: design 128 (R128-16, negative): the place of a panic of `unwrap` is no compiled difference
+command: verify
 === both Cargo.toml
 [package]
 name = "depot"
@@ -13,22 +14,54 @@ pub fn probe(v: Option<u32>) -> u32 {
 pub fn probe(v: Option<u32>) -> u32 {
     v.unwrap()
 }
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "Add a note above the function." {
+    add comment "// A note." before { pub fn probe … }
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed lines: 1; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 1; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 1 (1 statement); no proposal: 0 (0 hunks); changed nodes: 0 in 1 entries, 1 real edits, 0 not mapped
-  real edits:
-  file `src/lib.rs`:
-  ◆ f1 replace (Semilla; R90.3-2, no changed node (the fact of today)): comment in `src/lib.rs`: added `// A note.` [docs · no code]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit with no change of the compiled code; to confirm it: `s.new_construct("src/lib.rs", "comment in 'src/lib.rs': added '// A note.'", "");`
-  cover: each of the 1 changed line(s) is in a fact
-  map check: 0 compiled difference(s): 0 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 1 (own tokens 0); groups 0; added 0; removed 0; moved 0; copied 0
+  changed lines by unit: none; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 0 files; 1 statements (add 1); lines: new 0, removed 0, changed -0 +0, moved 0, copied 0
+flags: none
+
+contents:
+step "Add a note above the function."
+  [1] add comment "// A note." before { pub fn probe … }  (no own lines)
+
+step "Add a note above the function."
+  [1] add comment "// A note." before { pub fn probe … }
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 0 files; 1 statements (add 1); lines: new 0, removed 0, changed -0 +0, moved 0, copied 0
+  flags: none
+  contents:
+  step "Add a note above the function."
+    [1] add comment "// A note." before { pub fn probe … }  (no own lines)
+  remaining diff: 0 hunk(s), 0 of 1 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 1 body: 1 with equal compiled code, 0 with a compiled difference
+        equal: `depot::probe` (src/lib.rs:2): equal MIR text at n0
+  map check: 0 compiled difference(s): 0 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 1 changed line(s) with no proposal; 1 proposed by Semilla (1 statement)
-=== positions
-◆ f1 replace (Semilla; R90.3-2, no changed node (the fact of today)): comment in `src/lib.rs`: added `// A note.` [docs · no code]
-    lines: src/lib.rs:1
+result: accepted · 1 step · 1 statement
+
+~ workspace
+

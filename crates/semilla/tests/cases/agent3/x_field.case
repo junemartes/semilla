@@ -1,5 +1,7 @@
-option: --same
-option: rename Cart.total Cart.sum
+note: the rename of a field and an edit of one body that reads it: the body with the edit has a compiled difference, the other body has equal compiled code
+exit: 0
+command: verify
+must_match: accepted: step 0
 must_match: `2` → `3`|\* 3
 === both Cargo.toml
 [package]
@@ -104,49 +106,92 @@ pub fn guard(v: &mut Vec<u8>) -> usize {
     let g = G(v);
     g.0.len()
 }
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "Rename the field total of Cart to sum, and multiply by 3 in b." {
+    rename total => sum
+    in fn b { replace { 2 } => { 3 } }
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  facts of the agent (Semilla checks each fact against the edit. It does not check the sentence of a `change`. It does not check the behavior after a `rewrite`):
-  ✓ a1 same: rename Cart.total Cart.sum (holds: Semilla derives the rename from the syntax tree)
-      places: depot::Cart.total, depot::Cart.sum
-      entries, in the list below: f1, f3
-  changed bodies: 1 equal MIR, 0 explained by claims, 1 MIR changes with no claim
-    MIR changes with no claim: `depot::b` (src/lib.rs:31): a type of the signature changes (the type `Cart` changes: `depot::Cart`: − `total: u32`, + `sum: u32`): `#[same(depot::b)] fn b(c_before: &before::depot::Cart, c_after: &after::depot::Cart) -> bool { !(same(c_before, c_after)) || after::depot::b(c_after) == before::depot::b(c_before) }`; a difference: `#[change(depot::b)] fn b_change() -> bool { … }` or `#[different(depot::b)] fn b_different() -> bool { … }`
-    equal MIR: `depot::a` (src/lib.rs:30)
-  changed lines: 6; stated: 4 (form: 4, sentence only: 0; 1 statement); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); changed nodes: 1 in 3 entries, 1 real edits, 0 not mapped; control-flow changes: 1 in entries (1 implicit), 1 in the section of R92.4-1
-  real edits:
-  item `depot::b`:
-  ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `2` → `3` at `depot::b/tail/args[0]/rhs` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed check (`overflow: c.total * 2` → `overflow: c.sum * 3`, implicit)); to confirm it: `s.rewritten_in(after::depot::b, || 2, || 3, "");`
-      affected bodies: depot::b
-      graph: same structure: 1 changed check (`overflow: c.total * 2` → `overflow: c.sum * 3`, implicit)
-      control flow: ~ check `overflow: c.total * 2` → `overflow: c.sum * 3` (src/lib.rs:-31, src/lib.rs:31)
-      equivalence: MIR changes
-  compiled code that changes with no edit:
-  item `depot::Cart.sum`:
-  ◆ f3 rename (a1; R92.4-1, a line of the public API of a pair; the pair check holds (R90.2-5)): public API: `depot::Cart.total` is now `depot::Cart.sum` (a different crate can no longer use the old path) [rename · no code]
-      stated by a1: the form holds (`--same 'rename Cart.total Cart.sum'`)
-  transformations:
-  item `depot::Cart.total`:
-  ◆ f1 rename (a1; R90.2-5, the pair check holds; equal code (R104.1-3): no other difference, and the pair has no compiled body): renamed `depot::Cart.total` → `depot::Cart.sum` [rename · code equal]
-      stated by a1: the form holds (`--same 'rename Cart.total Cart.sum'`)
-      note: 2 site(s) by name (the syntax tree does not give the type of the receiver or the target of the path)
-  cover: each of the 6 changed line(s) is in a fact
-  map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
-  control flow: 2 bodies
-    depot::a (src/lib.rs:30): same structure: 1 changed check; the only edit of the body is a renamed path of f1 (R124-9); equivalent (proved by equal MIR)
-    depot::b (src/lib.rs:31): same structure: 1 changed check; MIR changes
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 6 (own tokens 3); groups 0; added 0; removed 0; moved 0; copied 0
+  changed lines by unit: one to one 6; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 2 statements (rename 1, replace 1); lines: new 0, removed 0, changed -3 +3, moved 0, copied 0
+flags: none
+
+contents:
+step "Rename the field total of Cart to sum, and multiply by 3 in b."
+  [1] rename total => sum  (changed -3 +3)
+  [2] replace { 2 } => { 3 }  (see [1])
+
+step "Rename the field total of Cart to sum, and multiply by 3 in b."
+  [1] rename total => sum
+      src/lib.rs:29 -> 29 struct Cart
+      -   29  pub struct Cart { pub total: u32 }
+      +   29  pub struct Cart { pub sum: u32 }
+      src/lib.rs:30 -> 30 fn a
+      -   30  pub fn a(c: &Cart) -> u32 { wrap(c.total + 1) }
+      +   30  pub fn a(c: &Cart) -> u32 { wrap(c.sum + 1) }
+      by [1], [2]
+      src/lib.rs:31 -> 31 fn b
+      -   31  pub fn b(c: &Cart) -> u32 { wrap(c.total * 2) }
+      +   31  pub fn b(c: &Cart) -> u32 { wrap(c.sum * 3) }
+  in fn b
+    [2] replace { 2 } => { 3 }
+        see [1]: src/lib.rs:31
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 2 statements (rename 1, replace 1); lines: new 0, removed 0, changed -3 +3, moved 0, copied 0
+  flags: none
+  contents:
+  step "Rename the field total of Cart to sum, and multiply by 3 in b."
+    [1] rename total => sum  (changed -3 +3)
+    [2] replace { 2 } => { 3 }  (see [1])
+  remaining diff: 0 hunk(s), 0 of 6 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 2 bodies: 0 with equal compiled code, 2 with a compiled difference
+        differs: `depot::a` (src/lib.rs:30): same structure: 1 changed check; MIR changes
+              ~ check `overflow: c.total + 1` → `overflow: c.sum + 1` (src/lib.rs:-30, src/lib.rs:30)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+        differs: `depot::b` (src/lib.rs:31): same structure: 1 changed check; MIR changes
+              ~ check `overflow: c.total * 2` → `overflow: c.sum * 3` (src/lib.rs:-31, src/lib.rs:31)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+    [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `depot::b` (src/lib.rs:31): same structure: 1 changed check; MIR changes
+              ~ check `overflow: c.total * 2` → `overflow: c.sum * 3` (src/lib.rs:-31, src/lib.rs:31)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+  map check: 2 compiled difference(s): 2 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 6 changed line(s) with no proposal; 2 proposed by Semilla (1 statement)
-=== positions
-◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `2` → `3` at `depot::b/tail/args[0]/rhs` [semantics · code different]
-    lines: src/lib.rs:31, src/lib.rs:-31
-◆ f3 rename (a1; R92.4-1, a line of the public API of a pair; the pair check holds (R90.2-5)): public API: `depot::Cart.total` is now `depot::Cart.sum` (a different crate can no longer use the old path) [rename · no code]
-    no position
-◆ f1 rename (a1; R90.2-5, the pair check holds; equal code (R104.1-3): no other difference, and the pair has no compiled body): renamed `depot::Cart.total` → `depot::Cart.sum` [rename · code equal]
-    lines: src/lib.rs:29-30, src/lib.rs:-29-30
+result: accepted · 1 step · 2 statements
+
+~ workspace   (6 other)
+└─ ~ crate depot   (6 other)
+   ├─ ~ struct Cart
+   ├─ − field Cart.total
+   ├─ ~ fn a   (1 other)
+   │  └─ ~ tail: wrap (c . sum + 1)   (1 other)
+   │     └─ ~ args[0]: c . sum + 1   (1 other)
+   │        └─ ~ lhs: c . sum   ⟦c.total⟧→⟦c.sum⟧
+   ├─ ~ fn b   (2 other)
+   │  └─ ~ tail: wrap (c . sum * 3)   (2 other)
+   │     └─ ~ args[0]: c . sum * 3   (2 other)
+   │        ├─ ~ lhs: c . sum   ⟦c.total⟧→⟦c.sum⟧
+   │        └─ ~ rhs: 3   ⟦2⟧→⟦3⟧
+   └─ + field Cart.sum
+
