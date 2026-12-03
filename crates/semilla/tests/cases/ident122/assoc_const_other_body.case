@@ -1,3 +1,4 @@
+command: verify
 note: R122-4: the associated constant `Block::BITS` changes, and by a different edit the body of `sizes::bytes` (a user of the other constant `sizes::BITS`) changes; the entry of `Block::BITS` does not list `sizes::bytes`
 === both Cargo.toml
 [package]
@@ -46,41 +47,75 @@ pub mod block {
         }
     }
 }
+=== new .semilla/intent/step.intent
+step "Make the block wider and count the bytes in four bits." {
+    in fn bytes { replace { 8 } => { 4 } }
+    replace { 64 } => { 128 }
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
-    MIR changes with no claim: `k::block::Block::words` (src/lib.rs:15): the full compare: `#[same(k::block::Block::words)] fn words_same() {}`; a difference: `#[change(k::block::Block::words)] fn words_change(this_before: &before::k::block::Block, this_after: &after::k::block::Block) -> bool { … }` or `#[different(k::block::Block::words)] fn words_different() -> bool { … }`
-    MIR changes with no claim: `k::sizes::bytes` (src/lib.rs:4): the full compare: `#[same(k::sizes::bytes)] fn bytes_same() {}`; a difference: `#[change(k::sizes::bytes)] fn bytes_change() -> bool { … }` or `#[different(k::sizes::bytes)] fn bytes_different() -> bool { … }`
-  changed lines: 4; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 4; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 4 (2 statements); no proposal: 0 (0 hunks); changed nodes: 2 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
-  real edits:
-  item `k::block::Block::BITS`:
-  ◆ f1 replace (Semilla; R120.7-1, a changed declaration with the same type by the compiler; the uses with a MIR change are its bodies): value of `k::block::Block::BITS` changed: 64 → 128 (the public API can change: a different crate can use the item) [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.head_changed(after::k::block::Block::BITS, "pub const BITS: u32 = 64;", "pub const BITS: u32 = 128;", "");`
-      affected bodies: k::block::Block::words
-      through: `k::block::Block::BITS` (1 body)
-      graph: same graph (the edit keeps the control flow)
-      ! public API: the compare does not cover the code of a different crate
-  item `k::sizes::bytes`:
-  ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `8` → `4` at `k::sizes::bytes/tail/rhs` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.rewritten_in(after::k::sizes::bytes, || 8, || 4, "");`
-      affected bodies: k::sizes::bytes
-      graph: same graph (the edit keeps the control flow)
-      equivalence: MIR changes
-  cover: each of the 4 changed line(s) is in a fact
-  map check: 2 compiled difference(s): 1 direct, 1 indirect, 0 with no cause in the source; 0 mismatch(es)
-    indirect: `k::block::Block::words` (src/lib.rs:15): possible cause f1 (the body names a changed symbol)
-  control flow: 2 bodies
-    k::block::Block::words (src/lib.rs:15): same graph; reads a changed constant: `k::block::Block::BITS` (64 → 128); MIR changes
-    k::sizes::bytes (src/lib.rs:4): same graph (the edit keeps the control flow); MIR changes
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 6 (own tokens 2); groups 0; added 0; removed 0; moved 0; copied 0
+  changed lines by unit: one to one 4; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 2 statements (replace 2); lines: new 0, removed 0, changed -2 +2, moved 0, copied 0
+flags: none
+
+contents:
+step "Make the block wider and count the bytes in four bits."
+  [1] replace { 8 } => { 4 }  (changed -1 +1)
+  [2] replace { 64 } => { 128 }  (changed -1 +1)
+
+step "Make the block wider and count the bytes in four bits."
+  in fn bytes
+    [1] replace { 8 } => { 4 }
+        src/lib.rs:5 -> 5 mod sizes > fn bytes
+        -    5  BITS / 8
+        +    5  BITS / 4
+  [2] replace { 64 } => { 128 }
+      src/lib.rs:13 -> 13 mod block > impl Block > const BITS
+      -   13  pub const BITS: u32 = 64;
+      +   13  pub const BITS: u32 = 128;
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 2 statements (replace 2); lines: new 0, removed 0, changed -2 +2, moved 0, copied 0
+  flags: none
+  contents:
+  step "Make the block wider and count the bytes in four bits."
+    [1] replace { 8 } => { 4 }  (changed -1 +1)
+    [2] replace { 64 } => { 128 }  (changed -1 +1)
+  remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `k::sizes::bytes` (src/lib.rs:4): same graph (the edit keeps the control flow); MIR changes
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+    [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `k::block::Block::words` (src/lib.rs:15): same graph; reads a changed constant: `k::block::Block::BITS` (64 → 128); MIR changes
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+  map check: 2 compiled difference(s): 2 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no proposal; 4 proposed by Semilla (2 statements)
-=== positions
-◆ f1 replace (Semilla; R120.7-1, a changed declaration with the same type by the compiler; the uses with a MIR change are its bodies): value of `k::block::Block::BITS` changed: 64 → 128 (the public API can change: a different crate can use the item) [semantics · code different]
-    lines: src/lib.rs:13, src/lib.rs:-13
-◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `8` → `4` at `k::sizes::bytes/tail/rhs` [semantics · code different]
-    lines: src/lib.rs:5, src/lib.rs:-5
+result: accepted · 1 step · 2 statements
+
+~ workspace   (2 other)
+└─ ~ crate k   (2 other)
+   ├─ ~ mod block   (1 other)
+   │  └─ ~ struct Block   (1 other)
+   │     └─ ~ const BITS
+   └─ ~ mod sizes   (1 other)
+      └─ ~ fn bytes   (1 other)
+         └─ ~ tail: BITS / 4   (1 other)
+            └─ ~ rhs: 4   ⟦8⟧→⟦4⟧
+

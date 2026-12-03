@@ -1,3 +1,4 @@
+command: verify
 note: design 136 (form 4 of the audit): the two constants with one last name both change; each entry lists only the body that uses its own constant (no defect in this form)
 === both Cargo.toml
 [package]
@@ -38,43 +39,68 @@ pub fn bytes() -> u32 {
 pub fn word() -> u32 {
     BITS * 2
 }
+=== new .semilla/intent/step.intent
+step "Double the two widths." {
+    replace { pub const BITS: u32 = 8; } => { pub const BITS: u32 = 16; }
+    replace { 64 } => { 128 }
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
-    MIR changes with no claim: `depot::bytes` (src/lib.rs:9): the full compare: `#[same(depot::bytes)] fn bytes_same() {}`; a difference: `#[change(depot::bytes)] fn bytes_change() -> bool { … }` or `#[different(depot::bytes)] fn bytes_different() -> bool { … }`
-    MIR changes with no claim: `depot::word` (src/lib.rs:13): the full compare: `#[same(depot::word)] fn word_same() {}`; a difference: `#[change(depot::word)] fn word_change() -> bool { … }` or `#[different(depot::word)] fn word_different() -> bool { … }`
-  changed lines: 4; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 4; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 4 (2 statements); no proposal: 0 (0 hunks); changed nodes: 2 in 2 entries, 2 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
-  real edits:
-  item `depot::BITS`:
-  ◆ f1 replace (Semilla; R120.7-1, a changed declaration with the same type by the compiler; the uses with a MIR change are its bodies): value of `depot::BITS` changed: 8 → 16 (the public API can change: a different crate can use the item) [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.head_changed(after::depot::BITS, "pub const BITS: u32 = 8;", "pub const BITS: u32 = 16;", "");`
-      affected bodies: depot::word
-      through: `depot::BITS` (1 body)
-      graph: same graph (the edit keeps the control flow)
-      ! public API: the compare does not cover the code of a different crate
-  item `depot::Block::BITS`:
-  ◆ f2 replace (Semilla; R120.7-1, a changed declaration with the same type by the compiler; the uses with a MIR change are its bodies): value of `depot::Block::BITS` changed: 64 → 128 (the public API can change: a different crate can use the item) [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit that keeps the shape of the control flow (graph: same graph (the edit keeps the control flow)); to confirm it: `s.head_changed(after::depot::Block::BITS, "pub const BITS: u32 = 64;", "pub const BITS: u32 = 128;", "");`
-      affected bodies: depot::bytes
-      through: `depot::Block::BITS` (1 body)
-      graph: same graph (the edit keeps the control flow)
-      ! public API: the compare does not cover the code of a different crate
-  cover: each of the 4 changed line(s) is in a fact
-  map check: 2 compiled difference(s): 0 direct, 2 indirect, 0 with no cause in the source; 0 mismatch(es)
-    indirect: `depot::bytes` (src/lib.rs:9): possible cause f2 (the body names a changed symbol)
-    indirect: `depot::word` (src/lib.rs:13): possible cause f1 (the body names a changed symbol)
-  control flow: 2 bodies
-    depot::bytes (src/lib.rs:9): same graph; reads a changed constant: `depot::Block::BITS` (64 → 128); MIR changes
-    depot::word (src/lib.rs:13): same graph; reads a changed constant: `depot::BITS` (8 → 16); MIR changes
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 3 (own tokens 2); groups 0; added 0; removed 0; moved 0; copied 0
+  changed lines by unit: one to one 4; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 2 statements (replace 2); lines: new 0, removed 0, changed -2 +2, moved 0, copied 0
+flags: none
+
+contents:
+step "Double the two widths."
+  [1] replace { pub const BITS: u32 = 8; } => { pub const BITS: u32 = 16; }  (changed -1 +1)
+  [2] replace { 64 } => { 128 }  (changed -1 +1)
+
+step "Double the two widths."
+  [1] replace { pub const BITS: u32 = 8; } => { pub const BITS: u32 = 16; }
+      src/lib.rs:1 -> 1 const BITS
+      -    1  pub const BITS: u32 = 8;
+      +    1  pub const BITS: u32 = 16;
+  [2] replace { 64 } => { 128 }
+      src/lib.rs:6 -> 6 impl Block > const BITS
+      -    6  pub const BITS: u32 = 64;
+      +    6  pub const BITS: u32 = 128;
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 2 statements (replace 2); lines: new 0, removed 0, changed -2 +2, moved 0, copied 0
+  flags: none
+  contents:
+  step "Double the two widths."
+    [1] replace { pub const BITS: u32 = 8; } => { pub const BITS: u32 = 16; }  (changed -1 +1)
+    [2] replace { 64 } => { 128 }  (changed -1 +1)
+  remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] no body: no pair of the statement is in a body or holds one
+    [2] no body: no pair of the statement is in a body or holds one
+  map check: 2 compiled difference(s): 0 in a statement, 2 indirect, 0 with no cause in the source; 0 mismatch(es)
+    indirect: `depot::bytes` (src/lib.rs:9): possible cause [2] (the body names a changed symbol); same graph; reads a changed constant: `depot::Block::BITS` (64 → 128); MIR changes
+    indirect: `depot::word` (src/lib.rs:13): possible cause [1] (the body names a changed symbol); same graph; reads a changed constant: `depot::BITS` (8 → 16); MIR changes
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no proposal; 4 proposed by Semilla (2 statements)
-=== positions
-◆ f1 replace (Semilla; R120.7-1, a changed declaration with the same type by the compiler; the uses with a MIR change are its bodies): value of `depot::BITS` changed: 8 → 16 (the public API can change: a different crate can use the item) [semantics · code different]
-    lines: src/lib.rs:1, src/lib.rs:-1
-◆ f2 replace (Semilla; R120.7-1, a changed declaration with the same type by the compiler; the uses with a MIR change are its bodies): value of `depot::Block::BITS` changed: 64 → 128 (the public API can change: a different crate can use the item) [semantics · code different]
-    lines: src/lib.rs:6, src/lib.rs:-6
+result: accepted · 1 step · 2 statements
+
+~ workspace   (2 other)
+└─ ~ crate depot   (2 other)
+   ├─ ~ const BITS
+   └─ ~ struct Block   (1 other)
+      └─ ~ const BITS
+

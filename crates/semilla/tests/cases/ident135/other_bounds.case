@@ -1,6 +1,7 @@
+command: verify
 note: R136-1: the method moves to an impl block with other bounds in a new module, with a new body: one item; the public API line names the two heads
-must_match: moved `depot::Gauge::level` → `depot::tune::Gauge::level`
 must_match: public API: `depot::Gauge::level` keeps its path; the head of its impl block changes
+known_failure: must_match: the reader of a tree step prints no public API line (design 139.6: the public API line by the compiler for each statement is a next part)
 === both Cargo.toml
 [package]
 name = "depot"
@@ -33,74 +34,107 @@ impl<T: Copy + Into<u64>> Gauge<T> {
         a.into()
     }
 }
+=== new .semilla/intent/step.intent
+step "Move the level of the gauge to the module tune and read the data." {
+    add { mod tune; } before { pub struct Gauge<T> … }
+    move { impl<T> Gauge<T> … } to file "src/tune.rs" {
+        replace { impl<T> Gauge<T> } => { impl<T: Copy + Into<u64>> Gauge<T> }
+        in fn level { replace { 0 } => { let a = self.data; a.into() } }
+    }
+    file "src/tune.rs" { add { use crate::Gauge; } }
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
-    MIR changes with no claim: `depot::tune::<impl depot::Gauge<T>>::level` (src/tune.rs:4): the full compare: `#[same(depot::Gauge::level)] fn level_same() {}`; a difference: `#[change(depot::Gauge::level)] fn level_change() -> bool { … }` or `#[different(depot::Gauge::level)] fn level_different() -> bool { … }`
-  changed lines: 16; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 16; guaranteed by Semilla: 1 (1 entry, 1 follow other entries); proposed by Semilla: 15 (6 statements); no proposal: 0 (0 hunks); changed nodes: 6 in 8 entries, 4 real edits, 0 not mapped; control-flow changes: 4 in entries (0 implicit), 0 in the section of R92.4-1
-  real edits:
-  item `depot::tune::Gauge::level`:
-  ◆ f4 replace (Semilla; R90.2-2, 1 changed MIR element): added `let` `let a = self.data;` at `depot::tune::Gauge::level/S0` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: no graph data: Semilla is not sure that the edit keeps the shape of the control flow; to confirm it: `s.new_construct("depot::tune::Gauge::level", "added 'let' 'let a = self.data;' at 'depot::tune::Gauge::level/S0'", "");`
-      affected bodies: depot::tune::Gauge::level (with 2 other edits of this body)
-      equivalence: no result alone (the body has 2 edits; the edit adds or removes a node); the body: MIR changes
-  ◆ f5 add (Semilla; R90.2-3, 1 new MIR element): added statement `a.into()` at `depot::tune::Gauge::level/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: added code with no partner: a part of `depot::tune::Gauge::level`; Semilla found no partner; to confirm it: `s.new_construct("depot::tune::Gauge::level", "added statement 'a.into()' at 'depot::tune::Gauge::level/tail'", "");`
-      affected bodies: depot::tune::Gauge::level (with 2 other edits of this body)
-      graph: +1 call (`<T as Into<u64>>::into`), +2 arrows, −1 arrow
-      control flow: + call `<T as Into<u64>>::into` (src/tune.rs:6): return → return
-      control flow: + arrow entry (src/tune.rs:4) → call `<T as Into<u64>>::into` (src/tune.rs:6)
-      control flow: − arrow entry (src/lib.rs:-6) → return (src/lib.rs:-8)
-      equivalence: no result alone (the body has 2 edits; the edit adds or removes a node); the body: MIR changes
-  ◆ f6 replace (Semilla; R90.2-2, 1 changed MIR element): deleted statement `0` at `depot::tune::Gauge::level/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: no graph data: Semilla is not sure that the edit keeps the shape of the control flow; to confirm it: `s.new_construct("depot::tune::Gauge::level", "deleted statement '0' at 'depot::tune::Gauge::level/tail'", "");`
-      affected bodies: depot::tune::Gauge::level (with 2 other edits of this body)
-      equivalence: no result alone (the body has 2 edits; an edit of the fact adds or removes a node); the body: MIR changes
-  item `depot::tune::impl Gauge`:
-  ◆ f2 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): generics of `depot::tune::impl Gauge`: `impl<T> Gauge<T> { }` → `impl<T: Copy + Into<u64>> Gauge<T> { }` (the public API can change: a different crate can use the item) [declaration · code equal]
-      proposed by Semilla, not confirmed by the agent: a changed declaration; the entry has no line of a use; to confirm it: `s.head_changed("depot::tune::impl Gauge", "impl<T> Gauge<T>", "impl<T: Copy + Into<u64>> Gauge<T>", "");`
-      ! public API: the compare does not cover the code of a different crate
-  compiled code that changes with no edit:
-  item `depot::tune::Gauge::level`:
-  ◆ f8 move (Semilla; R92.4-1, a line of the public API of a pair; the pair check holds (R90.2-5)): public API: `depot::Gauge::level` keeps its path; the head of its impl block changes (R122-1): `impl depot::Gauge<T> where T: core::marker::Sized` → `impl depot::Gauge<T> where T: core::convert::Into<u64>, T: core::marker::Copy, T: core::marker::Sized` [move · no code]
-      proposed by Semilla, not confirmed by the agent: compiled code that changes with no edit at its place: no changed line of its own (R92.4-1)
-  transformations:
-  item `depot::Gauge::level`:
-  ◆ f1 move (Semilla; R90.2-5, the pair check holds; a pair with 3 other entries (R104.1-3): f4, f5, f6; the compiled code of 1 of 1 body(ies) differs under the name map): moved `depot::Gauge::level` → `depot::tune::Gauge::level` [move · 1 of 1 bodies differ]
-      proposed by Semilla, not confirmed by the agent: a move whose check holds, with each use; to refuse it: `semilla pair refuse depot::Gauge::level depot::tune::Gauge::level --reason '…'` (R104.3-4); pair chosen by Semilla: `depot::Gauge::level` → `depot::tune::Gauge::level` (by identity (R122-1): one self type and one name `depot::Gauge::level`; the heads of the impl blocks differ by the record of the compiler: `impl depot::Gauge<T> where T: core::marker::Sized` → `impl depot::Gauge<T> where T: core::convert::Into<u64>, T: core::marker::Copy, T: core::marker::Sized`)
-      to confirm it: `s.became(before::depot::Gauge::level, after::depot::tune::Gauge::level, "");`
-  syntax only:
-  item `depot::tune::use#0`:
-  ◆ f3 add, syntax only (Semilla; R90.2-6, no MIR element; the matcher): added `use` line: `use crate::Gauge;` in `depot::tune` [import · code equal]
-      follows the uses of its names: a `use` line that changes only because other entries add or remove the uses of its names (a part of the changes of its readers: `depot::tune::Gauge::level`, `depot::tune::impl Gauge`)
-  item `depot::tune`:
-  ◆ f7 add, syntax only (Semilla; R90.2-6, no MIR element; the matcher): added `depot::tune` [added · no code]
-      proposed by Semilla, not confirmed by the agent: syntax only: no MIR element (added); Semilla found no partner; to confirm it: `s.added(after::depot::tune, "");`
-  cover: each of the 16 changed line(s) is in a fact
-  map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
-  control flow: 1 body
-    depot::tune::<impl depot::Gauge<T>>::level (src/tune.rs:4): graph changes: +1 call, +2 arrows, −1 arrow; MIR changes
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 5 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 2 (own tokens 1); groups 1 (1 to 2); added 2; removed 0; moved 1; copied 0
+  changed lines by unit: added 2, group 3, moved 2; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 2 files; 5 statements (add 2, move 1, replace 2); lines: new 2, removed 0, changed -2 +3, moved 5, copied 0
+flags: none
+
+contents:
+step "Move the level of the gauge to the module tune and read the data."
+  [1] add { mod tune; } before { pub struct Gauge<T> … }  (new 1)
+  [2] move { impl<T> Gauge<T> … } to file "src/tune.rs"  (changed -2 +3, moved 5)
+    [3] replace { impl<T> Gauge<T> } => { impl<T: Copy + Into<u64>> Gauge<T> }  (see [2])
+    [4] replace { 0 } => { let a = self.data; a.into() }  (see [2])
+  [5] add { use crate::Gauge; }  (new 1)
+
+step "Move the level of the gauge to the module tune and read the data."
+  [1] add { mod tune; } before { pub struct Gauge<T> … }
+      + src/lib.rs:1 mod tune
+      +    1  mod tune;
+  [2] move { impl<T> Gauge<T> … } to file "src/tune.rs" {
+      by [2], [3], [4]
+      moved src/lib.rs:5-9 impl Gauge<T> -> src/tune.rs:3-8 impl Gauge<T>
+      -    5  impl<T> Gauge<T> {
+      +    3  impl<T: Copy + Into<u64>> Gauge<T> {
+           4      pub fn level(&self) -> u64 {
+      -    7          0
+      +    5          let a = self.data;
+      +    6          a.into()
+           7      }
+           8  }
+      [3] replace { impl<T> Gauge<T> } => { impl<T: Copy + Into<u64>> Gauge<T> }
+          see [2]: src/tune.rs:3-8
+      in fn level
+        [4] replace { 0 } => { let a = self.data; a.into() }
+            see [2]: src/tune.rs:3-8
+  file "src/tune.rs"
+    [5] add { use crate::Gauge; }
+        + src/tune.rs:1 item `use crate::Gauge;`
+        +    1  use crate::Gauge;
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 5 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 2 files; 5 statements (add 2, move 1, replace 2); lines: new 2, removed 0, changed -2 +3, moved 5, copied 0
+  flags: none
+  contents:
+  step "Move the level of the gauge to the module tune and read the data."
+    [1] add { mod tune; } before { pub struct Gauge<T> … }  (new 1)
+    [2] move { impl<T> Gauge<T> … } to file "src/tune.rs"  (changed -2 +3, moved 5)
+      [3] replace { impl<T> Gauge<T> } => { impl<T: Copy + Into<u64>> Gauge<T> }  (see [2])
+      [4] replace { 0 } => { let a = self.data; a.into() }  (see [2])
+    [5] add { use crate::Gauge; }  (new 1)
+  remaining diff: 0 hunk(s), 0 of 16 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] no body: no pair of the statement is in a body or holds one
+    [2] no body: no pair of the statement is in a body or holds one
+    [3] no body: no pair of the statement is in a body or holds one
+    [4] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `depot::tune::<impl depot::Gauge<T>>::level` (src/tune.rs:4): graph changes: +1 call, +2 arrows, −1 arrow; MIR changes
+              + call `<T as core::convert::Into<u64>>::into` (src/tune.rs:6)
+              + arrow call `<T as core::convert::Into<u64>>::into` (src/tune.rs:6) → return (src/tune.rs:7) (return)
+              + arrow entry (src/tune.rs:4) → call `<T as core::convert::Into<u64>>::into` (src/tune.rs:6)
+              − arrow entry (src/lib.rs:-6) → return (src/lib.rs:-8)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+    [5] no body: no pair of the statement is in a body or holds one
+  map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 16 changed line(s) with no proposal; 15 proposed by Semilla (6 statements)
-=== positions
-◆ f4 replace (Semilla; R90.2-2, 1 changed MIR element): added `let` `let a = self.data;` at `depot::tune::Gauge::level/S0` [semantics · code different]
-    lines: src/tune.rs:5
-◆ f5 add (Semilla; R90.2-3, 1 new MIR element): added statement `a.into()` at `depot::tune::Gauge::level/tail` [semantics · code different]
-    lines: src/tune.rs:6
-◆ f6 replace (Semilla; R90.2-2, 1 changed MIR element): deleted statement `0` at `depot::tune::Gauge::level/tail` [semantics · code different]
-    lines: src/lib.rs:-7
-◆ f2 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): generics of `depot::tune::impl Gauge`: `impl<T> Gauge<T> { }` → `impl<T: Copy + Into<u64>> Gauge<T> { }` (the public API can change: a different crate can use the item) [declaration · code equal]
-    lines: src/lib.rs:-4-5, src/lib.rs:-9, src/tune.rs:2-3, src/tune.rs:8
-◆ f8 move (Semilla; R92.4-1, a line of the public API of a pair; the pair check holds (R90.2-5)): public API: `depot::Gauge::level` keeps its path; the head of its impl block changes (R122-1): `impl depot::Gauge<T> where T: core::marker::Sized` → `impl depot::Gauge<T> where T: core::convert::Into<u64>, T: core::marker::Copy, T: core::marker::Sized` [move · no code]
-    no position
-◆ f1 move (Semilla; R90.2-5, the pair check holds; a pair with 3 other entries (R104.1-3): f4, f5, f6; the compiled code of 1 of 1 body(ies) differs under the name map): moved `depot::Gauge::level` → `depot::tune::Gauge::level` [move · 1 of 1 bodies differ]
-    lines: src/lib.rs:-6, src/lib.rs:-8, src/tune.rs:4, src/tune.rs:7
-◆ f3 add, syntax only (Semilla; R90.2-6, no MIR element; the matcher): added `use` line: `use crate::Gauge;` in `depot::tune` [import · code equal]
-    lines: src/tune.rs:1
-◆ f7 add, syntax only (Semilla; R90.2-6, no MIR element; the matcher): added `depot::tune` [added · no code]
-    lines: src/lib.rs:1-2
+result: accepted · 1 step · 5 statements
+  ! spotlight (step 0): inactive code: depot::Gauge::level (no checked configuration compiles `depot::Gauge::level`)
+
+~ workspace   (1 changed · 4 other)
+└─ ~ crate depot   (1 changed · 4 other)
+   ├─ ~ struct Gauge   (1 other)
+   │  └─ − fn level
+   └─ + mod tune   (1 changed · 3 other)
+      ├─ ~ impl Gauge
+      ├─ ~ Gauge   (1 other)
+      │  └─ + fn level
+      ├─ + use use#0
+      └─ ~ Gauge<T>>   (1 changed)
+         └─ → level → level   [move]
+

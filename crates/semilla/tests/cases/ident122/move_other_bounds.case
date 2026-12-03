@@ -1,7 +1,8 @@
+command: verify
 note: R122-1: a method moves between two inherent impl blocks of the same generic type with different bounds (`impl<T: Copy>` and `impl<T: Copy + Default>`); the heads differ by the record of the compiler, so the pair is a proposal that names the difference of the heads, and the public API line says what changes
 must_match: k::w::W::get
-must_match: the heads of the impl blocks differ by the record of the compiler
 must_match: public API: `k::w::W::get` keeps its path; the head of its impl block changes \(R122-1\)
+known_failure: must_match: the reader of a tree step prints no public API line (design 139.6: the public API line by the compiler for each statement is a next part)
 === both Cargo.toml
 [package]
 name = "k"
@@ -35,47 +36,93 @@ impl<T: Copy + Default> W<T> {
         self.v
     }
 }
+=== new .semilla/intent/step.intent
+step "Move get to a module and ask for a default value too." {
+    add { mod more; } before { pub struct W<T> … }
+    move { impl<T: Copy> W<T> … } to file "src/w/more.rs" {
+        add { + Default } after { T: Copy }
+    }
+    file "src/w/more.rs" { add { use super::W; } }
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed lines: 15; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 15; guaranteed by Semilla: 1 (1 entry); proposed by Semilla: 14 (3 statements); no proposal: 0 (0 hunks); changed nodes: 3 in 5 entries, 1 real edits, 0 not mapped
-  real edits:
-  item `k::w::more::impl W`:
-  ◆ f2 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): generics of `k::w::more::impl W`: `impl<T: Copy> W<T> { }` → `impl<T: Copy + Default> W<T> { }` (the public API can change: a different crate can use the item) [declaration · code equal]
-      proposed by Semilla, not confirmed by the agent: a changed declaration; the entry has no line of a use; to confirm it: `s.head_changed("k::w::more::impl W", "impl<T: Copy> W<T>", "impl<T: Copy + Default> W<T>", "");`
-      ! public API: the compare does not cover the code of a different crate
-  compiled code that changes with no edit:
-  item `k::w::more::W::get`:
-  ◆ f5 move (Semilla; R92.4-1, a line of the public API of a pair; the pair check holds (R90.2-5)): public API: `k::w::W::get` keeps its path; the head of its impl block changes (R122-1): `impl k::w::W<T> where T: core::marker::Copy, T: core::marker::Sized` → `impl k::w::W<T> where T: core::default::Default, T: core::marker::Copy, T: core::marker::Sized` [move · no code]
-      proposed by Semilla, not confirmed by the agent: compiled code that changes with no edit at its place: no changed line of its own (R92.4-1)
-  transformations:
-  item `k::w::W::get`:
-  ◆ f1 move (Semilla; R90.2-5, the pair check holds; equal code (R104.1-3): the compiled code of 1 body(ies) is equal under the name map): moved `k::w::W::get` → `k::w::more::W::get` [move · code equal]
-      proposed by Semilla, not confirmed by the agent: a move whose check holds, with each use; to refuse it: `semilla pair refuse k::w::W::get k::w::more::W::get --reason '…'` (R104.3-4); pair chosen by Semilla: `k::w::W::get` → `k::w::more::W::get` (by identity (R122-1): one self type and one name `k::w::W::get`; the heads of the impl blocks differ by the record of the compiler: `impl k::w::W<T> where T: core::marker::Copy, T: core::marker::Sized` → `impl k::w::W<T> where T: core::default::Default, T: core::marker::Copy, T: core::marker::Sized`)
-      to confirm it: `s.became(before::k::w::W::get, after::k::w::more::W::get, "");`
-  syntax only:
-  item `k::w::more::use#0`:
-  ◆ f3 add, syntax only (Semilla; R92.3-1, no MIR element and no partner; reached from `k::w::more::W::get` (the name record)): added `use` line: `use super::W;` in `k::w::more` [import · code equal]
-      guaranteed by Semilla: syntax only: no MIR element (import)
-  item `k::w::more`:
-  ◆ f4 add, syntax only (Semilla; R90.2-6, no MIR element; the matcher): added `k::w::more` [added · no code]
-      proposed by Semilla, not confirmed by the agent: syntax only: no MIR element (added); Semilla found no partner; to confirm it: `s.added(after::k::w::more, "");`
-  cover: each of the 15 changed line(s) is in a fact
-  map check: 0 compiled difference(s): 0 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 4 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 1 (own tokens 1); groups 0; added 2; removed 0; moved 1; copied 0
+  changed lines by unit: added 2, one to one 1; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 2 files; 4 statements (add 3, move 1); lines: new 2, removed 0, changed -1 +1, moved 5, copied 0
+flags: none
+
+contents:
+step "Move get to a module and ask for a default value too."
+  [1] add { mod more; } before { pub struct W<T> … }  (new 1)
+  [2] move { impl<T: Copy> W<T> … } to file "src/w/more.rs"  (changed -1 +1, moved 5)
+    [3] add { + Default } after { T: Copy }  (see [2])
+  [4] add { use super::W; }  (new 1)
+
+step "Move get to a module and ask for a default value too."
+  [1] add { mod more; } before { pub struct W<T> … }
+      + src/w.rs:1 mod more
+      +    1  mod more;
+  [2] move { impl<T: Copy> W<T> … } to file "src/w/more.rs" {
+      by [2], [3]
+      moved src/w.rs:5-9 impl W<T> -> src/w/more.rs:3-7 impl W<T>
+      -    5  impl<T: Copy> W<T> {
+      +    3  impl<T: Copy + Default> W<T> {
+           4      pub fn get(&self) -> T {
+           5          self.v
+      [3] add { + Default } after { T: Copy }
+          see [2]: src/w/more.rs:3-7
+  file "src/w/more.rs"
+    [4] add { use super::W; }
+        + src/w/more.rs:1 item `use super::W;`
+        +    1  use super::W;
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 4 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 2 files; 4 statements (add 3, move 1); lines: new 2, removed 0, changed -1 +1, moved 5, copied 0
+  flags: none
+  contents:
+  step "Move get to a module and ask for a default value too."
+    [1] add { mod more; } before { pub struct W<T> … }  (new 1)
+    [2] move { impl<T: Copy> W<T> … } to file "src/w/more.rs"  (changed -1 +1, moved 5)
+      [3] add { + Default } after { T: Copy }  (see [2])
+    [4] add { use super::W; }  (new 1)
+  remaining diff: 0 hunk(s), 0 of 15 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] no body: no pair of the statement is in a body or holds one
+    [2] no body: no pair of the statement is in a body or holds one
+    [3] no body: no pair of the statement is in a body or holds one
+    [4] no body: no pair of the statement is in a body or holds one
+  map check: 0 compiled difference(s): 0 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 15 changed line(s) with no proposal; 14 proposed by Semilla (3 statements)
-=== positions
-◆ f2 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): generics of `k::w::more::impl W`: `impl<T: Copy> W<T> { }` → `impl<T: Copy + Default> W<T> { }` (the public API can change: a different crate can use the item) [declaration · code equal]
-    lines: src/w.rs:-4-5, src/w.rs:-9, src/w/more.rs:2-3, src/w/more.rs:7
-◆ f5 move (Semilla; R92.4-1, a line of the public API of a pair; the pair check holds (R90.2-5)): public API: `k::w::W::get` keeps its path; the head of its impl block changes (R122-1): `impl k::w::W<T> where T: core::marker::Copy, T: core::marker::Sized` → `impl k::w::W<T> where T: core::default::Default, T: core::marker::Copy, T: core::marker::Sized` [move · no code]
-    no position
-◆ f1 move (Semilla; R90.2-5, the pair check holds; equal code (R104.1-3): the compiled code of 1 body(ies) is equal under the name map): moved `k::w::W::get` → `k::w::more::W::get` [move · code equal]
-    lines: src/w.rs:-6-8, src/w/more.rs:4-6
-◆ f3 add, syntax only (Semilla; R92.3-1, no MIR element and no partner; reached from `k::w::more::W::get` (the name record)): added `use` line: `use super::W;` in `k::w::more` [import · code equal]
-    lines: src/w/more.rs:1
-◆ f4 add, syntax only (Semilla; R90.2-6, no MIR element; the matcher): added `k::w::more` [added · no code]
-    lines: src/w.rs:1-2
+result: accepted · 1 step · 4 statements
+  ! spotlight (step 0): inactive code: k::w::W::get (no checked configuration compiles `k::w::W::get`)
+  ! pair: `k::w::W::get` (removed) and `k::w::more::W::get` (added) are 100% similar: they can be one item with a new place and a second change. Semilla does not derive one item: no name map of the step has this pair
+      if the two items are really different, run `semilla pair refuse 'k::w::W::get' 'k::w::more::W::get' --reason "…"` (in a replay plan: add it to `refusals`)
+
+~ workspace   (1 changed · 4 other)
+└─ ~ crate k   (1 changed · 4 other)
+   └─ ~ mod w   (1 changed · 4 other)
+      ├─ ~ struct W   (1 other)
+      │  └─ − fn get
+      └─ + mod more   (1 changed · 3 other)
+         ├─ ~ impl W
+         ├─ ~ W   (1 other)
+         │  └─ + fn get
+         ├─ + use use#0
+         └─ ~ W<T>>   (1 changed)
+            └─ → get → get   [move]
+

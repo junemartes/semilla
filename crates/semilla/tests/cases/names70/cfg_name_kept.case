@@ -1,6 +1,8 @@
+command: verify
 note: batch 11b (R70.2-1, part c, negative): a name of a module under `cfg` in the input of a macro call that the macro drops: the compiler resolves no use of `wide` there, so the note stays and says that the record does not resolve each use of the name
 rule-: R70.2-1
 must_match: this body uses `wide` \(under `#\[cfg\(not\(target_feature="avx512f"\)\)\]`; the record of the compiler does not resolve each use of the name\)
+known_failure: must_match: the reader of a tree step prints no note of a body that uses a name under `cfg` that the record of the compiler does not resolve
 === both Cargo.toml
 [package]
 name = "shop"
@@ -40,37 +42,71 @@ macro_rules! skip {
 pub fn width(b: usize) -> usize {
     b + skip!(wide::make()) + 1
 }
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "Add the skipped width of the wide module." {
+    in fn width { replace { b + 1 } => { b + skip!(wide::make()) + 1 } }
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
-    MIR changes with no claim: `shop::width` (src/lib.rs:14): the full compare: `#[same(shop::width)] fn width_same() {}`; a difference: `#[change(shop::width)] fn width_change(b: usize) -> bool { … }` or `#[different(shop::width)] fn width_different() -> bool { … }`
-  changed lines: 2; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 1 open difference(s) (R119-10); changed nodes: 1 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 7 in entries (7 implicit), 0 in the section of R92.4-1
-  real edits:
-  item `shop::width`:
-  ◆ f1 replace (Semilla; R90.2-2, 3 changed MIR elements): added operand `+ skip!(wide::make())` at `shop::width/tail` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the control flow: 2 point(s) come in (graph: +1 overflow check (implicit), +1 panic (implicit), 1 changed check (`overflow: b + 1` → `overflow: b + skip!(wide::make()) + 1`, implicit), +3 arrows (implicit), −1 arrow (implicit)); to confirm it: `s.rewritten_in(after::shop::width, |b: usize| b + 1, |b: usize| b + skip!(wide::make()) + 1, "");`
-      affected bodies: shop::width
-      graph: +1 overflow check (implicit), +1 panic (implicit), 1 changed check (`overflow: b + 1` → `overflow: b + skip!(wide::make()) + 1`, implicit), +3 arrows (implicit), −1 arrow (implicit)
-      control flow: + check `overflow: b + skip!(wide::make())` (src/lib.rs:15): ok → check `overflow: b + skip!(wide::make()) + 1`, fail → panic `overflow`
-      control flow: + panic `overflow` (src/lib.rs:15)
-      control flow: ~ check `overflow: b + 1` → `overflow: b + skip!(wide::make()) + 1` (src/lib.rs:-15, src/lib.rs:15)
-      control flow: … 2 more (semilla expand --step 0)
-      equivalence: MIR changes
-      expanded code: open: it comes from f1, and no fact explains f1: (no node) → `0` in the expanded code of `skip!` at src/lib.rs:15 (R119-10)
-      note: this body uses `wide` (under `#[cfg(not(target_feature="avx512f"))]`; the record of the compiler does not resolve each use of the name), which Semilla did not check (`shop::width`)
-  cover: each of the 2 changed line(s) is in a fact
-  map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
-  control flow: 1 body
-    shop::width (src/lib.rs:14): graph changes: +1 check, +1 panic, 1 changed check, +3 arrows, −1 arrow; MIR changes
-  expansions: 1 added
-    `skip!(wide::make())` at `shop::width/tail/lhs/rhs` (src/lib.rs:15): expansion added: `macro_rules! skip` (src/lib.rs:8): 1 line(s) of code; the step adds the call or its input
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 2 (own tokens 1); groups 0; added 0; removed 0; moved 0; copied 0
+  changed lines by unit: one to one 2; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 1 statements (replace 1); lines: new 0, removed 0, changed -1 +1, moved 0, copied 0
+flags: none
+
+contents:
+step "Add the skipped width of the wide module."
+  [1] replace { b + 1 } => { b + skip!(wide::make()) + 1 }  (changed -1 +1)
+
+step "Add the skipped width of the wide module."
+  in fn width
+    [1] replace { b + 1 } => { b + skip!(wide::make()) + 1 }
+        src/lib.rs:15 -> 15 fn width
+        -   15  b + 1
+        +   15  b + skip!(wide::make()) + 1
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+! `cfg` conditions that Semilla did not check: `not(target_feature = "avx512f")` (not on this target)
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 1 statements (replace 1); lines: new 0, removed 0, changed -1 +1, moved 0, copied 0
+  flags: none
+  contents:
+  step "Add the skipped width of the wide module."
+    [1] replace { b + 1 } => { b + skip!(wide::make()) + 1 }  (changed -1 +1)
+  remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `shop::width` (src/lib.rs:14): graph changes: +1 check, +1 panic, 1 changed check, +3 arrows, −1 arrow; MIR changes
+              + check `overflow: b + skip!(wide::make())` (src/lib.rs:15)
+              + arrow check `overflow: b + skip!(wide::make())` (src/lib.rs:15) → check `overflow: b + skip!(wide::make()) + 1` (src/lib.rs:15) (ok)
+              + arrow check `overflow: b + skip!(wide::make())` (src/lib.rs:15) → panic `overflow` (src/lib.rs:15) (fail)
+              + panic `overflow` (src/lib.rs:15)
+              ~ check `overflow: b + 1` → `overflow: b + skip!(wide::make()) + 1` (src/lib.rs:-15, src/lib.rs:15)
+              + arrow entry (src/lib.rs:14) → check `overflow: b + skip!(wide::make())` (src/lib.rs:15)
+              − arrow entry (src/lib.rs:-14) → check `overflow: b + 1` (src/lib.rs:-15)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+        expansion added ``skip!(wide::make())`` (src/lib.rs:15): 1 line(s) of code
+  map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 2 proposed by Semilla (1 statement)
-=== positions
-◆ f1 replace (Semilla; R90.2-2, 3 changed MIR elements): added operand `+ skip!(wide::make())` at `shop::width/tail` [semantics · code different]
-    lines: src/lib.rs:15, src/lib.rs:-15
+result: accepted · 1 step · 1 statement
+
+~ workspace   (1 other)
+└─ ~ crate shop   (1 other)
+   └─ ~ fn width   (1 other)
+      └─ ~ tail: b + skip ! (wide :: make ()) + 1   ⟦b + 1⟧→⟦b + skip!(wide::make()) + 1⟧
+

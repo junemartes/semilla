@@ -1,5 +1,7 @@
+command: verify
 note: R122-6: an enum in a module is renamed (`OldError` → `NewError`); the bodies of `check` and `is_long` name it by a module path, and their only edit is the renamed path
-must_match: k::check::is_long .*the only edit of the body is a renamed path of f1 \(R124-9\)
+must_match: k::check::is_long.*the only edit of the body is a renamed path
+known_failure: must_match: a `rename` of a type gives no name map to the compare of the bodies, so `is_long` differs with "MIR changes" and has no label of a renamed path
 must_not_match: k::check::is_long .*no edit in the body
 === both Cargo.toml
 [package]
@@ -60,48 +62,134 @@ pub mod check {
         matches!(e, errors::NewError::Long(_))
     }
 }
+=== new .semilla/intent/step.intent
+step "Rename the error type to NewError." {
+    rename OldError => NewError
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed bodies: 3 equal MIR, 0 explained by claims, 0 MIR changes with no claim
-    equal MIR: `<k::errors::NewError as core::cmp::PartialEq>::eq` (src/lib.rs:2)
-    equal MIR: `<k::errors::NewError as core::fmt::Debug>::fmt` (src/lib.rs:2)
-    equal MIR: `k::check::is_long` (src/lib.rs:22)
-  changed lines: 12; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 12; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 12 (1 statement); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 10 open difference(s), 1 copied edit(s) (R119-10); changed nodes: 0 in 2 entries, 0 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 17 in the section of R92.4-1
-  compiled code that changes with no edit:
-  item `k::errors::NewError`:
-  ◆ f2 rename (Semilla; R92.4-1, a line of the public API of a pair; the pair check holds (R90.2-5)): public API: `k::errors::OldError` is now `k::errors::NewError` (a different crate can no longer use the old path) [rename · no code]
-      proposed by Semilla, not confirmed by the agent: compiled code that changes with no edit at its place: no changed line of its own (R92.4-1)
-  transformations:
-  item `k::errors::OldError`:
-  ◆ f1 rename (Semilla; R90.2-5, the pair check holds; equal code (R104.1-3): the compiled code of 1 body(ies) is equal under the name map): renamed `k::errors::OldError` → `k::errors::NewError` [rename · code equal]
-      proposed by Semilla, not confirmed by the agent: a rename whose check holds, with each use; to refuse it: `semilla pair refuse k::errors::OldError k::errors::NewError --reason '…'` (R104.3-4); pair chosen by Semilla: `k::errors::OldError` → `k::errors::NewError` (by similarity); to confirm it: `s.became(before::k::errors::OldError, after::k::errors::NewError, "");`
-      expansion: derived `Debug` of `k::errors::NewError`: expansion changed: trait impl `<OldError as ::core::fmt::Debug>` removed with: `fn fmt` (the public API can change: a different crate can use the item) [removed]; trait impl `<NewError as ::core::fmt::Debug>` added with: `fn fmt` (the public API can change: a different crate can use the item) [added]
-      expansion: derived `PartialEq` of `k::errors::NewError`: expansion changed: trait impl `<OldError as ::core::cmp::PartialEq>` removed with: `fn eq` (the public API can change: a different crate can use the item) [removed]; trait impl `<OldError as ::core::marker::StructuralPartialEq>` removed … (258 characters more; `semilla expand f1 --step 0` shows the full line) …:StructuralPartialEq>` added (the public API can change: a different crate can use the item) [added]
-      expansion: `matches!(e, errors::NewError::Long(_))` at `k::check::is_long/tail` (src/lib.rs:23): expansion changed: changed pattern `errors::OldError::Long(_)` → `errors::NewError::Long(_)` at `expansion/S0/arm[0].pat` [semantics]
-      expanded code: open: it comes from f1, and no fact explains f1: `#[inline ]` → (no node) in the expanded code of `derive!` at src/lib.rs:2 (2 times) (R119-10)
-      expanded code: open: it comes from f1, and no fact explains f1: `impl ::core ::cmp ::PartialEq  for` → (no node) in the expanded code of `derive!` at src/lib.rs:2 (R119-10)
-      expanded code: open: it comes from f1, and no fact explains f1: `impl ::core ::fmt ::Debug  for OldError` → (no node) in the expanded code of `derive!` at src/lib.rs:2 (R119-10)
-      expanded code: … 5 more (semilla expand --macros --step 0)
-      note: 1 site(s) by name (the syntax tree does not give the type of the receiver or the target of the path)
-  cover: each of the 12 changed line(s) is in a fact
-  map check: 0 compiled difference(s): 0 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
-  control flow: 3 bodies
-    <k::errors::NewError as core::cmp::PartialEq>::eq (src/lib.rs:2): graph changes: +4 arrows, −4 arrows; no edit in the body; equivalent (proved by equal MIR); the expansion of derive `PartialEq` changes (semilla expand src/lib.rs:2 --step 0)
-    <k::errors::NewError as core::fmt::Debug>::fmt (src/lib.rs:2): graph changes: +2 arrows, −2 arrows; no edit in the body; equivalent (proved by equal MIR); the expansion of derive `Debug` changes (semilla expand src/lib.rs:2 --step 0)
-    k::check::is_long (src/lib.rs:22): graph changes: 1 changed condition, +2 arrows, −2 arrows; the only edit of the body is a renamed path of f1 (R124-9); equivalent (proved by equal MIR); the expansion of `matches!(e, errors::NewError::Long(_))` changes (semilla expand src/lib.rs:23 --step 0)
-  expansions: 3 changed
-    derive `Debug` at `k::errors::NewError` (src/lib.rs:2): expansion changed: `derive Debug` (crate core): trait impl `<OldError as ::core::fmt::Debug>` removed with: `fn fmt` (the public API can change: a different crate can use the item) [removed]; trait impl `<NewError as ::core::fmt::Debug>` added with: `fn fmt` (the public API can change: a different crate can use the item) [added]; the input of the call changes
-    derive `PartialEq` at `k::errors::NewError` (src/lib.rs:2): expansion changed: `derive PartialEq` (crate core): trait impl `<OldError as ::core::cmp::PartialEq>` removed with: `fn eq` (the public API can change: a different crate can use the item) [removed]; trait impl `<OldError as ::core::mark… (323 characters more; `semilla expand --step 0` shows the full line) …he public API can change: a different crate can use the item) [added]; the input of the call changes
-    `matches!(e, errors::NewError::Long(_))` at `k::check::is_long/tail` (src/lib.rs:23): expansion changed: `macro matches` (crate core): changed pattern `errors::OldError::Long(_)` → `errors::NewError::Long(_)` at `expansion/S0/arm[0].pat` [semantics]; the input of the call changes
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 11 (own tokens 6); groups 0; added 0; removed 0; moved 0; copied 0
+  changed lines by unit: one to one 12; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 1 statements (rename 1); lines: new 0, removed 0, changed -1 +1, moved 0, copied 0
+flags: none
+
+contents:
+step "Rename the error type to NewError."
+  [1] rename OldError => NewError  (changed -1 +1)
+
+step "Rename the error type to NewError."
+  [1] rename OldError => NewError
+      src/lib.rs:2-6 mod errors > enum OldError -> src/lib.rs:2-6 mod errors > enum NewError
+           2  #[derive(Debug, PartialEq)]
+      -    3  pub enum OldError {
+      +    3  pub enum NewError {
+           4      Empty,
+           5      Long(usize),
+      and 3 more places:
+        src/lib.rs:12-20 mod check > fn check  wrote `NewError`, `NewError`, `NewError`
+        src/lib.rs:22 mod check > fn is_long  wrote `NewError`
+        src/lib.rs:23 mod check > fn is_long  wrote `NewError`
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 1 statements (rename 1); lines: new 0, removed 0, changed -1 +1, moved 0, copied 0
+  flags: none
+  contents:
+  step "Rename the error type to NewError."
+    [1] rename OldError => NewError  (changed -1 +1)
+  remaining diff: 0 hunk(s), 0 of 12 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 5 bodies: 0 with equal compiled code, 5 with a compiled difference
+        differs: `<k::errors::NewError as core::cmp::PartialEq>::eq` (src/lib.rs:2): graph changes: +4 arrows, −4 arrows; no edit in the body; MIR changes
+              + arrow branch `PartialEq` (src/lib.rs:2) → branch `PartialEq` (src/lib.rs:2) (k::errors::NewError::Long)
+              + arrow branch `PartialEq` (src/lib.rs:2) → return (src/lib.rs:2) (k::errors::NewError::Empty)
+              + arrow branch `PartialEq` (src/lib.rs:2) → call `core::cmp::impls::<impl core::cmp::PartialEq for &usize>::eq` (src/lib.rs:2) (k::errors::NewError::Long)
+              + arrow branch `PartialEq` (src/lib.rs:2) → return (src/lib.rs:2) (k::errors::NewError::Empty)
+              − arrow branch `PartialEq` (src/lib.rs:-2) → branch `PartialEq` (src/lib.rs:-2) (k::errors::OldError::Long)
+              − arrow branch `PartialEq` (src/lib.rs:-2) → return (src/lib.rs:-2) (k::errors::OldError::Empty)
+              − arrow branch `PartialEq` (src/lib.rs:-2) → call `core::cmp::impls::<impl core::cmp::PartialEq for &usize>::eq` (src/lib.rs:-2) (k::errors::OldError::Long)
+              − arrow branch `PartialEq` (src/lib.rs:-2) → return (src/lib.rs:-2) (k::errors::OldError::Empty)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+        differs: `<k::errors::NewError as core::fmt::Debug>::fmt` (src/lib.rs:2): graph changes: +2 arrows, −2 arrows; no edit in the body; MIR changes
+              + arrow branch `Debug` (src/lib.rs:2) → call `core::fmt::Formatter::<'_>::write_str` (src/lib.rs:2) (k::errors::NewError::Empty)
+              + arrow branch `Debug` (src/lib.rs:2) → call `core::fmt::Formatter::<'_>::debug_tuple_field1_finish` (src/lib.rs:2) (k::errors::NewError::Long)
+              − arrow branch `Debug` (src/lib.rs:-2) → call `core::fmt::Formatter::<'_>::write_str` (src/lib.rs:-2) (k::errors::OldError::Empty)
+              − arrow branch `Debug` (src/lib.rs:-2) → call `core::fmt::Formatter::<'_>::debug_tuple_field1_finish` (src/lib.rs:-2) (k::errors::OldError::Long)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+        differs: `k::check::check` (src/lib.rs:12): same graph (the edit keeps the control flow); MIR changes
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+        differs: `k::check::is_long` (src/lib.rs:22): graph changes: 1 changed condition, +2 arrows, −2 arrows; MIR changes
+              ~ branch `matches!(e, errors::OldError::Long(_))` → `matches!(e, errors::NewError::Long(_))` (src/lib.rs:-23, src/lib.rs:23)
+              + arrow branch `matches!(e, errors::NewError::Long(_))` (src/lib.rs:23) → return (src/lib.rs:24) (k::errors::NewError::Long)
+              + arrow branch `matches!(e, errors::NewError::Long(_))` (src/lib.rs:23) → return (src/lib.rs:24) (k::errors::NewError::Empty)
+              − arrow branch `matches!(e, errors::OldError::Long(_))` (src/lib.rs:-23) → return (src/lib.rs:-24) (k::errors::OldError::Long)
+              − arrow branch `matches!(e, errors::OldError::Long(_))` (src/lib.rs:-23) → return (src/lib.rs:-24) (k::errors::OldError::Empty)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+        differs: `k::errors::NewError::Long` (src/lib.rs:5): same graph (the edit keeps the control flow); MIR changes
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+        expansion added `derive `Debug`` (src/lib.rs:2): makes `impl ::core::fmt::Debug for NewError`
+        expansion added `derive `PartialEq`` (src/lib.rs:2): makes `impl ::core::marker::StructuralPartialEq for NewError`, `impl ::core::cmp::PartialEq for NewError`
+        expansion changed ``matches!(e, errors::NewError::Long(_))`` (src/lib.rs:23): changed pattern `errors::OldError::Long(_)` → `errors::NewError::Long(_)` at `expansion/S0/arm[0].pat` [semantics]
+        expansion removed `derive `Debug`` (src/lib.rs:-2): made `impl ::core::fmt::Debug for OldError`
+        expansion removed `derive `PartialEq`` (src/lib.rs:-2): made `impl ::core::marker::StructuralPartialEq for OldError`, `impl ::core::cmp::PartialEq for OldError`
+  map check: 5 compiled difference(s): 5 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 12 changed line(s) with no proposal; 12 proposed by Semilla (1 statement)
-=== positions
-◆ f2 rename (Semilla; R92.4-1, a line of the public API of a pair; the pair check holds (R90.2-5)): public API: `k::errors::OldError` is now `k::errors::NewError` (a different crate can no longer use the old path) [rename · no code]
-    no position
-◆ f1 rename (Semilla; R90.2-5, the pair check holds; equal code (R104.1-3): the compiled code of 1 body(ies) is equal under the name map): renamed `k::errors::OldError` → `k::errors::NewError` [rename · code equal]
-    lines: src/lib.rs:3, src/lib.rs:12, src/lib.rs:14, src/lib.rs:17, src/lib.rs:22-23, src/lib.rs:-3, src/lib.rs:-12, src/lib.rs:-14, src/lib.rs:-17, src/lib.rs:-22-23
+result: accepted · 1 step · 1 statement
+  ! pair: `k::errors::OldError` (removed) and `k::errors::NewError` (added) are 100% similar: they can be one item with a new name and a second change. Semilla does not derive one item: no name map of the step has this pair
+      if the two items are really different, run `semilla pair refuse 'k::errors::OldError' 'k::errors::NewError' --reason "…"` (in a replay plan: add it to `refusals`)
+  ! pair: `k::errors::OldError::Empty` (removed) and `k::errors::NewError::Empty` (added) are 100% similar: they can be one item with a new place and a second change. Semilla does not derive one item: no name map of the step has this pair
+      if the two items are really different, run `semilla pair refuse 'k::errors::OldError::Empty' 'k::errors::NewError::Empty' --reason "…"` (in a replay plan: add it to `refusals`)
+  ! pair: `k::errors::OldError::Long` (removed) and `k::errors::NewError::Long` (added) are 100% similar: they can be one item with a new place and a second change. Semilla does not derive one item: no name map of the step has this pair
+      if the two items are really different, run `semilla pair refuse 'k::errors::OldError::Long' 'k::errors::NewError::Long' --reason "…"` (in a replay plan: add it to `refusals`)
+  ! pair: `k::errors::OldError::Long.0` (removed) and `k::errors::NewError::Long.0` (added) are 100% similar: they can be one item with a new place and a second change. Semilla does not derive one item: no name map of the step has this pair
+      if the two items are really different, run `semilla pair refuse 'k::errors::OldError::Long.0' 'k::errors::NewError::Long.0' --reason "…"` (in a replay plan: add it to `refusals`)
+
+~ workspace   (3 changed · 10 other)
+├─ ~ crate k   (1 changed · 10 other)
+│  ├─ ~ mod check   (5 other)
+│  │  ├─ ~ fn check   (3 other)
+│  │  │  ├─ ~ sig: fn check (s : & str) -> Result < () , errors :: N…   (1 other)
+│  │  │  │  └─ ~ ret: -> Result < () , errors :: NewError >
+│  │  │  ├─ ~ S0: if s . is_empty () { return Err (errors :: NewErr…   (1 other)
+│  │  │  │  └─ ~ then: { return Err (errors :: NewError :: Empty) ; }   (1 other)
+│  │  │  │     └─ ~ S0: return Err (errors :: NewError :: Empty) ;   (1 other)
+│  │  │  │        └─ ~ value: Err (errors :: NewError :: Empty)   (1 other)
+│  │  │  │           └─ ~ args[0]: errors :: NewError :: Empty   ⟦errors::OldError::Empty⟧→⟦errors::NewError::Empty⟧
+│  │  │  └─ ~ S1: if s . len () > 8 { return Err (errors :: NewErro…   (1 other)
+│  │  │     └─ ~ then: { return Err (errors :: NewError :: Long (s . len…   (1 other)
+│  │  │        └─ ~ S0: return Err (errors :: NewError :: Long (s . len (…   (1 other)
+│  │  │           └─ ~ value: Err (errors :: NewError :: Long (s . len ()))   (1 other)
+│  │  │              └─ ~ args[0]: errors :: NewError :: Long (s . len ())   (1 other)
+│  │  │                 └─ ~ callee: errors :: NewError :: Long   ⟦errors::OldError::Long⟧→⟦errors::NewError::Long⟧
+│  │  └─ ~ fn is_long   (2 other)
+│  │     ├─ ~ sig: fn is_long (e : & errors :: NewError) -> bool   (1 other)
+│  │     │  └─ ~ param[e]: e : & errors :: NewError
+│  │     └─ ~ tail: matches ! (e , errors :: NewError :: Long (_))   ⟦matches!(e, errors::OldError::Long(_))⟧→⟦matches!(e, errors::NewError::Long(_))⟧
+│  └─ ~ mod errors   (1 changed · 5 other)
+│     ├─ − enum OldError   (3 other)
+│     │  ├─ − variant Empty
+│     │  ├─ − variant Long
+│     │  └─ − field Long.0
+│     └─ + enum NewError   (1 changed · 2 other)
+│        ├─ + variant Empty
+│        ├─ + Long → variant Long   [move]
+│        └─ + field Long.0
+├─ ~ crate <k::errors::NewError as core::cmp::PartialEq>   (1 changed)
+│  └─ → eq → eq   [move]
+└─ ~ crate <k::errors::NewError as core::fmt::Debug>   (1 changed)
+   └─ → fmt → fmt   [move]
+

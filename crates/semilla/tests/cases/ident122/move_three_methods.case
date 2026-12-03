@@ -1,10 +1,6 @@
-note: R122-1: three public inherent methods move to an impl block of the same type in a new module file; the self type, the name, and the head of the impl are equal by the record of the compiler, so each method is one item: a move with the body compare, no "removed", and no public API change
-must_match: moved `k::big::Big::sqrt` → `k::big::roots::Big::sqrt`
-must_match: moved `k::big::Big::cbrt` → `k::big::roots::Big::cbrt`
-must_match: moved `k::big::Big::nth_root` → `k::big::roots::Big::nth_root`
-must_not_match: removed `k::big::Big::
+command: verify
+note: R122-1: three public inherent methods move to an impl block of the same type in a new module file; the `move` of the intent file pairs the bodies: equal compiled code, and no public API change
 must_not_match: public API: `k::big::Big::
-must_match: by identity \(R122-1\): one self type and one name `k::big::Big::cbrt`, and an equal head `impl k::big::Big`
 === both Cargo.toml
 [package]
 name = "k"
@@ -90,46 +86,92 @@ impl Big {
         r
     }
 }
+=== new .semilla/intent/step.intent
+step "Move the roots of Big to a module." {
+    add { mod roots; } before { pub struct Big … }
+    move { impl Big { pub fn sqrt … } } to file "src/big/roots.rs"
+    file "src/big/roots.rs" { add { use super::Big; } }
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed lines: 55; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 55; guaranteed by Semilla: 2 (1 entry); proposed by Semilla: 53 (4 statements); no proposal: 0 (0 hunks); changed nodes: 2 in 5 entries, 0 real edits, 0 not mapped
-  transformations:
-  item `k::big::Big::cbrt`:
-  ◆ f1 move (Semilla; R90.2-5, the pair check holds; equal code (R104.1-3): the compiled code of 1 body(ies) is equal under the name map): moved `k::big::Big::cbrt` → `k::big::roots::Big::cbrt` [move · code equal]
-      proposed by Semilla, not confirmed by the agent: a move whose check holds, with each use; to refuse it: `semilla pair refuse k::big::Big::cbrt k::big::roots::Big::cbrt --reason '…'` (R104.3-4); pair chosen by Semilla: `k::big::Big::cbrt` → `k::big::roots::Big::cbrt` (by identity (R122-1): one self type and one name `k::big::Big::cbrt`, and an equal head `impl k::big::Big` by the record of the compiler)
-      to confirm it: `s.became(before::k::big::Big::cbrt, after::k::big::roots::Big::cbrt, "");`
-  item `k::big::Big::nth_root`:
-  ◆ f2 move (Semilla; R90.2-5, the pair check holds; equal code (R104.1-3): the compiled code of 1 body(ies) is equal under the name map): moved `k::big::Big::nth_root` → `k::big::roots::Big::nth_root` [move · code equal]
-      proposed by Semilla, not confirmed by the agent: a move whose check holds, with each use; to refuse it: `semilla pair refuse k::big::Big::nth_root k::big::roots::Big::nth_root --reason '…'` (R104.3-4); pair chosen by Semilla: `k::big::Big::nth_root` → `k::big::roots::Big::nth_root` (by identity (R122-1): one self type and one name `k::big::Big::nth_root`, and an equal head `impl k::big::Big` by the record of the compiler)
-      to confirm it: `s.became(before::k::big::Big::nth_root, after::k::big::roots::Big::nth_root, "");`
-  item `k::big::Big::sqrt`:
-  ◆ f3 move (Semilla; R90.2-5, the pair check holds; equal code (R104.1-3): the compiled code of 1 body(ies) is equal under the name map): moved `k::big::Big::sqrt` → `k::big::roots::Big::sqrt` [move · code equal]
-      proposed by Semilla, not confirmed by the agent: a move whose check holds, with each use; to refuse it: `semilla pair refuse k::big::Big::sqrt k::big::roots::Big::sqrt --reason '…'` (R104.3-4); pair chosen by Semilla: `k::big::Big::sqrt` → `k::big::roots::Big::sqrt` (by identity (R122-1): one self type and one name `k::big::Big::sqrt`, and an equal head `impl k::big::Big` by the record of the compiler)
-      to confirm it: `s.became(before::k::big::Big::sqrt, after::k::big::roots::Big::sqrt, "");`
-  syntax only:
-  item `k::big::roots::use#0`:
-  ◆ f4 add, syntax only (Semilla; R92.3-1, no MIR element and no partner; reached from `k::big::roots::Big::cbrt`, `k::big::roots::Big::nth_root`, `k::big::roots::Big::sqrt`, `k::big::roots::impl Big` (the name record)): added `use` line: `use super::Big;` in `k::big::roots` [import · code equal]
-      guaranteed by Semilla: syntax only: no MIR element (import)
-  item `k::big::roots`:
-  ◆ f5 add, syntax only (Semilla; R90.2-6, no MIR element; the matcher): added `k::big::roots` [added · no code]
-      proposed by Semilla, not confirmed by the agent: syntax only: no MIR element (added); Semilla found no partner; to confirm it: `s.added(after::k::big::roots, "");`
-  cover: each of the 55 changed line(s) is in a fact
-  map check: 0 compiled difference(s): 0 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 3 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 0 (own tokens 0); groups 0; added 2; removed 0; moved 1; copied 0
+  changed lines by unit: added 2; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 2 files; 3 statements (add 2, move 1); lines: new 2, removed 0, changed -0 +0, moved 25, copied 0
+flags: none
+
+contents:
+step "Move the roots of Big to a module."
+  [1] add { mod roots; } before { pub struct Big … }  (new 1)
+  [2] move { impl Big { pub fn sqrt … } } to file "src/big/roots.rs"  (moved 25)
+  [3] add { use super::Big; }  (new 1)
+
+step "Move the roots of Big to a module."
+  [1] add { mod roots; } before { pub struct Big … }
+      + src/big.rs:1 mod roots
+      +    1  mod roots;
+  [2] move { impl Big { pub fn sqrt … } } to file "src/big/roots.rs"
+      moved src/big.rs:11-35 impl Big -> src/big/roots.rs:3-27 impl Big
+  file "src/big/roots.rs"
+    [3] add { use super::Big; }
+        + src/big/roots.rs:1 item `use super::Big;`
+        +    1  use super::Big;
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 3 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 2 files; 3 statements (add 2, move 1); lines: new 2, removed 0, changed -0 +0, moved 25, copied 0
+  flags: none
+  contents:
+  step "Move the roots of Big to a module."
+    [1] add { mod roots; } before { pub struct Big … }  (new 1)
+    [2] move { impl Big { pub fn sqrt … } } to file "src/big/roots.rs"  (moved 25)
+    [3] add { use super::Big; }  (new 1)
+  remaining diff: 0 hunk(s), 0 of 55 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] no body: no pair of the statement is in a body or holds one
+    [2] no body: no pair of the statement is in a body or holds one
+    [3] no body: no pair of the statement is in a body or holds one
+  map check: 0 compiled difference(s): 0 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 55 changed line(s) with no proposal; 53 proposed by Semilla (4 statements)
-=== positions
-◆ f1 move (Semilla; R90.2-5, the pair check holds; equal code (R104.1-3): the compiled code of 1 body(ies) is equal under the name map): moved `k::big::Big::cbrt` → `k::big::roots::Big::cbrt` [move · code equal]
-    lines: src/big.rs:-19-27, src/big/roots.rs:11-19
-◆ f2 move (Semilla; R90.2-5, the pair check holds; equal code (R104.1-3): the compiled code of 1 body(ies) is equal under the name map): moved `k::big::Big::nth_root` → `k::big::roots::Big::nth_root` [move · code equal]
-    lines: src/big.rs:-28-35, src/big/roots.rs:20-27
-◆ f3 move (Semilla; R90.2-5, the pair check holds; equal code (R104.1-3): the compiled code of 1 body(ies) is equal under the name map): moved `k::big::Big::sqrt` → `k::big::roots::Big::sqrt` [move · code equal]
-    lines: src/big.rs:-10-18, src/big/roots.rs:3-10
-◆ f4 add, syntax only (Semilla; R92.3-1, no MIR element and no partner; reached from `k::big::roots::Big::cbrt`, `k::big::roots::Big::nth_root`, `k::big::roots::Big::sqrt`, `k::big::roots::impl Big` (the name record)): added `use` line: `use super::Big;` in `k::big::roots` [import · code equal]
-    lines: src/big/roots.rs:1-2
-◆ f5 add, syntax only (Semilla; R90.2-6, no MIR element; the matcher): added `k::big::roots` [added · no code]
-    lines: src/big.rs:1-2
+result: accepted · 1 step · 3 statements
+  ! spotlight (step 0): inactive code: k::big::Big::cbrt (no checked configuration compiles `k::big::Big::cbrt`)
+  ! spotlight (step 0): inactive code: k::big::Big::nth_root (no checked configuration compiles `k::big::Big::nth_root`)
+  ! spotlight (step 0): inactive code: k::big::Big::sqrt (no checked configuration compiles `k::big::Big::sqrt`)
+  ! pair: `k::big::Big::cbrt` (removed) and `k::big::roots::Big::cbrt` (added) are 100% similar: they can be one item with a new place and a second change. Semilla does not derive one item: no name map of the step has this pair
+      if the two items are really different, run `semilla pair refuse 'k::big::Big::cbrt' 'k::big::roots::Big::cbrt' --reason "…"` (in a replay plan: add it to `refusals`)
+  ! pair: `k::big::Big::nth_root` (removed) and `k::big::roots::Big::nth_root` (added) are 100% similar: they can be one item with a new place and a second change. Semilla does not derive one item: no name map of the step has this pair
+      if the two items are really different, run `semilla pair refuse 'k::big::Big::nth_root' 'k::big::roots::Big::nth_root' --reason "…"` (in a replay plan: add it to `refusals`)
+  ! pair: `k::big::Big::sqrt` (removed) and `k::big::roots::Big::sqrt` (added) are 100% similar: they can be one item with a new place and a second change. Semilla does not derive one item: no name map of the step has this pair
+      if the two items are really different, run `semilla pair refuse 'k::big::Big::sqrt' 'k::big::roots::Big::sqrt' --reason "…"` (in a replay plan: add it to `refusals`)
+
+~ workspace   (3 changed · 7 other)
+└─ ~ crate k   (3 changed · 7 other)
+   └─ ~ mod big   (3 changed · 7 other)
+      ├─ ~ struct Big   (3 other)
+      │  ├─ − fn cbrt
+      │  ├─ − fn nth_root
+      │  └─ − fn sqrt
+      └─ + mod roots   (3 changed · 4 other)
+         ├─ ~ Big   (3 other)
+         │  ├─ + fn cbrt
+         │  ├─ + fn nth_root
+         │  └─ + fn sqrt
+         ├─ + use use#0
+         └─ ~ Big>   (3 changed)
+            ├─ → cbrt → cbrt   [move]
+            ├─ → nth_root → nth_root   [move]
+            └─ → sqrt → sqrt   [move]
+

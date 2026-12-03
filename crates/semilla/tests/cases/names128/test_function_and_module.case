@@ -1,3 +1,4 @@
+command: verify
 note: design 128 (R128-15): a test function with the name of a module of its parent: the function keeps a number, and the expansion of `#[test]` joins its body by the plain name
 === both Cargo.toml
 [package]
@@ -39,41 +40,55 @@ mod tests {
         assert!(at > 0);
     }
 }
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "Add a note above the module gauge." {
+    add comment "// A note." before { pub mod gauge … }
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
-    MIR changes with no claim: `depot::tests::probe` (src/lib.rs:13): no template: test, bench, or example code (the intent crate links the libraries only, design 78)
-  changed lines: 1; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 1; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 1 (1 statement); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 2 open difference(s) (R119-10); changed nodes: 0 in 2 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
-  real edits:
-  file `src/lib.rs`:
-  ◆ f2 replace (Semilla; R90.3-2, no changed node (the fact of today)): comment in `src/lib.rs`: added `// A note.` [docs · no code]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit with no change of the compiled code; to confirm it: `s.new_construct("src/lib.rs", "comment in 'src/lib.rs': added '// A note.'", "");`
-  compiled code that changes with no edit:
-  item `depot::tests::probe#1`:
-  ◆ f1 replace (Semilla; R92.4-1, no node and no changed line of its own): the compiled code of `depot::tests::probe#1` changes with no edit at its place: `line!()` [indirect · code different]
-      proposed by Semilla, not confirmed by the agent: a spotlight: an indirect change that Semilla cannot explain: give the cause as the reason
-      affected bodies: depot::tests::probe#1
-      expansion: `#[test]` at `depot::tests::probe#1` (src/lib.rs:12): expansion changed: only the context of the call changes: a value that the macro makes at the call (`#[test]`)
-      note: lines 14
-      ! spotlight: an indirect change that Semilla cannot explain: give the cause as the reason
-  cover: each of the 1 changed line(s) is in a fact
-  map check: 1 compiled difference(s): 0 direct, 1 indirect, 0 with no cause in the source; 0 mismatch(es)
-    indirect: `depot::tests::probe` (src/lib.rs:13): possible cause f1 (the expansion of a macro call)
-  control flow: 1 body
-    depot::tests::probe (src/lib.rs:13): same graph; no edit in the body; MIR changes; the expansion of `#[test]` changes (semilla expand src/lib.rs:12 --step 0)
-  expansions: 1 changed, 1 equal
-    `#[test]` at `depot::tests::probe#1` (src/lib.rs:12): expansion changed: `attribute macro test` (crate core): only the context of the call changes: a value that the macro makes at the call (`#[test]`); the context of the call changes
-  expanded code with no entry: open: no source edit: the call moves from src/lib.rs:11 to src/lib.rs:12, and code that the compiler makes at a call can hold the place of the call (R119-13; chain: #[test] (crate `core`)): `pub static probe : test ::TestDescAndFn  = … start_line :  12usize ,` → `pub static probe : test ::TestDescAndFn  = … start_line :  13usize ,` in the expanded code of `test!` at src/lib.rs:12 (R119-10)
-  expanded code with no entry: open: no source edit: the call moves from src/lib.rs:11 to src/lib.rs:12, and code that the compiler makes at a call can hold the place of the call (R119-13; chain: #[test] (crate `core`) < line! (crate `core`)): `13u32` → `14u32` in the expanded code of `test!` at src/lib.rs:12 (R119-10)
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 1 (own tokens 0); groups 0; added 0; removed 0; moved 0; copied 0
+  changed lines by unit: none; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 0 files; 1 statements (add 1); lines: new 0, removed 0, changed -0 +0, moved 0, copied 0
+flags: none
+
+contents:
+step "Add a note above the module gauge."
+  [1] add comment "// A note." before { pub mod gauge … }  (no own lines)
+
+step "Add a note above the module gauge."
+  [1] add comment "// A note." before { pub mod gauge … }
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 0 files; 1 statements (add 1); lines: new 0, removed 0, changed -0 +0, moved 0, copied 0
+  flags: none
+  contents:
+  step "Add a note above the module gauge."
+    [1] add comment "// A note." before { pub mod gauge … }  (no own lines)
+  remaining diff: 0 hunk(s), 0 of 1 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] no body: no pair of the statement is in a body or holds one
+  map check: 1 compiled difference(s): 0 in a statement, 0 indirect, 0 with no cause in the source; 1 mismatch(es)
+    ! map check mismatch: `depot::tests::probe` (src/lib.rs:13): no pair of the intent file holds a cause that the dependence data names
+    expansion changed ``#[test]`` (src/lib.rs:12): only the context of the call changes: a value that the macro makes at the call (`#[test]`); no pair of a statement is at its place
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 1 changed line(s) with no proposal; 1 proposed by Semilla (1 statement)
-=== positions
-◆ f2 replace (Semilla; R90.3-2, no changed node (the fact of today)): comment in `src/lib.rs`: added `// A note.` [docs · no code]
-    lines: src/lib.rs:1
-◆ f1 replace (Semilla; R92.4-1, no node and no changed line of its own): the compiled code of `depot::tests::probe#1` changes with no edit at its place: `line!()` [indirect · code different]
-    no position
+result: accepted · 1 step · 1 statement
+
+~ workspace
+

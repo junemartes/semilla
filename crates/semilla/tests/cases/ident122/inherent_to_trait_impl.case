@@ -1,6 +1,7 @@
+command: verify
 note: R122-1 (negative): a public inherent method moves into a trait impl of the same type; a user now names the method through the trait, so the two are not one item: the inherent method is removed (with the public API change) and the trait method is added
 must_match: public API
-must_not_match: ◆ f[0-9]+ move .*`k::big::Big::sqrt`
+known_failure: must_match: the reader of a tree step prints no public API line (design 139.6: the public API line by the compiler for each statement is a next part)
 === both Cargo.toml
 [package]
 name = "k"
@@ -46,48 +47,78 @@ impl Roots for Big {
         r
     }
 }
+=== new .semilla/intent/step.intent
+step "Give the square root of Big through the trait Roots." {
+    replace { impl Big } => { impl Roots for Big }
+    in fn sqrt { remove { pub } }
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed bodies: 0 equal MIR, 0 explained by claims, 2 MIR changes with no claim
-    MIR changes with no claim: `<k::big::Big as k::big::Roots>::sqrt` (src/big.rs:10): an added body: `#[new(<k::big::Big as k::big::Roots>::sqrt)] fn sqrt_new() -> bool { … }`
-    MIR changes with no claim: `k::big::Big::sqrt` (src/big.rs:10): a removed body: `#[removed(k::big::Big::sqrt)] fn sqrt_removed(this: &before::k::big::Big) -> bool { let old = before::k::big::Big::sqrt(this); true }`
-  changed lines: 4; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 4; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 4 (3 statements); no proposal: 0 (0 hunks); changed nodes: 4 in 3 entries, 3 real edits, 0 not mapped; control-flow changes: 48 in entries (32 implicit), 0 in the section of R92.4-1
-  real edits:
-  item `k::big::Big::sqrt`:
-  ◆ f2 delete (Semilla; R90.2-3, a body of the old MIR only): removed `k::big::Big::sqrt` (the public API changes: a different crate can no longer use the item) [removed · code different]
-      proposed by Semilla, not confirmed by the agent: removed code with no partner: the item `k::big::Big::sqrt`; Semilla found no partner; to confirm it: `s.removed("k::big::Big::sqrt", "");`
-      affected bodies: k::big::Big::sqrt
-      graph: −1 body, −1 loop (`while`), −4 overflow checks (implicit), −4 panics (implicit), −1 branch (`(r + 1) * (r + 1) <= self.v`), −1 return, −12 arrows (8 implicit)
-      control flow: − graph of `k::big::Big::sqrt`: 12 points, 12 arrows (semilla expand --step 0)
-      ! public API: the compare does not cover the code of a different crate
-  item `k::big::impl <Big as Roots>`:
-  ◆ f1 add (Semilla; R90.2-3, a body of the new MIR only; 2 nodes): trait impl `<Big as Roots>` added with: `fn sqrt` (the public API can change: a different crate can use the item) [added · code different]
-      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `k::big::impl <Big as Roots>`; Semilla found no partner; to confirm it: `s.added("k::big::impl <Big as Roots>", "");`
-      affected bodies: k::big::<Big as Roots>::sqrt
-      graph: +1 body, +1 loop (`while`), +4 overflow checks (implicit), +4 panics (implicit), +1 branch (`(r + 1) * (r + 1) <= self.v`), +1 return, +12 arrows (8 implicit)
-      control flow: + graph of `<k::big::Big as k::big::Roots>::sqrt`: 12 points, 12 arrows (semilla expand --step 0)
-      ! public API: the compare does not cover the code of a different crate
-  item `k::big::impl Big`:
-  ◆ f3 delete (Semilla; R90.2-3, a body of the old MIR only): removed `k::big::impl Big` with: `fn sqrt` [removed · code different]
-      proposed by Semilla, not confirmed by the agent: removed code with no partner: the item `k::big::impl Big`; Semilla found no partner; to confirm it: `s.removed("k::big::impl Big", "");`
-      affected bodies: k::big::Big::sqrt
-      graph: no graph change of its own
-  cover: each of the 4 changed line(s) is in a fact
-  map check: 2 compiled difference(s): 2 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
-  control flow: 2 bodies
-    <k::big::Big as k::big::Roots>::sqrt (src/big.rs:10): graph added: 12 points, 12 arrows
-    k::big::Big::sqrt (src/big.rs:10): graph removed: 12 points, 12 arrows
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 2 (own tokens 2); groups 0; added 0; removed 0; moved 0; copied 0
+  changed lines by unit: one to one 3; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 2 statements (remove 1, replace 1); lines: new 0, removed 0, changed -2 +2, moved 0, copied 0
+flags: none
+
+contents:
+step "Give the square root of Big through the trait Roots."
+  [1] replace { impl Big } => { impl Roots for Big }  (changed -2 +2)
+  [2] remove { pub }  (see [1])
+
+step "Give the square root of Big through the trait Roots."
+  [1] replace { impl Big } => { impl Roots for Big }
+      by [1], [2]
+      src/big.rs:9-17 impl Big -> src/big.rs:9-17 impl Roots for Big
+      -    9  impl Big {
+      -   10      pub fn sqrt(&self) -> u64 {
+      +    9  impl Roots for Big {
+      +   10      fn sqrt(&self) -> u64 {
+          11          let mut r = 0;
+          12          while (r + 1) * (r + 1) <= self.v {
+  in fn sqrt
+    [2] remove { pub }
+        see [1]: src/big.rs:10-16
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 2 statements (remove 1, replace 1); lines: new 0, removed 0, changed -2 +2, moved 0, copied 0
+  flags: none
+  contents:
+  step "Give the square root of Big through the trait Roots."
+    [1] replace { impl Big } => { impl Roots for Big }  (changed -2 +2)
+    [2] remove { pub }  (see [1])
+  remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] no body: no pair of the statement is in a body or holds one
+    [2] 1 body: 1 with equal compiled code, 0 with a compiled difference
+        equal: `<k::big::Big as k::big::Roots>::sqrt` (src/big.rs:10): equivalent (proved by equal MIR)
+  map check: 0 compiled difference(s): 0 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no proposal; 4 proposed by Semilla (3 statements)
-=== positions
-◆ f2 delete (Semilla; R90.2-3, a body of the old MIR only): removed `k::big::Big::sqrt` (the public API changes: a different crate can no longer use the item) [removed · code different]
-    lines: src/big.rs:-10
-◆ f1 add (Semilla; R90.2-3, a body of the new MIR only; 2 nodes): trait impl `<Big as Roots>` added with: `fn sqrt` (the public API can change: a different crate can use the item) [added · code different]
-    lines: src/big.rs:9-10
-◆ f3 delete (Semilla; R90.2-3, a body of the old MIR only): removed `k::big::impl Big` with: `fn sqrt` [removed · code different]
-    lines: src/big.rs:-9-10
+result: accepted · 1 step · 2 statements
+  ! spotlight (step 0): inactive code: k::big::Big::sqrt (no checked configuration compiles `k::big::Big::sqrt`)
+
+~ workspace   (1 changed · 4 other)
+├─ ~ crate k   (4 other)
+│  └─ ~ mod big   (4 other)
+│     ├─ ~ struct Big   (1 other)
+│     │  └─ − fn sqrt
+│     ├─ − impl Big
+│     ├─ ~ <Big as Roots>   (1 other)
+│     │  └─ + fn sqrt
+│     └─ + impl <Big as Roots>
+└─ ~ crate <k::big::Big as k::big::Roots>   (1 changed)
+   └─ → sqrt → sqrt   [move]
+

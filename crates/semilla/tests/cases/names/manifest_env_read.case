@@ -1,5 +1,6 @@
+command: verify
 note: batch 10n, part C (manifest keys): the step changes `package.description`, and the code reads it with `env!("CARGO_PKG_DESCRIPTION")`; the key is a build input, not a descriptive key with no code (the old list of descriptive keys called it "no code")
-must_match: package.description "a shop" → "a small shop" \[manifest · code different\]\n      (derived by Semilla|guaranteed by Semilla|proposed by Semilla|remaining|stated by|follows)[^\n]*\n      affected bodies: shop::about
+must_match: no cause in the source: `shop::about` \(src/lib.rs:1\): a manifest, a lock file, or a tool chain file changes
 note: design 83: the MIR shows the read of the key, so the body that reads it is an affected body (the text rule R65.3-5 of the default mode is gone)
 === old Cargo.toml
 [package]
@@ -17,34 +18,63 @@ description = "a small shop"
 pub fn about() -> &'static str {
     env!("CARGO_PKG_DESCRIPTION")
 }
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "Give the package a longer description." {
+    file "Cargo.toml" changed
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
-    MIR changes with no claim: `shop::about` (src/lib.rs:1): the full compare: `#[same(shop::about)] fn about_same() {}`; a difference: `#[change(shop::about)] fn about_change() -> bool { … }` or `#[different(shop::about)] fn about_different() -> bool { … }`
-  changed lines: 2; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 2; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 2 (1 statement); no proposal: 0 (0 hunks); expanded code: 0 consequence(s), 1 open difference(s) (R119-10); changed nodes: 0 in 1 entries, 1 real edits, 0 not mapped; control-flow changes: 0 in entries (0 implicit), 0 in the section of R92.4-1
-  real edits:
-  file `Cargo.toml`:
-  ◆ f1 replace (Semilla; R90.3-2, a file edit (no tree)): Cargo.toml: package.description "a shop" → "a small shop" [manifest · code different]
-      proposed by Semilla, not confirmed by the agent: a spotlight: a build input: the MIR of 1 body changed with no edit of its text, and this change can reach its crate; to confirm it: `s.reason_for("Cargo.toml:package.description", "");`
-      affected bodies: shop::about
-      graph: same graph (the edit keeps the control flow)
-      note: this body uses `env!("CARGO_PKG_DESCRIPTION")`, which Semilla did not check (`shop::about`)
-      ! spotlight: a build input: the MIR of 1 body changed with no edit of its text, and this change can reach its crate; it needs a reason: --reason 'Cargo.toml:package.description=…'
-  cover: each of the 2 changed line(s) is in a fact
-  map check: 1 compiled difference(s): 0 direct, 0 indirect, 1 with no cause in the source; 0 mismatch(es)
-    no cause in the source: `shop::about` (src/lib.rs:1): a manifest, a lock file, or a tool chain file changes (f1)
-  control flow: 1 body
-    shop::about (src/lib.rs:1): same graph; no edit in the body; MIR changes; the expansion of `env!("CARGO_PKG_DESCRIPTION")` changes (semilla expand src/lib.rs:2 --step 0)
-  expansions: 1 changed
-    `env!("CARGO_PKG_DESCRIPTION")` at `shop::about/tail` (src/lib.rs:2): expansion changed: `macro env` (crate core): only the context of the call changes: the environment variable `CARGO_PKG_DESCRIPTION` (`env!("CARGO_PKG_DESCRIPTION")`); changed code `shop` → `small shop`; the context of the call changes
-  expanded code with no entry: open: no source edit: the step changes `Cargo.toml`, a file that is no Rust source and that the build can read (R119-13; chain: env! (crate `core`)): `"a shop"` → `"a small shop"` in the expanded code of `env!` at src/lib.rs:2 (R119-10)
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 0 (own tokens 0); groups 0; added 0; removed 0; moved 0; copied 0
+  changed lines by unit: none; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 1 statements (file changed 1); lines: new 0, removed 0, changed -1 +1, moved 0, copied 0
+flags: none
+
+contents:
+step "Give the package a longer description."
+  [1] "Cargo.toml" changed  (changed -1 +1)
+
+step "Give the package a longer description."
+  [1] "Cargo.toml" changed
+      Cargo.toml
+           3  version = "0.1.0"
+           4  edition = "2021"
+      -    5  description = "a shop"
+      +    5  description = "a small shop"
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 1 statements (file changed 1); lines: new 0, removed 0, changed -1 +1, moved 0, copied 0
+  flags: none
+  contents:
+  step "Give the package a longer description."
+    [1] "Cargo.toml" changed  (changed -1 +1)
+  remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] no code: no pair of the statement is in Rust code
+  map check: 1 compiled difference(s): 0 in a statement, 0 indirect, 1 with no cause in the source; 0 mismatch(es)
+    no cause in the source: `shop::about` (src/lib.rs:1): a manifest, a lock file, or a tool chain file changes
+    spotlight: a build input: the MIR of 1 body changed with no edit of its text, and this change can reach its crate (Cargo.toml:5-5, old Cargo.toml:5-5); no pair of a statement is at its place
+    expansion changed ``env!("CARGO_PKG_DESCRIPTION")`` (src/lib.rs:2): only the context of the call changes: the environment variable `CARGO_PKG_DESCRIPTION` (`env!("CARGO_PKG_DESCRIPTION")`); changed code `shop` → `small shop`; no pair of a statement is at its place
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 2 changed line(s) with no proposal; 2 proposed by Semilla (1 statement)
-=== positions
-◆ f1 replace (Semilla; R90.3-2, a file edit (no tree)): Cargo.toml: package.description "a shop" → "a small shop" [manifest · code different]
-    lines: Cargo.toml:5, Cargo.toml:-5
+result: accepted · 1 step · 1 statement
+
+~ workspace   (1 other)
+└─ ~ files   (1 other)
+   └─ ~ Cargo.toml
+

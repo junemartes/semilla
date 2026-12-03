@@ -1,7 +1,9 @@
+command: verify
 note: R122-4: the associated type `Item` of `impl Iterator for A` changes, and by a different edit the body of `<C as Iterator>::next` changes; the entry of the type of `A` lists the bodies that use its definition, not the body of `C` that names a different `Item`. R124-8: the bodies of `A` whose MIR changes with the type are indirect with the entry of the type (before: 2 mismatches of the map check)
 must_not_match: affected bodies: k::<C as Iterator>::next, 
-must_match: indirect: `<k::A as core::iter::traits::iterator::Iterator>::next` \(src/lib.rs:10\): possible cause f1 \(
-must_match: indirect: `<k::A as core::iter::traits::iterator::Iterator>::next::\{closure#0\}` \(src/lib.rs:13\): possible cause f1 \(
+must_match: indirect: `<k::A as core::iter::traits::iterator::Iterator>::next` \(src/lib.rs:10\): possible cause \[1\]
+must_match: indirect: `<k::A as core::iter::traits::iterator::Iterator>::next::\{closure#0\}` \(src/lib.rs:13\): possible cause \[1\]
+known_failure: must_match: the pair "changed (in parts)" of `impl Iterator for A` holds the two bodies, so the judgment puts them "in a statement", but no edit is in them: they change only through the associated type `Item`
 === both Cargo.toml
 [package]
 name = "k"
@@ -71,55 +73,76 @@ impl Iterator for C {
         Some(self.left)
     }
 }
+=== new .semilla/intent/step.intent
+step "Give the items of A as u32 values and step C down by two." {
+    replace { u16 } => { u32 }
+    replace { self.left -= 1; } => { self.left -= 2; }
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed bodies: 0 equal MIR, 0 explained by claims, 3 MIR changes with no claim
-    MIR changes with no claim: `<k::A as core::iter::traits::iterator::Iterator>::next` (src/lib.rs:10): a type of the signature changes (the type `Item` changes: `k::<A as Iterator>::Item`: `type Item = (usize , u16) ;` → `type Item = (usize , u32) ;`): no property template (the receiver has no for… (161 characters more; `semilla expand --step 0` shows the full line) …ifferent(<k::A as core::iter::traits::iterator::Iterator>::next)] fn next_different() -> bool { … }`
-    MIR changes with no claim: `<k::A as core::iter::traits::iterator::Iterator>::next::{closure#0} |b| (at, b.0.into())` (src/lib.rs:13): the template of `<k::A as core::iter::traits::iterator::Iterator>::next` covers its item `k::<A as Iterator>::next`
-    MIR changes with no claim: `<k::C as core::iter::traits::iterator::Iterator>::next` (src/lib.rs:23): a type of the signature changes (the type `Item` changes: `k::<A as Iterator>::Item`: `type Item = (usize , u16) ;` → `type Item = (usize , u32) ;`): no property template (the receiver has no for… (165 characters more; `semilla expand --step 0` shows the full line) …ferent(<k::C as core::iter::traits::iterator::Iterator>::next)] fn next_different_2() -> bool { … }`
-  changed lines: 4; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 4; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 4 (2 statements); no proposal: 0 (0 hunks); changed nodes: 2 in 3 entries, 2 real edits, 0 not mapped; control-flow changes: 1 in entries (1 implicit), 2 in the section of R92.4-1
-  real edits:
-  item `k::<A as Iterator>::Item`:
-  ◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): type of `k::<A as Iterator>::Item`: `type Item = (usize, u16);` → `type Item = (usize, u32);` (the public API can change: a different crate can use the item) [declaration · code different]
-      proposed by Semilla, not confirmed by the agent: a new shape of the data: a field, a variant, or the members of a type change; Semilla does not derive the relation of the old and the new values; to confirm it: `s.head_changed("k::<A as Iterator>::Item", "type Item = (usize, u16);", "type Item = (usize, u32);", "");`
-      ! public API: the compare does not cover the code of a different crate
-  item `k::<C as Iterator>::next`:
-  ◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `1` → `2` at `k::<C as Iterator>::next/S1/rhs` [semantics · code different]
-      proposed by Semilla, not confirmed by the agent: a self-contained edit: the points of the graph pair one to one and only a text changes (graph: same structure: 1 changed check (`overflow: self.left -= 1` → `overflow: self.left -= 2`, implicit)); to confirm it: `s.rewritten(|| 1, || 2, "");`
-      affected bodies: k::<C as Iterator>::next
-      graph: same structure: 1 changed check (`overflow: self.left -= 1` → `overflow: self.left -= 2`, implicit)
-      control flow: ~ check `overflow: self.left -= 1` → `overflow: self.left -= 2` (src/lib.rs:-27, src/lib.rs:27)
-      equivalence: MIR changes
-  compiled code that changes with no edit:
-  item `k::<A as Iterator>::next`:
-  ◆ f3 replace (Semilla; R92.4-1, no node and no changed line of its own): the compiled code of `k::<A as Iterator>::next` changes with no edit at its place: `self.items.get(at).map(|b| (at, b.0.into()))` [indirect · code different]
-      proposed by Semilla, not confirmed by the agent: a spotlight: an indirect change that Semilla cannot explain: give the cause as the reason
-      affected bodies: k::<A as Iterator>::next
-      note: lines 13
-      ! spotlight: an indirect change that Semilla cannot explain: give the cause as the reason
-  body `<k::A as core::iter::traits::iterator::Iterator>::next` (src/lib.rs:10): graph: 1 changed call target (`Option::<&B>::map::<(usize, u16), <A as Iterator>::next::{closure#0}>` → `Option::<&B>::map::<(usize, u32), <A as Iterator>::next::{closure#0}>`) (no entry: no changed node, R98.4-1)
-      control flow: ~ call `Option::<&B>::map::<(usize, u16), <A as Iterator>::next::{closure#0}>` → `Option::<&B>::map::<(usize, u32), <A as Iterator>::next::{closure#0}>` (src/lib.rs:-13, src/lib.rs:13)
-  body `<k::A as core::iter::traits::iterator::Iterator>::next::{closure#0} |b| (at, b.0.into())` (src/lib.rs:13): graph: 1 changed call target (`<u8 as Into<u16>>::into` → `<u8 as Into<u32>>::into`) (no entry: no changed node, R98.4-1)
-      control flow: ~ call `<u8 as Into<u16>>::into` → `<u8 as Into<u32>>::into` (src/lib.rs:-13, src/lib.rs:13)
-  cover: each of the 4 changed line(s) is in a fact
-  map check: 3 compiled difference(s): 1 direct, 2 indirect, 0 with no cause in the source; 0 mismatch(es)
-    indirect: `<k::A as core::iter::traits::iterator::Iterator>::next` (src/lib.rs:10): possible cause f1 (the body names a changed symbol)
-    indirect: `<k::A as core::iter::traits::iterator::Iterator>::next::{closure#0}` (src/lib.rs:13): possible cause f1 (the body names a changed symbol)
-  control flow: 3 bodies
-    <k::A as core::iter::traits::iterator::Iterator>::next (src/lib.rs:10): same structure: 1 changed call target; no edit in the body; MIR changes
-    <k::A as core::iter::traits::iterator::Iterator>::next::{closure#0} |b| (at, b.0.into()) (src/lib.rs:13): same structure: 1 changed call target; no edit in the body; MIR changes
-    <k::C as core::iter::traits::iterator::Iterator>::next (src/lib.rs:23): same structure: 1 changed check; MIR changes
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 5 (own tokens 2); groups 0; added 0; removed 0; moved 0; copied 0
+  changed lines by unit: one to one 4; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 2 statements (replace 2); lines: new 0, removed 0, changed -2 +2, moved 0, copied 0
+flags: none
+
+contents:
+step "Give the items of A as u32 values and step C down by two."
+  [1] replace { u16 } => { u32 }  (changed -1 +1)
+  [2] replace { self.left -= 1; } => { self.left -= 2; }  (changed -1 +1)
+
+step "Give the items of A as u32 values and step C down by two."
+  [1] replace { u16 } => { u32 }
+      src/lib.rs:9 -> 9 impl Iterator for A > type Item
+      -    9  type Item = (usize, u16);
+      +    9  type Item = (usize, u32);
+  [2] replace { self.left -= 1; } => { self.left -= 2; }
+      src/lib.rs:27 -> 27 impl Iterator for C > fn next
+      -   27  self.left -= 1;
+      +   27  self.left -= 2;
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 2 statements (replace 2); lines: new 0, removed 0, changed -2 +2, moved 0, copied 0
+  flags: none
+  contents:
+  step "Give the items of A as u32 values and step C down by two."
+    [1] replace { u16 } => { u32 }  (changed -1 +1)
+    [2] replace { self.left -= 1; } => { self.left -= 2; }  (changed -1 +1)
+  remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 2 bodies: 0 with equal compiled code, 2 with a compiled difference
+        differs: `<k::A as core::iter::traits::iterator::Iterator>::next` (src/lib.rs:10): same structure: 1 changed call target; no edit in the body; MIR changes
+              ~ call `core::option::Option::<&k::B>::map::<(usize, u16), <k::A as core::iter::traits::iterator::Iterator>::next::{closure#0}>` → `core::option::Option::<&k::B>::map::<(usize, u32), <k::A as core::iter::traits::iterator::Iterator>::next::{closure#0}>` (src/lib.rs:-13, src/lib.rs:13)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+        differs: `<k::A as core::iter::traits::iterator::Iterator>::next::{closure#0}` (src/lib.rs:13): 
+    [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `<k::C as core::iter::traits::iterator::Iterator>::next` (src/lib.rs:23): same structure: 1 changed check; MIR changes
+              ~ check `overflow: self.left -= 1` → `overflow: self.left -= 2` (src/lib.rs:-27, src/lib.rs:27)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+  map check: 3 compiled difference(s): 3 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no proposal; 4 proposed by Semilla (2 statements)
-=== positions
-◆ f1 type change (Semilla; R90.2-4, a changed declaration; the uses with a MIR change are its bodies): type of `k::<A as Iterator>::Item`: `type Item = (usize, u16);` → `type Item = (usize, u32);` (the public API can change: a different crate can use the item) [declaration · code different]
-    lines: src/lib.rs:9, src/lib.rs:-9
-◆ f2 replace (Semilla; R90.2-2, 1 changed MIR element): changed literal `1` → `2` at `k::<C as Iterator>::next/S1/rhs` [semantics · code different]
-    lines: src/lib.rs:27, src/lib.rs:-27
-◆ f3 replace (Semilla; R92.4-1, no node and no changed line of its own): the compiled code of `k::<A as Iterator>::next` changes with no edit at its place: `self.items.get(at).map(|b| (at, b.0.into()))` [indirect · code different]
-    no position
+result: accepted · 1 step · 2 statements
+
+~ workspace   (2 other)
+└─ ~ crate k   (2 other)
+   ├─ ~ <A as Iterator>   (1 other)
+   │  └─ ~ type Item
+   └─ ~ <C as Iterator>   (1 other)
+      └─ ~ fn next   (1 other)
+         └─ ~ S1: self . left -= 2 ;   (1 other)
+            └─ ~ rhs: 2   ⟦1⟧→⟦2⟧
+
