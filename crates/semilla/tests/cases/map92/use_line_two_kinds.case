@@ -1,7 +1,6 @@
 note: one fact of the syntax diff has a removed and an added `use` line (two kinds of nodes): the old node becomes the new node, so the entry has one kind, replace
 rule+: R92.7-1
-must_match: ◆ f[0-9]+ replace, syntax only \(Semilla; .*an old node and a new node of one fact
-must_not_match: ◆ f[0-9]+ delete, syntax only
+command: verify
 === both Cargo.toml
 [package]
 name = "depot"
@@ -33,36 +32,83 @@ pub fn count(map: &HashMap<u32, u32>) -> usize {
 pub fn size(map: &BTreeMap<u32, u32>) -> usize {
     map.len()
 }
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "Add size for a BTreeMap." {
+    move { use std::fmt::Debug; } to after { use std::collections::HashMap; }
+    replace { use std::collections::HashMap; } => { use std::collections::{BTreeMap, HashMap}; }
+    add fn size
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed bodies: 0 equal MIR, 0 explained by claims, 1 MIR changes with no claim
-    MIR changes with no claim: `depot::size` (src/lib.rs:12): an added body: no template: error[E0603]: module `btree` is private
-  changed lines: 6; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 6; guaranteed by Semilla: 2 (1 entry, 2 follow other entries); proposed by Semilla: 4 (1 statement); no proposal: 0 (0 hunks); changed nodes: 3 in 2 entries, 1 real edits, 0 not mapped; control-flow changes: 5 in entries (0 implicit), 0 in the section of R92.4-1
-  real edits:
-  item `depot::size`:
-  ◆ f2 add (Semilla; R90.2-3, a body of the new MIR only): added `depot::size` (the public API changes: a different crate can now use the item) [added · code different]
-      proposed by Semilla, not confirmed by the agent: added code with no partner: the item `depot::size`; Semilla found no partner; to confirm it: `s.added(after::depot::size, "");`
-      affected bodies: depot::size
-      graph: +1 body, +1 call (`BTreeMap::<u32, u32>::len`), +1 return, +2 arrows
-      control flow: + graph of `depot::size`: 3 points, 2 arrows (semilla expand --step 0)
-      ! public API: the compare does not cover the code of a different crate
-  syntax only:
-  item `depot::use#0`:
-  ◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher; an old node and a new node of one fact: the old node becomes the new node (R92.6-1); 2 nodes; the imports change (R123-8, the name record of the compiler): it gives `BTreeMap` (`alloc::collections::btree::map::BTreeMap`)): changed `use` line: `use std::collections::HashMap;` → `use std::collections::{BTreeMap, HashMap};` in `depot` [import · code equal]
-      follows the uses of its names: a `use` line that changes only because other entries add or remove the uses of its names (a new form of the `use` lines: each name of the line stays imported in its module)
-  cover: each of the 6 changed line(s) is in a fact
-  map check: 1 compiled difference(s): 1 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
-  control flow: 1 body
-    depot::size (src/lib.rs:12): graph added: 3 points, 2 arrows
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 3 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 0 (own tokens 0); groups 0; added 2; removed 1; moved 1; copied 0
+  changed lines by unit: added 4, removed 1; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 3 statements (add 1, move 1, replace 1); lines: new 4, removed 1, changed -0 +0, moved 1, copied 0
+flags: none
+
+contents:
+step "Add size for a BTreeMap."
+  [1] move { use std::fmt::Debug; } to after { use std::collections::HashMap; }  (moved 1)
+  [2] replace { use std::collections::HashMap; } => { use std::collections::{BTreeMap, …  (new 1, removed 1)
+  [3] add fn size  (new 3)
+
+step "Add size for a BTreeMap."
+  [1] move { use std::fmt::Debug; } to after { use std::collections::HashMap; }
+      moved src/lib.rs:1 item `use std::fmt: …` -> src/lib.rs:2 item `use std::fmt: …`
+           2  use std::fmt::Debug;
+  [2] replace { use std::collections::HashMap; } => { use std::collections::{BTreeMap, HashMap}; }
+      + src/lib.rs:1 item `use std::collections: …`
+      +    1  use std::collections::{BTreeMap, HashMap};
+      - src/lib.rs:2 item `use std::collections: …`
+      -    2  use std::collections::HashMap;
+  [3] add fn size
+      + src/lib.rs:12-14 fn size
+      +   12  pub fn size(map: &BTreeMap<u32, u32>) -> usize {
+      +   13      map.len()
+      +   14  }
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 3 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 3 statements (add 1, move 1, replace 1); lines: new 4, removed 1, changed -0 +0, moved 1, copied 0
+  flags: none
+  contents:
+  step "Add size for a BTreeMap."
+    [1] move { use std::fmt::Debug; } to after { use std::collections::HashMap; }  (moved 1)
+    [2] replace { use std::collections::HashMap; } => { use std::collections::{BTreeMap, …  (new 1, removed 1)
+    [3] add fn size  (new 3)
+  remaining diff: 0 hunk(s), 0 of 6 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] no body: no pair of the statement is in a body or holds one
+    [2] no body: no pair of the statement is in a body or holds one
+    [3] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `depot::size` (src/lib.rs:12): graph added: 3 points, 2 arrows
+              + entry (src/lib.rs:12)
+              + arrow entry (src/lib.rs:12) → call `alloc::collections::btree::map::BTreeMap::<u32, u32>::len` (src/lib.rs:13)
+              + call `alloc::collections::btree::map::BTreeMap::<u32, u32>::len` (src/lib.rs:13)
+              + arrow call `alloc::collections::btree::map::BTreeMap::<u32, u32>::len` (src/lib.rs:13) → return (src/lib.rs:14) (return)
+              + return (src/lib.rs:14)
+  map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 6 changed line(s) with no proposal; 4 proposed by Semilla (1 statement)
-=== positions
-◆ f2 add (Semilla; R90.2-3, a body of the new MIR only): added `depot::size` (the public API changes: a different crate can now use the item) [added · code different]
-    lines: src/lib.rs:11-14
-◆ f1 replace, syntax only (Semilla; R90.2-6, no MIR element; the matcher; an old node and a new node of one fact: the old node becomes the new node (R92.6-1); 2 nodes; the imports change (R123-8, the name record of the compiler): it gives `BTreeMap` (`alloc::collections::btree::map::BTreeMap`)): changed `use` line: `use std::collections::HashMap;` → `use std::collections::{BTreeMap, HashMap};` in `depot` [import · code equal]
-    lines: src/lib.rs:1, src/lib.rs:-2
+result: accepted · 1 step · 3 statements
+
+~ workspace   (3 other)
+└─ ~ crate depot   (3 other)
+   ├─ + fn size
+   ├─ − use use#1
+   └─ + use use#0
+

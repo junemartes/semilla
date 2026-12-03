@@ -1,8 +1,8 @@
 note: a move that keeps the cfg conditions on its path passes, also with a rename in the same step
 rule-: R92.2-2
-must_match: ◆ f[0-9]+ move \(Semilla; R90.2-5, the pair check holds; .*\): moved `depot::a::far` → `depot::b::far`
-must_match: renamed `depot::keep` → `depot::hold`
-must_not_match: show\(s\) as removed and added
+command: verify
+must_match: equal: `depot::b::far` \(src/lib.rs:4\): equivalent \(proved by equal MIR\)
+must_match: equal: `depot::hold` \(src/lib.rs:9\): equivalent \(proved by equal MIR\)
 === both Cargo.toml
 [package]
 name = "depot"
@@ -30,45 +30,87 @@ pub mod b {
 pub fn hold(x: u32) -> u32 {
     x * 3
 }
+=== both .gitignore
+/.semilla/
+=== new .semilla/intent/step.intent
+step "Move far to a new module b, and rename keep to hold." {
+    add mod b
+    move fn far to mod b
+    rename fn keep => hold
+}
 === expected
 exit: 0
 accepted: step 0 "the change" stored in group G1 "the change"
-build check: passes (the build of the compiled check)
+build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
-  checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
-  changed lines: 6; stated: 0 (form: 0, sentence only: 0; 0 statements); for Semilla: 6; guaranteed by Semilla: 0 (0 entries); proposed by Semilla: 6 (3 statements); no proposal: 0 (0 hunks); changed nodes: 1 in 5 entries, 0 real edits, 0 not mapped
-  compiled code that changes with no edit:
-  item `depot::b::far`:
-  ◆ f5 move (Semilla; R92.4-1, a line of the public API of a pair; the pair check holds (R90.2-5)): public API: `depot::a::far` is now `depot::b::far` (a different crate can no longer use the old path) [move · no code]
-      proposed by Semilla, not confirmed by the agent: compiled code that changes with no edit at its place: no changed line of its own (R92.4-1)
-  item `depot::hold`:
-  ◆ f4 rename (Semilla; R92.4-1, a line of the public API of a pair; the pair check holds (R90.2-5)): public API: `depot::keep` is now `depot::hold` (a different crate can no longer use the old path) [rename · no code]
-      proposed by Semilla, not confirmed by the agent: compiled code that changes with no edit at its place: no changed line of its own (R92.4-1)
-  transformations:
-  item `depot::a::far`:
-  ◆ f2 move (Semilla; R90.2-5, the pair check holds; equal code (R104.1-3): the compiled code of 1 body(ies) is equal under the name map): moved `depot::a::far` → `depot::b::far` [move · code equal]
-      proposed by Semilla, not confirmed by the agent: a move whose check holds, with each use; to refuse it: `semilla pair refuse depot::a::far depot::b::far --reason '…'` (R104.3-4); pair chosen by Semilla: `depot::a::far` → `depot::b::far` (by similarity); to confirm it: `s.became(before::depot::a::far, after::depot::b::far, "");`
-  item `depot::keep`:
-  ◆ f1 rename (Semilla; R90.2-5, the pair check holds; equal code (R104.1-3): the compiled code of 1 body(ies) is equal under the name map): renamed `depot::keep` → `depot::hold` [rename · code equal]
-      proposed by Semilla, not confirmed by the agent: a rename whose check holds, with each use; to refuse it: `semilla pair refuse depot::keep depot::hold --reason '…'` (R104.3-4); pair chosen by Semilla: `depot::keep` → `depot::hold` (by similarity); to confirm it: `s.became(before::depot::keep, after::depot::hold, "");`
-  syntax only:
-  item `depot::b`:
-  ◆ f3 add, syntax only (Semilla; R90.2-6, no MIR element; the matcher): added `depot::b` (the public API changes: a different crate can now use the item) [added · code equal]
-      proposed by Semilla, not confirmed by the agent: syntax only: no MIR element (added); Semilla found no partner; to confirm it: `s.added(after::depot::b, "");`
-      ! public API: the compare does not cover the code of a different crate
-  cover: each of the 6 changed line(s) is in a fact
-  map check: 0 compiled difference(s): 0 direct, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 3 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 2 (own tokens 1); groups 0; added 1; removed 0; moved 1; copied 0
+  changed lines by unit: added 2, one to one 2; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 3 statements (add 1, move 1, rename 1); lines: new 2, removed 0, changed -1 +1, moved 0, copied 0
+flags: none
+
+contents:
+step "Move far to a new module b, and rename keep to hold."
+  [1] add mod b  (new 2)
+  [2] move fn far to mod b  (see [1])
+  [3] rename fn keep => hold  (changed -1 +1)
+
+step "Move far to a new module b, and rename keep to hold."
+  [1] add mod b
+      by [1], [2]
+      + src/lib.rs:3-7 mod b
+      +    3  pub mod b {
+             … 3 lines, moved from src/lib.rs:2-4 …
+      +    7  }
+  [2] move fn far to mod b
+      see [1]: src/lib.rs:3-7
+  [3] rename fn keep => hold
+      src/lib.rs:7-9 fn keep -> src/lib.rs:9-11 fn hold
+      -    7  pub fn keep(x: u32) -> u32 {
+      +    9  pub fn hold(x: u32) -> u32 {
+          10      x * 3
+          11  }
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 3 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 3 statements (add 1, move 1, rename 1); lines: new 2, removed 0, changed -1 +1, moved 0, copied 0
+  flags: none
+  contents:
+  step "Move far to a new module b, and rename keep to hold."
+    [1] add mod b  (new 2)
+    [2] move fn far to mod b  (see [1])
+    [3] rename fn keep => hold  (changed -1 +1)
+  remaining diff: 0 hunk(s), 0 of 6 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] no body: no pair of the statement is in a body or holds one
+    [2] 1 body: 1 with equal compiled code, 0 with a compiled difference
+        equal: `depot::b::far` (src/lib.rs:4): equivalent (proved by equal MIR)
+    [3] 1 body: 1 with equal compiled code, 0 with a compiled difference
+        equal: `depot::hold` (src/lib.rs:9): equivalent (proved by equal MIR)
+  map check: 0 compiled difference(s): 0 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
-remaining diff: 0 hunk(s), 0 of 6 changed line(s) with no proposal; 6 proposed by Semilla (3 statements)
-=== positions
-◆ f5 move (Semilla; R92.4-1, a line of the public API of a pair; the pair check holds (R90.2-5)): public API: `depot::a::far` is now `depot::b::far` (a different crate can no longer use the old path) [move · no code]
-    no position
-◆ f4 rename (Semilla; R92.4-1, a line of the public API of a pair; the pair check holds (R90.2-5)): public API: `depot::keep` is now `depot::hold` (a different crate can no longer use the old path) [rename · no code]
-    no position
-◆ f2 move (Semilla; R90.2-5, the pair check holds; equal code (R104.1-3): the compiled code of 1 body(ies) is equal under the name map): moved `depot::a::far` → `depot::b::far` [move · code equal]
-    lines: src/lib.rs:1-2, src/lib.rs:-1
-◆ f1 rename (Semilla; R90.2-5, the pair check holds; equal code (R104.1-3): the compiled code of 1 body(ies) is equal under the name map): renamed `depot::keep` → `depot::hold` [rename · code equal]
-    lines: src/lib.rs:9, src/lib.rs:-7
-◆ f3 add, syntax only (Semilla; R90.2-6, no MIR element; the matcher): added `depot::b` (the public API changes: a different crate can now use the item) [added · code equal]
-    lines: src/lib.rs:3
+result: accepted · 1 step · 3 statements
+  ! pair: `depot::a::far` (removed) and `depot::b::far` (added) are 100% similar: they can be one item with a new place and a second change. Semilla does not derive one item: no name map of the step has this pair
+      if the two items are really different, run `semilla pair refuse 'depot::a::far' 'depot::b::far' --reason "…"` (in a replay plan: add it to `refusals`)
+  ! pair: `depot::keep` (removed) and `depot::hold` (added) are 100% similar: they can be one item with a new name and a second change. Semilla does not derive one item: no name map of the step has this pair
+      if the two items are really different, run `semilla pair refuse 'depot::keep' 'depot::hold' --reason "…"` (in a replay plan: add it to `refusals`)
+
+~ workspace   (2 changed · 2 other)
+└─ ~ crate depot   (2 changed · 2 other)
+   ├─ ~ mod a   (1 other)
+   │  └─ − fn far
+   ├─ − fn keep
+   ├─ + mod b   (1 changed)
+   │  └─ + far → fn far   [move]
+   └─ + keep → fn hold   [rename]
+
