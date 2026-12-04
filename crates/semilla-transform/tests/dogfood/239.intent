@@ -1,0 +1,133 @@
+step "An empty NEW takes a whole list element away with one separator, and a `,` before the `|` of a closure is an end `,`." {
+    file "crates/semilla-transform/src/ops.rs" {
+        in fn pair_edit {
+            // The new flag `gone` and the range of an element with its `,`.
+            add { let gone = elem && …; }
+            add { let ((start, end), _) = if gone { … } else { … }; }
+            replace { end: src.tokens.toks[site.hi - 1].end } => { end }
+        }
+    }
+    file "crates/semilla-transform/src/source.rs" {
+        doc fn end_commas
+        in fn end_commas {
+            add { let closure = || …; }
+            rewrite { let close = $m; } => { let close = $m || (next == "|" && closure()); }
+        }
+    }
+}
+
+step "The site of a statement with inner statements starts before the attributes of its item." {
+    file "crates/semilla-transform/src/ops.rs" {
+        in fn site_place {
+            comment "A site that starts after the docs of its item holds them" => "// A site that starts after the docs and the attributes of its item holds them: an inner\n        // `doc` or `text` finds them. The plain comments directly above the site belong to its\n        // node, so an inner `comment` finds them too."
+            add { let lo = src.snap_start(site.lo, site.hi); }
+            rewrite { site.lo } => { lo }
+        }
+    }
+}
+
+step "A chain of scopes `in A in B … {` on a later line than the name of a statement is an `in` entry." {
+    file "crates/semilla-transform/src/intent.rs" {
+        doc fn within
+        in fn within {
+            move { let (outer, end) = self.outer(next + 1)?; } to after { if self.is(end, "{") && … { … } }
+            replace { self.is(end, "{") && self.line(next) != self.line(i) } => { self.line(next) != self.line(i) && self.is(self.chain_end(next)?, "{") }
+        }
+        add fn chain_end   // the token after the chain of scopes on the line of its first `in`
+    }
+}
+
+step "Code that a true `remove` takes away whole is no site of a different statement for one site; a second evaluation runs only when a statement is false." {
+    file "crates/semilla-transform/src/eval.rs" {
+        in struct Eval {
+            add { pub(crate) gone: Vec<Gone> }
+            add { carriers: BTreeSet<usize> }
+        }
+        add struct Gone   // the old code that a `remove` takes away: file, byte range, statement
+        in fn new {
+            add { gone: Vec::new() }
+            add { carriers: BTreeSet::new() }
+        }
+        add fn removed_code   // the code that each true `remove` takes away whole
+        add fn in_gone        // true for old bytes in such code, outside a carrier
+        in fn stmt {
+            add { if matches!(stmt.word.as_str(), "move" | "copy") || … { … } }
+        }
+    }
+    file "crates/semilla-transform/src/files.rs" {
+        in fn apply {
+            move { let mut eval = Eval::new(&trees); … eval.fill_slots(); } => { let first = Outcome::evaluate(&trees, entries, Vec::new()); } to fn evaluate in impl { Outcome } {
+                replace { Eval::new(&trees) } => { Eval::new(trees) }
+                add { eval.gone = gone; }
+                add { eval }
+            }
+            // Run a second evaluation without the removed code only when a statement is false.
+            add { let false_stmt = …; let gone = …; let eval = if gone.is_empty() { … } else { … }; } before { let mut outcome = Outcome { … }; }
+        }
+    }
+    file "crates/semilla-transform/src/inlet.rs" {
+        add { let live: Vec<usize> = …; let uses = if live.is_empty() { uses } else { live }; }
+    }
+    file "crates/semilla-transform/src/ops.rs" {
+        add fn live   // the sites outside removed code, when there is one; else each site
+        rewrite { self.changed_visibilities($a, ctx, $s) } => { self.live(self.changed_visibilities($a, ctx, $s), ctx, $s) }
+    }
+}
+
+step "The new `let` of a move into a local goes where an `add` of it goes, in the order of the new tree and under the kept comment." {
+    file "crates/semilla-transform/src/letx.rs" {
+        add { use semilla_syntax::rs::ast::HasName as _; }
+        add { AstNode as _ }
+        add { ast }
+        in fn move_to_let {
+            add { let new_let = self.new_let(&place, mv.name); let point = new_let.map_or(…); }
+            add { let order = new_let.map(…); } after { let parts = vec![…]; }
+            move { Eval::insert(&place, point, (parts, None, None), id) } => { insert } to let mut insert {
+                replace { (parts, None, None) } => { (parts, order, None) }
+            }
+            add { insert.claim = …; } before { let mut edits = vec![…]; }
+        }
+        add fn new_let            // the one `let NAME` of the new side of a place
+        add fn let_under_comment  // the point of the new `let` under a kept plain comment
+    }
+    file "crates/semilla-transform/src/place.rs" {
+        add { pub(crate) } before { fn under_kept_comment … }
+    }
+}
+
+step "A pattern of an expression fits no declaration head, so two dogfood files state the head edit on its own." {
+    file "crates/semilla-transform/src/nodes.rs" {
+        add fn declaration_head   // true when a run starts at the name of an item and holds its parameters or fields
+    }
+    file "crates/semilla-transform/src/pattern.rs" {
+        in fn accepts {
+            add { if self.src.declaration_head(lo, hi) { return None; } }
+        }
+    }
+    file "crates/semilla-transform/tests/dogfood/229.intent" changed
+}
+
+step "A shorthand field of a struct expression and a field of a struct pattern are elements." {
+    file "crates/semilla-transform/src/elems.rs" {
+        doc file "crates/semilla-transform/src/elems.rs"
+        add { SyntaxKind::RECORD_PAT_FIELD_LIST, SyntaxKind::RECORD_EXPR_FIELD_LIST }
+        in fn child {
+            replace { child.as_node().is_some() } => { child.as_node().is_some_and(Els::no_value) }
+        }
+        add fn no_value   // false for a field of a struct expression with a value
+        in fn label {
+            replace { SyntaxKind::RECORD_FIELD | SyntaxKind::TUPLE_FIELD } => { SyntaxKind::RECORD_FIELD | SyntaxKind::TUPLE_FIELD | SyntaxKind::RECORD_EXPR_FIELD | SyntaxKind::RECORD_PAT_FIELD }
+        }
+    }
+    file "crates/semilla-transform/tests/dogfood/223.intent" changed
+    file "crates/semilla-transform/tests/dogfood/232.intent" changed
+}
+
+step "The tests of part 24 go in a new module, and the README and the GUIDE state the new rules." {
+    add file "crates/semilla-transform/src/tests_part24.rs"
+    file "crates/semilla-transform/src/lib.rs" {
+        add { #[cfg(test)] mod tests_part24; }
+    }
+    file "crates/semilla-transform/README.md" changed
+    file "crates/semilla-transform/GUIDE.md" changed
+}

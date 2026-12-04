@@ -1,0 +1,66 @@
+step "Move the text of a step with no tree intent file into a new method `no_file_text`, so that `expand` can use it." {
+    file "crates/semilla/src/onestep_tree.rs" {
+        move { put_line(&mut text, &format!("the step needs a tree intent file `{TREE_INTENT}`: a list of transformations of the old syntax tree"),); … put_line(&mut text, "the guide of the file: `semilla intent doc`"); }
+            => { text.push_str(&self.no_file_text(&before, &trees.tree)?); }
+            to fn no_file_text in impl { App } after { pub(super) fn no_tree_intent … } {
+            add { Ok(text) }
+        }
+        move { let (old, new) = (self.tree_files(&before)?, self.tree_files(&trees.tree)?); let inventory = … .inventory("old"); }
+            to before { put_line(&mut text, &format!("the step needs a tree intent file `{TREE_INTENT}`: a list of transformations of the old syntax tree"),); } {
+            replace { (self.tree_files(&before)?, self.tree_files(&trees.tree)?) } => { (self.tree_files(before)?, self.tree_files(after)?) }
+        }
+        add { let mut text = String::new(); } after { let inventory = semilla_transform::Mapping { … } .inventory("old"); }
+    }
+}
+
+step "Move the check of a tree intent file into a new method `App::check_tree_file`, so that `expand` can use it." {
+    file "crates/semilla/src/onestep_tree.rs" {
+        // The body of `TreeStep::check` moved into the new `App::check_tree_file`, with `app` -> `self`,
+        // `&self.before` -> `before`, `&self.trees.tree` -> `after`, `&self.file.text` -> `&file.text`.
+        // The extract form fails for a new `impl App` block with one item (see the notes), so this
+        // part is stated as a replace and an add.
+        in fn check in impl { TreeStep<'_> } {
+            replace { let (old, new) = (app.tree_files(&self.before)?, app.tree_files(&self.trees.tree)?); … Ok(TreeCheck { … }) }
+                => { app.check_tree_file(&self.file, &self.before, &self.trees.tree) }
+        }
+        add { impl App { … } } after { impl TreeStep<'_> … }
+    }
+}
+
+step "`semilla expand` on the working tree checks the next step as a tree step with the tree intent file of the working tree, and gives the reject of `semilla step` when the file is missing or not accepted." {
+    file "crates/semilla/src/onestep_tree.rs" {
+        in fn tree_intent { replace { pub(super) } => { pub(crate) } }
+        // New: the accepted tree intent file of the next step, else an error with the reject text.
+        add fn next_step_intent
+    }
+    file "crates/semilla/src/app.rs" {
+        in fn named_step in impl { App } {
+            add { let file = self.next_step_intent(set.steps.len(), &before, &tree)?; } after { if before == tree { … } }
+            replace { agent: semilla_core::AgentFacts::default() } => { agent: semilla_core::AgentFacts { tree_intent: Some(file) } }
+        }
+        doc fn named_step in impl { App }
+    }
+    file "crates/semilla/tests/reject144.rs" {
+        doc file "crates/semilla/tests/reject144.rs"
+        add fn expand_on_the_working_tree_with_no_intent_file_gives_the_reject_of_the_step
+        add fn expand_on_the_working_tree_with_an_intent_file_that_the_check_does_not_accept_gives_the_reject
+        add fn expand_on_the_working_tree_with_an_accepted_intent_file_checks_the_tree_step
+    }
+}
+
+step "Each check of a change set gives an error for a stored step with no tree intent file." {
+    file "crates/semilla/src/app.rs" {
+        in fn check_set_with {
+            // New: the first step with no tree intent file stops the check with one error line.
+            add { if let Some(step) = set.steps.iter().find(|step| step.agent.tree_intent.is_none()) { … } }
+        }
+        doc fn check_set_with
+    }
+    file "crates/semilla/tests/reject144.rs" {
+        add fn a_stored_step_with_no_intent_file_is_an_error_of_each_check
+    }
+}
+
+step "The design text gets section 144.6: the product paths to a step with no tree intent file." {
+    file "docs/design.md" changed
+}
