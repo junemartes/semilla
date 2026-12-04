@@ -1,0 +1,69 @@
+step "Add `App::tree_difference`: the check of the library on the empty mapping from the last tree to the other tree; it gives the first `DIFFERS` line, or `None` when only the formatting differs." {
+    file "crates/semilla/src/app_tag.rs" {
+        // New: compares two trees by the check of the library and names the first difference.
+        add fn tree_difference
+    }
+    file "crates/semilla/src/onestep_tree.rs" {
+        add { pub(crate) } before { fn tree_files(&self, tree: &str) … }
+    }
+}
+
+step "`tag_problems` and `verify` call `tree_difference` in place of the local closure `same`, and their messages name the difference." {
+    file "crates/semilla/src/app.rs" {
+        in fn tag_problems {
+            remove { let same = … ; }
+            replace { !same(self, &work)? } => { self.tree_difference(&set.head_tree, &work)?.is_some() }
+            replace { !same(self, &head)? } => { let Some(difference) = self.tree_difference(&set.head_tree, &head)? }
+            replace { work != head && same(self, &work)? } => { work != head && self.tree_difference(&set.head_tree, &work)?.is_none() }
+            text "then `semilla tag`." => "then `semilla tag`. {difference}"
+            // The old comment goes with `let same`; the format has no text edit of a moved comment.
+            add comment "// A difference in formatting only is not an edit (the rule of `tag`, R146-1)." before { let work = self.repo.write_tree()?; }
+        }
+        in fn verify {
+            remove { let mut same = … ; }
+            replace { !same(&head_tree)? && !same(&work_tree)? } => { let Some(difference) = self.tree_difference(&last, &head_tree)? && self.tree_difference(&last, &work_tree)?.is_some() }
+            add comment "// A difference in formatting only is not an edit (the rule of `tag`, R146-1)." before { add_problem(&mut result, format!($s, short(&last), short(&head_tree))) }
+            text "not the session of this work" => "not the session of this work. {difference}"
+        }
+    }
+}
+
+step "`base_problem` takes `HEAD` as the commit of the work also when its tree differs from the last step only in formatting; it returns a `Result`, and `check` passes its error on." {
+    file "crates/semilla/src/app.rs" {
+        doc fn base_problem
+        in fn base_problem {
+            replace { Option<String> } => { Result<Option<String>> }
+            replace { let head = self.repo.commit_tree("HEAD").ok()?; } => { let Ok(head) = self.repo.commit_tree("HEAD") else { return Ok(None) }; }
+            move { head == set.head_tree && !set.steps.is_empty() } => { after } to let after {
+                rewrite { $a && $b } => { $b && ($a || (head != set.base_tree && self.tree_difference(&set.head_tree, &head)?.is_none())) }
+            }
+            replace { self.repo.commit_tree("HEAD^").ok()? } => { let Ok(parent) = self.repo.commit_tree("HEAD^") else { return Ok(None) }; parent }
+            wrap { (expected != set.base_tree).then(…) } => { Ok(…) }
+        }
+        in fn check {
+            wrap { self.base_problem(&set) } => { …? }
+        }
+    }
+}
+
+step "`check_tagged` and `check_head` of `TagRun` call `tree_difference` in place of the syntax diff, and their messages name the difference." {
+    file "crates/semilla/src/app_tag.rs" {
+        in fn check_tagged {
+            replace { let fits = $c && { … }; } => { let difference = if $c { match app.tree_difference(&set.head_tree, &self.tree)? { None => return Ok(()), Some(difference) => format!(" {difference}"), } } else { String::new() }; }
+            remove { if fits { return Ok(()); } }
+            text "then `semilla tag`." => "then `semilla tag`.{difference}"
+        }
+        in fn check_head {
+            remove { if set.head_tree == *tree { return Ok(()); } }
+            remove { let (last, head) = … ; }
+            replace { !semilla_syntax::diff(&last, &head, &semilla_syntax::Renames::default()).is_empty() } => { let Some(difference) = app.tree_difference(&set.head_tree, tree)? }
+            replace { (work == set.head_tree || …) } => { app.tree_difference(&set.head_tree, &work)?.is_none() }
+            text "then `semilla tag`." => "then `semilla tag`. {difference}"
+        }
+    }
+}
+
+step "Test equal and different trees of a session, and write design section 146." {
+    add file "crates/semilla/tests/session146.rs"
+    file "docs/design.md" changed
+}
