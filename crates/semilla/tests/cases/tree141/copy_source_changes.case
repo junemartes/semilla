@@ -56,13 +56,13 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
 review view:
-review: 1 files; 2 statements (copy 1, replace 1); lines: new 0, removed 0, changed -2 +2, moved 0, copied 8
+review: 1 files; 2 statements (copy 1, replace 1); lines: new 0, removed 0, changed -2 +3, moved 0, copied 8
 flags: none
 
 contents:
 step "A copy of the module a; y of a adds 3."
-  [1] copy mod a to b  (changed -1 +1, copied 8)
-  [2] replace { 1 } => { 3 }  (changed -1 +1)
+  [1] copy mod a to b  (changed -2 +2, copied 8)
+  [2] replace { 1 } => { 3 }  (changed -0 +1)
 
 step "A copy of the module a; y of a adds 3."
   [1] copy mod a to b
@@ -71,10 +71,15 @@ step "A copy of the module a; y of a adds 3."
       +   10  pub mod b {
           11      pub fn x(v: &[u8]) -> usize {
           12          v.len()
+          13      }
+          14      pub fn y(v: &[u8]) -> usize {
+      -    6          v.len() + 1
+      +   15          v.len() + 1
+          16      }
+          17  }
   in mod a
     [2] replace { 1 } => { 3 }
         src/lib.rs:6 -> 6 mod a > fn y
-        -    6  v.len() + 1
         +    6  v.len() + 3
 === command semilla verify
 exit: 0
@@ -84,12 +89,12 @@ Each compare result holds for the checked configurations.
 step 0  "the change"
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
   result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
-  review: 1 files; 2 statements (copy 1, replace 1); lines: new 0, removed 0, changed -2 +2, moved 0, copied 8
+  review: 1 files; 2 statements (copy 1, replace 1); lines: new 0, removed 0, changed -2 +3, moved 0, copied 8
   flags: none
   contents:
   step "A copy of the module a; y of a adds 3."
-    [1] copy mod a to b  (changed -1 +1, copied 8)
-    [2] replace { 1 } => { 3 }  (changed -1 +1)
+    [1] copy mod a to b  (changed -2 +2, copied 8)
+    [2] replace { 1 } => { 3 }  (changed -0 +1)
   remaining diff: 0 hunk(s), 0 of 9 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 2 bodies: 0 with equal compiled code, 2 with a compiled difference
