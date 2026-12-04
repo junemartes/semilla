@@ -38,7 +38,11 @@ step "Give a line a width." {
     in enum Shape {
         add { , u32 } after { u32 }
     }
-    replace { Shape::Line(n) } => { Shape::Line(n, _) }
+    in fn len {
+        in arm { Shape::Line(n) } {
+            add { _ } after { n }
+        }
+    }
 }
 === expected
 exit: 0

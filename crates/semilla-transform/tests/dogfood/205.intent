@@ -205,7 +205,9 @@ step "A changed type, field, variant, constant, or static with no compiled diffe
         }
         in fn difference {
             comment "[R139-3] A difference with no class" => "// [R139-3] A difference with no class whose body names a changed definition is indirect\n// by that definition.\n// [R142-7] A difference that the cause rules give no source cause (\"build\") is indirect\n// when it names a changed definition with a pair."
-            replace { CauseClass::Indirect | CauseClass::Unknown => self.causes(difference) } => { CauseClass::Indirect | CauseClass::Unknown | CauseClass::Build => self.causes(difference) }
+            in arm { CauseClass::Indirect | CauseClass::Unknown } {
+                add { | CauseClass::Build } after { CauseClass::Unknown }
+            }
             replace { CauseClass::Direct | CauseClass::Build => (BTreeSet::new(), Vec::new()) } => { CauseClass::Direct => (BTreeSet::new(), Vec::new()) }
             replace { (true, CauseClass::Build, _) } => { (true, CauseClass::Build, true) }
             replace { (true, CauseClass::Unknown, false) } => { (true, CauseClass::Unknown | CauseClass::Build, false) }

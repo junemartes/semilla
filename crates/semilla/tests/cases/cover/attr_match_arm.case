@@ -37,7 +37,11 @@ pub fn last_item() -> u32 { 0 }
 /.semilla/
 === new .semilla/intent/step.intent
 step "Add a cfg attribute to a match arm." {
-    replace { 1 => 2 } => { #[cfg(all())] 1 => 2 }
+    in fn pick {
+        in arm { 1 } {
+            add { #[cfg(all())] } before { 1 }
+        }
+    }
 }
 === expected
 exit: 0

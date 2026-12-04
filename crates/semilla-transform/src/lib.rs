@@ -42,6 +42,7 @@ mod pairs;
 mod pairtext;
 mod pattern;
 mod place;
+mod refine;
 mod relocate;
 mod renames;
 mod review;
@@ -122,6 +123,8 @@ mod tests_part29;
 mod tests_part30;
 #[cfg(test)]
 mod tests_part31;
+#[cfg(test)]
+mod tests_part31b;
 #[cfg(test)]
 mod tests_part5b;
 #[cfg(test)]

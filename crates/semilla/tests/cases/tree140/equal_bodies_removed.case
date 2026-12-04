@@ -35,7 +35,9 @@ pub fn run() -> u32 {
 === new .semilla/intent/step.intent
 step "Remove the low function." {
     remove fn low
-    rewrite { low() } => { high() }
+    in fn run {
+        replace { low() + $keep1 } => { $keep1 + high() }
+    }
 }
 === expected
 exit: 0

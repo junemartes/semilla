@@ -21,7 +21,10 @@ pub fn size(n: usize) -> usize {
 /.semilla/
 === new .semilla/intent/step.intent
 step "Add the length of a text to the size." {
-    rewrite { { $n } } => { { let text = String::from("x"); $n + text.len() } }
+    in fn size {
+        add { let text = String::from("x"); } before { n }
+        wrap { n } => { … + text.len() }
+    }
 }
 === expected
 exit: 0

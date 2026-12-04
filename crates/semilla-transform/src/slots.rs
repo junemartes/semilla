@@ -6,17 +6,19 @@
 //! of one kind is walked in the same way, unless the child holds an element (the pairs of the
 //! element say its parts). A gap where the count of the children that S edits differs on the
 //! two sides (S adds a child or removes a child) makes S change the shape of the node. Then each
-//! equal child of the node that S writes again (each of its tokens is a token of S) is COARSE
+//! equal child of the node that S writes again (each of its tokens is a token of S) is a unit
 //! when it is in a slot: the pattern of a `let`, the pattern of an arm, a different pattern, a
 //! type, an operand, or a condition. A statement on the child that is added or removed says the
-//! edit, and the equal child stays.
+//! edit, and the equal child stays. The unit makes S coarse when the check accepts such a finer
+//! form in place of S, else it is a note.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
 use semilla_syntax::rs::{AstNode as _, SyntaxKind, SyntaxNode, ast};
 
-use crate::coarse::{Budget, Checker, Finer, Spans};
+use crate::coarse::{Checker, Finer, Spans};
+use crate::files::Files;
 use crate::intent::Entry;
 use crate::pairs::{At, Pairs};
 use crate::trace::Prov;
@@ -294,68 +296,241 @@ impl Walk<'_> {
     }
 }
 
-/// The finer form of each statement with slot units, after the trials: the form and true when
-/// the check accepts it, false when no trial was left to check it.
-pub(crate) type SlotVerdicts = BTreeMap<usize, (String, bool)>;
+/// The accepted finer form of each statement whose units need one, and the count of the
+/// applies of the trials.
+#[derive(Default)]
+pub(crate) struct Found {
+    pub(crate) forms: BTreeMap<usize, String>,
+    pub(crate) trials: usize,
+}
+
+/// The answer of one trial: accepted, the edits with a false or coarse statement, and the
+/// edits whose file differs.
+struct Trial {
+    accepted: bool,
+    bad: BTreeSet<usize>,
+    differ: BTreeSet<usize>,
+}
+
+/// The state of the trials: the forms of each statement and the index of its current form,
+/// the statements whose current form the check accepts, and the statements that the next
+/// trials hold back (their text stays as it is).
+struct Trials {
+    forms: BTreeMap<usize, (Vec<String>, usize)>,
+    fixed: BTreeSet<usize>,
+    held: BTreeSet<usize>,
+}
+
+impl Trials {
+    /// The statements whose form the next trial checks.
+    fn active(&self) -> Vec<usize> {
+        self.forms
+            .keys()
+            .copied()
+            .filter(|stmt| !self.fixed.contains(stmt) && !self.held.contains(stmt))
+            .collect()
+    }
+
+    /// The current form of a statement.
+    fn form(&self, stmt: usize) -> String {
+        let (all, k) = &self.forms[&stmt];
+        all[*k].clone()
+    }
+
+    /// The next form of a statement; with no next form, the statement leaves the trials.
+    fn next(&mut self, stmt: usize) {
+        self.fixed.remove(&stmt);
+        let Some((all, k)) = self.forms.get_mut(&stmt) else {
+            return;
+        };
+        *k += 1;
+        if *k == all.len() {
+            self.forms.remove(&stmt);
+        }
+    }
+
+    /// The state after a trial of the `active` statements (`files`: the files of each
+    /// statement): an active statement that is not false or coarse, in files that are equal,
+    /// keeps its form. A statement that is false or coarse, or whose file differs, is in
+    /// doubt when an other active statement shares a file with it (the form of the other
+    /// one can be the cause); else it takes its next form. A statement that kept its form in
+    /// an earlier trial and is false or coarse now keeps it, and puts each active statement
+    /// of its files in doubt; with no such statement it takes its next form. Of the
+    /// statements in doubt, one alone takes its next form, and of more than one the second
+    /// half waits for a later trial.
+    fn after(
+        &mut self,
+        (active, files): (&[usize], &BTreeMap<usize, BTreeSet<String>>),
+        (accepted, bad, differ): (bool, &BTreeSet<usize>, &BTreeSet<usize>),
+    ) {
+        if accepted {
+            self.fixed.extend(active);
+            return;
+        }
+        let near = |stmt: usize| -> Vec<usize> {
+            active
+                .iter()
+                .copied()
+                .filter(|other| *other != stmt && !files[other].is_disjoint(&files[&stmt]))
+                .collect()
+        };
+        let failed: Vec<usize> = bad.iter().copied().filter(|stmt| near(*stmt).is_empty()).collect();
+        let blamed: BTreeSet<usize> = bad.iter().filter(|stmt| !active.contains(stmt)).flat_map(|stmt| near(*stmt)).collect();
+        self.fixed.extend(
+            active
+                .iter()
+                .filter(|stmt| !bad.contains(*stmt) && !differ.contains(*stmt) && !blamed.contains(*stmt)),
+        );
+        for stmt in &failed {
+            self.next(*stmt);
+        }
+        let doubt: Vec<usize> = active
+            .iter()
+            .copied()
+            .filter(|stmt| (bad.contains(stmt) || differ.contains(stmt) || blamed.contains(stmt)) && !failed.contains(stmt))
+            .collect();
+        match doubt.as_slice() {
+            [] if failed.is_empty() => active.iter().for_each(|stmt| self.next(*stmt)),
+            [] => {}
+            [one] => self.next(*one),
+            _ => self.held.extend(&doubt[doubt.len() / 2..]),
+        }
+    }
+}
+
+/// The statements that a check tries finer forms for: the count of the sites of each true
+/// statement, the files of its sites, the statements with a unit of equal elements, the scopes
+/// around each statement, and the new path of each old file that the intent file renames.
+pub(crate) struct Tried<'a> {
+    pub(crate) sites: &'a BTreeMap<usize, usize>,
+    pub(crate) site_files: &'a BTreeMap<usize, BTreeSet<String>>,
+    pub(crate) strict: &'a BTreeSet<usize>,
+    pub(crate) held: &'a BTreeMap<usize, Vec<String>>,
+    pub(crate) renames: &'a BTreeMap<String, String>,
+}
 
 impl Checker<'_> {
-    /// The finer forms of the statements with slot units: each trial puts the current form of
-    /// each such statement in its place and checks the file one time; a statement whose form
-    /// is false or coarse in a trial takes its next form; when a trial does not say which
-    /// form fails, each takes its next form. Each trial takes one try of the budget.
-    pub(crate) fn slot_verdicts(&self, pairs: &Pairs, spans: &Spans, (sites, budget): (&BTreeMap<usize, usize>, &Budget)) -> SlotVerdicts {
+    /// The finer form of each statement whose units need one (an equal child that it writes
+    /// again, one element inside the other) and that has no unit of equal elements. The
+    /// trials (see `Trials::after`) run on the files of these statements, of each statement
+    /// with a site in them, and their paths on the other side: no other file changes the
+    /// result of these files. The count of the trials is bounded by the count of the forms.
+    pub(crate) fn finer_verdicts(&self, pairs: &Pairs, spans: &Spans, tried: &Tried) -> Found {
         let mut units: BTreeMap<usize, Vec<&crate::pairs::Coarse>> = BTreeMap::new();
         pairs
             .coarse
             .iter()
-            .filter(|coarse| coarse.slot.is_some() && sites.contains_key(&coarse.stmt))
+            .filter(|coarse| coarse.equal.is_empty() && tried.sites.contains_key(&coarse.stmt) && !tried.strict.contains(&coarse.stmt))
             .for_each(|coarse| units.entry(coarse.stmt).or_default().push(coarse));
         let files: BTreeMap<usize, BTreeSet<String>> = units
             .iter()
-            .map(|(stmt, list)| (*stmt, list.iter().map(|coarse| coarse.new[0].0.clone()).collect()))
+            .map(|(stmt, list)| (*stmt, list.iter().flat_map(|coarse| coarse.new.iter().map(|at| at.0.clone())).collect()))
             .collect();
-        let mut forms: BTreeMap<usize, (Vec<String>, usize)> = units
+        let forms: BTreeMap<usize, (Vec<String>, usize)> = units
             .iter()
             .filter_map(|(stmt, list)| {
                 let span = spans.get(stmt)?;
-                let others = sites.get(stmt).is_some_and(|count| *count > list.len());
-                let all = Finer::statement_forms(pairs, list, (&self.text[span.0..span.1], others));
+                let others = tried.sites.get(stmt).is_some_and(|count| *count > list.len());
+                let around = tried.held.get(stmt).map_or(&[][..], Vec::as_slice);
+                let all = Finer::statement_forms(pairs, list, (&self.text[span.0..span.1], others, around));
                 (!all.is_empty()).then_some((*stmt, (all, 0)))
             })
             .collect();
-        let mut verdicts = SlotVerdicts::new();
-        while !forms.is_empty() && budget.take() {
-            let edits: Vec<((usize, usize), String)> = forms.iter().map(|(stmt, (all, k))| (spans[stmt], all[*k].clone())).collect();
-            let places: Vec<&BTreeSet<String>> = forms.keys().map(|stmt| &files[stmt]).collect();
-            let bad = self.trial(&edits, &places);
-            let Some(bad) = bad else {
-                verdicts.extend(forms.iter().map(|(stmt, (all, k))| (*stmt, (all[*k].clone(), true))));
-                return verdicts;
-            };
-            let stmts: Vec<usize> = forms.keys().copied().collect();
-            let failed: Vec<usize> = if bad.is_empty() {
-                stmts
-            } else {
-                bad.iter().map(|k| stmts[*k]).collect()
-            };
-            for stmt in &failed {
-                if let Some((all, k)) = forms.get_mut(stmt) {
-                    *k += 1;
-                    if *k == all.len() {
-                        forms.remove(stmt);
-                    }
-                }
-            }
+        if forms.is_empty() {
+            return Found::default();
         }
-        verdicts.extend(forms.iter().map(|(stmt, (all, k))| (*stmt, (all[*k].clone(), false))));
-        verdicts
+        // The files of the statements, of their sites, and their paths on the other side.
+        let mut keep: BTreeSet<String> = forms
+            .keys()
+            .flat_map(|stmt| files[stmt].iter().chain(tried.site_files.get(stmt).into_iter().flatten()))
+            .cloned()
+            .collect();
+        // A statement with a site in one of these files can carry code from or into a
+        // different file: its other files stay too.
+        let near: Vec<String> = tried
+            .site_files
+            .values()
+            .filter(|list| !list.is_disjoint(&keep))
+            .flatten()
+            .cloned()
+            .collect();
+        keep.extend(near);
+        let renamed: Vec<String> = tried
+            .renames
+            .iter()
+            .filter(|(from, to)| keep.contains(*from) || keep.contains(*to))
+            .flat_map(|(from, to)| [from.clone(), to.clone()])
+            .collect();
+        keep.extend(renamed);
+        let part = |files: &Files| Files {
+            texts: files
+                .texts
+                .iter()
+                .filter(|(path, _)| keep.contains(*path))
+                .map(|(path, text)| (path.clone(), text.clone()))
+                .collect(),
+            modes: files
+                .modes
+                .iter()
+                .filter(|(path, _)| keep.contains(*path))
+                .map(|(path, mode)| (path.clone(), mode.clone()))
+                .collect(),
+        };
+        let (old, new) = (part(self.old), part(self.new));
+        let narrow = Checker {
+            old: &old,
+            new: &new,
+            text: self.text,
+        };
+        narrow.trials_of(
+            Trials {
+                forms,
+                fixed: BTreeSet::new(),
+                held: BTreeSet::new(),
+            },
+            (spans, &files),
+        )
     }
 
-    /// The trial of the intent file with each text of `edits` in place of its bytes: `None`
-    /// when the check accepts it and no statement of an edit is coarse; else the indices of
-    /// the edits with a false or a coarse statement, or whose file (`files`, by edit) differs
-    /// (empty when the answer names none).
-    fn trial(&self, edits: &[((usize, usize), String)], files: &[&BTreeSet<String>]) -> Option<BTreeSet<usize>> {
+    /// The trials of the forms of `trials` on the files of this check.
+    fn trials_of(&self, mut trials: Trials, (spans, files): (&Spans, &BTreeMap<usize, BTreeSet<String>>)) -> Found {
+        let mut found = Found::default();
+        // Each trial fixes a form, takes the next form of a statement, or holds back a part
+        // of the statements in doubt; the bound only guards that count.
+        let bound = 4 * trials.forms.values().map(|(all, _)| all.len() + 1).sum::<usize>();
+        while found.trials < bound && trials.fixed.len() < trials.forms.len() {
+            let active: Vec<usize> = trials.active();
+            if active.is_empty() {
+                trials.held.clear();
+                continue;
+            }
+            found.trials += 1;
+            let stmts: Vec<usize> = trials
+                .forms
+                .keys()
+                .copied()
+                .filter(|stmt| trials.fixed.contains(stmt) || active.contains(stmt))
+                .collect();
+            let edits: Vec<((usize, usize), String)> = stmts.iter().map(|stmt| (spans[stmt], trials.form(*stmt))).collect();
+            let places: Vec<&BTreeSet<String>> = stmts.iter().map(|stmt| &files[stmt]).collect();
+            let tried = self.trial(&edits, &places);
+            let named = |list: &BTreeSet<usize>| list.iter().map(|k| stmts[*k]).collect::<BTreeSet<usize>>();
+            trials.after((&active, files), (tried.accepted, &named(&tried.bad), &named(&tried.differ)));
+        }
+        found.forms = trials
+            .forms
+            .iter()
+            .filter(|(stmt, _)| trials.fixed.contains(*stmt))
+            .map(|(stmt, (all, k))| (*stmt, all[*k].clone()))
+            .collect();
+        found
+    }
+
+    /// The trial of the intent file with each text of `edits` in place of its bytes: accepted
+    /// when no statement of an edit is false or coarse and the file of each edit is equal;
+    /// the indices of the edits with a false or a coarse statement; the indices of the edits
+    /// whose file (`files`, by edit) differs.
+    fn trial(&self, edits: &[((usize, usize), String)], files: &[&BTreeSet<String>]) -> Trial {
         let mut order: Vec<usize> = (0..edits.len()).collect();
         order.sort_by_key(|k| edits[*k].0.0);
         // The byte range of the text of each edit in the new intent text, by the index of the
@@ -378,7 +553,9 @@ impl Checker<'_> {
             text: &text,
         };
         let (checked, outcome) = run.plain();
-        let coarse: BTreeSet<usize> = checked.pairs.iter().flat_map(|pairs| pairs.coarse.iter().map(|c| c.stmt)).collect();
+        let coarse: BTreeSet<usize> = (checked.pairs.iter().chain(&checked.part))
+            .flat_map(|pairs| pairs.coarse.iter().map(|c| c.stmt))
+            .collect();
         let false_ids: BTreeSet<usize> = outcome
             .stmts
             .iter()
@@ -387,19 +564,21 @@ impl Checker<'_> {
             .collect();
         let mut all = Vec::new();
         Entry::stmts(&checked.entries, &mut all);
-        let differ = (0..edits.len()).filter(|k| files[*k].iter().any(|file| checked.left_out.contains(file)));
         let bad: BTreeSet<usize> = all
             .iter()
             .filter(|stmt| coarse.contains(&stmt.id) || false_ids.contains(&stmt.id))
             .filter_map(|stmt| placed.iter().position(|(start, end)| stmt.span.0 >= *start && stmt.span.0 < *end))
-            .chain(differ)
             .collect();
-        (checked.pairs.is_none() || !bad.is_empty()).then_some(bad)
+        let differ: BTreeSet<usize> = (0..edits.len())
+            .filter(|k| files[*k].iter().any(|file| checked.left_out.contains(file)))
+            .collect();
+        let accepted = bad.is_empty() && differ.is_empty();
+        Trial { accepted, bad, differ }
     }
 
-    /// The message of an equal child that a statement writes again: the child, the gap, and a
-    /// finer form when the check accepts it in place of the statement.
-    pub(crate) fn slot_message(finer: &Finer, slot: &Slot, verdict: Option<&(String, bool)>) -> String {
+    /// The reason of a slot unit: the equal child that a statement writes again, and the part
+    /// that it adds or removes.
+    pub(crate) fn slot_reason(finer: &Finer, slot: &Slot) -> String {
         let (o, n) = (&finer.coarse.old[0], &finer.coarse.new[0]);
         let (ta, tb) = (&finer.pairs.map.old[&o.0].tokens, &finer.pairs.map.new[&n.0].tokens);
         let line = |tokens: &crate::lex::Tokens, lo: usize| tokens.line(tokens.toks[lo].start);
@@ -411,7 +590,7 @@ impl Checker<'_> {
                 "nothing".to_string()
             }
         };
-        let mut text = format!(
+        format!(
             "it writes again {} `{}` (old line {} = new line {}), which is equal on the two sides, in a node where it adds or removes a part ({} becomes {}): a statement on that part says the edit",
             slot.name,
             ta.short(klo, khi, 10),
@@ -419,47 +598,39 @@ impl Checker<'_> {
             line(tb, nlo),
             gap(ta, slot.gap.0),
             gap(tb, slot.gap.1)
-        );
-        let _ = match verdict {
-            Some((form, true)) => write!(
-                text,
-                "\n      a finer form (the check accepts it in place of this statement):\n{}",
-                Finer::indent(form)
-            ),
-            Some((form, false)) => write!(
-                text,
-                "\n      a finer form to try (not checked: the check tries the forms of these statements at most {} times in one run):\n{}",
-                crate::coarse::FORM_TRIES,
-                Finer::indent(form)
-            ),
-            None => write!(
-                text,
-                "\n      no finer form that the check accepts in place of this statement; say the part that it adds or removes with a statement of its own (`remove`, `add … before`, `wrap`) in a scope that names the place (`in let NAME`, `in arm {{ PAT }}`, `in stmt {{ HEAD … }}`), or keep the equal part with a hole (`$x` on the two sides)"
-            ),
-        };
-        text
+        )
     }
 }
 
 impl Finer<'_> {
-    /// The finer forms of one statement with slot units, in order: for each unit its form on
-    /// the gap, the statement with a hole for each equal child, a `wrap` that keeps the old
-    /// node, then a `replace` of the node with holes. A form of several units joins the form
-    /// of each unit.
-    /// When the statement has sites with no slot unit (`others`), a `rewrite` keeps them with
+    /// The finer forms of one statement with units of the rules that need a finer form, in
+    /// order: the form of each unit joined (for a slot unit: its form on the gap, then a
+    /// `wrap` that keeps the old node, then a `replace` of the node with holes; for one
+    /// element inside the other: the statements of the split, in the scope of the item, then
+    /// also in the nearest local scope), and the statement with a hole for each equal child
+    /// as the second form. A scope that holds the statement already is no part of a form.
+    /// When the statement has sites with no unit (`others`), a `rewrite` keeps them with
     /// `except` for the items of the units.
-    fn statement_forms(pairs: &Pairs, units: &[&crate::pairs::Coarse], (text, others): (&str, bool)) -> Vec<String> {
+    pub(crate) fn statement_forms(pairs: &Pairs, units: &[&crate::pairs::Coarse], (text, others, held): (&str, bool, &[String])) -> Vec<String> {
         let per_unit: Vec<Vec<String>> = units
             .iter()
-            .filter_map(|coarse| {
+            .map(|coarse| {
                 let finer = Finer { pairs, coarse };
-                let slot = coarse.slot.as_ref()?;
-                let forms: Vec<String> = [finer.gap_form(slot), finer.wrap_form(slot), finer.node_hole(slot)]
-                    .into_iter()
-                    .flatten()
-                    .map(|form| finer.scoped(form))
-                    .collect();
-                Some(forms)
+                let mut forms: Vec<String> = if let Some(slot) = &coarse.slot {
+                    [finer.gap_form(slot), finer.wrap_form(slot), finer.node_hole(slot)]
+                        .into_iter()
+                        .flatten()
+                        .map(|form| finer.scoped(form, (held, finer.local_scope(false))))
+                        .collect()
+                } else {
+                    let body = finer.split_run((&coarse.old, &coarse.new), &coarse.inside);
+                    vec![
+                        finer.scoped(body.clone(), (held, None)),
+                        finer.scoped(body, (held, finer.local_scope(true))),
+                    ]
+                };
+                forms.dedup();
+                forms
             })
             .collect();
         let joined = |k: usize| -> Option<String> {
@@ -496,17 +667,15 @@ impl Finer<'_> {
         all
     }
 
-    /// A form in the scope of its item and of the nearest `let`, arm, or statement around
-    /// the old element.
-    fn scoped(&self, body: String) -> String {
-        let body = match self.local_scope() {
-            Some(local) => format!("{local} {{\n{}}}\n", Finer::indent(&body)),
-            None => body,
-        };
-        match self.scope() {
-            Some(scope) => format!("{scope} {{\n{}}}\n", Finer::indent(&body)),
-            None => body,
-        }
+    /// A form in the scope of its item and of a local scope, with no scope that holds the
+    /// statement already (`held`).
+    fn scoped(&self, body: String, (held, local): (&[String], Option<String>)) -> String {
+        [self.scope(), local]
+            .into_iter()
+            .flatten()
+            .filter(|scope| !held.contains(scope))
+            .rev()
+            .fold(body, |body, scope| format!("{scope} {{\n{}}}\n", Finer::indent(&body)))
     }
 
     /// The statement on the gap of a slot: a `wrap` when a hole carries the old part into the
@@ -626,9 +795,10 @@ impl Finer<'_> {
         ))
     }
 
-    /// The local scope of the nearest `let`, arm, or statement at or around the old element:
-    /// `in let { PAT }`, `in arm { PAT }`, or `in stmt { HEAD … }`.
-    fn local_scope(&self) -> Option<String> {
+    /// The local scope of the nearest `let`, arm, or statement at or around the old element
+    /// (around it only, with `outer` true): `in let { PAT }`, `in arm { PAT }`, or `in stmt {
+    /// HEAD … }`.
+    fn local_scope(&self, outer: bool) -> Option<String> {
         let (file, o) = &self.coarse.old[0];
         let els = &self.pairs.old_els[file];
         let tokens = &self.pairs.map.old[file].tokens;
@@ -640,7 +810,8 @@ impl Finer<'_> {
             let (kind, _) = els.list[k].label.split_once(' ')?;
             crate::intent::KINDS.contains(&kind).then_some(())
         };
-        let local = std::iter::successors(Some(*o), |k| els.list[*k].parent)
+        let start = if outer { els.list[*o].parent } else { Some(*o) };
+        let local = std::iter::successors(start, |k| els.list[*k].parent)
             .take_while(|k| named(*k).is_none())
             .find(|k| {
                 els.list[*k]

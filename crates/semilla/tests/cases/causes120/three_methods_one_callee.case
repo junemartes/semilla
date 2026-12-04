@@ -61,7 +61,7 @@ pub fn use_a(t: &Tool) -> u32 {
 === new .semilla/intent/step.intent
 step "The methods of Tool are the trait Ops." {
     add trait Ops
-    replace { impl Tool } => { impl Ops for Tool }
+    replace { impl $keep1 } => { impl Ops for $keep1 }
     in impl { Tool } { rewrite { pub } => { } }
 }
 === expected

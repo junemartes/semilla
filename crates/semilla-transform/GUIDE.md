@@ -25,6 +25,7 @@ file differs. It names the equal elements, and it shows a finer form only when i
 - Keep equal code with a hole, also at a new depth: `rewrite { { let g = $e; $..b } } => { let g = $e; $..b }`.
   One statement that becomes two (`a()` to `a()?; b()`) is coarse too, also when a hole keeps `a()`: `wrap { a() } => { …?; }` and `add { b() } after { a() }`.
   A statement that adds or removes a part of a node and writes an equal pattern, type, operand, or condition of it again is coarse: say only the part, in its scope (`in let known { remove { : T } }`, `in arm { None } { wrap … }`, `in let { (a, b) } { add { _ } after { b } }`), or keep the equal part with a hole.
+  These two rules make a statement coarse only when the check accepts a finer form in its place; else the answer is `note: possibly coarse: …` and the file can be `EQUAL`; `spike-transform refine OLD NEW FILE [OUT]` writes each accepted form in place of its statement (each other byte stays).
 - A swap, an item that leaves its file or goes into a new item, and an equal definition (an item
   with a name, an impl, a `mod m { … }`) that one statement removes and a different one adds are a
   `move`; a run that goes into a new block is a

@@ -1782,3 +1782,52 @@ fate of the old unit at one place, for a person who reads a pair.
 - **On real files:** 2 more closed files, 1 more dogfood row (250), and more units in rows 200
   and 205 and in 1 open file.
 
+
+## Part 31b
+
+### A coarse statement has a finer form that the check accepts
+
+- **The definition** (`coarse.rs`, `slots.rs`): a unit of the rules that need a finer form (an
+  equal child that a statement writes again, part 31; one element inside the other, part 29 and
+  part 31) makes its statement S COARSE only when the check has a finer form of S that it
+  accepts in place of S: the file with the form in place of S gives the new tree in the files of
+  S, each statement of the form is true, and no statement of the form has a unit of a coarse
+  rule. With no such form, the unit is a note, `note: possibly coarse: REASON; no finer form that
+  the check accepts`; the result line counts the notes (`, N possibly coarse`), and the file can
+  be `EQUAL`. A unit of equal elements (the first rule) makes its statement coarse as before, and
+  the other units of that statement are notes.
+- **The forms of a statement:** for each unit its forms (for a slot: the form on the gap, a
+  `wrap` that keeps the old node, a `replace` of the node with a hole for each equal child; for
+  one element inside the other: the statements of the split in the scope of the item, then also
+  in the nearest `let`, arm, or statement around the old element), joined over the units of the
+  statement; the statement with a hole for each equal child is the second form. A scope that
+  holds the statement already is no part of a form. A `rewrite` with sites that have no unit
+  keeps them with `except in …`.
+- **The trials:** each trial puts the current form of each statement in its place and checks
+  the files of these statements, of each statement with a site in them, and their other paths
+  (no other file changes their result). A statement that is true and not coarse, in files that
+  are equal, keeps its form. A statement whose form is false or coarse, or whose file differs,
+  takes its next form when no other statement of the trial shares a file with it; else it is in
+  doubt, and of more than one statement in doubt the second half waits for a later trial. A
+  statement that kept its form and is false now keeps it, and the statements of its files are in
+  doubt. So the count of the trials is bounded by the count of the forms; no budget is shared.
+- **The answer** of a COARSE statement prints the accepted form in full, at its first unit.
+
+### The command `refine`
+
+- `spike-transform refine OLD_DIR NEW_DIR FILE [OUT]` (`refine.rs`, `Verdict::refined`) writes
+  the intent file with each COARSE statement replaced by its accepted form, at the byte range of
+  the statement (the same step and the same scope); each other byte stays (comments, blank lines,
+  the order of the steps). A line of a form gets the indent of the line of the statement and one
+  indent step of the file for each level of the form. It repeats until no COARSE statement with
+  a form is left (at most 8 rounds) and ends with the result line of `check` on the written
+  file. A file with a false statement or a file that differs is not written, and the command
+  says why.
+
+### On real files
+
+- The open set: 1 file had 2 COARSE units; `refine` writes the file that the check accepts.
+- The dogfood set: of 29 answers of the rules of parts 29 and 31 on 12 rows, 24 have a finer
+  form that the check accepts (83 %); 11 rows are refined, and 5 notes stay (a closure parameter
+  in a tail expression has no scope that names it; a gap whose ends cut a node; a loop that
+  becomes a call chain).

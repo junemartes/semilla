@@ -81,7 +81,7 @@ impl Basket for Cart {
 === new .semilla/intent/step.intent
 step "Move the methods of Cart into the new trait Basket, with tax and price." {
     add trait Basket
-    replace { impl Cart } => { impl Basket for Cart }
+    replace { impl $keep1 } => { impl Basket for $keep1 }
     in impl { Cart } {
         rewrite { pub } => { }
         in fn total {

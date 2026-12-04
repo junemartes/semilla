@@ -78,10 +78,15 @@ step "A parse error in an imported text blames the statement of the smallest edi
         add { Blame } before { Compose }
         in fn compose_all {
             replace { (fails, BTreeMap::new(), BTreeMap::new()) } => { (fails, BTreeMap::new(), BTreeMap::new(), BTreeMap::new()) }
-            replace { ((fails, _, _), done) } => { ((fails, _, _, _), done) }
+            in let { ((fails, _, _), done) } {
+                replace { ($keep1, $keep2, $keep3) } => { ($keep1, $keep2, $keep3, _) }
+            }
         }
         add { BTreeMap<usize, Vec<Blame>> } after { BTreeMap<usize, Vec<Placed>> }
-        rewrite { (fails, imports, placed) } => { (fails, imports, placed, blames) }
+        rewrite { (fails, imports, placed) } => { (fails, imports, placed, blames) } except in fn compose
+        in fn compose {
+            replace { ($keep1, $keep2, $keep3) } => { ($keep1, $keep2, $keep3, blames) }
+        }
         in fn settle {
             add { mut blames } after { mut placed }
             add { blames.extend(composed.blames.clone()); }

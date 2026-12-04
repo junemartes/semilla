@@ -119,7 +119,11 @@ step "Make a result that does not parse blame no statement when the intent file 
     file "crates/semilla-transform/src/files.rs" {
         add { complete: self.errors.is_empty() }
         add { complete: bool }
-        replace { let new_parses = $e; } => { let new_parses = self.complete && $e; }
+        in fn compose {
+            in let { new_parses } {
+                wrap { self.trees.new. … (|src| src.errors.is_empty()) } => { self.complete && … }
+            }
+        }
     }
 }
 

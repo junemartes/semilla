@@ -44,7 +44,7 @@ pub fn width() -> usize {
 === new .semilla/intent/step.intent
 step "Document the table width and show it in the crate." {
     doc static T
-    replace { static T: usize } => { pub(crate) static T: usize }
+    replace { static $keep1: $keep2 } => { pub(crate) static $keep1: $keep2 }
 }
 === expected
 exit: 0

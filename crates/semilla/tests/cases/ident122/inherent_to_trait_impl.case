@@ -48,7 +48,7 @@ impl Roots for Big {
 }
 === new .semilla/intent/step.intent
 step "Give the square root of Big through the trait Roots." {
-    replace { impl Big } => { impl Roots for Big }
+    replace { impl $keep1 } => { impl Roots for $keep1 }
     in fn sqrt { remove { pub } }
 }
 === expected

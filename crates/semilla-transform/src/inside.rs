@@ -4,11 +4,12 @@
 //! old element and a new element are one element when the tokens of one of them are a whole
 //! syntax node inside the other, both are in lists of one kind, and the statement writes those
 //! new tokens again. The other elements of the larger side are new code (or removed code):
-//! each has its own statement, so the unit is coarse.
+//! each has its own statement, so the unit is coarse when the check accepts that finer form in
+//! place of the statement, else it is a note.
 
 use std::fmt::Write as _;
 
-use crate::coarse::{Budget, Checker, Finer, Spans};
+use crate::coarse::Finer;
 use crate::pairs::{At, Pairs};
 use crate::trace::Prov;
 use semilla_syntax::rs::SyntaxNode;
@@ -154,42 +155,6 @@ impl Pairs {
     }
 }
 
-impl Checker<'_> {
-    /// The message of a coarse unit whose old element and new element are one element, one
-    /// inside the other: the pairs, and the finer form when the check accepts it.
-    pub(crate) fn inside_message(&self, finer: &Finer, (spans, budget): (&Spans, &Budget)) -> String {
-        let (pairs, coarse) = (finer.pairs, finer.coarse);
-        let mut text = format!(
-            "it pairs {} old element(s) ({}) with {} new element(s) ({}), and {} of them are one element on the two sides, one inside the other:",
-            coarse.old.len(),
-            pairs.side(&coarse.old, true),
-            coarse.new.len(),
-            pairs.side(&coarse.new, false),
-            coarse.inside.len()
-        );
-        coarse.inside.iter().for_each(|inside| {
-            let _ = write!(text, "\n        one element: {}", finer.one(inside));
-        });
-        let span = spans.get(&coarse.stmt).copied();
-        let form = span
-            .map(|span| (span, finer.split()))
-            .filter(|(span, form)| budget.take() && self.accepts_edits(&[(*span, form.clone())]).is_none());
-        match form {
-            Some((_, form)) => {
-                let _ = write!(
-                    text,
-                    "\n      a finer form (the check accepts it in place of this statement):\n{}",
-                    Finer::indent(&form)
-                );
-            }
-            None => text.push_str(
-                "\n      no finer form that the check accepts in place of this statement; say the element that stays with `wrap { OLD } => { NEW … }` (when the old element leaves a larger one: a hole for the part that stays), each other new element with `add { … } after { … }`, and each other old element with `remove`",
-            ),
-        }
-        text
-    }
-}
-
 impl Finer<'_> {
     /// The old line, the new line, and the tokens of the two elements of one pair.
     fn one(&self, inside: &Inside) -> String {
@@ -206,13 +171,22 @@ impl Finer<'_> {
         )
     }
 
-    /// The finer form of the unit, in the scope of the item of the old run.
-    fn split(&self) -> String {
-        let body = self.split_run((&self.coarse.old, &self.coarse.new), &self.coarse.inside);
-        match self.scope() {
-            Some(scope) => format!("{scope} {{\n{}}}\n", Finer::indent(&body)),
-            None => body,
-        }
+    /// The reason of a unit whose old element and new element are one element, one inside
+    /// the other: the two sides and each such pair.
+    pub(crate) fn inside_reason(&self) -> String {
+        let (pairs, coarse) = (self.pairs, self.coarse);
+        let mut text = format!(
+            "it pairs {} old element(s) ({}) with {} new element(s) ({}), and {} of them are one element on the two sides, one inside the other:",
+            coarse.old.len(),
+            pairs.side(&coarse.old, true),
+            coarse.new.len(),
+            pairs.side(&coarse.new, false),
+            coarse.inside.len()
+        );
+        coarse.inside.iter().for_each(|inside| {
+            let _ = write!(text, "\n        one element: {}", self.one(inside));
+        });
+        text
     }
 
     /// The statements of a run of old elements and a run of new elements with the pairs `ins`:
