@@ -349,11 +349,23 @@ impl Eval<'_> {
         let found = Eval::path_items(src, scope, &path);
         let [one] = found.as_slice() else {
             let shown: Vec<String> = path.iter().rev().map(ScopeName::text).collect();
+            // A target scope names the new tree: a scope by an old name that a `rename` changes
+            // gets the new name in the answer.
+            let hint = path[..path.len() - 1].iter().find_map(|scope| {
+                self.renamed(scope).map(|to| {
+                    format!(
+                        "; a target scope names the new tree: `{}` is the old name, write `in {}`",
+                        scope.text(),
+                        to.text()
+                    )
+                })
+            });
             return Err(format!(
-                "the new tree has {} items `{}` in \"{}\"; one is needed",
+                "the new tree has {} items `{}` in \"{}\"; one is needed{}",
                 found.len(),
                 shown.join(" in "),
-                file.new_file
+                file.new_file,
+                hint.unwrap_or_default()
             ));
         };
         Ok((0, *one))

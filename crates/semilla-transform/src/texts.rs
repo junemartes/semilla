@@ -268,9 +268,31 @@ impl Eval<'_> {
         inner: &[Entry],
         ctx: &[Place],
     ) -> Result<Done, String> {
-        let hits = self.comment_hits(from, ctx)?;
+        // A doc is a comment of its item: the run of `///` lines that holds PART moves as a
+        // plain comment does.
+        let mut hits = self.comment_hits(from, ctx).unwrap_or_default();
+        let docs = self.doc_hits(from, ctx);
+        hits.extend(docs.iter().copied());
+        if let ([_], [(k, (lo, hi))]) = (hits.as_slice(), docs.as_slice()) {
+            // The doc lines are tokens of their item: they move as `move { /// … }` moves them.
+            let old = Block {
+                text: format!("{}\n", &self.old_src(&ctx[*k]).tokens.text[*lo..*hi]),
+                line,
+            };
+            let mv = crate::relocate::Move {
+                old: &old,
+                to: at,
+                file: None,
+                inner,
+            };
+            return self.move_edits(id, &mv, ctx);
+        }
         let [(k, (lo, hi))] = hits.as_slice() else {
-            return Err(format!("{} plain comments hold the text \"{}\"; one is needed", hits.len(), from.line()));
+            return Err(format!(
+                "{} plain comments or runs of doc lines hold the text \"{}\"; one is needed",
+                hits.len(),
+                from.line()
+            ));
         };
         let place = ctx[*k].clone();
         let (lo, hi) = (*lo, *hi);
@@ -339,6 +361,26 @@ impl Eval<'_> {
     }
 
     /// The place index and the byte range of each plain comment of the scope that holds `from`.
+    /// The runs of outer doc lines (`///` on adjacent lines, one run for each item) whose text
+    /// holds `from`, by their byte ranges.
+    fn doc_hits(&self, from: &str, ctx: &[Place]) -> CommentHits {
+        ctx.iter()
+            .enumerate()
+            .flat_map(|(k, place)| {
+                let src = self.old_src(place);
+                let toks = &src.tokens.toks;
+                let (start, end) = place.old.outer;
+                let doc = |i: &usize| toks[*i].class == Class::Doc && toks[*i].text.starts_with("///");
+                let docs: Vec<usize> = (0..toks.len()).filter(doc).collect();
+                docs.chunk_by(|a, b| b == &(a + 1))
+                    .map(|run| (toks[run[0]].start, toks[run[run.len() - 1]].end))
+                    .filter(|(lo, hi)| *lo >= start && *hi <= end && src.tokens.text[*lo..*hi].contains(from))
+                    .map(|unit| (k, unit))
+                    .collect::<Vec<_>>()
+            })
+            .collect()
+    }
+
     fn comment_hits(&self, from: &str, ctx: &[Place]) -> Result<CommentHits, String> {
         let hits: CommentHits = ctx
             .iter()

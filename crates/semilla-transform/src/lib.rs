@@ -110,6 +110,8 @@ mod tests_part25;
 #[cfg(test)]
 mod tests_part26;
 #[cfg(test)]
+mod tests_part27;
+#[cfg(test)]
 mod tests_part5b;
 #[cfg(test)]
 mod tests_part5c;

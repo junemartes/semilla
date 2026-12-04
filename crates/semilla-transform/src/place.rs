@@ -48,6 +48,7 @@ impl Eval<'_> {
         } else {
             let found = self.add_sites(new, ctx)?;
             self.stated_by_parent(new, &found, ctx)?;
+            self.one_place_each(new, &found, ctx)?;
             found
         };
         let done = found
@@ -840,7 +841,7 @@ impl Eval<'_> {
 
     /// The old scope where the partners of the elements of a new list are: the old twin of
     /// the nearest named item that holds the list (or is it), else the whole place.
-    fn owner_scope(&self, place: &Place, new: &Source, list: &semilla_syntax::rs::SyntaxNode) -> Scope {
+    pub(crate) fn owner_scope(&self, place: &Place, new: &Source, list: &semilla_syntax::rs::SyntaxNode) -> Scope {
         let old = self.old_src(place);
         let owner = std::iter::successors(Some(list.clone()), semilla_syntax::rs::SyntaxNode::parent).find_map(|node| {
             ItemScope::of(new, node.clone())?;

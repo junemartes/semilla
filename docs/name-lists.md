@@ -115,6 +115,7 @@ The decisions of batch 10n for each list of the audit are in design 65.3 and 65.
 | `crates/semilla/src/git.rs` | `fn tree_entries "100644"` | tool | the file modes of git |
 | `crates/semilla/src/relocate.rs` | `const NO_PLACE` | tool | the members of the body record of the Semilla driver with no place (its own record format, design 99.8) |
 | `crates/semilla-transform/src/addsite.rs` | `fn open_list "{"` | language | the open brackets of Rust (`{`, `(`, `[`), where an added node goes into an empty list |
+| `crates/semilla-transform/src/eval.rs` | `const TYPES` | language | the item kinds of Rust that define a type (`struct`, `enum`, `union`, `trait`, `type`): a `rename` of one renames the name tokens of the header of an impl block |
 | `crates/semilla-transform/src/files.rs` | `fn item_head "#"` | language | the tokens of Rust before the kind of an item (attributes, visibility, qualifiers); the kind and the name of an added item come after them |
 | `crates/semilla-transform/src/intent.rs` | `const KINDS` | language | the item kinds of Rust that a target of the tree intent file names (`fn`, `struct`, `enum`, …; the grammar of design 137) |
 | `crates/semilla-transform/src/inventory.rs` | `fn end_comma ")"` | language | the close brackets of Rust (`)`, `]`, `}`): a `,` directly before one is the end `,` of a list, which the compare of the check does not count |

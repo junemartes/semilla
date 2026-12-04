@@ -766,18 +766,20 @@ impl Parser {
             }
             "copy" => {
                 let (from, next) = self.scoped(i)?;
-                let (to, mut next) = self.name(self.word(next, "to")?)?;
-                let mut within = Vec::new();
-                while self.is(next, "in") {
-                    let (outer, end) = self.outer(next + 1)?;
-                    if self.is(end, "{") {
-                        break;
-                    }
-                    within.insert(0, outer);
-                    next = end;
-                }
+                let (to, next) = self.name(self.word(next, "to")?)?;
+                // The scopes of the target end as the scopes of a statement end: a chain on the
+                // line of the statement belongs to the target, and its block is the inner block.
+                let (target, next) = self.within(ScopeName::plain(&from.kind, &to), (i, next))?;
                 let (inner, end) = self.inner(next)?;
-                Ok((Op::Copy { from, to, within, inner }, end))
+                Ok((
+                    Op::Copy {
+                        from,
+                        to,
+                        within: target.within,
+                        inner,
+                    },
+                    end,
+                ))
             }
             "text" => {
                 let (from, next) = self.string(i)?;
