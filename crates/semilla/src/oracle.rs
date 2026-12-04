@@ -132,6 +132,8 @@ pub(crate) struct Added {
     /// [R140-1] The pairs of the checked tree intent file of each tree step (all pairs, the kept
     /// ones too), by the two trees and the text of the file.
     tree_pairs: BTreeMap<TreeKey, std::sync::Arc<Vec<semilla_core::treejudge::PairPlaces>>>,
+    /// [R147-1] The origins of the tokens of the new tree of each tree step, by the same key.
+    tree_origins: BTreeMap<TreeKey, std::sync::Arc<semilla_core::treeorigins::TokenOrigins>>,
     /// [R145-1] The name map of the definitions of each tree step from the records of the
     /// compiler, by the two trees and the text of the file.
     tree_defs: BTreeMap<TreeKey, std::sync::Arc<BTreeMap<String, String>>>,
@@ -2533,6 +2535,10 @@ impl BodyOracle for NormalOracle {
 
     fn tree_pairs(&self, step: &Step) -> Option<std::sync::Arc<Vec<semilla_core::treejudge::PairPlaces>>> {
         self.tree_pairs_of(step)
+    }
+
+    fn tree_map(&self, step: &Step) -> Option<semilla_verify::TreeMapData> {
+        Some((self.tree_pairs_of(step)?, self.tree_origins_of(step)?))
     }
 
     fn instances(&self, step: &Step, renames: &BTreeMap<String, String>) -> Vec<semilla_verify::equiv::InstanceLine> {

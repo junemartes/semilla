@@ -281,6 +281,11 @@ impl semilla_verify::BodyOracle for Guard<'_> {
         self.on(step).and_then(|inner| inner.tree_pairs(step))
     }
 
+    /// [R147-1] A step that this command does not build has the map of its tree intent file too.
+    fn tree_map(&self, step: &Step) -> Option<semilla_verify::TreeMapData> {
+        self.on(step).unwrap_or(self.stored).tree_map(step)
+    }
+
     fn expansions(&self, step: &Step) -> Option<std::sync::Arc<[Vec<semilla_verify::expand::ExpansionUnit>; 2]>> {
         self.on(step).and_then(|inner| inner.expansions(step))
     }
@@ -2435,6 +2440,7 @@ impl App {
         if let Some(oracle) = &normal {
             self.put_tree_pairs(set, oracle)?;
         }
+        self.put_tree_pairs(set, &reader)?;
         let bodies = Guard {
             inner: normal.as_deref(),
             stored: &reader,

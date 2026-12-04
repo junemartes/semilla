@@ -74,17 +74,8 @@ step "Move the doubling from `one` to `two`."
 exit: 0
 Macro calls with a difference of expanded code: 2 (design 118: data only; no result of the step reads it)
 
-`twice` at src/lib.rs:8 (removed)
-  differences: 1 from an edit
-  from an edit (1 of 1):
-    old: 1  *  2
-    new: (no node)
-    origins: old src/lib.rs:8: a copy of a changed range
-    chain: twice! (src/lib.rs:1)
-    changed definitions: none
-    changed inputs: src/lib.rs:8
-
 `twice` at src/lib.rs:12 (added)
+  direct changes: [2] the input of the call changes
   differences: 1 from an edit
   from an edit (1 of 1):
     old: (no node)
@@ -93,6 +84,17 @@ Macro calls with a difference of expanded code: 2 (design 118: data only; no res
     chain: twice! (src/lib.rs:1)
     changed definitions: none
     changed inputs: src/lib.rs:12
+
+`twice` at src/lib.rs:8 (removed)
+  direct changes: [1] the input of the call changes
+  differences: 1 from an edit
+  from an edit (1 of 1):
+    old: 1  *  2
+    new: (no node)
+    origins: old src/lib.rs:8: a copy of a changed range
+    chain: twice! (src/lib.rs:1)
+    changed definitions: none
+    changed inputs: src/lib.rs:8
 === command semilla verify
 exit: 0
 verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)

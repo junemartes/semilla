@@ -6,17 +6,20 @@
 //! (the origins, the chain, the equality of each definition) and its class. It is data only: no
 //! result of a step reads it.
 //!
-//! The pair of two calls: a call of the source is inside a node of pass A. The innermost node
-//! pair of the tree compare that holds the call (else the pair of its item by path, after the
-//! renames of the step) is the key of the call. Two calls with one key, one kind, and one macro
-//! name pair in the order of the source, when the two sides have the same count of such calls.
-//! Else the calls of the key pair by the diff of their source nodes (R119-3): the longest common
-//! list of calls with equal tokens (after the renames), then in order in each gap with the same
-//! count on the two sides. Each other call has no partner: its code is one difference (added or
-//! removed).
+//! [R147-1] The pair of two calls comes from the tree intent file of the step: a call of the new
+//! source pairs with the call of the old source whose tokens it has (the origin of each token from
+//! the check of the library: each old token of the call is a token of one old call, in order; a
+//! statement writes each other token). A call that a statement adds has no old partner, a call
+//! that a statement removes has no new partner, and a call in code that a statement moves,
+//! copies, or carries pairs with its old call. A call that an expansion makes belongs to the
+//! source call that makes it. A call with no place in a file of the tree (a pass of the compiler)
+//! has no tokens: two such calls of one kind and one macro name pair in the order of the record
+//! when the two sides have the same count of them. Each other call has no partner: its code is
+//! one difference (added or removed). No syntax diff of the two source trees runs.
 
 mod class;
 mod compare;
+mod direct;
 pub(crate) mod output;
 mod ranges;
 #[cfg(test)]
@@ -26,11 +29,14 @@ mod view;
 use std::collections::BTreeMap;
 
 use semilla_core::macros::{MacroRecord, Region};
+use semilla_core::treejudge::PairPlaces;
+use semilla_core::treeorigins::{TokenOrigin, TokenOrigins};
 use semilla_syntax::Workspace;
 use semilla_syntax::tree::Pos;
 
 pub use class::{Class, Difference, Origin};
 pub(crate) use compare::Virtuals;
+pub use direct::{Direct, DirectKind};
 
 use crate::expand::ExpansionUnit;
 
@@ -41,12 +47,22 @@ pub(crate) const PHASE: &str = "the compare of the expanded code";
 /// line indexes and the item ranges that the compare of the expanded code computes.
 pub(crate) const PLACES: &str = "the places of the source files";
 
-/// The two versions of a step: the units of each version, its source tree, and the renames of
-/// the step (the item paths of pass A).
+/// The two versions of a step: the units of each version, its source tree, and the map of its
+/// tree intent file.
 pub struct Versions<'a> {
     pub units: [&'a [ExpansionUnit]; 2],
     pub trees: [&'a Workspace; 2],
-    pub renames: &'a semilla_syntax::Renames,
+    /// [R147-1] The pairs of the tree intent file and the origin of each token of the new tree.
+    /// `None`: the step has no tree intent file, so no call pairs and no source range changes.
+    pub map: Option<TreeMap<'a>>,
+}
+
+/// [R147-1] The map of a tree intent file: each pair (the kept ones too) with its places, and the
+/// origin of each token of the new tree.
+#[derive(Clone, Copy)]
+pub struct TreeMap<'a> {
+    pub pairs: &'a [PairPlaces],
+    pub origins: &'a TokenOrigins,
 }
 
 /// [R127-7] The counts of the compares of the expanded code in the timing of a run: from the
@@ -60,10 +76,10 @@ impl Versions<'_> {
     /// [R127-7] The inputs of the compare, each one a list of bytes: for each pair of units of
     /// the two versions ([`Versions::unit_pairs`], in its order) the bytes of the two files of the
     /// macro record of each unit (the index and the code; none: no bytes), then the stored form
-    /// of each source tree, and the renames of the step. The compare reads no other data: the
-    /// names of the units only pair them (a step with no build has no name of a configuration),
-    /// the diff of pass A reads the doc test record of a tree only for a field of an edit that
-    /// the compare does not read, and the program is a part of each key of the store.
+    /// of each source tree, and the map of the tree intent file (the places of each pair, and the
+    /// token origins). The compare reads no other data: the names of the units only pair them (a
+    /// step with no build has no name of a configuration), and the program is a part of each key
+    /// of the store.
     fn inputs(&self) -> Vec<Vec<u8>> {
         let file = |path: Option<std::path::PathBuf>| path.and_then(|path| std::fs::read(path).ok()).unwrap_or_default();
         let record = |unit: Option<&ExpansionUnit>| {
@@ -75,7 +91,7 @@ impl Versions<'_> {
             .into_values()
             .flat_map(|[old, new]| record(old).into_iter().chain(record(new)))
             .chain(self.trees.map(semilla_syntax::stored::encode))
-            .chain([serde_json::to_vec(self.renames).unwrap_or_default()])
+            .chain([serde_json::to_vec(&self.map.map(|map| (map.pairs, map.origins))).unwrap_or_default()])
             .collect()
     }
 
@@ -103,10 +119,6 @@ struct Call {
     /// The file and the byte range of the call, for a call in a file of the tree.
     place: Option<(String, usize, usize)>,
 }
-
-/// The key of a call: the item of pass A, the index of the innermost node pair, the kind of the
-/// expansion, and the macro name.
-type Key = (String, Option<usize>, String, String);
 
 /// The record of one unit of one version, with its calls.
 struct Side<'a> {
@@ -206,6 +218,8 @@ pub struct CallResult {
     /// The file and the byte range of the call in each version: one call of the source has
     /// one range in each unit that builds it.
     pub(crate) ranges: [Option<(String, usize, usize)>; 2],
+    /// [R147-2] The statements of the tree intent file that change the call directly.
+    pub direct: Vec<Direct>,
 }
 
 /// The source places of a tree: the byte offset and the line and column of a place.
@@ -282,41 +296,20 @@ impl<'a> Side<'a> {
         self.files.get(file)?.item(start, end)
     }
 
-    /// [R119-2] The key of a call on the side `side`: the item of pass A that holds the call
-    /// (by its path in the new version) and the innermost node pair of its body that holds it.
-    fn key(&self, call: &Call, side: usize, step: &StepDiff<'_>) -> Key {
-        let expansion = self.record.expansion(call.top);
-        let (kind, name) = expansion.map_or_default(|found| (found.k.clone(), found.n.clone()));
-        let Some((file, start, end)) = &call.place else {
-            return (String::new(), None, kind, name);
-        };
-        let Some(item) = self.item(file, *start, *end) else {
-            return (String::new(), None, kind, name);
-        };
-        let index = &self.files[file.as_str()];
-        let (from, to) = (index.pos(*start), index.pos(*end));
-        let old_path = if side == 0 { item.path.as_str() } else { step.old_path(&item.path) };
-        let pair = step.maps.pairs.get(old_path).and_then(|pairs| {
-            pairs
-                .iter()
-                .enumerate()
-                .filter(|(_, pair)| pair.ranges[side].0 <= from && to <= pair.ranges[side].1)
-                .min_by_key(|(_, pair)| (pair.ranges[side].1.0 - pair.ranges[side].0.0, pair.ranges[side].1.1))
-                .map(|(index, _)| index)
-        });
-        let path = if side == 0 { step.new_path(&item.path) } else { item.path.clone() };
-        (path, pair, kind, name)
+    /// [R147-1] The smallest call of the side whose place holds a byte range of a file.
+    fn holder(&self, file: &str, (start, end): (usize, usize)) -> Option<usize> {
+        self.calls
+            .iter()
+            .enumerate()
+            .filter_map(|(index, call)| Some((index, call.place.as_ref()?)))
+            .filter(|(_, (at, from, to))| at == file && *from <= start && end <= *to)
+            .min_by_key(|(_, (_, from, to))| to - from)
+            .map(|(index, _)| index)
     }
 
-    /// The source text of a call, with the renames of the step on the old side.
-    fn source(&self, call: &Call, side: usize, step: &StepDiff<'_>) -> Option<String> {
-        let (file, start, end) = call.place.as_ref()?;
-        let text = self.tree.rust_files.get(file)?.get(*start..*end)?;
-        let item = self.item(file, *start, *end);
-        Some(match item {
-            Some(item) if side == 0 => step.renames.apply(&item.path, text),
-            _ => text.to_string(),
-        })
+    /// The kind of the expansion of a call and the name of its macro.
+    fn name(&self, call: &Call) -> (String, String) {
+        self.record.expansion(call.top).map_or_default(|found| (found.k.clone(), found.n.clone()))
     }
 
     /// The source place of a call in plain words: `FILE:LINE`.
@@ -331,78 +324,78 @@ impl<'a> Side<'a> {
     }
 }
 
-/// The diff of pass A of a step: its node pairs and its renames.
-struct StepDiff<'a> {
-    maps: semilla_syntax::BodyMaps,
-    renames: &'a semilla_syntax::Renames,
+/// [R147-1] The pairs of the calls of two sides by the map of the tree intent file.
+struct CallMap<'m> {
+    origins: Option<&'m TokenOrigins>,
 }
 
-impl StepDiff<'_> {
-    /// The path of an old item in the new version.
-    fn new_path(&self, old: &str) -> String {
-        self.renames.items.get(old).cloned().unwrap_or_else(|| old.to_string())
-    }
-
-    /// The path of a new item in the old version: the renamed item, else the same path.
-    fn old_path<'p>(&'p self, new: &'p str) -> &'p str {
-        self.renames
-            .items
-            .iter()
-            .find(|(_, to)| to.as_str() == new)
-            .map_or(new, |(from, _)| from.as_str())
-    }
-
-    /// [R118-2] [R119-2] [R119-3] The pairs of the calls of two sides.
+impl CallMap<'_> {
+    /// [R147-1] The pairs of the calls of two sides: a call with a place by the origins of its
+    /// tokens, a call with no place by its kind and its macro name in order.
     fn pair_calls(&self, sides: &[Side<'_>; 2]) -> CallPairs {
-        let mut groups: BTreeMap<Key, [Vec<usize>; 2]> = BTreeMap::new();
+        let placed = |side: usize| -> Vec<usize> {
+            (0..sides[side].calls.len())
+                .filter(|index| sides[side].calls[*index].place.is_some())
+                .collect()
+        };
+        let [old, new] = [placed(0), placed(1)];
+        let partners: Vec<(usize, Option<usize>)> = new.iter().map(|index| (*index, self.partner(sides, *index))).collect();
+        let taken: std::collections::BTreeSet<usize> = partners.iter().filter_map(|(_, partner)| *partner).collect();
+        let placeless = Self::placeless(sides);
+        partners
+            .into_iter()
+            .map(|(index, partner)| [partner, Some(index)])
+            .chain(old.into_iter().filter(|index| !taken.contains(index)).map(|index| [Some(index), None]))
+            .chain(placeless)
+            .collect()
+    }
+
+    /// [R147-1] The old call of a new call: the one old call that holds each old token of the new
+    /// call, in the order of the old file. `None`: a statement writes each token of the call, the
+    /// old tokens are in two old calls or out of order, or the step has no tree intent file.
+    fn partner(&self, sides: &[Side<'_>; 2], new: usize) -> Option<usize> {
+        let (file, start, end) = sides[1].calls[new].place.as_ref()?;
+        let olds: Vec<(String, (usize, usize))> = self
+            .origins?
+            .range(file, (*start, *end))
+            .into_iter()
+            .filter_map(|origin| match origin {
+                TokenOrigin::Old { file, bytes } => Some((file, bytes)),
+                TokenOrigin::Made(_) => None,
+            })
+            .collect();
+        let in_order = olds.windows(2).all(|two| two[0].0 == two[1].0 && two[0].1.1 <= two[1].1.0);
+        let holders: std::collections::BTreeSet<Option<usize>> = olds.iter().map(|(file, bytes)| sides[0].holder(file, *bytes)).collect();
+        match holders.into_iter().collect::<Vec<_>>().as_slice() {
+            [Some(old)] if in_order => Some(*old),
+            _ => None,
+        }
+    }
+
+    /// The pairs of the calls with no place: the calls of one kind and one macro name pair in the
+    /// order of the record when the two sides have the same count of them; else each one has no
+    /// partner.
+    fn placeless(sides: &[Side<'_>; 2]) -> CallPairs {
+        let mut groups: BTreeMap<(String, String), [Vec<usize>; 2]> = BTreeMap::new();
         sides.iter().enumerate().for_each(|(side, found)| {
             found
                 .calls
                 .iter()
                 .enumerate()
-                .for_each(|(index, call)| groups.entry(found.key(call, side, self)).or_default()[side].push(index));
+                .filter(|(_, call)| call.place.is_none())
+                .for_each(|(index, call)| groups.entry(found.name(call)).or_default()[side].push(index));
         });
-        groups.into_values().flat_map(|group| self.pair_group(sides, group)).collect()
-    }
-
-    /// The pairs of the calls of one key: in order with equal counts, else by the diff of their
-    /// source nodes.
-    fn pair_group(&self, sides: &[Side<'_>; 2], [old, new]: [Vec<usize>; 2]) -> CallPairs {
-        if old.len() == new.len() {
-            return old.into_iter().zip(new).map(|(one, other)| [Some(one), Some(other)]).collect();
-        }
-        let texts = [0, 1].map(|side| {
-            let list = if side == 0 { &old } else { &new };
-            list.iter()
-                .map(|index| sides[side].source(&sides[side].calls[*index], side, self))
-                .collect::<Vec<_>>()
-        });
-        let common = semilla_syntax::diff::lcs(&texts[0], &texts[1], |one, other| {
-            one.as_ref()
-                .zip(other.as_ref())
-                .is_some_and(|(one, other)| semilla_syntax::marked::same_tokens(one, other))
-        });
-        let mut pairs: CallPairs = Vec::new();
-        let ends = common.iter().copied().chain([(old.len(), new.len())]);
-        ends.fold((0, 0), |(i, j), (end_old, end_new)| {
-            pairs.extend(Self::gap(&old[i..end_old], &new[j..end_new]));
-            if end_old < old.len() {
-                pairs.push([Some(old[end_old]), Some(new[end_new])]);
-            }
-            (end_old + 1, end_new + 1)
-        });
-        pairs
-    }
-
-    /// The calls between two pairs of the diff: in order with the same count on the two sides,
-    /// else each one with no partner.
-    fn gap(old: &[usize], new: &[usize]) -> CallPairs {
-        if old.len() == new.len() {
-            return old.iter().zip(new).map(|(one, other)| [Some(*one), Some(*other)]).collect();
-        }
-        old.iter()
-            .map(|one| [Some(*one), None])
-            .chain(new.iter().map(|other| [None, Some(*other)]))
+        groups
+            .into_values()
+            .flat_map(|[old, new]| {
+                if old.len() == new.len() {
+                    return old.into_iter().zip(new).map(|(one, other)| [Some(one), Some(other)]).collect::<Vec<_>>();
+                }
+                old.into_iter()
+                    .map(|one| [Some(one), None])
+                    .chain(new.into_iter().map(|other| [None, Some(other)]))
+                    .collect()
+            })
             .collect()
     }
 }
@@ -430,20 +423,12 @@ pub struct Outcome {
 /// [R118-2] The compare of the expanded code of each macro call of a step.
 #[must_use]
 pub fn compare(versions: &Versions<'_>) -> Outcome {
-    // [R119-2] The calls pair by the node pairs of the diff with the renames of the step. A
-    // renamed name is still a changed token of the source: the changed ranges come from the
-    // diff with no rename map.
-    let (renamed, maps) = semilla_syntax::diff_other_maps(versions.trees[0], versions.trees[1], versions.renames);
-    let edits = if versions.renames.items.is_empty() {
-        renamed
-    } else {
-        semilla_syntax::diff_other_maps(versions.trees[0], versions.trees[1], &semilla_syntax::Renames::default()).0
+    // [R147-1] The calls pair by the origins of their tokens, and the changed source ranges are
+    // the places of the pairs of the tree intent file: no syntax diff of the two source trees.
+    let step = CallMap {
+        origins: versions.map.map(|map| map.origins),
     };
-    let step = StepDiff {
-        maps,
-        renames: versions.renames,
-    };
-    let changed = class::Changed::new(versions.trees, &edits);
+    let changed = class::Changed::new(versions.trees, versions.map.map_or(&[], |map| map.pairs));
     let pairs: Vec<[Side<'_>; 2]> = versions
         .unit_pairs()
         .into_values()

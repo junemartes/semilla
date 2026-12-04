@@ -69,6 +69,7 @@ exit: 0
 Macro calls with a difference of expanded code: 1 (design 118: data only; no result of the step reads it)
 
 `pick` at src/lib.rs:8 (added)
+  direct changes: none
   differences: 1 from an edit
   from an edit (1 of 1):
     old: (no node)

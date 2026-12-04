@@ -9,6 +9,7 @@ use semilla_core::namerec::NameIndex;
 use semilla_core::treebodies::TreeBodies;
 use semilla_core::treedefs::TreeDefs;
 use semilla_core::treejudge::{Lines, PairPlaces};
+use semilla_core::treeorigins::TokenOrigins;
 
 use semilla_verify::{BodyOracle as _, NameState};
 
@@ -18,13 +19,25 @@ use super::{NormalOracle, Sides};
 pub(crate) type TreeKey = (String, String, String);
 
 impl NormalOracle {
-    /// Keeps the pairs of the checked tree intent file of a step for each compare of the step.
-    pub(crate) fn put_tree_pairs(&self, key: TreeKey, pairs: Arc<Vec<PairPlaces>>) {
+    /// Keeps the pairs of the checked tree intent file of a step and the origins of the tokens of
+    /// its new tree for each compare of the step.
+    pub(crate) fn put_tree_pairs(&self, key: TreeKey, pairs: Arc<Vec<PairPlaces>>, origins: Arc<TokenOrigins>) {
+        let mut added = self.added.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        added.tree_origins.insert(key.clone(), origins);
+        added.tree_pairs.insert(key, pairs);
+    }
+
+    /// [R147-1] The origins of the tokens of the new tree of a step with a tree intent file, or
+    /// `None` for a step with no such file.
+    pub(super) fn tree_origins_of(&self, step: &Step) -> Option<Arc<TokenOrigins>> {
+        let file = step.agent.tree_intent.as_ref()?;
+        let key = (step.tree_before.clone(), step.tree_after.clone(), file.text.clone());
         self.added
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .tree_pairs
-            .insert(key, pairs);
+            .tree_origins
+            .get(&key)
+            .cloned()
     }
 
     /// [R140-1] The rename map of the bodies of a tree step: the maps of the checked

@@ -107,6 +107,7 @@ exit: 0
 Macro calls with a difference of expanded code: 2 (design 118: data only; no result of the step reads it)
 
 `format` at pm/src/lib.rs:14
+  direct changes: none
   differences: 1 follows
   follows (1 of 1):
     old: format_args!("impl {0} {{ pub fn name() -> &\'static str {{ \"{0}\" }} }}",
@@ -119,6 +120,7 @@ Macro calls with a difference of expanded code: 2 (design 118: data only; no res
     changed inputs: pm/src/lib.rs:14
 
 `derive` at probe/src/main.rs:1
+  direct changes: [1] the code of the proc macro crate `pm` changes
   differences: 1 open: a changed definition
   open: a changed definition (1 of 1):
     old: "Tagged"

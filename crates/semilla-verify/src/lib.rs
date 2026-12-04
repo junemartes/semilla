@@ -713,6 +713,13 @@ impl PhaseStore for NoStore {
     }
 }
 
+/// [R147-1] The map of the tree intent file of a step: each pair (the kept ones too) and the
+/// origin of each token of the new tree.
+pub type TreeMapData = (
+    std::sync::Arc<Vec<semilla_core::treejudge::PairPlaces>>,
+    std::sync::Arc<semilla_core::treeorigins::TokenOrigins>,
+);
+
 pub trait BodyOracle {
     /// The store of the phase results (R6: the seam between the check and the store of the app).
     type Store: PhaseStore;
@@ -873,6 +880,13 @@ pub trait BodyOracle {
     /// [R140-2] The pairs of the tree intent file of a step (each pair, the kept ones too).
     /// `None`: the step has no such file.
     fn tree_pairs(&self, _step: &Step) -> Option<std::sync::Arc<Vec<semilla_core::treejudge::PairPlaces>>> {
+        None
+    }
+
+    /// [R147-1] The pairs of the tree intent file of a step (each pair, the kept ones too) and
+    /// the origin of each token of its new tree, also for a step that the command does not
+    /// build. `None`: the step has no such file.
+    fn tree_map(&self, _step: &Step) -> Option<TreeMapData> {
         None
     }
 
@@ -1358,13 +1372,18 @@ fn verify_step_records<'a, B: BodyOracle, E: ExprOracle>(
 }
 
 /// [R119-5] The compare of the expanded code of the step, when the step has the records.
-/// [R127-7] The store keeps the outcome by the digest of its inputs.
+/// [R127-7] The store keeps the outcome by the digest of its inputs. [R147-1] The calls pair by the
+/// map of the tree intent file of the step.
 fn macro_compare<B: BodyOracle>(input: &StepInput, bodies: &B, outcome: &mut StepOutcome) {
+    let map = bodies.tree_map(input.step);
     let macros = bodies.macro_units(input.step).map(|units| {
         let versions = macros::Versions {
             units: [&units[0], &units[1]],
             trees: [input.before, input.after],
-            renames: &outcome.renames,
+            map: map.as_ref().map(|(pairs, origins)| macros::TreeMap {
+                pairs: pairs.as_slice(),
+                origins: origins.as_ref(),
+            }),
         };
         macros::Outcome::of_store(&versions, bodies.macro_store(input.step).as_deref())
     });
@@ -1724,7 +1743,7 @@ pub(crate) fn verify_core<'a, B: BodyOracle, E: ExprOracle>(
     } else if step.syntax_only {
         // [R143-11] The check of the virtual crate of an expansion compare matches expanded
         // code, not the two source trees of a step.
-        semilla_syntax::diff_other_maps(input.before, input.after, &renames)
+        semilla_syntax::diff_expanded_maps(input.before, input.after, &renames)
     } else {
         semilla_syntax::diff_maps(input.before, input.after, &renames)
     };

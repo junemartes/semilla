@@ -139,6 +139,7 @@ exit: 0
 Macro calls with a difference of expanded code: 3 (design 118: data only; no result of the step reads it)
 
 `format` at pm/src/lib.rs:15
+  direct changes: none
   differences: 1 follows
   follows (1 of 1):
     old: format_args!("impl {0} {{ pub fn count() -> usize {{ {1} }} }}",
@@ -153,6 +154,7 @@ Macro calls with a difference of expanded code: 3 (design 118: data only; no res
     changed inputs: pm/src/lib.rs:15
 
 `derive` at probe/src/main.rs:1
+  direct changes: [1] the code of the proc macro crate `pm` changes; [2] the input of the call changes
   differences: 2 open: a changed definition
   open: a changed definition (1 of 2):
     old: 1
@@ -163,6 +165,7 @@ Macro calls with a difference of expanded code: 3 (design 118: data only; no res
     changed inputs: probe/src/main.rs:1
 
 `println` at probe/src/main.rs:9 (old: probe/src/main.rs:8)
+  direct changes: none
   differences: 1 from an edit
   from an edit (1 of 1):
     old: p  .x

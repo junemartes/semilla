@@ -1,11 +1,12 @@
 //! [R118-5] The text of `semilla expand --macros`: each macro call with a difference of
 //! expanded code, the count of its differences by class, and one example of each class with
 //! its old and new code and its data. Each name is a source path with its file and line.
+//! [R147-2] Each call names the statements of the tree intent file that change it directly.
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
-use super::{CallResult, Class, Difference, Outcome};
+use super::{CallResult, Class, Difference, DirectKind, Outcome};
 
 impl Outcome {
     /// The text of the outcome.
@@ -43,7 +44,29 @@ impl Outcome {
         }
         let counts: Vec<String> = by_class.iter().map(|(class, list)| format!("{} {}", list.len(), class.text())).collect();
         let examples: String = by_class.iter().map(|(class, list)| Self::example(*class, list.len(), list[0])).collect();
-        format!("\n`{}` at {place}\n  differences: {}\n{examples}", call.name, counts.join(", "))
+        format!(
+            "\n`{}` at {place}\n  direct changes: {}\n  differences: {}\n{examples}",
+            call.name,
+            Self::direct(call),
+            counts.join(", ")
+        )
+    }
+
+    /// [R147-2] The direct changes of a call: each statement with its kind, or `none`.
+    fn direct(call: &CallResult) -> String {
+        let lines: Vec<String> = call
+            .direct
+            .iter()
+            .map(|direct| {
+                let what = match &direct.kind {
+                    DirectKind::Definition(path) => format!("the definition of the macro `{path}` changes"),
+                    DirectKind::ProcCrate(name) => format!("the code of the proc macro crate `{name}` changes"),
+                    DirectKind::Input => "the input of the call changes".to_string(),
+                };
+                format!("[{}] {what}", direct.statement)
+            })
+            .collect();
+        if lines.is_empty() { "none".to_string() } else { lines.join("; ") }
     }
 
     fn example(class: Class, count: usize, difference: &Difference) -> String {

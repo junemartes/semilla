@@ -61,6 +61,7 @@ exit: 0
 Macro calls with a difference of expanded code: 1 (design 118: data only; no result of the step reads it)
 
 `here` at src/lib.rs:9 (old: src/lib.rs:8)
+  direct changes: none
   differences: 1 no cause found
   no cause found (1 of 1):
     old: 8u32

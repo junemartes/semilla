@@ -186,7 +186,7 @@ impl<'a> Found<'a> {
 const SAME_TEXT: &str = "equal MIR text, compiled code differs";
 
 /// One pair of the mapping that is not kept: its statements and the places of its two sides.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PairPlaces {
     pub statements: Vec<usize>,
     pub places: Vec<Lines>,

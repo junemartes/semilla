@@ -12,6 +12,7 @@ use std::sync::Arc;
 use anyhow::{Context, Result, bail};
 use semilla_core::treeform::{TreeForm, TreePairLine, TreeStatement};
 use semilla_core::treejudge::{Judge, Lines, PairPlaces};
+use semilla_core::treeorigins::{TokenOrigin, TokenOrigins};
 use semilla_core::{ChangeSet, IntentFile, Step, StepReport};
 
 use super::App;
@@ -21,8 +22,9 @@ use crate::oracle::NormalOracle;
 type FormKey = (String, String, String);
 
 /// A checked tree intent file: its form, the pairs that are not kept (the map of the judgment),
-/// and each pair (the pairs of the bodies, R140-1).
-type Checked = (TreeForm, Vec<PairPlaces>, Arc<Vec<PairPlaces>>);
+/// each pair (the pairs of the bodies, R140-1), and the origin of each token of the new tree
+/// (R147-1).
+type Checked = (TreeForm, Vec<PairPlaces>, Arc<Vec<PairPlaces>>, Arc<TokenOrigins>);
 
 /// The checked tree intent files of this process, by their key.
 #[derive(Default)]
@@ -44,7 +46,7 @@ impl App {
         let Some(file) = &step.agent.tree_intent else {
             return Ok(false);
         };
-        let (mut form, pairs, _) = self.tree_form(step, file)?;
+        let (mut form, pairs, ..) = self.tree_form(step, file)?;
         form.changed_lines = report.changed_lines;
         form.judgment = Judge {
             report,
@@ -57,20 +59,20 @@ impl App {
     }
 
     /// [R140-1] Gives the oracle the pairs of each step with a tree intent file: they pair the
-    /// bodies of the compare of the step.
+    /// bodies of the compare of the step. [R147-1] The origins of the tokens pair the macro calls.
     pub(crate) fn put_tree_pairs(&mut self, set: &ChangeSet, oracle: &NormalOracle) -> Result<()> {
         set.steps.iter().try_for_each(|step| {
             let Some(file) = &step.agent.tree_intent else {
                 return Ok(());
             };
-            let (_, _, all) = self.tree_form(step, file)?;
-            oracle.put_tree_pairs((step.tree_before.clone(), step.tree_after.clone(), file.text.clone()), all);
+            let (_, _, all, origins) = self.tree_form(step, file)?;
+            oracle.put_tree_pairs((step.tree_before.clone(), step.tree_after.clone(), file.text.clone()), all, origins);
             Ok(())
         })
     }
 
     /// The form and the pairs of one step, from the memo of this process or from a new check.
-    fn tree_form(&mut self, step: &Step, file: &IntentFile) -> Result<Checked> {
+    pub(crate) fn tree_form(&mut self, step: &Step, file: &IntentFile) -> Result<Checked> {
         let key = (step.tree_before.clone(), step.tree_after.clone(), file.text.clone());
         if let Some(checked) = self.tree_forms.0.get(&key) {
             return Ok(checked.clone());
@@ -103,10 +105,12 @@ impl App {
             ..TreeForm::default()
         };
         let all = TreeStep::with_copies(pairs.iter().map(TreeStep::all_places).collect());
+        let changed = self.repo.changed_files(&step.tree_before, &step.tree_after)?;
         let checked = (
             form,
             TreeStep::with_copies(pairs.iter().filter_map(TreeStep::places).collect()),
             Arc::new(all),
+            Arc::new(TreeStep::origins(&verdict, &new, &changed)),
         );
         self.tree_forms.0.insert(key, checked.clone());
         Ok(checked)
@@ -201,6 +205,39 @@ impl TreeStep<'_> {
                 });
             });
         items.into_values().collect()
+    }
+
+    /// [R147-1] The origin of each token of each changed Rust file of the new tree, from the
+    /// check of the library. A comment and a trailing `,` that the compare does not count are no
+    /// token of a macro call. A file with no answer of the library has no token with an origin.
+    fn origins(verdict: &semilla_transform::Verdict<'_>, new: &semilla_transform::Files, changed: &[String]) -> TokenOrigins {
+        let files = changed
+            .iter()
+            .filter(|path| std::path::Path::new(path).extension().is_some_and(|extension| extension == "rs"))
+            .filter_map(|path| Some((path, new.text(path)?.len())))
+            .map(|(path, len)| {
+                let tokens = verdict.range_origin(path, (0, len)).map_or_else(Vec::new, |range| {
+                    range
+                        .tokens
+                        .into_iter()
+                        .filter(|(token, _)| !token.comment)
+                        .filter_map(|(token, origin)| {
+                            let origin = match origin {
+                                semilla_transform::TokenOrigin::Old { token: old, .. } => TokenOrigin::Old {
+                                    file: old.file,
+                                    bytes: old.bytes,
+                                },
+                                semilla_transform::TokenOrigin::Made(number) => TokenOrigin::Made(number),
+                                semilla_transform::TokenOrigin::Free => return None,
+                            };
+                            Some((token.bytes, origin))
+                        })
+                        .collect()
+                });
+                (path.clone(), tokens)
+            })
+            .collect();
+        TokenOrigins { files }
     }
 
     /// [R141-5] Marks each pair inside the new places of a copied pair as a pair of the copy.
