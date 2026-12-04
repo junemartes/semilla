@@ -22,9 +22,8 @@ pub(crate) enum Outcome {
     /// The command can store the step. `lines` are the lines of the step output.
     Stored { record: BuildCheck, lines: Vec<String> },
     /// A target that builds before the step does not build after it. `text` has the result
-    /// line and the errors of the compiler. `record` is the record of a tag after the commit
-    /// (design 62): the targets and the first errors of the compiler.
-    Fails { text: String, record: BuildCheck },
+    /// line and the errors of the compiler.
+    Fails { text: String },
     /// The check cannot run on this machine. This is not a result of the code. `text` has
     /// the result line and the cause.
     CannotRun { text: String },
@@ -104,20 +103,6 @@ fn step_errors<'a>(run: &'a BuildRun, added: &[String]) -> Vec<&'a str> {
     };
     all.dedup();
     all
-}
-
-/// The first errors of the compiler that a step makes, for the record of a tag after the
-/// commit (design 62). A failure with no error of the compiler keeps the lines of cargo.
-fn first_errors(run: &BuildRun, added: &[String]) -> Vec<String> {
-    let mut errors: Vec<String> = step_errors(run, added)
-        .into_iter()
-        .take(ERROR_MAX)
-        .map(|error| error.trim_end().to_string())
-        .collect();
-    if errors.is_empty() && !run.other.is_empty() {
-        errors.push(run.other.trim_end().to_string());
-    }
-    errors
 }
 
 /// What a tool chain file names: the key `channel` or the key `path` of the table `toolchain`.
@@ -408,11 +393,7 @@ impl App {
             text.push_str(&note);
             text.push('\n');
         }
-        let record = BuildCheck::Fails {
-            errors: first_errors(&run, &added),
-            targets: added,
-        };
-        Outcome::Fails { text, record }
+        Outcome::Fails { text }
     }
 }
 

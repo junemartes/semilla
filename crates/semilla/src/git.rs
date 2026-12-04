@@ -214,31 +214,6 @@ impl Repo {
             .map(str::to_string))
     }
 
-    /// Each parent of a commit, in order, from the raw commit object (design 62). The first
-    /// one is the first parent. A root commit has none.
-    pub(crate) fn parents(&self, commit: &str) -> Result<Vec<String>> {
-        let hash = self.git(&["rev-parse", "--verify", &format!("{commit}^{{commit}}")])?;
-        let text = self.git(&["cat-file", "commit", &hash])?;
-        Ok(text
-            .lines()
-            .take_while(|line| !line.is_empty())
-            .filter_map(|line| line.strip_prefix("parent "))
-            .map(str::to_string)
-            .collect())
-    }
-
-    /// The hash of the empty tree. Git knows this tree also when the object store does not
-    /// have it, so the call writes nothing. A tree with no entry is the empty tree: its hash is
-    /// one of [`EMPTY_TREES`].
-    pub(crate) fn empty_tree(&self) -> Result<String> {
-        self.git(&["hash-object", "-t", "tree", "/dev/null"])
-    }
-
-    /// The first line of the message of a commit.
-    pub(crate) fn subject(&self, commit: &str) -> Result<String> {
-        self.git(&["log", "-1", "--no-show-signature", "--format=%s", commit])
-    }
-
     /// A path in the cache folder that only this process uses (for index files).
     fn private_path(&self, name: &str) -> PathBuf {
         self.store.private_path(name)
@@ -387,34 +362,6 @@ impl Repo {
         }
         std::fs::write(&record, text)?;
         Ok(())
-    }
-
-    /// Changes the files of the working tree from tree `from` to tree `to`. The working tree must
-    /// be `from`. A private index keeps the user's index unchanged. Git writes only the files that
-    /// differ, and removes the files that `to` does not have. Ignored files stay. This command is
-    /// for the agent (the replay): it writes the working tree as `git checkout` writes it.
-    pub(crate) fn switch_worktree(&self, from: &str, to: &str) -> Result<()> {
-        if from == to {
-            return Ok(());
-        }
-        let index = self.private_path("index");
-        let env = [("GIT_INDEX_FILE", index.as_path())];
-        self.git_env(&["read-tree", from], &env)?;
-        // Fill the stat data, so that git does not write the unchanged files again.
-        let _ = self.git_env(&["update-index", "-q", "--refresh"], &env);
-        let result = self.git_env(&["read-tree", "--reset", "-u", to], &env);
-        let _ = std::fs::remove_file(&index);
-        result.map(|_| ())
-    }
-
-    /// The line hunks between two trees (`git diff -U0`), for all files or for one file. No
-    /// external diff program and no text conversion program runs.
-    pub(crate) fn hunks(&self, from: &str, to: &str, file: Option<&str>) -> Result<Vec<Hunk>> {
-        let mut args = vec!["diff", "-U0", "--no-renames", "--no-color", "--no-ext-diff", "--no-textconv", from, to];
-        if let Some(file) = file {
-            args.extend(["--", file]);
-        }
-        Ok(parse_hunks(&self.git(&args)?))
     }
 
     /// A new tree: `base` with some files replaced (`Some`) or removed (`None`). The working tree
@@ -628,102 +575,6 @@ fn remove_unknown(root: &Path, dir: &Path, entries: &BTreeMap<String, FileEntry>
     Ok(())
 }
 
-/// One hunk of a line diff. The old lines are in the "from" tree, the new lines in the "to" tree.
-/// A count of 0 means an insert (old) or a delete (new) after the start line.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Hunk {
-    pub file: String,
-    pub old_start: usize,
-    pub old_count: usize,
-    pub new_start: usize,
-    pub new_count: usize,
-    /// The `-` and `+` lines of the hunk.
-    pub lines: Vec<String>,
-}
-
-impl Hunk {
-    /// The lines of the hunk in the new file. A delete has the line before it.
-    pub(crate) fn new_range(&self) -> (usize, usize) {
-        Self::range(self.new_start, self.new_count)
-    }
-
-    /// The lines of the hunk in the old file. An insert has the line before it.
-    pub(crate) fn old_range(&self) -> (usize, usize) {
-        Self::range(self.old_start, self.old_count)
-    }
-
-    /// The first and the last line of `count` lines from `start`. A count of 0 is the one line
-    /// `start`: the subtraction saturates at 0 on purpose.
-    fn range(start: usize, count: usize) -> (usize, usize) {
-        (start, start + count.saturating_sub(1))
-    }
-}
-
-/// Parses the output of `git diff -U0`.
-pub(crate) fn parse_hunks(text: &str) -> Vec<Hunk> {
-    let mut hunks: Vec<Hunk> = Vec::new();
-    let (mut old_file, mut file) = (String::new(), String::new());
-    for line in text.lines() {
-        if let Some(rest) = line.strip_prefix("--- ") {
-            old_file = rest.strip_prefix("a/").unwrap_or(rest).to_string();
-        } else if let Some(rest) = line.strip_prefix("+++ ") {
-            file = if rest == "/dev/null" {
-                old_file.clone()
-            } else {
-                rest.strip_prefix("b/").unwrap_or(rest).to_string()
-            };
-        } else if let Some(rest) = line.strip_prefix("@@ -") {
-            let Some((ranges, _)) = rest.split_once(" @@") else { continue };
-            let Some((old, new)) = ranges.split_once(" +") else { continue };
-            let range = |text: &str| -> (usize, usize) {
-                match text.split_once(',') {
-                    Some((start, count)) => (start.parse().unwrap_or(0), count.parse().unwrap_or(0)),
-                    None => (text.parse().unwrap_or(0), 1),
-                }
-            };
-            let ((old_start, old_count), (new_start, new_count)) = (range(old), range(new));
-            hunks.push(Hunk {
-                file: file.clone(),
-                old_start,
-                old_count,
-                new_start,
-                new_count,
-                lines: Vec::new(),
-            });
-        } else if (line.starts_with('-') || line.starts_with('+')) && !hunks.is_empty() {
-            hunks.last_mut().unwrap().lines.push(line.to_string());
-        } else if line.starts_with("diff --git") {
-            old_file.clear();
-            file.clear();
-        }
-    }
-    hunks
-}
-
-/// Applies a subset of the hunks of one file. The hunks come from one diff of `old` to `new`, so
-/// their old line numbers all refer to `old`.
-pub(crate) fn apply_hunks(old: &str, new: &str, hunks: &[&Hunk]) -> String {
-    let old_lines: Vec<&str> = old.split_inclusive('\n').collect();
-    let new_lines: Vec<&str> = new.split_inclusive('\n').collect();
-    let mut sorted: Vec<&&Hunk> = hunks.iter().collect();
-    sorted.sort_by_key(|h| h.old_start);
-    let mut out = String::new();
-    let mut position = 0;
-    for hunk in sorted {
-        let start = if hunk.old_count == 0 { hunk.old_start } else { hunk.old_start - 1 };
-        let start = start.max(position).min(old_lines.len());
-        out.extend(old_lines[position..start].iter().copied());
-        if hunk.new_count > 0 {
-            let from = (hunk.new_start - 1).min(new_lines.len());
-            let to = (from + hunk.new_count).min(new_lines.len());
-            out.extend(new_lines[from..to].iter().copied());
-        }
-        position = (start + hunk.old_count).min(old_lines.len());
-    }
-    out.extend(old_lines[position..].iter().copied());
-    out
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -768,28 +619,5 @@ mod tests {
             assert!(!outside.join("lib.rs").exists());
         }
         assert!(prepare_place(&build, "../outside/x").is_err());
-    }
-
-    #[test]
-    fn hunks_apply_one_at_a_time() {
-        let old = "a\nb\nc\nd\ne\n";
-        let new = "a\nB\nc\nx\ny\nd\n";
-        // The diff of old to new: line 2 changes, two lines after line 3 are new, line 5 is removed.
-        let diff = "diff --git a/f b/f\n--- a/f\n+++ b/f\n@@ -2 +2 @@\n-b\n+B\n@@ -3,0 +4,2 @@\n+x\n+y\n@@ -5 +6,0 @@\n-e\n";
-        let hunks = parse_hunks(diff);
-        assert_eq!(hunks.len(), 3);
-        assert_eq!(hunks[1].new_range(), (4, 5));
-        assert_eq!(apply_hunks(old, new, &[&hunks[1]]), "a\nb\nc\nx\ny\nd\ne\n");
-        assert_eq!(apply_hunks(old, new, &[&hunks[0], &hunks[2]]), "a\nB\nc\nd\n");
-        let all: Vec<&Hunk> = hunks.iter().collect();
-        assert_eq!(apply_hunks(old, new, &all), new);
-    }
-
-    #[test]
-    fn insert_at_the_start_and_new_file() {
-        let diff = "diff --git a/f b/f\nnew file mode 100644\n--- /dev/null\n+++ b/f\n@@ -0,0 +1,2 @@\n+x\n+y\n";
-        let hunks = parse_hunks(diff);
-        assert_eq!(hunks[0].file, "f");
-        assert_eq!(apply_hunks("", "x\ny\n", &[&hunks[0]]), "x\ny\n");
     }
 }

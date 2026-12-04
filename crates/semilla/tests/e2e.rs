@@ -372,7 +372,7 @@ fn mcp_calls_env(repo: &Path, calls: &[(&str, serde_json::Value)], env: &[(&str,
     for (index, (name, arguments)) in calls.iter().enumerate() {
         let mut arguments = arguments.clone();
         if FULL.with(std::cell::Cell::get)
-            && ["step", "tag", "results", "verify", "replay_apply"].contains(name)
+            && ["step", "tag", "results", "verify"].contains(name)
             && let Some(map) = arguments.as_object_mut()
         {
             map.insert("configurations".into(), serde_json::json!(["full"]));

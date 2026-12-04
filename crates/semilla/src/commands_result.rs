@@ -1,5 +1,5 @@
-//! The commands of the results: `status`, `review`, `worker`, `verify`, `show`, `tag`, `load`,
-//! and `ui`.
+//! The commands of the results: `status`, `review`, `worker`, `verify`, `tag`, `load`, and
+//! `ui`.
 
 use std::ops::ControlFlow::{Break, Continue};
 use std::path::PathBuf;
@@ -9,7 +9,7 @@ use anyhow::Result;
 
 use super::Handled;
 use crate::app::{self, App};
-use crate::{Command, aftertag, background, configs};
+use crate::{Command, background, configs};
 
 /// The options of `semilla review`.
 struct ReviewOptions {
@@ -22,8 +22,8 @@ struct ReviewOptions {
 }
 
 impl App {
-    /// The commands of the results: `status`, `review`, `worker`, `verify`, `show`, `tag`,
-    /// `load`, and `ui`.
+    /// The commands of the results: `status`, `review`, `worker`, `verify`, `tag`, `load`, and
+    /// `ui`.
     pub(super) fn result_command(&mut self, command: Command) -> Handled {
         match command {
             Command::Status {
@@ -79,14 +79,9 @@ impl App {
                 );
             }
             Command::Verify { r#final, json, .. } => return self.verify_command(r#final, json).map(Break),
-            Command::Show => println!("{}", self.check(None, false)?.tree.render()),
-            Command::Tag { commit, again, .. } => {
-                let options = aftertag::TagOptions { again };
-                let (text, complete) = self.tag_command(commit.as_deref(), &options)?;
+            Command::Tag { commit, .. } => {
+                let text = self.tag(commit.as_deref().unwrap_or("HEAD"))?;
                 println!("{}", text.trim_end_matches('\n'));
-                if !complete {
-                    return Ok(Break(ExitCode::from(1)));
-                }
             }
             Command::Load { commit } => {
                 let text = self.load(&commit)?;

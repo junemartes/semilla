@@ -2870,10 +2870,6 @@ impl BodyOracle for NormalOracle {
         all
     }
 
-    fn check_templates(&self, step: &Step, asks: &[semilla_verify::template::Ask]) -> Option<Vec<semilla_verify::template::Verdict>> {
-        self.gate_templates(step, asks)
-    }
-
     fn intent(
         &self,
         step: &Step,

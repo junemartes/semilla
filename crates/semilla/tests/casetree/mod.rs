@@ -20,7 +20,7 @@ const TYPED_WORDS: &str = "new_construct|proposed by Semilla|mapped by Semilla|n
 
 /// The readers of a stored step, each as the words of a `semilla` command, joined by `|`. The
 /// word `MD` is the path of the Markdown file of `review`.
-const READERS: &str = "status|status --verbose|remaining|remaining --full|remaining --json|expand --step 0|verify|verify --json|review --md MD";
+const READERS: &str = "status|status --verbose|expand --step 0|verify|verify --json|review --md MD";
 
 /// The work folder of a case and the folder of its accepted step.
 pub(super) struct TreeCase<'w> {

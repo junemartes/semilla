@@ -102,7 +102,7 @@ impl App {
         }
         let session = self.load_session()?;
         // B1: a tagged change set is closed. It is not the session.
-        if let (Some(tagged), None, None) = (&session.tagged, &session.open, &session.replay) {
+        if let (Some(tagged), None) = (&session.tagged, &session.open) {
             // Batch 5y, A1: the session file is not a git object. The commit is "tagged"
             // only if git has a note that belongs to it.
             if self.note_set(tagged).is_none() {
@@ -117,7 +117,7 @@ impl App {
                 &tagged[..tagged.len().min(7)]
             )));
         }
-        if session.changeset.steps.is_empty() && session.open.is_none() && session.replay.is_none() {
+        if session.changeset.steps.is_empty() && session.open.is_none() {
             // No step and no tagged change set (a new clone, or a session with no step).
             return Ok(StatusTarget::Done(format!(
                 "no open change set\n{}The next `semilla step` starts a change set at HEAD.\n",
