@@ -1716,3 +1716,69 @@ fate of the old unit at one place, for a person who reads a pair.
   ("changed"), and the other new elements "added" by S; the coarse unit is the changed pair
   with the added elements of S in the same list, when one new element is a node of the old one.
   Not built with point 2.
+
+## Part 31
+
+### A changed element that writes an equal child again
+
+- **The rule** (`slots.rs`): in a pair of one old element and one new element of one kind that
+  statement S changes, the walk pairs the child nodes of an old node and of a new node by equal
+  tokens and equal kinds (the longest common run). Between two equal pairs, a gap of one old
+  child and one new child of one kind is walked in the same way, unless a child holds a
+  different element (the pairs of that element say its parts). A gap where the count of the
+  children that S edits (S removes an old token or writes a new token of the child) differs on
+  the two sides is a part that S adds or removes; a child that the node has as many times on
+  the two sides moves inside the node and does not count (`*i < f(i)` to `f(i) > *i`). Then each equal child of that node that S
+  writes again (S writes each of its tokens) is COARSE when it is in a slot: the pattern of a
+  `let`, the pattern of an arm, a different pattern, a type, an operand (of a binary or a
+  prefix expression), or a condition (of an `if` or a `while`). A statement on the part that S
+  adds or removes says the edit, and the equal child stays.
+- **Not coarse:** `replace { a + 1 } => { a + 2 }` and `replace { let a = 1; } => { let a = 7; }`
+  (the gap is one child for one child of one kind); `replace { v: V } => { mut v: V }` (`mut` is
+  a token, no child). A child is a node: a token that S adds (`unsafe`, `mut`) is no part.
+- **The finer form:** for the first gap, `remove` of the old part, `add` of the new part before
+  the next equal child (or after the one before it), a `replace`, or a `wrap` when a hole carries
+  the old part into the new part; then a `wrap` of the old node when the new node keeps it whole
+  at its start or its end; then a `replace` of the node with a hole `$keepN` for each equal child;
+  then the statement with a hole for each equal child. A `,` of a list is no part of an `add` or
+  a `remove`: the check writes the separator. Each form is in the scope of its item and of the
+  nearest `let`, arm, or statement (`in let { PAT }`, `in arm { PAT }`, `in stmt { HEAD … }`). A
+  `rewrite` with sites that have no such unit keeps them with `except in fn X`.
+- **The trials:** one trial checks the current form of each statement with a slot unit together
+  (one apply of the tries of the check). A statement whose form is false or coarse in the trial, or whose file differs,
+  takes its next form. The trials take the 2 tries of a check first (so the cost of a check
+  stays at most 3 applies); a unit of a different rule gets the tries that are left. A form that no trial checked shows as "a
+  finer form to try (not checked …)".
+- **Not in this part:** the slots "argument" (7 closed files) and "a different value" (6 closed
+  files). Their finer form is missing: an argument that a call gets or loses next to equal
+  arguments needs an `add` or a `remove` in an argument list, which is no list of elements, and a
+  value (a field value, a tuple field, a method receiver) has no scope that names its node.
+- **On real files:** 9 of 60 closed files, 1 of 7 open files (a field type under a new
+  `pub(crate)`), and 11 of 45 dogfood rows. Of the 25 answers on the dogfood rows, 13 show a
+  finer form that the check accepts, 10 show a form that no trial checked, and 2 say "no finer
+  form".
+
+### A local scope whose name changes
+
+- **The new node of a local scope** (`eval.rs`, `items_of`): when the new place has no node of
+  the name of an `in let`, `in stmt`, or `in arm` scope (an inner statement changes the pattern
+  of the `let`), the new node is the node of that kind at the same index in the new place, when
+  the two places have equal counts of such nodes. So `in fn x { in let { (_, _, pairs, origins) }
+  { add { _ } after { pairs } } }` is true where `add { _ } after { pairs }` fits 3 sites of the
+  fn, and `replace { (_, _, pairs, origins) } => { (_, _, pairs, _, origins) }` is COARSE by the
+  rule above.
+
+### The part that stays is in a hole
+
+- **The rule** (`inside.rs`, `held_insides`): a changed pair of one element with one element,
+  with the elements that its statement S writes or removes next to it in the same list, is a
+  unit of S. When one old element and one new element of that unit are one element (one is a
+  whole node inside the other, in lists of one kind; a hole of S can keep that node), the unit
+  is coarse, as a unit of one statement is (part 29), with the same finer form. So `rewrite {
+  $x.normalized() } => { $x.data.sort(); $x }` is coarse with the finer form `add { v.data.sort();
+  } before { v.normalized() }` and `replace { $e.normalized() } => { $e }`.
+- **The limit:** an element that changes inside and gets a new neighbor (`w.unwrap_or(0)` to
+  `let _ = …; w.unwrap_or(1)`) has no node in common with its new element, as in part 29.
+- **On real files:** 2 more closed files, 1 more dogfood row (250), and more units in rows 200
+  and 205 and in 1 open file.
+

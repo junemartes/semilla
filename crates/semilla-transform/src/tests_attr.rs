@@ -65,7 +65,7 @@ const KINDS: [Kind; 12] = [
         file: "pub struct S;\n\n@impl S {}\n\n/// Other.\npub struct T;\n",
         scope: "impl { S }",
         head: "impl S",
-        new_head: "impl<'a> S",
+        new_head: "unsafe impl S",
     },
     Kind {
         name: "trait",

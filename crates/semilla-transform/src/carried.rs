@@ -316,6 +316,7 @@ impl Pairs {
                     equal,
                     unique: false,
                     inside: Vec::new(),
+                    slot: None,
                 }
             })
             .collect();

@@ -28,6 +28,11 @@ impl Pairs {
     /// The pairs of one element with one element in a unit whose sides have unequal counts:
     /// each element is in at most one pair, in the order of the two sides.
     pub(crate) fn insides(&self, old: &[At], new: &[At]) -> Vec<Inside> {
+        self.insides_of((old, new), false)
+    }
+
+    /// The pairs of `insides`; with `held` true a hole can keep the node (see `nested`).
+    fn insides_of(&self, (old, new): (&[At], &[At]), held: bool) -> Vec<Inside> {
         if old.len() == new.len() {
             return Vec::new();
         }
@@ -35,16 +40,17 @@ impl Pairs {
             let after = found
                 .last()
                 .map_or(0, |last| old.iter().position(|o| *o == last.old).map_or(0, |at| at + 1));
-            if let Some(hit) = old[after..].iter().find_map(|o| self.inside(o, n)) {
+            if let Some(hit) = old[after..].iter().find_map(|o| self.nested(o, n, held)) {
                 found.push(hit);
             }
             found
         })
     }
 
-    /// The pair of `o` and `n` when one holds the other whole as a smaller node and the
-    /// statement writes the new tokens of that node.
-    fn inside(&self, o: &At, n: &At) -> Option<Inside> {
+    /// The pair of `o` and `n` when one holds the other whole as a smaller node: with `held`
+    /// false, the statement writes the new tokens of that node and no hole keeps them; with
+    /// `held` true, a hole of the statement can keep them too.
+    fn nested(&self, o: &At, n: &At, held: bool) -> Option<Inside> {
         let (a, b) = (&self.old_els[&o.0].list[o.1], &self.new_els[&n.0].list[n.1]);
         // The two elements are in lists of one kind: a parameter and a statement of one fn are
         // children of one element, but no parameter becomes a statement.
@@ -68,12 +74,83 @@ impl Pairs {
         })?;
         let range = (at, at + want);
         let written = if wraps { made(at, at + want) } else { made(b.lo, b.hi) };
-        (written && !self.carries(o, n)).then(|| Inside {
+        let stated = held || (written && !self.carries(o, n));
+        stated.then(|| Inside {
             old: o.clone(),
             new: n.clone(),
             wraps,
             range,
         })
+    }
+}
+
+impl Pairs {
+    /// The rule for a part that stays in a hole: a changed pair of one element with one
+    /// element, with the elements that its statement S writes or removes next to it in the
+    /// same list, is a unit of S. When one old element and one new element of that unit are
+    /// one element (one is a whole node inside the other; a hole of S can keep that node), the
+    /// unit is coarse, as a unit of one statement is (`insides`): `rewrite { $x.normalized() }
+    /// => { $x.data.sort(); $x }` keeps `v` of `v.normalized()` and writes a new statement.
+    pub(crate) fn held_insides(&mut self) {
+        let changed: Vec<(At, At, std::collections::BTreeSet<usize>)> = self
+            .records
+            .iter()
+            .filter(|r| r.kind == crate::pairs::Kind::Changed && r.old.len() == 1 && r.new.len() == 1)
+            .map(|r| (r.old[0].clone(), r.new[0].clone(), r.stmts.clone()))
+            .collect();
+        let found: Vec<crate::pairs::Coarse> = changed
+            .into_iter()
+            .filter_map(|(o, n, stmts)| {
+                let sibling = |(file, i): &At, at: &At, old: bool| {
+                    let els = if old { &self.old_els[file] } else { &self.new_els[file] };
+                    *file == at.0 && i != &at.1 && {
+                        let (el, other) = (&els.list[*i], &els.list[at.1]);
+                        el.parent == other.parent && el.list == other.list
+                    }
+                };
+                let of = |kind: crate::pairs::Kind, old: bool| -> Vec<(usize, At)> {
+                    self.records
+                        .iter()
+                        .filter(|r| r.kind == kind)
+                        .flat_map(|r| {
+                            let side = if old { &r.old } else { &r.new };
+                            r.stmts
+                                .iter()
+                                .filter(|s| stmts.contains(s))
+                                .flat_map(move |s| side.iter().map(move |at| (*s, at.clone())))
+                        })
+                        .filter(|(_, at)| sibling(at, if old { &o } else { &n }, old))
+                        .collect()
+                };
+                let (added, removed) = (of(crate::pairs::Kind::Added, false), of(crate::pairs::Kind::Removed, true));
+                let stmt = added.first().or(removed.first())?.0;
+                let mut new: Vec<At> = added
+                    .iter()
+                    .filter(|(s, _)| *s == stmt)
+                    .map(|(_, at)| at.clone())
+                    .chain([n.clone()])
+                    .collect();
+                let mut old: Vec<At> = removed
+                    .iter()
+                    .filter(|(s, _)| *s == stmt)
+                    .map(|(_, at)| at.clone())
+                    .chain([o.clone()])
+                    .collect();
+                new.sort_by_key(|at| at.1);
+                old.sort_by_key(|at| at.1);
+                let inside = self.insides_of((&old, &new), true);
+                (!inside.is_empty()).then(|| crate::pairs::Coarse {
+                    stmt,
+                    old,
+                    new,
+                    equal: Vec::new(),
+                    unique: false,
+                    inside,
+                    slot: None,
+                })
+            })
+            .collect();
+        self.coarse.extend(found);
     }
 }
 

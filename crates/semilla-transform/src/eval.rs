@@ -489,13 +489,32 @@ impl<'a> Eval<'a> {
             (Some(src), Some(scope)) => Eval::items(src, scope, &new_name),
             _ => Vec::new(),
         };
+        // A local scope whose name an inner statement changes (the pattern of a `let`) has no
+        // new node of that name: its new node is the node of its kind at the same index in the
+        // new place, when the two places have equal counts of such nodes.
+        let local = crate::intent::LOCAL_KINDS.contains(&name.kind.as_str());
+        let kind_items = |src: &Source, scope: &Scope| {
+            ItemScope::all_of(src, &name.kind)
+                .into_iter()
+                .filter(|item| item.kind == name.kind && scope.holds(item.range(src)))
+                .map(|item| Scope::of_item(src, &item))
+                .collect::<Vec<Scope>>()
+        };
+        let by_index = |scope: &Scope| -> Option<Scope> {
+            let (src, at) = (self.new_src(place)?, place.new.as_ref()?);
+            let olds = kind_items(self.old_src(place), &place.old);
+            let news = kind_items(src, at);
+            let j = olds.iter().position(|other| (other.lo, other.hi) == (scope.lo, scope.hi))?;
+            (olds.len() == news.len()).then(|| news[j])
+        };
+        let found = old.len() == new.len();
         old.into_iter()
             .enumerate()
             .map(|(k, scope)| Place {
                 file: place.file.clone(),
                 new_file: place.new_file.clone(),
+                new: if local && !found { by_index(&scope) } else { new.get(k).copied() },
                 old: scope,
-                new: new.get(k).copied(),
             })
             .collect()
     }
