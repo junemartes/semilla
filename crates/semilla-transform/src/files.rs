@@ -101,9 +101,7 @@ impl Outcome {
             map
         });
         outcome.compose_all(&trees, &by_file, &eval.parents);
-        for (from, to) in &trees.renames {
-            outcome.rename(from, to);
-        }
+        outcome.rename(&trees.renames);
         for op in &eval.file_ops {
             outcome.file_op(new, op);
         }
@@ -260,10 +258,15 @@ impl Outcome {
         }
     }
 
-    fn rename(&mut self, from: &str, to: &str) {
-        if let Some(text) = self.files.texts.remove(from) {
-            self.files.texts.insert(to.to_string(), text);
-        }
+    /// The file moves of a step apply to the old tree together, as one set of path changes:
+    /// each old path gives its text first, then each new path takes it. So a swap of two paths
+    /// and a cycle of three paths work.
+    fn rename(&mut self, renames: &BTreeMap<String, String>) {
+        let texts: Vec<(&String, String)> = renames
+            .iter()
+            .filter_map(|(from, to)| self.files.texts.remove(from).map(|text| (to, text)))
+            .collect();
+        self.files.texts.extend(texts.into_iter().map(|(to, text)| (to.clone(), text)));
     }
 }
 

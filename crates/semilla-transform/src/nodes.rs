@@ -193,6 +193,9 @@ impl Source {
     /// attributes and doc comments of its first element starts at that element. Each other
     /// site keeps its start.
     pub(crate) fn snap_start(&self, lo: usize, hi: usize) -> usize {
+        if let Some(start) = self.element_start(lo, hi) {
+            return start;
+        }
         let NodeOrToken::Node(node) = self.covering(lo, hi) else {
             return lo;
         };
@@ -211,6 +214,24 @@ impl Source {
             .map(|element| (self.tok_range(&NodeOrToken::Node(element.clone())).0, element))
             .filter(|(start, element)| *start < lo && element.parent().as_ref() == Some(&node) && self.prefix_is_trivia(element, lo))
             .map_or(lo, |(start, _)| start)
+    }
+
+    /// The start of the list element whose rest after its docs and attributes is the run
+    /// `lo..hi` (the name of a unit variant): the docs and the attributes belong to it, so the
+    /// site grows to the whole element. `None` when no such element starts before `lo`.
+    fn element_start(&self, lo: usize, hi: usize) -> Option<usize> {
+        let base = match self.covering(lo, hi) {
+            NodeOrToken::Node(node) => node,
+            NodeOrToken::Token(tok) => tok.parent()?,
+        };
+        base.ancestors()
+            .take_while(|up| {
+                let end = self.tok_range(&NodeOrToken::Node(up.clone())).1;
+                self.tokens.toks[hi..end].iter().all(|tok| tok.text == "," || tok.text == ";") && self.prefix_is_trivia(up, lo)
+            })
+            .find(|up| up.parent().is_some_and(|parent| Source::is_list(&parent)))
+            .map(|up| self.tok_range(&NodeOrToken::Node(up)).0)
+            .filter(|start| *start < lo)
     }
 
     /// True if each child of `node` before token `lo` is an attribute, a doc comment, or trivia.
@@ -312,10 +333,69 @@ impl Source {
             .map_or(end, |comment| comment.end)
     }
 
-    /// True if the run `lo..hi` is an element of a comma list.
+    /// The first byte of the `,` before the element `lo..hi` of a token tree (the input of a
+    /// macro or of an attribute, where a `,` at the end counts in the compare), when the element
+    /// is the last one: no `,` follows it, and the `,` before it is a separator of the list.
+    /// Only spaces lie between that `,` and `start`, the first byte of the element. In each other
+    /// list a `,` at the end does not count, so the element keeps it. A run that is only
+    /// attributes and doc comments is a part of the element after it, so it takes no `,`.
+    pub(crate) fn sep_before(&self, (lo, hi): (usize, usize), start: usize) -> Option<usize> {
+        let toks = &self.tokens.toks;
+        let comma = |i: usize| toks.get(i).is_some_and(|tok| tok.text == ",");
+        let list = self
+            .list_of(lo, hi)
+            .filter(|list| list.kind() == SyntaxKind::TOKEN_TREE && !comma(hi) && !comma(hi - 1) && !self.attrs_only(lo, hi))?;
+        let k = toks.partition_point(|tok| tok.end <= start).checked_sub(1).filter(|k| comma(*k))?;
+        let sep = list
+            .children_with_tokens()
+            .any(|child| child.as_token().is_some_and(|tok| usize::from(tok.text_range().start()) == toks[k].start));
+        (sep && self.tokens.text[toks[k].end..start].trim().is_empty()).then_some(toks[k].start)
+    }
+
+    /// True if token `k` ends a match arm whose body is a block (`_ => { … }`, `_ => if c { … }`).
+    pub(crate) fn ends_block_arm(&self, k: usize) -> bool {
+        let NodeOrToken::Token(tok) = self.covering(k, k + 1) else {
+            return false;
+        };
+        std::iter::successors(tok.parent(), SyntaxNode::parent)
+            .find_map(<semilla_syntax::rs::ast::MatchArm as semilla_syntax::rs::AstNode>::cast)
+            .filter(|arm| self.tok_range(&NodeOrToken::Node(semilla_syntax::rs::AstNode::syntax(arm).clone())).1 == k + 1)
+            .and_then(|arm| arm.expr())
+            .is_some_and(|expr| expr.is_block_like())
+    }
+
+    /// True if the run `lo..hi` is an element of a comma list: a `,` follows it or comes before
+    /// it, or it is a match arm that ends with its own `,`.
     pub(crate) fn in_comma_list(&self, lo: usize, hi: usize) -> bool {
         let comma = |i: usize| self.tokens.toks.get(i).is_some_and(|tok| tok.text == ",");
-        self.list_of(lo, hi).is_some() && (comma(hi) || lo.checked_sub(1).is_some_and(comma))
+        let list = self.list_of(lo, hi);
+        let arm = || list.as_ref().is_some_and(|list| list.kind() == SyntaxKind::MATCH_ARM_LIST) && comma(hi - 1);
+        list.is_some() && (comma(hi) || lo.checked_sub(1).is_some_and(comma) || arm())
+    }
+
+    /// True if the tokens `lo..hi` are only attributes and doc comments (also in a token tree):
+    /// a part of the element after them, never an element of a list of their own.
+    pub(crate) fn attrs_only(&self, lo: usize, hi: usize) -> bool {
+        lo < hi && std::iter::successors(Some(lo), |i| (*i < hi).then(|| self.attr_end(*i)).flatten()).any(|i| i == hi)
+    }
+
+    /// The end of the attribute or the doc comment that starts at token `i`.
+    fn attr_end(&self, i: usize) -> Option<usize> {
+        let toks = &self.tokens.toks;
+        let text = |i: usize| toks.get(i).map(|tok| tok.text.as_str());
+        match text(i)? {
+            "#" => {
+                let open = if text(i + 1) == Some("!") { i + 2 } else { i + 1 };
+                (text(open) == Some("[")).then(|| self.tokens.tree_end[open])
+            }
+            _ if toks[i].class == crate::lex::Class::Doc => Some(i + 1),
+            _ => None,
+        }
+    }
+
+    /// The first token at or after token `i` that is no attribute and no doc comment.
+    pub(crate) fn past_attrs(&self, i: usize) -> usize {
+        std::iter::successors(Some(i), |k| self.attr_end(*k)).last().unwrap_or(i)
     }
 
     /// Each node in a token range with a kind and its token range.

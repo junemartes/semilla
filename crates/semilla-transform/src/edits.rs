@@ -235,6 +235,16 @@ impl Compose<'_> {
             .is_some_and(|(lo, hi)| start <= lo && hi <= end)
     }
 
+    /// True if the anchor of an insertion holds the whole hole `start..end`: the anchor names
+    /// the old code that a different statement wraps, so the place is before or after the new
+    /// code around it (an anchor names a place of the old tree).
+    fn anchored_on(edit: &Edit, (start, end): (usize, usize)) -> bool {
+        edit.claim
+            .as_ref()
+            .and_then(|claim| claim.anchor)
+            .is_some_and(|(lo, hi)| lo <= start && end <= hi)
+    }
+
     /// The moves in one file whose node stays where it is: the insert and the delete are in
     /// the same text with only spaces between them. Such a move has no effect.
     fn still(&self, edits: &[&Edit], homes: &[Home]) -> BTreeMap<usize, String> {
@@ -502,21 +512,23 @@ impl Compose<'_> {
         holes.into_iter().chain(ranges).min().map_or(Home::Top, |(_, _, home)| home)
     }
 
-    /// The hole of edit `j` that holds `edit`. An insertion at the edge of a moved node
-    /// stays in the old list, unless it is an inner statement of the move or its anchor is in
-    /// the moved node: the moved node is a whole element, and the list keeps the place before
-    /// and after it. A hole of old text
+    /// The hole of edit `j` that holds `edit`. An insertion at the edge of a moved node, or
+    /// of the old code that new code wraps (a hole with the whole range of its edit), stays
+    /// outside, unless it is an inner statement of the move or the wrap or its anchor is in
+    /// the node: the node is a whole element, and the list keeps the place before and after it. A hole of old text
     /// holds the edit only when both edits are in the same copy (`same`): an inner statement
     /// of a copy changes the copy, and a statement outside it changes the old item.
     fn hole(&self, edit: &Edit, (j, other): (usize, &Edit), same: bool) -> Option<(usize, u8, Home)> {
         let moved = Compose::moves(other);
         let export = matches!(other.parts.as_slice(), [Part::Export(..)]);
         let edge = |(start, end): (usize, usize)| {
-            moved
+            (moved || (start, end) == (other.start, other.end))
                 && edit.start == edit.end
                 && (edit.start == start || edit.start == end)
                 && !self.inside(edit.stmt, other.stmt)
-                && !(Compose::anchored_in(edit, (start, end)) && !(export && Compose::stays(edit)))
+                && !(Compose::anchored_in(edit, (start, end))
+                    && !(export && Compose::stays(edit))
+                    && (moved || !Compose::anchored_on(edit, (start, end))))
         };
         // An edit never goes into a hole of its own inner statement that has its whole range
         // (a `wrap` of the whole moved code): the inner edit goes into the outer hole.
@@ -704,8 +716,8 @@ impl Compose<'_> {
         out.1.push((begin, out.0.len(), edit.stmt, i));
     }
 
-    /// True if an edit lies inside one comment or doc comment: its text goes in with no space
-    /// around it.
+    /// True if an edit lies inside one comment or doc comment, or strictly inside one string
+    /// literal: its text goes in with no space around it.
     fn in_comment(&self, edit: &Edit) -> bool {
         let tokens = &self.old.tokens;
         let docs = tokens
@@ -718,7 +730,10 @@ impl Compose<'_> {
         let spans: Vec<(usize, usize)> = docs.chain(plain).collect();
         let first = spans.iter().any(|(start, end)| *start <= edit.start && edit.start < *end);
         let last = spans.iter().any(|(start, end)| *start < edit.end && edit.end <= *end);
-        edit.start < edit.end && first && last
+        // A `text` edit in a string literal lies strictly inside its token.
+        let string = (tokens.toks.iter())
+            .any(|tok| tok.class == crate::lex::Class::Word && tok.start < edit.start && edit.end < tok.end && tok.text.contains('"'));
+        edit.start < edit.end && ((first && last) || string)
     }
 
     /// Appends a piece of old text and its trace.

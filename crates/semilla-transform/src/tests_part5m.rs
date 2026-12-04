@@ -145,7 +145,7 @@ fn the_check_counts_small_elements_that_are_removed_and_added_with_equal_tokens(
         ],
         intent,
     };
-    let said = "1 small elements are removed and added with equal tokens; say `move` where the code moved";
+    let said = "1 small elements are removed and added with equal tokens under two statements (a note); say `move` where the code moved, or a statement inside an old element that stays and changes";
     let (text, accepted) = tree("file \"src/a.rs\" { remove { use std::fmt; } }\nfile \"src/b.rs\" { add { use std::fmt; } }").check();
     assert!(accepted, "{text}");
     let pairs = tree("file \"src/a.rs\" { remove { use std::fmt; } }\nfile \"src/b.rs\" { add { use std::fmt; } }").pairs();

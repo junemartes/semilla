@@ -9,11 +9,15 @@
 //! - Old code inside the node (a wrap, an extract, a move with new code around it) is one
 //!   line "… N lines, moved from …". When the new code puts it inside a new loop, closure, or
 //!   function, each line of it with a token of `CONTROL` shows too (see `viewmove.rs`).
+//! - A pair inside the node that moves and changes (an old node at a different depth with an
+//!   inner edit: a wrap with an inner `replace`) shows its changed lines: a note with its
+//!   place on the other side, then its old lines and its new lines that differ, as a changed
+//!   pair does. These lines count as changed, not as new or removed.
 //! - A table of literals is one line (see `viewtable.rs`).
 
 use std::collections::BTreeSet;
 
-use crate::pairs::At;
+use crate::pairs::{At, Kind};
 use crate::review::View;
 use crate::trace::{Carry, Prov};
 use crate::viewlines::Line;
@@ -40,6 +44,9 @@ pub(crate) enum Class {
     Own,
     /// Only old tokens that a statement carries: the word, the other file, and its line.
     Carried(&'static str, String, usize),
+    /// A line of the side of a pair inside the node that moves and changes: the index of its
+    /// record.
+    Pair(usize),
     /// No token.
     Blank,
 }
@@ -54,6 +61,21 @@ impl View<'_> {
         let els = if old { &pairs.old_els[file] } else { &pairs.new_els[file] };
         let src = if old { &pairs.map.old[file] } else { &pairs.map.new[file] };
         let el = &els.list[*i];
+        // A token in a moved pair inside the node moves, also when no `move` carries it (a
+        // hole takes it to a different chain of parent items).
+        let moved: BTreeSet<usize> = pairs
+            .records
+            .iter()
+            .filter(|record| record.kind == Kind::Moved)
+            .filter_map(|record| if old { record.old.first() } else { record.new.first() })
+            .filter(|at| at.0 == *file)
+            .map(|at| at.1)
+            .collect();
+        let in_moved = |k: usize| {
+            std::iter::successors(els.at_tok(k), |e| els.list[*e].parent)
+                .take_while(|e| e != i)
+                .any(|e| moved.contains(&e))
+        };
         let class = |k: usize| -> Option<Class> {
             if old {
                 if pairs.map.deleters[file].0[k].is_some() {
@@ -63,6 +85,7 @@ impl View<'_> {
                 let carry = match pairs.map.toks[nfile].0[*tok] {
                     Prov::Old { carry: Carry::Copy(_), .. } => "copied to",
                     Prov::Old { carry: Carry::Move(_), .. } => "moved to",
+                    _ if in_moved(k) => "moved to",
                     _ => "kept at",
                 };
                 return Some(Class::Carried(
@@ -77,6 +100,7 @@ impl View<'_> {
                     let word = match carry {
                         Carry::Copy(_) => "copied from",
                         Carry::Move(_) => "moved from",
+                        Carry::None if in_moved(k) => "moved from",
                         Carry::None => "kept from",
                     };
                     Some(Class::Carried(
@@ -97,9 +121,24 @@ impl View<'_> {
     pub(crate) fn full(&mut self, at: &At, old: bool) -> Vec<Line> {
         let span = self.span(std::slice::from_ref(at), old);
         let classes = self.classes(at, old);
+        let inner: Vec<(usize, (usize, usize))> = self
+            .changed_inside(at, old)
+            .into_iter()
+            .filter_map(|r| {
+                let side = if old {
+                    &self.review.pairs.records[r].old
+                } else {
+                    &self.review.pairs.records[r].new
+                };
+                let lines = self.span(side, old);
+                Some((r, (lines.first()?.0, lines.last()?.0)))
+            })
+            .collect();
         let class_of = |line: usize| {
             let on: Vec<&Class> = classes.iter().filter(|(l, _)| *l == line).map(|(_, class)| class).collect();
+            let pair = inner.iter().find(|(_, (lo, hi))| (*lo..=*hi).contains(&line));
             match on.as_slice() {
+                _ if pair.is_some() => Class::Pair(pair.map_or(0, |(r, _)| *r)),
                 [] => Class::Blank,
                 _ if on.iter().any(|class| **class == Class::Own) => Class::Own,
                 [first, ..] => (*first).clone(),
@@ -134,20 +173,113 @@ impl View<'_> {
         } else {
             visible
         };
-        let runs =
-            lined.chunk_by(|a, b| matches!((&a.2, &b.2), (Class::Carried(..), Class::Carried(..))) || (a.2 == Class::Own && b.2 == Class::Own));
+        let runs = lined.chunk_by(|a, b| matches!((&a.2, &b.2), (Class::Carried(..), Class::Carried(..))) || (a.2 == b.2 && a.2 != Class::Blank));
         let shown: Vec<Line> = runs
             .flat_map(|run| match &run[0].2 {
                 Class::Carried(word, file, _) => self.carried(run, (word, file), (at, old)),
-                _ => View::kept_lines(run, &keep, &docs, sign),
+                Class::Pair(r) => self.inner_pair(*r, old),
+                _ => View::kept_lines(run, &keep, &docs, (sign, &at.0)),
             })
             .collect();
         self.fold_tables(shown, at, old)
     }
 
+    /// The records of the pairs inside a new (or, for `old`, a removed) node that move and
+    /// whose lines change (by an inner edit, or by new code on their lines), with no such pair
+    /// around them inside the node.
+    fn changed_inside(&self, (file, i): &At, old: bool) -> Vec<usize> {
+        let pairs = self.review.pairs;
+        let els = if old { &pairs.old_els[file] } else { &pairs.new_els[file] };
+        let texts = |run: &[At], old: bool| {
+            self.span(run, old)
+                .into_iter()
+                .map(|(_, text)| text.trim().to_string())
+                .collect::<Vec<_>>()
+        };
+        let side = |r: usize| {
+            let record = &pairs.records[r];
+            let run = if old { &record.old } else { &record.new };
+            run.first()
+                .filter(|at| matches!(record.kind, Kind::Moved | Kind::Copied) && at.0 == *file)
+        };
+        let under = |k: usize, other: usize| std::iter::successors(els.list[k].parent, |p| els.list[*p].parent).any(|p| p == other);
+        let found: Vec<(usize, usize)> = (0..pairs.records.len())
+            .filter_map(|r| side(r).map(|at| (r, at.1)))
+            .filter(|(r, k)| under(*k, *i) && texts(&pairs.records[*r].old, true) != texts(&pairs.records[*r].new, false))
+            .collect();
+        found
+            .iter()
+            .filter(|(_, k)| !found.iter().any(|(_, other)| under(*k, *other)))
+            .map(|(r, _)| *r)
+            .collect()
+    }
+
+    /// The lines of a pair inside a new or a removed node that moves and whose lines change: a
+    /// note with its place on the other side, then its changed lines. When an element of its
+    /// other side is a side of a different pair too (a part of an old statement moves out of
+    /// it), that pair shows the lines of that side.
+    fn inner_pair(&mut self, r: usize, old: bool) -> Vec<Line> {
+        let pairs = self.review.pairs;
+        let record = &pairs.records[r];
+        // The units inside the pair (a removed parameter of a moved function) show here too.
+        if let Some(stmt) = self.at_stmt {
+            self.own(r, stmt);
+        }
+        let (other, word, sign) = if old { (&record.new, "now at", '+') } else { (&record.old, "from", '-') };
+        let shared = pairs.records.iter().enumerate().any(|(k, each)| {
+            let run = if old { &each.new } else { &each.old };
+            k != r && each.kind != Kind::Kept && run.iter().any(|at| other.contains(at))
+        });
+        let note = Line::Note(format!("… changed on the way, {word} {} …", self.place(other, !old)));
+        let lines: Vec<Line> = self.diff(record);
+        let dropped = if shared {
+            lines.iter().filter(|line| line.is_change(sign)).count()
+        } else {
+            0
+        };
+        if old {
+            self.counts.changed.1 -= dropped;
+        } else {
+            self.counts.changed.0 -= dropped;
+        }
+        let kept = lines.into_iter().filter(|line| !(shared && line.is_change(sign)));
+        let inside = self.moved_within(r);
+        std::iter::once(note).chain(kept).chain(inside).collect()
+    }
+
+    /// A note on the units inside pair `r` that move with it and keep each token (their chain
+    /// of parent items changes): their count, their labels, and the count of their lines,
+    /// which the view counts as moved.
+    fn moved_within(&mut self, r: usize) -> Option<Line> {
+        let pairs = self.review.pairs;
+        let (file, top) = pairs.records[r].new.first()?;
+        let els = &pairs.new_els[file];
+        let under = |k: usize| std::iter::successors(els.list[k].parent, |p| els.list[*p].parent).any(|p| p == *top);
+        let inside: Vec<&crate::pairs::Record> = pairs
+            .records
+            .iter()
+            .filter(|each| each.kind == Kind::Moved && !each.changed)
+            .filter(|each| each.new.first().is_some_and(|(f, k)| f == file && under(*k)))
+            .collect();
+        let count: usize = inside.iter().map(|each| self.span(&each.old, true).len()).sum();
+        let mut labels: Vec<&str> = inside.iter().take(3).map(|each| els.list[each.new[0].1].label.as_str()).collect();
+        if inside.len() > 3 {
+            labels.push("…");
+        }
+        (!inside.is_empty()).then(|| {
+            self.counts.moved += count;
+            Line::Note(format!(
+                "… kept inside: {} moved with it ({}), {count} {} …",
+                inside.len(),
+                labels.join(", "),
+                View::lines_word(count)
+            ))
+        })
+    }
+
     /// A run of old lines inside a new or a removed node: one line with its place, and the
     /// lines with a token of `CONTROL` when new code puts the run inside a new parent.
-    fn carried(&self, run: &[Lined], (word, file): (&str, &str), (at, old): (&At, bool)) -> Vec<Line> {
+    fn carried(&mut self, run: &[Lined], (word, file): (&str, &str), (at, old): (&At, bool)) -> Vec<Line> {
         let others: Vec<usize> = run
             .iter()
             .filter_map(|(_, _, class)| match class {
@@ -164,12 +296,15 @@ impl View<'_> {
             View::lines_word(run.len()),
             parent.as_ref().map_or_else(String::new, |(note, _)| format!("; {note}"))
         ));
+        if word.starts_with("moved") {
+            self.counts.moved += run.len();
+        }
         let control = parent.map_or_else(BTreeSet::new, |(_, shown)| shown);
         std::iter::once(note)
             .chain(
                 run.iter()
                     .filter(|(line, _, _)| control.contains(line))
-                    .map(|(line, text, _)| Line::Code(' ', *line, text.clone())),
+                    .map(|(line, text, _)| Line::code(' ', &at.0, *line, text.clone())),
             )
             .collect()
     }
@@ -193,16 +328,26 @@ impl View<'_> {
     }
 
     /// The lines of a run that the view keeps, with a note for each gap.
-    fn kept_lines(run: &[Lined], keep: &BTreeSet<usize>, docs: &BTreeSet<usize>, sign: char) -> Vec<Line> {
+    fn kept_lines(run: &[Lined], keep: &BTreeSet<usize>, docs: &BTreeSet<usize>, (sign, file): (char, &str)) -> Vec<Line> {
         run.chunk_by(|a, b| keep.contains(&a.0) == keep.contains(&b.0))
             .flat_map(|part| {
                 if keep.contains(&part[0].0) {
-                    part.iter().map(|(line, text, _)| Line::Code(sign, *line, text.clone())).collect()
-                } else if part.iter().all(|(line, _, _)| docs.contains(line)) {
-                    vec![Line::Note(format!("… {} more doc {}", part.len(), View::lines_word(part.len())))]
-                } else {
-                    vec![Line::Note(format!("… {} more {}", part.len(), View::lines_word(part.len())))]
+                    return part.iter().map(|(line, text, _)| Line::code(sign, file, *line, text.clone())).collect();
                 }
+                let doc = if part.iter().all(|(line, _, _)| docs.contains(line)) {
+                    "doc "
+                } else {
+                    ""
+                };
+                let note = format!("… {} more {doc}{}", part.len(), View::lines_word(part.len()));
+                let spots = part.iter().map(|(line, _, _)| {
+                    let spot = crate::viewlines::Spot {
+                        file: file.to_string(),
+                        line: *line,
+                    };
+                    (sign, spot)
+                });
+                vec![Line::Fold(note, spots.collect())]
             })
             .collect()
     }

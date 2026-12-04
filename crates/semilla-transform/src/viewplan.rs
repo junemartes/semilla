@@ -2,13 +2,15 @@
 //! of each, and which unit lies inside which.
 //!
 //! - A unit is a record that is not kept and not a pair whose change is only in its children.
+//!   A plain comment of a pair outside its children is a part of its own change.
 //!   An added node that is also the new side of a moved or a copied node is no unit of its
 //!   own: the move shows it.
 //! - The statements of a unit: for a changed pair, the statements that make or remove its own
 //!   tokens (the tokens outside its child elements); for a moved or a copied node, also the
 //!   statement that carries it; else the statements of the record.
 //! - A unit lies inside a different unit when an element of the other unit is an ancestor of
-//!   its first element on the same side.
+//!   its first element on the same side (the new side when it has one). A pair that moves out
+//!   of removed code (an unwrap) lies inside the removed code by its old side.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -22,8 +24,10 @@ pub(crate) type Side<'a> = (bool, &'a str, usize);
 pub(crate) struct Plan<'a> {
     /// For each record: its statements, or `None` when the view does not show it.
     pub(crate) stmts: Vec<Option<BTreeSet<usize>>>,
-    /// For each record: the ancestors of its first element.
+    /// For each record: the ancestors of its first element (on the new side when it has one).
     chains: Vec<Vec<Side<'a>>>,
+    /// For each record: the ancestors of its first old element.
+    old_chains: Vec<Vec<Side<'a>>>,
     /// For each record: its elements.
     els: Vec<BTreeSet<Side<'a>>>,
     /// The units of each statement, in the order of the records.
@@ -44,7 +48,7 @@ impl<'a> Plan<'a> {
             .map(|record| {
                 let hidden = record.kind == Kind::Kept
                     || record.with_file.is_some()
-                    || (record.kind == Kind::Changed && !record.own)
+                    || (record.kind == Kind::Changed && !record.own && !Plan::own_comments_change(pairs, record))
                     || (record.kind == Kind::Added && record.new.iter().all(|at| carried.contains(at)));
                 (!hidden).then(|| Plan::stmts_of(pairs, record))
             })
@@ -59,10 +63,41 @@ impl<'a> Plan<'a> {
             });
         Plan {
             stmts,
-            chains: pairs.records.iter().map(|record| Plan::chain(pairs, record)).collect(),
+            chains: pairs
+                .records
+                .iter()
+                .map(|record| Plan::chain(pairs, record.new.first().map_or_else(|| (true, &record.old[0]), |at| (false, at))))
+                .collect(),
+            old_chains: pairs
+                .records
+                .iter()
+                .map(|record| record.old.first().map_or_else(Vec::new, |at| Plan::chain(pairs, (true, at))))
+                .collect(),
             els: pairs.records.iter().map(Plan::els_of).collect(),
             by_stmt,
         }
+    }
+
+    /// True if the plain comments of a pair outside its child elements differ.
+    fn own_comments_change(pairs: &Pairs, record: &Record) -> bool {
+        let ((ofile, o), (nfile, n)) = (&record.old[0], &record.new[0]);
+        let own = |old: bool, file: &str, i: usize| {
+            let els = if old { &pairs.old_els[file] } else { &pairs.new_els[file] };
+            let src = if old { &pairs.map.old[file] } else { &pairs.map.new[file] };
+            let el = &els.list[i];
+            let children: Vec<(usize, usize)> = (i + 1..els.list.len())
+                .take_while(|k| els.list[*k].start < el.end)
+                .filter(|k| els.list[*k].parent == Some(i))
+                .map(|k| (els.list[k].start, els.list[k].end))
+                .collect();
+            src.tokens
+                .comments
+                .iter()
+                .filter(|c| el.start <= c.start && c.end <= el.end && !children.iter().any(|(a, b)| *a <= c.start && c.end <= *b))
+                .map(|c| c.text.clone())
+                .collect::<Vec<String>>()
+        };
+        own(true, ofile, *o) != own(false, nfile, *n)
     }
 
     fn stmts_of(pairs: &Pairs, record: &Record) -> BTreeSet<usize> {
@@ -92,11 +127,7 @@ impl<'a> Plan<'a> {
         if own.is_empty() { stmts } else { own }
     }
 
-    fn chain(pairs: &'a Pairs, record: &'a Record) -> Vec<Side<'a>> {
-        let (old, (file, i)) = match record.new.first() {
-            Some(at) => (false, at),
-            None => (true, &record.old[0]),
-        };
+    fn chain(pairs: &'a Pairs, (old, (file, i)): (bool, &'a At)) -> Vec<Side<'a>> {
         let els = if old { &pairs.old_els[file] } else { &pairs.new_els[file] };
         std::iter::successors(els.list[*i].parent, |k| els.list[*k].parent)
             .map(|k| (old, file.as_str(), k))
@@ -110,7 +141,8 @@ impl<'a> Plan<'a> {
 
     /// True if unit `j` lies inside unit `i`.
     pub(crate) fn inside(&self, j: usize, i: usize) -> bool {
-        j != i && self.chains[j].iter().any(|side| self.els[i].contains(side))
+        let removed = || self.els[i].iter().all(|side| side.0) && self.old_chains[j].iter().any(|side| self.els[i].contains(side));
+        j != i && (self.chains[j].iter().any(|side| self.els[i].contains(side)) || removed())
     }
 
     /// The units of a statement that no other unit of it holds.

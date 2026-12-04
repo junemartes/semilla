@@ -2,16 +2,20 @@
 //! verdict, the result files, and the inventory as data. The printed texts are the texts of the
 //! commands of the binary.
 
+use std::cell::OnceCell;
 use std::collections::BTreeMap;
 
 use crate::coarse::{Checked, Checker};
 use crate::files::{Files, Outcome};
+use crate::imagemap::{Fate, Node, NodeMap, Origin};
 use crate::intent::Parser;
 use crate::inventory::Inventory;
 use crate::narrow::Narrow;
-use crate::pairlist::{Frame, Pair};
+use crate::pairlines::{PairLine, PairLines};
+use crate::pairlist::{Frame, Pair, Statement};
 use crate::pairtext::PairText;
 use crate::review::Review;
+use crate::viewcover::ViewLines;
 
 /// The old tree, the new tree, and the text of an intent file.
 #[derive(Clone, Copy)]
@@ -25,6 +29,7 @@ pub struct Mapping<'a> {
 pub struct Verdict<'a> {
     mapping: Mapping<'a>,
     checked: Checked,
+    nodes: OnceCell<Option<NodeMap>>,
 }
 
 /// The inventory text and the count of its entries.
@@ -49,7 +54,11 @@ impl<'a> Mapping<'a> {
             text: self.text,
         }
         .run();
-        Verdict { mapping: *self, checked }
+        Verdict {
+            mapping: *self,
+            checked,
+            nodes: OnceCell::new(),
+        }
     }
 
     /// The check on each file of the two trees, also the files that it does not need to read.
@@ -61,7 +70,11 @@ impl<'a> Mapping<'a> {
             text: self.text,
         }
         .run();
-        Verdict { mapping: *self, checked }
+        Verdict {
+            mapping: *self,
+            checked,
+            nodes: OnceCell::new(),
+        }
     }
 
     /// The text of each result file that differs from the old file, by its path.
@@ -158,11 +171,36 @@ impl Verdict<'_> {
     /// one value for each unit of the mapping, in the order of the trees, with its statements.
     #[must_use]
     pub fn pairs(&self) -> Option<Vec<Pair>> {
-        let frame = Frame {
+        self.checked.pairs.as_ref().map(|pairs| pairs.list(&self.frame_of()))
+    }
+
+    /// Each statement of the intent file, in the order of the numbers, with its kind, its step,
+    /// its scopes, the statement that holds it, and its line.
+    #[must_use]
+    pub fn statements(&self) -> Vec<Statement> {
+        self.frame_of().statements().into_values().collect()
+    }
+
+    fn frame_of(&self) -> Frame<'_> {
+        Frame {
             entries: &self.checked.entries,
             text: self.mapping.text,
+        }
+    }
+
+    /// The lines of a pair of [`Verdict::pairs`]: each line of its two sides as kept, changed,
+    /// added, or removed, as the review view prints them.
+    #[must_use]
+    pub fn pair_lines(&self, pair: &Pair) -> Vec<PairLine> {
+        let Some(pairs) = self.checked.pairs.as_ref() else {
+            return Vec::new();
         };
-        self.checked.pairs.as_ref().map(|pairs| pairs.list(&frame))
+        PairLines {
+            old: self.mapping.old,
+            new: self.mapping.new,
+            pairs,
+        }
+        .of(pair)
     }
 
     /// The text of the pairs, one line for each unit, when the result equals the new tree. It
@@ -178,12 +216,63 @@ impl Verdict<'_> {
         self.view().map(|review| review.text())
     }
 
+    /// The property of the review view, when the result equals the new tree: the view prints
+    /// each changed line of the pairs (see [`ViewLines`]).
+    #[must_use]
+    pub fn view_lines(&self) -> Option<ViewLines> {
+        self.view().map(|review| crate::viewcover::Cover { review: &review }.lines())
+    }
+
     /// The frame of the review view, when the result equals the new tree: its head (the counts
     /// and the flags) and its contents (each step with its sentence, each statement with the
     /// counts of its own lines), with no code.
     #[must_use]
     pub fn frame(&self) -> Option<String> {
         self.view().map(|review| review.frame())
+    }
+
+    /// The image map of the files that the check reads, when the result equals the new tree:
+    /// each old node (a function, a closure, a constant, a static, an impl, a module, a body)
+    /// with its image or the statements that remove it, and each new node with its old node,
+    /// the statements that add it, or its source and its `copy`.
+    #[must_use]
+    pub fn node_map(&self) -> Option<&NodeMap> {
+        self.nodes
+            .get_or_init(|| self.checked.pairs.as_ref().map(crate::pairs::Pairs::node_map))
+            .as_ref()
+    }
+
+    /// The fate of an old node, found by its file, its bytes, and its kind (its lines are not
+    /// read). A node of a file that the check does not read is its own image when the new
+    /// tree has the file with an equal text.
+    #[must_use]
+    pub fn image(&self, old: &Node) -> Option<Fate> {
+        let found = self.node_map()?.old.iter().find(|(node, _)| Verdict::same_node(node, old));
+        found
+            .map(|(_, fate)| fate.clone())
+            .or_else(|| self.unread(old).then(|| Fate::Image(old.clone())))
+    }
+
+    /// The origin of a new node, found as in [`Verdict::image`].
+    #[must_use]
+    pub fn origin(&self, new: &Node) -> Option<Origin> {
+        let found = self.node_map()?.new.iter().find(|(node, _)| Verdict::same_node(node, new));
+        found
+            .map(|(_, origin)| origin.clone())
+            .or_else(|| self.unread(new).then(|| Origin::Image(new.clone())))
+    }
+
+    fn same_node(a: &Node, b: &Node) -> bool {
+        (&a.file, a.bytes, a.kind) == (&b.file, b.bytes, b.kind)
+    }
+
+    /// True if the check reads no file of the path of the node and its old text and its new text
+    /// are equal.
+    fn unread(&self, node: &Node) -> bool {
+        let read =
+            (self.checked.pairs.as_ref()).is_some_and(|pairs| pairs.map.old.contains_key(&node.file) || pairs.map.new.contains_key(&node.file));
+        let text = |files: &Files| files.texts.get(&node.file).cloned();
+        !read && text(self.mapping.old).is_some() && text(self.mapping.old) == text(self.mapping.new)
     }
 
     fn view(&self) -> Option<Review<'_>> {

@@ -12,11 +12,20 @@ pub(crate) struct Named<'a> {
 impl Named<'_> {
     /// Panics when a pair of an accepted file is not kept and names no statement.
     pub(crate) fn each_pair_names_a_statement(&self) {
+        self.images_one_to_one();
         let Some(pairs) = self.checked.pairs.as_ref().filter(|_| self.checked.accepted) else {
             return;
         };
         let lone = pairs.records.iter().find(|record| record.kind != Kind::Kept && record.stmts.is_empty());
         assert!(lone.is_none(), "a pair names no statement: {lone:?}\n{}", self.checked.text);
+    }
+
+    /// The image map of a file whose result equals the new tree is one to one.
+    pub(crate) fn images_one_to_one(&self) {
+        if let Some(pairs) = &self.checked.pairs {
+            let property = pairs.node_map().one_to_one();
+            assert!(property.is_ok(), "{property:?}\n{}", self.checked.text);
+        }
     }
 }
 
@@ -95,4 +104,31 @@ fn a_site_in_an_equal_file_makes_that_file_differ() {
     tree("file \"src/a.rs\" { rewrite { g(1) } => { g(2) } }").equal();
     tree("in fn a { rewrite { g($x) } => { g(2) } }").equal();
     tree("rewrite { g($x) } => { g(2) }").not_equal("file \"src/b.rs\" DIFFERS");
+}
+
+/// The two trees, the intent file, and the check, for the property of the review view.
+pub(crate) struct Viewed<'a> {
+    pub(crate) old: &'a crate::files::Files,
+    pub(crate) new: &'a crate::files::Files,
+    pub(crate) text: &'a str,
+    pub(crate) checked: &'a Checked,
+}
+
+impl Viewed<'_> {
+    /// Panics when the review view of an accepted file does not print each changed line of
+    /// its pairs exactly one time (see `viewcover.rs`).
+    pub(crate) fn each_changed_line_prints(&self) {
+        let Some(pairs) = self.checked.pairs.as_ref().filter(|_| self.checked.accepted) else {
+            return;
+        };
+        let review = crate::review::Review {
+            pairs,
+            entries: &self.checked.entries,
+            text: self.text,
+            old: self.old,
+            new: self.new,
+        };
+        let lines = crate::viewcover::Cover { review: &review }.lines();
+        assert!(lines.complete(), "{}\n{}", lines.text(), review.text());
+    }
 }

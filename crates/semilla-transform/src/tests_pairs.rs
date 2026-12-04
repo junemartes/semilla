@@ -21,12 +21,14 @@ impl Pair {
     }
 
     fn run(&self) -> Checked {
-        Checker {
+        let checked = Checker {
             old: &Pair::files(self.old),
             new: &Pair::files(self.new),
             text: self.intent,
         }
-        .run()
+        .run();
+        crate::tests_named::Named { checked: &checked }.images_one_to_one();
+        checked
     }
 
     /// The pairs text and the measure text of a file whose result equals the new tree.

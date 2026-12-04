@@ -10,6 +10,9 @@ use crate::relocate::Move;
 use crate::scope::{Place, Scope};
 use crate::source::Source;
 
+/// The name of a run that stands for a hole of the old side in a probe of the new tree.
+const KEEP: &str = "semilla_keep";
+
 /// A site in the place with this index of the scope.
 #[derive(Clone, Debug)]
 pub(crate) struct Found {
@@ -338,29 +341,79 @@ impl Eval<'_> {
         if !spans.iter().any(|(_, _, name)| name.starts_with("..") && bound(name).is_none()) {
             return Ok((parts, false));
         }
-        let text: String = parts
-            .iter()
-            .map(|part| match part {
-                Part::Text(text) => text.clone(),
-                Part::Old(start, end) | Part::Copy(start, end) | Part::Export(start, end) => src.tokens.text[*start..*end].to_string(),
-                Part::Import(_) => String::new(),
-            })
-            .collect();
-        self.read_new(place, &Block { text, line: new.line })
-            .map(|text| (vec![Part::Text(text)], true))
+        let text = |keep: bool| -> String {
+            parts
+                .iter()
+                .scan(0, |k, part| {
+                    Some(match part {
+                        Part::Text(text) => text.clone(),
+                        Part::Old(..) if keep => {
+                            *k += 1;
+                            format!(" $..{KEEP}{} ", *k - 1)
+                        }
+                        Part::Old(start, end) | Part::Copy(start, end) | Part::Export(start, end) => src.tokens.text[*start..*end].to_string(),
+                        Part::Import(_) => String::new(),
+                    })
+                })
+                .collect()
+        };
+        let (nsrc, found) = self.read_new(
+            place,
+            &Block {
+                text: text(false),
+                line: new.line,
+            },
+        )?;
+        let ((start, _), _) = Eval::elem_bytes(nsrc, &found, false);
+        let end = nsrc.tokens.bytes(found.lo, found.hi).1;
+        let olds: Vec<&Part> = parts.iter().filter(|part| matches!(part, Part::Old(..))).collect();
+        let kept = self.kept_holes(
+            place,
+            &Block {
+                text: text(true),
+                line: new.line,
+            },
+            (&found, olds.len()),
+        );
+        Ok((Eval::with_holes((nsrc, start, end), &olds, &kept.unwrap_or_default()), true))
     }
 
-    /// The text of the one site of the new tree where a pattern fits.
-    fn read_new(&self, place: &Place, block: &Block) -> Result<String, String> {
+    /// The text of a NEW text with a run `…`, from the new tree, as parts: the text of each hole
+    /// `$x` of the old side stays the old text of its binding (the hole states kept code), and
+    /// the rest is new text. `kept` holds the new byte range of each hole in the order of `olds`.
+    fn with_holes((nsrc, start, end): (&Source, usize, usize), olds: &[&Part], kept: &[(usize, usize)]) -> Vec<Part> {
+        if kept.len() != olds.len() || kept.is_empty() {
+            return vec![Part::Text(nsrc.tokens.text[start..end].to_string())];
+        }
+        let (mut out, at) = kept.iter().zip(olds).fold((Vec::new(), start), |(mut out, at), ((lo, hi), part)| {
+            out.push(Part::Text(nsrc.tokens.text[at..*lo].to_string()));
+            out.push((*part).clone());
+            (out, *hi)
+        });
+        out.push(Part::Text(nsrc.tokens.text[at..end].to_string()));
+        out
+    }
+
+    /// The new byte ranges of the holes of a NEW text with a run `…`: the pattern `block` has a
+    /// run `$..KEEPk` for hole `k`, and it must fit at the site `found` of the plain text. `None`
+    /// when it does not fit there.
+    fn kept_holes(&self, place: &Place, block: &Block, (found, count): (&Site, usize)) -> Option<Vec<(usize, usize)>> {
+        let (nsrc, again) = self.read_new(place, block).ok()?;
+        let runs: Vec<(usize, &crate::pattern::Bind)> = (0..count)
+            .map(|k| again.binds.iter().find(|bind| bind.name == format!("{KEEP}{k}")).map(|bind| (k, bind)))
+            .collect::<Option<_>>()?;
+        (again.lo == found.lo && again.hi == found.hi).then(|| runs.iter().map(|(_, bind)| Eval::hole_bytes(nsrc, &again, bind)).collect())
+    }
+
+    /// The one site of the new tree where a pattern fits, with the source of the new file.
+    fn read_new(&self, place: &Place, block: &Block) -> Result<(&Source, Site), String> {
         let probe = Place {
             new: place.new.or_else(|| self.file_place(&place.file).and_then(|file| file.new)),
             ..place.clone()
         };
         let (_, found) = self.one(block, std::slice::from_ref(&probe), (Side::New, Holes::RunsOnly, Accept::Node))?;
         let src = self.new_src(&probe).ok_or("the new tree has no such file")?;
-        let ((start, _), _) = Eval::elem_bytes(src, &found.site, false);
-        let end = src.tokens.bytes(found.site.lo, found.site.hi).1;
-        Ok(src.tokens.text[start..end].to_string())
+        Ok((src, found.site))
     }
 
     /// The bytes of a hole: its tokens, and the comments in the gap before it and after it
@@ -391,7 +444,9 @@ impl Eval<'_> {
             return (src.tokens.bytes(site.lo, site.hi), None);
         }
         let start = src.lead_of(lo, hi);
-        ((start, src.trail(hi, comma)), Some((start, src.trail(hi, false))))
+        // The last element of a list takes the `,` before it, so the list keeps no `,` at its end.
+        let cut = comma.then(|| src.sep_before((lo, hi), start)).flatten().unwrap_or(start);
+        ((cut, src.trail(hi, comma)), Some((start, src.trail(hi, false))))
     }
 
     fn replace_item(&mut self, id: usize, name: &ScopeName, ctx: &[Place]) -> Result<Done, String> {

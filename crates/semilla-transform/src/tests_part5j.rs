@@ -121,9 +121,16 @@ fn a_move_out_of_removed_code_is_true() {
     tree(
         EXIT_OLD,
         EXIT_NEW,
-        "add impl { T for K }\nmove { a(1, 2, 3); b(4, 5, 6); } to fn g in impl { T for K };\nin fn f { replace { if c { … } else { d(); } } => { d(); } }",
+        "add impl { T for K }\nmove { a(1, 2, 3); b(4, 5, 6); } to fn g in impl { T for K };\nin fn f { replace { if c { … } else { $d } } => { $d } }",
     )
     .equal();
+    // The code that leaves its block is a hole: the replace that writes `d();` again is coarse.
+    tree(
+        EXIT_OLD,
+        EXIT_NEW,
+        "add impl { T for K }\nmove { a(1, 2, 3); b(4, 5, 6); } to fn g in impl { T for K };\nin fn f { replace { if c { … } else { d(); } } => { d(); } }",
+    )
+    .not_equal("the equal elements leave their block");
     // Control: with no move, the `add` writes the code again: coarse, with the kind of form.
     tree(
         EXIT_OLD,

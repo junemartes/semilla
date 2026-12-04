@@ -48,6 +48,14 @@ impl Pairs {
             self.records.push(Record::of(Kind::Added, (Vec::new(), vec![f]), stmts));
             return;
         };
+        // New code around the carried node (a copy whose head a statement writes again): the
+        // partner of the old node is the element inside that is equal to it.
+        if let Some(d) = self.inside_equal(&o, &f) {
+            let stmts = self.made_stmts(&f);
+            self.records.push(Record::of(Kind::Added, (Vec::new(), vec![f]), stmts));
+            self.carried_one(d);
+            return;
+        }
         let same = self.equal(&o, &f) && self.made_stmts(&f).is_empty();
         let carry = self.carry(&f).unwrap_or(Carry::None);
         let mut stmts = self.made_stmts(&f);
@@ -162,6 +170,21 @@ impl Pairs {
         self.records.push(record);
     }
 
+    /// The element strictly inside new element `f` that has equal tokens with old element `o`
+    /// and holds each image of it, when `f` is not equal to `o`.
+    fn inside_equal(&self, o: &At, f: &At) -> Option<At> {
+        if self.equal(o, f) {
+            return None;
+        }
+        let (nfile, n) = f;
+        let els = &self.new_els[nfile];
+        let end = els.list[*n].hi;
+        (*n + 1..els.list.len())
+            .take_while(|k| els.list[*k].lo < end)
+            .map(|k| (nfile.clone(), k))
+            .find(|d| self.equal(o, d) && self.source_of(d).as_ref() == Some(o))
+    }
+
     /// The smallest old node that holds each old token of new node `f` with the carry of its
     /// first old token (a declaration that a move takes and a body that a different move puts
     /// into it come from the declaration).
@@ -196,14 +219,16 @@ impl Pairs {
 
     /// The same code at a different place: an element of a removed unit and an element of an
     /// added unit with equal tokens, under two parents that do not pair. Only an element that
-    /// stands by itself can be such code: an item, or a run of whole statements with
-    /// [`MOVED_RUN_TOKENS`] tokens or more. A part of a head (a parameter, a generic, an
+    /// stands by itself can be such code: a run of whole items or of whole statements with
+    /// [`MOVED_RUN_TOKENS`] tokens of Rust or more (`::` is one token). A part of a head (a parameter, a generic, an
     /// attribute, a `use` leaf) and an expression inside a statement never are. A group (old
     /// elements that one statement replaces with new elements) counts on each side, so a run
-    /// of statements that goes into a new block is such code (a `wrap` says it).
+    /// of statements that goes into a new block is such code (a `wrap` says it). A changed
+    /// unit counts too: one statement that goes into a new block under a pair of statements
+    /// is such code, at each size, when the statement of the unit writes it again.
     pub(crate) fn moved_inside(&mut self) {
-        let olds = self.below_units(&[Kind::Removed, Kind::Group], true);
-        let news = self.below_units(&[Kind::Added, Kind::Group], false);
+        let olds = self.below_units(&[Kind::Removed, Kind::Group, Kind::Changed], true);
+        let news = self.below_units(&[Kind::Added, Kind::Group, Kind::Changed], false);
         let known: BTreeSet<usize> = self.coarse.iter().map(|coarse| coarse.stmt).collect();
         let hits = news.iter().fold(Vec::new(), |hits, (n, stmt)| self.hit(&olds, (&news, n, *stmt), hits));
         self.small = hits.iter().filter(|(stmt, _)| *stmt == SMALL).map(|(_, pair)| pair.clone()).collect();
@@ -252,8 +277,8 @@ impl Pairs {
     }
 
     /// The hits with the pairs that start at new element `n`, when `n` is no part of a hit:
-    /// an item with an equal removed item, or the longest run of statements from `n` that
-    /// equals a run of removed statements. A pair across parents needs [`MOVED_RUN_TOKENS`]
+    /// the longest run of items or of statements from `n` that equals a run of removed ones
+    /// of the same class. A pair across parents needs [`MOVED_RUN_TOKENS`]
     /// tokens (also an item: a `use` line or a `mod m;` occurs by chance) and a one-to-one
     /// partner: each of its two elements has equal tokens with no other element of the
     /// other side. A new element that holds an old token has its partner by a statement (a
@@ -283,19 +308,25 @@ impl Pairs {
         let runs = candidates.map(|o| {
             let step = |pair: &(At, At)| {
                 let next = (self.sibling(&pair.0, true)?, self.sibling(&pair.1, false)?);
-                (olds.contains_key(&next.0) && news.get(&next.1) == Some(&stmt) && class == Stand::Stmt && self.equal(&next.0, &next.1))
-                    .then_some(next)
+                (olds.contains_key(&next.0) && news.get(&next.1) == Some(&stmt) && old_fits(&next.0, &next.1)).then_some(next)
             };
             std::iter::successors(Some((o.clone(), n.clone())), step).collect::<Vec<(At, At)>>()
         });
         // Of equal runs, the one that the same statement removes, else the one in an item of
         // the same name: an equal line of a different function is no partner.
         let best = runs.max_by_key(|run| (run.len(), self.near(&run[0].0, n, stmt))).unwrap_or_default();
+        // A token of Rust is one count: the characters of one operator (`::`) are one token.
         let tokens: usize = best
             .iter()
-            .map(|(_, (file, i))| self.new_els[file].list[*i].hi - self.new_els[file].list[*i].lo)
+            .map(|(_, (file, i))| {
+                let el = &self.new_els[file].list[*i];
+                self.map.new[file].tokens.toks[el.lo..el.hi].iter().filter(|tok| !tok.joined).count()
+            })
             .sum();
-        if tokens >= MOVED_RUN_TOKENS && best.iter().all(one_to_one) {
+        // Code that one statement removes and writes again with equal tokens is no chance: the
+        // statement pairs more code than what changes, at each size.
+        let own = !best.is_empty() && best.iter().all(|(o, _)| olds.get(o) == Some(&stmt));
+        if (tokens >= MOVED_RUN_TOKENS || own) && best.iter().all(one_to_one) {
             hits.extend(best.into_iter().map(|pair| (stmt, pair)));
         } else if tokens < MOVED_RUN_TOKENS {
             hits.extend(best.into_iter().map(|pair| (SMALL, pair)));

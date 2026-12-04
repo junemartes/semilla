@@ -28,10 +28,10 @@ form only when its check accepts that form; else it names the kind of statement 
 
 - Keep equal code with a hole, also at a new depth: `rewrite { { let g = $e; $..b } } => { let g = $e; $..b }`.
 - A swap, an item that leaves its file or goes into a new item, and equal removed and added
-  items or statement runs (10 tokens or more, one equal partner on each side, not code that a
+  item or statement runs (10 Rust tokens or more, one equal partner on each side, not code that a
   statement carries) under other parents are a `move`; a run that goes into a new block is a
-  `wrap`; the body of a removed fn at its call is an `inline`. An equal `///` line is layout.
-  `check` counts smaller equal elements that are removed and added: say `move` where they moved.
+  `wrap` (also one statement: a `replace` that writes it again is coarse); the body of a removed fn at its call is an `inline`. An equal `///` line is layout.
+  Smaller equal code under two statements is a note: say `move`, or edit inside an element that stays.
 
 ## The statements
 
@@ -59,7 +59,7 @@ step "Why the change is made." {                 // a step holds statements for 
     inline fn sum in file "src/a.rs" into { sum(v) } { inner }   // the body of old fn sum at the call
     inline let a                                 // `let a = E; f(a);` becomes `f(E);` (one use)
     rename old_name => new_name   rename fn x => y   // each name token; with a kind: the tokens that can name it
-    text "20 bits" => "26 bits"     // a part of each comment and doc; "\n" is a line end (no marker in TO)
+    text "20 bits" => "26 bits"     // a part of each comment, doc, string literal; "\n" is a line end
     doc fn level   doc variant A   doc field f   doc file "P"   // the doc lines (`//!` of a file) as in the new tree
     comment "part of the old text" => "// the new text"       // a whole comment; "" removes it
     move comment "part" to before { fn b … }    // the one plain comment that holds it, whole
@@ -120,14 +120,14 @@ file "Cargo.toml" changed   file "a/G.md" => "b/G.md" changed   folder "a" => "b
 ## Comments, docs, and attributes
 
 - The attributes, the doc comments, and the plain comments directly above a node belong to
-  it; so do a comment at the end of its line and its `,`. `remove`, `move`, `add`, and an anchor
+  it (`add { Busy }` takes them); so do a comment at the end of its line and its `,`. `remove`, `move`, `add`, and an anchor
   take them; no other statement writes them. A plain comment above the first attribute is not its part.
-- An attribute is a node of its own: `add { #[must_use] }`, `remove { #[inline] }`. An attribute
-  added before a second attribute goes under the comment of it when the new tree has it so.
+- An attribute is a node of its own (`add { #[must_use] }`, `remove { #[inline] }`), a part of the element after it (no `,`); added before a second attribute, it goes under the comment of it when the new tree has it so.
 - `replace` and `rewrite` keep the docs and comments above their site, up to the first comment
-  of OLD. A `replace` whose NEW is read from the new tree (`…`) takes the new comments.
-- A plain comment counts by its text and by its place. A run of `//` lines is one comment; a
-  `//` inside `{ }` runs to the line end: put the `}` of `{ /// doc` on the next line.
+  of OLD. A `replace` whose NEW is read from the new tree (`…`) takes the new comments; its holes
+  stay old code. A comment above a `wrap` site stays above the new node unless OLD or the new tree has it inside;
+  an anchor on wrapped code names the place outside the new block (new code inside it goes in the NEW of the `wrap`).
+- A plain comment counts by its text and by its place. A run of `//` lines is one comment; a `//` inside `{ }` runs to the line end: put the `}` of `{ /// doc` on the next line.
 
 ## Composition
 
@@ -145,6 +145,6 @@ file "Cargo.toml" changed   file "a/G.md" => "b/G.md" changed   folder "a" => "b
 - A new statement in the body that an extract fills in a new impl: `add { S } after { OLD }`.
 
 ## How to read `check`
-
 - `statement 6 … add: FALSE: the node of new line 40 is at a wrong place: …`; "no effect at": a site is gone.
-- "fits N sites": add tokens or narrow the scope. "DIFFERS": the result is not the new tree.
+  "fits N sites": add tokens or narrow the scope. "DIFFERS": the result is not the new tree.
+- "the run is split at new line N": a new node lies inside the moved run there; move each part.

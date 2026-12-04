@@ -32,6 +32,14 @@ impl View {
         }
         .run();
         assert!(checked.accepted, "{}", checked.text);
+        crate::tests_named::Named { checked: &checked }.images_one_to_one();
+        crate::tests_named::Viewed {
+            old: &old,
+            new: &new,
+            text: self.intent,
+            checked: &checked,
+        }
+        .each_changed_line_prints();
         let pairs = checked.pairs.as_ref().unwrap_or_else(|| panic!("{}", checked.text));
         Review {
             pairs,
@@ -120,12 +128,12 @@ step "The feature `std` gets the name `use_std`: a user that names `std` must ch
 "#,
 };
 
-const PA_VIEW: &str = r#"review: 2 files; 3 statements (add 1, file changed 1, wrap 1); lines: new 10, removed 0, changed -2 +2, moved 0, copied 0
+const PA_VIEW: &str = r#"review: 2 files; 3 statements (add 1, file changed 1, wrap 1); lines: new 10, removed 0, changed -2 +2, moved 3, copied 0
 flags: none
 
 contents:
 step "The total skips the loop for an empty slice, and a new public function `mean` divides the total by the count of values."
-  [1] wrap { for x in xs { sum += x; } } => { if !xs.is_empty() { … } }  (new 2)
+  [1] wrap { for x in xs { sum += x; } } => { if !xs.is_empty() { … } }  (new 2, moved 3)
   [2] add fn mean  (new 8)
 step "The feature `std` gets the name `use_std`: a user that names `std` must change."
   [3] "Cargo.toml" changed  (changed -2 +2)
@@ -137,7 +145,7 @@ step "The total skips the loop for an empty slice, and a new public function `me
           wrap { for x in xs { sum += x; } } => { if !xs.is_empty() { … } }
           + src/lib.rs:3-7 fn total
           +    3  if !xs.is_empty() {
-                 … 3 lines, kept from src/lib.rs:3-5 …
+                 … 3 lines, moved from src/lib.rs:3-5 …
           +    7  }
     [2] add fn mean // None for an empty slice
         + src/lib.rs:11-18 fn mean
@@ -401,13 +409,13 @@ step "side is also built for the tests; two crate-private helpers are new; a tes
 "#,
 };
 
-const PC_VIEW: &str = r#"review: 2 files; 6 statements (add 3, remove 1, rewrite 2); lines: new 9, removed 4, changed -2 +2, moved 0, copied 0
+const PC_VIEW: &str = r#"review: 2 files; 6 statements (add 3, remove 1, rewrite 2); lines: new 9, removed 4, changed -5 +5, moved 0, copied 0
 flags:
   [2] a `cfg` condition changes: #[cfg(feature = "std")] -> #[cfg(any(feature = "std", test))] on src/lib.rs fn side
 
 contents:
 step "Each `unwrap` gets a message with the name of its function."
-  [1] rewrite { $a.unwrap() } => { $a.expect(…) }  (changed -1 +1)
+  [1] rewrite { $a.unwrap() } => { $a.expect(…) }  (changed -4 +4)
 step "side is also built for the tests; two crate-private helpers are new; a test goes away."
   [2] rewrite { #[cfg(feature = "std")] } => { #[cfg(any(feature = "std", test))] }  (changed -1 +1)
   [3] add fn twice  (new 3)

@@ -83,6 +83,9 @@ pub(crate) struct Pairs {
     pending: (Vec<At>, Vec<At>),
     /// The statement of each old file that a file move or a folder move renames.
     file_moves: BTreeMap<String, usize>,
+    /// For each line of one side (`true`: old): the smallest unit whose side holds it whole,
+    /// and true when a statement removes or writes each of its tokens (see `pairlines.rs`).
+    pub(crate) own_lines: BTreeMap<(bool, String, usize), (usize, bool)>,
 }
 
 /// A pair of parents: the old file and parent, the new file and parent.
@@ -102,6 +105,7 @@ impl Pairs {
             small: Vec::new(),
             pending: (Vec::new(), Vec::new()),
             file_moves: file_moves.clone(),
+            own_lines: BTreeMap::new(),
         };
         let olds: Vec<String> = pairs.old_els.keys().cloned().collect();
         let news: Vec<String> = pairs.new_els.keys().cloned().collect();
@@ -120,10 +124,12 @@ impl Pairs {
         pairs.carried();
         pairs.moved_items();
         pairs.moved_inside();
+        pairs.moved_chains();
         pairs.name_statements();
         let mut records = std::mem::take(&mut pairs.records);
         records.sort_by_cached_key(|record| pairs.order(record));
         pairs.records = records;
+        pairs.own_lines = pairs.own_lines();
         pairs
     }
 
@@ -174,10 +180,10 @@ impl Pairs {
             .filter(|(_, b)| !unwrapped.iter().any(|(u, _)| u == b))
             .collect();
         for (a, d) in &wrapped {
-            self.held((ofile.clone(), olds[*a]), d.clone());
+            self.held_at_depth((ofile.clone(), olds[*a]), d.clone());
         }
         for (b, d) in &unwrapped {
-            self.held(d.clone(), (nfile.clone(), news[*b - olds.len()]));
+            self.held_at_depth(d.clone(), (nfile.clone(), news[*b - olds.len()]));
         }
         let mut label: Vec<usize> = (0..olds.len() + news.len()).collect();
         for (a, b) in &edges {
@@ -228,10 +234,10 @@ impl Pairs {
         label.iter_mut().filter(|l| **l == gone).for_each(|l| *l = keep);
     }
 
-    /// The element of the new tree inside new child `f` that is old element `o` with equal
-    /// tokens, when it lies deeper than `f`: new code wraps the old code (`if c { OLD }`). Each
-    /// image of `o` lies in that element; a token that the statement writes again around a
-    /// hole may be new. The new child is new code around it.
+    /// The element of the new tree inside new child `f` that is old element `o`, when it lies
+    /// deeper than `f`: new code wraps the old code (`if c { OLD }`). Each image of `o` lies in
+    /// that element; a token that the statement writes again around a hole may be new. The new
+    /// child is new code around it (see `depth.rs`).
     fn wrapped(&self, o: &At, f: &At) -> Option<At> {
         let el = &self.old_els[&o.0].list[o.1];
         let images: Vec<usize> = self.map.images[&o.0].0[el.lo..el.hi]
@@ -242,15 +248,16 @@ impl Pairs {
             .collect();
         let (first, news) = (images.first()?, &self.new_els[&f.0]);
         let holds = |d: usize| images.iter().all(|tok| news.list[d].lo <= *tok && *tok < news.list[d].hi);
-        std::iter::successors(news.child_at(*first, Some(f.1)).filter(|c| holds(*c)), |d| {
+        let chain: Vec<At> = std::iter::successors(news.child_at(*first, Some(f.1)).filter(|c| holds(*c)), |d| {
             news.child_at(*first, Some(*d)).filter(|c| holds(*c))
         })
         .map(|d| (f.0.clone(), d))
-        .find(|d| self.equal(o, d))
+        .collect();
+        self.depth_image(o, chain, true)
     }
 
-    /// The element of the old tree inside old child `o` that new child `f` is with equal
-    /// tokens, when it lies deeper than `o`: the code leaves its block (`{ let g = 1; RUN }`
+    /// The element of the old tree inside old child `o` that new child `f` is, when it lies
+    /// deeper than `o`: the code leaves its block (`{ let g = 1; RUN }`
     /// becomes `let g = 1; RUN`). Each old token of `f` comes from that element; a token that
     /// the statement writes again around a hole may be new.
     fn unwrapped(&self, o: &At, f: &At) -> Option<At> {
@@ -264,16 +271,17 @@ impl Pairs {
             .collect();
         let (first, olds) = (sources.first()?, &self.old_els[&o.0]);
         let holds = |d: usize| sources.iter().all(|tok| olds.list[d].lo <= *tok && *tok < olds.list[d].hi);
-        std::iter::successors(olds.child_at(*first, Some(o.1)).filter(|c| holds(*c)), |d| {
+        let chain: Vec<At> = std::iter::successors(olds.child_at(*first, Some(o.1)).filter(|c| holds(*c)), |d| {
             olds.child_at(*first, Some(*d)).filter(|c| holds(*c))
         })
         .map(|d| (o.0.clone(), d))
-        .find(|d| self.equal(d, f))
+        .collect();
+        self.depth_image(f, chain, false)
     }
 
     /// The record of an old element that a hole carries unchanged to a new element at a
     /// different depth: moved by the statement of the hole.
-    fn held(&mut self, o: At, f: At) {
+    pub(crate) fn held(&mut self, o: At, f: At) {
         let mut stmts = self.stmts_of(std::slice::from_ref(&o), std::slice::from_ref(&f));
         stmts.extend(self.hole_stmt(&o));
         self.records.push(Record::of(Kind::Moved, (vec![o], vec![f]), stmts));
@@ -299,11 +307,14 @@ impl Pairs {
             .any(|prov| matches!(prov, Prov::Old { file, index, .. } if file == ofile && a.lo <= *index && *index < a.hi))
     }
 
-    /// The children of new parent `np` that hold a token of old element `o`.
+    /// The children of new parent `np` that hold a token of old element `o`. A token is kept
+    /// when no statement carries it, or when the carry of new parent `np` carries it (it moves
+    /// with its parent).
     fn targets(&self, (ofile, o): (&String, usize), (nfile, np): (&String, Option<usize>)) -> BTreeSet<usize> {
         let el = &self.old_els[ofile].list[o];
         let images: Vec<&(String, usize)> = self.map.images[ofile].0[el.lo..el.hi].iter().flatten().collect();
-        let kept = |(file, tok): &&(String, usize)| matches!(self.map.toks[file].0[*tok], Prov::Old { carry: Carry::None, .. });
+        let parent = np.and_then(|p| self.carry(&(nfile.clone(), p))).filter(|carry| *carry != Carry::None);
+        let kept = |(file, tok): &&(String, usize)| matches!(self.map.toks[file].0[*tok], Prov::Old { carry, .. } if carry == Carry::None || Some(carry) == parent);
         let some_kept = images.iter().any(kept);
         let head_gone = self.map.images[ofile].0[el.lo].is_none();
         images
@@ -551,12 +562,20 @@ impl Pairs {
     }
 
     /// True if two elements have equal counted tokens: a `,` at the end of a list does not
-    /// count, as in the compare of the files. A pair that differs only there is kept.
+    /// count, as in the compare of the files. When the last token of either element is such a
+    /// `,` (a match arm that moves to the end of its list), the last `,` of the other element
+    /// does not count either. A pair that differs only there is kept.
     fn equal_counted(&self, (ofile, o): &At, (nfile, n): &At) -> bool {
         let (a, b) = (&self.old_els[ofile].list[*o], &self.new_els[nfile].list[*n]);
         let (sa, sb) = (&self.map.old[ofile], &self.map.new[nfile]);
-        let counted_a = (a.lo..a.hi).filter(|i| !sa.end_commas.contains(i)).map(|i| &sa.tokens.toks[i].text);
-        let counted_b = (b.lo..b.hi).filter(|j| !sb.end_commas.contains(j)).map(|j| &sb.tokens.toks[j].text);
+        let at_end = sa.end_commas.contains(&a.hi.saturating_sub(1)) || sb.end_commas.contains(&b.hi.saturating_sub(1));
+        let loose = |src: &crate::source::Source, i: usize, hi: usize| at_end && i + 1 == hi && src.tokens.toks[i].text == ",";
+        let counted_a = (a.lo..a.hi)
+            .filter(|i| !sa.end_commas.contains(i) && !loose(sa, *i, a.hi))
+            .map(|i| &sa.tokens.toks[i].text);
+        let counted_b = (b.lo..b.hi)
+            .filter(|j| !sb.end_commas.contains(j) && !loose(sb, *j, b.hi))
+            .map(|j| &sb.tokens.toks[j].text);
         counted_a.eq(counted_b)
     }
 
@@ -565,7 +584,12 @@ impl Pairs {
         let (ofile, nfile) = (&o.0, &f.0);
         let (a, b) = (&self.old_els[ofile].list[o.1], &self.new_els[nfile].list[f.1]);
         let made = self.map.toks[nfile].0[b.lo..b.hi].iter().any(|prov| matches!(prov, Prov::Made(_)));
-        let gone = self.map.deleters[ofile].0[a.lo..a.hi].iter().any(Option::is_some);
+        // A `,` that no statement removes is one that the compare does not count.
+        let toks = &self.map.old[ofile].tokens.toks;
+        let gone = self.map.deleters[ofile].0[a.lo..a.hi]
+            .iter()
+            .zip(&toks[a.lo..a.hi])
+            .any(|(stmt, tok)| stmt.is_some() && !(*stmt == Some(0) && tok.text == ","));
         let units = self.units_changed(o, f);
         !made && !gone && !units && self.equal_counted(o, f)
     }
@@ -587,7 +611,7 @@ impl Pairs {
     }
 
     /// True if the tokens of a pair outside its child elements differ.
-    fn own_change(&self, (ofile, o): &At, (nfile, n): &At) -> bool {
+    pub(crate) fn own_change(&self, (ofile, o): &At, (nfile, n): &At) -> bool {
         let (oe, ne) = (&self.old_els[ofile], &self.new_els[nfile]);
         let (a, b) = (&oe.list[*o], &ne.list[*n]);
         let (ta, tb) = (&self.map.old[ofile].tokens, &self.map.new[nfile].tokens);

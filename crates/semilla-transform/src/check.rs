@@ -132,6 +132,29 @@ impl FileDiff {
             )
         };
         let near = |units: &[Unit], side: &str| show(units.get(at), side);
+        // A comment with an equal text at a different place: the answer names the code after it
+        // on each side (inside or outside a new node).
+        let after = |src: &Source, unit: &Unit| {
+            let i = src.tokens.index_at(unit.3.1);
+            let code = src.tokens.short(i, (i + 4).min(src.tokens.toks.len()), 8);
+            if code.is_empty() {
+                "the end of the file".to_string()
+            } else {
+                format!("`{code}`")
+            }
+        };
+        if let (Some(x), Some(y)) = (a.get(at), b.get(at))
+            && x.1 == y.1
+        {
+            return Some(format!(
+                "the tokens are equal, a plain comment differs by its place: the new tree has `{}` (new line {}) before {}; the result has it before {} (result line {}); a comment above a node stays at its place unless the OLD of a statement names it",
+                FileDiff::cut(&y.1),
+                y.2,
+                after(new, y),
+                after(result, x),
+                x.2
+            ));
+        }
         Some(if extra_in_result {
             format!(
                 "the tokens are equal, a plain comment differs: the result has {} and the new tree does not",

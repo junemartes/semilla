@@ -156,8 +156,8 @@ step "Move the methods of Cart into the new trait Basket, with tax and price."
       +   31          match self.items.first() {
       +   32              Some(n) => price(*n),
       +   33              None => 0,
-          34          }
-      +   35      }
+      +   34          }
+          35      }
           36  
       -   26      pub fn last(&self) -> u32 {
       -   27          self.items.last().copied().unwrap_or(0)

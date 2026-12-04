@@ -13,23 +13,41 @@ const ALIGN_LIMIT: usize = 4_000_000;
 /// One line of the view.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Line {
-    /// A sign (` `, `-`, `+`), a line number, and the text.
-    Code(char, usize, String),
+    /// A sign (` `, `-`, `+`), the file and the number of the line, and the text. A `-` line
+    /// is a line of the old tree, each other line a line of the new tree.
+    Code(char, Spot, String),
     /// A note in place of lines.
     Note(String),
+    /// A note in place of lines that the view counts with a sign: the lines of new or removed
+    /// code above a limit, and the lines of a table of literals.
+    Fold(String, Vec<(char, Spot)>),
 }
 
-/// Two runs of lines, each with the number of its first line.
+/// The file and the number of a line.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct Spot {
+    pub(crate) file: String,
+    pub(crate) line: usize,
+}
+
+/// Two runs of lines, each with its file and the number of its first line.
 pub(crate) struct LineDiff<'a> {
     pub(crate) old: (&'a [String], usize),
     pub(crate) new: (&'a [String], usize),
+    pub(crate) files: (&'a str, &'a str),
 }
 
 impl LineDiff<'_> {
     /// The changed lines, each with at most `CONTEXT` kept lines around it. Lines are equal
     /// when their texts are equal without the spaces at the start and at the end.
     pub(crate) fn hunks(&self) -> Vec<Line> {
-        let ops = self.ops();
+        self.hunks_by(|_, _| true)
+    }
+
+    /// The hunks, where two lines with equal texts are kept only when `same` holds for their
+    /// numbers (the old line and the new line).
+    pub(crate) fn hunks_by(&self, same: impl Fn(usize, usize) -> bool) -> Vec<Line> {
+        let ops = self.ops_by(same);
         let changed: Vec<usize> = ops.iter().enumerate().filter(|(_, op)| op.0 != ' ').map(|(k, _)| k).collect();
         let near = |k: usize| {
             let at = changed.partition_point(|c| *c + CONTEXT < k);
@@ -42,27 +60,35 @@ impl LineDiff<'_> {
             .flat_map(|(n, k)| {
                 let gap = n > 0 && shown[n - 1] + 1 < *k;
                 let (sign, number, text) = &ops[*k];
+                let file = if *sign == '-' { self.files.0 } else { self.files.1 };
+                let spot = Spot {
+                    file: file.to_string(),
+                    line: *number,
+                };
                 gap.then(|| Line::Note("…".to_string()))
                     .into_iter()
-                    .chain(std::iter::once(Line::Code(*sign, *number, (*text).to_string())))
+                    .chain(std::iter::once(Line::Code(*sign, spot, (*text).to_string())))
             })
             .collect()
     }
 
     /// Each line as kept (` `), removed (`-`), or added (`+`), with its line number, in the
-    /// order of a unified diff.
-    fn ops(&self) -> Vec<(char, usize, &str)> {
+    /// order of a unified diff. Two lines with equal texts are kept only when `same` holds for
+    /// their numbers.
+    pub(crate) fn ops_by(&self, same: impl Fn(usize, usize) -> bool) -> Vec<(char, usize, &str)> {
         let ((a, a0), (b, b0)) = (self.old, self.new);
-        let eq = |x: &String, y: &String| x.trim() == y.trim();
-        let head = a.iter().zip(b).take_while(|(x, y)| eq(x, y)).count();
-        let tail = a[head..].iter().rev().zip(b[head..].iter().rev()).take_while(|(x, y)| eq(x, y)).count();
+        let eq = |i: usize, j: usize| a[i].trim() == b[j].trim() && same(a0 + i, b0 + j);
+        let head = (0..a.len().min(b.len())).take_while(|k| eq(*k, *k)).count();
+        let tail = (1..=(a.len() - head).min(b.len() - head))
+            .take_while(|k| eq(a.len() - k, b.len() - k))
+            .count();
         let (mid_a, mid_b) = (&a[head..a.len() - tail], &b[head..b.len() - tail]);
         let matched = if mid_a.len() * mid_b.len() <= ALIGN_LIMIT {
             Lcs {
                 k: mid_a.len(),
                 m: mid_b.len(),
             }
-            .run(|i, j| eq(&mid_a[i], &mid_b[j]))
+            .run(|i, j| eq(head + i, head + j))
         } else {
             Vec::new()
         };
@@ -103,11 +129,11 @@ impl Line {
         let text: String = lines
             .iter()
             .map(|line| match line {
-                Line::Code(sign, number, text) => {
+                Line::Code(sign, spot, text) => {
                     let code = text.get(margin..).unwrap_or(text.trim_start()).trim_end();
-                    format!("{pad}{sign}{number:>5}  {code}\n")
+                    format!("{pad}{sign}{:>5}  {code}\n", spot.line)
                 }
-                Line::Note(note) => format!("{pad}       {note}\n"),
+                Line::Note(note) | Line::Fold(note, ..) => format!("{pad}       {note}\n"),
             })
             .collect();
         out.push_str(&text);
@@ -116,5 +142,26 @@ impl Line {
     /// True if the line is a removed or an added line of code.
     pub(crate) fn is_change(&self, sign: char) -> bool {
         matches!(self, Line::Code(s, _, _) if *s == sign)
+    }
+
+    /// A line of code of the new or the old side of a file.
+    pub(crate) fn code(sign: char, file: &str, line: usize, text: String) -> Line {
+        Line::Code(
+            sign,
+            Spot {
+                file: file.to_string(),
+                line,
+            },
+            text,
+        )
+    }
+
+    /// The lines that this line prints or counts with a sign other than ` `.
+    pub(crate) fn signed(&self) -> Vec<(char, &Spot)> {
+        match self {
+            Line::Code(sign, spot, _) if *sign != ' ' => vec![(*sign, spot)],
+            Line::Fold(_, spots) => spots.iter().map(|(sign, spot)| (*sign, spot)).collect(),
+            _ => Vec::new(),
+        }
     }
 }

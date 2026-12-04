@@ -190,13 +190,13 @@ fn a_run_of_statements_that_goes_into_a_new_block_is_coarse_with_a_wrap() {
     case("in fn f { replace { v.push(1); v.push(2); v.sort(); } => { if c { v.push(1); v.push(2); v.sort(); } } }")
         .not_equal("a finer form (the check accepts it in place of this statement):\n        wrap { v.push(1) … v.sort(); } => { if c { … } }\n");
     case("in fn f { wrap { v.push(1); v.push(2); v.sort(); } => { if c { … } } }").equal();
-    // Control: a run of fewer than 10 tokens is no same code at a different place.
+    // A statement of fewer than 10 tokens that the same statement writes again is coarse too.
     Case {
         old: "fn f(c: bool, v: &mut Vec<u8>) {\n    v.sort();\n}\n",
         new: "fn f(c: bool, v: &mut Vec<u8>) {\n    if c {\n        v.sort();\n    }\n}\n",
         intent: "in fn f { replace { v.sort(); } => { if c { v.sort(); } } }",
     }
-    .equal();
+    .not_equal("wrap { v.sort(); } => { if c { … } }");
 }
 
 #[test]

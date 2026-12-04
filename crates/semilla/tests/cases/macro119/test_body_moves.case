@@ -79,15 +79,15 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
 review view:
-review: 1 files; 6 statements (add 2, comment 1, replace 3); lines: new 1, removed 0, changed -3 +5, moved 0, copied 0
+review: 1 files; 6 statements (add 2, comment 1, replace 3); lines: new 0, removed 0, changed -4 +7, moved 0, copied 0
 flags: none
 
 contents:
 step "The helper keeps the value in a let, and the test multiplies by 3."
   [1] replace { use super::two; } => { use super::*; }  (changed -1 +1)
   [2] comment "A helper." => "// A helper that calls `two`."  (no own lines)
-  [3] add { #[allow(dead_code)] }  (new 1)
-  [4] replace { two() } => { let value = two(); value }  (changed -1 +2)
+  [3] add { #[allow(dead_code)] }  (changed -2 +4)
+  [4] replace { two() } => { let value = two(); value }  (see [3])
   [5] add comment "// The product of the helper." before { assert_eq!(helper() * 2, 4) …  (no own lines)
   [6] replace { helper() * 2, 4 } => { helper() * 3, 6 }  (changed -1 +2)
 
@@ -98,14 +98,19 @@ step "The helper keeps the value in a let, and the test multiplies by 3."
       +    7  use super::*;
   [2] comment "A helper." => "// A helper that calls `two`."
   [3] add { #[allow(dead_code)] }
-      + src/lib.rs:10 mod tests > fn helper
+      by [3], [4]
+      src/lib.rs:9-12 -> 9-14 mod tests > fn helper
+      -    9  // A helper.
+      +    9  // A helper that calls `two`.
       +   10  #[allow(dead_code)]
+          11  fn helper() -> u32 {
+      -   11      two()
+      +   12      let value = two();
+      +   13      value
+          14  }
   in fn helper
     [4] replace { two() } => { let value = two(); value }
-        src/lib.rs:11 -> 12-13 mod tests > fn helper
-        -   11  two()
-        +   12  let value = two();
-        +   13  value
+        see [3]: src/lib.rs:9-14
   [5] add comment "// The product of the helper." before { assert_eq!(helper() * 2, 4); }
   [6] replace { helper() * 2, 4 } => { helper() * 3, 6 }
       src/lib.rs:16 -> 18-19 mod tests > fn first
@@ -120,14 +125,14 @@ Each compare result holds for the checked configurations.
 step 0  "the change"
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
   result: EQUAL: 6 statements, 0 false; 0 errors of the intent file; 0 files differ
-  review: 1 files; 6 statements (add 2, comment 1, replace 3); lines: new 1, removed 0, changed -3 +5, moved 0, copied 0
+  review: 1 files; 6 statements (add 2, comment 1, replace 3); lines: new 0, removed 0, changed -4 +7, moved 0, copied 0
   flags: none
   contents:
   step "The helper keeps the value in a let, and the test multiplies by 3."
     [1] replace { use super::two; } => { use super::*; }  (changed -1 +1)
     [2] comment "A helper." => "// A helper that calls `two`."  (no own lines)
-    [3] add { #[allow(dead_code)] }  (new 1)
-    [4] replace { two() } => { let value = two(); value }  (changed -1 +2)
+    [3] add { #[allow(dead_code)] }  (changed -2 +4)
+    [4] replace { two() } => { let value = two(); value }  (see [3])
     [5] add comment "// The product of the helper." before { assert_eq!(helper() * 2, 4) …  (no own lines)
     [6] replace { helper() * 2, 4 } => { helper() * 3, 6 }  (changed -1 +2)
   remaining diff: 0 hunk(s), 0 of 11 changed line(s) with no statement (an accepted tree intent file states each changed line)

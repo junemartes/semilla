@@ -25,7 +25,7 @@ fn part(a: u32, b: u32) -> u32 {
 === new .semilla/intent/step.intent
 step "Extract the part and add a branch." {
     move { a * 3 + b } => { part(a, b) } to fn part after { pub fn total … }
-    replace { s + 1 } => { if s > 9 { s + 2 } else { s + 1 } }
+    wrap { s + 1 } => { if s > 9 { s + 2 } else { … } }
 }
 === expected
 exit: 0
@@ -34,19 +34,18 @@ build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
   result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
-  measure: changed one to one 2 (own tokens 1); groups 1 (1 to 1); added 3; removed 0; moved 1; copied 0
-  changed lines by unit: added 2, group 2, one to one 1; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
-  1 small elements are removed and added with equal tokens; say `move` where the code moved
+  measure: changed one to one 2 (own tokens 1); groups 0; added 5; removed 0; moved 2; copied 0
+  changed lines by unit: added 3, one to one 1; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
   note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
 review view:
-review: 1 files; 2 statements (move 1, replace 1); lines: new 2, removed 0, changed -2 +2, moved 0, copied 0
+review: 1 files; 2 statements (move 1, wrap 1); lines: new 2, removed 0, changed -2 +3, moved 0, copied 0
 flags: none
 
 contents:
 step "Extract the part and add a branch."
-  [1] move { a * 3 + b } => { part(a, b) } to fn part after { pub fn total … }  (new 2, changed -1 +1)
-  [2] replace { s + 1 } => { if s > 9 { s + 2 } else { s + 1 } }  (changed -1 +1)
+  [1] move { a * 3 + b } => { part(a, b) } to fn part after { pub fn total … }  (new 2, changed -1 +2)
+  [2] wrap { s + 1 } => { if s > 9 { s + 2 } else { … } }  (changed -1 +1)
 
 step "Extract the part and add a branch."
   [1] move { a * 3 + b } => { part(a, b) } to fn part after { pub fn total … }
@@ -55,10 +54,12 @@ step "Extract the part and add a branch."
       +    2  let s = part(a, b);
       + src/lib.rs:6-8 fn part
       +    6  fn part(a: u32, b: u32) -> u32 {
-             … 1 line, moved from src/lib.rs:2-2; now inside a new function at src/lib.rs:6 …
+             … changed on the way, from src/lib.rs:2 fn total …
+      +    7      a * 3 + b
       +    8  }
-  [2] replace { s + 1 } => { if s > 9 { s + 2 } else { s + 1 } }
-      src/lib.rs:3 -> 3 fn total
+  [2] wrap { s + 1 } => { if s > 9 { s + 2 } else { … } }
+      + src/lib.rs:3 fn total
+             … changed on the way, from src/lib.rs:3 fn total …
       -    3  s + 1
       +    3  if s > 9 { s + 2 } else { s + 1 }
 === command semilla verify
@@ -69,12 +70,12 @@ Each compare result holds for the checked configurations.
 step 0  "the change"
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
   result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
-  review: 1 files; 2 statements (move 1, replace 1); lines: new 2, removed 0, changed -2 +2, moved 0, copied 0
+  review: 1 files; 2 statements (move 1, wrap 1); lines: new 2, removed 0, changed -2 +3, moved 0, copied 0
   flags: none
   contents:
   step "Extract the part and add a branch."
-    [1] move { a * 3 + b } => { part(a, b) } to fn part after { pub fn total … }  (new 2, changed -1 +1)
-    [2] replace { s + 1 } => { if s > 9 { s + 2 } else { s + 1 } }  (changed -1 +1)
+    [1] move { a * 3 + b } => { part(a, b) } to fn part after { pub fn total … }  (new 2, changed -1 +2)
+    [2] wrap { s + 1 } => { if s > 9 { s + 2 } else { … } }  (changed -1 +1)
   remaining diff: 0 hunk(s), 0 of 8 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 2 bodies: 0 with equal compiled code, 2 with a compiled difference

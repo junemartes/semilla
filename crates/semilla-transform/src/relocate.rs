@@ -91,10 +91,12 @@ impl Eval<'_> {
             .new_twin(target, (src, (found.site.lo, found.site.hi)))
             .or_else(|| self.inner_twin(id, (place, &found.site), target))
             .ok_or_else(|| {
-                format!(
-                    "the new tree has no node of the moved code in \"{}\"; state the place with `at end`, `after {{ … }}`, or `before {{ … }}`",
-                    target.new_file
-                )
+                self.split_run(target, (src, (found.site.lo, found.site.hi))).unwrap_or_else(|| {
+                    format!(
+                        "the new tree has no node of the moved code in \"{}\"; state the place with `at end`, `after {{ … }}`, or `before {{ … }}`",
+                        target.new_file
+                    )
+                })
             })?;
         let new_src = self.new_src(target).ok_or("the new tree has no such file")?;
         let (point, partner) = self.place_and_partner(target, new_src, twin)?;
@@ -135,7 +137,7 @@ impl Eval<'_> {
         let hole = hole.unwrap_or(whole);
         let lo = src.snap_start(found.site.lo, found.site.hi);
         let hi = src.snap_end(lo, found.site.hi);
-        let comma = src.in_comma_list(lo, hi).then_some(false);
+        let comma = src.in_comma_list(lo, hi).then_some(src.tokens.toks[hi - 1].text == ",");
         let cross = target.file != place.file;
         let (cut, moved) = if cross {
             (vec![Part::Export(hole.0, hole.1)], Part::Import(id))

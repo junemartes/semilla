@@ -4,8 +4,10 @@
 
 mod addsite;
 mod carried;
+mod chain;
 mod check;
 mod coarse;
+mod depth;
 mod docs;
 mod edits;
 mod elems;
@@ -13,6 +15,8 @@ mod eval;
 mod extract;
 mod filemoves;
 mod files;
+mod imagefate;
+mod imagemap;
 mod inlet;
 mod intent;
 mod into;
@@ -24,6 +28,7 @@ mod narrow;
 mod neighbors;
 mod nodes;
 mod ops;
+mod pairlines;
 mod pairlist;
 mod pairs;
 mod pairtext;
@@ -34,6 +39,7 @@ mod renames;
 mod review;
 mod scope;
 mod source;
+mod splitrun;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -44,6 +50,8 @@ mod tests_cover;
 mod tests_docs;
 #[cfg(test)]
 mod tests_forms;
+#[cfg(test)]
+mod tests_images;
 #[cfg(test)]
 mod tests_map;
 #[cfg(test)]
@@ -62,6 +70,18 @@ mod tests_pairs;
 mod tests_part10;
 #[cfg(test)]
 mod tests_part11;
+#[cfg(test)]
+mod tests_part12;
+#[cfg(test)]
+mod tests_part13;
+#[cfg(test)]
+mod tests_part13b;
+#[cfg(test)]
+mod tests_part14;
+#[cfg(test)]
+mod tests_part15;
+#[cfg(test)]
+mod tests_part16;
 #[cfg(test)]
 mod tests_part5b;
 #[cfg(test)]
@@ -104,6 +124,7 @@ mod tests_review2;
 mod tests_review3;
 mod texts;
 mod trace;
+mod viewcover;
 mod viewflags;
 mod viewfold;
 mod viewlines;
@@ -114,9 +135,12 @@ mod viewtext;
 mod viewunit;
 
 pub use files::Files;
+pub use imagemap::{Fate, Node, NodeKind, NodeMap, Origin};
 pub use mapping::{Inventoried, Mapping, Verdict};
+pub use pairlines::{LineKind, PairLine};
 pub use pairlist::{Pair, Place, Statement};
 pub use pairs::Kind as PairKind;
+pub use viewcover::{SideLine, ViewLines};
 
 /// The guide for a writer of an intent file in the tree form.
 pub const GUIDE: &str = include_str!("../GUIDE.md");

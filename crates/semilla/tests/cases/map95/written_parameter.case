@@ -40,12 +40,12 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
 review view:
-review: 1 files; 1 statements (move 1); lines: new 3, removed 0, changed -0 +0, moved 0, copied 0
+review: 1 files; 1 statements (move 1); lines: new 3, removed 0, changed -0 +0, moved 2, copied 0
 flags: none
 
 contents:
 step "Move the body into a helper."
-  [1] move { a = a.wrapping_add(1); a.wrapping_mul(2) } => { part(a) } to fn part  (new 3)
+  [1] move { a = a.wrapping_add(1); a.wrapping_mul(2) } => { part(a) } to fn part  (new 3, moved 2)
 
 step "Move the body into a helper."
   [1] move { a = a.wrapping_add(1); a.wrapping_mul(2) } => { part(a) } to fn part
@@ -63,11 +63,11 @@ Each compare result holds for the checked configurations.
 step 0  "the change"
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
   result: EQUAL: 1 statements, 0 false; 0 errors of the intent file; 0 files differ
-  review: 1 files; 1 statements (move 1); lines: new 3, removed 0, changed -0 +0, moved 0, copied 0
+  review: 1 files; 1 statements (move 1); lines: new 3, removed 0, changed -0 +0, moved 2, copied 0
   flags: none
   contents:
   step "Move the body into a helper."
-    [1] move { a = a.wrapping_add(1); a.wrapping_mul(2) } => { part(a) } to fn part  (new 3)
+    [1] move { a = a.wrapping_add(1); a.wrapping_mul(2) } => { part(a) } to fn part  (new 3, moved 2)
   remaining diff: 0 hunk(s), 0 of 4 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
     [1] 2 bodies: 0 with equal compiled code, 2 with a compiled difference

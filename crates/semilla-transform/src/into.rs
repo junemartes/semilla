@@ -85,10 +85,13 @@ impl Eval<'_> {
         });
         let target = target?;
         let named = into.last().map_or_else(String::new, ScopeName::text);
+        let split = || self.split_run(&target, (src, (found.site.lo, found.site.hi)));
         let (file, scope) = twin.ok_or_else(|| {
-            format!(
-                "the new tree has no node of the moved code in {named}: the moved code with the edits of its inner statements must be one node there"
-            )
+            split().unwrap_or_else(|| {
+                format!(
+                    "the new tree has no node of the moved code in {named}: the moved code with the edits of its inner statements must be one node there"
+                )
+            })
         })?;
         let new_src = self.new_src(&target).ok_or("the new tree has no such file")?;
         let lines = vec![

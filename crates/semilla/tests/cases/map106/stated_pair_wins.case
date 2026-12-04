@@ -36,7 +36,7 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   result: EQUAL: 3 statements, 0 false; 0 errors of the intent file; 0 files differ
   measure: changed one to one 1 (own tokens 1); groups 1 (1 to 1); added 1; removed 0; moved 0; copied 0
   changed lines by unit: added 3, group 2, one to one 2; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
-  1 small elements are removed and added with equal tokens; say `move` where the code moved
+  1 small elements are removed and added with equal tokens under two statements (a note); say `move` where the code moved, or a statement inside an old element that stays and changes
   note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
 review view:

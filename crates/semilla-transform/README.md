@@ -773,3 +773,223 @@ Worse, or lost:
   chain prints in the order of the statement (`fn h in impl { S } in mod m`). An `add` whose node
   lies inside a node that a different statement adds whole names the rule and its own node. A test
   parses each form in backticks of the answers of its cases.
+
+## Part 12
+
+- **A node at a different depth pairs with its true image.** Under a pair of parents, an old
+  child links to the new child that holds its images. When an element inside that new child
+  holds each image of the old child, the new child is new code around it (a `wrap`, a hole in a
+  new block, a move into a new item). The partner of the old child is the outermost such element
+  with equal tokens, else the deepest one when it has the same kind and starts with the image of
+  the first token of the old child (the head of the node goes with it). The pair is `moved` by the
+  statement of the hole, `and changed` when its tokens differ, and its children pair the same way.
+  Code that leaves its block is the same rule with the two sides swapped. A head that a statement
+  writes again gives no such partner, so the linked child stays the pair.
+- **The image map** (`Verdict::node_map`, `Verdict::image`, `Verdict::origin`, the command
+  `nodes`): a node is a function, a closure, a constant, a static, an impl, a module, or the body
+  of a function, a closure, a constant, or a static. Each old node that no statement removes has
+  exactly one image, the node that the statements make from it: a body is the body of the image of
+  its owner; a list element with a pair of one old and one new element has the new element; else
+  the image is the new node of the same kind at the image of its first token, else the smallest new
+  node of the same kind that holds each image of its tokens. A removed element and an element of a
+  group have the statements of their unit. A new node that is no image is a copy when a `copy`
+  carries its first token (its source is the old node of the same kind there), else it names the
+  statements that write or carry its tokens outside the images in it. A node of a file that the
+  check does not read is its own image when the two texts are equal. The property
+  (`NodeMap::one_to_one`, run on each accepted case of the tests): the image of a node has its
+  kind, no two nodes have one image, and a new node names an old node only when it is its image.
+- **The statements as data** (`Verdict::statements`): the number, the kind, the step, the scopes
+  of the entries around it (`file "P"`, `fn f in impl { S }`) from the outermost, the statement
+  whose inner statements hold it (`outer`), and the line.
+- **The lines of a pair as data** (`Verdict::pair_lines`): each line of the two sides of a pair as
+  kept, changed, added, or removed. The line diff of the view aligns the two sides; in each run of
+  lines that are not kept, the removed lines and the added lines pair in order as changed lines.
+- **A text in a string literal:** `text "A" => "B"` also changes each `A` in the text of a string
+  literal of its scope (the bytes between its first `"` and its last `"`, raw strings too), as it
+  does in a comment. A literal is one token: its element is the pair, `changed`, and the lines of
+  the pair show only the changed lines of the literal.
+- **The forms that exist** (no new rule): an anchor on an item with a visibility writes the
+  visibility (`after { pub(crate) fn snap_start … }`); the answer names the token that the pattern
+  leaves out. An expression that stays inside a new outer expression is a hole with a kind
+  (`replace { $x:expr + &c } => { ($x, c) }`) or a `wrap` (`wrap { a + &b } => { (…, c) }`): the
+  tokens of the hole stay old tokens; an expression is no list element, so the pair is its
+  statement. Two nested conditions that merge are one `replace` with holes:
+  `replace { if $j { if let $p = $e { $..b } $r } } => { if let (true, $p) = ($j, $e) { $..b $r } }`;
+  each statement of `B` is `moved` one level up by it, and `return;` (the hole `$r`) is `kept`.
+- **A rename and a move out of its scope:** an edit applies to the old text of each site in its
+  scope, also inside code that a different statement moves (a moved node is a hole). So
+  `in fn f { rename n => m }` also renames `n` in a statement that a `move` takes out of `f`, and
+  the result differs when the new tree keeps `n` there. A limit by statement
+  (`except in { PATTERN }` on a `rename`) is not built.
+- **A moved run that a new node splits:** when the new tree has the first and the last element of
+  a moved run in one list with a different element between them, the answer is "the run is split
+  at new line N (`…`): each part needs its own `move`".
+
+## Part 13
+
+- **One image for each new node.** The rules of the image map give each old node that is no
+  body a claim on a new node: the node at the image of its first token (the head), else the
+  new element of the pair of its list element, else the smallest node that holds each image of
+  its tokens. An element of a group has no claim. When old nodes claim one new node, the
+  stronger rule wins (head, then pair, then hold); of two claims by one rule, the old node at
+  the nesting depth of the new node wins (the count of its ancestors of its own kind). Each other
+  claimer has no image: the statements that remove its tokens remove it. So when a statement
+  removes the inner of two nested closures (`|a, b| { call(a, b).map(|x| Wrap { x }) }` to
+  `|a, b| { call(a, b).map(Wrap::new) }`), the outer closure keeps the new closure, and the inner
+  one is removed; when a statement removes the outer one (`|a| { |x| x + 1 }` to `|x| x + 1`),
+  the inner one keeps it by its head. The same holds for a function in a function and a module
+  in a module. A body follows its owner.
+- **An inlined function** (`Fate::Inlined { into, statement }`): a function whose body text is a
+  hole of an edit outside the function has no image. Its body goes into `into`, the smallest new
+  node with a body (a function, a closure, a constant, a static) that holds each image of the
+  tokens of its body; `statement` is the statement of that edit. Its body has the same fate.
+- **An extracted function** (`Origin::Extracted { from, statement }`): a new node that is no
+  image, whose first token a statement writes, and which holds old tokens that the same
+  statement moves, comes from `from`, the smallest old node with a body that holds the first
+  of those tokens. Its body has the same origin. A function that `add fn` makes and a `move`
+  fills is `Added` by the two statements.
+- **A copy** (`Origin::Copy { source, statement }`) is unchanged: a new node whose first token a
+  `copy` carries comes from the old node of the same kind there.
+- The property of the test harness also asks that the node of an inline is a new node and the
+  source of an extract is an old node.
+- **The separators of a moved or removed element.** A `,` is a separator of a list when it is a
+  child of the list node; a match arm ends with its own `,`. The text that a `move` takes is the
+  element with its own `,`; the delete takes the separator after it. In a token tree (the input
+  of a macro or an attribute), where a `,` at the end counts in the compare, the last element
+  with no `,` after it takes the separator before it, so the list keeps no `,` at its end
+  (`move { Debug } to before { Clone }` in `derive(Clone, Debug)`, and `remove { Debug }`). At the
+  place of the element, a `,` goes before it unless the old token before is a `,`, an open
+  bracket, or the end of a match arm whose body is a block; a `,` goes after it unless it ends
+  with its own `,` or the next old token is a `,` or a close bracket; at the end of a list with
+  an end `,`, a `,` goes after it, so the list keeps its end `,`. A pair of two elements that
+  differ only by a last `,` that one side has at the end of its list is kept.
+- **One equal statement in a new block is coarse.** A unit of one statement (old elements that
+  it removes and new elements that it writes, also under a pair of changed elements) is coarse
+  when an old statement, item, or block tail of it and a new one of it have equal tokens: the
+  statement pairs more code than what changes. Code that one statement removes and writes
+  again is no chance, so this has no size limit; the limit of 10 tokens stays
+  for equal code under two statements. So `replace { v.push(1); } => { if w > 0 { v.push(1); } }`
+  is coarse with the finer form `wrap { v.push(1); } => { if w > 0 { … } }`, and the reverse
+  edit is coarse with the form `rewrite { if w > 0 { $s } } => { $s }`. A statement that changes
+  inside the new block is no equal node, so its `replace` is right.
+
+## Part 14
+
+- **A hole in a NEW text with a run `…` keeps its old code.** A NEW text with a run `…` is read
+  from the new tree. A hole `$x` of the OLD side in that text stays the old text of its
+  binding: the hole states kept code, so its tokens are old tokens, and it is never the equal
+  element of a coarse answer. The text of the new tree around the holes is new text. When the
+  probe with a run in place of each hole fits a different site of the new tree, the whole text
+  is new text.
+- **The size of equal code under two statements counts tokens of Rust.** The characters of one
+  operator (`::`, `->`, `+=`) are one token. So `use dep::{A, B};` has 9 tokens: when one
+  statement removes it and a different statement adds it, it is a note ("small elements …
+  under two statements (a note)"), not a coarse answer. A run of whole items of one list counts
+  as one piece of code, as a run of whole statements does. Code that one statement removes and
+  writes again stays coarse at each size.
+- **A comment above a wrapped node.** A plain comment above the code that a `wrap` takes has
+  two places: above the new outer node, or inside it above the wrapped code. It goes inside
+  when the OLD of the `wrap` names the comment or when the new tree has a plain comment there;
+  else it stays above the new outer node (it is a part of the place). The docs and the
+  attributes of the node go with the node.
+- **A comment at a different place:** when the result and the new tree have a plain comment
+  with equal text at different places, the answer names the code after it on each side.
+- **The file moves of a step apply together.** The `file "A" => "B"` and `folder` statements
+  of an intent file are one set of path changes on the old tree: each old path gives its text,
+  then each new path takes it. So a swap of two paths (`file "src/a.rs" => "src/b.rs" { }` with
+  `file "src/b.rs" => "src/a.rs" { }`), a cycle of three paths, and two folders that swap work.
+- **An attribute is a part of the element after it.** An added run of tokens that is only
+  attributes and doc comments takes no separator of its list: in a match arm list
+  (`add { #[cfg(all())] }` before `1 => 2`) and in a token tree (`add { #[cfg(windows)] }
+  before { B = 2 }` in the input of a macro).
+- **The docs and the attributes of a list element belong to it.** A site that is the rest of a
+  list element after its docs and attributes (the name of a unit variant `Busy`) grows to the
+  whole element. So `add { Busy }` adds the variant with its docs and attributes, and
+  `remove { Busy }` removes them with its separator, as `remove { Busy, }` does.
+- **A part of a list element is no element.** The payload of a variant (`(char)` of
+  `Other(char)`) belongs to the element: `add { (char) }` is false, and the answer names the
+  element and the form `replace { OLD } => { Other(char) }`.
+- **A visibility is a part of the item head.** `add { pub } before { mod tools; }` puts `pub`
+  after the docs and the attributes of the item, before its first token.
+- **An insertion at the edge of wrapped code stays outside.** When an edit writes new code
+  around old code (a hole with the whole range of its edit: a `wrap`), an insertion at the
+  edge of that code stays outside the new node, as at the edge of a moved node, unless it is
+  an inner statement of the wrap. So `add comment "// SAFETY …" before { *p = 0; }` with
+  `wrap { *p = 0; } => { unsafe { … } }` puts the comment above the `unsafe` block. As an
+  inner statement of the `wrap`, the comment goes inside the block.
+- Not built: a node added between a comment and the node that the comment is above (the
+  comment stays at its place); the rule "the added node goes under the old comment when the
+  new tree has the comment above the added node" changes one real file, so it is not in.
+
+## Part 15
+
+- **The review view prints each changed line of the two trees** (the property of the view,
+  `viewcover.rs`, run on each accepted case of the tests; the command `lines OLD NEW FILE`, whose
+  last line is `view lines: complete (N old, M new)` or `view lines: missing: …`). The pairs that
+  vote on a line are the units of the view and the kept pairs. A line is changed by the smallest
+  voter whose side holds the whole line; a line that no voter holds whole is changed when a voter
+  that holds a part of it changes it. A line whose tokens a statement neither writes nor removes
+  (a `,` does not count) is kept at a different place. A plain comment line is kept when a
+  voter with two sides that holds it whole keeps it. The view prints each changed old line one
+  time with `-` and each changed new line one time with `+`, or counts it one time in a note of
+  new or removed code above the limit, in a table of literals, or in a row of "and N more
+  places" (the rows now count their lines in the head and the contents).
+- **The lines of a pair by the token map.** An old line and a new line with equal texts are kept
+  only when each old token of the new line comes from the old line, and each old token of the
+  old line that stays has its image on the new line (a copy needs only the first rule). So a
+  line of a moved pair is kept, changed, added, or removed by the statements only, never by an
+  equal text at a different place in the pair (`Verdict::pair_lines` and the view use this rule).
+- **A pair inside new or removed code that moves and whose lines change** (a `wrap` or a move
+  into a new block with an inner `replace`, an unwrap) shows its changed lines inside the new or
+  removed node: a note with its place on the other side, then its old and new lines. They count
+  as changed, not as new. A unit inside such a pair (a removed parameter of a moved function)
+  shows with it. When a side of that pair is also a side of a different pair (a part of an old
+  statement moves out of it), that pair shows the lines of that side.
+- **A changed line shows one time.** A changed line that a unit shows already is left out of a
+  later diff (an old line goes, a new line stays as a kept line); a `remove` whose lines show
+  under a different statement does not show them again.
+- **A plain comment of a pair outside its children** is a part of its own change: the pair is a
+  unit of the view (`comment "old" => "// new"` above an item shows its line).
+- **A unit lies inside removed code by its old side:** a pair that moves out of a removed node
+  (an unwrap) shows inside the removed node.
+- **A copy whose head a statement writes again** (`copy fn a to b { replace { fn a() … } => {
+  fn b() … } }`): the old node pairs with the equal node inside the new one; the new node is new
+  code around it.
+- **A run of attributes in a token tree takes no separator** also when it is removed
+  (`remove { #[cfg(unix)] }` in the input of a macro).
+
+## Part 16
+
+- **A node under a different chain of parent items moves.** The chain of parent items of an
+  element is the list of the items around it (a module, an impl, a trait, a function, each item
+  of the grammar), from the outermost. A pair has the same chain when the two lists have the
+  same length and each old item has the new item at the same index as its partner. Only such a
+  pair is kept. A pair with a different chain (a `wrap` into a new module, an unwrap of a
+  module, a move of its parent item) is `moved` by the statement that carries it (the move of
+  its first token, else the smallest edit with a hole that holds it), also when each token is
+  equal: its definition path changes. So `wrap { impl Tool … } => { mod ops { … } }` gives
+  `moved … fn a by 1` for each method, not `kept`. Code that a `wrap` takes into a new block of
+  one function is at a different depth, so it is `moved` (part 12), but the nodes inside it keep
+  their chain (the function) and stay `kept`.
+- **The view of such a unit.** Inside a moved pair with changed lines, the view prints one note
+  `… kept inside: N moved with it (LABELS), M lines …` and counts the lines as moved. A run of
+  old code inside new or removed code that a moved pair holds says `moved from` (`moved to`),
+  and its lines count as moved.
+- **One line of a diff.** For each line, the smallest unit whose side holds it whole decides it.
+  An old line and a new line are one line of a diff only when one unit holds both, when each
+  token of the two lines is written or removed by a statement (equal texts do not make them
+  one line) or when a unit is removed, added, or a group. So a `};` of a removed statement and
+  a `};` of an added statement inside a moved function print as `-` and `+`.
+- **A token that moves with its parent is kept for the links.** Under a pair of parents that a
+  move carries, an old child and a new child are linked by the tokens that the same move
+  carries, also when a statement writes the head of the child again (`replace { let t = $x; }
+  => { $x; }` in a function that moves to a different impl is a changed pair, not a removed and
+  an added statement).
+- **An anchor names a place of the old tree.** When an insertion has an anchor that holds the
+  whole old code that a different statement wraps, the insertion stays outside the new block
+  (`add { let d = dir + 1; } before { out.push(dir); }` with `wrap { out.push(dir); } => { if
+  d > 1 { … } }`). New code inside the new block is a part of the NEW text of the `wrap`
+  (`wrap { out.push(dir); } => { if c { … let d = dir + 1; } }`). An anchor inside a moved node
+  still goes with the node.
+- **The command `lines`** names, for the first missing line, the kinds of the pairs that vote on
+  it (the smallest pair that holds it whole first) and how many times the view prints it.

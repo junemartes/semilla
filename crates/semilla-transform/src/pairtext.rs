@@ -174,7 +174,7 @@ impl Measure {
             String::new()
         } + &if self.small > 0 {
             format!(
-                "{} small elements are removed and added with equal tokens; say `move` where the code moved\n",
+                "{} small elements are removed and added with equal tokens under two statements (a note); say `move` where the code moved, or a statement inside an old element that stays and changes\n",
                 self.small
             )
         } else {

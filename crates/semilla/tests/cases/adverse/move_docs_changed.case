@@ -63,14 +63,14 @@ base `<COMMIT>`: no Semilla check (no checked commit before it)
   note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
 review view:
-review: 2 files; 4 statements (comment 1, file move 1, text 2); lines: new 0, removed 0, changed -2 +2, moved 0, copied 0
+review: 2 files; 4 statements (comment 1, file move 1, text 2); lines: new 0, removed 0, changed -3 +3, moved 0, copied 0
 flags: none
 
 contents:
 step "Move the list module to `list/mod.rs` and change its docs and comments."
   [1] file "src/list.rs" => "src/list/mod.rs"  (no own lines)
     [2] text "Tools for lists." => "Tools for many lists."  (changed -1 +1)
-    [3] comment "A plain comment." => "// A changed comment."  (no own lines)
+    [3] comment "A plain comment." => "// A changed comment."  (changed -1 +1)
     [4] text "The larger one." => "The largest one."  (changed -1 +1)
 
 step "Move the list module to `list/mod.rs` and change its docs and comments."
@@ -80,6 +80,10 @@ step "Move the list module to `list/mod.rs` and change its docs and comments."
         -    1  //! Tools for lists.
         +    1  //! Tools for many lists.
     [3] comment "A plain comment." => "// A changed comment."
+        src/list.rs:4-5 item `use std::cmp: …` -> src/list/mod.rs:4-5 item `use std::cmp: …`
+        -    4  // A plain comment.
+        +    4  // A changed comment.
+             5  use std::cmp::max;
     [4] text "The larger one." => "The largest one."
         src/list.rs:10 fn larger -> src/list/mod.rs:10 fn larger
         -   10  /// The larger one.
@@ -92,13 +96,13 @@ Each compare result holds for the checked configurations.
 step 0  "the change"
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
   result: EQUAL: 4 statements, 0 false; 0 errors of the intent file; 0 files differ
-  review: 2 files; 4 statements (comment 1, file move 1, text 2); lines: new 0, removed 0, changed -2 +2, moved 0, copied 0
+  review: 2 files; 4 statements (comment 1, file move 1, text 2); lines: new 0, removed 0, changed -3 +3, moved 0, copied 0
   flags: none
   contents:
   step "Move the list module to `list/mod.rs` and change its docs and comments."
     [1] file "src/list.rs" => "src/list/mod.rs"  (no own lines)
       [2] text "Tools for lists." => "Tools for many lists."  (changed -1 +1)
-      [3] comment "A plain comment." => "// A changed comment."  (no own lines)
+      [3] comment "A plain comment." => "// A changed comment."  (changed -1 +1)
       [4] text "The larger one." => "The largest one."  (changed -1 +1)
   remaining diff: 0 hunk(s), 0 of 28 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):

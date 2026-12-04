@@ -240,7 +240,7 @@ step "read takes its three values in a closure and keeps a sum above LIMIT; LIMI
 "#,
 };
 
-const PE_VIEW: &str = r#"review: 2 files; 6 statements (add 1, move 3, remove 1, wrap 1); lines: new 4, removed 0, changed -4 +0, moved 13, copied 0
+const PE_VIEW: &str = r#"review: 2 files; 6 statements (add 1, move 3, remove 1, wrap 1); lines: new 4, removed 0, changed -4 +0, moved 17, copied 0
 flags: none
 
 contents:
@@ -250,7 +250,7 @@ step "Pt moves to the new module pt and loses the method b."
   [3] move { impl Pt { … } } to file "src/pt.rs" after { pub struct Pt { … } }  (changed -4 +0, moved 9)
     [4] remove fn b  (see [3])
 step "read takes its three values in a closure and keeps a sum above LIMIT; LIMIT moves to the end."
-  [5] wrap { let first = v.first()?; … Some(first + second + third) } => { let get = | …  (new 3)
+  [5] wrap { let first = v.first()?; … Some(first + second + third) } => { let get = | …  (new 3, moved 4)
   [6] move { pub const LIMIT: u32 = 3; } to after { pub fn read … }  (moved 1)
 
 step "Pt moves to the new module pt and loses the method b."
@@ -275,10 +275,6 @@ step "Pt moves to the new module pt and loses the method b."
              9  }
         [4] remove fn b
             see [3]: src/lib.rs:12-14
-            - src/lib.rs:12-14 impl Pt > fn b
-            -   12  pub fn b(&self) -> u32 {
-            -   13      self.x + 1
-            -   14  }
 
 step "read takes its three values in a closure and keeps a sum above LIMIT; LIMIT moves to the end."
   file "src/lib.rs"
@@ -287,7 +283,7 @@ step "read takes its three values in a closure and keeps a sum above LIMIT; LIMI
           => { let get = || { … }; get().filter(|sum| *sum > LIMIT) }
           + src/lib.rs:4-9 fn read
           +    4  let get = || {
-                 … 4 lines, kept from src/lib.rs:18-21; now inside a new closure at src/lib.rs:4 …
+                 … 4 lines, moved from src/lib.rs:18-21; now inside a new closure at src/lib.rs:4 …
                5      let first = v.first()?;
                6      let second = v.get(1)?;
                7      let third = v.get(2)?;

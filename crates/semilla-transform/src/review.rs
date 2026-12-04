@@ -28,7 +28,7 @@ use crate::files::Files;
 use crate::intent::{Entry, Op, Stmt};
 use crate::pairs::Pairs;
 use crate::viewflags::Flags;
-use crate::viewlines::Line;
+use crate::viewlines::{Line, Spot};
 use crate::viewplan::Plan;
 
 /// The pairs, the entries, the text of an accepted intent file, and the two trees.
@@ -80,6 +80,10 @@ pub(crate) struct View<'a> {
     pub(crate) heads: BTreeMap<usize, String>,
     /// The statements that show the units of each statement that says "see".
     pub(crate) sees: BTreeMap<usize, BTreeSet<usize>>,
+    /// Each line that the view prints or counts with a `-` or a `+`, with its sign.
+    pub(crate) signed: Vec<(char, Spot)>,
+    /// The statement whose unit the view writes.
+    pub(crate) at_stmt: Option<usize>,
 }
 
 impl Counts {
@@ -119,6 +123,11 @@ impl Review<'_> {
         frame + &out
     }
 
+    /// Each line that the view prints or counts with a `-` or a `+`, with its sign.
+    pub(crate) fn signed(&self) -> Vec<(char, Spot)> {
+        self.written().signed
+    }
+
     /// The frame of the view: the head and the contents, with no code.
     pub(crate) fn frame(&self) -> String {
         self.parts().0
@@ -126,6 +135,14 @@ impl Review<'_> {
 
     /// The frame (the head and the contents) and the code under each statement.
     fn parts(&self) -> (String, String) {
+        let view = self.written();
+        let mut contents = String::from("\ncontents:\n");
+        self.entries.iter().for_each(|entry| view.contents(entry, 1, &mut contents));
+        (view.head() + &contents, view.out)
+    }
+
+    /// The view with the code under each statement written.
+    fn written(&self) -> View<'_> {
         let lines = |old: bool, files: &Files| {
             files
                 .texts
@@ -150,11 +167,11 @@ impl Review<'_> {
             per: BTreeMap::new(),
             heads: BTreeMap::new(),
             sees: BTreeMap::new(),
+            signed: Vec::new(),
+            at_stmt: None,
         };
         self.entries.iter().for_each(|entry| view.entry(entry, 0));
-        let mut contents = String::from("\ncontents:\n");
-        self.entries.iter().for_each(|entry| view.contents(entry, 1, &mut contents));
-        (view.head() + &contents, view.out)
+        view
     }
 }
 
@@ -209,8 +226,8 @@ impl View<'_> {
         }
     }
 
-    /// The code of each node that a `remove` removes, when no unit of it shows it. The head
-    /// counts each line one time.
+    /// The code of each node that a `remove` removes, when no unit of it shows it and the view
+    /// does not show its lines already. The head counts each line one time.
     fn removed_code(&mut self, stmt: usize, indent: usize) {
         let pairs = self.review.pairs;
         let nodes: Vec<(String, usize)> = pairs
@@ -230,7 +247,14 @@ impl View<'_> {
             .collect();
         let removed = self.counts.removed;
         for at in nodes {
-            self.removed_node(&at, indent);
+            let shown: BTreeSet<&Spot> = self.signed.iter().filter(|(sign, _)| *sign == '-').map(|(_, spot)| spot).collect();
+            let fresh = self.span(std::slice::from_ref(&at), true).into_iter().any(|(line, text)| {
+                let spot = Spot { file: at.0.clone(), line };
+                !text.trim().is_empty() && !shown.contains(&spot)
+            });
+            if fresh {
+                self.removed_node(&at, indent);
+            }
         }
         self.counts.removed = removed;
     }
@@ -239,7 +263,7 @@ impl View<'_> {
     fn removed_node(&mut self, at: &(String, usize), indent: usize) {
         let _ = writeln!(self.out, "{}- {}", " ".repeat(indent), self.place(std::slice::from_ref(at), true));
         let lines = self.full(at, true);
-        Line::text(&lines, indent, &mut self.out);
+        self.write(&lines, indent);
     }
 
     /// The line of the contents for an entry: a step with its sentence, a statement with its
@@ -309,6 +333,14 @@ impl View<'_> {
             lines
         });
         self.out.push_str(&lines);
+    }
+
+    /// Writes lines of code with `indent` spaces before each, and keeps each line that they
+    /// print or count with a sign.
+    pub(crate) fn write(&mut self, lines: &[Line], indent: usize) {
+        Line::text(lines, indent, &mut self.out);
+        let signed = lines.iter().flat_map(Line::signed).map(|(sign, spot)| (sign, spot.clone()));
+        self.signed.extend(signed);
     }
 
     /// Marks unit `i` and each unit inside it as shown under statement `stmt`, and gives
