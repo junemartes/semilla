@@ -49,17 +49,17 @@ pub(crate) struct Checked {
 const FORM_TRIES: usize = 2;
 
 /// The byte range of each statement in the intent text, by statement number.
-type Spans = BTreeMap<usize, (usize, usize)>;
+pub(crate) type Spans = BTreeMap<usize, (usize, usize)>;
 
 /// The tries of finer forms that are left, and the count of the applies that ran.
-struct Budget {
+pub(crate) struct Budget {
     left: Cell<usize>,
     applies: Cell<usize>,
 }
 
 impl Budget {
     /// Takes one try; false when none is left.
-    fn take(&self) -> bool {
+    pub(crate) fn take(&self) -> bool {
         let left = self.left.get();
         self.left.set(left.saturating_sub(1));
         self.applies.set(self.applies.get() + usize::from(left > 0));
@@ -214,6 +214,9 @@ impl Checker<'_> {
     /// check accepts it in place of the statement; else the kind of statement that says the
     /// edit.
     fn message(&self, pairs: &Pairs, coarse: &Coarse, (spans, budget): (&Spans, &Budget)) -> String {
+        if coarse.equal.is_empty() {
+            return self.inside_message(&Finer { pairs, coarse }, (spans, budget));
+        }
         let mut text = format!(
             "it pairs {} old element(s) ({}) with {} new element(s) ({}), and {} of them have equal tokens on the two sides:",
             coarse.old.len(),
@@ -260,7 +263,7 @@ impl Checker<'_> {
 
     /// `None` when the intent file with each text of `edits` in place of its bytes is
     /// accepted with no coarse statement in the texts; else the first reason.
-    fn accepts_edits(&self, edits: &[((usize, usize), String)]) -> Option<String> {
+    pub(crate) fn accepts_edits(&self, edits: &[((usize, usize), String)]) -> Option<String> {
         let mut edits = edits.to_vec();
         edits.sort_by_key(|((lo, _), _)| *lo);
         // The byte ranges of the texts of the edits in the new intent text.
@@ -307,9 +310,9 @@ impl Checker<'_> {
 }
 
 /// The finer form of a coarse unit: a statement for each run between the equal elements.
-struct Finer<'a> {
-    pairs: &'a Pairs,
-    coarse: &'a Coarse,
+pub(crate) struct Finer<'a> {
+    pub(crate) pairs: &'a Pairs,
+    pub(crate) coarse: &'a Coarse,
 }
 
 /// One finer form to try: the edits of the intent text, the statements that it takes the
@@ -804,7 +807,7 @@ impl Finer<'_> {
 
     /// The tokens `lo..hi` with a space where the source has one, a line break after a doc
     /// comment, and `$$` for each `$` of an old text.
-    fn show(tokens: &crate::lex::Tokens, (lo, hi): (usize, usize), old: bool) -> String {
+    pub(crate) fn show(tokens: &crate::lex::Tokens, (lo, hi): (usize, usize), old: bool) -> String {
         let text = (lo..hi).fold(String::new(), |mut text, i| {
             let tok = &tokens.toks[i];
             let gap = if i > lo && tokens.toks[i - 1].end < tok.start { " " } else { "" };
@@ -817,6 +820,10 @@ impl Finer<'_> {
 
     /// One statement for a run of old elements and a run of new elements.
     fn gap(&self, os: &[At], ns: &[At]) -> Option<String> {
+        let ins = self.pairs.insides(os, ns);
+        if !ins.is_empty() {
+            return Some(self.split_run((os, ns), &ins));
+        }
         match (os.is_empty(), ns.is_empty()) {
             (true, true) => None,
             (false, true) => Some(format!("remove {{ {} }}\n", self.pattern(os, true))),
@@ -827,7 +834,7 @@ impl Finer<'_> {
 
     /// The tokens of a run: whole when short, else its first token trees, `…`, and its last
     /// token tree.
-    fn pattern(&self, run: &[At], old: bool) -> String {
+    pub(crate) fn pattern(&self, run: &[At], old: bool) -> String {
         let (file, first, last) = Finer::ends(run);
         let (els, src) = if old {
             (&self.pairs.old_els[file], &self.pairs.map.old[file])
@@ -865,7 +872,7 @@ impl Finer<'_> {
     }
 
     /// `in fn x` for the nearest named item around the old run.
-    fn scope(&self) -> Option<String> {
+    pub(crate) fn scope(&self) -> Option<String> {
         let (file, first) = self.coarse.old.first()?;
         let els = &self.pairs.old_els[file];
         let named = std::iter::successors(els.list[*first].parent, |i| els.list[*i].parent).find_map(|i| {
@@ -892,7 +899,7 @@ impl Finer<'_> {
         )
     }
 
-    fn indent(text: &str) -> String {
+    pub(crate) fn indent(text: &str) -> String {
         text.lines().fold(String::new(), |mut out, line| {
             let _ = writeln!(out, "        {line}");
             out

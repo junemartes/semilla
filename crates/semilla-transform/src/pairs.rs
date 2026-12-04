@@ -68,6 +68,9 @@ pub(crate) struct Coarse {
     /// True when the equal elements give one alignment only: each has one equal partner,
     /// and the pairs keep the order. The tool could then derive the finer pairs itself.
     pub(crate) unique: bool,
+    /// With no equal elements: the old elements and new elements that are one element, one
+    /// inside the other, in a unit whose sides have unequal counts (`inside.rs`).
+    pub(crate) inside: Vec<crate::inside::Inside>,
 }
 
 /// The pairs of an accepted intent file.
@@ -563,7 +566,8 @@ impl Pairs {
         // A unit with no known statement has no message, so it is never coarse.
         if stmt != 0 && !old.is_empty() && !new.is_empty() {
             let equal = self.align(&old, &new);
-            if !equal.is_empty() {
+            let inside = if equal.is_empty() { self.insides(&old, &new) } else { Vec::new() };
+            if !equal.is_empty() || !inside.is_empty() {
                 let all = old
                     .iter()
                     .flat_map(|o| new.iter().map(move |n| (o, n)))
@@ -573,8 +577,9 @@ impl Pairs {
                     stmt,
                     old: old.clone(),
                     new: new.clone(),
-                    unique: all == equal.len(),
+                    unique: !equal.is_empty() && all == equal.len(),
                     equal,
+                    inside,
                 });
             }
         }

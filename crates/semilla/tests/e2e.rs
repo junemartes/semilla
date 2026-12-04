@@ -4827,7 +4827,7 @@ fn a_proof_holds_in_each_checked_configuration() {
     let out = a_proof_holds_in_each_checked_configuration_judgment(
         repo,
         &base.replace("    a * 2\n", "    let b = a * 2;\n    b\n"),
-        "    in fn only_fast { replace { a * 2 } => { let b = a * 2; b } }",
+        "    in fn only_fast { move { a * 2 } => { b } to let b }",
     );
     assert!(
         out.contains("`shop_core::only_fast` (crates/shop-core/src/lib.rs:45): same graph (the edit keeps the control flow); MIR changes in release, all features; equivalent in dev, all features (proved by equal MIR)")

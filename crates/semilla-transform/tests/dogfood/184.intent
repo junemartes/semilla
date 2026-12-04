@@ -61,7 +61,7 @@ step "A run pattern over list elements starts at its first element, also after t
         doc fn snap_start
         in fn snap_start {
             inline let prefix_is_trivia
-            replace { { start } else { lo } } => { { return start; } }
+            replace { { $s } else { lo } } => { { return $s; } }
             add { let first = … ; first … } after { if start < lo … }
             move { node.children_with_tokens().filter(…).all(…) } => { self.prefix_is_trivia(&node, lo) } to fn prefix_is_trivia in impl { Source } after { pub(crate) fn snap_start … }
         }

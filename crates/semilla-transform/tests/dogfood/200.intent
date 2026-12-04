@@ -228,7 +228,7 @@ step "Each statement of the verdict gives its scopes and the statement that hold
             replace { step.to_string() } => { holder.step.clone() }
             add { scopes: holder.scopes.clone() }
             add { outer: holder.outer }
-            replace { (step, stmt.op.inner()) } => { inner.outer = Some(stmt.id); stmt.op.inner() }
+            replace { (step, $i.op.inner()) } => { inner.outer = Some(stmt.id); $i.op.inner() }
             replace { for inner in body { self.walk(inner, step, out); } } => { for each in body { self.walk(each, &inner, out); } }
         }
         // The text of the scope of an `in` entry, as a statement writes it.
