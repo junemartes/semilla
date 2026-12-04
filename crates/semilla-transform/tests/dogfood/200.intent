@@ -1,0 +1,704 @@
+step "A moved run, a group, or a changed unit of one statement counts its size in tokens of Rust, and code that one statement writes again is coarse at each size." {
+    file "crates/semilla-transform/src/carried.rs" {
+        // New code around a carried node: the partner is the equal element inside it.
+        in fn carried_one in impl { Pairs } {
+            add { if let Some(d) = self.inside_equal(&o, &f) … }
+        }
+        add fn inside_equal
+        in impl { Pairs } { doc fn moved_inside }
+        in fn moved_inside in impl { Pairs } {
+            rewrite { [$a, Kind::Group] } => { [$a, Kind::Group, Kind::Changed] }
+        }
+        in impl { Pairs } { doc fn hit }
+        in fn hit in impl { Pairs } {
+            replace { olds.contains_key(&next.0) && news.get(&next.1) == Some(&stmt) && class == Stand::Stmt && self.equal(&next.0, &next.1) } => { olds.contains_key(&next.0) && news.get(&next.1) == Some(&stmt) && old_fits(&next.0, &next.1) }
+            add comment "// A token of Rust is one count: the characters of one operator (`::`) are one token." before { let tokens: usize = … }
+            replace { self.new_els[file].list[*i].hi - self.new_els[file].list[*i].lo } => { { let el = &self.new_els[file].list[*i]; self.map.new[file].tokens.toks[el.lo..el.hi].iter().filter(|tok| !tok.joined).count() } }
+            // Code that one statement removes and writes again is no chance.
+            add { let own = !best.is_empty() … } after { let tokens: usize = … }
+            replace { tokens >= MOVED_RUN_TOKENS && best.iter().all(one_to_one) } => { (tokens >= MOVED_RUN_TOKENS || own) && best.iter().all(one_to_one) }
+        }
+    }
+}
+
+step "A comment with an equal text at a different place gets an answer that names the code after it on each side." {
+    file "crates/semilla-transform/src/check.rs" {
+        in fn comments in impl { FileDiff } {
+            add { let after = |src: &Source, unit: &Unit| … }
+            add { if let (Some(x), Some(y)) = (a.get(at), b.get(at)) … }
+        }
+    }
+}
+
+step "An insertion at the edge of old code that new code wraps stays outside it, unless its anchor names that old code." {
+    file "crates/semilla-transform/src/edits.rs" {
+        // True if the anchor of an insertion holds the whole hole.
+        add fn anchored_on
+        in impl { Compose<'_> } { doc fn hole }
+        in fn hole in impl { Compose<'_> } {
+            replace { moved && edit.start == edit.end } => { (moved || (start, end) == (other.start, other.end)) && edit.start == edit.end }
+            add { && (moved || !Compose::anchored_on(edit, (start, end))) } after { !(export && Compose::stays(edit)) }
+        }
+    }
+}
+
+step "A text statement also changes a part of a string literal." {
+    file "crates/semilla-transform/src/edits.rs" {
+        in impl { Compose<'_> } { doc fn in_comment }
+        in fn in_comment in impl { Compose<'_> } {
+            add { let string = (tokens.toks.iter()) … }
+            replace { edit.start < edit.end && first && last } => { edit.start < edit.end && ((first && last) || string) }
+        }
+    }
+}
+
+step "A plain comment above wrapped code goes inside the new node only when the OLD pattern names it or the new tree has it there." {
+    file "crates/semilla-transform/src/extract.rs" {
+        add { Pattern }
+        add { pub(crate) } before { fn body_braces … }
+        in fn wrap in impl { Eval<'_> } {
+            replace { (_, found) } => { (pattern, found) }
+            // The call of wrap_node goes first: its answer says if the new tree has a comment there.
+            move { self.wrap_node(id, new, ctx); } to before { let hole = hole.unwrap_or(whole); } {
+                add comment "// A plain comment above the wrapped node has two places: above the new outer node, or\n// inside it above the wrapped code. It goes inside when the OLD pattern names it or the\n// new tree has a plain comment there; else it stays above the new outer node. The docs\n// and the attributes of the node go with it." before { self.wrap_node(id, new, ctx); }
+                replace { self.wrap_node(id, new, ctx); } => { let inside = self.wrap_node(id, new, ctx).unwrap_or(true); }
+            }
+            replace { let hole = hole.unwrap_or(whole); } => { let src = self.old_src(&place); let (lead, end) = hole.unwrap_or(whole); }
+            add { let first = src.tokens … let hole = (if inside { lead } else { named.unwrap_or(first).max(lead) }, end); } after { let hole = hole.unwrap_or(whole); }
+        }
+        in impl { Eval<'_> } { doc fn wrap_node }
+        in fn wrap_node in impl { Eval<'_> } {
+            replace { Option<()> } => { Option<bool> }
+            add { let (lead, code) = … }
+            replace { Some(()) } => { Some(src.tokens.comments.iter().any(|comment| comment.start >= lead && comment.end <= code)) }
+        }
+    }
+}
+
+step "The file moves of a step apply together as one set of path changes, so a swap or a cycle of paths works." {
+    file "crates/semilla-transform/src/files.rs" {
+        in fn apply in impl { Outcome } {
+            replace { for (from, to) in &trees.renames { outcome.rename(from, to); } } => { outcome.rename(&trees.renames); }
+        }
+        in impl { Outcome } { doc fn rename }
+        in fn rename in impl { Outcome } {
+            replace { from: &str, to: &str } => { renames: &BTreeMap<String, String> }
+            replace { if let Some(text) = self.files.texts.remove(from) { self.files.texts.insert(to.to_string(), text); } } => { let texts: Vec<(&String, String)> = renames.iter().filter_map(|(from, to)| self.files.texts.remove(from).map(|text| (to, text))).collect(); self.files.texts.extend(texts.into_iter().map(|(to, text)| (to.clone(), text))); }
+        }
+    }
+}
+
+step "A move into a function whose run a new node splits gets an answer that names the place of the split." {
+    file "crates/semilla-transform/src/into.rs" {
+        in fn move_into in impl { Eval<'_> } {
+            add { let split = || self.split_run … }
+            wrap { format!("the new tree has no node of the moved code in {named}: the moved code with the edits of its inner statements must be one node there") } => { split().unwrap_or_else(|| { … }) }
+        }
+    }
+    add file "crates/semilla-transform/src/splitrun.rs"
+}
+
+step "The commands nodes and lines print the image map and the property of the review view." {
+    file "crates/semilla-transform/src/lex.rs" {
+        add fn line_toks
+    }
+    file "crates/semilla-transform/src/lib.rs" {
+        add { mod chain; }
+        add { mod depth; }
+        add { mod imagefate; }
+        add { mod imagemap; }
+        add { mod pairlines; }
+        add { mod splitrun; }
+        add { mod tests_images; }
+        add { mod tests_part12; … mod tests_part16 }
+        add { mod viewcover; }
+        add { pub use imagemap::{Fate, Node, NodeKind, NodeMap, Origin}; }
+        add { pub use pairlines::{LineKind, PairLine}; }
+        add { pub use viewcover::{SideLine, ViewLines}; }
+    }
+    file "crates/semilla-transform/src/main.rs" {
+        doc file "crates/semilla-transform/src/main.rs"
+        text "check|result|pairs|review OLD_DIR" => "check|result|pairs|review|nodes|lines OLD_DIR"
+        in fn parse in impl { Command } {
+            add { | "nodes" | "lines" } after { "review" }
+        }
+        in fn run in impl { Command } {
+            add { "nodes" => Ok(Command::nodes(&mapping.check())) }
+            add { "lines" => Ok(Command::lines(&mapping.check())) }
+        }
+        add fn nodes
+        add fn lines
+    }
+}
+
+step "The verdict gives the statements, the lines of a pair, the image map, and the property of the review view as data." {
+    file "crates/semilla-transform/src/mapping.rs" {
+        add { use std::cell::OnceCell; }
+        add { use crate::imagemap::{Fate, Node, NodeMap, Origin}; }
+        add { use crate::pairlines::{PairLine, PairLines}; }
+        add { Statement }
+        add { use crate::viewcover::ViewLines; }
+        // The image map is made one time, when a caller asks for it.
+        add { nodes: OnceCell<Option<NodeMap>> }
+        add { nodes: OnceCell::new() }
+        in fn pairs in impl { Verdict<'_> } {
+            move { let frame = Frame { … }; } => { } to fn frame_of in impl { Verdict<'_> } after { pub fn pairs … } {
+                rewrite { let frame = $e; } => { $e }
+            }
+            replace { pairs.list(&frame) } => { pairs.list(&self.frame_of()) }
+        }
+        add fn statements
+        add fn pair_lines
+        add fn view_lines
+        add fn node_map
+        add fn image
+        add fn origin
+        add fn same_node
+        add fn unread
+    }
+}
+
+step "A list element takes its docs and attributes, an attribute run takes no separator, and the last element of a token tree takes the comma before it." {
+    file "crates/semilla-transform/src/nodes.rs" {
+        in fn snap_start in impl { Source } {
+            add { if let Some(start) = self.element_start(lo, hi) … }
+        }
+        add fn element_start
+        add fn sep_before
+        add fn ends_block_arm
+        in impl { Source } { doc fn in_comma_list }
+        in fn in_comma_list in impl { Source } {
+            add { let list = self.list_of(lo, hi); }
+            add { let arm = || … }
+            replace { self.list_of(lo, hi).is_some() } => { list.is_some() }
+            add { || arm() } after { lo.checked_sub(1).is_some_and(comma) }
+        }
+        add fn attrs_only
+        add fn attr_end
+        add fn past_attrs
+    }
+    file "crates/semilla-transform/src/ops.rs" {
+        in fn elem_bytes in impl { Eval<'_> } {
+            add { let cut = comma.then … }
+            replace { (start, src.trail(hi, comma)) } => { (cut, src.trail(hi, comma)) }
+        }
+    }
+}
+
+step "A hole in a NEW text with a run keeps its old code: the tool reads the new tree and puts the old text of each hole back." {
+    file "crates/semilla-transform/src/ops.rs" {
+        // The name of a run that stands for a hole of the old side.
+        add { const KEEP: &str = "semilla_keep"; }
+        in fn new_parts in impl { Eval<'_> } {
+            // A hole of the old side is a run `$..KEEPk` in the text of the probe.
+            rewrite { let text: String = parts.iter().map(|part| match part { $p => $e, $..arms }).collect(); } => { let text = |keep: bool| -> String { parts.iter().scan(0, |k, part| { Some(match part { $p => $e, Part::Old(..) if keep => { *k += 1; format!(" $..{KEEP}{} ", *k - 1) } $..arms }) }).collect() }; }
+            replace { self.read_new(place, &Block { text, line: new.line }).map(|text| (vec![Part::Text(text)], true)) } => { let (nsrc, found) = self.read_new(place, &Block { text: text(false), line: new.line, })?; }
+        }
+        add { let olds: Vec<&Part> = … Ok((Eval::with_holes(…), true)) } after { let end = src.tokens.bytes(found.site.lo, found.site.hi).1; }
+        move { let ((start, _), _) = Eval::elem_bytes(src, &found.site, false); let end = src.tokens.bytes(found.site.lo, found.site.hi).1; } to after { self.read_new(place, &Block { text, line: new.line }) … } {
+            rewrite { src } => { nsrc }
+            rewrite { found.site } => { found }
+        }
+        add fn with_holes
+        add fn kept_holes
+        in impl { Eval<'_> } { doc fn read_new }
+        in fn read_new in impl { Eval<'_> } {
+            replace { Result<String, String> } => { Result<(&Source, Site), String> }
+            replace { Ok(src.tokens.text[start..end].to_string()) } => { Ok((src, found.site)) }
+        }
+    }
+}
+
+step "Each statement of the verdict gives its scopes and the statement that holds it." {
+    file "crates/semilla-transform/src/pairlist.rs" {
+        replace { use crate::intent::Entry; } => { use crate::intent::{Entry, ScopeName}; }
+        add { pub scopes: Vec<String> }
+        add { pub outer: Option<usize> }
+        rewrite { fn statements($..p) } => { pub(crate) fn statements($..p) }
+        in fn statements in impl { Frame<'_> } {
+            add { let top = Holder::default(); }
+            replace { "" } => { &top }
+        }
+        in fn walk in impl { Frame<'_> } {
+            replace { step: &str } => { holder: &Holder }
+            add { let mut inner = holder.clone(); } before { let (step, body) = match entry … }
+            rewrite { let (step, body) = $e; } => { let body = $e; }
+            rewrite { $p => (text.as_str(), body.as_slice()), } => { $p => { inner.step.clone_from(text); body.as_slice() } }
+            replace { Entry::Files { body, .. } | Entry::In { body, .. } => (step, body.as_slice()), } => { Entry::Files { paths, body, .. } => { … } Entry::In { scope, body, .. } => { … } }
+            replace { step.to_string() } => { holder.step.clone() }
+            add { scopes: holder.scopes.clone() }
+            add { outer: holder.outer }
+            replace { (step, stmt.op.inner()) } => { inner.outer = Some(stmt.id); stmt.op.inner() }
+            replace { for inner in body { self.walk(inner, step, out); } } => { for each in body { self.walk(each, &inner, out); } }
+        }
+        // The text of the scope of an `in` entry, as a statement writes it.
+        add { impl Frame<'_> { … fn scope_text(scope: &ScopeName) -> String { … } } }
+        add struct Holder
+    }
+}
+
+step "A pair under a different chain of parent items is moved, and a node at a different depth pairs with its true image." {
+    add file "crates/semilla-transform/src/chain.rs"
+    add file "crates/semilla-transform/src/depth.rs"
+    file "crates/semilla-transform/src/pairs.rs" {
+        add { pub(crate) own_lines: BTreeMap<(bool, String, usize), (usize, bool)> }
+        in fn build in impl { Pairs } {
+            add { own_lines: BTreeMap::new() }
+            add { pairs.moved_chains(); }
+            add { pairs.own_lines = pairs.own_lines(); }
+        }
+        in fn link in impl { Pairs } {
+            rewrite { self.held($..a) } => { self.held_at_depth($..a) }
+        }
+        in impl { Pairs } { doc fn wrapped }
+        in fn wrapped in impl { Pairs } {
+            rewrite { std::iter::successors($..a).map($..b).find(|d| self.equal(o, d)) } => { let chain: Vec<At> = std::iter::successors($..a).map($..b).collect(); self.depth_image(o, chain, true) }
+        }
+        in impl { Pairs } { doc fn unwrapped }
+        in fn unwrapped in impl { Pairs } {
+            rewrite { std::iter::successors($..a).map($..b).find(|d| self.equal(d, f)) } => { let chain: Vec<At> = std::iter::successors($..a).map($..b).collect(); self.depth_image(f, chain, false) }
+        }
+        rewrite { fn held($..p) } => { pub(crate) fn held($..p) }
+        in impl { Pairs } { doc fn targets }
+        in fn targets in impl { Pairs } {
+            // A token that moves with its parent is kept.
+            add { let parent = np.and_then … }
+            replace { Prov::Old { carry: Carry::None, .. } } => { Prov::Old { carry, .. } if carry == Carry::None || Some(carry) == parent }
+        }
+        in impl { Pairs } { doc fn equal_counted }
+        in fn equal_counted in impl { Pairs } {
+            add { let at_end = … }
+            add { let loose = … }
+            add { && !loose(sa, *i, a.hi) } after { !sa.end_commas.contains(i) }
+            add { && !loose(sb, *j, b.hi) } after { !sb.end_commas.contains(j) }
+        }
+        in fn same in impl { Pairs } {
+            add { let toks = &self.map.old[ofile].tokens.toks; }
+            replace { self.map.deleters[ofile].0[a.lo..a.hi].iter().any(Option::is_some) } => { self.map.deleters[ofile].0[a.lo..a.hi].iter().zip(&toks[a.lo..a.hi]).any(|(stmt, tok)| stmt.is_some() && !(*stmt == Some(0) && tok.text == ",")) }
+        }
+        rewrite { fn own_change($..p) } => { pub(crate) fn own_change($..p) }
+    }
+    text "with equal tokens; say `move` where the code moved" => "with equal tokens under two statements (a note); say `move` where the code moved, or a statement inside an old element that stays and changes"
+}
+
+step "An added attribute takes no separator, a visibility goes after the docs and attributes, and a match arm after a block arm takes no comma before it." {
+    file "crates/semilla-transform/src/place.rs" {
+        in fn add_found in impl { Eval<'_> } {
+            add comment "// An attribute is a part of the element after it: it takes no separator of the list." before { let comma = … }
+            wrap { src.in_comma_list(lo, hi) } => { (… && !src.attrs_only(lo, hi)) }
+            add { let head = … }
+            add { let point = if head … }
+        }
+        in impl { Eval<'_> } { doc fn join }
+        in fn join in impl { Eval<'_> } {
+            add { let k = toks[..after].iter().rposition(|tok| tok.end <= point); }
+            replace { toks[..after].iter().rev().find(|tok| tok.end <= point) } => { k.map(|k| &toks[k]) }
+            add comment "// A match arm needs no `,` after an arm whose body is a block." before { let open = … }
+            add { || (own && k.is_some_and(|k| old.ends_block_arm(k))) } after { before.is_none_or(|tok| matches!(tok.text.as_str(), "," | "(" | "[" | "{" | "<" | "|")) }
+            add { let end = close && … }
+            wrap { !close } => { (… || end) }
+        }
+        // A part of a list element gets an answer that names the element and its form.
+        add fn part_of_element
+        in fn neighbor_place in impl { Eval<'_> } {
+            replace { new.list_of(lo, hi).ok_or("the added node is not a whole list element") } => { new.list_of(lo, hi).ok_or_else(|| Eval::part_of_element(new, (lo, hi))) }
+        }
+    }
+    file "crates/semilla-transform/src/relocate.rs" {
+        in fn move_parts in impl { Eval<'_> } {
+            replace { src.in_comma_list(lo, hi).then_some(false) } => { src.in_comma_list(lo, hi).then_some(src.tokens.toks[hi - 1].text == ",") }
+        }
+    }
+}
+
+step "A move to a place whose run a new node splits gets an answer that names the place of the split." {
+    file "crates/semilla-transform/src/relocate.rs" {
+        in fn move_to_tree in impl { Eval<'_> } {
+            wrap { format!("the new tree has no node of the moved code in \"{}\"; state the place with `at end`, `after {{ … }}`, or `before {{ … }}`", target.new_file) } => { self.split_run(target, (src, (found.site.lo, found.site.hi))).unwrap_or_else(|| { … }) }
+        }
+    }
+}
+
+step "The review view keeps each line that it prints with a sign, and does not print the lines of a removed node two times." {
+    file "crates/semilla-transform/src/review.rs" {
+        add { pub(crate) signed: Vec<(char, Spot)> }
+        add { pub(crate) at_stmt: Option<usize> }
+        add fn signed
+        in fn parts in impl { Review<'_> } {
+            move { let lines = … self.entries.iter().for_each(|entry| view.entry(entry, 0)); } => { let view = self.written(); } to fn written in impl { Review<'_> } after { fn parts … } {
+                add { signed: Vec::new() }
+                add { at_stmt: None }
+                add { view }
+            }
+        }
+        in impl { View<'_> } { doc fn removed_code }
+        in fn removed_code in impl { View<'_> } {
+            add { let shown: BTreeSet<&Spot> = … let fresh = … } before { self.removed_node(&at, indent); }
+            wrap { self.removed_node(&at, indent); } => { if fresh { … } }
+        }
+        add fn write
+    }
+}
+
+step "A text statement also changes a part of a string literal." {
+    file "crates/semilla-transform/src/texts.rs" {
+        in impl { Eval<'_> } { doc fn text }
+        in fn text in impl { Eval<'_> } {
+            rewrite { let hits = $e; } => { let mut hits = $e; }
+            add { hits.extend(self.string_hits(place, (from, to))); }
+        }
+        // The byte range and the new text of each `from` in the text of a string literal.
+        add fn string_hits
+    }
+    text "no comment or doc comment in the scope holds the text" => "no comment, doc comment, or string literal in the scope holds the text"
+}
+
+step "The review view knows the file of each line, keeps each line that it prints or counts with a sign, and prints each changed line one time." {
+    file "crates/semilla-transform/src/viewlines.rs" {
+        doc variant Code
+        in enum Line { replace { usize } => { Spot } }
+        add { Fold(String, Vec<(char, Spot)>) }
+        add struct Spot
+        doc struct LineDiff
+        add { pub(crate) files: (&'a str, &'a str) }
+        in fn hunks in impl { LineDiff<'_> } {
+            move { let ops = self.ops(); … shown.iter() … } => { self.hunks_by(|_, _| true) } to fn hunks_by in impl { LineDiff<'_> } after { pub(crate) fn hunks … } {
+                replace { self.ops() } => { self.ops_by(same) }
+                add { let file = if *sign == '-' { self.files.0 } else { self.files.1 }; }
+                add { let spot = Spot { … }; }
+                replace { Line::Code(*sign, *number, (*text).to_string()) } => { Line::Code(*sign, spot, (*text).to_string()) }
+            }
+        }
+        rewrite { fn ops($..p) } => { pub(crate) fn ops_by($..p, same: impl Fn(usize, usize) -> bool) }
+        text "order of a unified diff." => "order of a unified diff. Two lines with equal texts are kept only when `same` holds for\ntheir numbers."
+        in fn ops in impl { LineDiff<'_> } {
+            replace { let eq = |x: &String, y: &String| x.trim() == y.trim(); } => { let eq = |i: usize, j: usize| a[i].trim() == b[j].trim() && same(a0 + i, b0 + j); }
+            replace { a.iter().zip(b).take_while(|(x, y)| eq(x, y)).count() } => { (0..a.len().min(b.len())).take_while(|k| eq(*k, *k)).count() }
+            replace { a[head..].iter().rev().zip(b[head..].iter().rev()).take_while(|(x, y)| eq(x, y)).count() } => { (1..=(a.len() - head).min(b.len() - head)).take_while(|k| eq(a.len() - k, b.len() - k)).count() }
+            replace { eq(&mid_a[i], &mid_b[j]) } => { eq(head + i, head + j) }
+        }
+        in fn text in impl { Line } {
+            replace { Line::Code(sign, number, text) } => { Line::Code(sign, spot, text) }
+            replace { format!("{pad}{sign}{number:>5}  {code}\n") } => { format!("{pad}{sign}{:>5}  {code}\n", spot.line) }
+            replace { Line::Note(note) } => { Line::Note(note) | Line::Fold(note, ..) }
+        }
+        add fn code
+        add fn signed
+    }
+    file "crates/semilla-transform/src/review.rs", "crates/semilla-transform/src/viewtable.rs" {
+        rewrite { use crate::viewlines::Line; } => { use crate::viewlines::{Line, Spot}; }
+    }
+    rewrite { Line::text(&$l, indent, &mut self.out); } => { self.write(&$l, indent); }
+    file "crates/semilla-transform/src/viewmove.rs" {
+        in fn moved in impl { View<'_> } {
+            add { let file = &record.new[0].0; } before { return new.into_iter() … }
+            replace { new.into_iter().map(|$p| Line::Code(' ', line, text)) } => { new.into_iter().map(|$p| Line::code(' ', file, line, text)) }
+            replace { new.into_iter().filter(|$q| shown.contains(line)).map(|$p| Line::Code(' ', line, text)) } => { new.into_iter().filter(|$q| shown.contains(line)).map(|$p| Line::code(' ', &record.new[0].0, line, text)) }
+        }
+    }
+    file "crates/semilla-transform/src/viewtable.rs" {
+        add { use std::collections::{BTreeMap, BTreeSet}; }
+        in fn fold_tables in impl { View<'_> } {
+            // The lines of a pair inside the node keep their sign.
+            add { let none = Vec::new(); }
+            add { let (olds, news) = if old … }
+            replace { View::fold(lines, &notes, &notes) } => { View::fold(lines, olds, news) }
+        }
+        in impl { View<'_> } { doc fn fold }
+        in fn fold in impl { View<'_> } {
+            // The closure of the old filter_map gives the note of a line; the lines then fold by it.
+            rewrite { let mut noted = std::collections::BTreeSet::new(); lines.into_iter().filter_map($f).collect() } => {
+                let note_of = $f;
+                let notes: Vec<Option<String>> = lines.iter().map(note_of).collect();
+                let spots = lines.iter().zip(&notes).fold(BTreeMap::new(), |mut map: BTreeMap<String, Vec<(char, Spot)>>, (line, note)| {
+                    if let (Line::Code(sign, spot, _), Some(note)) = (line, note) {
+                        map.entry(note.clone()).or_default().extend((*sign != ' ').then(|| (*sign, spot.clone())));
+                    }
+                    map
+                });
+                let mut shown = BTreeSet::new();
+                lines.into_iter().zip(notes).filter_map(|(line, note)| match note {
+                    None => Some(line),
+                    Some(note) => shown.insert(note.clone()).then(|| Line::Fold(note.clone(), spots.get(&note).cloned().unwrap_or_default())),
+                }).collect()
+            }
+            replace { |line| } => { |line: &Line| }
+            replace { let Line::Code(sign, number, _) = &line else { return Some(line); }; } => { let Line::Code(sign, spot, _) = line else { return None; }; }
+            replace { let Some((_, note)) = side.iter().find(|(table, _)| table.holds(*number)) else { return Some(line); }; noted.insert(note.clone()).then(|| Line::Note(note.clone())) } => { side.iter().find(|(table, _)| table.holds(spot.line)).map(|(_, note)| note.clone()) }
+        }
+    }
+    file "crates/semilla-transform/src/viewunit.rs" {
+        add { Spot }
+        in fn unit in impl { View<'_> } {
+            add { self.at_stmt = Some(stmt); }
+        }
+        in fn diff in impl { View<'_> } {
+            add { let pairs = self.review.pairs; }
+            add { let file = |run: &[At]| … }
+            add { let (ofile, nfile) = (file(&record.old), file(&record.new)); }
+            rewrite { LineDiff { $..f }.hunks() } => { LineDiff { $..f, files: (&ofile, &nfile) }.hunks_by(|ol, nl| pairs.same_line((&ofile, ol), (&nfile, nl))) }
+            add { let hunks = self.once(hunks); }
+        }
+        // A changed line that the view shows already is left out of a diff.
+        add fn once
+        in impl { View<'_> } { doc fn site_row }
+        in fn site_row in impl { View<'_> } {
+            add { let lines = self.diff(record); }
+            add { let signed = lines … }
+            add { self.signed.extend(signed); }
+        }
+        in fn not_rust in impl { View<'_> } {
+            add { files: (path, to) }
+        }
+    }
+    add file "crates/semilla-transform/src/pairlines.rs"
+    add file "crates/semilla-transform/src/viewcover.rs"
+}
+
+step "Inside a new or a removed node, a pair that moves and changes shows its changed lines, and a run of moved lines counts as moved." {
+    file "crates/semilla-transform/src/viewfold.rs" {
+        doc file "crates/semilla-transform/src/viewfold.rs"
+        replace { use crate::pairs::At; } => { use crate::pairs::{At, Kind}; }
+        add { Pair(usize) }
+        in fn classes in impl { View<'_> } {
+            // A token in a moved pair inside the node moves.
+            add { let moved: BTreeSet<usize> = … }
+            add { let in_moved = |k: usize| … }
+            add { _ if in_moved(k) => "moved to" }
+            add { Carry::None if in_moved(k) => "moved from" }
+        }
+        in fn full in impl { View<'_> } {
+            add { let inner: Vec<(usize, (usize, usize))> = … }
+            add { let pair = inner.iter() … }
+            add { _ if pair.is_some() => Class::Pair(pair.map_or(0, |(r, _)| *r)) }
+            replace { (a.2 == Class::Own && b.2 == Class::Own) } => { (a.2 == b.2 && a.2 != Class::Blank) }
+            add { Class::Pair(r) => self.inner_pair(*r, old) }
+            replace { View::kept_lines(run, &keep, &docs, sign) } => { View::kept_lines(run, &keep, &docs, (sign, &at.0)) }
+        }
+        add fn changed_inside
+        add fn inner_pair
+        add fn moved_within
+        in fn carried in impl { View<'_> } {
+            replace { &self } => { &mut self }
+            add { if word.starts_with("moved") … }
+            replace { Line::Code(' ', *line, text.clone()) } => { Line::code(' ', &at.0, *line, text.clone()) }
+        }
+        in fn kept_lines in impl { View<'_> } {
+            replace { sign: char } => { (sign, file): (char, &str) }
+            rewrite { if $c { $a } else if $d { $e } else { $f } } => { if $c { return $a; } let doc = if $d { "doc " } else { "" }; let note = format!("… {} more {doc}{}", part.len(), View::lines_word(part.len())); let spots = part.iter().map(|(line, _, _)| { let spot = crate::viewlines::Spot { file: file.to_string(), line: *line, }; (sign, spot) }); vec![Line::Fold(note, spots.collect())] }
+            replace { Line::Code(sign, *line, text.clone()) } => { Line::code(sign, file, *line, text.clone()) }
+        }
+    }
+    file "crates/semilla-transform/src/viewplan.rs" {
+        doc file "crates/semilla-transform/src/viewplan.rs"
+        doc field chains
+        add { old_chains: Vec<Vec<Side<'a>>> }
+        in fn of in impl { Plan<'a> } {
+            add { && !Plan::own_comments_change(pairs, record) } after { !record.own }
+            replace { Plan::chain(pairs, record) } => { Plan::chain(pairs, record.new.first().map_or_else(|| (true, &record.old[0]), |at| (false, at))) }
+            add { old_chains: … }
+        }
+        // True if the plain comments of a pair outside its children differ.
+        add fn own_comments_change
+        in fn chain in impl { Plan<'a> } {
+            replace { record: &'a Record } => { (old, (file, i)): (bool, &'a At) }
+            remove { let (old, (file, i)) = match record.new.first() … }
+        }
+        in fn inside in impl { Plan<'a> } {
+            add { let removed = || … } before { j != i && self.chains[j].iter().any(|side| self.els[i].contains(side)) }
+            wrap { self.chains[j].iter().any(|side| self.els[i].contains(side)) } => { (… || removed()) }
+        }
+    }
+}
+
+step "The tests check that the image map is one to one and that the review view prints each changed line, and their expected texts follow the new rules." {
+    file "crates/semilla-transform/src/tests.rs", "crates/semilla-transform/src/tests_map.rs" {
+        add { crate::tests_named::Viewed { … }.each_changed_line_prints(); }
+    }
+    file "crates/semilla-transform/src/tests_map.rs" {
+        add { crate::tests_named::Named { checked: &checked }.images_one_to_one(); }
+    }
+    file "crates/semilla-transform/src/tests_review.rs" {
+        add { crate::tests_named::Named { checked: &checked }.images_one_to_one(); … .each_changed_line_prints(); }
+    }
+    file "crates/semilla-transform/src/tests_mapping.rs" {
+        rewrite { struct Trees } => { pub(crate) struct Trees }
+        rewrite { fn of($..p) } => { pub(crate) fn of($..p) }
+        rewrite { fn mapping<$..g>($..p) } => { pub(crate) fn mapping<$..g>($..p) }
+    }
+    file "crates/semilla-transform/src/tests_named.rs" {
+        in fn each_pair_names_a_statement in impl { Named<'_> } {
+            add { self.images_one_to_one(); }
+        }
+        add fn images_one_to_one
+        add struct Viewed
+        add impl { Viewed<'_> }
+    }
+    file "crates/semilla-transform/src/tests_pairs.rs" {
+        in fn run in impl { Pair } {
+            rewrite { Checker { $..f }.run() } => { let checked = Checker { $..f }.run(); crate::tests_named::Named { checked: &checked }.images_one_to_one(); checked }
+        }
+    }
+    file "crates/semilla-transform/src/tests_part5f.rs" {
+        comment "Control: a run of fewer than 10 tokens" => "// A statement of fewer than 10 tokens that the same statement writes again is coarse too."
+        in fn a_run_of_statements_that_goes_into_a_new_block_is_coarse_with_a_wrap {
+            rewrite { Case { $..c }.equal() } => { Case { $..c }.not_equal("wrap { v.sort(); } => { if c { … } }") }
+        }
+    }
+    file "crates/semilla-transform/src/tests_part5j.rs" {
+        in fn a_move_out_of_removed_code_is_true {
+            replace { "add impl { T for K }\nmove { a(1, 2, 3); b(4, 5, 6); } to fn g in impl { T for K };\nin fn f { replace { if c { … } else { d(); } } => { d(); } }" } => { "add impl { T for K }\nmove { a(1, 2, 3); b(4, 5, 6); } to fn g in impl { T for K };\nin fn f { replace { if c { … } else { $d } } => { $d } }" }
+            // The replace that writes `d();` again is coarse: the code that leaves its block is a hole.
+            add { tree( … ).not_equal("the equal elements leave their block"); } after { tree(EXIT_OLD, EXIT_NEW, "add impl { T for K }\nmove { a(1, 2, 3); b(4, 5, 6); } to fn g in impl { T for K };\nin fn f { replace { if c { … } else { d(); } } => { d(); } }").equal(); }
+        }
+    }
+    file "crates/semilla-transform/src/tests_relations.rs" {
+        text "stmt `s += x;` -> src/lib.rs:10 fn sum > stmt `for x in v { s …` > stmt `s += *x;` by 2" => "moved and changed src/lib.rs:5 fn run > stmt `for x in v { s …` > stmt `s += x;` -> src/lib.rs:10 fn sum > stmt `for x in v { s …` > stmt `s += *x;` by 1,2"
+    }
+    file "crates/semilla-transform/src/tests_review.rs" {
+        text "removed 0, changed -2 +2, moved 0, copied 0" => "removed 0, changed -2 +2, moved 3, copied 0"
+        text "} }  (new 2)" => "} }  (new 2, moved 3)"
+        text "kept from src/lib.rs:3-5" => "moved from src/lib.rs:3-5"
+        text "removed 4, changed -2 +2" => "removed 4, changed -5 +5"
+        text ".expect(…) }  (changed -1 +1)" => ".expect(…) }  (changed -4 +4)"
+    }
+    file "crates/semilla-transform/src/tests_review2.rs" {
+        text "moved 13, copied 0" => "moved 17, copied 0"
+        text "| …  (new 3)" => "| …  (new 3, moved 4)"
+        text "kept from src/lib.rs:18-21" => "moved from src/lib.rs:18-21"
+        text "see [3]: src/lib.rs:12-14\n            - src/lib.rs:12-14 impl Pt > fn b\n            -   12  pub fn b(&self) -> u32 {\n            -   13      self.x + 1\n            -   14  }" => "see [3]: src/lib.rs:12-14"
+    }
+    add file "crates/semilla-transform/src/tests_images.rs"
+    add file "crates/semilla-transform/src/tests_part12.rs"
+    add file "crates/semilla-transform/src/tests_part13.rs"
+    add file "crates/semilla-transform/src/tests_part13b.rs"
+    add file "crates/semilla-transform/src/tests_part14.rs"
+    add file "crates/semilla-transform/src/tests_part15.rs"
+    add file "crates/semilla-transform/src/tests_part16.rs"
+}
+
+step "The image map gives each old node its image or the statements that remove it, and each new node its origin." {
+    add file "crates/semilla-transform/src/imagemap.rs"
+    add file "crates/semilla-transform/src/imagefate.rs"
+}
+
+step "The guide and the README state the new rules of parts 12 to 16." {
+    file "crates/semilla-transform/GUIDE.md" changed
+    file "crates/semilla-transform/README.md" changed
+}
+
+step "The expected review and measure lines of the case files follow the new view: moved and changed lines, comments, and counts." {
+    file "crates/semilla/tests/cases/adverse/cfg_twin_swap_files.case" changed
+    file "crates/semilla/tests/cases/adverse/m_body_comment.case" changed
+    file "crates/semilla/tests/cases/adverse/move_docs_changed.case" changed
+    file "crates/semilla/tests/cases/adverse/nested_inline_to_file_edit.case" changed
+    file "crates/semilla/tests/cases/agent2/ren_both_one_other.case" changed
+    file "crates/semilla/tests/cases/agent2/ren_no_fact.case" changed
+    file "crates/semilla/tests/cases/agent3/x_move_false.case" changed
+    file "crates/semilla/tests/cases/causes120/comment_entry_no_code.case" changed
+    file "crates/semilla/tests/cases/causes120/const_attribute_text.case" changed
+    file "crates/semilla/tests/cases/causes120/const_attribute_type_control.case" changed
+    file "crates/semilla/tests/cases/causes120/literal_moved_method.case" changed
+    file "crates/semilla/tests/cases/causes120/methods_to_module.case" changed
+    file "crates/semilla/tests/cases/causes120/tag_pair_one_of_two.case" changed
+    file "crates/semilla/tests/cases/causes124/comment_in_struct_derive.case" changed
+    file "crates/semilla/tests/cases/causes124/removed_methods_siblings.case" changed
+    file "crates/semilla/tests/cases/causes124/statement_causes_trait_impl.case" changed
+    file "crates/semilla/tests/cases/chain128/cycle.case" changed
+    file "crates/semilla/tests/cases/chain128/three_bodies.case" changed
+    file "crates/semilla/tests/cases/comments/comment_moved_into_body.case" changed
+    file "crates/semilla/tests/cases/comments/local_item.case" changed
+    file "crates/semilla/tests/cases/comments/removed_statement.case" changed
+    file "crates/semilla/tests/cases/compiled/const_block_static_vis.case" changed
+    file "crates/semilla/tests/cases/compiled/equiv_extract_fn_bug.case" changed
+    file "crates/semilla/tests/cases/compiled/expand_pair_nested_test.case" changed
+    file "crates/semilla/tests/cases/cover/fn_moved_body_new.case" changed
+    file "crates/semilla/tests/cases/cover/if_unwrap.case" changed
+    file "crates/semilla/tests/cases/cover/if_wrap.case" changed
+    file "crates/semilla/tests/cases/cover/inline_to_file.case" changed
+    file "crates/semilla/tests/cases/cover/unsafe_unwrap.case" changed
+    file "crates/semilla/tests/cases/fact_text/call_inner_comment.case" changed
+    file "crates/semilla/tests/cases/fact_text/call_outer_attribute_and_input.case" changed
+    file "crates/semilla/tests/cases/ident122/method_really_removed.case" changed
+    file "crates/semilla/tests/cases/ident122/renamed_path_module.case" changed
+    file "crates/semilla/tests/cases/ident122/renamed_path_only.case" changed
+    file "crates/semilla/tests/cases/ident135/added_variant.case" changed
+    file "crates/semilla/tests/cases/kinds123/comment_layout_control.case" changed
+    file "crates/semilla/tests/cases/layout/comment_code.case" changed
+    file "crates/semilla/tests/cases/layout/comment_in_body.case" changed
+    file "crates/semilla/tests/cases/layout/comment_item.case" changed
+    file "crates/semilla/tests/cases/macro119/added_tests_five.case" changed
+    file "crates/semilla/tests/cases/macro119/derive_variant_match_arm.case" changed
+    file "crates/semilla/tests/cases/macro119/line_whole_output.case" changed
+    file "crates/semilla/tests/cases/macro119/test_body_moves.case" changed
+    file "crates/semilla/tests/cases/map100/extract_with_edit.case" changed
+    file "crates/semilla/tests/cases/map104/pair_with_body_edit.case" changed
+    file "crates/semilla/tests/cases/map105/became_other_entries.case" changed
+    file "crates/semilla/tests/cases/map105/moved_code_extract.case" changed
+    file "crates/semilla/tests/cases/map105/moved_code_merge.case" changed
+    file "crates/semilla/tests/cases/map105/moved_code_split.case" changed
+    file "crates/semilla/tests/cases/map105/moved_code_split_edit.case" changed
+    file "crates/semilla/tests/cases/map106/borrow_view_moves.case" changed
+    file "crates/semilla/tests/cases/map106/stated_pair_wins.case" changed
+    file "crates/semilla/tests/cases/map106p4/map_check_wrong_partner.case" changed
+    file "crates/semilla/tests/cases/map106p4/sugar_equal_code.case" changed
+    file "crates/semilla/tests/cases/map92/pair_fails_check.case" changed
+    file "crates/semilla/tests/cases/map92/pair_passes_check.case" changed
+    file "crates/semilla/tests/cases/map94/extract_fn.case" changed
+    file "crates/semilla/tests/cases/map94/extract_method.case" changed
+    file "crates/semilla/tests/cases/map94/extract_operand_change.case" changed
+    file "crates/semilla/tests/cases/map94/generic_callee.case" changed
+    file "crates/semilla/tests/cases/map94/inline_fn_goes.case" changed
+    file "crates/semilla/tests/cases/map95/const_parameter.case" changed
+    file "crates/semilla/tests/cases/map95/const_parameter_other_value.case" changed
+    file "crates/semilla/tests/cases/map95/early_return.case" changed
+    file "crates/semilla/tests/cases/map95/early_return_drop.case" changed
+    file "crates/semilla/tests/cases/map95/generic_helper.case" changed
+    file "crates/semilla/tests/cases/map95/region_extract_edit.case" changed
+    file "crates/semilla/tests/cases/map95/region_extract_reorder.case" changed
+    file "crates/semilla/tests/cases/map95/result_in_place.case" changed
+    file "crates/semilla/tests/cases/map95/written_parameter.case" changed
+    file "crates/semilla/tests/cases/map95/written_parameter_read_after.case" changed
+    file "crates/semilla/tests/cases/map98/coroutine.case" changed
+    file "crates/semilla/tests/cases/map98/extract_branch.case" changed
+    file "crates/semilla/tests/cases/map98/extract_branch_edit.case" changed
+    file "crates/semilla/tests/cases/map98/overflow_check.case" changed
+    file "crates/semilla/tests/cases/names128/module_and_constant_test.case" changed
+    file "crates/semilla/tests/cases/names128/module_and_function_control.case" changed
+    file "crates/semilla/tests/cases/names128/module_and_function_test.case" changed
+    file "crates/semilla/tests/cases/names128/module_and_static_test.case" changed
+    file "crates/semilla/tests/cases/names128/test_function_and_module.case" changed
+    file "crates/semilla/tests/cases/names128/type_and_macro.case" changed
+    file "crates/semilla/tests/cases/place128/column_only.case" changed
+    file "crates/semilla/tests/cases/place128/line_in_function.case" changed
+    file "crates/semilla/tests/cases/place128/line_under_named_module.case" changed
+    file "crates/semilla/tests/cases/place128/panic_message.case" changed
+    file "crates/semilla/tests/cases/place128/track_caller_location.case" changed
+    file "crates/semilla/tests/cases/place128/unwrap_location.case" changed
+    file "crates/semilla/tests/cases/r71/g7_test_moves_with_body_edit.case" changed
+    file "crates/semilla/tests/cases/reach128/box_dyn_trait.case" changed
+    file "crates/semilla/tests/cases/reach128/clone_to_vec.case" changed
+    file "crates/semilla/tests/cases/reach128/display_format.case" changed
+    file "crates/semilla/tests/cases/reach128/dyn_display_to_library.case" changed
+    file "crates/semilla/tests/cases/reach128/dyn_fn_to_library.case" changed
+    file "crates/semilla/tests/cases/reach128/eq_of_vec.case" changed
+    file "crates/semilla/tests/cases/reach128/fn_pointer_generic.case" changed
+    file "crates/semilla/tests/cases/reach128/fold_closure.case" changed
+    file "crates/semilla/tests/cases/reach128/fold_closure_control.case" changed
+    file "crates/semilla/tests/cases/reach128/generic_body_to_library.case" changed
+    file "crates/semilla/tests/cases/reach128/hash_set.case" changed
+    file "crates/semilla/tests/cases/reach128/iterator_sum.case" changed
+    file "crates/semilla/tests/cases/reach128/map_fn_item.case" changed
+    file "crates/semilla/tests/cases/reach128/option_map_fn_item.case" changed
+    file "crates/semilla/tests/cases/reach128/ord_sort.case" changed
+    file "crates/semilla/tests/cases/reach128/sort_by_closure.case" changed
+    file "crates/semilla/tests/cases/reach128/thread_spawn.case" changed
+    file "crates/semilla/tests/cases/sound111/import_call_target.case" changed
+    file "crates/semilla/tests/cases/sound111/import_call_target_inner.case" changed
+    file "crates/semilla/tests/cases/sound111/moved_into_branch.case" changed
+    file "crates/semilla/tests/cases/sound111/moved_two_functions.case" changed
+    file "crates/semilla/tests/cases/store91/next_renamed_name.case" changed
+    file "crates/semilla/tests/cases/tree137/coarse.case" changed
+    file "crates/semilla/tests/cases/tree140/method_other_impl.case" changed
+    file "crates/semilla/tests/cases/twin121/moved_code_below_twin.case" changed
+}

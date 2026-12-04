@@ -1,0 +1,114 @@
+step "10 case(s) of the group `equal_tokens` get a tree intent file." {
+    file "crates/semilla/tests/cases/equal_tokens/block_new_place.case" changed
+    file "crates/semilla/tests/cases/equal_tokens/body_added.case" changed
+    file "crates/semilla/tests/cases/equal_tokens/body_removed.case" changed
+    file "crates/semilla/tests/cases/equal_tokens/call_to_one_line.case" changed
+    file "crates/semilla/tests/cases/equal_tokens/changed_token_new_layout.case" changed
+    file "crates/semilla/tests/cases/equal_tokens/comma_line.case" changed
+    file "crates/semilla/tests/cases/equal_tokens/match_arm_lines.case" changed
+    file "crates/semilla/tests/cases/equal_tokens/modified_full_text.case" changed
+    file "crates/semilla/tests/cases/equal_tokens/own_tokens_only.case" changed
+    file "crates/semilla/tests/cases/equal_tokens/where_clause_lines.case" changed
+}
+
+step "16 case(s) of the group `fact_text` get a tree intent file." {
+    file "crates/semilla/tests/cases/fact_text/call_added.case" changed
+    file "crates/semilla/tests/cases/fact_text/call_added_docs_name_macro_rules.case" changed
+    file "crates/semilla/tests/cases/fact_text/call_comment_names_macro_rules.case" changed
+    file "crates/semilla/tests/cases/fact_text/call_docs_name_macro_rules.case" changed
+    file "crates/semilla/tests/cases/fact_text/call_inner_attribute.case" changed
+    file "crates/semilla/tests/cases/fact_text/call_inner_attribute_many_lines.case" changed
+    file "crates/semilla/tests/cases/fact_text/call_inner_comment.case" changed
+    file "crates/semilla/tests/cases/fact_text/call_inner_doc_comment.case" changed
+    file "crates/semilla/tests/cases/fact_text/call_outer_attribute.case" changed
+    file "crates/semilla/tests/cases/fact_text/call_outer_attribute_and_input.case" changed
+    file "crates/semilla/tests/cases/fact_text/call_outer_docs.case" changed
+    file "crates/semilla/tests/cases/fact_text/call_semicolon.case" changed
+    file "crates/semilla/tests/cases/fact_text/call_string_lines.case" changed
+    file "crates/semilla/tests/cases/fact_text/call_string_names_macro_rules.case" changed
+    file "crates/semilla/tests/cases/fact_text/twin_body_string_lines.case" changed
+    file "crates/semilla/tests/cases/fact_text/twin_condition_from_attribute.case" changed
+}
+
+step "20 case(s) of the group `facts110` are removed." {
+    remove file "crates/semilla/tests/cases/facts110/added_compile_error_other_statement.case"
+    remove file "crates/semilla/tests/cases/facts110/added_in_old_tree_too.case"
+    remove file "crates/semilla/tests/cases/facts110/call_left_out.case"
+    remove file "crates/semilla/tests/cases/facts110/callee_two_paths.case"
+    remove file "crates/semilla/tests/cases/facts110/compile_error_other_statement.case"
+    remove file "crates/semilla/tests/cases/facts110/feature_off_scope.case"
+    remove file "crates/semilla/tests/cases/facts110/hole_by_reference.case"
+    remove file "crates/semilla/tests/cases/facts110/hole_by_value_mut.case"
+    remove file "crates/semilla/tests/cases/facts110/let_in_closure.case"
+    remove file "crates/semilla/tests/cases/facts110/let_in_closure_extra_statement.case"
+    remove file "crates/semilla/tests/cases/facts110/literal_through_let.case"
+    remove file "crates/semilla/tests/cases/facts110/literal_through_let_copied.case"
+    remove file "crates/semilla/tests/cases/facts110/relation_compile_error_at_line.case"
+    remove file "crates/semilla/tests/cases/facts110/relation_compile_error_other_statement.case"
+    remove file "crates/semilla/tests/cases/facts110/relation_type_not_in_tree.case"
+    remove file "crates/semilla/tests/cases/facts110/relation_use_no_label.case"
+    remove file "crates/semilla/tests/cases/facts110/renamed_local.case"
+    remove file "crates/semilla/tests/cases/facts110/scope_in_test_module.case"
+    remove file "crates/semilla/tests/cases/facts110/scope_not_placed.case"
+    remove file "crates/semilla/tests/cases/facts110/wrong_operator.case"
+}
+
+step "14 case(s) of the group `fit116` are removed." {
+    remove file "crates/semilla/tests/cases/fit116/callee_two_paths.case"
+    remove file "crates/semilla/tests/cases/fit116/hole_lower_precedence.case"
+    remove file "crates/semilla/tests/cases/fit116/hole_twice.case"
+    remove file "crates/semilla/tests/cases/fit116/hole_twice_other.case"
+    remove file "crates/semilla/tests/cases/fit116/last_comma.case"
+    remove file "crates/semilla/tests/cases/fit116/macro_site.case"
+    remove file "crates/semilla/tests/cases/fit116/method_name.case"
+    remove file "crates/semilla/tests/cases/fit116/precedence.case"
+    remove file "crates/semilla/tests/cases/fit116/precedence_control.case"
+    remove file "crates/semilla/tests/cases/fit116/renamed_local.case"
+    remove file "crates/semilla/tests/cases/fit116/two_statements.case"
+    remove file "crates/semilla/tests/cases/fit116/unsafe_plain_block.case"
+    remove file "crates/semilla/tests/cases/fit116/wrong_path.case"
+    remove file "crates/semilla/tests/cases/fit116/wrong_path_control.case"
+}
+
+step "14 case(s) of the group `fit129` are removed." {
+    remove file "crates/semilla/tests/cases/fit129/infallible_result.case"
+    remove file "crates/semilla/tests/cases/fit129/nearest_place.case"
+    remove file "crates/semilla/tests/cases/fit129/new_blocks_one_block.case"
+    remove file "crates/semilla/tests/cases/fit129/new_blocks_same_place.case"
+    remove file "crates/semilla/tests/cases/fit129/position_arg.case"
+    remove file "crates/semilla/tests/cases/fit129/position_arg_control.case"
+    remove file "crates/semilla/tests/cases/fit129/position_let.case"
+    remove file "crates/semilla/tests/cases/fit129/position_let_control.case"
+    remove file "crates/semilla/tests/cases/fit129/position_stmt.case"
+    remove file "crates/semilla/tests/cases/fit129/position_stmt_control.case"
+    remove file "crates/semilla/tests/cases/fit129/position_tail.case"
+    remove file "crates/semilla/tests/cases/fit129/position_tail_control.case"
+    remove file "crates/semilla/tests/cases/fit129/statements.case"
+    remove file "crates/semilla/tests/cases/fit129/statements_control.case"
+}
+
+step "8 case(s) of the group `intent126` are removed." {
+    remove file "crates/semilla/tests/cases/intent126/added_in_off_definition.case"
+    remove file "crates/semilla/tests/cases/intent126/library_member.case"
+    remove file "crates/semilla/tests/cases/intent126/moved_code_false_three_definitions.case"
+    remove file "crates/semilla/tests/cases/intent126/moved_code_one_definition.case"
+    remove file "crates/semilla/tests/cases/intent126/moved_code_three_definitions.case"
+    remove file "crates/semilla/tests/cases/intent126/pair_three_definitions.case"
+    remove file "crates/semilla/tests/cases/intent126/proc_macro_changes.case"
+    remove file "crates/semilla/tests/cases/intent126/proc_macro_member.case"
+}
+
+step "1 case(s) of the group `pairs110` get a tree intent file." {
+    file "crates/semilla/tests/cases/pairs110/impl_to_child_file.case" changed
+}
+
+step "3 case(s) of the group `pairs110` are removed." {
+    remove file "crates/semilla/tests/cases/pairs110/same_name_other_type.case"
+    remove file "crates/semilla/tests/cases/pairs110/trait_body_to_inherent.case"
+    remove file "crates/semilla/tests/cases/pairs110/trait_body_to_inherent_other_operator.case"
+}
+
+step "2 case(s) of the group `passa134` are removed." {
+    remove file "crates/semilla/tests/cases/passa134/moved_under_new_if.case"
+    remove file "crates/semilla/tests/cases/passa134/view_site_by_syntax.case"
+}
