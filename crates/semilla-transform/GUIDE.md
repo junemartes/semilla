@@ -122,11 +122,11 @@ file "Cargo.toml" changed   file "a/G.md" => "b/G.md" changed   folder "a" => "b
 - The attributes, the doc comments, and the plain comments directly above a node belong to
   it (`add { Busy }` takes them); so do a comment at the end of its line and its `,`. `remove`, `move`, `add`, and an anchor
   take them; no other statement writes them. A plain comment above the first attribute is not its part.
-- An attribute is a node of its own (`add { #[must_use] }`, `remove { #[inline] }`), a part of the element after it (no `,`). An attribute
-  added before a second attribute goes under the comment of it when the new tree has it so.
+- An attribute is a node of its own (`add { #[must_use] }`, `remove { #[inline] }`), a part of the element after it (no `,`); added before a second attribute, it goes under the comment of it when the new tree has it so.
 - `replace` and `rewrite` keep the docs and comments above their site, up to the first comment
   of OLD. A `replace` whose NEW is read from the new tree (`…`) takes the new comments; its holes
-  stay old code. A comment above a `wrap` site stays above the new node unless OLD or the new tree has it inside.
+  stay old code. A comment above a `wrap` site stays above the new node unless OLD or the new tree has it inside;
+  an anchor on wrapped code names the place outside the new block (new code inside it goes in the NEW of the `wrap`).
 - A plain comment counts by its text and by its place. A run of `//` lines is one comment; a `//` inside `{ }` runs to the line end: put the `}` of `{ /// doc` on the next line.
 
 ## Composition

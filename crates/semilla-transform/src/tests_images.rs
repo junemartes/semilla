@@ -26,11 +26,12 @@ impl Pairs {
         self.list.iter().find(|pair| ends(&pair.old, old) && ends(&pair.new, new))
     }
 
-    /// The method `b` is one pair with itself, and its changed statement is one pair line for
-    /// line; its old side is never paired with the impl.
+    /// The method `b` is one pair with itself, moved and changed (its chain of parent items
+    /// changes), and its changed statement is one pair line for line; its old side is never
+    /// paired with the impl.
     fn method_is_one_pair(&self, (old_line, new_line): (usize, usize)) {
         let method = self.find("fn b", "fn b");
-        assert!(method.is_some_and(|pair| pair.kind == PairKind::Changed), "{:?}", self.list);
+        assert!(method.is_some_and(|pair| pair.kind == PairKind::Moved && pair.changed), "{:?}", self.list);
         let literal = self.find("expr `self.n.wrapping_add( …`", "expr `self.n.wrapping_add( …`");
         assert!(
             literal.is_some_and(|pair| (pair.old[0].lines.0, pair.new[0].lines.0) == (old_line, new_line)),

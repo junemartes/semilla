@@ -83,6 +83,9 @@ pub(crate) struct Pairs {
     pending: (Vec<At>, Vec<At>),
     /// The statement of each old file that a file move or a folder move renames.
     file_moves: BTreeMap<String, usize>,
+    /// For each line of one side (`true`: old): the smallest unit whose side holds it whole,
+    /// and true when a statement removes or writes each of its tokens (see `pairlines.rs`).
+    pub(crate) own_lines: BTreeMap<(bool, String, usize), (usize, bool)>,
 }
 
 /// A pair of parents: the old file and parent, the new file and parent.
@@ -102,6 +105,7 @@ impl Pairs {
             small: Vec::new(),
             pending: (Vec::new(), Vec::new()),
             file_moves: file_moves.clone(),
+            own_lines: BTreeMap::new(),
         };
         let olds: Vec<String> = pairs.old_els.keys().cloned().collect();
         let news: Vec<String> = pairs.new_els.keys().cloned().collect();
@@ -120,10 +124,12 @@ impl Pairs {
         pairs.carried();
         pairs.moved_items();
         pairs.moved_inside();
+        pairs.moved_chains();
         pairs.name_statements();
         let mut records = std::mem::take(&mut pairs.records);
         records.sort_by_cached_key(|record| pairs.order(record));
         pairs.records = records;
+        pairs.own_lines = pairs.own_lines();
         pairs
     }
 
@@ -301,11 +307,14 @@ impl Pairs {
             .any(|prov| matches!(prov, Prov::Old { file, index, .. } if file == ofile && a.lo <= *index && *index < a.hi))
     }
 
-    /// The children of new parent `np` that hold a token of old element `o`.
+    /// The children of new parent `np` that hold a token of old element `o`. A token is kept
+    /// when no statement carries it, or when the carry of new parent `np` carries it (it moves
+    /// with its parent).
     fn targets(&self, (ofile, o): (&String, usize), (nfile, np): (&String, Option<usize>)) -> BTreeSet<usize> {
         let el = &self.old_els[ofile].list[o];
         let images: Vec<&(String, usize)> = self.map.images[ofile].0[el.lo..el.hi].iter().flatten().collect();
-        let kept = |(file, tok): &&(String, usize)| matches!(self.map.toks[file].0[*tok], Prov::Old { carry: Carry::None, .. });
+        let parent = np.and_then(|p| self.carry(&(nfile.clone(), p))).filter(|carry| *carry != Carry::None);
+        let kept = |(file, tok): &&(String, usize)| matches!(self.map.toks[file].0[*tok], Prov::Old { carry, .. } if carry == Carry::None || Some(carry) == parent);
         let some_kept = images.iter().any(kept);
         let head_gone = self.map.images[ofile].0[el.lo].is_none();
         images

@@ -235,6 +235,16 @@ impl Compose<'_> {
             .is_some_and(|(lo, hi)| start <= lo && hi <= end)
     }
 
+    /// True if the anchor of an insertion holds the whole hole `start..end`: the anchor names
+    /// the old code that a different statement wraps, so the place is before or after the new
+    /// code around it (an anchor names a place of the old tree).
+    fn anchored_on(edit: &Edit, (start, end): (usize, usize)) -> bool {
+        edit.claim
+            .as_ref()
+            .and_then(|claim| claim.anchor)
+            .is_some_and(|(lo, hi)| lo <= start && end <= hi)
+    }
+
     /// The moves in one file whose node stays where it is: the insert and the delete are in
     /// the same text with only spaces between them. Such a move has no effect.
     fn still(&self, edits: &[&Edit], homes: &[Home]) -> BTreeMap<usize, String> {
@@ -516,7 +526,9 @@ impl Compose<'_> {
                 && edit.start == edit.end
                 && (edit.start == start || edit.start == end)
                 && !self.inside(edit.stmt, other.stmt)
-                && !(Compose::anchored_in(edit, (start, end)) && !(export && Compose::stays(edit)))
+                && !(Compose::anchored_in(edit, (start, end))
+                    && !(export && Compose::stays(edit))
+                    && (moved || !Compose::anchored_on(edit, (start, end))))
         };
         // An edit never goes into a hole of its own inner statement that has its whole range
         // (a `wrap` of the whole moved code): the inner edit goes into the outer hole.

@@ -190,7 +190,7 @@ fn an_extract_moves_a_run_of_statements_into_a_new_function_and_pairs_each_state
         "{pairs}"
     );
     assert!(
-        pairs.contains("stmt `s += x;` -> src/lib.rs:10 fn sum > stmt `for x in v { s …` > stmt `s += *x;` by 2"),
+        pairs.contains("moved and changed src/lib.rs:5 fn run > stmt `for x in v { s …` > stmt `s += x;` -> src/lib.rs:10 fn sum > stmt `for x in v { s …` > stmt `s += *x;` by 1,2"),
         "{pairs}"
     );
     assert!(pairs.contains("added - -> src/lib.rs:12 fn sum > expr `s` by 3"), "{pairs}");

@@ -11,9 +11,11 @@
 //! not kept, the removed lines and the added lines pair in order as changed lines; the lines
 //! that are left are removed or added.
 
+use std::collections::BTreeMap;
+
 use crate::files::Files;
 use crate::pairlist::{Pair, Place};
-use crate::pairs::Pairs;
+use crate::pairs::{Kind, Pairs};
 use crate::trace::{Carry, Prov};
 use crate::viewlines::LineDiff;
 
@@ -169,6 +171,17 @@ impl Pairs {
     /// the first rule holds). A token that a statement writes or removes can be on either (the
     /// equal texts decide). Lines of a file that the map does not read can be the same.
     pub(crate) fn same_line(&self, (ofile, ol): (&str, usize), (nfile, nl): (&str, usize)) -> bool {
+        let units = (
+            self.own_lines.get(&(true, ofile.to_string(), ol)),
+            self.own_lines.get(&(false, nfile.to_string(), nl)),
+        );
+        let one_side =
+            |unit: Option<&(usize, bool)>| unit.is_some_and(|(r, _)| matches!(self.records[*r].kind, Kind::Removed | Kind::Added | Kind::Group));
+        let unit = |side: Option<&(usize, bool)>| side.map(|(r, _)| *r);
+        let own = units.0.is_some_and(|u| u.1) && units.1.is_some_and(|u| u.1);
+        if (own || one_side(units.0) || one_side(units.1)) && unit(units.0) != unit(units.1) {
+            return false;
+        }
         let (Some(old), Some(new), Some(provs), Some(images)) = (
             self.map.old.get(ofile),
             self.map.new.get(nfile),
@@ -197,5 +210,60 @@ impl Pairs {
             })
         };
         sources && (copy || images())
+    }
+
+    /// For each line: the smallest unit whose side holds the line whole, and true when a
+    /// statement removes (old) or writes (new) each token of the line. Two lines are one line
+    /// of a diff only when one unit holds both, when the two lines are such lines (also with
+    /// equal texts) or when a unit is removed, added, or a group: a line of a removed or an added
+    /// node is never one line with a line of the other side, and a line of a group only with a
+    /// line of the same group.
+    pub(crate) fn own_lines(&self) -> BTreeMap<(bool, String, usize), (usize, bool)> {
+        let mut best: BTreeMap<(bool, String, usize), (usize, usize, bool)> = BTreeMap::new();
+        for (r, record) in self.records.iter().enumerate().filter(|(_, record)| record.kind != Kind::Kept) {
+            for (old, side) in [(true, &record.old), (false, &record.new)] {
+                for (file, i) in side {
+                    let size = {
+                        let els = if old { &self.old_els[file] } else { &self.new_els[file] };
+                        els.list[*i].hi - els.list[*i].lo
+                    };
+                    for (key, own) in self.whole_lines(old, file, *i) {
+                        let entry = best.entry(key).or_insert((usize::MAX, r, own));
+                        if size < entry.0 {
+                            *entry = (size, r, own);
+                        }
+                    }
+                }
+            }
+        }
+        best.into_iter().map(|(key, (_, r, own))| (key, (r, own))).collect()
+    }
+
+    /// The lines whose tokens each lie in element `i` of one side, each with true when a
+    /// statement removes (old) or writes (new) each of its tokens.
+    fn whole_lines(&self, old: bool, file: &str, i: usize) -> Vec<((bool, String, usize), bool)> {
+        let own = |k: usize| {
+            if old {
+                self.map.images[file].0.get(k).is_some_and(Option::is_none)
+            } else {
+                matches!(self.map.toks[file].0.get(k), Some(Prov::Made(_)))
+            }
+        };
+        let (els, src) = if old {
+            (&self.old_els[file], &self.map.old[file])
+        } else {
+            (&self.new_els[file], &self.map.new[file])
+        };
+        let el = &els.list[i];
+        let (Some(first), Some(last)) = (src.tokens.toks.get(el.lo), src.tokens.toks.get(el.hi.saturating_sub(1))) else {
+            return Vec::new();
+        };
+        (src.tokens.line(first.start)..=src.tokens.line(last.start))
+            .filter(|line| {
+                let toks = src.tokens.line_toks(*line);
+                !toks.is_empty() && el.lo <= toks.start && toks.end <= el.hi
+            })
+            .map(|line| ((old, file.to_string(), line), src.tokens.line_toks(line).all(own)))
+            .collect()
     }
 }

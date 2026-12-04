@@ -43,11 +43,15 @@ pub struct ViewLines {
     pub extra: Vec<SideLine>,
     /// The changed lines that the view prints or counts more than one time (also missing).
     pub twice: Vec<SideLine>,
+    /// For the first missing line: the kinds of the pairs that vote on it, the smallest pair
+    /// that holds it whole first, and how many times the view prints it.
+    pub first: String,
 }
 
 /// The verdict of the pairs on one line: true when the pair holds the whole line, the size of
-/// the side of the pair in bytes, and true when the pair changes the line.
-type Vote = (bool, usize, bool);
+/// the side of the pair in bytes, true when the pair changes the line, and the index of the
+/// pair.
+type Vote = (bool, usize, bool, usize);
 
 impl ViewLines {
     /// True when the view prints each changed line exactly one time.
@@ -78,9 +82,10 @@ impl ViewLines {
             Some((_, file, line)) => {
                 let _ = writeln!(
                     out,
-                    "view lines: missing: {} old line(s), {} new line(s); the first: {file}:{line}",
+                    "view lines: missing: {} old line(s), {} new line(s); the first: {file}:{line} ({})",
                     count(true),
-                    count(false)
+                    count(false),
+                    self.first
                 );
             }
         }
@@ -148,7 +153,12 @@ impl Cover<'_> {
         };
         let pairs = review.pairs.list(&frame);
         let texts = Texts::of(review, &pairs);
-        let wanted = self.wanted(&pairs, &texts);
+        let ballots = self.ballots(&pairs, &texts);
+        let wanted: BTreeSet<SideLine> = ballots
+            .iter()
+            .filter(|(line, votes)| !texts.blank(line) && Cover::changed(votes, self.review.pairs.no_tokens(line.0, &line.1, line.2)))
+            .map(|(line, _)| line.clone())
+            .collect();
         let printed = review
             .signed()
             .into_iter()
@@ -161,7 +171,30 @@ impl Cover<'_> {
             .flat_map(|pair| pair.old.iter().chain(&pair.new))
             .map(|place| &place.file)
             .collect();
-        let missing = wanted.iter().filter(|line| printed.get(*line) != Some(&1)).cloned().collect();
+        let missing: Vec<SideLine> = wanted.iter().filter(|line| printed.get(*line) != Some(&1)).cloned().collect();
+        let first = missing.first().map_or_else(String::new, |line| {
+            let mut votes = ballots[line].clone();
+            votes.sort_by_key(|vote| (!vote.0, vote.1));
+            let kinds: Vec<String> = votes
+                .iter()
+                .map(|vote| {
+                    let pair = &pairs[vote.3];
+                    let label = pair
+                        .new
+                        .first()
+                        .or(pair.old.first())
+                        .map_or("", |place| place.label.split(' ').next().unwrap_or(""));
+                    let whole = if vote.0 { "whole" } else { "part" };
+                    let verdict = if vote.2 { "changes" } else { "keeps" };
+                    format!(
+                        "{:?}{} {label} {whole} {verdict}",
+                        pair.kind,
+                        if pair.changed { " and changed" } else { "" }
+                    )
+                })
+                .collect();
+            format!("printed {} times; voters: {}", printed.get(line).copied().unwrap_or(0), kinds.join(", "))
+        });
         let twice = wanted.iter().filter(|line| printed.get(*line).is_some_and(|n| *n > 1)).cloned().collect();
         let extra = printed
             .keys()
@@ -174,11 +207,12 @@ impl Cover<'_> {
             missing,
             extra,
             twice,
+            first,
         }
     }
 
-    /// The changed lines of the two trees by the lines of the pairs.
-    fn wanted(&self, pairs: &[Pair], texts: &Texts) -> BTreeSet<SideLine> {
+    /// The votes of the pairs on each line of the two trees.
+    fn ballots(&self, pairs: &[Pair], texts: &Texts) -> BTreeMap<SideLine, Vec<Vote>> {
         let lines = PairLines {
             old: self.review.old,
             new: self.review.new,
@@ -189,7 +223,7 @@ impl Cover<'_> {
             .iter()
             .enumerate()
             .filter(|(i, pair)| pair.kind == PairKind::Kept || plan.stmts[*i].is_some());
-        let ballots = voters.fold(BTreeMap::new(), |mut votes: BTreeMap<SideLine, Vec<Vote>>, (_, pair)| {
+        voters.fold(BTreeMap::new(), |mut votes: BTreeMap<SideLine, Vec<Vote>>, (index, pair)| {
             let sides = [(true, &pair.old), (false, &pair.new)];
             for line in lines.of(pair) {
                 let changed = line.kind != LineKind::Kept && pair.kind != PairKind::Kept;
@@ -203,17 +237,12 @@ impl Cover<'_> {
                         continue;
                     }
                     let carried = changed && self.review.pairs.line_carried(old, &key.1, number);
-                    let vote = (texts.whole(&key, places), Cover::size(places), changed && !carried);
+                    let vote = (texts.whole(&key, places), Cover::size(places), changed && !carried, index);
                     votes.entry(key).or_default().push(vote);
                 }
             }
             votes
-        });
-        ballots
-            .into_iter()
-            .filter(|(line, votes)| !texts.blank(line) && Cover::changed(votes, self.review.pairs.no_tokens(line.0, &line.1, line.2)))
-            .map(|(line, _)| line)
-            .collect()
+        })
     }
 
     /// The verdict on one line: the smallest pair that holds the whole line, else each pair. A

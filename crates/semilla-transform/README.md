@@ -957,3 +957,39 @@ Worse, or lost:
   code around it.
 - **A run of attributes in a token tree takes no separator** also when it is removed
   (`remove { #[cfg(unix)] }` in the input of a macro).
+
+## Part 16
+
+- **A node under a different chain of parent items moves.** The chain of parent items of an
+  element is the list of the items around it (a module, an impl, a trait, a function, each item
+  of the grammar), from the outermost. A pair has the same chain when the two lists have the
+  same length and each old item has the new item at the same index as its partner. Only such a
+  pair is kept. A pair with a different chain (a `wrap` into a new module, an unwrap of a
+  module, a move of its parent item) is `moved` by the statement that carries it (the move of
+  its first token, else the smallest edit with a hole that holds it), also when each token is
+  equal: its definition path changes. So `wrap { impl Tool … } => { mod ops { … } }` gives
+  `moved … fn a by 1` for each method, not `kept`. Code that a `wrap` takes into a new block of
+  one function is at a different depth, so it is `moved` (part 12), but the nodes inside it keep
+  their chain (the function) and stay `kept`.
+- **The view of such a unit.** Inside a moved pair with changed lines, the view prints one note
+  `… kept inside: N moved with it (LABELS), M lines …` and counts the lines as moved. A run of
+  old code inside new or removed code that a moved pair holds says `moved from` (`moved to`),
+  and its lines count as moved.
+- **One line of a diff.** For each line, the smallest unit whose side holds it whole decides it.
+  An old line and a new line are one line of a diff only when one unit holds both, when each
+  token of the two lines is written or removed by a statement (equal texts do not make them
+  one line) or when a unit is removed, added, or a group. So a `};` of a removed statement and
+  a `};` of an added statement inside a moved function print as `-` and `+`.
+- **A token that moves with its parent is kept for the links.** Under a pair of parents that a
+  move carries, an old child and a new child are linked by the tokens that the same move
+  carries, also when a statement writes the head of the child again (`replace { let t = $x; }
+  => { $x; }` in a function that moves to a different impl is a changed pair, not a removed and
+  an added statement).
+- **An anchor names a place of the old tree.** When an insertion has an anchor that holds the
+  whole old code that a different statement wraps, the insertion stays outside the new block
+  (`add { let d = dir + 1; } before { out.push(dir); }` with `wrap { out.push(dir); } => { if
+  d > 1 { … } }`). New code inside the new block is a part of the NEW text of the `wrap`
+  (`wrap { out.push(dir); } => { if c { … let d = dir + 1; } }`). An anchor inside a moved node
+  still goes with the node.
+- **The command `lines`** names, for the first missing line, the kinds of the pairs that vote on
+  it (the smallest pair that holds it whole first) and how many times the view prints it.

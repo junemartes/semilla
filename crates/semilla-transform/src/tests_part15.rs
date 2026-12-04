@@ -28,7 +28,7 @@ fn a_wrap_with_an_inner_replace_shows_the_old_lines() {
     ] {
         assert!(text.contains(wanted), "`{wanted}` is not in:\n{text}");
     }
-    assert!(text.contains("(new 2, changed -2 +2)"), "{text}");
+    assert!(text.contains("(new 2, changed -2 +2, moved 1)"), "{text}");
     // Control: the same move with no inner edit of a line keeps each moved line.
     let same = NESTED.replace("wrapping_add(2)", "wrapping_add(1)");
     let (text, lines) = view(

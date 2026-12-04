@@ -61,6 +61,21 @@ impl View<'_> {
         let els = if old { &pairs.old_els[file] } else { &pairs.new_els[file] };
         let src = if old { &pairs.map.old[file] } else { &pairs.map.new[file] };
         let el = &els.list[*i];
+        // A token in a moved pair inside the node moves, also when no `move` carries it (a
+        // hole takes it to a different chain of parent items).
+        let moved: BTreeSet<usize> = pairs
+            .records
+            .iter()
+            .filter(|record| record.kind == Kind::Moved)
+            .filter_map(|record| if old { record.old.first() } else { record.new.first() })
+            .filter(|at| at.0 == *file)
+            .map(|at| at.1)
+            .collect();
+        let in_moved = |k: usize| {
+            std::iter::successors(els.at_tok(k), |e| els.list[*e].parent)
+                .take_while(|e| e != i)
+                .any(|e| moved.contains(&e))
+        };
         let class = |k: usize| -> Option<Class> {
             if old {
                 if pairs.map.deleters[file].0[k].is_some() {
@@ -70,6 +85,7 @@ impl View<'_> {
                 let carry = match pairs.map.toks[nfile].0[*tok] {
                     Prov::Old { carry: Carry::Copy(_), .. } => "copied to",
                     Prov::Old { carry: Carry::Move(_), .. } => "moved to",
+                    _ if in_moved(k) => "moved to",
                     _ => "kept at",
                 };
                 return Some(Class::Carried(
@@ -84,6 +100,7 @@ impl View<'_> {
                     let word = match carry {
                         Carry::Copy(_) => "copied from",
                         Carry::Move(_) => "moved from",
+                        Carry::None if in_moved(k) => "moved from",
                         Carry::None => "kept from",
                     };
                     Some(Class::Carried(
@@ -226,12 +243,43 @@ impl View<'_> {
             self.counts.changed.0 -= dropped;
         }
         let kept = lines.into_iter().filter(|line| !(shared && line.is_change(sign)));
-        std::iter::once(note).chain(kept).collect()
+        let inside = self.moved_within(r);
+        std::iter::once(note).chain(kept).chain(inside).collect()
+    }
+
+    /// A note on the units inside pair `r` that move with it and keep each token (their chain
+    /// of parent items changes): their count, their labels, and the count of their lines,
+    /// which the view counts as moved.
+    fn moved_within(&mut self, r: usize) -> Option<Line> {
+        let pairs = self.review.pairs;
+        let (file, top) = pairs.records[r].new.first()?;
+        let els = &pairs.new_els[file];
+        let under = |k: usize| std::iter::successors(els.list[k].parent, |p| els.list[*p].parent).any(|p| p == *top);
+        let inside: Vec<&crate::pairs::Record> = pairs
+            .records
+            .iter()
+            .filter(|each| each.kind == Kind::Moved && !each.changed)
+            .filter(|each| each.new.first().is_some_and(|(f, k)| f == file && under(*k)))
+            .collect();
+        let count: usize = inside.iter().map(|each| self.span(&each.old, true).len()).sum();
+        let mut labels: Vec<&str> = inside.iter().take(3).map(|each| els.list[each.new[0].1].label.as_str()).collect();
+        if inside.len() > 3 {
+            labels.push("…");
+        }
+        (!inside.is_empty()).then(|| {
+            self.counts.moved += count;
+            Line::Note(format!(
+                "… kept inside: {} moved with it ({}), {count} {} …",
+                inside.len(),
+                labels.join(", "),
+                View::lines_word(count)
+            ))
+        })
     }
 
     /// A run of old lines inside a new or a removed node: one line with its place, and the
     /// lines with a token of `CONTROL` when new code puts the run inside a new parent.
-    fn carried(&self, run: &[Lined], (word, file): (&str, &str), (at, old): (&At, bool)) -> Vec<Line> {
+    fn carried(&mut self, run: &[Lined], (word, file): (&str, &str), (at, old): (&At, bool)) -> Vec<Line> {
         let others: Vec<usize> = run
             .iter()
             .filter_map(|(_, _, class)| match class {
@@ -248,6 +296,9 @@ impl View<'_> {
             View::lines_word(run.len()),
             parent.as_ref().map_or_else(String::new, |(note, _)| format!("; {note}"))
         ));
+        if word.starts_with("moved") {
+            self.counts.moved += run.len();
+        }
         let control = parent.map_or_else(BTreeSet::new, |(_, shown)| shown);
         std::iter::once(note)
             .chain(

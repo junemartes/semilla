@@ -4,6 +4,7 @@
 
 mod addsite;
 mod carried;
+mod chain;
 mod check;
 mod coarse;
 mod depth;
@@ -79,6 +80,8 @@ mod tests_part13b;
 mod tests_part14;
 #[cfg(test)]
 mod tests_part15;
+#[cfg(test)]
+mod tests_part16;
 #[cfg(test)]
 mod tests_part5b;
 #[cfg(test)]
