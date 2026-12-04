@@ -131,13 +131,14 @@ fn a_move_out_of_removed_code_is_true() {
         "add impl { T for K }\nmove { a(1, 2, 3); b(4, 5, 6); } to fn g in impl { T for K };\nin fn f { replace { if c { … } else { d(); } } => { d(); } }",
     )
     .not_equal("the equal elements leave their block");
-    // Control: with no move, the `add` writes the code again: coarse, with the kind of form.
-    tree(
+    // Control: with no move, the `add` writes the code again: a note with its two places.
+    let (text, accepted) = tree(
         EXIT_OLD,
         EXIT_NEW,
         "add impl { T for K }\nin fn f { replace { if c { … } else { d(); } } => { d(); } }",
     )
-    .not_equal("the equal elements are the same code in a different item: say it with a `move` to a named target (`move { OLD } to fn g`)");
+    .measured();
+    assert!(!accepted && text.contains("possibly moved: old src/lib.rs:"), "{text}");
     // A move into an item takes no anchor: the error says what to write.
     tree(EXIT_OLD, EXIT_NEW, "move { a(1, 2, 3); } to trait T after { fn g … }").not_equal("a move into an item takes its place");
 }

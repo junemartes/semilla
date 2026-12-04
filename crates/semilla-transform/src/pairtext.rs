@@ -29,9 +29,11 @@ pub(crate) struct Measure {
     pub(crate) uncovered: usize,
     /// The coarse units, and of these the units whose finer pairs follow with no choice.
     pub(crate) coarse: (usize, usize),
-    /// The removed elements with an equal added element under a different parent, below the
-    /// limit of tokens of a pair across parents.
+    /// The removed elements with an equal added element under two statements that are no
+    /// definition (a note).
     pub(crate) small: usize,
+    /// Each such pair with its two places and the text of the new element.
+    pub(crate) notes: Vec<String>,
     /// The units that move only with their file (`file "A" => "B"`, `folder`).
     pub(crate) with_file: usize,
 }
@@ -83,7 +85,24 @@ impl Pairs {
         measure.lines = lines;
         measure.uncovered = uncovered;
         measure.small = self.small.iter().map(|(old, _)| old).collect::<BTreeSet<_>>().len();
+        measure.notes = self.small.iter().map(|pair| self.note(pair)).collect();
         measure
+    }
+
+    /// The two places of a pair of a note, and the text of the new element.
+    fn note(&self, (old, new): &(At, At)) -> String {
+        let place = |(file, i): &At, old: bool| {
+            let (els, src) = if old {
+                (&self.old_els[file], &self.map.old[file])
+            } else {
+                (&self.new_els[file], &self.map.new[file])
+            };
+            let el = &els.list[*i];
+            format!("{file}:{}", src.tokens.line(src.tokens.toks[el.lo].start))
+        };
+        let el = &self.new_els[&new.0].list[new.1];
+        let text = self.map.new[&new.0].tokens.short(el.lo, el.hi, 10);
+        format!("old {} = new {}: `{text}`", place(old, true), place(new, false))
     }
 
     /// The changed lines of both sides by the kind of their innermost unit, and the count of
@@ -173,8 +192,12 @@ impl Measure {
         } else {
             String::new()
         } + &if self.small > 0 {
+            let list = self.notes.iter().fold(String::new(), |mut list, note| {
+                let _ = writeln!(list, "  possibly moved: {note}");
+                list
+            });
             format!(
-                "{} small elements are removed and added with equal tokens under two statements (a note); say `move` where the code moved, or a statement inside an old element that stays and changes\n",
+                "{} elements are removed and added with equal tokens under two statements (a note: code that possibly moved, no definition); say `move` where the code moved, or a statement inside an old element that stays and changes\n{list}",
                 self.small
             )
         } else {

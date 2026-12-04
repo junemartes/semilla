@@ -59,6 +59,24 @@ impl Eval<'_> {
                 };
                 self.extract(id, &ex, ctx)
             }
+            Op::ExtractLet {
+                old,
+                call,
+                name,
+                mutable,
+                at,
+                inner,
+            } => {
+                let mv = crate::letx::LetMove {
+                    old,
+                    call,
+                    name,
+                    mutable: *mutable,
+                    at: at.as_ref(),
+                    inner,
+                };
+                self.move_to_let(id, &mv, ctx)
+            }
             Op::Inline { item, site, inner } => self.inline(id, (item, site, inner), ctx),
             Op::Doc(name) => self.doc(id, name, ctx),
             Op::InlineLet(name) => self.inline_let(id, name, ctx),

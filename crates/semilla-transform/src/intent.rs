@@ -117,6 +117,17 @@ pub(crate) enum Op {
         at: Option<Anchor>,
         inner: Vec<Entry>,
     },
+    /// An expression that moves into a new local variable: `move { EXPR } => { USE } to let
+    /// NAME`. USE takes the place of each site, and `let NAME = EXPR;` goes before the
+    /// statement that holds the sites, or at the anchor.
+    ExtractLet {
+        old: Block,
+        call: Block,
+        name: String,
+        mutable: bool,
+        at: Option<Anchor>,
+        inner: Vec<Entry>,
+    },
     /// Old code that goes unchanged into new code around it: `…` in NEW is its place.
     Wrap {
         old: Block,
@@ -269,6 +280,7 @@ impl Op {
             | Op::Wrap { inner, .. }
             | Op::Copy { inner, .. }
             | Op::Extract { inner, .. }
+            | Op::ExtractLet { inner, .. }
             | Op::Inline { inner, .. }
             | Op::MoveFile { inner, .. }
             | Op::FileToModule { inner, .. }
@@ -849,7 +861,11 @@ impl Parser {
         }
         if let Ok(next) = self.arrow(next) {
             let (call, next) = self.block(next)?;
-            let (item, next) = self.scoped(self.word(next, "to")?)?;
+            let to = self.word(next, "to")?;
+            if self.is(to, "let") {
+                return self.move_to_let(old, call, to + 1);
+            }
+            let (item, next) = self.scoped(to)?;
             let (at, next) = if ["after", "before", "at"].iter().any(|word| self.is(next, word)) {
                 self.anchor(next).map(|(at, end)| (Some(at), end))?
             } else {
@@ -872,6 +888,29 @@ impl Parser {
         };
         let (inner, end) = self.inner(next)?;
         Ok((Op::Move { old, to, file, inner }, end))
+    }
+
+    /// The rest of `move { EXPR } => { USE } to let [mut] NAME [ANCHOR] { inner }` after `let`.
+    fn move_to_let(&mut self, old: Block, call: Block, i: usize) -> Parsed<Op> {
+        let mutable = self.is(i, "mut");
+        let (name, next) = self.name(i + usize::from(mutable))?;
+        let (at, next) = if ["after", "before"].iter().any(|word| self.is(next, word)) {
+            self.anchor(next).map(|(at, end)| (Some(at), end))?
+        } else {
+            (None, next)
+        };
+        let (inner, end) = self.inner(next)?;
+        Ok((
+            Op::ExtractLet {
+                old,
+                call,
+                name,
+                mutable,
+                at,
+                inner,
+            },
+            end,
+        ))
     }
 
     /// The rest of `move … to KIND NAME [in KIND NAME]… { inner }`.

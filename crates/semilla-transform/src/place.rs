@@ -42,9 +42,12 @@ impl Eval<'_> {
             let edit = Eval::insert(&ctx[k], point, (vec![Part::Text(new.text.clone())], order, None), id);
             return Ok((vec![edit], vec![(ctx[k].file.clone(), self.old_src(&ctx[k]).tokens.line(point))]));
         }
-        let found = match at {
-            Some(anchor) => vec![self.anchored_site(new, anchor, ctx)?],
-            None => self.add_sites(new, ctx)?,
+        let found = if let Some(anchor) = at {
+            vec![self.anchored_site(new, anchor, ctx)?]
+        } else {
+            let found = self.add_sites(new, ctx)?;
+            self.stated_by_parent(new, &found, ctx)?;
+            found
         };
         let done = found
             .iter()

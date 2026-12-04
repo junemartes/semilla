@@ -1,15 +1,10 @@
 //! The second pass of the pairs: the nodes that a move or a copy takes to a different parent,
-//! and an item that a file removes and adds again with equal tokens.
+//! and the same code at a new place.
 
 use std::collections::BTreeSet;
 
 use crate::pairs::{At, Coarse, Kind, Pairs, Record};
 use crate::trace::{Carry, Prov};
-
-/// The least count of tokens of a run of statements that is the same code at a different
-/// place: a shorter equal run occurs by chance (`i += 1;` has 4 tokens, `let n = 0;` has 5,
-/// `return Ok(());` has 7), and a run of two or more ordinary statements has more.
-pub(crate) const MOVED_RUN_TOKENS: usize = 10;
 
 /// The class of an element that can stand by itself.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -18,8 +13,51 @@ enum Stand {
     Stmt,
 }
 
-/// The statement number of a hit below the limit of tokens: no statement, only a count.
-const SMALL: usize = usize::MAX;
+impl Stand {
+    /// The class of a node that can stand by itself: an item, or a statement (also the tail
+    /// of a block). A `use` item is no such node: it declares names in its own scope, so an
+    /// equal `use` item under a different parent is a declaration of that scope.
+    fn of(node: &semilla_syntax::rs::SyntaxNode) -> Option<Stand> {
+        use semilla_syntax::rs::SyntaxKind;
+        if node.kind() == SyntaxKind::USE {
+            return None;
+        }
+        if crate::source::Source::is_item(node) {
+            return Some(Stand::Item);
+        }
+        node.parent().filter(|parent| parent.kind() == SyntaxKind::STMT_LIST).map(|_| Stand::Stmt)
+    }
+}
+
+/// The statement number of a hit that is a note: equal code under two statements that is no
+/// definition, which the pairs list as code that possibly moved.
+const NOTE: usize = usize::MAX;
+
+/// True if a node is a definition: an item with a name (a function, also a declaration in a
+/// trait, a struct, an enum, a union, a trait, a constant, a static, a type alias, a macro
+/// definition), an impl, or a module with a block. A definition has an identity, at each size:
+/// an equal one at a new place is that item, not a chance. A declaration of a name in its own
+/// scope (`use`, `extern crate`, `mod NAME;`), a macro call, and an extern block are none.
+fn defines(node: &semilla_syntax::rs::SyntaxNode) -> bool {
+    use semilla_syntax::rs::SyntaxKind;
+    match node.kind() {
+        SyntaxKind::MODULE => node.children().any(|child| child.kind() == SyntaxKind::ITEM_LIST),
+        kind => [
+            SyntaxKind::FN,
+            SyntaxKind::STRUCT,
+            SyntaxKind::ENUM,
+            SyntaxKind::UNION,
+            SyntaxKind::TRAIT,
+            SyntaxKind::IMPL,
+            SyntaxKind::CONST,
+            SyntaxKind::STATIC,
+            SyntaxKind::TYPE_ALIAS,
+            SyntaxKind::MACRO_RULES,
+            SyntaxKind::MACRO_DEF,
+        ]
+        .contains(&kind),
+    }
+}
 
 impl Pairs {
     /// Pairs each new node that a move or a copy carries with its old node.
@@ -218,25 +256,36 @@ impl Pairs {
             .collect()
     }
 
-    /// The same code at a different place: an element of a removed unit and an element of an
-    /// added unit with equal tokens, under two parents that do not pair. Only an element that
-    /// stands by itself can be such code: a run of whole items or of whole statements with
-    /// [`MOVED_RUN_TOKENS`] tokens of Rust or more (`::` is one token). A part of a head (a parameter, a generic, an
-    /// attribute, a `use` leaf) and an expression inside a statement never are. A group (old
-    /// elements that one statement replaces with new elements) counts on each side, so a run
-    /// of statements that goes into a new block is such code (a `wrap` says it). A changed
-    /// unit counts too: one statement that goes into a new block under a pair of statements
-    /// is such code, at each size, when the statement of the unit writes it again.
+    /// The same code at a new place: an old element that a unit removes and a new element that
+    /// a unit writes, with equal tokens, under two parents that do not pair. Only a run of whole
+    /// items or of whole statements can be such code (see [`Stand::of`]); a part of a head (a
+    /// parameter, a generic, an attribute, a `use` leaf) and an expression inside a statement
+    /// never are. The one definition for each kind of statement (an item statement, a file
+    /// statement, a group):
+    /// - one statement removes and writes the run, and the run occurs once in what that
+    ///   statement removes and once in what it writes: COARSE at each size (the statement
+    ///   pairs more code than what changes);
+    /// - two statements remove and write it, and each element of the run is a definition (see
+    ///   [`defines`]): COARSE, the item moved;
+    /// - else (a statement, a declaration such as `mod NAME;`, under two statements): a note.
+    ///   Equal statements are common in real code, so the check cannot know which one moved;
+    ///   the pairs list each such pair with its two places, and a writer says `move` where the
+    ///   code moved.
+    ///
+    /// So the answer for a statement depends on its own code and its partner, never on a
+    /// different file or on how many equal nodes the change has. A group (old elements that
+    /// one statement replaces with new elements) counts on each side, so a run of statements
+    /// that goes into a new block is such code (a `wrap` says it).
     pub(crate) fn moved_inside(&mut self) {
         let olds = self.below_units(&[Kind::Removed, Kind::Group, Kind::Changed], true);
         let news = self.below_units(&[Kind::Added, Kind::Group, Kind::Changed], false);
         let known: BTreeSet<usize> = self.coarse.iter().map(|coarse| coarse.stmt).collect();
         let hits = news.iter().fold(Vec::new(), |hits, (n, stmt)| self.hit(&olds, (&news, n, *stmt), hits));
-        self.small = hits.iter().filter(|(stmt, _)| *stmt == SMALL).map(|(_, pair)| pair.clone()).collect();
+        self.small = hits.iter().filter(|(stmt, _)| *stmt == NOTE).map(|(_, pair)| pair.clone()).collect();
         let stmts: BTreeSet<usize> = hits
             .iter()
             .map(|(stmt, _)| *stmt)
-            .filter(|stmt| *stmt != 0 && *stmt != SMALL && !known.contains(stmt))
+            .filter(|stmt| *stmt != 0 && *stmt != NOTE && !known.contains(stmt))
             .collect();
         let found: Vec<Coarse> = stmts
             .into_iter()
@@ -279,11 +328,9 @@ impl Pairs {
 
     /// The hits with the pairs that start at new element `n`, when `n` is no part of a hit:
     /// the longest run of items or of statements from `n` that equals a run of removed ones
-    /// of the same class. A pair across parents needs [`MOVED_RUN_TOKENS`]
-    /// tokens (also an item: a `mod m;` occurs by chance) and a one-to-one
-    /// partner: each of its two elements has equal tokens with no other element of the
-    /// other side. A new element that holds an old token has its partner by a statement (a
-    /// move, an extract, a copy), so an equal removed element is removed code.
+    /// of the same class, with the rules of [`Pairs::moved_inside`]. A new element that holds
+    /// an old token has its partner by a statement (a move, an extract, a copy), so an equal
+    /// removed element is removed code.
     fn hit(
         &self,
         olds: &std::collections::BTreeMap<At, usize>,
@@ -302,8 +349,11 @@ impl Pairs {
         };
         let old_fits = |o: &At, n: &At| self.stands(o, true) == Some(class) && self.gone(o) && self.equal(o, n) && !self.carries(o, n);
         let new_fits = |o: &At, n: &At| self.stands(n, false) == Some(class) && !self.holds_old(n) && self.equal(o, n);
-        let one_to_one = |(o, n): &(At, At)| {
-            olds.keys().filter(|other| old_fits(other, n)).take(2).count() == 1 && news.keys().filter(|other| new_fits(o, other)).take(2).count() == 1
+        // Code of one statement occurs once in what the statement removes and writes.
+        let own_once = |(o, n): &(At, At)| {
+            let mine = |side: &std::collections::BTreeMap<At, usize>, at: &At| side.get(at) == Some(&stmt);
+            olds.keys().filter(|other| mine(olds, other) && old_fits(other, n)).take(2).count() == 1
+                && news.keys().filter(|other| mine(news, other) && new_fits(o, other)).take(2).count() == 1
         };
         let candidates = olds.keys().filter(|o| old_fits(o, n));
         let runs = candidates.map(|o| {
@@ -316,21 +366,14 @@ impl Pairs {
         // Of equal runs, the one that the same statement removes, else the one in an item of
         // the same name: an equal line of a different function is no partner.
         let best = runs.max_by_key(|run| (run.len(), self.near(&run[0].0, n, stmt))).unwrap_or_default();
-        // A token of Rust is one count: the characters of one operator (`::`) are one token.
-        let tokens: usize = best
-            .iter()
-            .map(|(_, (file, i))| {
-                let el = &self.new_els[file].list[*i];
-                self.map.new[file].tokens.toks[el.lo..el.hi].iter().filter(|tok| !tok.joined).count()
-            })
-            .sum();
-        // Code that one statement removes and writes again with equal tokens is no chance: the
-        // statement pairs more code than what changes, at each size.
         let own = !best.is_empty() && best.iter().all(|(o, _)| olds.get(o) == Some(&stmt));
-        if (tokens >= MOVED_RUN_TOKENS || own) && best.iter().all(one_to_one) {
-            hits.extend(best.into_iter().map(|pair| (stmt, pair)));
-        } else if tokens < MOVED_RUN_TOKENS {
-            hits.extend(best.into_iter().map(|pair| (SMALL, pair)));
+        let defined = |((file, o), _): &(At, At)| self.old_els[file].list[*o].node.as_ref().is_some_and(defines);
+        if own {
+            if best.iter().all(own_once) {
+                hits.extend(best.into_iter().map(|pair| (stmt, pair)));
+            }
+        } else {
+            hits.extend(best.into_iter().map(|pair| (if defined(&pair) { stmt } else { NOTE }, pair)));
         }
         hits
     }
@@ -353,26 +396,14 @@ impl Pairs {
         (self.first_stmt_old(o) == stmt, same_item)
     }
 
-    /// The class of an element that can stand by itself: an item, or a statement (also the
-    /// tail of a block). A `use` item is no such element: it declares names in its own
-    /// scope, so an equal `use` item under a different parent is a declaration of that scope
-    /// (the imports of a new file), not code that moves.
+    /// The class of element `i` (see [`Stand::of`]).
     fn stands(&self, (file, i): &At, old: bool) -> Option<Stand> {
         let el = if old {
             &self.old_els[file].list[*i]
         } else {
             &self.new_els[file].list[*i]
         };
-        let node = el.node.as_ref()?;
-        if node.kind() == semilla_syntax::rs::SyntaxKind::USE {
-            return None;
-        }
-        if crate::source::Source::is_item(node) {
-            return Some(Stand::Item);
-        }
-        node.parent()
-            .filter(|parent| parent.kind() == semilla_syntax::rs::SyntaxKind::STMT_LIST)
-            .map(|_| Stand::Stmt)
+        el.node.as_ref().and_then(Stand::of)
     }
 
     /// The next element in the same list as element `i`.
@@ -382,43 +413,5 @@ impl Pairs {
         (*i + 1..els.list.len())
             .find(|j| els.list[*j].parent == el.parent && els.list[*j].list == el.list)
             .map(|j| (file.clone(), j))
-    }
-
-    /// A unit of a removed item and an added item with equal tokens and the same label: a move
-    /// that the file writes as a removal and an addition.
-    pub(crate) fn moved_items(&mut self) {
-        let one = |side: &Vec<At>| side.first().cloned().filter(|_| side.len() == 1);
-        let removed: Vec<At> = self
-            .records
-            .iter()
-            .filter(|r| r.kind == Kind::Removed)
-            .filter_map(|r| one(&r.old))
-            .collect();
-        let added: Vec<(At, usize)> = self
-            .records
-            .iter()
-            .filter(|r| r.kind == Kind::Added)
-            .filter_map(|r| Some((one(&r.new)?, *r.stmts.first()?)))
-            .collect();
-        let named = |(file, o): &At| {
-            self.old_els[file].list[*o]
-                .label
-                .split_once(' ')
-                .is_some_and(|(kind, _)| crate::intent::KINDS.contains(&kind))
-        };
-        let found: Vec<Coarse> = removed
-            .iter()
-            .filter(|o| named(o))
-            .flat_map(|o| added.iter().map(move |(n, stmt)| (o, n, stmt)))
-            .filter(|(o, n, _)| self.old_els[&o.0].list[o.1].label == self.new_els[&n.0].list[n.1].label && self.equal(o, n))
-            .map(|(o, n, stmt)| Coarse {
-                stmt: *stmt,
-                old: vec![o.clone()],
-                new: vec![n.clone()],
-                equal: vec![(o.clone(), n.clone())],
-                unique: false,
-            })
-            .collect();
-        self.coarse.extend(found);
     }
 }
