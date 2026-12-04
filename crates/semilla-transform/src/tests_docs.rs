@@ -124,7 +124,14 @@ fn an_anchor_chooses_the_site_of_an_add_in_its_item() {
         new: "fn a() {\n    z();\n    x();\n    z();\n}\n",
         intent: "add { z(); } after { x(); }",
     }
-    .not_equal("fits 2 sites in the new tree");
+    .not_equal("add: true at \"src/lib.rs\" line 4");
+    // The anchor names the new node next to it; the other one needs its own statement.
+    Case {
+        old: "fn a() {\n    x();\n}\n",
+        new: "fn a() {\n    z();\n    x();\n    z();\n}\n",
+        intent: "add { z(); } after { x(); }\nadd { z(); } before { x(); }",
+    }
+    .equal();
 }
 
 #[test]

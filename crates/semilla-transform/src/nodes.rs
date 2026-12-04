@@ -367,7 +367,17 @@ impl Source {
     /// True if the element `lo..hi` needs no `,` after it: it ends with its own `,`, or it is
     /// a match arm whose body is a block.
     pub(crate) fn own_comma(&self, lo: usize, hi: usize) -> bool {
-        self.tokens.toks[hi - 1].text == "," || (lo < hi && self.ends_block_arm(hi - 1))
+        self.tokens.toks[hi - 1].text == "," || (lo < hi && self.ends_block_arm(hi - 1)) || self.is_rest(lo, hi)
+    }
+
+    /// True if the run `lo..hi` is the rest of a struct expression or a struct pattern
+    /// (`..Places::default()`, `..`): it ends its list, and Rust takes no `,` after it.
+    fn is_rest(&self, lo: usize, hi: usize) -> bool {
+        let text = |i: usize| self.tokens.toks.get(i).map(|tok| tok.text.as_str());
+        let list = self.list_of(lo, hi).map(|list| list.kind());
+        text(lo) == Some(".")
+            && text(lo + 1) == Some(".")
+            && matches!(list, Some(SyntaxKind::RECORD_EXPR_FIELD_LIST | SyntaxKind::RECORD_PAT_FIELD_LIST))
     }
 
     /// True if the run `lo..hi` is an element of a comma list: a `,` follows it or comes before
@@ -397,6 +407,11 @@ impl Source {
             _ if toks[i].class == crate::lex::Class::Doc => Some(i + 1),
             _ => None,
         }
+    }
+
+    /// True if the run `lo..hi` is a visibility (`pub`, `pub(crate)`).
+    pub(crate) fn is_visibility(&self, lo: usize, hi: usize) -> bool {
+        self.nodes_at(lo).iter().any(|(end, kind)| *end == hi && *kind == SyntaxKind::VISIBILITY)
     }
 
     /// The first token at or after token `i` that is no attribute and no doc comment.

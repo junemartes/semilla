@@ -712,7 +712,7 @@ impl Eval<'_> {
                 ));
             }
         };
-        let (_, found) = self.one(block, ctx, (Side::Old, Holes::Strict, Accept::Node)).map_err(|error| {
+        let found = self.anchor_site(block, ctx).map_err(|error| {
             format!(
                 "the place `{} {{ … }}` of line {}: {error}",
                 if after { "after" } else { "before" },
@@ -724,6 +724,15 @@ impl Eval<'_> {
         Ok((found.place, if after { whole.1 } else { whole.0 }))
     }
 
+    /// The one site of an anchor in the old tree. An anchor names the place of a list
+    /// element, so a whole list element wins over a node of a different kind: in `fn size(n:
+    /// usize) -> usize { n }`, `before { n }` names the tail `n`, not the pattern of the
+    /// parameter, and `before { $e:expr }` names the tail, not the body block.
+    pub(crate) fn anchor_site(&self, block: &Block, ctx: &[Place]) -> Result<Found, String> {
+        self.one_first(block, ctx, (Side::Old, Holes::Strict), &[Accept::Elem, Accept::Node])
+            .map(|(_, found)| found)
+    }
+
     /// What the result must show for a node at an anchor: the anchor next to it on the
     /// stated side. `None` when the anchor is no one list element, and for `at start` and
     /// `at end` (several nodes can go to one end; the order of the new tree orders them).
@@ -733,7 +742,7 @@ impl Eval<'_> {
             Anchor::Before(block) => (block, false),
             Anchor::Start | Anchor::End | Anchor::Tree => return None,
         };
-        let (_, found) = self.one(block, ctx, (Side::Old, Holes::Strict, Accept::Node)).ok()?;
+        let found = self.anchor_site(block, ctx).ok()?;
         let src = self.old_src(&ctx[found.place]);
         let lo = src.snap_start(found.site.lo, found.site.hi);
         let hi = src.snap_end(lo, found.site.hi);

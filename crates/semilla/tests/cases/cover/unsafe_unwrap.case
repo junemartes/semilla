@@ -128,5 +128,6 @@ result: accepted · 1 step · 2 statements
    └─ ~ [2] wrap { *p = 0 } => {   (1 body: 0 with equal compiled code, 1 with a compiled difference)
       ├─ ~ changed src/lib.rs:9-16 fn clear -> src/lib.rs:9-15 fn clear
       ├─ → moved src/lib.rs:11-14 expr `if *live { *p …` -> src/lib.rs:10-14 expr `if *live { unsafe { …`
-      └─ ~ changed src/lib.rs:12-12 stmt `*p = 0;` -> src/lib.rs:12-12 stmt `unsafe { *p = 0 …`
+      ├─ ~ changed src/lib.rs:12-12 stmt `*p = 0;` -> src/lib.rs:12-12 stmt `unsafe { *p = 0 …`
+      └─ + added src/lib.rs:12-12 expr `*p = 0`
 

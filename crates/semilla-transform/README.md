@@ -1037,3 +1037,55 @@ Worse, or lost:
   1.8 s.
 - Not reproduced: two `add` statements of a field at one gap in two steps (the forms of the
   finding are accepted, a test keeps them).
+
+## Part 18
+
+- **Each pair that is not kept names a statement.** A unit whose new tokens no statement
+  makes or carries (old code that a statement puts into new code of its own: the `…` of the NEW
+  of a `wrap`, a `$x` of a `replace`) takes the statement that writes the nearest parent element
+  of its new side (`Pairs::enclosing_stmt`). So `wrap { g(x) } => { if t { h(g(x)) } else { … } }`
+  gives `added … expr g(x) by 1` for the `…`. The old expression is no list element, so the new
+  element has no old partner: its tokens are the images of the old tokens.
+- **A new node under the comment of an old node.** A plain comment above a node belongs to that
+  node on its own side. When the comment above an added node in the new tree is the comment
+  above the old node at its place, and that old node stays (it has a twin in the new tree), the
+  comment becomes the comment of the added node: the `add` says it, the comment stays where it
+  is, and the node goes under it (`place.rs`, `under_kept_comment`). A removed owner takes its
+  comment with it, so `remove fn a` with `add fn b` under an equal comment stays two comments.
+- **A visibility is a part of the head of its item.** Its item names it: `add { pub } before {
+  mod tools; }`, `in mod tools { add { pub } }`, `in mod tools { remove { pub } }`, `in mod
+  tools { replace { pub } => { pub(crate) } }`. It goes after the docs and the attributes of
+  the item. A visibility of the new tree that the old twin of its item has with equal tokens is
+  no site of an `add`, and the count of equal nodes does not apply to it.
+- **A variant that gets fields** is a changed element: `replace { Other } => { Other(char) }`.
+  `add { (char) }` is false, and its answer writes the old element (the element with no added
+  node) when the element has 8 tokens or fewer.
+- **An anchor names a list element first.** The site of an anchor is a whole list element, else
+  a node: in `fn size(n: usize) -> usize { n }`, `before { n }` and `before { $e:expr }` name the
+  tail `n`. When an `add` pattern fits more than one new node, the anchor names the one whose
+  neighbor on the side of the anchor has the key of the anchor. With no anchor, a new node with
+  equal tokens and equal neighbor keys to an old element is that kept element, not a site: a
+  second equal `let src = a.trim();` can be added alone.
+- **A text with an end line end.** When FROM and TO both end with `"\n"`, the text fits only at
+  the end of a line, and the edit stops before the line end: `text "first line.\n" => "first
+  line, new.\n"` changes one doc line, also the last line of a run.
+- **The rest of a struct expression or pattern** (`..Places::default()`, `..`) ends its list:
+  an added rest takes no `,` after it.
+- **A `use` item is a declaration of its scope.** An equal `use` item under a different parent
+  (the imports of a new file) is a new declaration, never the same code at a different place:
+  `remove { use … }` in one file with `add file "P"` that holds an equal `use` is not coarse.
+  The other items and statements keep the rule of part 5l.
+- **Decided, no change:** the elements of a tuple expression and the arguments of a call are
+  parts of an expression (part 12), so `replace { return Some((a, 1, g(j))); } => { … 0 … }` is
+  not coarse. Checked: these as list elements made 26 of the 60 real files and 2 of 7 open files
+  coarse, each one at a call or a tuple that a writer states in one statement.
+- **A file that differs has no coarse check.** The coarse rule reads the token map of a result
+  that equals the new file, so for a file that differs the check prints `file "P": the coarse
+  check of this file did not run: it needs a result that equals the new file`.
+- Not reproduced on `main`: `remove { B }` of a unit variant with docs and an attribute is
+  accepted (a test keeps it). In the input of a macro the docs and the attributes of an element
+  are not a part of the element, so the same `remove` gives a result that differs (not built).
+- **An extra line of the command `lines`.** `extra old|new P:N` names a line that the view
+  prints with `-` or `+` and that is no changed line: a kept line that the view prints as
+  changed. It does not count in `complete`, which needs only each changed line one time. Whether
+  each such line is a defect of the view is not decided in this part.

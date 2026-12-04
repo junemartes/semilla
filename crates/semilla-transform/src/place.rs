@@ -6,14 +6,14 @@
 //! of the scope when its list is the whole scope. A partner is the item of the same kind and name,
 //! or else the one node of the same kind with equal tokens in the scope.
 
-use semilla_syntax::rs::{NodeOrToken, SyntaxKind};
+use semilla_syntax::rs::{NodeOrToken, SyntaxKind, SyntaxNode};
 
 use crate::edits::{Edit, Part};
 use crate::eval::{Done, Eval};
 use crate::intent::{Anchor, Block, ScopeName};
 use crate::neighbors::{Claim, Origin, Want};
 use crate::ops::Side;
-use crate::pattern::{Accept, Holes, Pattern};
+use crate::pattern::{Holes, Pattern};
 use crate::scope::{ItemScope, Place, Scope};
 use crate::source::Source;
 
@@ -70,7 +70,7 @@ impl Eval<'_> {
         let (Anchor::After(block) | Anchor::Before(block)) = anchor else {
             return None;
         };
-        let (_, found) = self.one(block, ctx, (Side::Old, Holes::Strict, Accept::Node)).ok()?;
+        let found = self.anchor_site(block, ctx).ok()?;
         let place = &ctx[found.place];
         let (new, scope) = self.src(place, Side::New)?;
         let old = self.old_src(place);
@@ -205,6 +205,7 @@ impl Eval<'_> {
                 (added.place, self.place_of(place, src, (lo, hi))?)
             }
             Some(anchor) => self.anchor_point(anchor, ctx)?,
+            None if src.is_visibility(lo, hi) => (added.place, self.head_point(place, src, lo)?),
             None => {
                 let (point, found) = self.place_and_partner(place, src, (lo, hi))?;
                 partner = found;
@@ -217,11 +218,12 @@ impl Eval<'_> {
         };
         let old = self.old_src(&ctx[k]);
         let (point, text) = match at {
-            Some(Anchor::Before(_)) => Eval::under_kept_comment(old, point, (src, lo, hi), text),
+            Some(Anchor::After(_)) => (point, text),
+            _ if self.owner_stays(&ctx[k], point) => Eval::under_kept_comment(old, point, (src, lo, hi), text),
             _ => (point, text),
         };
         // A visibility is a part of the item head: it goes after the docs and the attributes.
-        let head = src.nodes_at(lo).iter().any(|(end, kind)| *end == hi && *kind == SyntaxKind::VISIBILITY) && matches!(at, Some(Anchor::Before(_)));
+        let head = src.is_visibility(lo, hi) && matches!(at, Some(Anchor::Before(_)));
         let point = if head {
             let first = old.past_attrs(old.tokens.index_at(point));
             old.tokens.toks.get(first).map_or(point, |tok| tok.start)
@@ -239,10 +241,25 @@ impl Eval<'_> {
         Ok((vec![edit], vec![self.site_line(place, Side::New, lo)]))
     }
 
-    /// An added attribute that goes before an anchor attribute whose plain comments above it
-    /// are the plain comments above the added attribute in the new tree: the comments stay
-    /// where they are, and the attribute goes under them, with no copy of them. (In the new tree the comments are above the added
-    /// node, and they are above the anchor in the old tree: they are one comment, not two.)
+    /// True if the old node that starts at the first token at or after byte `point` has a
+    /// twin in the new tree: the owner of a comment above it stays, so the comment can become
+    /// the comment of a new node. A removed owner takes its comment with it.
+    fn owner_stays(&self, place: &Place, point: usize) -> bool {
+        let old = self.old_src(place);
+        let at = old.tokens.index_at(point);
+        let Some((new, scope)) = self.src(place, Side::New) else { return false };
+        let outer = old.nodes_at(at).iter().max_by_key(|(end, _)| *end).copied();
+        outer.is_some_and(|(end, kind)| Eval::twin((old, (at, end, kind)), new, &scope).is_some())
+    }
+
+    /// An added node whose plain comments above it in the new tree are the plain comments
+    /// above the old node at its place: the comments stay where they are, and the node goes
+    /// under them, with no copy of them. A comment above a node belongs to that node on its
+    /// own side, so the comment of the old node becomes the comment of the added node, and the
+    /// `add` says that. (They are one comment, not two, unless the new tree also has the
+    /// comment above the next node.) An attribute goes under such a comment only before an
+    /// attribute that follows a different attribute: a comment above the first attribute is
+    /// the comment of its item.
     fn under_kept_comment(old: &Source, point: usize, (new, lo, hi): (&Source, usize, usize), text: String) -> (usize, String) {
         let start = new.tokens.toks[lo].start;
         let lead_len = start - new.lead_of(lo, lo + 1);
@@ -252,10 +269,10 @@ impl Eval<'_> {
         // Only an attribute before an attribute that follows a different attribute: a comment
         // between two attributes of one item (a comment above the first attribute is the item's).
         let at = old.tokens.index_at(point);
-        let attrs = new.tokens.toks[lo].text == "#"
-            && old.tokens.toks.get(at).is_some_and(|tok| tok.text == "#")
-            && at.checked_sub(1).is_some_and(|before| old.tokens.toks[before].text == "]");
-        let plain = attrs && (new_lead.starts_with("//") || new_lead.starts_with("/*"));
+        let attrs =
+            old.tokens.toks.get(at).is_some_and(|tok| tok.text == "#") && at.checked_sub(1).is_some_and(|before| old.tokens.toks[before].text == "]");
+        let fits = new.tokens.toks[lo].text != "#" || attrs;
+        let plain = fits && (new_lead.starts_with("//") || new_lead.starts_with("/*"));
         // The new tree must not have the comment above the next node too (then it is two).
         let gap = new
             .tokens
@@ -267,6 +284,45 @@ impl Eval<'_> {
         } else {
             (point, text)
         }
+    }
+
+    /// The byte of the old tree where a new visibility goes: the first token after the docs
+    /// and the attributes of the old twin of its item. A visibility is a part of the head of
+    /// its item, so the item names its place.
+    fn head_point(&self, place: &Place, new: &Source, lo: usize) -> Result<usize, String> {
+        let (old, at) = self.old_head(place, new, lo)?;
+        Ok(old.tokens.toks[at].start)
+    }
+
+    /// True if a visibility of the new tree is the equal visibility of the old twin of its
+    /// item: no `add` adds it.
+    pub(crate) fn kept_visibility(&self, place: &Place, new: &Source, (lo, hi): (usize, usize)) -> bool {
+        let Ok((old, at)) = self.old_head(place, new, lo) else { return false };
+        let texts = |src: &Source, a: usize, b: usize| src.tokens.toks[a..b].iter().map(|tok| tok.text.clone()).collect::<Vec<_>>();
+        let end = at + (hi - lo);
+        old.is_visibility(at, end) && texts(old, at, end) == texts(new, lo, hi)
+    }
+
+    /// The old source and the first token after the docs and the attributes of the old twin
+    /// of the item whose head holds token `lo` of the new tree.
+    fn old_head(&self, place: &Place, new: &Source, lo: usize) -> Result<(&Source, usize), String> {
+        let old = self.old_src(place);
+        let NodeOrToken::Token(tok) = new.covering(lo, lo + 1) else {
+            return Err("the visibility has no item".to_string());
+        };
+        let scope = self.src(place, Side::New).map(|(_, scope)| (scope.lo, scope.hi));
+        // The item of the scope (`in mod tools { add { pub } }`) is its own twin.
+        let twin = std::iter::successors(tok.parent(), SyntaxNode::parent)
+            .find(|node| ItemScope::of(new, node.clone()).is_some())
+            .and_then(|node| {
+                let (a, b) = new.tok_range(&NodeOrToken::Node(node.clone()));
+                if scope == Some((a, b)) {
+                    return Some((place.old.lo, place.old.hi));
+                }
+                Eval::twin((new, (a, b, node.kind())), old, &place.old)
+            });
+        let (a, _) = twin.ok_or("the item of the visibility has no one old twin; give `before { OLD }` with the old item")?;
+        Ok((old, old.past_attrs(a)))
     }
 
     /// The claim of a node that goes next to the old partner of its neighbor: the node
@@ -318,7 +374,10 @@ impl Eval<'_> {
         };
         let old = count(self.old_src(place), &place.old);
         let new_count = place.new.map_or(0, |scope| count(new, &scope));
-        if old == 0 || new_count > old {
+        // A visibility is a part of the head of its item: the item, not the count, says
+        // whether it is new.
+        let head = new.is_visibility(lo, hi) && !self.kept_visibility(place, new, (lo, hi));
+        if old == 0 || new_count > old || head {
             return Ok(taken);
         }
         Err(format!(
@@ -447,9 +506,17 @@ impl Eval<'_> {
             |element| {
                 let (a, b) = new.tok_range(&NodeOrToken::Node(element));
                 let shown = new.tokens.short(a, b, 8);
+                // The old element, when only the added node is new: the element with no added node.
+                let toks = &new.tokens.toks;
+                let old = (b - a <= 8).then(|| {
+                    let words = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
+                    let text = &new.tokens.text;
+                    words(&format!("{}{}", &text[toks[a].start..toks[lo].start], &text[toks[hi - 1].end..toks[b - 1].end]))
+                });
+                let old = old.filter(|old| !old.is_empty()).unwrap_or_else(|| "OLD".to_string());
                 format!(
-                    "the added node is a part of the list element `{shown}` (new line {}), not a whole element: say the change of the element with `replace {{ OLD }} => {{ {shown} }}`",
-                    new.tokens.line(new.tokens.toks[a].start)
+                    "the added node is a part of the list element `{shown}` (new line {}), not a whole element: say the change of the element with `replace {{ {old} }} => {{ {shown} }}`",
+                    new.tokens.line(toks[a].start)
                 )
             },
         )

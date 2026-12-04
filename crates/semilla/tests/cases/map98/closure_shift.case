@@ -97,7 +97,8 @@ result: accepted · 1 step · 2 statements
    ├─ ~ [1] wrap { v.iter() } => { ….filter(|x| **x > 1) }   (3 bodies: 0 with equal compiled code, 3 with a compiled difference)
    │  ├─ ~ changed src/lib.rs:1-3 fn total -> src/lib.rs:1-3 fn total
    │  ├─ ~ changed src/lib.rs:2-2 expr `v.iter(). …` -> src/lib.rs:2-2 expr `v.iter(). …`
-   │  └─ + added src/lib.rs:2-2 param `x`
+   │  ├─ + added src/lib.rs:2-2 param `x`
+   │  └─ + added src/lib.rs:2-2 expr `x * 2`
    └─ ~ [2] wrap { x * 2 } => { if *x > 5 { … } else { 0 } }   (3 bodies: 0 with equal compiled code, 3 with a compiled difference)
       ├─ ~ changed src/lib.rs:1-3 fn total -> src/lib.rs:1-3 fn total
       ├─ ~ changed src/lib.rs:2-2 expr `v.iter(). …` -> src/lib.rs:2-2 expr `v.iter(). …`

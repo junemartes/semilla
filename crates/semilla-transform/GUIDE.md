@@ -31,7 +31,7 @@ form only when its check accepts that form; else it names the kind of statement 
   item or statement runs (10 Rust tokens or more, one equal partner on each side, not code that a
   statement carries) under other parents are a `move`; a run that goes into a new block is a
   `wrap` (also one statement: a `replace` that writes it again is coarse); the body of a removed fn at its call is an `inline`. An equal `///` line is layout.
-  Smaller equal code under two statements is a note: say `move`, or edit inside an element that stays.
+  Smaller equal code under two statements is a note: say `move`, or edit inside an element that stays. An equal `use` item in a new scope is a new declaration, not a move. A file that differs gets no coarse check.
 
 ## The statements
 
@@ -59,7 +59,7 @@ step "Why the change is made." {                 // a step holds statements for 
     inline fn sum in file "src/a.rs" into { sum(v) } { inner }   // the body of old fn sum at the call
     inline let a                                 // `let a = E; f(a);` becomes `f(E);` (one use)
     rename old_name => new_name   rename fn x => y   // each name token; with a kind: the tokens that can name it (not a local)
-    text "20 bits" => "26 bits"     // a part of each comment, doc, string literal; "\n" is a line end
+    text "20 bits" => "26 bits"     // a part of each comment, doc, string literal; "\n" is a line end; "a.\n" => "b.\n" fits a line end
     doc fn level   doc variant A   doc field f   doc file "P"   // the doc lines (`//!` of a file) as in the new tree
     comment "part of the old text" => "// the new text"       // a whole comment; "" removes it
     move comment "part" to before { fn b … }    // the one plain comment that holds it, whole
@@ -88,7 +88,7 @@ file "Cargo.toml" changed   file "a/G.md" => "b/G.md" changed   folder "a" => "b
 - With no anchor, the node goes where the new tree has it: after the old partner of its
   neighbor (the item of the same name, or the one equal node in the parent item), and the
   result must have it between its neighbors of the new tree.
-- A changed or twin neighbor does not fix the place of an `add` (also in code that a move fills): give `after { OLD }`. A run
+- A visibility is named by its item: `add { pub } before { mod a; }`, `in mod a { remove { pub } }`. A variant that gets fields is `replace { V } => { V(u8) }`. A changed or twin neighbor does not fix the place of an `add` (also in code that a move fills): give `after { OLD }` (of equal new nodes, the one next to the anchor). A run
   that moves into a fn takes a changed neighbor by index. A new neighbor needs a true statement.
 - `add fn level` is false when the old tree has `fn level` and no statement renames or moves it.
 - A site inside an item that a statement adds whole is no site of an `add`. In a new file that
@@ -120,7 +120,7 @@ file "Cargo.toml" changed   file "a/G.md" => "b/G.md" changed   folder "a" => "b
 ## Comments, docs, and attributes
 
 - The attributes, the doc comments, and the plain comments directly above a node belong to
-  it (`add { Busy }` takes them); so do a comment at the end of its line and its `,`. `remove`, `move`, `add`, and an anchor
+  it (`add { Busy }` takes them; an added node under the comment of an old node that stays takes that comment); so do a comment at the end of its line and its `,`. `remove`, `move`, `add`, and an anchor
   take them; no other statement writes them. A plain comment above the first attribute is not its part.
 - An attribute is a node of its own (`add { #[must_use] }`, `remove { #[inline] }`), a part of the element after it (no `,`); added before a second attribute, it goes under the comment of it when the new tree has it so.
 - `replace` and `rewrite` keep the docs and comments above their site, up to the first comment

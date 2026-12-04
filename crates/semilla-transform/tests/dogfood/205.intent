@@ -1,0 +1,1459 @@
+step "A step with a tree intent file runs no syntax diff of Semilla: diff_maps counts each run, and a compare that is not a step uses the new diff_other_maps." {
+    file "crates/semilla-syntax/src/diff.rs" {
+        add const MATCH_RUNS   // the name of the count of the runs in the timing lines
+        doc fn diff_maps
+        // The old body of diff_maps is the body of the new diff_other_maps; diff_maps counts a run and calls it.
+        move { let mut maps = BodyMaps::default(); … (edits, maps) } => { semilla_core::timing::count(MATCH_RUNS, "runs", 1); diff_other_maps(before, after, renames) } to fn diff_other_maps after { pub fn diff_maps … } { }
+    }
+    file "crates/semilla-syntax/src/lib.rs" {
+        add { diff_other_maps }
+    }
+    file "crates/semilla/src/app.rs", "crates/semilla-verify/src/macros.rs", "crates/semilla-verify/src/macros/compare.rs" {
+        rewrite { semilla_syntax::diff($a, $b, $c) } => { semilla_syntax::diff_other_maps($a, $b, $c).0 }
+    }
+    file "crates/semilla-verify/src/macros.rs" {
+        replace { semilla_syntax::diff_maps } => { semilla_syntax::diff_other_maps }
+    }
+    file "crates/semilla-verify/src/identity.rs" {
+        add { let no_map = semilla_syntax::Renames::default(); } before { followed_names(&semilla_syntax::diff(input.before, input.after, &semilla_syntax::Renames::default())) }
+        wrap { semilla_syntax::diff(input.before, input.after, &semilla_syntax::Renames::default()) } => { if input.step.syntax_only { semilla_syntax::diff_other_maps(input.before, input.after, &no_map).0 } else { … } }
+        replace { &semilla_syntax::Renames::default() } => { &no_map }
+    }
+    file "crates/semilla-verify/src/lib.rs" {
+        in fn verify_core {
+            add comment "// [R142-6] A step with a tree intent file has no syntax diff of Semilla: the pairs of its\n// file are the changed nodes of each reader of the compiled level." before { let (edits, body_maps) = … ; }
+            wrap { semilla_syntax::diff_maps(input.before, input.after, &renames) } => {
+                if step.agent.tree_intent.is_some() {
+                    (Vec::new(), semilla_syntax::BodyMaps::default())
+                } else if step.syntax_only {
+                    // [R143-11] The check of the virtual crate of an expansion compare matches expanded
+                    // code, not the two source trees of a step.
+                    semilla_syntax::diff_other_maps(input.before, input.after, &renames)
+                } else {
+                    …
+                }
+            }
+        }
+    }
+}
+
+step "The case runner checks that a tree step runs no syntax match of Semilla, in place of the compare of the step with and with no intent file." {
+    file "crates/semilla/tests/cases.rs" {
+        text "compiled_level" => "no_syntax_match"
+        doc fn tree_case
+        in fn tree_case {
+            rename compiled => matched
+            replace { tree.compiled_problems()? } => { tree.match_problems()? }
+        }
+    }
+    file "crates/semilla/tests/casetree/mod.rs" {
+        doc file "crates/semilla/tests/casetree/mod.rs"
+        move { use std::collections::{BTreeMap, BTreeSet}; } to file "crates/semilla-verify/src/causes_defs.rs"   // not a real move: the check pairs the removed line with the equal line of the new file
+        replace { use super::{TREE_INTENT, Work}; } => { use super::Work; }
+        add const MATCH_RUNS
+        remove type PairResults
+        add fn match_problems   // runs `semilla verify` with the timing lines and finds the count of the syntax match
+        remove { pub(super) fn compiled_problems … fn pair_problems }
+        remove fn a_common_pair_of_bodies_with_two_results_is_a_problem
+    }
+}
+
+step "The changed nodes of a tree step are the pairs of its file: each pair has its byte ranges and a flag for code, and the graph compare reads them." {
+    file "crates/semilla-core/src/treejudge.rs" {
+        add { pub bytes: … pub code: bool } after { pub copy: bool }
+    }
+    file "crates/semilla-core/src/treebodies_tests.rs", "crates/semilla-core/src/treejudge.rs" {
+        rewrite { PairPlaces { $..f copy: false } } => { PairPlaces { $..f copy: false, ..PairPlaces::default() } }
+    }
+    file "crates/semilla-verify/src/mirmap.rs" {
+        add mod pairs
+    }
+    add file "crates/semilla-verify/src/mirmap/pairs.rs"   // MirMap::of_pairs and MirMap::pair_in_body: the changed nodes are the places of the pairs of code
+    file "crates/semilla-verify/src/flow/graphs.rs" {
+        add comment "// [R142-1] The changed nodes of a step with a tree intent file are the pairs of the file." before { let mut map = … ; }
+        wrap { crate::mirmap::MirMap::new(before, after, &outcome.edits) } => { match &outcome.report.tree_pairs { Some(pairs) => crate::mirmap::MirMap::of_pairs(before, after, pairs), None => … } }
+        add { let tree = outcome.report.tree_pairs.is_some(); }
+        add { (Some(item), Some(old)) if tree => map.pair_in_body(item, old) }
+    }
+    file "crates/semilla/src/app_treeform.rs" {
+        in fn all_places {
+            add comment "// [R142-5] A pair that moves with its file belongs also to the statement that moves the\n// file." before { let statements: Vec<usize> = … ; }
+            add { let container = pair.kind == semilla_transform::PairKind::Changed && !pair.own; let code = … ; }
+            add { bytes: pair.old.iter().chain(&pair.new).map(|place| place.bytes).collect(), code }
+        }
+        // A pair that moves with its file has the statement of the file too.
+        rewrite { $s.map($m).filter($f) } => { $s.map($m).chain(pair.with_file).filter($f) }
+        // [R143-5] A pair of a copy keeps only its new places.
+        in fn with_copies {
+            replace { mut all: Vec<PairPlaces> } => { all: Vec<PairPlaces> }
+            replace { for pair in &mut all { $..b } all } => { all.into_iter().map(|pair| { $..b }).collect() }
+            replace { let inside = … ; pair.copy |= inside; } => { let copy = pair.copy || new.peek().is_some() && new.all(|place| copies.iter().any(|copy| place.inside(copy))); if !copy { return pair; } let (places, bytes) = … ; PairPlaces { places, bytes, copy, ..pair } }
+        }
+        doc fn with_copies
+        wrap { pairs.iter().filter_map(TreeStep::places).collect() } => { TreeStep::with_copies(…) }
+    }
+}
+
+step "The spotlights of a tree step come from the records of the compiler at the pairs, and they show under the statements, not as warnings of the step." {
+    file "crates/semilla-core/src/report.rs" {
+        add { pub tree_spotlights: … }
+    }
+    file "crates/semilla-core/src/treejudge.rs" {
+        add struct TreeSpotlight
+        add fn at   // the first line of a range, with `old ` for a place of the old tree
+        in fn notes {
+            comment "A spotlight with no position is a note" => ""
+            replace { self.report.facts.iter().filter(|fact| fact.spotlight && !fact.positions.is_empty()).map(|fact| { $..b }) } => { self.report.tree_spotlights.iter().map(|spotlight| { $..b }) }
+            remove { let places: Vec<Lines> = … ; }
+            remove { let why = … ; }
+            replace { places.iter().any(|place| $x) } => { $x }
+            replace { place.inside(own) } => { spotlight.place.inside(own) || own.inside(&spotlight.place) }
+            replace { format!("spotlight: {why} ({})", Lines::text(&places)) } => { format!("{}: {} ({})", spotlight.kind, spotlight.why, spotlight.place.at()) }
+            replace { format!("spotlight: {why} (in {held})") } => { format!("{}: {} (in {held})", spotlight.kind, spotlight.why) }
+            replace { (self.statements_of(fact), text) } => { (spotlight.statements.iter().copied().collect::<BTreeSet<usize>>(), text) }
+        }
+        doc fn notes
+        in fn a_spotlight_and_a_changed_expansion_show_under_the_statement_at_their_place {
+            replace { let spotlight = Fact { $..f }; } => { let spotlight = |first: usize, statements: Vec<usize>| TreeSpotlight { … }; }
+            add comment "// Negative: a spotlight in no body names its place." before { facts: vec![spotlight] }
+            replace { facts: vec![spotlight] } => { tree_spotlights: vec![spotlight(4, vec![1]), spotlight(30, vec![1])] }
+            replace { "spotlight: unsafe block (in `shop::price`)" } => { "spotlight: unsafe code (in `shop::price`)" }
+            add { "spotlight: unsafe code (src/lib.rs:30)" } after { "spotlight: unsafe block (in `shop::price`)" }
+        }
+    }
+    file "crates/semilla-verify/src/lib.rs" {
+        add mod treespot
+        in fn verify_step_records {
+            add { if let Some(pairs) = &plain.report.tree_pairs { … } }
+        }
+        in fn verify_changeset_shared {
+            add { let tree_steps: BTreeSet<usize> = … ; }
+            replace { &report.steps } => { report.steps.iter().filter(|step| !tree_steps.contains(&step.step)) }
+        }
+    }
+    add file "crates/semilla-verify/src/treespot.rs"   // TreeSpots::spotlights: `unsafe code`, `cfg attribute`, `inactive code`, and `public API` at the pairs of code
+}
+
+step "The change tree of verify for a change set of tree steps is the tree of the files: each step, each statement with the head of its judgment, and each pair." {
+    file "crates/semilla-core/src/treeform.rs" {
+        add { pub items: … }
+        add { pub struct TreeStatement … pub struct TreePairLine }
+        add { pub struct FormTree … impl TreePairLine }   // FormTree::tree: the root node with a node for each step, statement, and pair
+        add { items: … }
+        add { let tree = FormTree … assert!(tree.contains("~ changed src/lib.rs:2-2 fn a -> src/lib.rs:2-2 fn a"), "{tree}"); }
+    }
+    file "crates/semilla-core/src/treejudge.rs" {
+        in impl { StatementJudgment } {
+            move { let count = … ; let head = match (self.code, count) { … }; } => { let head = format!("  [{}] {}", self.number, self.head()); } to fn head in impl { StatementJudgment } before { fn lines(&self) -> Vec<String> { let count = self.equal.len() + … } } {
+                rewrite { let head = $m; } => { $m }
+                replace { format!("  [{}] no code: no pair of the statement is in Rust code", self.number) } => { "no code: no pair of the statement is in Rust code".to_string() }
+                replace { format!("  [{}] no body: no pair of the statement is in a body or holds one", self.number) } => { "no body: no pair of the statement is in a body or holds one".to_string() }
+                replace { format!("  [{}] {count} bod{}: {} with equal compiled code, {} with a compiled difference", self.number, $..r) } => { format!("{count} bod{}: {} with equal compiled code, {} with a compiled difference", $..r) }
+            }
+        }
+    }
+    file "crates/semilla/src/app.rs" {
+        add { let forms: … ; }
+        wrap { semilla_verify::views::change_tree_with(&outcomes, &head, &base, &step_trees) } => { if !forms.is_empty() && forms.len() == set.steps.len() { semilla_core::treeform::FormTree { forms }.tree() } else { … } }
+    }
+    file "crates/semilla/src/app_treeform.rs" {
+        replace { use semilla_core::treeform::TreeForm; } => { use semilla_core::treeform::{TreeForm, TreePairLine, TreeStatement}; }
+        add { items: TreeStep::items(&pairs) }
+        add fn items   // each statement with the pairs that are not kept
+    }
+}
+
+step "A changed type, field, variant, constant, or static with no compiled difference of its own is a cause through the pairs at its places." {
+    file "crates/semilla-core/src/causes.rs" {
+        add { pub definitions: … }
+        add struct Definition
+        add { definitions: std::collections::BTreeMap::new() }
+    }
+    file "crates/semilla-verify/src/causes.rs" {
+        add mod defs
+        add fn manifest_changes   // true when a manifest, a lock file, or a tool chain file differs
+        replace { builds.is_empty() } => { builds.is_empty() && !self.manifest_changes() }
+        in fn apply {
+            add { let tree = outcome.report.tree_pairs.is_some(); }
+            wrap { named.of(&found.body) } => { if tree { causes.all_named(&found.body, &outcome.bodies, named.of(&found.body)) } else { … } }
+            add { definitions: if tree { causes.definitions(&differences) } else { BTreeMap::new() } }
+        }
+    }
+    // Causes::definitions and Causes::all_named: the changed definitions that a difference names, with their places.
+    add file "crates/semilla-verify/src/causes_defs.rs" {
+        doc file "crates/semilla-verify/src/causes_defs.rs"
+        add { use semilla_core::causes::{CompiledDifference, Definition}; … impl Causes<'_> }
+    }
+    file "crates/semilla-core/src/treejudge.rs" {
+        add { defined: &'a BTreeMap<&'a str, (BTreeSet<usize>, String, &'a [String])> }
+        add struct Walk
+        in impl { Found<'a> } {
+            replace { Vec<&'a CompiledDifference> } => { Vec<String> }
+            replace { let by_name: … let mut open = Vec::new(); } => { let mut walk = Walk { … }; }
+            replace { work.pop() } => { walk.work.pop() }
+            replace { (statements, open) } => { (walk.statements, walk.open) }
+            // The body of the loop is the new fn visit; a definition with no difference of its own gives the statements of its pairs.
+            move { let Some(cause) = … work.extend(cause.named.iter().map(String::as_str)); } => { self.visit(&mut walk, name); } to fn visit in impl { Found<'a> } after { fn causes … } {
+                add { if !walk.seen.insert(name) { return; } } before { let Some(cause) = … ; }
+                add { if let Some((found, places, names)) = … } before { let Some(cause) = … ; }
+                replace { by_name.get(name).filter(|_| seen.insert(name)) } => { walk.by_name.get(name).copied() }
+                rewrite { continue; } => { return; }
+                rewrite { statements.extend($e) } => { walk.statements.extend($e) }
+                rewrite { work.extend($e) } => { walk.work.extend($e) }
+                replace { open.push(*cause); } => { walk.open.push(format!("`{}` ({})", cause.body, Lines::text(&cause.places))); }
+            }
+        }
+        in fn difference {
+            comment "[R139-3] A difference with no class" => "// [R139-3] A difference with no class whose body names a changed definition is indirect\n// by that definition.\n// [R142-7] A difference that the cause rules give no source cause (\"build\") is indirect\n// when it names a changed definition with a pair."
+            replace { CauseClass::Indirect | CauseClass::Unknown => self.causes(difference) } => { CauseClass::Indirect | CauseClass::Unknown | CauseClass::Build => self.causes(difference) }
+            replace { CauseClass::Direct | CauseClass::Build => (BTreeSet::new(), Vec::new()) } => { CauseClass::Direct => (BTreeSet::new(), Vec::new()) }
+            replace { (true, CauseClass::Build, _) } => { (true, CauseClass::Build, true) }
+            replace { (true, CauseClass::Unknown, false) } => { (true, CauseClass::Unknown | CauseClass::Build, false) }
+        }
+        add const SAME_TEXT
+        in fn judgment {
+            add { let same_text: BTreeSet<&str> = … ; }   // [R143-12] a body with an equal MIR text is no direct difference
+            replace { compiled.differences.iter().map(|$d| (difference.body.as_str(), self.statements_at(&difference.places))) } => { compiled.differences.iter().filter(|difference| difference.class == CauseClass::Direct || !same_text.contains(difference.body.as_str())).map(|$d| (difference.body.as_str(), self.statements_at(&difference.places))) }
+            add { let defined = self.defined(compiled); }
+            add { defined: &defined }
+        }
+        add fn defined
+        // The body of statements_at is the new fn statements_held; with `code`, only a pair of code holds.
+        move { let inside = … .collect() } => { self.statements_held(places, false) } to fn statements_held in impl { Judge<'_> } after { fn statements_at … } {
+            replace { places.iter().any(|lines| lines.inside(place)) } => { (pair.code || !code) && places.iter().any(|lines| lines.inside(place)) }
+        }
+        in fn mismatch_cause {
+            replace { open: &[&CompiledDifference] } => { open: &[String] }
+            remove { let names: Vec<String> = … ; }
+            replace { names.join(", ") } => { open.join(", ") }
+        }
+        add fn a_changed_definition_with_no_difference_gives_the_statement_of_the_pair_at_its_place
+    }
+}
+
+step "Semilla proposes no pair of items for a tree step." {
+    file "crates/semilla-verify/src/lib.rs" {
+        in fn verify_changeset_shared {
+            add { report.pairs.retain(|pair| !pair.claims.iter().filter_map(|id| step_of(id)).any(|step| tree_steps.contains(&step))); }
+        }
+    }
+}
+
+step "A body and the body with its name on the other side share the pair that shares the most lines with the two." {
+    file "crates/semilla-core/src/treebodies.rs" {
+        doc file "crates/semilla-core/src/treebodies.rs"
+        in fn renames {
+            replace { self.held(self.old) } => { self.held(self.old, self.new) }
+            replace { self.held(self.new) } => { self.held(self.new, self.old) }
+        }
+        in fn held {
+            add { others: &BTreeMap<String, Vec<Lines>> }
+            wrap { Some((self.pair_of(places)?, first, name.as_str())) } => { { let pair = others.get(name).and_then(|other| self.joint_pair(places, other)).or_else(|| self.pair_of(places))?; … } }
+            replace { self.pair_of(places)? } => { pair }
+        }
+        doc fn held
+        add fn joint_pair   // the pair with the most shared lines over the two bodies, if it is the pair of one of them
+    }
+    file "crates/semilla-core/src/treebodies_tests.rs" {
+        add fn a_one_line_function_that_grows_keeps_its_body
+    }
+}
+
+step "The line of a changed expansion names the macro call with one pair of backticks." {
+    file "crates/semilla-core/src/treejudge.rs" {
+        in fn notes {
+            add comment "// The call in one pair of backticks: a call text in backticks loses its own\n// pair, a text with a code span inside it (`derive `Debug``) keeps it." before { format!("{} `{}` ({}){facts}", site.result, site.call, site.place) }
+            replace { site.call } => { site.call.strip_prefix('`').and_then(|call| call.strip_suffix('`')).unwrap_or(&site.call) }
+        }
+    }
+}
+
+step "The design text describes the parts 142 and 143." {
+    file "docs/design.md" changed
+}
+
+step "The expected texts of the cases of the group adverse follow the judgment of a tree step with no syntax diff of Semilla." {
+    file "crates/semilla/tests/cases/adverse/bench_and_lib_edit.case" changed
+    file "crates/semilla/tests/cases/adverse/bench_to_lib_fn_move.case" changed
+    file "crates/semilla/tests/cases/adverse/binary_file.case" changed
+    file "crates/semilla/tests/cases/adverse/build_rs_edit.case" changed
+    file "crates/semilla/tests/cases/adverse/cfg_twin_edit_second.case" changed
+    file "crates/semilla/tests/cases/adverse/cfg_twin_swap_files.case" changed
+    file "crates/semilla/tests/cases/adverse/crlf_edit.case" changed
+    file "crates/semilla/tests/cases/adverse/crlf_to_lf.case" changed
+    file "crates/semilla/tests/cases/adverse/dash_name.case" changed
+    file "crates/semilla/tests/cases/adverse/dead_file_becomes_module.case" changed
+    file "crates/semilla/tests/cases/adverse/dead_file_edit.case" changed
+    file "crates/semilla/tests/cases/adverse/empty_file_gets_text.case" changed
+    file "crates/semilla/tests/cases/adverse/example_dir_edit.case" changed
+    file "crates/semilla/tests/cases/adverse/file_to_dir.case" changed
+    file "crates/semilla/tests/cases/adverse/lib_bin_shared_edit.case" changed
+    file "crates/semilla/tests/cases/adverse/lib_bin_shared_rename_fn.case" changed
+    file "crates/semilla/tests/cases/adverse/m_and_lib_edit.case" changed
+    file "crates/semilla/tests/cases/adverse/m_attr_add.case" changed
+    file "crates/semilla/tests/cases/adverse/m_blank_lines.case" changed
+    file "crates/semilla/tests/cases/adverse/m_body_comment.case" changed
+    file "crates/semilla/tests/cases/adverse/m_child_mod_follows.case" changed
+    file "crates/semilla/tests/cases/adverse/m_child_mod_new_file.case" changed
+    file "crates/semilla/tests/cases/adverse/m_inner_attr.case" changed
+    file "crates/semilla/tests/cases/adverse/m_literal.case" changed
+    file "crates/semilla/tests/cases/adverse/m_mod_line_attr.case" changed
+    file "crates/semilla/tests/cases/adverse/m_mod_line_vis.case" changed
+    file "crates/semilla/tests/cases/adverse/m_reformat.case" changed
+    file "crates/semilla/tests/cases/adverse/m_sig.case" changed
+    file "crates/semilla/tests/cases/adverse/m_string_space.case" changed
+    file "crates/semilla/tests/cases/adverse/m_use_edit.case" changed
+    file "crates/semilla/tests/cases/adverse/macro_def_added_before_use.case" changed
+    file "crates/semilla/tests/cases/adverse/macro_def_shadow_move.case" changed
+    file "crates/semilla/tests/cases/adverse/manifest_targets_edit.case" changed
+    file "crates/semilla/tests/cases/adverse/many_equal_lines.case" changed
+    file "crates/semilla/tests/cases/adverse/mod_past_macro_use_mod.case" changed
+    file "crates/semilla/tests/cases/adverse/move_add_remove_item.case" changed
+    file "crates/semilla/tests/cases/adverse/move_docs_changed.case" changed
+    file "crates/semilla/tests/cases/adverse/move_include_bytes.case" changed
+    file "crates/semilla/tests/cases/adverse/move_vis_changed.case" changed
+    file "crates/semilla/tests/cases/adverse/nested_inline_to_file_edit.case" changed
+    file "crates/semilla/tests/cases/adverse/no_final_newline.case" changed
+    file "crates/semilla/tests/cases/adverse/no_final_newline_edit.case" changed
+    file "crates/semilla/tests/cases/adverse/o_attr_macro_order.case" changed
+    file "crates/semilla/tests/cases/adverse/o_derive_order.case" changed
+    file "crates/semilla/tests/cases/adverse/o_enum_variant_order.case" changed
+    file "crates/semilla/tests/cases/adverse/o_extern_order.case" changed
+    file "crates/semilla/tests/cases/adverse/o_generic_param_order.case" changed
+    file "crates/semilla/tests/cases/adverse/o_impl_blocks_order.case" changed
+    file "crates/semilla/tests/cases/adverse/o_impl_macro_order.case" changed
+    file "crates/semilla/tests/cases/adverse/o_impl_order_twin_cfg.case" changed
+    file "crates/semilla/tests/cases/adverse/o_impl_order_with_edit.case" changed
+    file "crates/semilla/tests/cases/adverse/o_match_arm_order.case" changed
+    file "crates/semilla/tests/cases/adverse/o_stmt_order.case" changed
+    file "crates/semilla/tests/cases/adverse/o_struct_field_order.case" changed
+    file "crates/semilla/tests/cases/adverse/o_trait_method_order.case" changed
+    file "crates/semilla/tests/cases/adverse/o_tuple_field_order.case" changed
+    file "crates/semilla/tests/cases/adverse/path_attr_switch.case" changed
+    file "crates/semilla/tests/cases/adverse/shared_test_mod_docs.case" changed
+    file "crates/semilla/tests/cases/adverse/shared_test_mod_edit.case" changed
+    file "crates/semilla/tests/cases/adverse/shared_test_mod_remove_fn.case" changed
+    file "crates/semilla/tests/cases/adverse/space_in_name.case" changed
+    file "crates/semilla/tests/cases/adverse/swap_two_modules.case" changed
+    file "crates/semilla/tests/cases/adverse/target_becomes_module.case" changed
+    file "crates/semilla/tests/cases/adverse/unicode_name.case" changed
+    file "crates/semilla/tests/cases/adverse/x_macro_attr_in_fn_body.case" changed
+    file "crates/semilla/tests/cases/adverse/x_macro_attr_line_add.case" changed
+    file "crates/semilla/tests/cases/adverse/x_macro_attr_line_edit.case" changed
+    file "crates/semilla/tests/cases/adverse/x_macro_attr_line_remove.case" changed
+    file "crates/semilla/tests/cases/adverse/x_macro_attr_multi_line_edit.case" changed
+    file "crates/semilla/tests/cases/adverse/x_macro_item_attr_edit.case" changed
+    file "crates/semilla/tests/cases/adverse/x_macro_slash_in_string.case" changed
+    file "crates/semilla/tests/cases/adverse/x_macro_string_line_starts_attr.case" changed
+    file "crates/semilla/tests/cases/adverse/x_macro_string_line_starts_slash.case" changed
+}
+
+step "The expected texts of the cases of the group agent1 follow the judgment of a tree step with no syntax diff of Semilla." {
+    file "crates/semilla/tests/cases/agent1/ren_plus_edit.case" changed
+    file "crates/semilla/tests/cases/agent1/rw_extra.case" changed
+    file "crates/semilla/tests/cases/agent1/rw_inner_and_outer.case" changed
+}
+
+step "The expected texts of the cases of the group agent2 follow the judgment of a tree step with no syntax diff of Semilla." {
+    file "crates/semilla/tests/cases/agent2/diff_block.case" changed
+    file "crates/semilla/tests/cases/agent2/ren_both_one_other.case" changed
+    file "crates/semilla/tests/cases/agent2/ren_diff_body.case" changed
+    file "crates/semilla/tests/cases/agent2/ren_no_fact.case" changed
+    file "crates/semilla/tests/cases/agent2/ren_not_all_uses.case" changed
+}
+
+step "The expected texts of the cases of the group agent3 follow the judgment of a tree step with no syntax diff of Semilla." {
+    file "crates/semilla/tests/cases/agent3/x_field.case" changed
+    file "crates/semilla/tests/cases/agent3/x_move_false.case" changed
+}
+
+step "The expected texts of the cases of the group causes120 follow the judgment of a tree step with no syntax diff of Semilla." {
+    file "crates/semilla/tests/cases/causes120/added_macro_makes_impl.case" changed
+    file "crates/semilla/tests/cases/causes120/comment_entry_no_code.case" changed
+    file "crates/semilla/tests/cases/causes120/const_attribute_text.case" changed
+    file "crates/semilla/tests/cases/causes120/const_attribute_type_control.case" changed
+    file "crates/semilla/tests/cases/causes120/const_fn_callee.case" changed
+    file "crates/semilla/tests/cases/causes120/const_type_kind_control.case" changed
+    file "crates/semilla/tests/cases/causes120/const_value_kind.case" changed
+    file "crates/semilla/tests/cases/causes120/field_built_and_matched_control.case" changed
+    file "crates/semilla/tests/cases/causes120/field_held_value.case" changed
+    file "crates/semilla/tests/cases/causes120/field_not_read.case" changed
+    file "crates/semilla/tests/cases/causes120/literal_moved_method.case" changed
+    file "crates/semilla/tests/cases/causes120/methods_signature_three.case" changed
+    file "crates/semilla/tests/cases/causes120/methods_to_module.case" changed
+    file "crates/semilla/tests/cases/causes120/one_method_control.case" changed
+    file "crates/semilla/tests/cases/causes120/one_side_added_control.case" changed
+    file "crates/semilla/tests/cases/causes120/reexport_path_only.case" changed
+    file "crates/semilla/tests/cases/causes120/rename_callee_and_variants.case" changed
+    file "crates/semilla/tests/cases/causes120/tag_pair_equal_control.case" changed
+    file "crates/semilla/tests/cases/causes120/tag_pair_one_of_two.case" changed
+    file "crates/semilla/tests/cases/causes120/three_methods_one_callee.case" changed
+}
+
+step "The expected texts of the cases of the group causes124 follow the judgment of a tree step with no syntax diff of Semilla." {
+    file "crates/semilla/tests/cases/causes124/comment_in_struct_derive.case" changed
+    file "crates/semilla/tests/cases/causes124/comment_outside_struct_control.case" changed
+    file "crates/semilla/tests/cases/causes124/field_drop_glue_tests.case" changed
+    file "crates/semilla/tests/cases/causes124/field_new_drop_glue.case" changed
+    file "crates/semilla/tests/cases/causes124/instance_lines_other_file.case" changed
+    file "crates/semilla/tests/cases/causes124/new_enum_derive_bodies.case" changed
+    file "crates/semilla/tests/cases/causes124/new_function_control.case" changed
+    file "crates/semilla/tests/cases/causes124/removed_methods_siblings.case" changed
+    file "crates/semilla/tests/cases/causes124/statement_causes_trait_impl.case" changed
+    file "crates/semilla/tests/cases/causes124/table_const_readers.case" changed
+    file "crates/semilla/tests/cases/causes124/use_line_alloc_signature.case" changed
+    file "crates/semilla/tests/cases/causes124/use_line_same_target.case" changed
+}
+
+step "The expected texts of the cases of the group chain128 follow the judgment of a tree step with no syntax diff of Semilla." {
+    file "crates/semilla/tests/cases/chain128/const_reads_const.case" changed
+    file "crates/semilla/tests/cases/chain128/cycle.case" changed
+    file "crates/semilla/tests/cases/chain128/digest_cycle.case" changed
+    file "crates/semilla/tests/cases/chain128/digest_cycle_value_control.case" changed
+    file "crates/semilla/tests/cases/chain128/generic_reader_other_crate.case" changed
+    file "crates/semilla/tests/cases/chain128/generic_trait_instance.case" changed
+    file "crates/semilla/tests/cases/chain128/layout_kinds.case" changed
+    file "crates/semilla/tests/cases/chain128/layout_size.case" changed
+    file "crates/semilla/tests/cases/chain128/other_crate_const.case" changed
+    file "crates/semilla/tests/cases/chain128/other_crate_const_b_edit.case" changed
+    file "crates/semilla/tests/cases/chain128/primitive_impl_test.case" changed
+    file "crates/semilla/tests/cases/chain128/three_bodies.case" changed
+    file "crates/semilla/tests/cases/chain128/two_origins.case" changed
+}
+
+step "The expected texts of the cases of the group comments follow the judgment of a tree step with no syntax diff of Semilla." {
+    file "crates/semilla/tests/cases/comments/block_comment_lines.case" changed
+    file "crates/semilla/tests/cases/comments/comment_above_loop.case" changed
+    file "crates/semilla/tests/cases/comments/comment_above_statement.case" changed
+    file "crates/semilla/tests/cases/comments/comment_added_and_removed.case" changed
+    file "crates/semilla/tests/cases/comments/comment_between_nodes.case" changed
+    file "crates/semilla/tests/cases/comments/comment_in_attributes.case" changed
+    file "crates/semilla/tests/cases/comments/comment_line_end.case" changed
+    file "crates/semilla/tests/cases/comments/comment_moved_into_body.case" changed
+    file "crates/semilla/tests/cases/comments/crlf_file.case" changed
+    file "crates/semilla/tests/cases/comments/declaration.case" changed
+    file "crates/semilla/tests/cases/comments/docs_changed.case" changed
+    file "crates/semilla/tests/cases/comments/docs_code_block.case" changed
+    file "crates/semilla/tests/cases/comments/docs_edit_only.case" changed
+    file "crates/semilla/tests/cases/comments/docs_no_edit.case" changed
+    file "crates/semilla/tests/cases/comments/equal_comments.case" changed
+    file "crates/semilla/tests/cases/comments/field_type.case" changed
+    file "crates/semilla/tests/cases/comments/fold_two_items.case" changed
+    file "crates/semilla/tests/cases/comments/layout_edit_only.case" changed
+    file "crates/semilla/tests/cases/comments/leading_comment.case" changed
+    file "crates/semilla/tests/cases/comments/local_item.case" changed
+    file "crates/semilla/tests/cases/comments/macro_input.case" changed
+    file "crates/semilla/tests/cases/comments/method.case" changed
+    file "crates/semilla/tests/cases/comments/module_inner_docs.case" changed
+    file "crates/semilla/tests/cases/comments/new_and_removed_item.case" changed
+    file "crates/semilla/tests/cases/comments/no_docs.case" changed
+    file "crates/semilla/tests/cases/comments/removed_statement.case" changed
+    file "crates/semilla/tests/cases/comments/rename_item.case" changed
+    file "crates/semilla/tests/cases/comments/rename_with_changed_docs.case" changed
+    file "crates/semilla/tests/cases/comments/statement_moved_comment_stays.case" changed
+    file "crates/semilla/tests/cases/comments/table_changed.case" changed
+    file "crates/semilla/tests/cases/comments/table_not_changed.case" changed
+    file "crates/semilla/tests/cases/comments/three_facts_one_item.case" changed
+    file "crates/semilla/tests/cases/comments/trait_method.case" changed
+    file "crates/semilla/tests/cases/comments/two_items_one_changes.case" changed
+}
+
+step "The expected texts of the cases of the group compiled follow the judgment of a tree step with no syntax diff of Semilla." {
+    file "crates/semilla/tests/cases/compiled/assert_added.case" changed
+    file "crates/semilla/tests/cases/compiled/async_edit.case" changed
+    file "crates/semilla/tests/cases/compiled/body_added.case" changed
+    file "crates/semilla/tests/cases/compiled/body_removed.case" changed
+    file "crates/semilla/tests/cases/compiled/call_target.case" changed
+    file "crates/semilla/tests/cases/compiled/callee_no_edit.case" changed
+    file "crates/semilla/tests/cases/compiled/changed_condition.case" changed
+    file "crates/semilla/tests/cases/compiled/closure_before.case" changed
+    file "crates/semilla/tests/cases/compiled/closure_call.case" changed
+    file "crates/semilla/tests/cases/compiled/closure_changed.case" changed
+    file "crates/semilla/tests/cases/compiled/closure_swap.case" changed
+    file "crates/semilla/tests/cases/compiled/closures_kept.case" changed
+    file "crates/semilla/tests/cases/compiled/const_assoc_value.case" changed
+    file "crates/semilla/tests/cases/compiled/const_block_static.case" changed
+    file "crates/semilla/tests/cases/compiled/const_block_static_vis.case" changed
+    file "crates/semilla/tests/cases/compiled/const_branch.case" changed
+    file "crates/semilla/tests/cases/compiled/const_cannot_compare.case" changed
+    file "crates/semilla/tests/cases/compiled/const_generic_reader.case" changed
+    file "crates/semilla/tests/cases/compiled/const_value_reader.case" changed
+    file "crates/semilla/tests/cases/compiled/driver_dev_layout.case" changed
+    file "crates/semilla/tests/cases/compiled/driver_safe.case" changed
+    file "crates/semilla/tests/cases/compiled/dyn_call.case" changed
+    file "crates/semilla/tests/cases/compiled/dyn_candidate.case" changed
+    file "crates/semilla/tests/cases/compiled/early_exit.case" changed
+    file "crates/semilla/tests/cases/compiled/equiv_call_order.case" changed
+    file "crates/semilla/tests/cases/compiled/equiv_cancel.case" changed
+    file "crates/semilla/tests/cases/compiled/equiv_const_changed.case" changed
+    file "crates/semilla/tests/cases/compiled/equiv_const_item.case" changed
+    file "crates/semilla/tests/cases/compiled/equiv_demorgan_bug.case" changed
+    file "crates/semilla/tests/cases/compiled/equiv_extract_fn_bug.case" changed
+    file "crates/semilla/tests/cases/compiled/equiv_extract_var.case" changed
+    file "crates/semilla/tests/cases/compiled/equiv_extract_var_bug.case" changed
+    file "crates/semilla/tests/cases/compiled/equiv_float.case" changed
+    file "crates/semilla/tests/cases/compiled/equiv_quote.case" changed
+    file "crates/semilla/tests/cases/compiled/equiv_wrapping.case" changed
+    file "crates/semilla/tests/cases/compiled/expand_attr_one_owner.case" changed
+    file "crates/semilla/tests/cases/compiled/expand_context_env.case" changed
+    file "crates/semilla/tests/cases/compiled/expand_context_module_path.case" changed
+    file "crates/semilla/tests/cases/compiled/expand_context_proc_changed.case" changed
+    file "crates/semilla/tests/cases/compiled/expand_context_proc_span.case" changed
+    file "crates/semilla/tests/cases/compiled/expand_context_read_text.case" changed
+    file "crates/semilla/tests/cases/compiled/expand_derive_field.case" changed
+    file "crates/semilla/tests/cases/compiled/expand_extract_var.case" changed
+    file "crates/semilla/tests/cases/compiled/expand_fold.case" changed
+    file "crates/semilla/tests/cases/compiled/expand_hygiene.case" changed
+    file "crates/semilla/tests/cases/compiled/expand_impl_items.case" changed
+    file "crates/semilla/tests/cases/compiled/expand_input_changed.case" changed
+    file "crates/semilla/tests/cases/compiled/expand_macro_made_call.case" changed
+    file "crates/semilla/tests/cases/compiled/expand_made_nested.case" changed
+    file "crates/semilla/tests/cases/compiled/expand_move_stmt.case" changed
+    file "crates/semilla/tests/cases/compiled/expand_moved_call.case" changed
+    file "crates/semilla/tests/cases/compiled/expand_moved_false_number.case" changed
+    file "crates/semilla/tests/cases/compiled/expand_moved_false_text.case" changed
+    file "crates/semilla/tests/cases/compiled/expand_moved_only_line.case" changed
+    file "crates/semilla/tests/cases/compiled/expand_nested_chain.case" changed
+    file "crates/semilla/tests/cases/compiled/expand_one_owner_line.case" changed
+    file "crates/semilla/tests/cases/compiled/expand_operator.case" changed
+    file "crates/semilla/tests/cases/compiled/expand_pair_impl_unchanged_file.case" changed
+    file "crates/semilla/tests/cases/compiled/expand_pair_nested_test.case" changed
+    file "crates/semilla/tests/cases/compiled/expand_pair_new_bench.case" changed
+    file "crates/semilla/tests/cases/compiled/expand_pair_other_package.case" changed
+    file "crates/semilla/tests/cases/compiled/expand_proc_else_block.case" changed
+    file "crates/semilla/tests/cases/compiled/expand_reads_file.case" changed
+    file "crates/semilla/tests/cases/compiled/expand_rename_local.case" changed
+    file "crates/semilla/tests/cases/compiled/expand_renamed_metavar.case" changed
+    file "crates/semilla/tests/cases/compiled/expand_std_record.case" changed
+    file "crates/semilla/tests/cases/compiled/expect_format.case" changed
+    file "crates/semilla/tests/cases/compiled/feature_breaks_before.case" changed
+    file "crates/semilla/tests/cases/compiled/for_head.case" changed
+    file "crates/semilla/tests/cases/compiled/generic_call.case" changed
+    file "crates/semilla/tests/cases/compiled/instance_alias.case" changed
+    file "crates/semilla/tests/cases/compiled/instance_same.case" changed
+    file "crates/semilla/tests/cases/compiled/loop_break.case" changed
+    file "crates/semilla/tests/cases/compiled/macro_no_edit.case" changed
+    file "crates/semilla/tests/cases/compiled/match_arm.case" changed
+    file "crates/semilla/tests/cases/compiled/match_arms_pair.case" changed
+    file "crates/semilla/tests/cases/compiled/overflow_check.case" changed
+    file "crates/semilla/tests/cases/compiled/panic_macros.case" changed
+    file "crates/semilla/tests/cases/compiled/reach_fold.case" changed
+    file "crates/semilla/tests/cases/compiled/reach_inlined_local.case" changed
+    file "crates/semilla/tests/cases/compiled/reach_limit.case" changed
+    file "crates/semilla/tests/cases/compiled/renamed_local.case" changed
+    file "crates/semilla/tests/cases/compiled/renamed_type.case" changed
+    file "crates/semilla/tests/cases/compiled/same_graph.case" changed
+    file "crates/semilla/tests/cases/compiled/trait_receiver.case" changed
+    file "crates/semilla/tests/cases/compiled/try_added.case" changed
+    file "crates/semilla/tests/cases/compiled/turbofish_arg.case" changed
+    file "crates/semilla/tests/cases/compiled/two_targets_one_name.case" changed
+    file "crates/semilla/tests/cases/compiled/two_targets_other_change.case" changed
+    file "crates/semilla/tests/cases/compiled/two_targets_test_change.case" changed
+    file "crates/semilla/tests/cases/compiled/two_test_targets.case" changed
+}
+
+step "The expected texts of the cases of the group configs85 follow the judgment of a tree step with no syntax diff of Semilla." {
+    file "crates/semilla/tests/cases/configs85/bench_feature.case" changed
+}
+
+step "The expected texts of the cases of the group cover follow the judgment of a tree step with no syntax diff of Semilla." {
+    file "crates/semilla/tests/cases/cover/add_const.case" changed
+    file "crates/semilla/tests/cases/cover/add_enum_variant.case" changed
+    file "crates/semilla/tests/cases/cover/add_extern_block.case" changed
+    file "crates/semilla/tests/cases/cover/add_extern_crate.case" changed
+    file "crates/semilla/tests/cases/cover/add_fn.case" changed
+    file "crates/semilla/tests/cases/cover/add_foreign_fn.case" changed
+    file "crates/semilla/tests/cases/cover/add_foreign_static.case" changed
+    file "crates/semilla/tests/cases/cover/add_impl_block.case" changed
+    file "crates/semilla/tests/cases/cover/add_impl_const.case" changed
+    file "crates/semilla/tests/cases/cover/add_impl_macro_call.case" changed
+    file "crates/semilla/tests/cases/cover/add_impl_method.case" changed
+    file "crates/semilla/tests/cases/cover/add_macro_call.case" changed
+    file "crates/semilla/tests/cases/cover/add_macro_def.case" changed
+    file "crates/semilla/tests/cases/cover/add_match_arm.case" changed
+    file "crates/semilla/tests/cases/cover/add_mod_inline.case" changed
+    file "crates/semilla/tests/cases/cover/add_statement.case" changed
+    file "crates/semilla/tests/cases/cover/add_static.case" changed
+    file "crates/semilla/tests/cases/cover/add_struct.case" changed
+    file "crates/semilla/tests/cases/cover/add_struct_field.case" changed
+    file "crates/semilla/tests/cases/cover/add_trait.case" changed
+    file "crates/semilla/tests/cases/cover/add_trait_const.case" changed
+    file "crates/semilla/tests/cases/cover/add_trait_impl_const.case" changed
+    file "crates/semilla/tests/cases/cover/add_trait_impl_method.case" changed
+    file "crates/semilla/tests/cases/cover/add_trait_impl_type.case" changed
+    file "crates/semilla/tests/cases/cover/add_trait_method.case" changed
+    file "crates/semilla/tests/cases/cover/add_trait_type.case" changed
+    file "crates/semilla/tests/cases/cover/add_type_alias.case" changed
+    file "crates/semilla/tests/cases/cover/add_use.case" changed
+    file "crates/semilla/tests/cases/cover/assert_args.case" changed
+    file "crates/semilla/tests/cases/cover/attr_const.case" changed
+    file "crates/semilla/tests/cases/cover/attr_enum_variant.case" changed
+    file "crates/semilla/tests/cases/cover/attr_extern_block.case" changed
+    file "crates/semilla/tests/cases/cover/attr_extern_crate.case" changed
+    file "crates/semilla/tests/cases/cover/attr_fn.case" changed
+    file "crates/semilla/tests/cases/cover/attr_foreign_fn.case" changed
+    file "crates/semilla/tests/cases/cover/attr_foreign_static.case" changed
+    file "crates/semilla/tests/cases/cover/attr_impl_block.case" changed
+    file "crates/semilla/tests/cases/cover/attr_impl_const.case" changed
+    file "crates/semilla/tests/cases/cover/attr_impl_macro_call.case" changed
+    file "crates/semilla/tests/cases/cover/attr_impl_method.case" changed
+    file "crates/semilla/tests/cases/cover/attr_macro_call.case" changed
+    file "crates/semilla/tests/cases/cover/attr_macro_def.case" changed
+    file "crates/semilla/tests/cases/cover/attr_match_arm.case" changed
+    file "crates/semilla/tests/cases/cover/attr_mod_inline.case" changed
+    file "crates/semilla/tests/cases/cover/attr_mod_line.case" changed
+    file "crates/semilla/tests/cases/cover/attr_one_of_two.case" changed
+    file "crates/semilla/tests/cases/cover/attr_statement.case" changed
+    file "crates/semilla/tests/cases/cover/attr_static.case" changed
+    file "crates/semilla/tests/cases/cover/attr_struct.case" changed
+    file "crates/semilla/tests/cases/cover/attr_struct_field.case" changed
+    file "crates/semilla/tests/cases/cover/attr_trait.case" changed
+    file "crates/semilla/tests/cases/cover/attr_trait_const.case" changed
+    file "crates/semilla/tests/cases/cover/attr_trait_impl_const.case" changed
+    file "crates/semilla/tests/cases/cover/attr_trait_impl_method.case" changed
+    file "crates/semilla/tests/cases/cover/attr_trait_impl_type.case" changed
+    file "crates/semilla/tests/cases/cover/attr_trait_method.case" changed
+    file "crates/semilla/tests/cases/cover/attr_trait_type.case" changed
+    file "crates/semilla/tests/cases/cover/attr_type_alias.case" changed
+    file "crates/semilla/tests/cases/cover/attr_use.case" changed
+    file "crates/semilla/tests/cases/cover/doc_const.case" changed
+    file "crates/semilla/tests/cases/cover/doc_enum_variant.case" changed
+    file "crates/semilla/tests/cases/cover/doc_extern_block.case" changed
+    file "crates/semilla/tests/cases/cover/doc_extern_crate.case" changed
+    file "crates/semilla/tests/cases/cover/doc_fn.case" changed
+    file "crates/semilla/tests/cases/cover/doc_foreign_fn.case" changed
+    file "crates/semilla/tests/cases/cover/doc_foreign_static.case" changed
+    file "crates/semilla/tests/cases/cover/doc_impl_block.case" changed
+    file "crates/semilla/tests/cases/cover/doc_impl_const.case" changed
+    file "crates/semilla/tests/cases/cover/doc_impl_macro_call.case" changed
+    file "crates/semilla/tests/cases/cover/doc_impl_method.case" changed
+    file "crates/semilla/tests/cases/cover/doc_macro_call.case" changed
+    file "crates/semilla/tests/cases/cover/doc_macro_def.case" changed
+    file "crates/semilla/tests/cases/cover/doc_mod_inline.case" changed
+    file "crates/semilla/tests/cases/cover/doc_mod_line.case" changed
+    file "crates/semilla/tests/cases/cover/doc_static.case" changed
+    file "crates/semilla/tests/cases/cover/doc_struct.case" changed
+    file "crates/semilla/tests/cases/cover/doc_struct_field.case" changed
+    file "crates/semilla/tests/cases/cover/doc_trait.case" changed
+    file "crates/semilla/tests/cases/cover/doc_trait_const.case" changed
+    file "crates/semilla/tests/cases/cover/doc_trait_impl_const.case" changed
+    file "crates/semilla/tests/cases/cover/doc_trait_impl_method.case" changed
+    file "crates/semilla/tests/cases/cover/doc_trait_impl_type.case" changed
+    file "crates/semilla/tests/cases/cover/doc_trait_method.case" changed
+    file "crates/semilla/tests/cases/cover/doc_trait_type.case" changed
+    file "crates/semilla/tests/cases/cover/doc_type_alias.case" changed
+    file "crates/semilla/tests/cases/cover/doc_use.case" changed
+    file "crates/semilla/tests/cases/cover/docadd_const.case" changed
+    file "crates/semilla/tests/cases/cover/docadd_enum_variant.case" changed
+    file "crates/semilla/tests/cases/cover/docadd_extern_block.case" changed
+    file "crates/semilla/tests/cases/cover/docadd_extern_crate.case" changed
+    file "crates/semilla/tests/cases/cover/docadd_fn.case" changed
+    file "crates/semilla/tests/cases/cover/docadd_foreign_fn.case" changed
+    file "crates/semilla/tests/cases/cover/docadd_foreign_static.case" changed
+    file "crates/semilla/tests/cases/cover/docadd_impl_block.case" changed
+    file "crates/semilla/tests/cases/cover/docadd_impl_const.case" changed
+    file "crates/semilla/tests/cases/cover/docadd_impl_macro_call.case" changed
+    file "crates/semilla/tests/cases/cover/docadd_impl_method.case" changed
+    file "crates/semilla/tests/cases/cover/docadd_macro_call.case" changed
+    file "crates/semilla/tests/cases/cover/docadd_macro_def.case" changed
+    file "crates/semilla/tests/cases/cover/docadd_mod_inline.case" changed
+    file "crates/semilla/tests/cases/cover/docadd_mod_line.case" changed
+    file "crates/semilla/tests/cases/cover/docadd_static.case" changed
+    file "crates/semilla/tests/cases/cover/docadd_struct.case" changed
+    file "crates/semilla/tests/cases/cover/docadd_struct_field.case" changed
+    file "crates/semilla/tests/cases/cover/docadd_trait.case" changed
+    file "crates/semilla/tests/cases/cover/docadd_trait_const.case" changed
+    file "crates/semilla/tests/cases/cover/docadd_trait_impl_const.case" changed
+    file "crates/semilla/tests/cases/cover/docadd_trait_impl_method.case" changed
+    file "crates/semilla/tests/cases/cover/docadd_trait_impl_type.case" changed
+    file "crates/semilla/tests/cases/cover/docadd_trait_method.case" changed
+    file "crates/semilla/tests/cases/cover/docadd_trait_type.case" changed
+    file "crates/semilla/tests/cases/cover/docadd_type_alias.case" changed
+    file "crates/semilla/tests/cases/cover/docadd_use.case" changed
+    file "crates/semilla/tests/cases/cover/file_to_mod_rs.case" changed
+    file "crates/semilla/tests/cases/cover/file_to_mod_rs_edit.case" changed
+    file "crates/semilla/tests/cases/cover/fn_moved_body_new.case" changed
+    file "crates/semilla/tests/cases/cover/fn_moved_edit.case" changed
+    file "crates/semilla/tests/cases/cover/fn_moved_loop_kept.case" changed
+    file "crates/semilla/tests/cases/cover/fn_moved_two_edits.case" changed
+    file "crates/semilla/tests/cases/cover/if_unwrap.case" changed
+    file "crates/semilla/tests/cases/cover/if_wrap.case" changed
+    file "crates/semilla/tests/cases/cover/impl_const_order.case" changed
+    file "crates/semilla/tests/cases/cover/impl_const_order_edit.case" changed
+    file "crates/semilla/tests/cases/cover/impl_method_order.case" changed
+    file "crates/semilla/tests/cases/cover/impl_moved_edit.case" changed
+    file "crates/semilla/tests/cases/cover/impl_moved_many.case" changed
+    file "crates/semilla/tests/cases/cover/inline_to_file.case" changed
+    file "crates/semilla/tests/cases/cover/lib_to_target.case" changed
+    file "crates/semilla/tests/cases/cover/mod_rename_file.case" changed
+    file "crates/semilla/tests/cases/cover/rem_const.case" changed
+    file "crates/semilla/tests/cases/cover/rem_enum_variant.case" changed
+    file "crates/semilla/tests/cases/cover/rem_extern_block.case" changed
+    file "crates/semilla/tests/cases/cover/rem_extern_crate.case" changed
+    file "crates/semilla/tests/cases/cover/rem_fn.case" changed
+    file "crates/semilla/tests/cases/cover/rem_foreign_fn.case" changed
+    file "crates/semilla/tests/cases/cover/rem_foreign_static.case" changed
+    file "crates/semilla/tests/cases/cover/rem_impl_block.case" changed
+    file "crates/semilla/tests/cases/cover/rem_impl_const.case" changed
+    file "crates/semilla/tests/cases/cover/rem_impl_macro_call.case" changed
+    file "crates/semilla/tests/cases/cover/rem_impl_method.case" changed
+    file "crates/semilla/tests/cases/cover/rem_macro_call.case" changed
+    file "crates/semilla/tests/cases/cover/rem_macro_def.case" changed
+    file "crates/semilla/tests/cases/cover/rem_match_arm.case" changed
+    file "crates/semilla/tests/cases/cover/rem_mod_inline.case" changed
+    file "crates/semilla/tests/cases/cover/rem_statement.case" changed
+    file "crates/semilla/tests/cases/cover/rem_static.case" changed
+    file "crates/semilla/tests/cases/cover/rem_struct.case" changed
+    file "crates/semilla/tests/cases/cover/rem_struct_field.case" changed
+    file "crates/semilla/tests/cases/cover/rem_trait.case" changed
+    file "crates/semilla/tests/cases/cover/rem_trait_const.case" changed
+    file "crates/semilla/tests/cases/cover/rem_trait_impl_const.case" changed
+    file "crates/semilla/tests/cases/cover/rem_trait_impl_method.case" changed
+    file "crates/semilla/tests/cases/cover/rem_trait_impl_type.case" changed
+    file "crates/semilla/tests/cases/cover/rem_trait_method.case" changed
+    file "crates/semilla/tests/cases/cover/rem_trait_type.case" changed
+    file "crates/semilla/tests/cases/cover/rem_type_alias.case" changed
+    file "crates/semilla/tests/cases/cover/rem_use.case" changed
+    file "crates/semilla/tests/cases/cover/target_name_code.case" changed
+    file "crates/semilla/tests/cases/cover/target_name_docs.case" changed
+    file "crates/semilla/tests/cases/cover/target_name_fn_docs.case" changed
+    file "crates/semilla/tests/cases/cover/target_name_item.case" changed
+    file "crates/semilla/tests/cases/cover/target_twin_code_both.case" changed
+    file "crates/semilla/tests/cases/cover/target_twin_code_lib.case" changed
+    file "crates/semilla/tests/cases/cover/target_twin_code_tgt.case" changed
+    file "crates/semilla/tests/cases/cover/target_twin_docs_ex.case" changed
+    file "crates/semilla/tests/cases/cover/target_twin_remove_lib.case" changed
+    file "crates/semilla/tests/cases/cover/twin_impl_added.case" changed
+    file "crates/semilla/tests/cases/cover/twin_impl_added_before.case" changed
+    file "crates/semilla/tests/cases/cover/twin_same_tail.case" changed
+    file "crates/semilla/tests/cases/cover/twin_same_tail_one.case" changed
+    file "crates/semilla/tests/cases/cover/unsafe_unwrap.case" changed
+}
+
+step "The expected texts of the cases of the group equal_tokens follow the judgment of a tree step with no syntax diff of Semilla." {
+    file "crates/semilla/tests/cases/equal_tokens/block_new_place.case" changed
+    file "crates/semilla/tests/cases/equal_tokens/body_added.case" changed
+    file "crates/semilla/tests/cases/equal_tokens/body_removed.case" changed
+    file "crates/semilla/tests/cases/equal_tokens/call_to_one_line.case" changed
+    file "crates/semilla/tests/cases/equal_tokens/changed_token_new_layout.case" changed
+    file "crates/semilla/tests/cases/equal_tokens/comma_line.case" changed
+    file "crates/semilla/tests/cases/equal_tokens/match_arm_lines.case" changed
+    file "crates/semilla/tests/cases/equal_tokens/modified_full_text.case" changed
+    file "crates/semilla/tests/cases/equal_tokens/own_tokens_only.case" changed
+    file "crates/semilla/tests/cases/equal_tokens/where_clause_lines.case" changed
+}
+
+step "The expected texts of the cases of the group expand_default follow the judgment of a tree step with no syntax diff of Semilla." {
+    file "crates/semilla/tests/cases/expand_default/attr_macro_moves.case" changed
+    file "crates/semilla/tests/cases/expand_default/derive_order.case" changed
+    file "crates/semilla/tests/cases/expand_default/order_changed_code.case" changed
+    file "crates/semilla/tests/cases/expand_default/order_same_code.case" changed
+}
+
+step "The expected texts of the cases of the group fact_text follow the judgment of a tree step with no syntax diff of Semilla." {
+    file "crates/semilla/tests/cases/fact_text/call_added.case" changed
+    file "crates/semilla/tests/cases/fact_text/call_added_docs_name_macro_rules.case" changed
+    file "crates/semilla/tests/cases/fact_text/call_comment_names_macro_rules.case" changed
+    file "crates/semilla/tests/cases/fact_text/call_docs_name_macro_rules.case" changed
+    file "crates/semilla/tests/cases/fact_text/call_inner_attribute.case" changed
+    file "crates/semilla/tests/cases/fact_text/call_inner_attribute_many_lines.case" changed
+    file "crates/semilla/tests/cases/fact_text/call_inner_comment.case" changed
+    file "crates/semilla/tests/cases/fact_text/call_inner_doc_comment.case" changed
+    file "crates/semilla/tests/cases/fact_text/call_outer_attribute.case" changed
+    file "crates/semilla/tests/cases/fact_text/call_outer_attribute_and_input.case" changed
+    file "crates/semilla/tests/cases/fact_text/call_outer_docs.case" changed
+    file "crates/semilla/tests/cases/fact_text/call_semicolon.case" changed
+    file "crates/semilla/tests/cases/fact_text/call_string_lines.case" changed
+    file "crates/semilla/tests/cases/fact_text/call_string_names_macro_rules.case" changed
+    file "crates/semilla/tests/cases/fact_text/twin_body_string_lines.case" changed
+    file "crates/semilla/tests/cases/fact_text/twin_condition_from_attribute.case" changed
+}
+
+step "The expected texts of the cases of the group front112 follow the judgment of a tree step with no syntax diff of Semilla." {
+    file "crates/semilla/tests/cases/front112/cfg_inner_use_test.case" changed
+    file "crates/semilla/tests/cases/front112/cfg_off_item_edit.case" changed
+    file "crates/semilla/tests/cases/front112/test_fn_added_calls.case" changed
+    file "crates/semilla/tests/cases/front112/test_fn_changed_calls.case" changed
+}
+
+step "The expected texts of the cases of the group glue128 follow the judgment of a tree step with no syntax diff of Semilla." {
+    file "crates/semilla/tests/cases/glue128/callee_and_glue.case" changed
+    file "crates/semilla/tests/cases/glue128/drop_body_changed.case" changed
+    file "crates/semilla/tests/cases/glue128/drop_only.case" changed
+    file "crates/semilla/tests/cases/glue128/enum_variant_glue.case" changed
+    file "crates/semilla/tests/cases/glue128/field_of_field.case" changed
+    file "crates/semilla/tests/cases/glue128/generic_body.case" changed
+    file "crates/semilla/tests/cases/glue128/impl_drop_added.case" changed
+    file "crates/semilla/tests/cases/glue128/impl_drop_removed.case" changed
+    file "crates/semilla/tests/cases/glue128/move_out_control.case" changed
+    file "crates/semilla/tests/cases/glue128/outside_test_drop.case" changed
+    file "crates/semilla/tests/cases/glue128/plain_field_control.case" changed
+    file "crates/semilla/tests/cases/glue128/vec_glue_same_size.case" changed
+    file "crates/semilla/tests/cases/glue128/vec_of_type.case" changed
+}
+
+step "The expected texts of the cases of the group graph125 follow the judgment of a tree step with no syntax diff of Semilla." {
+    file "crates/semilla/tests/cases/graph125/drop_label.case" changed
+    file "crates/semilla/tests/cases/graph125/drop_label_kept_control.case" changed
+    file "crates/semilla/tests/cases/graph125/glue_field.case" changed
+    file "crates/semilla/tests/cases/graph125/glue_plain_field_control.case" changed
+    file "crates/semilla/tests/cases/graph125/loop_gone.case" changed
+    file "crates/semilla/tests/cases/graph125/loop_kept_control.case" changed
+    file "crates/semilla/tests/cases/graph125/match_arms_pair.case" changed
+    file "crates/semilla/tests/cases/graph125/panic_moves.case" changed
+    file "crates/semilla/tests/cases/graph125/slice_loop_new_control.case" changed
+    file "crates/semilla/tests/cases/graph125/zip_loop_new.case" changed
+}
+
+step "The expected texts of the cases of the group handmade114 follow the judgment of a tree step with no syntax diff of Semilla." {
+    file "crates/semilla/tests/cases/handmade114/cfg_not_test_module.case" changed
+    file "crates/semilla/tests/cases/handmade114/contest_feature_module.case" changed
+    file "crates/semilla/tests/cases/handmade114/example_bench_targets.case" changed
+    file "crates/semilla/tests/cases/handmade114/private_module_method.case" changed
+    file "crates/semilla/tests/cases/handmade114/public_root_and_test_module.case" changed
+    file "crates/semilla/tests/cases/handmade114/reexport_chain.case" changed
+    file "crates/semilla/tests/cases/handmade114/reexport_crate_vis.case" changed
+    file "crates/semilla/tests/cases/handmade114/reexport_glob_names.case" changed
+    file "crates/semilla/tests/cases/handmade114/reexport_macro.case" changed
+    file "crates/semilla/tests/cases/handmade114/reexport_second_path.case" changed
+    file "crates/semilla/tests/cases/handmade114/reexport_use_and_glob.case" changed
+    file "crates/semilla/tests/cases/handmade114/trait_impl_item.case" changed
+    file "crates/semilla/tests/cases/handmade114/unseen_cfg_item.case" changed
+}
+
+step "The expected texts of the cases of the group handmade115 follow the judgment of a tree step with no syntax diff of Semilla." {
+    file "crates/semilla/tests/cases/handmade115/implicit_feature_off.case" changed
+    file "crates/semilla/tests/cases/handmade115/package_not_in_graph.case" changed
+    file "crates/semilla/tests/cases/handmade115/table_feature_off.case" changed
+    file "crates/semilla/tests/cases/handmade115/unified_feature_state.case" changed
+}
+
+step "The expected texts of the cases of the group ident122 follow the judgment of a tree step with no syntax diff of Semilla." {
+    file "crates/semilla/tests/cases/ident122/assoc_const_bodies.case" changed
+    file "crates/semilla/tests/cases/ident122/assoc_const_other_body.case" changed
+    file "crates/semilla/tests/cases/ident122/assoc_type_bodies.case" changed
+    file "crates/semilla/tests/cases/ident122/assoc_type_other_impl_body.case" changed
+    file "crates/semilla/tests/cases/ident122/inherent_to_trait_impl.case" changed
+    file "crates/semilla/tests/cases/ident122/method_really_removed.case" changed
+    file "crates/semilla/tests/cases/ident122/move_methods_body_changed.case" changed
+    file "crates/semilla/tests/cases/ident122/move_other_bounds.case" changed
+    file "crates/semilla/tests/cases/ident122/move_three_methods.case" changed
+    file "crates/semilla/tests/cases/ident122/renamed_path_module.case" changed
+    file "crates/semilla/tests/cases/ident122/renamed_path_only.case" changed
+    file "crates/semilla/tests/cases/ident122/trait_move_closure_macro.case" changed
+}
+
+step "The expected texts of the cases of the group ident135 follow the judgment of a tree step with no syntax diff of Semilla." {
+    file "crates/semilla/tests/cases/ident135/added_variant.case" changed
+    file "crates/semilla/tests/cases/ident135/const_and_assoc_const_one_name.case" changed
+    file "crates/semilla/tests/cases/ident135/const_and_assoc_const_one_name_both.case" changed
+    file "crates/semilla/tests/cases/ident135/const_one_name_other_body_edit.case" changed
+    file "crates/semilla/tests/cases/ident135/method_moves_crate_visible.case" changed
+    file "crates/semilla/tests/cases/ident135/method_really_removed.case" changed
+    file "crates/semilla/tests/cases/ident135/other_bounds.case" changed
+}
+
+step "The expected texts of the cases of the group kinds123 follow the judgment of a tree step with no syntax diff of Semilla." {
+    file "crates/semilla/tests/cases/kinds123/alias_type_changes_control.case" changed
+    file "crates/semilla/tests/cases/kinds123/alias_written_as_target.case" changed
+    file "crates/semilla/tests/cases/kinds123/attribute_body_edit_control.case" changed
+    file "crates/semilla/tests/cases/kinds123/comment_layout_control.case" changed
+    file "crates/semilla/tests/cases/kinds123/doc_cfg_doctest_dev_dependency.case" changed
+    file "crates/semilla/tests/cases/kinds123/doc_cfg_test_dev_dependency_control.case" changed
+    file "crates/semilla/tests/cases/kinds123/doc_features_dependency_control.case" changed
+    file "crates/semilla/tests/cases/kinds123/doc_features_dev_dependency.case" changed
+    file "crates/semilla/tests/cases/kinds123/doc_features_two_units.case" changed
+    file "crates/semilla/tests/cases/kinds123/doc_list_continuation.case" changed
+    file "crates/semilla/tests/cases/kinds123/doc_test_added_control.case" changed
+    file "crates/semilla/tests/cases/kinds123/doc_test_attribute_changed.case" changed
+    file "crates/semilla/tests/cases/kinds123/doc_test_attribute_macro_input.case" changed
+    file "crates/semilla/tests/cases/kinds123/doc_test_cfg_attr.case" changed
+    file "crates/semilla/tests/cases/kinds123/doc_test_cfg_doctest_readme.case" changed
+    file "crates/semilla/tests/cases/kinds123/doc_test_cfg_off.case" changed
+    file "crates/semilla/tests/cases/kinds123/doc_test_derive_input.case" changed
+    file "crates/semilla/tests/cases/kinds123/doc_test_include_str.case" changed
+    file "crates/semilla/tests/cases/kinds123/doc_test_include_str_item.case" changed
+    file "crates/semilla/tests/cases/kinds123/doc_test_include_str_two_items.case" changed
+    file "crates/semilla/tests/cases/kinds123/doc_test_inner_module.case" changed
+    file "crates/semilla/tests/cases/kinds123/doc_test_lib_doctest_false_control.case" changed
+    file "crates/semilla/tests/cases/kinds123/doc_test_macro_argument.case" changed
+    file "crates/semilla/tests/cases/kinds123/doc_test_macro_body.case" changed
+    file "crates/semilla/tests/cases/kinds123/doc_test_macro_generic_impl.case" changed
+    file "crates/semilla/tests/cases/kinds123/doc_test_macro_many_calls.case" changed
+    file "crates/semilla/tests/cases/kinds123/doc_test_macro_nested_module.case" changed
+    file "crates/semilla/tests/cases/kinds123/doc_test_macro_trait_impl.case" changed
+    file "crates/semilla/tests/cases/kinds123/doc_test_macro_two_items.case" changed
+    file "crates/semilla/tests/cases/kinds123/doc_test_reexport.case" changed
+    file "crates/semilla/tests/cases/kinds123/doc_test_removed.case" changed
+    file "crates/semilla/tests/cases/kinds123/doc_text_around_test_control.case" changed
+    file "crates/semilla/tests/cases/kinds123/doc_text_attribute_macro_input_control.case" changed
+    file "crates/semilla/tests/cases/kinds123/doc_text_block_control.case" changed
+    file "crates/semilla/tests/cases/kinds123/doc_text_cfg_attr_control.case" changed
+    file "crates/semilla/tests/cases/kinds123/doc_text_derive_input_control.case" changed
+    file "crates/semilla/tests/cases/kinds123/doc_text_include_str_control.case" changed
+    file "crates/semilla/tests/cases/kinds123/doc_text_include_str_no_test.case" changed
+    file "crates/semilla/tests/cases/kinds123/doc_text_inner_module_control.case" changed
+    file "crates/semilla/tests/cases/kinds123/doc_text_macro_argument_control.case" changed
+    file "crates/semilla/tests/cases/kinds123/doc_text_macro_body_control.case" changed
+    file "crates/semilla/tests/cases/kinds123/doc_text_macro_generic_impl_control.case" changed
+    file "crates/semilla/tests/cases/kinds123/doc_text_no_code_block.case" changed
+    file "crates/semilla/tests/cases/kinds123/doc_text_on_call.case" changed
+    file "crates/semilla/tests/cases/kinds123/doc_text_reexport_control.case" changed
+    file "crates/semilla/tests/cases/kinds123/doc_trait_methods_removed.case" changed
+    file "crates/semilla/tests/cases/kinds123/inactive_feature_fn.case" changed
+    file "crates/semilla/tests/cases/kinds123/inner_use_same_target_control.case" changed
+    file "crates/semilla/tests/cases/kinds123/inner_use_trait_call.case" changed
+    file "crates/semilla/tests/cases/kinds123/lint_level_and_inline_one_line_control.case" changed
+    file "crates/semilla/tests/cases/kinds123/lint_level_tool_attribute.case" changed
+    file "crates/semilla/tests/cases/kinds123/nested_workspace_file.case" changed
+    file "crates/semilla/tests/cases/kinds123/track_caller_body_edit_control.case" changed
+    file "crates/semilla/tests/cases/kinds123/use_list_names_change_control.case" changed
+    file "crates/semilla/tests/cases/kinds123/use_list_reordered.case" changed
+    file "crates/semilla/tests/cases/kinds123/use_list_reordered_inner.case" changed
+    file "crates/semilla/tests/cases/kinds123/use_list_reordered_inner_body_edit.case" changed
+}
+
+step "The expected texts of the cases of the group layout follow the judgment of a tree step with no syntax diff of Semilla." {
+    file "crates/semilla/tests/cases/layout/amp_join.case" changed
+    file "crates/semilla/tests/cases/layout/blank_lines.case" changed
+    file "crates/semilla/tests/cases/layout/comment_code.case" changed
+    file "crates/semilla/tests/cases/layout/comment_in_body.case" changed
+    file "crates/semilla/tests/cases/layout/comment_item.case" changed
+    file "crates/semilla/tests/cases/layout/comment_to_doc.case" changed
+    file "crates/semilla/tests/cases/layout/crlf.case" changed
+    file "crates/semilla/tests/cases/layout/crlf_plus_edit.case" changed
+    file "crates/semilla/tests/cases/layout/enum_order.case" changed
+    file "crates/semilla/tests/cases/layout/field_order.case" changed
+    file "crates/semilla/tests/cases/layout/impl_item_order.case" changed
+    file "crates/semilla/tests/cases/layout/item_order.case" changed
+    file "crates/semilla/tests/cases/layout/macro_body_token.case" changed
+    file "crates/semilla/tests/cases/layout/macro_input_space.case" changed
+    file "crates/semilla/tests/cases/layout/macro_order.case" changed
+    file "crates/semilla/tests/cases/layout/ord_enum_order.case" changed
+    file "crates/semilla/tests/cases/layout/shift_split.case" changed
+    file "crates/semilla/tests/cases/layout/stmt_order.case" changed
+    file "crates/semilla/tests/cases/layout/string_space.case" changed
+    file "crates/semilla/tests/cases/layout/tabs.case" changed
+    file "crates/semilla/tests/cases/layout/white_space.case" changed
+}
+
+step "The expected texts of the cases of the group macro118 follow the judgment of a tree step with no syntax diff of Semilla." {
+    file "crates/semilla/tests/cases/macro118/argument_and_definition.case" changed
+    file "crates/semilla/tests/cases/macro118/assert_eq_argument.case" changed
+    file "crates/semilla/tests/cases/macro118/call_added_removed.case" changed
+    file "crates/semilla/tests/cases/macro118/derive_field_added.case" changed
+    file "crates/semilla/tests/cases/macro118/inner_macro_edit.case" changed
+    file "crates/semilla/tests/cases/macro118/line_moves.case" changed
+    file "crates/semilla/tests/cases/macro118/proc_derive_changed_crate.case" changed
+    file "crates/semilla/tests/cases/macro118/proc_derive_unchanged_crate.case" changed
+    file "crates/semilla/tests/cases/macro118/rules_arm_three_calls.case" changed
+    file "crates/semilla/tests/cases/macro118/unused_arm_edit.case" changed
+}
+
+step "The expected texts of the cases of the group macro119 follow the judgment of a tree step with no syntax diff of Semilla." {
+    file "crates/semilla/tests/cases/macro119/added_call_in_kept_item.case" changed
+    file "crates/semilla/tests/cases/macro119/added_item_macro_calls.case" changed
+    file "crates/semilla/tests/cases/macro119/added_tests_five.case" changed
+    file "crates/semilla/tests/cases/macro119/added_tests_one.case" changed
+    file "crates/semilla/tests/cases/macro119/attribute_comment_item.case" changed
+    file "crates/semilla/tests/cases/macro119/call_added_unchanged_macro.case" changed
+    file "crates/semilla/tests/cases/macro119/call_count_differs.case" changed
+    file "crates/semilla/tests/cases/macro119/call_key_rename.case" changed
+    file "crates/semilla/tests/cases/macro119/call_only_moves.case" changed
+    file "crates/semilla/tests/cases/macro119/derive_field_literal_stated.case" changed
+    file "crates/semilla/tests/cases/macro119/derive_field_removed.case" changed
+    file "crates/semilla/tests/cases/macro119/derive_field_removed_literal.case" changed
+    file "crates/semilla/tests/cases/macro119/derive_field_stated.case" changed
+    file "crates/semilla/tests/cases/macro119/derive_variant_added.case" changed
+    file "crates/semilla/tests/cases/macro119/derive_variant_match_arm.case" changed
+    file "crates/semilla/tests/cases/macro119/field_removed_struct_moves.case" changed
+    file "crates/semilla/tests/cases/macro119/field_removed_struct_stays.case" changed
+    file "crates/semilla/tests/cases/macro119/inner_made_node_message_only.case" changed
+    file "crates/semilla/tests/cases/macro119/inner_made_node_sources.case" changed
+    file "crates/semilla/tests/cases/macro119/join_equal_lines.case" changed
+    file "crates/semilla/tests/cases/macro119/line_whole_output.case" changed
+    file "crates/semilla/tests/cases/macro119/made_path_stated.case" changed
+    file "crates/semilla/tests/cases/macro119/other_crate_body.case" changed
+    file "crates/semilla/tests/cases/macro119/param_added_call_site.case" changed
+    file "crates/semilla/tests/cases/macro119/proc_derive_field_changed_crate.case" changed
+    file "crates/semilla/tests/cases/macro119/proc_derive_rename_stated.case" changed
+    file "crates/semilla/tests/cases/macro119/range_attribute_only.case" changed
+    file "crates/semilla/tests/cases/macro119/removed_item_macro_calls.case" changed
+    file "crates/semilla/tests/cases/macro119/rename_in_assert.case" changed
+    file "crates/semilla/tests/cases/macro119/test_body_moves.case" changed
+    file "crates/semilla/tests/cases/macro119/test_body_no_move.case" changed
+    file "crates/semilla/tests/cases/macro119/test_body_repeat.case" changed
+    file "crates/semilla/tests/cases/macro119/variant_field_control.case" changed
+    file "crates/semilla/tests/cases/macro119/variant_tuple_field_added.case" changed
+    file "crates/semilla/tests/cases/macro119/variant_unit_gets_field.case" changed
+}
+
+step "The expected texts of the cases of the group macro_module follow the judgment of a tree step with no syntax diff of Semilla." {
+    file "crates/semilla/tests/cases/macro_module/cfg_if_two_branches.case" changed
+    file "crates/semilla/tests/cases/macro_module/example.case" changed
+    file "crates/semilla/tests/cases/macro_module/in_child_module_file.case" changed
+    file "crates/semilla/tests/cases/macro_module/inline_block.case" changed
+    file "crates/semilla/tests/cases/macro_module/move_to_plain_module.case" changed
+    file "crates/semilla/tests/cases/macro_module/new_line_and_file.case" changed
+    file "crates/semilla/tests/cases/macro_module/no_fact_no_spotlight.case" changed
+    file "crates/semilla/tests/cases/macro_module/not_in_macro_rules.case" changed
+    file "crates/semilla/tests/cases/macro_module/not_in_string_or_comment.case" changed
+    file "crates/semilla/tests/cases/macro_module/own_plain_mod.case" changed
+    file "crates/semilla/tests/cases/macro_module/path_attribute.case" changed
+    file "crates/semilla/tests/cases/macro_module/plain_line_and_macro_line.case" changed
+    file "crates/semilla/tests/cases/macro_module/plain_line_and_other_file.case" changed
+    file "crates/semilla/tests/cases/macro_module/rename_with_caller.case" changed
+    file "crates/semilla/tests/cases/macro_module/two_lines_one_file.case" changed
+    file "crates/semilla/tests/cases/macro_module/two_lines_two_files.case" changed
+    file "crates/semilla/tests/cases/macro_module/visibility_and_attributes.case" changed
+}
+
+step "The expected texts of the cases of the group made128 follow the judgment of a tree step with no syntax diff of Semilla." {
+    file "crates/semilla/tests/cases/made128/async_block.case" changed
+    file "crates/semilla/tests/cases/made128/const_argument.case" changed
+    file "crates/semilla/tests/cases/made128/const_default.case" changed
+    file "crates/semilla/tests/cases/made128/inline_const.case" changed
+    file "crates/semilla/tests/cases/made128/promoted_const_param.case" changed
+    file "crates/semilla/tests/cases/made128/promoted_generic.case" changed
+    file "crates/semilla/tests/cases/made128/promoted_generic_control.case" changed
+    file "crates/semilla/tests/cases/made128/promoted_generic_impl.case" changed
+    file "crates/semilla/tests/cases/made128/promoted_in_closure.case" changed
+    file "crates/semilla/tests/cases/made128/promoted_in_macro.case" changed
+    file "crates/semilla/tests/cases/made128/promoted_names_type.case" changed
+    file "crates/semilla/tests/cases/made128/promoted_reads_const.case" changed
+    file "crates/semilla/tests/cases/made128/promoted_two.case" changed
+}
+
+step "The expected texts of the cases of the group map100 follow the judgment of a tree step with no syntax diff of Semilla." {
+    file "crates/semilla/tests/cases/map100/call_into_closure.case" changed
+    file "crates/semilla/tests/cases/map100/call_new_in_closure.case" changed
+    file "crates/semilla/tests/cases/map100/calls_new_order.case" changed
+    file "crates/semilla/tests/cases/map100/changed_await.case" changed
+    file "crates/semilla/tests/cases/map100/const_block_order.case" changed
+    file "crates/semilla/tests/cases/map100/constant_no_macro.case" changed
+    file "crates/semilla/tests/cases/map100/extract_with_edit.case" changed
+    file "crates/semilla/tests/cases/map100/macro_definition.case" changed
+    file "crates/semilla/tests/cases/map100/nested_await.case" changed
+    file "crates/semilla/tests/cases/map100/new_callee_same_place.case" changed
+    file "crates/semilla/tests/cases/map100/new_drop.case" changed
+    file "crates/semilla/tests/cases/map100/no_drop_glue.case" changed
+    file "crates/semilla/tests/cases/map100/removed_and_added_calls.case" changed
+    file "crates/semilla/tests/cases/map100/removed_drop.case" changed
+    file "crates/semilla/tests/cases/map100/swap_across_anchor.case" changed
+}
+
+step "The expected texts of the cases of the group map102 follow the judgment of a tree step with no syntax diff of Semilla." {
+    file "crates/semilla/tests/cases/map102/macro_call_scope.case" changed
+    file "crates/semilla/tests/cases/map102/use_line_changes_target.case" changed
+}
+
+step "The expected texts of the cases of the group map104 follow the judgment of a tree step with no syntax diff of Semilla." {
+    file "crates/semilla/tests/cases/map104/move_new_gate.case" changed
+    file "crates/semilla/tests/cases/map104/move_same_gate.case" changed
+    file "crates/semilla/tests/cases/map104/pair_generic_owner.case" changed
+    file "crates/semilla/tests/cases/map104/pair_with_body_edit.case" changed
+}
+
+step "The expected texts of the cases of the group map105 follow the judgment of a tree step with no syntax diff of Semilla." {
+    file "crates/semilla/tests/cases/map105/became_decides_tie.case" changed
+    file "crates/semilla/tests/cases/map105/became_equal_pair.case" changed
+    file "crates/semilla/tests/cases/map105/became_false.case" changed
+    file "crates/semilla/tests/cases/map105/became_other_entries.case" changed
+    file "crates/semilla/tests/cases/map105/moved_code_between_bodies.case" changed
+    file "crates/semilla/tests/cases/map105/moved_code_between_bodies_changed.case" changed
+    file "crates/semilla/tests/cases/map105/moved_code_extract.case" changed
+    file "crates/semilla/tests/cases/map105/moved_code_merge.case" changed
+    file "crates/semilla/tests/cases/map105/moved_code_split.case" changed
+    file "crates/semilla/tests/cases/map105/moved_code_split_edit.case" changed
+    file "crates/semilla/tests/cases/map105/reshaped_tuple_struct.case" changed
+}
+
+step "The expected texts of the cases of the group map106 follow the judgment of a tree step with no syntax diff of Semilla." {
+    file "crates/semilla/tests/cases/map106/borrow_view_moves.case" changed
+    file "crates/semilla/tests/cases/map106/relation_owns_its_fields.case" changed
+    file "crates/semilla/tests/cases/map106/stated_pair_wins.case" changed
+}
+
+step "The expected texts of the cases of the group map106p3 follow the judgment of a tree step with no syntax diff of Semilla." {
+    file "crates/semilla/tests/cases/map106p3/spotlight_not_reject.case" changed
+}
+
+step "The expected texts of the cases of the group map106p4 follow the judgment of a tree step with no syntax diff of Semilla." {
+    file "crates/semilla/tests/cases/map106p4/causes_build_input_only.case" changed
+    file "crates/semilla/tests/cases/map106p4/causes_hidden_and_indirect.case" changed
+    file "crates/semilla/tests/cases/map106p4/map_check_no_mismatch.case" changed
+    file "crates/semilla/tests/cases/map106p4/map_check_wrong_partner.case" changed
+    file "crates/semilla/tests/cases/map106p4/own_elements_no_label.case" changed
+    file "crates/semilla/tests/cases/map106p4/pass_a_entry_from_compiled_code.case" changed
+    file "crates/semilla/tests/cases/map106p4/pass_a_same_entries.case" changed
+    file "crates/semilla/tests/cases/map106p4/shared_element_two_entries.case" changed
+    file "crates/semilla/tests/cases/map106p4/stated_rename_pair_of_pass_a.case" changed
+    file "crates/semilla/tests/cases/map106p4/sugar_equal_code.case" changed
+    file "crates/semilla/tests/cases/map106p4/two_kinds_one_entry.case" changed
+}
+
+step "The expected texts of the cases of the group map107 follow the judgment of a tree step with no syntax diff of Semilla." {
+    file "crates/semilla/tests/cases/map107/compiled_test_module.case" changed
+    file "crates/semilla/tests/cases/map107/unread_file.case" changed
+}
+
+step "The expected texts of the cases of the group map90 follow the judgment of a tree step with no syntax diff of Semilla." {
+    file "crates/semilla/tests/cases/map90/added_type_and_macro.case" changed
+    file "crates/semilla/tests/cases/map90/edit_add_statement.case" changed
+    file "crates/semilla/tests/cases/map90/edit_condition.case" changed
+    file "crates/semilla/tests/cases/map90/edit_literal.case" changed
+    file "crates/semilla/tests/cases/map90/edit_literal_negative.case" changed
+    file "crates/semilla/tests/cases/map90/edit_match_arm.case" changed
+    file "crates/semilla/tests/cases/map90/edit_remove_statement.case" changed
+    file "crates/semilla/tests/cases/map90/edit_signature.case" changed
+    file "crates/semilla/tests/cases/map90/refactor_fn_rename.case" changed
+    file "crates/semilla/tests/cases/map90/refactor_layout.case" changed
+    file "crates/semilla/tests/cases/map90/refactor_local_rename.case" changed
+    file "crates/semilla/tests/cases/map90/refactor_move_item.case" changed
+    file "crates/semilla/tests/cases/map90/refactor_sugar.case" changed
+    file "crates/semilla/tests/cases/map90/syntax_docs.case" changed
+}
+
+step "The expected texts of the cases of the group map92 follow the judgment of a tree step with no syntax diff of Semilla." {
+    file "crates/semilla/tests/cases/map92/added_macro_call_and_pub_use.case" changed
+    file "crates/semilla/tests/cases/map92/api_line_of_a_rename.case" changed
+    file "crates/semilla/tests/cases/map92/changed_tuple_variant.case" changed
+    file "crates/semilla/tests/cases/map92/compiled_code_no_edit.case" changed
+    file "crates/semilla/tests/cases/map92/one_change_two_nodes.case" changed
+    file "crates/semilla/tests/cases/map92/pair_fails_check.case" changed
+    file "crates/semilla/tests/cases/map92/pair_passes_check.case" changed
+    file "crates/semilla/tests/cases/map92/two_changes_two_entries.case" changed
+    file "crates/semilla/tests/cases/map92/use_line_two_kinds.case" changed
+}
+
+step "The expected texts of the cases of the group map94 follow the judgment of a tree step with no syntax diff of Semilla." {
+    file "crates/semilla/tests/cases/map94/extract_closure.case" changed
+    file "crates/semilla/tests/cases/map94/extract_fn.case" changed
+    file "crates/semilla/tests/cases/map94/extract_method.case" changed
+    file "crates/semilla/tests/cases/map94/extract_operand_change.case" changed
+    file "crates/semilla/tests/cases/map94/extract_variable.case" changed
+    file "crates/semilla/tests/cases/map94/extract_variable_effect.case" changed
+    file "crates/semilla/tests/cases/map94/generic_callee.case" changed
+    file "crates/semilla/tests/cases/map94/inline_fn_goes.case" changed
+    file "crates/semilla/tests/cases/map94/inline_fn_stays.case" changed
+    file "crates/semilla/tests/cases/map94/inline_variable.case" changed
+    file "crates/semilla/tests/cases/map94/inline_variable_effect.case" changed
+    file "crates/semilla/tests/cases/map94/reorder_arms_disjoint.case" changed
+    file "crates/semilla/tests/cases/map94/reorder_arms_overlap.case" changed
+    file "crates/semilla/tests/cases/map94/reorder_dependent.case" changed
+    file "crates/semilla/tests/cases/map94/reorder_fields.case" changed
+    file "crates/semilla/tests/cases/map94/reorder_fields_derived_ord.case" changed
+    file "crates/semilla/tests/cases/map94/reorder_fields_repr_c.case" changed
+    file "crates/semilla/tests/cases/map94/reorder_independent.case" changed
+    file "crates/semilla/tests/cases/map94/reorder_module_items.case" changed
+}
+
+step "The expected texts of the cases of the group map95 follow the judgment of a tree step with no syntax diff of Semilla." {
+    file "crates/semilla/tests/cases/map95/closure_by_move.case" changed
+    file "crates/semilla/tests/cases/map95/closure_by_ref.case" changed
+    file "crates/semilla/tests/cases/map95/closure_by_value_written.case" changed
+    file "crates/semilla/tests/cases/map95/closure_inline.case" changed
+    file "crates/semilla/tests/cases/map95/closure_leaves.case" changed
+    file "crates/semilla/tests/cases/map95/const_parameter.case" changed
+    file "crates/semilla/tests/cases/map95/const_parameter_other_value.case" changed
+    file "crates/semilla/tests/cases/map95/early_return.case" changed
+    file "crates/semilla/tests/cases/map95/early_return_drop.case" changed
+    file "crates/semilla/tests/cases/map95/generic_helper.case" changed
+    file "crates/semilla/tests/cases/map95/generic_two_impls.case" changed
+    file "crates/semilla/tests/cases/map95/pure_calls_atomic.case" changed
+    file "crates/semilla/tests/cases/map95/pure_calls_cell.case" changed
+    file "crates/semilla/tests/cases/map95/pure_calls_panic.case" changed
+    file "crates/semilla/tests/cases/map95/pure_calls_reorder.case" changed
+    file "crates/semilla/tests/cases/map95/region_extract_edit.case" changed
+    file "crates/semilla/tests/cases/map95/region_extract_reorder.case" changed
+    file "crates/semilla/tests/cases/map95/region_reorder.case" changed
+    file "crates/semilla/tests/cases/map95/region_reorder_passes_edit.case" changed
+    file "crates/semilla/tests/cases/map95/region_variable.case" changed
+    file "crates/semilla/tests/cases/map95/region_variable_owns_edit.case" changed
+    file "crates/semilla/tests/cases/map95/region_variable_value_changes.case" changed
+    file "crates/semilla/tests/cases/map95/result_in_place.case" changed
+    file "crates/semilla/tests/cases/map95/trait_impl_method.case" changed
+    file "crates/semilla/tests/cases/map95/trait_object_call.case" changed
+    file "crates/semilla/tests/cases/map95/written_parameter.case" changed
+    file "crates/semilla/tests/cases/map95/written_parameter_read_after.case" changed
+}
+
+step "The expected texts of the cases of the group map97 follow the judgment of a tree step with no syntax diff of Semilla." {
+    file "crates/semilla/tests/cases/map97/site_in_macro.case" changed
+    file "crates/semilla/tests/cases/map97/type_change_keeps_entry.case" changed
+}
+
+step "The expected texts of the cases of the group map98 follow the judgment of a tree step with no syntax diff of Semilla." {
+    file "crates/semilla/tests/cases/map98/bounds_check.case" changed
+    file "crates/semilla/tests/cases/map98/changed_condition.case" changed
+    file "crates/semilla/tests/cases/map98/closure.case" changed
+    file "crates/semilla/tests/cases/map98/closure_shift.case" changed
+    file "crates/semilla/tests/cases/map98/const_block.case" changed
+    file "crates/semilla/tests/cases/map98/coroutine.case" changed
+    file "crates/semilla/tests/cases/map98/extract_branch.case" changed
+    file "crates/semilla/tests/cases/map98/extract_branch_edit.case" changed
+    file "crates/semilla/tests/cases/map98/implicit_drop.case" changed
+    file "crates/semilla/tests/cases/map98/literal.case" changed
+    file "crates/semilla/tests/cases/map98/loop_change.case" changed
+    file "crates/semilla/tests/cases/map98/match_new_arm.case" changed
+    file "crates/semilla/tests/cases/map98/new_branch.case" changed
+    file "crates/semilla/tests/cases/map98/no_edit_body.case" changed
+    file "crates/semilla/tests/cases/map98/no_table.case" changed
+    file "crates/semilla/tests/cases/map98/overflow_check.case" changed
+    file "crates/semilla/tests/cases/map98/panic_path.case" changed
+    file "crates/semilla/tests/cases/map98/removed_branch.case" changed
+    file "crates/semilla/tests/cases/map98/renamed_condition.case" changed
+    file "crates/semilla/tests/cases/map98/swapped_calls.case" changed
+    file "crates/semilla/tests/cases/map98/two_edits.case" changed
+}
+
+step "The expected texts of the cases of the group names follow the judgment of a tree step with no syntax diff of Semilla." {
+    file "crates/semilla/tests/cases/names/manifest_env_read.case" changed
+    file "crates/semilla/tests/cases/names/manifest_no_read.case" changed
+    file "crates/semilla/tests/cases/names/order_debug.case" changed
+    file "crates/semilla/tests/cases/names/order_no_derive.case" changed
+    file "crates/semilla/tests/cases/names/order_third_party.case" changed
+    file "crates/semilla/tests/cases/names/read_text_file.case" changed
+}
+
+step "The expected texts of the cases of the group names128 follow the judgment of a tree step with no syntax diff of Semilla." {
+    file "crates/semilla/tests/cases/names128/added_function_next_to_module.case" changed
+    file "crates/semilla/tests/cases/names128/module_and_constant_test.case" changed
+    file "crates/semilla/tests/cases/names128/module_and_function_callee.case" changed
+    file "crates/semilla/tests/cases/names128/module_and_function_control.case" changed
+    file "crates/semilla/tests/cases/names128/module_and_function_own_edit.case" changed
+    file "crates/semilla/tests/cases/names128/module_and_function_symbol.case" changed
+    file "crates/semilla/tests/cases/names128/module_and_function_test.case" changed
+    file "crates/semilla/tests/cases/names128/module_and_static_test.case" changed
+    file "crates/semilla/tests/cases/names128/test_function_and_module.case" changed
+    file "crates/semilla/tests/cases/names128/type_and_function_field.case" changed
+    file "crates/semilla/tests/cases/names128/type_and_macro.case" changed
+}
+
+step "The expected texts of the cases of the group names70 follow the judgment of a tree step with no syntax diff of Semilla." {
+    file "crates/semilla/tests/cases/names70/alias_like_cfg_struct.case" changed
+    file "crates/semilla/tests/cases/names70/block_alias_like_simd_crate.case" changed
+    file "crates/semilla/tests/cases/names70/cfg_name_kept.case" changed
+    file "crates/semilla/tests/cases/names70/derive_helper_moves.case" changed
+    file "crates/semilla/tests/cases/names70/foreign_trait_override.case" changed
+    file "crates/semilla/tests/cases/names70/local_name_like_cfg_module.case" changed
+    file "crates/semilla/tests/cases/names70/override_default_added.case" changed
+    file "crates/semilla/tests/cases/names70/pub_use_through_use_name.case" changed
+    file "crates/semilla/tests/cases/names70/unsafe_block_compiled.case" changed
+    file "crates/semilla/tests/cases/names70/unsafe_comment_compiled.case" changed
+    file "crates/semilla/tests/cases/names70/used_cfg_item_resolved.case" changed
+}
+
+step "The expected texts of the cases of the group pairs110 follow the judgment of a tree step with no syntax diff of Semilla." {
+    file "crates/semilla/tests/cases/pairs110/impl_to_child_file.case" changed
+}
+
+step "The expected texts of the cases of the group place128 follow the judgment of a tree step with no syntax diff of Semilla." {
+    file "crates/semilla/tests/cases/place128/column_only.case" changed
+    file "crates/semilla/tests/cases/place128/line_in_function.case" changed
+    file "crates/semilla/tests/cases/place128/line_under_named_module.case" changed
+    file "crates/semilla/tests/cases/place128/panic_message.case" changed
+    file "crates/semilla/tests/cases/place128/track_caller_location.case" changed
+    file "crates/semilla/tests/cases/place128/unwrap_location.case" changed
+}
+
+step "The expected texts of the cases of the group r68 follow the judgment of a tree step with no syntax diff of Semilla." {
+    file "crates/semilla/tests/cases/r68/u1_cfg_in_body.case" changed
+    file "crates/semilla/tests/cases/r68/u1_doc_test_cfg.case" changed
+    file "crates/semilla/tests/cases/r68/u4_pub_use_other_type.case" changed
+    file "crates/semilla/tests/cases/r68/u4_pub_use_same_type.case" changed
+    file "crates/semilla/tests/cases/r68/u5_new_impl_and_required_method.case" changed
+    file "crates/semilla/tests/cases/r68/u5_override_added.case" changed
+    file "crates/semilla/tests/cases/r68/u5_override_removed.case" changed
+    file "crates/semilla/tests/cases/r68/u6_static_table_reader.case" changed
+    file "crates/semilla/tests/cases/r68/u7_check_moves_out_of_closure.case" changed
+}
+
+step "The expected texts of the cases of the group r71 follow the judgment of a tree step with no syntax diff of Semilla." {
+    file "crates/semilla/tests/cases/r71/g4_call_moves_into_closure.case" changed
+    file "crates/semilla/tests/cases/r71/g4_unit_result.case" changed
+    file "crates/semilla/tests/cases/r71/g4_unit_result_same.case" changed
+    file "crates/semilla/tests/cases/r71/g7_large_expansion_default.case" changed
+    file "crates/semilla/tests/cases/r71/g7_long_docs_no_edit.case" changed
+    file "crates/semilla/tests/cases/r71/g7_long_macro_input.case" changed
+    file "crates/semilla/tests/cases/r71/g7_short_macro_input.case" changed
+    file "crates/semilla/tests/cases/r71/g7_target_hidden_default.case" changed
+    file "crates/semilla/tests/cases/r71/g7_test_ignore_added.case" changed
+    file "crates/semilla/tests/cases/r71/g7_test_moves_with_body_edit.case" changed
+}
+
+step "The expected texts of the cases of the group r72 follow the judgment of a tree step with no syntax diff of Semilla." {
+    file "crates/semilla/tests/cases/r72/g2_attr_macro_after_derive.case" changed
+    file "crates/semilla/tests/cases/r72/g2_call_replaced_by_other_macro.case" changed
+    file "crates/semilla/tests/cases/r72/g2_calls_middle_removed.case" changed
+    file "crates/semilla/tests/cases/r72/g2_macro_path_same_definition.case" changed
+    file "crates/semilla/tests/cases/r72/g2_renamed_bin_target.case" changed
+}
+
+step "The expected texts of the cases of the group r73 follow the judgment of a tree step with no syntax diff of Semilla." {
+    file "crates/semilla/tests/cases/r73/atomic_static_reader.case" changed
+    file "crates/semilla/tests/cases/r73/generated_macro_not_seen.case" changed
+    file "crates/semilla/tests/cases/r73/include_in_macro_input.case" changed
+    file "crates/semilla/tests/cases/r73/include_same_file.case" changed
+    file "crates/semilla/tests/cases/r73/indirect_edit_cause.case" changed
+    file "crates/semilla/tests/cases/r73/indirect_other_input.case" changed
+    file "crates/semilla/tests/cases/r73/module_of_a_macro_call.case" changed
+    file "crates/semilla/tests/cases/r73/nested_definition_place.case" changed
+    file "crates/semilla/tests/cases/r73/vendor_macro_compiled.case" changed
+    file "crates/semilla/tests/cases/r73/vendor_nested_call.case" changed
+}
+
+step "The expected texts of the cases of the group r76 follow the judgment of a tree step with no syntax diff of Semilla." {
+    file "crates/semilla/tests/cases/r76/a1_async_value_change.case" changed
+    file "crates/semilla/tests/cases/r76/a2_await_added.case" changed
+    file "crates/semilla/tests/cases/r76/a3_await_removed.case" changed
+    file "crates/semilla/tests/cases/r76/a4_async_block_in_fn.case" changed
+    file "crates/semilla/tests/cases/r76/a5_nested_await.case" changed
+    file "crates/semilla/tests/cases/r76/a6_async_closure.case" changed
+}
+
+step "The expected texts of the cases of the group r77 follow the judgment of a tree step with no syntax diff of Semilla." {
+    file "crates/semilla/tests/cases/r77/features_all_checked.case" changed
+    file "crates/semilla/tests/cases/r77/features_not_checked.case" changed
+    file "crates/semilla/tests/cases/r77/field_type_cause.case" changed
+    file "crates/semilla/tests/cases/r77/impl_private_type.case" changed
+    file "crates/semilla/tests/cases/r77/variant_builds_count.case" changed
+}
+
+step "The expected texts of the cases of the group reach128 follow the judgment of a tree step with no syntax diff of Semilla." {
+    file "crates/semilla/tests/cases/reach128/box_dyn_trait.case" changed
+    file "crates/semilla/tests/cases/reach128/clone_to_vec.case" changed
+    file "crates/semilla/tests/cases/reach128/display_format.case" changed
+    file "crates/semilla/tests/cases/reach128/dyn_display_to_library.case" changed
+    file "crates/semilla/tests/cases/reach128/dyn_fn_to_library.case" changed
+    file "crates/semilla/tests/cases/reach128/eq_of_vec.case" changed
+    file "crates/semilla/tests/cases/reach128/fn_pointer_generic.case" changed
+    file "crates/semilla/tests/cases/reach128/fold_closure.case" changed
+    file "crates/semilla/tests/cases/reach128/fold_closure_control.case" changed
+    file "crates/semilla/tests/cases/reach128/generic_body_to_library.case" changed
+    file "crates/semilla/tests/cases/reach128/hash_set.case" changed
+    file "crates/semilla/tests/cases/reach128/iterator_sum.case" changed
+    file "crates/semilla/tests/cases/reach128/local_closure_control.case" changed
+    file "crates/semilla/tests/cases/reach128/map_fn_item.case" changed
+    file "crates/semilla/tests/cases/reach128/option_map_fn_item.case" changed
+    file "crates/semilla/tests/cases/reach128/ord_sort.case" changed
+    file "crates/semilla/tests/cases/reach128/sort_by_closure.case" changed
+    file "crates/semilla/tests/cases/reach128/thread_spawn.case" changed
+}
+
+step "The expected texts of the cases of the group sound111 follow the judgment of a tree step with no syntax diff of Semilla." {
+    file "crates/semilla/tests/cases/sound111/alias_to_type.case" changed
+    file "crates/semilla/tests/cases/sound111/closure_code_changes.case" changed
+    file "crates/semilla/tests/cases/sound111/closure_line_shift.case" changed
+    file "crates/semilla/tests/cases/sound111/dependency_reexport_path.case" changed
+    file "crates/semilla/tests/cases/sound111/import_call_target.case" changed
+    file "crates/semilla/tests/cases/sound111/import_call_target_inner.case" changed
+    file "crates/semilla/tests/cases/sound111/inner_item_added.case" changed
+    file "crates/semilla/tests/cases/sound111/inner_item_added_cfg.case" changed
+    file "crates/semilla/tests/cases/sound111/moved_guard_changes.case" changed
+    file "crates/semilla/tests/cases/sound111/moved_into_branch.case" changed
+    file "crates/semilla/tests/cases/sound111/moved_same_block.case" changed
+    file "crates/semilla/tests/cases/sound111/moved_two_functions.case" changed
+    file "crates/semilla/tests/cases/sound111/no_std_paths.case" changed
+    file "crates/semilla/tests/cases/sound111/std_to_core_and_real_change.case" changed
+    file "crates/semilla/tests/cases/sound111/std_to_core_path.case" changed
+}
+
+step "The expected texts of the cases of the group store91 follow the judgment of a tree step with no syntax diff of Semilla." {
+    file "crates/semilla/tests/cases/store91/next_callee.case" changed
+    file "crates/semilla/tests/cases/store91/next_configuration.case" changed
+    file "crates/semilla/tests/cases/store91/next_macro.case" changed
+    file "crates/semilla/tests/cases/store91/next_renamed_name.case" changed
+    file "crates/semilla/tests/cases/store91/next_type.case" changed
+}
+
+step "The expected texts of the cases of the group tree138 follow the judgment of a tree step with no syntax diff of Semilla." {
+    file "crates/semilla/tests/cases/tree138/added_call.case" changed
+    file "crates/semilla/tests/cases/tree138/cfg_inactive.case" changed
+    file "crates/semilla/tests/cases/tree138/const_other_file.case" changed
+    file "crates/semilla/tests/cases/tree138/doc_only.case" changed
+    file "crates/semilla/tests/cases/tree138/included_text.case" changed
+    file "crates/semilla/tests/cases/tree138/move_equal.case" changed
+    file "crates/semilla/tests/cases/tree138/removed_fn.case" changed
+    file "crates/semilla/tests/cases/tree138/rename_two_files.case" changed
+    file "crates/semilla/tests/cases/tree138/rewrite_indirect.case" changed
+}
+
+step "The expected texts of the cases of the group tree139 follow the judgment of a tree step with no syntax diff of Semilla." {
+    file "crates/semilla/tests/cases/tree139/cause_made_by_macro.case" changed
+    file "crates/semilla/tests/cases/tree139/cause_other_file.case" changed
+    file "crates/semilla/tests/cases/tree139/closure_in_method.case" changed
+    file "crates/semilla/tests/cases/tree139/derive_field.case" changed
+    file "crates/semilla/tests/cases/tree139/generic_impl.case" changed
+    file "crates/semilla/tests/cases/tree139/impl_other_module.case" changed
+    file "crates/semilla/tests/cases/tree139/macro_definition.case" changed
+    file "crates/semilla/tests/cases/tree139/macro_input.case" changed
+    file "crates/semilla/tests/cases/tree139/macro_two_fns.case" changed
+    file "crates/semilla/tests/cases/tree139/move_method_file.case" changed
+    file "crates/semilla/tests/cases/tree139/rename_and_edit.case" changed
+    file "crates/semilla/tests/cases/tree139/swap_names.case" changed
+    file "crates/semilla/tests/cases/tree139/two_trait_impls.case" changed
+}
+
+step "The expected texts of the cases of the group tree140 follow the judgment of a tree step with no syntax diff of Semilla." {
+    file "crates/semilla/tests/cases/tree140/copy_then_change.case" changed
+    file "crates/semilla/tests/cases/tree140/equal_bodies_removed.case" changed
+    file "crates/semilla/tests/cases/tree140/method_other_impl.case" changed
+    file "crates/semilla/tests/cases/tree140/swap_and_edit.case" changed
+    file "crates/semilla/tests/cases/tree140/three_bodies_one_differs.case" changed
+    file "crates/semilla/tests/cases/tree140/unsafe_moved.case" changed
+}
+
+step "The expected texts of the cases of the group tree141 follow the judgment of a tree step with no syntax diff of Semilla." {
+    file "crates/semilla/tests/cases/tree141/added_module_same_names.case" changed
+    file "crates/semilla/tests/cases/tree141/copy_no_edit.case" changed
+    file "crates/semilla/tests/cases/tree141/copy_source_changes.case" changed
+    file "crates/semilla/tests/cases/tree141/copy_source_kept.case" changed
+    file "crates/semilla/tests/cases/tree141/renamed_module_fns.case" changed
+}
+
+step "The expected texts of the cases of the group twin121 follow the judgment of a tree step with no syntax diff of Semilla." {
+    file "crates/semilla/tests/cases/twin121/added_in_off_twin.case" changed
+    file "crates/semilla/tests/cases/twin121/changed_below_twin.case" changed
+    file "crates/semilla/tests/cases/twin121/moved_code_below_twin.case" changed
+}
+
+step "The expected texts of the cases of the group types128 follow the judgment of a tree step with no syntax diff of Semilla." {
+    file "crates/semilla/tests/cases/types128/alias_definition.case" changed
+    file "crates/semilla/tests/cases/types128/field_forms.case" changed
+    file "crates/semilla/tests/cases/types128/range_type_tests.case" changed
+}
+
+step "New cases of the group tree142." {
+    add file "crates/semilla/tests/cases/tree142/api_added_fn.case"
+    add file "crates/semilla/tests/cases/tree142/api_body_only.case"
+    add file "crates/semilla/tests/cases/tree142/api_signature.case"
+    add file "crates/semilla/tests/cases/tree142/const_in_other_file.case"
+    add file "crates/semilla/tests/cases/tree142/inactive_cfg_item.case"
+    add file "crates/semilla/tests/cases/tree142/method_moves_renamed.case"
+    add file "crates/semilla/tests/cases/tree142/no_spotlight.case"
+    add file "crates/semilla/tests/cases/tree142/rename_edit_caller.case"
+    add file "crates/semilla/tests/cases/tree142/static_changed.case"
+    add file "crates/semilla/tests/cases/tree142/struct_field_layout.case"
+    add file "crates/semilla/tests/cases/tree142/swap_two_and_edit.case"
+    add file "crates/semilla/tests/cases/tree142/two_files_five.case"
+    add file "crates/semilla/tests/cases/tree142/unsafe_moved_block.case"
+    add file "crates/semilla/tests/cases/tree142/variant_changed.case"
+}
+
+step "New cases of the group tree143." {
+    add file "crates/semilla/tests/cases/tree143/cfg_module_kept.case"
+    add file "crates/semilla/tests/cases/tree143/cfg_value_changes.case"
+    add file "crates/semilla/tests/cases/tree143/copy_generic_test_caller.case"
+    add file "crates/semilla/tests/cases/tree143/copy_source_callee.case"
+    add file "crates/semilla/tests/cases/tree143/copy_source_edit_control.case"
+    add file "crates/semilla/tests/cases/tree143/harness_test_added.case"
+    add file "crates/semilla/tests/cases/tree143/harness_test_edit_control.case"
+    add file "crates/semilla/tests/cases/tree143/local_rename_callee.case"
+    add file "crates/semilla/tests/cases/tree143/local_rename_control.case"
+    add file "crates/semilla/tests/cases/tree143/macro_definition_cause.case"
+    add file "crates/semilla/tests/cases/tree143/macro_input_control.case"
+    add file "crates/semilla/tests/cases/tree143/one_line_fn_grows.case"
+    add file "crates/semilla/tests/cases/tree143/use_retarget_control.case"
+    add file "crates/semilla/tests/cases/tree143/use_trait_retarget.case"
+}

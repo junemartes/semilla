@@ -18,14 +18,35 @@ impl Eval<'_> {
     pub(crate) fn add_sites(&self, new: &Block, ctx: &[Place]) -> Result<Vec<Found>, String> {
         let search = |accept: Accept| self.search(new, ctx, (Side::New, Holes::RunsOnly, accept)).map(|(_, found)| found);
         let found = search(Accept::Elem).or_else(|error| search(Accept::Node).or_else(|_| search(Accept::Head)).map_err(|_| error))?;
-        let kept: Vec<Found> = found.iter().filter(|f| !self.in_new_item(&ctx[f.place], f)).cloned().collect();
-        Ok(if kept.is_empty() { found } else { kept })
+        let kept: Vec<Found> = found
+            .iter()
+            .filter(|f| !self.in_new_item(&ctx[f.place], f) && !self.old_visibility(&ctx[f.place], f))
+            .cloned()
+            .collect();
+        let found = if kept.is_empty() { found } else { kept };
+        let added: Vec<Found> = found.iter().filter(|f| !self.old_copy(&ctx[f.place], f)).cloned().collect();
+        Ok(if added.is_empty() || added.len() == found.len() { found } else { added })
+    }
+
+    /// True if the site is a visibility that the old twin of its item has too.
+    fn old_visibility(&self, place: &Place, found: &Found) -> bool {
+        self.src(place, Side::New).is_some_and(|(new, _)| {
+            new.is_visibility(found.site.lo, found.site.hi) && self.kept_visibility(place, new, (found.site.lo, found.site.hi))
+        })
     }
 
     /// The one site of an `add` with an anchor.
     pub(crate) fn anchored_site(&self, new: &Block, anchor: &Anchor, ctx: &[Place]) -> Result<Found, String> {
         let found = self.add_sites(new, ctx)?;
         if let [one] = found.as_slice() {
+            return Ok(one.clone());
+        }
+        let heads: Vec<Found> = found.iter().filter(|f| self.head_of_anchor(anchor, ctx, f)).cloned().collect();
+        if let [one] = heads.as_slice() {
+            return Ok(one.clone());
+        }
+        let next: Vec<Found> = found.iter().filter(|f| self.next_to_anchor(anchor, ctx, f)).cloned().collect();
+        if let [one] = next.as_slice() {
             return Ok(one.clone());
         }
         let near: Vec<Found> = match self.anchor_item(anchor, ctx) {
@@ -49,6 +70,63 @@ impl Eval<'_> {
             found.len(),
             lines.join(", ")
         ))
+    }
+
+    /// True if the site is a list element of the new tree whose old scope has an element
+    /// with equal tokens and with equal neighbor keys: that element is kept, and an `add` of
+    /// a second equal node (a second `let src = …;`) names only the new one.
+    fn old_copy(&self, place: &Place, found: &Found) -> bool {
+        let Some((new, _)) = self.src(place, Side::New) else { return false };
+        let (lo, hi) = (found.site.lo, found.site.hi);
+        let Some((prev, next, _)) = new.neighbors_in_list(lo, hi) else {
+            return false;
+        };
+        let old = self.old_src(place);
+        let want = &new.tokens.toks[lo..hi];
+        let width = hi - lo;
+        let top = place.old.hi.min(old.tokens.toks.len());
+        (place.old.lo..(top + 1).saturating_sub(width)).any(|a| {
+            old.tokens.toks[a..a + width].iter().zip(want).all(|(x, y)| x.text == y.text)
+                && old.elem_key(a, a + width).is_some()
+                && old.neighbors_in_list(a, a + width).is_some_and(|(p, n, _)| p == prev && n == next)
+        })
+    }
+
+    /// True if the new list element before the site (for `after`) or after it (for
+    /// `before`) has the key of the anchor: of two equal new nodes (a second `let src = …;`),
+    /// the anchor names the one next to it.
+    fn next_to_anchor(&self, anchor: &Anchor, ctx: &[Place], found: &Found) -> bool {
+        let Some(crate::neighbors::Claim {
+            want: crate::neighbors::Want::Next(after, key),
+            ..
+        }) = self.anchor_claim(anchor, ctx)
+        else {
+            return false;
+        };
+        let Some((new, _)) = self.src(&ctx[found.place], Side::New) else {
+            return false;
+        };
+        new.neighbors_in_list(found.site.lo, found.site.hi)
+            .is_some_and(|(prev, next, _)| if after { prev == Some(key) } else { next == Some(key) })
+    }
+
+    /// True if the site is the visibility of the new twin of the item that starts at the
+    /// anchor: a visibility is a part of the head of its item, so `add { pub } before { fn f
+    /// … }` names the visibility of `fn f`, not each `pub` in the scope.
+    fn head_of_anchor(&self, anchor: &Anchor, ctx: &[Place], found: &Found) -> bool {
+        let Ok((k, point)) = self.anchor_point(anchor, ctx) else { return false };
+        let Some((new, scope)) = self.src(&ctx[k], Side::New).filter(|_| k == found.place) else {
+            return false;
+        };
+        let visibility = new.is_visibility(found.site.lo, found.site.hi);
+        let old = self.old_src(&ctx[k]);
+        let tok = old.past_attrs(old.tokens.index_at(point));
+        let item = ItemScope::all(old).into_iter().find(|item| old.past_attrs(item.range(old).0) == tok);
+        visibility
+            && item.is_some_and(|item| {
+                let (lo, hi) = item.range(old);
+                Eval::twin((old, (lo, hi, item.node.kind())), new, &scope).is_some_and(|(a, _)| new.past_attrs(a) == found.site.lo)
+            })
     }
 
     /// The place index and the new token range of the twin of the innermost named item that

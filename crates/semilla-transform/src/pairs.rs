@@ -485,7 +485,12 @@ impl Pairs {
         let ((ofile, _), (nfile, _)) = parents;
         let old: Vec<At> = os.iter().map(|o| (ofile.clone(), *o)).collect();
         let new: Vec<At> = ns.iter().map(|n| (nfile.clone(), *n)).collect();
-        let stmts = BTreeSet::from([stmt]);
+        // A unit whose tokens no statement makes or carries takes the statement that writes
+        // the nearest parent of its new side.
+        let stmts = match new.first() {
+            Some(first) if stmt == 0 => self.enclosing_stmt(first),
+            _ => BTreeSet::from([stmt]),
+        };
         // A unit with no known statement has no message, so it is never coarse.
         if stmt != 0 && !old.is_empty() && !new.is_empty() {
             let equal = self.align(&old, &new);
@@ -648,6 +653,24 @@ impl Pairs {
                 .find_map(|(nfile, tok)| Pairs::carrier(&self.map.toks[nfile].0[*tok]))
         };
         removed.or_else(carried).unwrap_or(0)
+    }
+
+    /// The statement of a new element whose tokens no statement makes or carries: old code
+    /// that a statement puts into new code of its own (`…` in the NEW of a `wrap`, `$x` of a
+    /// `replace`) is a part of that statement, the nearest parent element that the statement
+    /// writes. Empty when no parent has a token of a statement.
+    fn enclosing_stmt(&self, (file, n): &At) -> BTreeSet<usize> {
+        let els = &self.new_els[file];
+        let made = |i: usize| {
+            self.map.toks[file].0[els.list[i].lo..els.list[i].hi].iter().find_map(|prov| match prov {
+                Prov::Made(stmt) if *stmt != 0 => Some(*stmt),
+                _ => None,
+            })
+        };
+        std::iter::successors(els.list[*n].parent, |k| els.list[*k].parent)
+            .find_map(made)
+            .into_iter()
+            .collect()
     }
 
     /// The first statement that makes a token of new element `n`, else the statement that
