@@ -17102,3 +17102,54 @@ The group `tree143/` (14 cases, each accepted, each with the command `verify`; m
 
 - The callee walk by the instance that the compiler gives (the call targets of the driver record), not by the trait item to each workspace impl; a `use` line that makes a name resolve to a different trait; a call by the same name to a new item after the old item got a new name.
 - The class "only the place changes" and "build input" for a tree step; the spotlights of the syntax diff from the pairs and the records.
+
+## 144. Removal part 2: a step needs a tree intent file
+
+The agent gives the mapping of the old syntax tree to the new one as a tree intent file
+(`.semilla/intent/step.intent`). Semilla checks it, and the rest is deterministic. A step has no
+other form of the intent.
+
+### 144.1 The rules
+
+1. [R144-1] **A step with a diff and no tree intent file is rejected.** Nothing is stored. The
+   answer has these lines:
+   - `rejected: step N "INTENT" is not stored`.
+   - The line that says that the step needs a tree intent file.
+   - `not mapped:`, then the inventory of the library for an empty intent text: each changed
+     file and each changed node that no statement maps.
+   - The guide of the file: `semilla intent doc`.
+
+   The exit code is 1, as for each rejected step. The MCP tool `step` gives the same text as an
+   error. A step with an empty diff keeps its error. Semilla does not read a typed intent file
+   (`.semilla/intent/step.rs`): with no tree intent file, the step is rejected.
+2. [R144-1] **An option of a typed statement is removed.** A step with `--intent`, `--same`,
+   `--change`, `--claim`, `--reason`, `--tag`, `--tree`, `--early-map`, or `--fast` (MCP:
+   `intent_files`, `same`, `change`, `claims`, `reasons`, `tags`, `tree`, `fast`) stops with
+   one error line that names the option. No option of these works on a step with a tree intent
+   file: the first six were an error with the file, and the step with the file did not read
+   the last three. An empty list in the MCP tool gives no option.
+
+### 144.2 What goes
+
+- The path of a step with no tree intent file in `semilla step`: the open step, pass A as the
+  map of the step, the claims and the reasons of the step, the end phases, the text of an
+  accepted and of a rejected typed step, the early build check (R96.8-1), and the early map
+  (R106.30-1).
+- The integration tests that check only the typed path. A test of a behavior that stays runs
+  its steps with a tree intent file. The tests of the tasks and the store counts (design 96,
+  99, 127) read the timing lines of `semilla status --wait`: the compiled check of a tree step
+  runs there. R96.4-1 (the early pair of the intent check) and R96.8-1 (the early build check
+  of `--fast`) have no test now.
+
+### 144.3 The next part
+
+The removal of the typed options from the command line and the MCP schema, the commands that
+only a typed step has (`fact`, `remaining`, `intent check`, `intent explain`, `ops`, `replay`,
+`pair`, the hidden commands of the old protocol), the tag after the commit, the intent crates,
+and the dead code of the other crates. Two known parts of that dead code:
+
+- The store of the result of the change set after the output of a step (R96.9-1,
+  `finish_deferred`): no step sets the deferred change set.
+- The gate of the claim templates in the check of a tree step: the first `status --wait` of a
+  tree step runs it (the pair of the intent check, the second build of the old tree, the
+  compile of the intent crate), but a tree step has no typed claim.
