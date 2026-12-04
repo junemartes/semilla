@@ -140,8 +140,6 @@ pub struct ChangeSetSummary {
     /// The changed lines by claim kind, and the same as one line of text.
     pub lines: semilla_core::LineCounts,
     pub lines_text: String,
-    /// The pair warnings, with the reviewer's current decision.
-    pub pairs: Vec<PairView>,
     /// The derived facts of all steps (design 22.5), with their step.
     pub facts: Vec<FactView>,
     /// The facts of the agent and the gap list of each step that has one of them (design 54.5).
@@ -227,43 +225,6 @@ impl FactView {
             })
             .collect()
     }
-}
-
-/// One pair warning for the review UI.
-#[derive(Clone, Debug, Serialize)]
-pub struct PairView {
-    pub key: String,
-    pub old: String,
-    pub new: String,
-    pub similarity: f64,
-    pub claims: Vec<String>,
-    pub refusal: Option<String>,
-    /// `accepted`, `dismissed`, or `None`.
-    pub reviewer: Option<String>,
-    pub text: String,
-}
-
-/// The pair warnings of a report, with the decisions of the review file.
-#[must_use]
-pub fn pair_views(report: &semilla_core::Report, review: &ReviewFile) -> Vec<PairView> {
-    report
-        .pairs
-        .iter()
-        .map(|pair| {
-            let mut pair = pair.clone();
-            pair.reviewer = review.pair(&pair.key()).map(str::to_string).or(pair.reviewer);
-            PairView {
-                key: pair.key(),
-                text: pair.text(),
-                old: pair.old,
-                new: pair.new,
-                similarity: pair.similarity,
-                claims: pair.claims,
-                refusal: pair.refusal,
-                reviewer: pair.reviewer,
-            }
-        })
-        .collect()
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -388,7 +349,6 @@ pub fn changeset(ctx: &Ctx, review: &ReviewFile) -> ChangeSetSummary {
         notices: report.notices.clone(),
         lines: report.lines,
         lines_text: report.lines_text().unwrap_or_default(),
-        pairs: pair_views(report, review),
         // Design 28.3: the build code changes of a step come before its other facts.
         facts: report.steps.iter().flat_map(FactView::of_step).collect(),
         agent: report
@@ -827,7 +787,7 @@ fn group_summary(ctx: &Ctx, review: &ReviewFile, group: &Group) -> GroupSummary 
         .filter(|step| group.steps.contains(&step.step))
         .map(|step| step.panic_delta)
         .sum();
-    let (risk_score, risk_reasons) = risk(ctx, group, &subgroups, &claims, &counts, panic_delta);
+    let (risk_score, risk_reasons) = risk(ctx, group, &subgroups, &counts, panic_delta);
     let risk = match risk_score {
         0 => 0,
         1..=2 => 1,
@@ -915,7 +875,7 @@ pub const ALL_EQUAL: &str = "each fact: code equal or no code";
 ///   a claim that is not a rename and not a move.
 /// - 2 points each: a claim that is not verified, an uncovered change, a pair warning.
 /// - A pending claim waits for the background check. It gives a reason, but no points.
-fn risk(ctx: &Ctx, group: &Group, subgroups: &[SubgroupSummary], claims: &[&Claim], counts: &Counts, panic_delta: i64) -> (u32, Vec<String>) {
+fn risk(ctx: &Ctx, group: &Group, subgroups: &[SubgroupSummary], counts: &Counts, panic_delta: i64) -> (u32, Vec<String>) {
     let mut score = 0;
     let mut reasons = Vec::new();
     let facts: Vec<&semilla_core::Fact> = group_facts(ctx, group);
@@ -990,29 +950,6 @@ fn risk(ctx: &Ctx, group: &Group, subgroups: &[SubgroupSummary], claims: &[&Clai
     if counts.uncovered > 0 {
         score += 2;
         reasons.push(format!("{} uncovered", counts.uncovered));
-    }
-    let fact_ids: Vec<String> = ctx
-        .data
-        .report
-        .steps
-        .iter()
-        .filter(|step| group.steps.contains(&step.step))
-        .flat_map(|step| step.facts.iter().map(move |fact| format!("step {} {}", step.step, fact.id)))
-        .collect();
-    let pairs = ctx
-        .data
-        .report
-        .pairs
-        .iter()
-        .filter(|pair| {
-            pair.claims
-                .iter()
-                .any(|id| claims.iter().any(|claim| claim.id == *id) || fact_ids.contains(id))
-        })
-        .count();
-    if pairs > 0 {
-        score += 2;
-        reasons.push(format!("{pairs} pair warning(s)"));
     }
     (score, reasons)
 }

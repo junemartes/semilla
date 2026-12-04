@@ -15,8 +15,6 @@ pub fn demo_changeset() -> ChangeSet {
         steps: [fix_steps(), refactor_steps(), api_steps()].concat(),
         groups: demo_groups(),
         subgroups: demo_subgroups(),
-        pair_refusals: Vec::new(),
-        after_commit: None,
     }
 }
 

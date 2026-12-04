@@ -130,7 +130,7 @@ enum Command {
         /// With a commit: do not wait for phase 2. Print the present state.
         #[arg(long, conflicts_with = "wait")]
         no_wait: bool,
-        /// Print the facts and the claims of each step.
+        /// Print the judgment of each statement of each step.
         #[arg(long)]
         verbose: bool,
         /// Do not run the build code that the change set changes (a build script, a proc macro

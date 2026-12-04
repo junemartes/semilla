@@ -25,17 +25,7 @@ use crate::StepOutcome;
 /// The name of the phase in the timing of a step.
 pub const PHASE: &str = "the map of code across functions (design 104)";
 
-pub const RULE_MAP: &str = "R104.4-1";
-pub const RULE_INSIDE: &str = "R104.4-2";
-pub const RULE_LIMIT: &str = "R104.4-3";
-pub const RULE_FORM: &str = "R104.5-1";
 pub const RULE_ENTRY: &str = "R104.6-1";
-pub const RULE_DERIVED: &str = "R104.7-1";
-pub const RULE_HINT: &str = "R104.7-2";
-
-/// [R104.7-1] The least count of the elements of a region that moves between two bodies (a
-/// smaller region is a usual edit). (Decided by Claude.)
-pub const MOVE_ELEMENTS: usize = 2;
 
 /// [R104.6-1] The entry of a map of code: the statement (or Semilla), its first node, and the
 /// nodes of the real edits inside the map.

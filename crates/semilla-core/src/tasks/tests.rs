@@ -18,37 +18,6 @@ fn another_seed_gives_other_waits() {
     assert_ne!(one, two);
 }
 
-// rule+ R96.1-2
-#[test]
-fn a_second_reader_of_a_key_waits_and_gets_the_result_of_the_first() {
-    let keyed: Keyed<String, usize> = Keyed::new();
-    let runs = AtomicUsize::new(0);
-    std::thread::scope(|scope| {
-        for _ in 0..4 {
-            scope.spawn(|| {
-                let found: Result<usize, String> = keyed.get_or_run(&"k".to_string(), || {
-                    std::thread::sleep(Duration::from_millis(20));
-                    Ok(runs.fetch_add(1, Ordering::SeqCst) + 10)
-                });
-                assert_eq!(found, Ok(10));
-            });
-        }
-    });
-    assert_eq!(runs.load(Ordering::SeqCst), 1);
-}
-
-// rule- R96.1-2
-#[test]
-fn a_failed_task_keeps_no_result_and_another_key_is_not_stopped() {
-    let keyed: Keyed<String, usize> = Keyed::new();
-    let failed: Result<usize, String> = keyed.get_or_run(&"a".to_string(), || Err("no build".to_string()));
-    assert_eq!(failed, Err("no build".to_string()));
-    // Another key does not read the failed task: it runs.
-    assert_eq!(keyed.get_or_run(&"b".to_string(), || Ok::<usize, String>(2)), Ok(2));
-    // The next reader of the failed key runs the task again.
-    assert_eq!(keyed.get_or_run(&"a".to_string(), || Ok::<usize, String>(3)), Ok(3));
-}
-
 // rule+ R96.7-1
 #[test]
 fn the_time_line_has_each_run_in_the_order_of_the_starts() {

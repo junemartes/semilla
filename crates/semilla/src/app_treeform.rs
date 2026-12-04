@@ -129,7 +129,6 @@ impl TreeStep<'_> {
         StepReport {
             step: report.step,
             intent: report.intent.clone(),
-            after_commit: report.after_commit,
             errors: report.errors.clone(),
             changed_lines: report.changed_lines,
             hunks: report.hunks.clone(),

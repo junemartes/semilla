@@ -55,18 +55,7 @@ impl Summary<'_> {
                     !step.accepted()
                 }
             });
-        // Design 62: in a tag after the commit, an open item is not a reject. Only a false fact
-        // of the agent, a claim, a tag, or a problem of the change set rejects.
-        let open_only = report.after_commit.as_ref().is_some_and(|open| !open.is_empty())
-            && report.organization.is_empty()
-            && report.steps.iter().all(|step| {
-                step.agent_facts.iter().all(|fact| !fact.rejects())
-                    && step.tags.iter().all(|tag| tag.error.is_none())
-                    && step.claims.iter().all(|claim| {
-                        claim.status.is_verified() || claim.status.is_pending() || matches!(claim.status, ClaimStatus::NotChecked { .. })
-                    })
-            });
-        if not_complete || open_only {
+        if not_complete {
             "not complete".to_string()
         } else if report.accepted && report.phase == "syntax" {
             // Phase 2 (the MIR checks) did not run: phase 1 is not the final result.
@@ -178,16 +167,6 @@ impl Summary<'_> {
             ),
             None => format!("result: {verdict} · {steps} step{} · {counts}", if steps == 1 { "" } else { "s" }),
         };
-        if let Some(open) = report.after_commit.as_ref() {
-            text = text.replacen(
-                &format!("result: {verdict} · "),
-                &format!("result: {verdict} · {} · ", semilla_core::report::AFTER_COMMIT),
-                1,
-            );
-            for item in open {
-                let _ = write!(text, " · {item}");
-            }
-        }
         let uncovered: usize = report.steps.iter().map(|s| s.uncovered.len()).sum();
         if uncovered > 0 {
             let _ = write!(text, " · {uncovered} uncovered (an internal error: a change with no fact)");
@@ -196,8 +175,8 @@ impl Summary<'_> {
         text
     }
 
-    /// The lines after the result line: the problems of the change set, the warnings, the
-    /// pairs, and the line counts.
+    /// The lines after the result line: the problems of the change set, the warnings, and the
+    /// line counts.
     fn put_notes(&self, text: &mut String) {
         let report = self.report;
         for error in &report.organization {
@@ -205,9 +184,6 @@ impl Summary<'_> {
         }
         for warning in &report.warnings {
             put_line(text, &format!("  ! {warning}"));
-        }
-        for pair in &report.pairs {
-            put_line(text, &format!("  ! pair: {}", pair.text()));
         }
         if let Some(lines) = report.lines_text() {
             put_line(text, &format!("  {lines}"));

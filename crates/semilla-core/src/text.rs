@@ -138,17 +138,6 @@ pub fn flat_text(text: &str) -> String {
         .collect()
 }
 
-/// The layout of a fact text (design 54.7): the fact line and the blocks below it. A block
-/// text (a full text that is long or has more than one line) moves to a block, and the fact
-/// line keeps the reference `[N]`. Each other text stays in the line. Each character of the
-/// text is in the fact line or in a block: the layout hides nothing. Each line of a block is
-/// a full line; no line has a cut. An old block text and a new block text with more than one
-/// line each go in one block, a line diff (design 54.15).
-#[must_use]
-pub fn fact_layout(text: &str) -> (String, Vec<String>) {
-    fact_layout_with(text, None)
-}
-
 /// The budget of the texts of one layout (R71.1-1): the command that shows the full text, and
 /// `keep` for a text that shows each changed line (docs).
 #[derive(Clone, Copy, Debug)]
@@ -409,64 +398,6 @@ mod tests {
         assert_eq!(without_unique("a (b) c"), "a (b) c");
     }
 
-    /// Design 54.15: an old block text and a new block text make one block, a line diff. Each
-    /// line of the two texts is in the block. The negative tests: one side with one line and
-    /// two blocks with no arrow between them keep the two blocks.
-    // rule+ R54.15-1 R54.15-2 R54.15-3
-    // rule- R54.15-1 R54.15-3
-    #[test]
-    fn two_block_texts_of_a_change_are_one_line_diff() {
-        let text = "changed item: `⏎struct Row {⏎    a: u32,⏎    b: u32,⏎    c: u32,⏎}⏎` → `⏎struct Row {⏎    a: u32,⏎    b: u64,⏎    d: u8,⏎    c: u32,⏎}⏎` at `m::f/S0`";
-        let (line, blocks) = fact_layout(text);
-        assert_eq!(line, "changed item: [1] (line diff: `-` old, `+` new) at `m::f/S0`");
-        assert_eq!(
-            blocks,
-            vec![
-                "[1]   struct Row {",
-                "          a: u32,",
-                "    -     b: u32,",
-                "    +     b: u64,",
-                "    +     d: u8,",
-                "          c: u32,",
-                "      }"
-            ]
-        );
-        // Each line of the old text and of the new text is in the diff, in its order.
-        let (old, new) = ("a⏎b⏎c⏎d⏎e", "a⏎x⏎c⏎e⏎y");
-        let diff = line_diff(old, new);
-        assert_eq!(
-            diff,
-            vec![(' ', "a"), ('-', "b"), ('+', "x"), (' ', "c"), ('-', "d"), (' ', "e"), ('+', "y")]
-        );
-        let side = |marks: [char; 2]| {
-            diff.iter()
-                .filter(|(mark, _)| marks.contains(mark))
-                .map(|(_, line)| *line)
-                .collect::<Vec<_>>()
-                .join("⏎")
-        };
-        assert_eq!((side([' ', '-']), side([' ', '+'])), (old.to_string(), new.to_string()));
-        // An indent change is a change of the line.
-        assert_eq!(line_diff("a⏎    b", "a⏎  b"), vec![(' ', "a"), ('-', "    b"), ('+', "  b")]);
-        // Negative: one side has one line. The form with two references stays.
-        let long = format!("let total = {};", vec!["value"; 20].join(" + "));
-        let (line, blocks) = fact_layout(&format!("changed `let` `⏎{long}⏎` → `⏎let total = [⏎    0,⏎];⏎` at `m::f/S1`"));
-        assert_eq!(line, "changed `let` [1] → [2] at `m::f/S1`");
-        assert_eq!(
-            blocks,
-            vec![
-                format!("[1] {long}"),
-                "[2] let total = [".to_string(),
-                "        0,".to_string(),
-                "    ];".to_string()
-            ]
-        );
-        // Negative: two blocks of two different edits (no arrow between them).
-        let (line, blocks) = fact_layout("added loop `⏎for a in b {⏎    c(a);⏎}⏎` at `m::f/S2`, removed `⏎if x {⏎    y();⏎}⏎`");
-        assert_eq!(line, "added loop [1] at `m::f/S2`, removed [2]");
-        assert_eq!(blocks.len(), 6);
-    }
-
     /// Design 54.15: above 1 000 000 cells of the compare table, the diff has each old line,
     /// then each new line. The negative test: at the limit, an equal line has the mark ` `.
     // rule+ R54.15-4
@@ -501,46 +432,6 @@ mod tests {
             " "
         );
         assert_eq!(diff.len(), 2 + 999 + 999 + 1);
-    }
-
-    /// Design 54.7: a block text moves to a block. The fact line keeps a reference. Each
-    /// character is in the line or in a block. The negative tests: a text with no border
-    /// marks stays in the line, and a quote mark in the code is not a border.
-    #[test]
-    fn the_layout_of_a_fact_text_hides_nothing() {
-        let long = format!("let total = {};", vec!["value"; 20].join(" + "));
-        let text = format!("changed `let` `⏎{long}⏎` → `let total = 0;` at `m::f/S1`");
-        let (line, blocks) = fact_layout(&text);
-        assert_eq!(line, "changed `let` [1] → `let total = 0;` at `m::f/S1`");
-        assert_eq!(blocks, vec![format!("[1] {long}")]);
-        assert_eq!(flat_text(&text), format!("changed `let` `{long}` → `let total = 0;` at `m::f/S1`"));
-        let (line, blocks) = fact_layout("added loop `⏎for a in b {⏎    c(a);⏎}⏎` at `m::f/S2`, removed `⏎if x {⏎    y();⏎}⏎`");
-        assert_eq!(line, "added loop [1] at `m::f/S2`, removed [2]");
-        assert_eq!(
-            blocks,
-            vec!["[1] for a in b {", "        c(a);", "    }", "[2] if x {", "        y();", "    }"]
-        );
-        // Negative: a short text and a long text with no border marks (a path) stay in the line.
-        assert_eq!(
-            fact_layout("added statement `a();` at `m::f/S1`"),
-            ("added statement `a();` at `m::f/S1`".to_string(), Vec::new())
-        );
-        assert_eq!(fact_layout(&format!("removed `{long}`")), (format!("removed `{long}`"), Vec::new()));
-        // A quote mark in the code is not a border of a block: a line that ends with a quote
-        // mark, and a short text with quote marks before a block.
-        let docs = "added docs `⏎/// The value is `true`⏎/// if `a` is `b`.⏎` at `m::f`, comment `// see `x``, removed `⏎a(⏎    b,⏎)⏎`";
-        let (line, blocks) = fact_layout(docs);
-        assert_eq!(line, "added docs [1] at `m::f`, comment `// see `x``, removed [2]");
-        assert_eq!(
-            blocks,
-            vec!["[1] /// The value is `true`", "    /// if `a` is `b`.", "[2] a(", "        b,", "    )"]
-        );
-        assert_eq!(
-            flat_text(docs),
-            "added docs `/// The value is `true` /// if `a` is `b`.` at `m::f`, comment `// see `x``, removed `a( b, )`"
-        );
-        // A text with marks and no quote marks (the text of a gap line).
-        assert_eq!(flat_text("⏎for a in b {⏎    c(a);⏎}⏎"), "for a in b { c(a); }");
     }
 
     #[test]

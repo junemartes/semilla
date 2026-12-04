@@ -33,11 +33,9 @@ pub mod treejudge;
 pub mod view;
 
 pub use anchor::{Anchor, Segment};
-pub use claim::{
-    AfterCommit, AgentFacts, BuildCheck, ChangeSet, Claim, FailedConfig, Group, GroupKind, IntentFile, PairRefusal, Role, Step, Subgroup,
-};
+pub use claim::{AgentFacts, BuildCheck, ChangeSet, Claim, Group, GroupKind, IntentFile, Role, Step, Subgroup};
 pub use ops::{Category, Compare, OpInfo, OpKind, OpLevel};
 pub use report::{
-    AgentFact, AstEntry, AstMap, AstState, BodyCover, ClaimResult, ClaimStatus, CommentState, CoverState, EntryKind, Fact, Gap, IntentClaim,
-    IntentResult, LineCounts, NodeMir, PairBodies, PairWarning, Place, Position, RelatedComment, Report, SiteGroup, StepReport, Tag, Uncovered, View,
+    AgentFact, AstEntry, AstMap, AstState, BodyCover, ClaimResult, ClaimStatus, CommentState, CoverState, EntryKind, Fact, Gap, IntentResult,
+    LineCounts, NodeMir, PairBodies, Place, Position, RelatedComment, Report, SiteGroup, StepReport, Tag, Uncovered, View,
 };

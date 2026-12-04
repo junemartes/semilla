@@ -641,11 +641,6 @@ impl Workspace {
         file.as_bytes().ends_with(b".rs") || self.parsed_files.contains(file) || self.code_files.contains_key(file)
     }
 
-    /// The items of one crate.
-    pub fn crate_items<'a>(&'a self, crate_name: &'a str) -> impl Iterator<Item = &'a Item> + 'a {
-        self.items.values().filter(move |item| item.crate_name == crate_name)
-    }
-
     /// Finds the function whose body contains a file position.
     pub fn item_at(&self, file: &str, line: usize) -> Option<&Item> {
         self.items
@@ -878,19 +873,6 @@ pub fn compiled_path(path: &str) -> String {
         Some(name) => format!("{name}{}", &path[root.len()..]),
         None => path.to_string(),
     }
-}
-
-/// The length of the target of a path at the start of the text: ` (KIND "NAME")`, with a
-/// target kind of cargo (design 56.1). `None` if the text does not start with a target.
-#[must_use]
-pub fn target_end(text: &str) -> Option<usize> {
-    let rest = text.strip_prefix(" (")?;
-    let kind = ["bin \"", "test \"", "example \"", "bench \""]
-        .into_iter()
-        .find(|kind| rest.starts_with(kind))?;
-    let name = &rest[kind.len()..];
-    let close = name.find('"')?;
-    name[close..].starts_with("\")").then_some(2 + kind.len() + close + 2)
 }
 
 fn relative(root: &Path, path: &Path) -> String {

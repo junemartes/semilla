@@ -101,28 +101,14 @@ impl NormalOracle {
                         .filter(|name| !log.not_checked.iter().any(|(gap, _)| format!("`{gap}`") == *name))
                         .collect()
                 });
-            let side = if self.after_commit {
-                "before the step and after it"
-            } else {
-                "before the step"
-            };
             return anyhow::anyhow!(
-                "no configuration of the list of the step builds {side} ({}). To check another configuration, give `--configuration NAME`{} or `--configuration full`",
+                "no configuration of the list of the step builds before the step ({}). To check another configuration, give `--configuration NAME`{} or `--configuration full`",
                 causes.join("; "),
                 if names.is_empty() {
                     String::new()
                 } else {
                     format!(" (the other configurations: {})", names.join(", "))
                 }
-            );
-        }
-        if self.after_commit {
-            // Design 62: no configuration builds on the two sides of the step. Each cause is in
-            // the error of the step.
-            let causes: Vec<String> = log.not_checked.iter().map(|(name, cause)| format!("`{name}`: {cause}")).collect();
-            return anyhow::anyhow!(
-                "no configuration of the default list builds before the step and after it ({})",
-                causes.join("; ")
             );
         }
         // No configuration builds before the step: the error of the first one is the result.

@@ -118,32 +118,6 @@ impl Category {
         )
     }
 
-    /// The table of design 54.2, column 1: true if an edit with this category can change the
-    /// behavior of existing code. A `change` fact of the agent holds for an item with such an
-    /// edit. `added` and `removed` are not in the column: the code is new, or it is gone.
-    #[must_use]
-    pub fn can_change_behavior(self) -> bool {
-        match self {
-            Category::Semantics
-            | Category::Macro
-            | Category::Text
-            | Category::Declaration
-            | Category::Attribute
-            | Category::Manifest
-            | Category::File
-            | Category::BuildCode
-            | Category::Indirect => true,
-            Category::Rename
-            | Category::Move
-            | Category::Visibility
-            | Category::Import
-            | Category::Docs
-            | Category::Layout
-            | Category::Added
-            | Category::Removed => false,
-        }
-    }
-
     /// The table of design 58.2: true if a fact with this category makes its item a changed
     /// item, so the output shows the comments of the item. A `rename` fact makes only the
     /// item that declares the name a changed item. The fact of a new item and of a removed
@@ -170,14 +144,6 @@ impl Category {
             | Category::BuildCode
             | Category::Indirect => false,
         }
-    }
-
-    /// The table of design 54.2, column 2: true if an edit with this category is in the gap
-    /// list when the agent states no fact for it. The agent writes no fact for a declaration,
-    /// an attribute, or a build input (design 48.2): Semilla shows them alone.
-    #[must_use]
-    pub fn agent_states(self) -> bool {
-        matches!(self, Category::Semantics | Category::Macro | Category::Text)
     }
 
     /// The role of the subgroup of a fact with this category (design 35.7).

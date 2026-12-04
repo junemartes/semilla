@@ -24,8 +24,6 @@ pub const PHASE: &str = "the pairs of items (design 104)";
 
 pub const RULE_GATE: &str = "R104.1-2";
 pub const RULE_IMPL: &str = "R104.3-3";
-/// [R106.3-1] All maps together (design 106).
-pub const RULE_MAPS: &str = "R106.3-1";
 pub const RULE_STATE: &str = "R104.1-3";
 pub(crate) const RULE_PASS_A: &str = "R106.14-1";
 

@@ -24,7 +24,7 @@ fn report(facts: Vec<Fact>) -> String {
 
 // R71.1-1, the part of a line that repeats: a line below a fact of 120 characters or more that
 // two facts have shows one time, with the numbers of the other facts; each other fact names
-// the first fact. A full text (`semilla expand fN`) keeps each line.
+// the first fact.
 // rule+ R71.1-1
 #[test]
 fn a_long_line_of_many_facts_shows_one_time() {
@@ -40,17 +40,6 @@ fn a_long_line_of_many_facts_shows_one_time() {
     assert_eq!(text.matches(&long).count(), 1, "{text}");
     assert!(text.contains(&format!("      note: {long} (the same line for f2, f3)")), "{text}");
     assert_eq!(text.matches("      note: the same line as f1\n").count(), 2, "{text}");
-    let step = StepReport {
-        step: 0,
-        intent: "x".to_string(),
-        facts: vec![
-            fact("f1", "changed literal `1` → `2` at `shop::a/tail`", &long),
-            fact("f2", "changed literal `3` → `4` at `shop::b/tail`", &long),
-        ],
-        ..Default::default()
-    };
-    let full = crate::views::fact_full_text(&step, "f2").expect("the fact");
-    assert!(full.contains(&long) && !full.contains("the same line"), "{full}");
 }
 
 // rule- R71.1-1
@@ -92,7 +81,7 @@ fn a_long_block_pair_shows_its_changed_lines_and_the_command() {
     }]);
     assert!(text.contains("(line diff: `-` old, `+` new) (a large text: 60 → 60 lines, "), "{text}");
     assert!(
-        text.contains("2 changed lines, with 2 lines of context; the full text: semilla expand f1 --step 0)"),
+        text.contains("2 changed lines, with 2 lines of context; the full text: semilla expand --step 0)"),
         "{text}"
     );
     assert!(

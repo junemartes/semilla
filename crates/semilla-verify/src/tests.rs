@@ -539,7 +539,6 @@ fn group_and_subgroup_rules() {
             claims: vec!["c1".into(), "c2".into()],
             edited: true,
         }],
-        ..Default::default()
     };
     let bodies = FakeBodies(BTreeMap::from([("demo::total".to_string(), different(true))]));
     let mut trees = BTreeMap::from([("a".to_string(), old), ("b".to_string(), new)]);
@@ -1627,101 +1626,6 @@ fn rewrite_item_covers_the_whole_item_and_its_references() {
 }
 
 #[test]
-fn a_similar_removed_and_added_item_gives_a_pair_warning() {
-    let (_d1, old) = load(PAIR_BEFORE);
-    let (_d2, new) = load(PAIR_AFTER);
-    let mut set = ChangeSet {
-        base_tree: "a".into(),
-        head_tree: "b".into(),
-        steps: vec![step(vec![
-            claim("c1", "remove-item", Some("demo::scale"), serde_json::json!({})),
-            claim("c2", "add-item", Some("demo::multiply"), serde_json::json!({})),
-            claim("c3", "change-path", Some("demo::twice/tail/callee"), serde_json::json!({})),
-        ])],
-        ..Default::default()
-    };
-    let mut loader = |tree: &str| Ok(if tree == "a" { old.clone() } else { new.clone() });
-    let (report, _) = verify_changeset(&set, &mut loader, &mut (&NoOracle, &NoOracle), Options::default());
-    assert!(report.accepted, "a pair warning does not reject: {:?}", report.organization);
-    assert_eq!(report.pairs.len(), 1, "{:?}", report.pairs);
-    assert_eq!(
-        (report.pairs[0].old.as_str(), report.pairs[0].new.as_str()),
-        ("demo::scale", "demo::multiply")
-    );
-    assert!(report.pairs[0].similarity > 0.9);
-    // The refusal goes with the warning.
-    set.pair_refusals.push(semilla_core::PairRefusal {
-        old: "demo::scale".into(),
-        new: "demo::multiply".into(),
-        reason: "a new contract".into(),
-    });
-    let (report, _) = verify_changeset(&set, &mut loader, &mut (&NoOracle, &NoOracle), Options::default());
-    assert_eq!(report.pairs[0].refusal.as_deref(), Some("a new contract"));
-}
-
-#[test]
-fn phase_1_gives_no_pair_warning_for_a_pair_that_waits_for_its_identity_proof() {
-    // Brief 5f, B1 (trial 4, D2): phase 1 of `status` gave a pair warning for a move that phase 2
-    // proves.
-    let (_d1, old) = load(PAIR_BEFORE);
-    let (_d2, new) = load(PAIR_AFTER);
-    let set = ChangeSet {
-        base_tree: "a".into(),
-        head_tree: "b".into(),
-        steps: vec![step(Vec::new())],
-        ..Default::default()
-    };
-    let mut loader = |tree: &str| Ok(if tree == "a" { old.clone() } else { new.clone() });
-    let options = Options {
-        derive_edits: true,
-        ..Default::default()
-    };
-    // Phase 1: the identity proof waits for phase 2, and no warning shows.
-    let (report, _) = verify_changeset(&set, &mut loader, &mut (&NoOracle, &NoOracle), options);
-    assert!(
-        report.steps[0].notes.iter().any(|n| n.contains("phase 2 tries the derivation")),
-        "{:?}",
-        report.steps[0].notes
-    );
-    assert!(report.pairs.is_empty(), "{:?}", report.pairs);
-    // Phase 2 (the MIR facts are available) with no identity proof: the warning shows.
-    let (report, _) = verify_changeset(&set, &mut loader, &mut (&MirFacts(Vec::new()), &NoOracle), options);
-    assert_eq!(report.pairs.len(), 1, "{:?}", report.pairs);
-    assert_eq!(
-        (report.pairs[0].old.as_str(), report.pairs[0].new.as_str()),
-        ("demo::scale", "demo::multiply")
-    );
-    // Design 36.1: the warning is only for a pair that Semilla does not derive, with the cause.
-    assert_eq!(
-        report.pairs[0].stopped.as_deref(),
-        Some("Semilla has no compare result for the step"),
-        "{:?}",
-        report.pairs
-    );
-    // A new name in a new module: the cause is the limit of the derivation.
-    let (_d3, far) = load(&format!(
-        "pub mod b {{\n{}}}\n",
-        PAIR_AFTER.replace("pub fn multiply", "pub fn multiply_all")
-    ));
-    let mut loader = |tree: &str| Ok(if tree == "a" { old.clone() } else { far.clone() });
-    let (report, _) = verify_changeset(&set, &mut loader, &mut (&MirFacts(Vec::new()), &NoOracle), options);
-    let pair = report
-        .pairs
-        .iter()
-        .find(|pair| pair.old == "demo::scale")
-        .unwrap_or_else(|| panic!("{:?}", report.pairs));
-    // [R104.3-1] Design 104: a new name in a new module is a candidate (a rename plus a move);
-    // with no compare result, Semilla does not derive it.
-    assert!(
-        pair.text().ends_with(
-            "they can be one item with a new place and a second change. Semilla does not derive one item: Semilla has no compare result for the step"
-        ),
-        "{}",
-        pair.text()
-    );
-}
-
-#[test]
 fn similarity_ignores_the_item_name() {
     let (_d1, old) = load(PAIR_BEFORE);
     let (_d2, new) =
@@ -2701,41 +2605,6 @@ fn a_move_gets_move_hints() {
             .is_some_and(|h| h.contains("Semilla derives the move or the rename")),
         "{:?}",
         report.claims[0].hint
-    );
-    let pair = semilla_core::PairWarning {
-        old: "a::x::f".into(),
-        new: "b::f".into(),
-        similarity: 1.0,
-        claims: vec![],
-        refusal: None,
-        reviewer: None,
-        resolves: vec![],
-        stopped: None,
-    };
-    // Design 35: the text names no claim. Design 36.1: the text gives the cause when one is known.
-    assert_eq!(
-        pair.text(),
-        "`a::x::f` (removed) and `b::f` (added) are 100% similar: they can be one item with a new place and a second change"
-    );
-    let stopped = semilla_core::PairWarning {
-        stopped: Some("the name and the module are new: Semilla derives a rename in the same module, or a move with the same name".into()),
-        ..pair.clone()
-    };
-    assert!(stopped.text().ends_with("a second change. Semilla does not derive one item: the name and the module are new: Semilla derives a rename in the same module, or a move with the same name") && !stopped.text().contains("--claim"), "{}", stopped.text());
-    let pair = semilla_core::PairWarning {
-        old: "a::percent".into(),
-        new: "a::pct".into(),
-        similarity: 0.9,
-        claims: vec![],
-        refusal: None,
-        reviewer: None,
-        resolves: vec![],
-        stopped: None,
-    };
-    assert!(
-        pair.text().starts_with("`a::percent` (removed) and `a::pct` (added) are 90% similar") && !pair.text().contains("--claim"),
-        "{}",
-        pair.text()
     );
 }
 
@@ -4839,8 +4708,7 @@ fn equal_facts_fold_and_the_command_of_the_line_names_the_first_fact() {
         "{text}"
     );
     assert!(
-        text.contains("      affected bodies: 21 bodies of the crate `demo` (`semilla expand f1 --step 3` shows the names)\n")
-            && !text.contains("f2 --step 3"),
+        text.contains("      affected bodies: 21 bodies of the crate `demo` (`semilla expand --step 3` shows the names)\n"),
         "{text}"
     );
     let mut other = bodies.clone();
@@ -4852,9 +4720,7 @@ fn equal_facts_fold_and_the_command_of_the_line_names_the_first_fact() {
     };
     let text = crate::views::text_report_with(std::slice::from_ref(&report), false);
     assert!(
-        !text.contains("(also f2)")
-            && text.contains("`semilla expand f1 --step 3` shows the names")
-            && text.contains("`semilla expand f2 --step 3` shows the names"),
+        !text.contains("(also f2)") && text.contains("`semilla expand --step 3` shows the names"),
         "{text}"
     );
 }
@@ -4890,7 +4756,7 @@ fn a_cut_line_of_two_facts_shows_one_time_for_numbers_of_each_length() {
     };
     let text = crate::views::text_report_with(&[report(&names.join(", "))], false);
     assert!(
-        text.contains("; `semilla expand f9 --step 0` shows the full line)")
+        text.contains("; `semilla expand --step 0` shows the full line)")
             && text.contains(" (the same line for f10)\n")
             && text.contains("      control flow: the same line as f9\n"),
         "{text}"
@@ -4898,7 +4764,7 @@ fn a_cut_line_of_two_facts_shows_one_time_for_numbers_of_each_length() {
     assert!(text.lines().all(|line| line.chars().count() <= crate::views::LINE_MAX + 30), "{text}");
     let text = crate::views::text_report_with(&[report(&names[1..].join(", "))], false);
     assert!(
-        !text.contains("the same line") && text.contains("`semilla expand f10 --step 0` shows the full line"),
+        !text.contains("the same line") && text.contains("`semilla expand --step 0` shows the full line"),
         "{text}"
     );
 }
@@ -4906,7 +4772,7 @@ fn a_cut_line_of_two_facts_shows_one_time_for_numbers_of_each_length() {
 #[test]
 fn the_text_output_shows_the_scope_of_a_long_list() {
     // Batch 5x, part E (before: brief 5h, C6): the `step` output shows a list of more than 8
-    // bodies as a count and the scope. `semilla expand f1 --step 0` shows each name (R76.1-1).
+    // bodies as a count and the scope. `semilla expand --step 0` shows each name (R76.1-1).
     let bodies: Vec<String> = (0..21).map(|index| format!("demo::body_{index:02}")).collect();
     let fact = semilla_core::Fact {
         id: "f1".into(),
@@ -4925,7 +4791,7 @@ fn the_text_output_shows_the_scope_of_a_long_list() {
     };
     let text = crate::views::text_report_with(std::slice::from_ref(&report), false);
     assert!(
-        text.contains("      affected bodies: 21 bodies of the crate `demo` (`semilla expand f1 --step 0` shows the names)\n"),
+        text.contains("      affected bodies: 21 bodies of the crate `demo` (`semilla expand --step 0` shows the names)\n"),
         "{text}"
     );
     // A list of 8 bodies shows each name.
@@ -5329,69 +5195,6 @@ fn a_std_type_of_a_call_names_the_call_and_not_a_drop() {
         "{reason}"
     );
     assert_eq!(complete, vec!["std::sync::lazy_lock".to_string()]);
-}
-
-#[test]
-fn a_pair_with_equal_texts_names_the_path_that_points_to_a_different_item() {
-    // Batch 5k, B5 (trial 6, attempt 8): the body of `over` moves to a module where `LIMIT` is
-    // a different constant. The warning names the path and the two items. The advice "own
-    // step" does not help: the step has only the move.
-    let over = "    pub fn over(amount: u64) -> bool {\n        let scale = SCALE;\n        amount * scale >= LIMIT\n    }\n";
-    let module = |name: &str, head: &str, with: bool| format!("pub mod {name} {{\n{head}{}}}\n", if with { over } else { "" });
-    let a = "    pub const LIMIT: u64 = 50;\n    pub const SCALE: u64 = 1;\n";
-    let b = "    pub const LIMIT: u64 = 5;\n    pub use crate::a::SCALE;\n";
-    let c = "    use crate::a::{LIMIT, SCALE};\n";
-    let before = format!("{}{}{}", module("a", a, true), module("b", b, false), module("c", c, false));
-    let pairs = |after: &str, to: &str| {
-        let (_d1, old) = load(&before);
-        let (_d2, new) = load(after);
-        let set = ChangeSet {
-            base_tree: "a".into(),
-            head_tree: "b".into(),
-            steps: vec![step(vec![
-                claim("c1", "remove-item", Some("demo::a::over"), serde_json::json!({})),
-                claim("c2", "add-item", Some(to), serde_json::json!({})),
-            ])],
-            ..Default::default()
-        };
-        let mut loader = |tree: &str| Ok(if tree == "a" { old.clone() } else { new.clone() });
-        verify_changeset(&set, &mut loader, &mut (&NoOracle, &NoOracle), Options::default())
-            .0
-            .pairs
-    };
-    // To `b`: `LIMIT` is a different item. `SCALE` is the same item through the `pub use`.
-    let found = pairs(
-        &format!("{}{}{}", module("a", a, false), module("b", b, true), module("c", c, false)),
-        "demo::b::over",
-    );
-    assert_eq!(found.len(), 1, "{found:?}");
-    assert_eq!(
-        found[0].resolves,
-        [semilla_core::report::PairName {
-            name: "LIMIT".into(),
-            old: "demo::a::LIMIT".into(),
-            new: "demo::b::LIMIT".into()
-        }]
-    );
-    let text = found[0].text();
-    assert_eq!(
-        text,
-        "`demo::a::over` (removed) and `demo::b::over` (added) have the same text, but a name in the text points to a different item: `LIMIT` is `demo::a::LIMIT` in the removed item and `demo::b::LIMIT` in the added item. The move changes the meaning of the code: it is not one item in a new place"
-    );
-    assert!(!text.contains("no other change") && !text.contains("similar"), "{text}");
-    // To `c`: each name points to the same item. The usual text.
-    let found = pairs(
-        &format!("{}{}{}", module("a", a, false), module("b", b, false), module("c", c, true)),
-        "demo::c::over",
-    );
-    assert_eq!(found.len(), 1, "{found:?}");
-    assert!(
-        found[0].resolves.is_empty()
-            && found[0].text()
-                == "`demo::a::over` (removed) and `demo::c::over` (added) are 100% similar: they can be one item with a new place and a second change",
-        "{:?}",
-        found[0]
-    );
 }
 
 /// The source of the opaque input tests (batch 5l).
@@ -7039,7 +6842,6 @@ fn a_macro_import_of_a_different_target_does_not_stop_a_rename() {
     shadows::an_import_of_a_different_target();
     shadows::a_real_shadow_stops_the_proof_of_an_edit();
     shadows::a_rename_with_a_real_shadow();
-    shadows::a_pair_says_its_cause();
     shadows::a_caller_with_an_opaque_call();
     shadows::a_condition_with_the_name();
 }

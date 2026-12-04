@@ -504,7 +504,6 @@ impl Derive<'_, '_> {
             kind: None,
             state: None,
             template: None,
-            cases: Vec::new(),
             source: Vec::new(),
             check: String::new(),
             check_head: 0,

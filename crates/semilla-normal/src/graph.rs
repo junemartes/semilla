@@ -156,22 +156,6 @@ pub fn deserialize_shared<'de, D: serde::Deserializer<'de>>(deserializer: D) -> 
     Ok(Option::<RecordGraph>::deserialize(deserializer)?.map(std::sync::Arc::new))
 }
 
-/// Writes a shared text (for `BodyRecord::q`).
-///
-/// # Errors
-/// Returns the error of `serializer`.
-pub fn serialize_text<S: serde::Serializer>(value: &Option<std::sync::Arc<String>>, serializer: S) -> Result<S::Ok, S::Error> {
-    value.as_deref().serialize(serializer)
-}
-
-/// Reads a shared text (for `BodyRecord::q`).
-///
-/// # Errors
-/// Returns the error of `deserializer` when the value is not a text.
-pub fn deserialize_text<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<std::sync::Arc<String>>, D::Error> {
-    Ok(Option::<String>::deserialize(deserializer)?.map(std::sync::Arc::new))
-}
-
 /// The graph with the rename map on the text of each call (a renamed callee is the same
 /// callee).
 pub fn renamed(graph: &std::sync::Arc<RecordGraph>, renames: &[(String, String)]) -> std::sync::Arc<RecordGraph> {

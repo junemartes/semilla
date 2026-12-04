@@ -1,11 +1,11 @@
 # semilla
 
-Semilla gives a **semantic diff** of a Rust change, with as much information as possible and as complete as possible, so that a human reviews the code fast. Semilla derives the facts from the code: a rename, a moved item, a changed condition, a new field, a manifest key. **Each changed line of the diff is in a fact** (the cover rule), so the reviewer has all the information. A reviewer reads the facts in a local UI or a report, with flow graphs and a change tree, instead of a line diff.
+Semilla gives a **semantic diff** of a Rust change, with as much information as possible and as complete as possible, so that a human reviews the code fast. Each statement of the tree intent file of a step says what happened to a changed node: a rename, a move, a replaced expression, a new field. **Each changed line of the diff is in a statement** (the cover rule), and the compiled code gives the judgment of each statement. A reviewer reads the facts in a local UI or a report, with flow graphs and a change tree, instead of a line diff.
 
-- The agent can add information: an intent, its facts, tags, and the reasons for the facts in the spotlight. Semilla checks each fact of the agent against the edit.
+- The agent gives the mapping of the old syntax tree to the new one as a tree intent file (`.semilla/intent/step.intent`). Semilla checks the file against the two trees. The rest is deterministic.
 - A proof (`code equal`, `same graph`, `equivalent`, `expansion equal`) is always true: the reviewer relies on it.
 - Code of a crate (a build script, a proc macro) runs in a sandbox: such code is not trusted for the safety of the machine.
-- Two workflows give the same facts: **steps while the agent works** (`semilla step`, then `semilla tag`), or **a tag after the commit** (`semilla tag <rev>` or `semilla tag A..B`).
+- The agent works in steps: `semilla step` for each step, then `semilla tag` after the commit.
 
 The design is in [`docs/design.md`](docs/design.md) (the goal is in section 1). The first language is Rust. Semilla is local: it does not push and does not use a remote service.
 
@@ -149,14 +149,14 @@ A result for a reviewer has a commit: it is each output of `review <commit>`, `s
 
 - **Each command runs the changed build code in the sandbox**, in step order, in a separate folder set. This is the default for the agent and for the reviewer. No option and no approval is necessary.
 - **The build code change comes first.** The step that changes build code shows that change in its own section before its other facts, with the spotlight and the diff. Each reviewer output starts with the line `! build code changed in step N (…)`. Read that change before the other facts.
-- **The mark.** Each result `code equal` and each verified claim from step N on has the mark `(with the build code of step N)`, and the counts say how many results have it: `2 code equal (1 with the build code of step 1)`. The result line has ` · build code changed from step N`. Invariant I6: no output shows a result `code equal` or a verified claim that used changed build code without the mark.
+- **The mark.** Each result `code equal` from step N on has the mark `(with the build code of step N)`, and the counts say how many results have it: `2 code equal (1 with the build code of step 1)`. The result line has ` · build code changed from step N`. Invariant I6: no output shows a result `code equal` that used changed build code without the mark.
 - **The careful option.** With `--no-build-code` (on `status`, `review`, `ui`, `verify`), the command does not run changed build code. The steps from step N on are `not checked`, the result is `not complete`, and the exit code is 1. The old option `--trust-build-code` is gone: the command prints one line and runs the build code.
 - **The base line.** The base of a change set can have build code that a commit shortly before it changed. Each check ran that code, and no mark shows it. So the header names the commit and the files: ``! the base has build code that a recent commit changed: `abc1234` (crates/core/build.rs). …``. Semilla examines the 20 commits before the change set, and the output says so when the history is longer. The line is information only.
 - **The limit.** The sandbox is the protection (see below). The sandbox does not make a compare result independent of the build code. A build script can change each result from its step on, and the mark says so.
 - **With no full sandbox.** A reviewer command runs changed build code only if the sandbox has its three limits. If a limit is missing (an old kernel, a different operating system, `SEMILLA_NO_SANDBOX`), the reviewer command does not run changed build code: one line says why, and the result is that of `--no-build-code`. The option `--build-code-no-sandbox` runs it anyway. A variable does not have this effect, because the agent can control the environment. An agent command continues to run and prints the line "the build ran with no sandbox: …".
 
 - **Git objects are data.** Each check reads the files of a git tree as raw blobs. No git command runs a hook or a program that the repository configuration names, with one exception: `semilla step` makes the tree of a step with `git add`, and `git add` runs a `clean` filter of the repository, the same as the `git commit` of the agent. So the tree of a step is the tree that the commit gets. No reviewer command (`status <commit>`, `review <commit>`, `load <commit>`) runs a filter. A git note and a step ref are claims: Semilla computes each fact and each compare result again.
-- **The text of the agent is data.** An intent, a group title, a reason, a path, an identifier, and a literal can have each character. Each output shows a control character, a bidirectional control, and a zero-width character as an escape (`\n`, `\u{1b}`, `\u{202e}`), so this text cannot start an output line or hide one. Text in quote marks is the text of the agent. Semilla does not check it. Each other label of a reviewer output (the group kind, the class, the counts) comes from the facts, not from the note. An identifier with a character outside ASCII shows its escape form and is in the spotlight. A literal with a character outside ASCII (a string, a raw string, a byte string, a char) shows its escape form after it: `` `"μs"` (`"\u{3bc}s"`) `` (design 30.2, batch 5w). A fact that changes a literal is in the spotlight and needs a reason if the new literal has a character outside ASCII that the old literal does not have. The text names each such character with its escape form. A new literal in new code gets a note with the form, and it needs no reason.
+- **The text of the agent is data.** An intent, a group title, a statement, a path, an identifier, and a literal can have each character. Each output shows a control character, a bidirectional control, and a zero-width character as an escape (`\n`, `\u{1b}`, `\u{202e}`), so this text cannot start an output line or hide one. Text in quote marks is the text of the agent. Semilla does not check it. Each other label of a reviewer output (the group kind, the class, the counts) comes from the facts, not from the note. An identifier with a character outside ASCII shows its escape form and is in the spotlight. A literal with a character outside ASCII (a string, a raw string, a byte string, a char) shows its escape form after it: `` `"μs"` (`"\u{3bc}s"`) `` (design 30.2, batch 5w). A fact that changes a literal is in the spotlight and needs a reason if the new literal has a character outside ASCII that the old literal does not have. The text names each such character with its escape form. A new literal in new code gets a note with the form, and it needs no reason.
 - **The tools are outside the repository folder.** These are `git`, `cargo`, the pinned toolchain, the MIR driver, and the solver. If a tool is in the repository folder, the result has a warning line.
 - **The cache is outside the repository folder.** The MIR records, the stored results, and the review state are in `$SEMILLA_CACHE_DIR`, or `$XDG_CACHE_HOME/semilla`, or `~/.cache/semilla`. If Semilla cannot write the folder, it works with no cache and prints one note.
 - **`--fresh` reads no cache.** It computes each record again in a temporary folder. Use it when the agent could write outside the repository folder.
@@ -174,20 +174,31 @@ A result for a reviewer has a commit: it is each output of `review <commit>`, `s
 
 For each step, the verifier:
 
-1. Applies the renames (claimed or derived), and computes the syntax edits down to the expression level.
-2. Checks each claim: the shape of its edit, or a check of the MIR bodies.
-3. Derives a fact for each edit with no claim, so no edit is uncovered, and rejects each claim without an edit (**empty**). Each changed path of the git tree gives an edit, also a binary file and a file mode. A step gets a derived rename or move when one name map has the highest similar score. Each other difference of the pair is its own fact (design 24.2, rule 4, and design 36.1).
-4. Gives each body whose MIR changed an owner in the report (the **MIR backstop**). A body whose MIR changed when its text did not (an **indirect change**) goes under the fact or the claim that causes it by evidence: the callee list, a named const or type, an included file, an expanded macro, a new method, a build input (a build script or a manifest key that can reach the crate of the body). With no known cause, it gets the fact "indirect change, cause not known" in the spotlight. The agent cannot name the affected bodies: the argument `affects` is retired.
-5. Derives the type-level changes as **facts** (fields, variants, signature parts, visibility, attributes): the agent writes no claim for them, and each fact owns its forced edits (call sites, struct literals, patterns). A file with no parsed Rust code (`Cargo.toml`, `Cargo.lock`, a script, a data file) gives manifest facts or a file fact: one fact for each changed key. A code block in a doc comment is a doc test: its change is a fact with the result `no compare` (Semilla does not compile a doc test). The Rust roots come from `cargo metadata`: a build script is the file that `package.build` names, with each name. A fact in the spotlight (a `profile` key, a new dependency, a file mode, …) needs a reason: `semilla step "…" --reason 'ANCHOR=TEXT'`.
-   The spotlight uses allow lists: each attribute and each manifest key that is not known as harmless needs a reason (for example `#[ignore]`, `#[path]`, `workspace.default-members`), on a changed item and on a new item. A manifest key that changes the MIR of a body needs a reason too, also `package.description`.
-6. Gives each fact one category and one compare result (design 35.2): `code equal`, `code different`, `no compare` with the cause, or `no code`. A fact of the categories `rename`, `move`, `visibility`, `import`, `docs`, or `attribute` with `code different` gets the mark "! the compiled code changes: …". The mark asks for no reason.
-7. Checks each property claim on the local code that can run from the function, with the trait impls and the drop bodies, and prints what it examined and what it did not (design 25.1). A refuted `no-panic` claim gives the route from the function to the first three items with a panic site (design 36.6).
-8. Reports the change in explicit panic sites, and puts `unsafe` code, `#[cfg]` attributes, features, build scripts, and edits in code that no checked configuration compiles in the **spotlight**. "No MIR change" is evidence only for code that a checked configuration compiles (design 30.1, batch 5w). An edit of tokens that no checked configuration compiles has no compare. Its fact has the result `no compare` and the spotlight "inactive code", the text shows the `cfg` condition, and the step needs one reason. The rule applies to each fact kind (a constant, a static, a type alias, a field, a variant, a `use` line, a macro definition, a body, an added item, a removed item). The `cfg` attribute can be on the item or on a parent: a module, a file module, an `impl`, a trait, a function, a block, a statement. An edit of only a comment stays free.
-9. Compares the compiled code in each checked configuration (design 35.4 and 35.5). Semilla builds the two trees of a step in each configuration of the list and compares the MIR of each body (level N0, after the map of the renames and the moves). No deeper normal form and no SMT check runs for a fact. A fact is `code equal` only if each of its bodies is equal in each checked configuration. If the bodies are equal in only some configurations, the fact is `code different`, with a note: "note: the compiled code is equal in `dev`, `dev, all features`; different in `release`, `release, all features`". Semilla makes no promise for a configuration that is not in the list. A profile other than `dev` and `release` (a custom profile, or profile settings from outside the repository) is not a checked configuration. A compiler flag that is not a `cfg` condition (for example the overflow checks) follows the profile. A condition at a place in a file is covered if one checked compile unit that reads the file makes it true and one makes it false. The values come from the compiler, so a flag in `rustflags` or a `cargo:rustc-cfg` line of a build script counts. No name has a special rule: `test` is not covered in a file under `tests/`. A changed body that uses a condition that is not covered (`cfg!`, a `cfg` attribute, `option_env!`, an item under `cfg`, a macro or an attribute that Semilla cannot see into) gets a note under the fact: "note: this body uses `cfg!(unix)`, which Semilla did not check (`shop_core::percent`)". The note asks for no reason. An equal compare that uses more than one covered condition needs each joint state of the conditions (batch 5t). If a state is missing, Semilla adds a configuration with that state, builds it, and does each check of the step again (batch 5u). The limit is 4 added feature selections for one step. An added configuration is equal to a listed one, and a step that breaks its build is rejected. The header of each reviewer output shows it with a mark: "`dev, features cb58` (added for a joint state)". If a state is still missing, the note of the fact names the state and the `feature-sets` entry that adds it. The key `feature-sets` stays as the manual way. Code that no checked configuration compiles gives `no compare` with the cause, and an edit in such code gets the spotlight "inactive code" and needs a reason. The rule of the rival impl (a method call that a different configuration can bind to a different impl) gives no output.
+1. Checks the tree intent file against the two syntax trees: each statement must be true, and
+   the statements must map each changed node. The result is `EQUAL`, or the step is rejected
+   with each false statement, each error of the file, and each changed node that no statement
+   maps (design 137, 144).
+2. Runs the build check: the two trees build in each checked configuration (design 83).
+3. Pairs the bodies of the two trees by the pairs of the file, and compares the compiled code
+   (MIR) of each pair in each checked configuration (design 140, 141).
+4. Gives each statement its judgment by the compiled code: the bodies with equal compiled code
+   and the bodies with a compiled difference. A compiled difference belongs to the statement
+   with a pair in its body. A difference with no such statement is indirect, with its cause in
+   the source, or with no cause in the source (design 141, 142).
+5. Runs the map check: each compiled difference has a statement or a cause (design 106.23).
+6. Compares the expanded code of each macro call of the two trees (design 118, 119):
+   `semilla expand --macros` prints each call whose expanded code differs.
+7. Compares the compiled code in each checked configuration (design 35.4 and 35.5). A result
+   holds only for the checked configurations, and each output names them. A changed body that
+   uses a condition that is not covered (`cfg!`, a `cfg` attribute, `option_env!`) gets a note.
+   An equal compare that uses more than one covered condition needs each joint state of the
+   conditions: Semilla adds a configuration with that state (at most 4 for one step). Code that
+   no checked configuration compiles has no compare, and the output names the option that
+   checks it.
 
 `semilla index` writes the index of the working tree to `.semilla/index.json`: the workspace graph, the items, and the MIR content hash of each body.
 
-For the change set, it also checks the group and subgroup rules, and it checks that the git note agrees with the step refs. The result is accepted or rejected, with the counts of the facts for each compare result, and the count of the facts with a spotlight. It has no score.
+For the change set, it also checks the group rules, and it checks that the git note agrees with the step refs. The result is accepted or rejected, with the counts of the statements. It has no score.
 
 ## Inspiration
 
@@ -198,17 +209,18 @@ Semilla takes ideas from these projects (design 17):
 - **Tools:** SemanticDiff, GitClear, semantic-review.
 - **Rust analysis:** Charon, Flowistry. **Equivalence:** equality saturation (`egg`), SymDiff, Alive2. **Version control:** Jujutsu, Pijul, Unison.
 
-Semilla adds the cover rule (each changed line is in a fact), proofs from the compiled code (MIR), and a crate flow explorer.
+Semilla adds the cover rule (each changed line is in a statement), proofs from the compiled code (MIR), and a crate flow explorer.
 
 ## Crates
 
 | Crate | Purpose |
 |---|---|
-| `semilla-core` | The data model: anchors, the rule table of ops, claims, steps, groups, reports, view types |
+| `semilla-core` | The data model: anchors, steps, groups, reports, view types |
 | `semilla-syntax` | The lossless parse (`ra_ap_syntax`), the entity tree from the source, anchors, the syntax diff, flow views, the workspace graph |
 | `semilla-mir` | The rustc driver: canonical MIR at each level, N3 inlining, N4 terms |
 | `semilla-normal` | Runs the driver on a workspace, and compares bodies (N0 to N4, with `egglog` for N4) |
-| `semilla-smt` | The equivalence of two versions of a body and the claims of an intent file, on the MIR, with Z3 |
+| `semilla-smt` | The equivalence of two versions of a body on the MIR, with Z3 |
+| `semilla-transform` | The tree intent file: its parse, its check against the two syntax trees, and its guide |
 | `semilla-verify` | The verifier (the trusted core) and the views |
 | `semilla-ui` | The local review UI |
 | `semilla` | The command line and the MCP server |

@@ -6,8 +6,8 @@ use semilla_core::report::{Fact, TagGroup};
 use semilla_core::{StepReport, text};
 
 use super::{
-    Block, SAME_LINE_AS, SHARE_MIN, Shared, command_key, entry_item, fact_lines, fit_line, full_text_command, id_list, in_order, is_spotlight_line,
-    is_state_line, rank, spotlight_runs,
+    Block, SAME_LINE_AS, SHARE_MIN, Shared, command_key, entry_item, fact_lines, fit_line, id_list, in_order, is_spotlight_line, is_state_line, rank,
+    spotlight_runs, step_text_command,
 };
 
 /// One fact line of the output: one fact, or equal facts with the count, the numbers, and the
@@ -99,7 +99,6 @@ impl<'s> FactList<'s> {
         let mut shared = Shared::new(&alone, self.names, step.step);
         shared.flow = step.flow.as_ref();
         shared.report = Some(step);
-        shared.after_commit = step.after_commit;
         shared.step = (!self.full).then_some(step.step);
         shared
     }
@@ -172,7 +171,7 @@ impl<'s> FactList<'s> {
             let agent = Self::place_of(step, fact).ok();
             // Design 55.3: the group of a fact in a step with tags is its first tag.
             let tag = step.tag_group(fact);
-            let own = full_text_command(&fact.id, step.step);
+            let own = step_text_command(step.step);
             let keys: Vec<String> = std::iter::once(&head)
                 .chain(full_lines.iter())
                 .map(|text| command_key(text, &own))
@@ -223,7 +222,7 @@ impl<'s> FactList<'s> {
     /// R71.1-2: a line below a fact (not a line of a block, not a spotlight line, at least
     /// `SHARE_MIN` characters) that two fact lines or more have shows one time, at the first
     /// fact line in the order of the output, with the numbers of the other facts. Each other fact
-    /// line names that fact. A full text (`semilla expand fN`) keeps each line.
+    /// line names that fact. A full text (`semilla expand --step S`) keeps each line.
     pub(super) fn share_lines(&mut self, output: &[usize]) {
         if self.full {
             return;
@@ -242,7 +241,7 @@ impl<'s> FactList<'s> {
         // (R76.1-1). Two facts with numbers of a different length cut one line at other places.
         let mut holders: BTreeMap<String, Vec<usize>> = BTreeMap::new();
         for index in output {
-            let own = full_text_command(shown[*index].ids[0], step.step);
+            let own = step_text_command(step.step);
             for (_, raw) in shown[*index].lines.iter().zip(&shown[*index].raws).filter(|(line, _)| shareable(line)) {
                 let list = holders.entry(command_key(raw, &own)).or_default();
                 if !list.contains(index) {
@@ -256,7 +255,7 @@ impl<'s> FactList<'s> {
             let others: Vec<&str> = list[1..].iter().flat_map(|index| shown[*index].ids.iter().copied()).collect();
             let kind = text.trim_start().split(": ").next().unwrap_or("").to_string();
             for (place, index) in list.iter().enumerate() {
-                let own = full_text_command(shown[*index].ids[0], step.step);
+                let own = step_text_command(step.step);
                 let entry = &mut shown[*index];
                 for (line, raw) in entry.lines.iter_mut().zip(&entry.raws) {
                     if command_key(raw, &own) == *text && shareable(line) {
@@ -288,7 +287,7 @@ impl<'s> FactList<'s> {
             for _ in &shown[*index].ids {
                 for comment in of_fact.next().unwrap_or_default() {
                     // R71.1-1: a comment text over the budget with no edit shows its first lines.
-                    let command = (!self.full).then(|| full_text_command(shown[*index].ids[0], step.step));
+                    let command = (!self.full).then(|| step_text_command(step.step));
                     comment_lines[*index].extend(comment.lines_with(command.as_deref()).into_iter().map(|line| format!("      {line}")));
                     no_edit |= comment.state == semilla_core::report::CommentState::NoEdit;
                 }
@@ -313,12 +312,8 @@ impl<'s> FactList<'s> {
         // above compares the full lines, so a cut never makes two different facts look equal.
         // Design 54.7: the cut applies only to a list of places. A fact line and the lines below
         // it show the full text.
-        let fit = |line: String, id: &str| {
-            if names {
-                line
-            } else {
-                fit_line(&line, &full_text_command(id, step.step))
-            }
+        let fit = |line: String| {
+            if names { line } else { fit_line(&line, &step_text_command(step.step)) }
         };
         for (line, comment_lines) in self.shown.into_iter().zip(comment_lines) {
             let mut block = String::new();
@@ -336,7 +331,7 @@ impl<'s> FactList<'s> {
                         id_list(&line.ids[1..])
                     ),
                 );
-                put(out, &fit(format!("      places: {}", line.places.join(", ")), line.ids[0]));
+                put(out, &fit(format!("      places: {}", line.places.join(", "))));
             }
             for text in &line.lines {
                 put(out, text);

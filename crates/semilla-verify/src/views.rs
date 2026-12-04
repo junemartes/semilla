@@ -725,8 +725,6 @@ struct Shared<'a> {
     /// The control flow graph diff of the step (design 60). With it, the `control flow:` lines
     /// replace the `branches:` line of each fact.
     flow: Option<&'a semilla_core::report::FlowReport>,
-    /// The step of a tag after the commit (design 62).
-    after_commit: bool,
     /// The index of the step, for the command of a text over the budget (R71.1-1). `None`: the
     /// output shows each text in full.
     step: Option<usize>,
@@ -769,7 +767,7 @@ impl<'a> Shared<'a> {
     fn body_text(fact: &semilla_core::report::Fact, names: bool, step: usize) -> String {
         format!(
             "{}{}",
-            body_list(&fact.affected, names, &full_text_command(&fact.id, step)),
+            body_list(&fact.affected, names, &step_text_command(step)),
             fact.other_edits_text()
         )
     }
@@ -824,7 +822,7 @@ fn fact_lines(fact: &semilla_core::report::Fact, shared: &Shared, names: bool) -
 }
 
 /// The command that shows each text of a fact in full (R71.1-1).
-pub use semilla_core::budget::full_text_command;
+pub use semilla_core::budget::step_text_command;
 
 /// The words of a line of a fact that name its full-text command (R76.1-1). The merge of
 /// equal facts (design 38.1) and the lines shown one time (R71.1-2) compare the lines with
@@ -993,25 +991,6 @@ pub fn agent_lines(step: &StepReport, limit: Option<usize>, below: &impl Fn(usiz
     lines
 }
 
-/// [R92.5-1] The line "not stated" of each entry of a step, with the number of the entry: for an
-/// output with no list of the entries (`semilla fact`, a tag after the commit), so that no value
-/// of the gap list is lost (design 92).
-#[must_use]
-pub fn not_stated_lines(step: &StepReport) -> Vec<String> {
-    // [R102.7-1] A step with the states of design 102: the remaining diff in place of the lines
-    // "not stated".
-    if step.has_states() {
-        return semilla_core::explain::remaining_lines(step, Some(REMAINING_LIMIT), &remaining_command(step.step))
-            .into_iter()
-            .map(|line| format!("  {line}"))
-            .collect();
-    }
-    step.output_order()
-        .into_iter()
-        .filter_map(|fact| step.not_stated_line(fact).map(|line| format!("  {}: {line}", fact.id)))
-        .collect()
-}
-
 /// [R102.7-1] The most lines of the remaining diff in a short output: the cut names the command
 /// of the full remaining diff.
 pub const REMAINING_LIMIT: usize = 40;
@@ -1027,25 +1006,6 @@ pub fn remaining_command(step: usize) -> String {
 #[must_use]
 pub fn text_report_with(steps: &[StepReport], short_failures: bool) -> String {
     text_report_lists(steps, short_failures, false, false)
-}
-
-/// The full text of one fact of a step (R71.1-1, the command `semilla expand fN`): the fact
-/// line, each line below it, and its comments, with each text in full (no budget). `None` if
-/// the step has no fact with the number.
-#[must_use]
-pub fn fact_full_text(step: &StepReport, id: &str) -> Option<String> {
-    let fact = step.facts.iter().find(|fact| fact.id == id)?;
-    let mut one = step.clone();
-    one.facts = vec![fact.clone()];
-    one.agent_facts.clear();
-    one.tags.clear();
-    let mut noted = true;
-    let (first, rest) = fact_list(&one, true, &mut noted, true);
-    let mut out = first;
-    for block in rest {
-        out.push_str(&block.text);
-    }
-    Some(out)
 }
 
 /// The full text of one step (R76.1-1, the command `semilla expand --step S`): each line of the

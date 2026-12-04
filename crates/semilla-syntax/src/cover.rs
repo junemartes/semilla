@@ -66,14 +66,6 @@ pub struct Shape {
     pub items: Vec<ModuleItem>,
 }
 
-/// The tokens and the plain comments of a file, in source order. A file with a syntax error
-/// gives the tokens of the tree that the parser makes: each character of the file that is not
-/// white space is in a token.
-#[must_use]
-pub fn line_tokens(text: &str, edition: Edition) -> Vec<LineToken> {
-    shape(text, edition).tokens
-}
-
 /// The tokens and the module items of a file.
 #[must_use]
 pub fn shape(text: &str, edition: Edition) -> Shape {
@@ -215,52 +207,6 @@ fn class(token: &SyntaxToken) -> (TokenClass, bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn each_token_has_its_line_and_its_class() {
-        let text = "//! Top.\n#![allow(unused)]\n// A note.\n/// Doc.\n#[inline]\npub(crate) fn f(a: u8,) {\n    g(a);;\n}\n";
-        let tokens = line_tokens(text, Edition::Edition2021);
-        let find = |text: &str| tokens.iter().find(|token| token.text == text).unwrap_or_else(|| panic!("{text}"));
-        assert!(find("//! Top.").top && find("//! Top.").class == TokenClass::Doc);
-        assert!(find("allow").top && find("allow").class == TokenClass::Attribute);
-        assert_eq!((find("// A note.").class, find("// A note.").start), (TokenClass::Comment, (3, 0)));
-        assert!(!find("/// Doc.").top && find("/// Doc.").class == TokenClass::Doc);
-        assert!(!find("inline").top && find("inline").class == TokenClass::Attribute);
-        assert_eq!(find("crate").class, TokenClass::Visibility);
-        assert_eq!((find("fn").class, find("fn").start), (TokenClass::Code, (6, 11)));
-        // The comma before `)` and the second `;` have no meaning (E1, E3).
-        assert_eq!(
-            tokens
-                .iter()
-                .filter(|token| token.void)
-                .map(|token| token.text.as_str())
-                .collect::<Vec<_>>(),
-            [",", ";"]
-        );
-        // Negative: the `;` of the statement has a meaning.
-        assert_eq!(tokens.iter().filter(|token| token.text == ";" && !token.void).count(), 1);
-    }
-
-    #[test]
-    fn a_token_of_many_lines_has_its_last_line() {
-        let tokens = line_tokens("const A: &str = \"a\r\nb\";\r\n/* c\n d */\n", Edition::Edition2021);
-        let literal = tokens.iter().find(|token| token.text.starts_with('"')).unwrap();
-        assert_eq!((literal.text.as_str(), literal.start.0, literal.end_line), ("\"a\nb\"", 1, 2));
-        let comment = tokens.iter().find(|token| token.class == TokenClass::Comment).unwrap();
-        assert_eq!((comment.text.as_str(), comment.start.0, comment.end_line), ("/* c d */", 3, 4));
-    }
-
-    #[test]
-    fn a_doc_comment_in_a_token_tree_is_code_and_a_doc_attribute_with_a_text_is_docs() {
-        let text = "macro_rules! m {\n    () => {\n        /// In a macro.\n        fn f() {}\n    };\n}\n#[doc = \"Text.\"]\n#[doc(hidden)]\n/// Of an item.\nfn g() {}\n";
-        let tokens = line_tokens(text, Edition::Edition2021);
-        let class_at = |line: usize| tokens.iter().find(|token| token.start.0 == line).map(|token| token.class).unwrap();
-        assert_eq!(class_at(3), TokenClass::Code);
-        assert_eq!(class_at(7), TokenClass::Doc);
-        // Negative: `#[doc(hidden)]` is an attribute, and a doc comment of an item is docs.
-        assert_eq!(class_at(8), TokenClass::Attribute);
-        assert_eq!(class_at(9), TokenClass::Doc);
-    }
 
     #[test]
     fn a_file_gives_its_module_items() {

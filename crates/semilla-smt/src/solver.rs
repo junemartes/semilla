@@ -157,20 +157,6 @@ impl Solver {
         })
     }
 
-    /// Sets the safety time limit of one query.
-    #[must_use]
-    pub fn with_timeout(mut self, timeout: Duration) -> Solver {
-        self.timeout = Timeout::new(timeout);
-        self
-    }
-
-    /// [R77.2-1] Sets the most solver steps of one query.
-    #[must_use]
-    pub fn with_steps(mut self, steps: NonZeroU64) -> Solver {
-        self.steps = steps;
-        self
-    }
-
     /// The most solver steps of one query.
     pub fn steps(&self) -> NonZeroU64 {
         self.steps
