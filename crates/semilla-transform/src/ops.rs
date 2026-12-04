@@ -383,48 +383,48 @@ impl Eval<'_> {
         if !spans.iter().any(|(_, _, name)| name.starts_with("..") && bound(name).is_none()) {
             return Ok((parts, false));
         }
-        let text = |keep: bool| -> String {
+        // A hole is a run `$..KEEPk` in the probe (`Some(false)`), its old text between two marks
+        // (`Some(true)`), or its old text (`None`).
+        let text = |hole: Option<bool>| -> String {
             parts
                 .iter()
                 .scan(0, |k, part| {
-                    Some(match part {
-                        Part::Text(text) => text.clone(),
-                        Part::Old(..) if keep => {
+                    Some(match (part, hole) {
+                        (Part::Text(text), _) => text.clone(),
+                        (Part::Old(..), Some(false)) => {
                             *k += 1;
                             format!(" $..{KEEP}{} ", *k - 1)
                         }
-                        Part::Old(start, end) | Part::Copy(start, end) | Part::Export(start, end) => src.tokens.text[*start..*end].to_string(),
-                        Part::Import(_) => String::new(),
+                        (Part::Old(start, end), Some(true)) => {
+                            *k += 1;
+                            let mark = crate::pattern::MARK;
+                            format!(" $..{mark}{0}a {1} $..{mark}{0}b ", *k - 1, &src.tokens.text[*start..*end])
+                        }
+                        (Part::Old(start, end) | Part::Copy(start, end) | Part::Export(start, end), _) => src.tokens.text[*start..*end].to_string(),
+                        (Part::Import(_), _) => String::new(),
                     })
                 })
                 .collect()
         };
         let olds: Vec<&Part> = parts.iter().filter(|part| matches!(part, Part::Old(..))).collect();
-        let probe = Block {
-            text: text(true),
+        let block = |hole: Option<bool>| Block {
+            text: text(hole),
             line: new.line,
         };
-        // The text of a hole can change by an inner statement: when the text with the old code
-        // of each hole fits no site, the site is the one where the probe with a run for each
-        // hole fits.
-        let (nsrc, found) = self
-            .read_new(
-                place,
-                &Block {
-                    text: text(false),
-                    line: new.line,
-                },
-            )
-            .or_else(|error| {
-                if olds.is_empty() {
-                    Err(error)
-                } else {
-                    self.read_new(place, &probe).map_err(|_| error)
-                }
-            })?;
+        // The new code of a run `…` next to a hole ends at the image of the hole: where the text
+        // with the old code of each hole fits, the marks around that code give the new range of
+        // each hole. The text of a hole can change by an inner statement: when the text with the
+        // old code of each hole fits no site, the site is the one where the probe with a run for
+        // each hole fits.
+        let plain = self.read_new(place, &block(None));
+        let (marked, (nsrc, found)) = match plain {
+            Ok(found) => (true, found),
+            Err(error) if olds.is_empty() => return Err(error),
+            Err(error) => (false, self.read_new(place, &block(Some(false))).map_err(|_| error)?),
+        };
         let ((start, _), _) = Eval::elem_bytes(nsrc, &found, false);
         let end = nsrc.tokens.bytes(found.lo, found.hi).1;
-        let kept = self.kept_holes(place, &probe, (&found, olds.len()));
+        let kept = self.kept_holes(place, &block(Some(marked)), (&found, olds.len()));
         Ok((Eval::with_holes((nsrc, start, end), &olds, &kept.unwrap_or_default()), true))
     }
 
@@ -445,14 +445,26 @@ impl Eval<'_> {
     }
 
     /// The new byte ranges of the holes of a NEW text with a run `…`: the pattern `block` has a
-    /// run `$..KEEPk` for hole `k`, and it must fit at the site `found` of the plain text. `None`
-    /// when it does not fit there.
+    /// run `$..KEEPk` for hole `k`, or the old code of hole `k` between the marks `MARKka` and
+    /// `MARKkb`, and it must fit at the site `found`. `None` when it does not fit there.
     fn kept_holes(&self, place: &Place, block: &Block, (found, count): (&Site, usize)) -> Option<Vec<(usize, usize)>> {
         let (nsrc, again) = self.read_new(place, block).ok()?;
-        let runs: Vec<(usize, &crate::pattern::Bind)> = (0..count)
-            .map(|k| again.binds.iter().find(|bind| bind.name == format!("{KEEP}{k}")).map(|bind| (k, bind)))
+        let bind = |name: String| again.binds.iter().find(|bind| bind.name == name);
+        let mark = crate::pattern::MARK;
+        let runs: Vec<Bind> = (0..count)
+            .map(
+                |k| match (bind(format!("{KEEP}{k}")), bind(format!("{mark}{k}a")), bind(format!("{mark}{k}b"))) {
+                    (Some(run), _, _) => Some(run.clone()),
+                    (None, Some(a), Some(b)) => Some(Bind {
+                        name: a.name.clone(),
+                        lo: a.lo,
+                        hi: b.lo,
+                    }),
+                    _ => None,
+                },
+            )
             .collect::<Option<_>>()?;
-        (again.lo == found.lo && again.hi == found.hi).then(|| runs.iter().map(|(_, bind)| Eval::hole_bytes(nsrc, &again, bind)).collect())
+        (again.lo == found.lo && again.hi == found.hi).then(|| runs.iter().map(|bind| Eval::hole_bytes(nsrc, &again, bind)).collect())
     }
 
     /// The one site of the new tree where a pattern fits, with the source of the new file.

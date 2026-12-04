@@ -107,8 +107,8 @@ impl Eval<'_> {
     }
 
     /// True if the new list element before the site (for `after`) or after it (for
-    /// `before`) has the key of the anchor: of two equal new nodes (a second `let src = …;`),
-    /// the anchor names the one next to it.
+    /// `before`) has the key of the anchor: of two new nodes that the pattern fits (a second
+    /// `let src = …;`), the anchor names the one next to it.
     fn next_to_anchor(&self, anchor: &Anchor, ctx: &[Place], found: &Found) -> bool {
         let Some(crate::neighbors::Claim {
             want: crate::neighbors::Want::Next(after, key),
@@ -120,7 +120,9 @@ impl Eval<'_> {
         let Some((new, _)) = self.src(&ctx[found.place], Side::New) else {
             return false;
         };
-        new.neighbors_in_list(found.site.lo, found.site.hi)
+        // A site that ends before the `;` of its statement (`let y = …`) is that statement.
+        let lo = new.snap_start(found.site.lo, found.site.hi);
+        new.neighbors_in_list(lo, new.snap_end(lo, found.site.hi))
             .is_some_and(|(prev, next, _)| if after { prev == Some(key) } else { next == Some(key) })
     }
 

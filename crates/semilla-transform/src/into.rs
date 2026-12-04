@@ -284,6 +284,7 @@ impl Eval<'_> {
             new_parses: false,
             imports: &imports,
             placed: &std::collections::BTreeMap::new(),
+            blames: &std::collections::BTreeMap::new(),
             parents: &self.parents,
             places: false,
         }

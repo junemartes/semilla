@@ -19,6 +19,10 @@
 use crate::lex::Class;
 use crate::source::{HoleKind, Source};
 
+/// The name prefix of a run that the tool writes into a pattern to mark a point: it binds no
+/// token and records its place.
+pub(crate) const MARK: &str = "semilla_mark";
+
 /// One element of a pattern.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Elem {
@@ -333,6 +337,7 @@ impl<'a> Matcher<'a> {
                     .or_else(|| self.trailing(k, (text.as_str(), at), binds))
             }
             Elem::Hole(name, kind) => self.bind(k, at, binds, (name, self.src.hole_ends(at, *kind, self.limit))),
+            Elem::Run(name) if name.starts_with(MARK) => self.bind(k, at, binds, (name, vec![at])),
             Elem::Run(name) if self.free[k + 1] => self.bind_run(k, at, binds, name),
             Elem::Run(name) => self.bind(k, at, binds, (name, self.run_ends_of(k, at, name))),
         }
@@ -415,14 +420,17 @@ impl<'a> Matcher<'a> {
                 .filter(|end| self.has_comments(self.src.lead(start), self.src.tokens.bytes(lo, *end).1));
         }
         let end = self.src.snap_end(start, hi);
-        let open = [self.elems.first(), self.elems.last()]
-            .into_iter()
-            .flatten()
-            .any(|elem| matches!(elem, Elem::Run(name) if name.starts_with("..")));
+        let open = [
+            self.elems.iter().find(|elem| !elem.is_mark()),
+            self.elems.iter().rev().find(|elem| !elem.is_mark()),
+        ]
+        .into_iter()
+        .flatten()
+        .any(|elem| matches!(elem, Elem::Run(name) if name.starts_with("..")));
         let elem = || self.src.list_of(start, end).is_some();
         let whole = || elem() || (self.accept == Accept::Node && self.src.is_one_node(lo, hi));
         let shape = if open {
-            whole()
+            whole() && !self.src.chain_part(lo, hi)
         } else if self.pattern.stmt || self.accept == Accept::Elem {
             self.src.list_of(start, end).is_some()
         } else {
@@ -461,7 +469,7 @@ impl<'a> Matcher<'a> {
     /// of `if x { $..b } $..c`, or after it.
     fn run_ends_of(&self, k: usize, at: usize, name: &str) -> Vec<usize> {
         let mut ends = self.run_ends(at);
-        if k == 0 || k + 1 != self.elems.len() {
+        if k == 0 || !self.elems[k + 1..].iter().all(Elem::is_mark) {
             return ends;
         }
         if name.starts_with("..") {
@@ -488,6 +496,10 @@ impl<'a> Matcher<'a> {
 }
 
 impl Elem {
+    fn is_mark(&self) -> bool {
+        matches!(self, Elem::Run(name) if name.starts_with(MARK))
+    }
+
     pub(crate) fn show(&self) -> String {
         match self {
             Elem::Tok(text) => format!("`{text}`"),

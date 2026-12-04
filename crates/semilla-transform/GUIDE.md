@@ -56,7 +56,7 @@ step "Why the change is made." {                 // a step holds statements for 
     move { let s = 0; for … } => { sum(v) } to fn sum in impl { S } after { fn a … } { inner }  // extract (also `in file "P"`)
     inline fn sum in file "src/a.rs" into { sum(v) } { inner }   // the body of old fn sum at the call
     inline let a                                 // `let a = E; f(a);` becomes `f(E);` (one use)
-    move { E } => { a } to let a before { S } { inner }  // the reverse: each site of E becomes `a`; the `let` goes before S (default: before the statement of the sites)
+    move { E } => { a } to let a before { S } { inner }  // the reverse: each site of E becomes `a`; the `let` goes before S (default: before the statement of the sites); one site: `move { s($a) } => { s(a) } to let a`
     rename old_name => new_name   rename fn x => y   // each name token; with a kind: the tokens that can name it (not a local)
     text "20 bits" => "26 bits"     // a part of each comment, doc, string literal; "\n" is a line end; "a.\n" => "b.\n" fits a line end
     doc fn level   doc variant A   doc field f   doc file "P"   // the doc lines (`//!` of a file) as in the new tree
@@ -114,7 +114,7 @@ file "run.sh" mode   // the mode changes: the executable bit, a file that become
   its visibility (`pub(crate) fn a …`). A fit as an element and a fit as a node of one kind are two sites. A hole
   that occurs two times binds equal text: `g($x, $x)` fits `g(c, c)`, not `g(a, b)`.
 - A pattern that ends with `;` fits only whole statements or items. An end `…` is not empty; an end
-  `$..x` takes up to a list element end. A token fits a whole token only (not the `&` of `&&`).
+  `$..x` takes up to a list element end. A token fits a whole token only (not the `&` of `&&`). `a && …` fits the whole `&&` chain.
 - An end `,` of a list never counts, except in a macro input and in a tuple of one element.
 - In OLD, write `$$` for a `$` of a macro. In `add`, each `$` is text except `$..`.
 
