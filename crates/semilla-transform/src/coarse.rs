@@ -17,6 +17,7 @@ use crate::check::Report;
 use crate::files::{Files, Outcome};
 use crate::intent::{Entry, Parser};
 use crate::pairs::{At, Coarse, Pairs};
+use crate::shown::Shown as _;
 use crate::trace::Build;
 
 /// The two trees and the text of an intent file.
@@ -92,7 +93,7 @@ impl Checker<'_> {
             coarse: &messages,
         }
         .text();
-        checked.text = text;
+        checked.text = text.block();
         checked.accepted = false;
         checked.applies = budget.applies.get();
         checked
@@ -125,7 +126,7 @@ impl Checker<'_> {
         let pairs = Pairs::build(map, (&outcome.renames, &outcome.file_moves));
         let (pairs, part) = if equal { (Some(pairs), None) } else { (None, Some(pairs)) };
         let checked = Checked {
-            text,
+            text: text.block(),
             accepted: equal,
             pairs,
             part,
@@ -179,6 +180,7 @@ impl Checker<'_> {
                 })
                 .map(|(path, text)| (path.clone(), text.clone()))
                 .collect(),
+            modes: BTreeMap::new(),
         };
         (keep(&self.old.texts, true), keep(&self.new.texts, false))
     }

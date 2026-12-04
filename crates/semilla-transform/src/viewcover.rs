@@ -26,6 +26,7 @@ use crate::pairlines::{LineKind, PairLines};
 use crate::pairlist::{Frame, Pair, Place};
 use crate::pairs::Kind as PairKind;
 use crate::review::Review;
+use crate::shown::Shown as _;
 use crate::viewplan::Plan;
 
 /// A line of one side: true for the old side, the file, and the number from 1.
@@ -65,6 +66,10 @@ impl ViewLines {
     /// before it name each missing and each extra line.
     #[must_use]
     pub fn text(&self) -> String {
+        self.plain().block()
+    }
+
+    fn plain(&self) -> String {
         let mut out = String::new();
         let side = |old: bool| if old { "old" } else { "new" };
         for line in &self.missing {

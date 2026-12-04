@@ -7,6 +7,7 @@
 use semilla_syntax::rs::string_value;
 
 use crate::lex::Class;
+use crate::shown::Shown as _;
 use crate::source::Source;
 
 /// The raw text inside a pair of braces of the intent file, and its first line.
@@ -148,6 +149,8 @@ pub(crate) enum Op {
     },
     /// A file that is not Rust and that changed.
     ChangeFile(String),
+    /// A file whose mode changes: `file "P" mode`.
+    ModeFile(String),
     /// A module file that becomes an inline module: `file "P" => mod NAME { inner }`.
     FileToModule {
         file: String,
@@ -383,6 +386,11 @@ impl Parser {
             .ok_or_else(|| format!("a string \"…\" expected, found {}", self.found(i)))
     }
 
+    /// A path: a string in the canonical form of the paths of the trees.
+    fn path(&self, i: usize) -> Parsed<String> {
+        self.string(i).map(|(path, next)| (path.line(), next))
+    }
+
     fn name(&self, i: usize) -> Parsed<String> {
         match self.src.tokens.toks.get(i) {
             Some(tok) if tok.class != Class::Punct => Ok((tok.text.clone(), i + 1)),
@@ -458,6 +466,7 @@ impl Parser {
             "mod" if self.arrow(i + 2).is_ok() => self.module_to_file(i),
             "step" => {
                 let (text, next) = self.string(i + 1)?;
+                let text = text.line();
                 let (body, end) = self.body(next)?;
                 Ok((Entry::Step { text, body }, end))
             }
@@ -469,14 +478,18 @@ impl Parser {
     fn file(&mut self, i: usize) -> Parsed<Entry> {
         let line = self.line(i);
         let (paths, next) = self.paths(i)?;
-        if self.is(next, "changed") {
+        if self.is(next, "changed") || self.is(next, "mode") {
+            let changed = self.is(next, "changed");
             let [path] = paths.as_slice() else {
-                return Err("`file \"PATH\" changed` takes one file".to_string());
+                return Err(format!("`file \"PATH\" {}` takes one file", if changed { "changed" } else { "mode" }));
             };
             let id = self.next_id;
             self.next_id += 1;
-            let op = Op::ChangeFile(path.clone());
-            let word = "file changed".to_string();
+            let (op, word) = if changed {
+                (Op::ChangeFile(path.clone()), "file changed".to_string())
+            } else {
+                (Op::ModeFile(path.clone()), "file mode".to_string())
+            };
             let span = self.span(i, next + 1);
             return Ok((Entry::Stmt(Stmt { id, line, word, op, span }), next + 1));
         }
@@ -503,7 +516,7 @@ impl Parser {
             });
             return self.numbered(i, id, parsed);
         }
-        let parsed = self.string(after).and_then(|(to, next)| {
+        let parsed = self.path(after).and_then(|(to, next)| {
             if self.is(next, "changed") {
                 return Ok((to, true, Vec::new(), next + 1));
             }
@@ -526,7 +539,7 @@ impl Parser {
         self.next_id += 1;
         let parsed = self.name(i + 1).and_then(|(module, next)| {
             let after = self.word(self.arrow(next)?, "file")?;
-            let (file, next) = self.string(after)?;
+            let (file, next) = self.path(after)?;
             let (inner, end) = self.inner(next)?;
             Ok((Op::ModuleToFile { module, file, inner }, end))
         });
@@ -548,7 +561,7 @@ impl Parser {
 
     /// One or more paths: `"a.rs", "b.rs"`.
     fn paths(&self, i: usize) -> Parsed<Vec<String>> {
-        let (first, next) = self.string(i)?;
+        let (first, next) = self.path(i)?;
         if !self.is(next, ",") {
             return Ok((vec![first], next));
         }
@@ -603,7 +616,7 @@ impl Parser {
                 let (name, next) = self.name(i + 1)?;
                 self.within(ScopeName::plain(kind, &name), (i, next))
             }
-            Some("file") => self.string(i + 1).map(|(path, end)| (ScopeName::plain("file", &path), end)),
+            Some("file") => self.path(i + 1).map(|(path, end)| (ScopeName::plain("file", &path), end)),
             _ => self.scoped(i),
         }
     }
@@ -611,7 +624,7 @@ impl Parser {
     /// One scope after an `in`: `file "P"` or a target.
     fn outer(&self, i: usize) -> Parsed<ScopeName> {
         if self.is(i, "file") {
-            self.string(i + 1).map(|(path, end)| (ScopeName::plain("file", &path), end))
+            self.path(i + 1).map(|(path, end)| (ScopeName::plain("file", &path), end))
         } else {
             self.target(i)
         }
@@ -681,7 +694,7 @@ impl Parser {
         match word {
             "replace" if !self.is(i, "{") => self.scoped(i).map(|(name, end)| (Op::ReplaceItem(name), end)),
             "replace" | "rewrite" => self.pair(i, word),
-            "remove" if self.is(i, "file") => self.string(i + 1).map(|(path, end)| (Op::RemoveFile(path), end)),
+            "remove" if self.is(i, "file") => self.path(i + 1).map(|(path, end)| (Op::RemoveFile(path), end)),
             "remove" if self.is(i, "{") => self.block(i).map(|(old, end)| (Op::Remove(old), end)),
             "remove" => self.scoped(i).map(|(name, end)| (Op::RemoveItem(name), end)),
             "add" if self.is(i, "file") => self.add_file(i + 1),
@@ -738,8 +751,8 @@ impl Parser {
                 Ok((Op::Text { from, to }, end))
             }
             "folder" => {
-                let (from, next) = self.string(i)?;
-                let (to, end) = self.string(self.arrow(next)?)?;
+                let (from, next) = self.path(i)?;
+                let (to, end) = self.path(self.arrow(next)?)?;
                 Ok((Op::MoveFolder { from, to }, end))
             }
             "rename" => {
@@ -809,7 +822,7 @@ impl Parser {
     }
 
     fn add_file(&mut self, i: usize) -> Parsed<Op> {
-        let (path, next) = self.string(i)?;
+        let (path, next) = self.path(i)?;
         let (body, end) = if self.is(next, "{") {
             self.body(next).map(|(body, end)| (Some(body), end))?
         } else {
@@ -847,7 +860,7 @@ impl Parser {
         }
         let next = self.word(next, "to")?;
         let (file, next) = if self.is(next, "file") {
-            self.string(next + 1).map(|(path, end)| (Some(path), end))?
+            self.path(next + 1).map(|(path, end)| (Some(path), end))?
         } else {
             (None, next)
         };

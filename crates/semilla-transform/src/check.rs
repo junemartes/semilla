@@ -221,6 +221,12 @@ impl Report<'_> {
             let _ = writeln!(out, "ERROR {error}");
         });
         let differ = self.paths().into_iter().filter(|path| self.file_line(path, &mut out)).count();
+        if differ > 0 && !self.outcome.errors.is_empty() {
+            let _ = writeln!(
+                out,
+                "the result is not complete: an error of the intent file leaves out the statement at its line, so no other statement is false because the result does not parse"
+            );
+        }
         let equal = false_count == 0 && differ == 0 && self.outcome.errors.is_empty();
         let verdict = match (equal, self.coarse.is_empty()) {
             (false, _) => "NOT EQUAL",
@@ -280,7 +286,7 @@ impl Report<'_> {
 
     fn file_line(&self, path: &str, out: &mut String) -> bool {
         let (result, new) = (self.outcome.files.texts.get(path), self.new.texts.get(path));
-        let diff = FileDiff::of(path, result, new);
+        let diff = FileDiff::of(path, result, new).or_else(|| self.outcome.files.mode_diff(self.new, path));
         if let Some(diff) = &diff {
             let sources = match (result, new) {
                 (Some(result), Some(new)) if FileDiff::is_rust(path) => {

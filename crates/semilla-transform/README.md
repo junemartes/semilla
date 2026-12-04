@@ -1131,3 +1131,48 @@ Worse, or lost:
   a new twin with an equal visibility is no site of a `remove` or a `replace`, as an equal
   visibility of the new tree is no site of an `add` (part 18). So `remove { pub }` with no scope
   names the one visibility that goes away. When each site stays, the answer names the sites.
+
+## Part 20
+
+- **No text of the trees or of the intent file starts an output line or hides text**
+  (`shown.rs`). A path, a name, a piece of code in a one-line label, and the sentence of a step
+  print each control character as its escape, in the form of a string of the intent file (`\n`,
+  `\t`, `\u{1b}`). A block of code that prints as lines keeps its line breaks and its tabs, with
+  the prefix of the view on each line; each other control character prints as its escape. A
+  character that changes the direction of the text counts as a control character. The rules
+  apply at two places: a path has one canonical form, its escaped form, in the loader of the
+  trees and in each path of the intent file (so `add file "docs/a\nb.md"` names the file whose
+  name holds a line break); and each output text (`check`, `pairs`, `review`, the frame,
+  `lines`, `inventory`) escapes the control characters of a block when it leaves the library.
+  A step sentence and the FROM text of `text` and `comment` in a message print as one line.
+- **The docs and the attributes of an element in the input of a macro belong to it.** In a
+  token tree, a site that does not start with an attribute or a doc comment, and after which a
+  `,`, a `;`, or the end of its group comes, starts at the run of outer attributes and outer
+  doc comments directly before it, as a list element of the syntax tree does (part 14). So
+  `remove { B }`, `move { B } to …`, and `add { B } before { C }` take the docs and the
+  attributes of `B` in a macro input, as they do outside one. An anchor on an element with
+  docs names the element with its docs. Not built: an added attribute between the docs and an
+  element in a macro input with no anchor (also false outside a macro: name the element with
+  `replace`).
+- **An error of the intent file blames no other statement.** An error leaves out the statement
+  at its line, so the result is not complete: a result that does not parse makes no other
+  statement false then, and the check says `the result is not complete: …`.
+- **The scope of an inner statement holds the plain comments above its site.** The plain
+  comments directly above a node belong to it, so a `move { s(); } to fn x { comment "Note."
+  => "" }` finds the comment above `s();`. A moved or a copied node whose comment unit a
+  statement removes or makes is `changed`, and the view prints that line.
+- **Old code held in new code that is no element is not removed.** An old element whose tokens
+  all have images, in order, in one new syntax node that no statement carries (a hole `$m`
+  that keeps a name of a `use` group in a path) is that node at a new place: the pair is
+  `moved` by the statement of the hole, as part 19 does with the two sides swapped. So
+  `rewrite { use std::collections::{$m, BTreeSet}; } => { use std::collections::$m; }` gives
+  `moved … use-leaf BTreeMap -> … BTreeMap by 1`, and a `replace` the same.
+- **The mode of a file** (`modes.rs`). A file is a plain file, an executable file, or a link
+  with its target. The loader reads the mode from the folder on disk (the executable bit; a
+  link that is no folder, with its target; a link to a folder is read as a folder). The result
+  tree has the mode of each old file; `file "P" mode` gives P the mode of the new tree and is
+  false when the mode does not change; `add file` takes a new file with its mode; `remove file`
+  and a file move take the mode with the file. A file whose mode differs in the result and in
+  the new tree differs: `file "P" DIFFERS: the mode differs: …: name it with `file "P" mode``.
+  The dogfood set writes its trees with `git archive` and `tar`, which keep the modes: each
+  row stays accepted, so no row has a mode difference with no statement.

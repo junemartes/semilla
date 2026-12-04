@@ -10,6 +10,7 @@ use crate::edits::{Compose, Composed, Edit, Placed};
 use crate::eval::{Eval, FileOp, Outcome as StmtOutcome, StmtResult, Trees};
 use crate::intent::{Entry, KINDS, Moved, Op, ScopeName, Stmt};
 use crate::scope::ItemScope;
+use crate::shown::Shown as _;
 use crate::source::Source;
 
 /// The text of each file of a folder by its relative path. The folders `.git` and `target`
@@ -17,6 +18,8 @@ use crate::source::Source;
 #[derive(Clone, Debug, Default)]
 pub struct Files {
     pub(crate) texts: BTreeMap<String, String>,
+    /// The mode of each file that is no plain file (see `modes.rs`).
+    pub(crate) modes: BTreeMap<String, crate::modes::Mode>,
 }
 
 impl Files {
@@ -34,7 +37,10 @@ impl Files {
     /// The files with the text of each file by its relative path.
     #[must_use]
     pub fn from_texts(texts: BTreeMap<String, String>) -> Files {
-        Files { texts }
+        Files {
+            texts: texts.into_iter().map(|(path, text)| (path.line(), text)).collect(),
+            modes: BTreeMap::new(),
+        }
     }
 
     fn walk(&mut self, root: &Path, dir: &Path) -> std::io::Result<()> {
@@ -50,8 +56,13 @@ impl Files {
                 self.walk(root, path)
             };
         }
-        let relative = path.strip_prefix(root).unwrap_or(path).to_string_lossy().replace('\\', "/");
+        // A path is in its canonical form: the form of a one-line place of an output, which an
+        // intent file writes with the escapes of a string.
+        let relative = path.strip_prefix(root).unwrap_or(path).to_string_lossy().replace('\\', "/").line();
         let text = String::from_utf8_lossy(&std::fs::read(path)?).into_owned();
+        if let Some(mode) = crate::modes::Mode::of(path)? {
+            self.modes.insert(relative.clone(), mode);
+        }
         self.texts.insert(relative, text);
         Ok(())
     }
@@ -126,6 +137,7 @@ impl Outcome {
             by_file,
             parents,
             places: false,
+            complete: self.errors.is_empty(),
         };
         let (state, _) = moves.settle(&(fails, BTreeMap::new(), BTreeMap::new()), 8);
         let rounds = Rounds { places: true, ..moves };
@@ -247,11 +259,14 @@ impl Outcome {
         match op {
             FileOp::Add(path) if !self.files.texts.contains_key(path) => {
                 self.files.texts.insert(path.clone(), new.texts[path].clone());
+                self.files.take_mode(new, path);
             }
             FileOp::Add(_) => {}
             FileOp::Remove(path) => {
                 self.files.texts.remove(path);
+                self.files.modes.remove(path);
             }
+            FileOp::Mode(path) => self.files.take_mode(new, path),
             FileOp::Change(path) => {
                 self.files.texts.insert(path.clone(), new.texts[path].clone());
             }
@@ -267,6 +282,7 @@ impl Outcome {
             .filter_map(|(from, to)| self.files.texts.remove(from).map(|text| (to, text)))
             .collect();
         self.files.texts.extend(texts.into_iter().map(|(to, text)| (to.clone(), text)));
+        self.files.rename_modes(renames);
     }
 }
 
@@ -280,6 +296,9 @@ struct Rounds<'a> {
     parents: &'a BTreeMap<usize, usize>,
     /// True when the place of each added node counts (see `Compose`).
     places: bool,
+    /// True when the intent file has no error. An error leaves out a statement, so the result
+    /// is not complete: a result that does not parse then blames no other statement.
+    complete: bool,
 }
 
 impl Rounds<'_> {
@@ -309,7 +328,7 @@ impl Rounds<'_> {
     fn compose(&self, path: &str, edits: &[Edit], (fails, imports, placed): &State) -> Composed {
         let old = &self.trees.old[path];
         let new_path = self.trees.renames.get(path).map_or(path, String::as_str);
-        let new_parses = self.trees.new.get(new_path).is_some_and(|src| src.errors.is_empty());
+        let new_parses = self.complete && self.trees.new.get(new_path).is_some_and(|src| src.errors.is_empty());
         Compose {
             old,
             new_parses,
@@ -346,6 +365,7 @@ impl Trees {
             item_renames: Vec::new(),
             old_files: old.texts.keys().cloned().collect(),
             new_files: new.texts.keys().cloned().collect(),
+            modes: (old.modes.clone(), new.modes.clone()),
             file_moves: BTreeMap::new(),
             folders: Vec::new(),
             removed_files: BTreeSet::new(),

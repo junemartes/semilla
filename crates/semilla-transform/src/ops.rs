@@ -73,6 +73,7 @@ impl Eval<'_> {
             }
             Op::Text { from, to } => self.text(id, (from, to), ctx),
             Op::ChangeFile(path) => self.change_file(path),
+            Op::ModeFile(path) => self.mode_file(path),
             Op::MoveFile { from, to, changed, inner } => self.move_file((from, to, *changed), inner),
             Op::MoveFolder { from, .. } => self.move_folder(id, from),
             Op::FileToModule { file, module, inner } => self.file_to_module(id, (file, module), inner),
@@ -287,10 +288,15 @@ impl Eval<'_> {
     /// The place of one site of the old tree, for inner statements.
     pub(crate) fn site_place(&self, place: &Place, site: &Site) -> Place {
         // A site that starts after the docs of its item holds them: an inner `doc` or `text`
-        // finds them.
+        // finds them. The plain comments directly above the site belong to its node, so an
+        // inner `comment` finds them too.
         let src = self.old_src(place);
+        let scope = Scope::of_range(src, src.docs_above(site.lo), site.hi);
         Place {
-            old: Scope::of_range(src, src.docs_above(site.lo), site.hi),
+            old: Scope {
+                outer: (src.lead(site.lo).min(scope.outer.0), scope.outer.1),
+                ..scope
+            },
             new: None,
             ..place.clone()
         }
