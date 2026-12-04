@@ -1,0 +1,164 @@
+note: R145-1: a module moves to the crate root with a new name, and its file goes with it: each item of the file is one item on the two sides, and the bodies have equal compiled code
+must_match: accepted: step 0
+must_match: map check: 0 compiled difference\(s\)
+exit: 0
+command: verify
+=== both Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+=== both .gitignore
+/.semilla/
+=== old src/lib.rs
+mod store;
+
+pub fn bill(prices: &[u32]) -> u32 {
+    store::checkout(prices) + 1
+}
+=== old src/store.rs
+mod cart;
+
+use self::cart::{first, line, total};
+
+pub fn checkout(prices: &[u32]) -> u32 {
+    let lines: Vec<_> = prices.iter().map(|p| line(*p)).collect();
+    total(&lines) + first(&lines)
+}
+=== old src/store/cart.rs
+pub struct Line {
+    pub price: u32,
+}
+
+pub fn total(lines: &[Line]) -> u32 {
+    lines.iter().map(|line| line.price).sum()
+}
+
+pub fn first(lines: &[Line]) -> u32 {
+    lines[0].price
+}
+
+pub fn line(price: u32) -> Line {
+    Line { price }
+}
+=== new src/lib.rs
+mod store;
+mod inner;
+
+pub fn bill(prices: &[u32]) -> u32 {
+    store::checkout(prices) + 1
+}
+=== new src/store.rs
+use crate::inner::{first, line, total};
+
+pub fn checkout(prices: &[u32]) -> u32 {
+    let lines: Vec<_> = prices.iter().map(|p| line(*p)).collect();
+    total(&lines) + first(&lines)
+}
+=== new src/inner.rs
+pub struct Line {
+    pub price: u32,
+}
+
+pub fn total(lines: &[Line]) -> u32 {
+    lines.iter().map(|line| line.price).sum()
+}
+
+pub fn first(lines: &[Line]) -> u32 {
+    lines[0].price
+}
+
+pub fn line(price: u32) -> Line {
+    Line { price }
+}
+=== new .semilla/intent/step.intent
+step "Move the module `store::cart` to the crate module `inner`." {
+    file "src/store.rs" {
+        move { mod cart; } to file "src/lib.rs" after { mod store; } {
+            rename cart => inner
+        }
+        replace { self::cart } => { crate::inner }
+    }
+    file "src/store/cart.rs" => "src/inner.rs" { }
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (<TIME>)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 4 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 1 (own tokens 1); groups 0; added 0; removed 0; moved 1; copied 0
+  changed lines by unit: moved 2, one to one 2; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  4 units move only with their file
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 2 files; 4 statements (file move 1, move 1, rename 1, replace 1); lines: new 0, removed 0, changed -2 +2, moved 1, copied 0
+flags: none
+
+contents:
+step "Move the module `store::cart` to the crate module `inner`."
+  [1] move { mod cart; } to file "src/lib.rs" after { mod store; }  (changed -1 +1, moved 1)
+    [2] rename cart => inner  (see [1])
+  [3] replace { self::cart } => { crate::inner }  (changed -1 +1)
+  [4] file "src/store/cart.rs" => "src/inner.rs" { }  (no own lines)
+
+step "Move the module `store::cart` to the crate module `inner`."
+  file "src/store.rs"
+    [1] move { mod cart; } to file "src/lib.rs" after { mod store; } {
+        by [1], [2]
+        moved src/store.rs:1 mod cart -> src/lib.rs:2 mod inner
+        -    1  mod cart;
+        +    2  mod inner;
+        [2] rename cart => inner
+            see [1]: src/lib.rs:2
+    [3] replace { self::cart } => { crate::inner }
+        src/store.rs:3 item `use self::cart: …` -> src/store.rs:1 item `use crate::inner: …`
+        -    3  use self::cart::{first, line, total};
+        +    1  use crate::inner::{first, line, total};
+  [4] file "src/store/cart.rs" => "src/inner.rs" { }
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 4 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 2 files; 4 statements (file move 1, move 1, rename 1, replace 1); lines: new 0, removed 0, changed -2 +2, moved 1, copied 0
+  flags: none
+  contents:
+  step "Move the module `store::cart` to the crate module `inner`."
+    [1] move { mod cart; } to file "src/lib.rs" after { mod store; }  (changed -1 +1, moved 1)
+      [2] rename cart => inner  (see [1])
+    [3] replace { self::cart } => { crate::inner }  (changed -1 +1)
+    [4] file "src/store/cart.rs" => "src/inner.rs" { }  (no own lines)
+  remaining diff: 0 hunk(s), 0 of 35 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] no body: no pair of the statement is in a body or holds one
+    [2] no body: no pair of the statement is in a body or holds one
+    [3] no body: no pair of the statement is in a body or holds one
+    [4] 3 bodies: 3 with equal compiled code, 0 with a compiled difference
+        equal: `shop::inner::first` (src/inner.rs:9): equivalent (proved by equal MIR)
+        equal: `shop::inner::line` (src/inner.rs:13): equivalent (proved by equal MIR)
+        equal: `shop::inner::total` (src/inner.rs:5): equivalent (proved by equal MIR)
+  map check: 0 compiled difference(s): 0 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+result: accepted · 1 step · 4 statements
+
+~ change set
+└─ ~ step 0 "Move the module `store::cart` to the crate module `inner`."
+   ├─ ~ [1] move { mod cart; } to file "src/lib.rs" after { mod store; } {   (no body: no pair of the statement is in a body or holds one)
+   │  └─ → moved src/store.rs:1-1 mod cart -> src/lib.rs:2-2 mod inner
+   ├─ ~ [2] rename cart => inner   (no body: no pair of the statement is in a body or holds one)
+   │  └─ → moved src/store.rs:1-1 mod cart -> src/lib.rs:2-2 mod inner
+   ├─ ~ [3] replace { self::cart } => { crate::inner }   (no body: no pair of the statement is in a body or holds one)
+   │  └─ ~ changed src/store.rs:3-3 item `use self::cart: …` -> src/store.rs:1-1 item `use crate::inner: …`
+   └─ ~ [4] file "src/store/cart.rs" => "src/inner.rs" { }   (3 bodies: 3 with equal compiled code, 0 with a compiled difference)
+      ├─ → moved src/store/cart.rs:1-3 struct Line -> src/inner.rs:1-3 struct Line
+      ├─ → moved src/store/cart.rs:5-7 fn total -> src/inner.rs:5-7 fn total
+      ├─ → moved src/store/cart.rs:9-11 fn first -> src/inner.rs:9-11 fn first
+      └─ → moved src/store/cart.rs:13-15 fn line -> src/inner.rs:13-15 fn line
+

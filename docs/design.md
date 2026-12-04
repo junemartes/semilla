@@ -17277,6 +17277,103 @@ intent file.
   syntax diff, the fact list and its categories, the identity plan, the renames, and the
   sites. A next part decides which part of the virtual step stays before it cuts the rest.
 
+## 145. Judgment part 1: names and identity under a tree step
+
+Date: 2026-12-04.
+
+**The defect.** The pairs of a tree intent file pair the old and the new bodies, but the compiled
+compare read only a renamed function as one item. A statement that gives a type, a field, a
+variant, a constant, a static, or a module a new name or a new path left the old name in the MIR
+text, the call targets, the generic arguments, the instance keys, the layout names, and the graph
+labels of each body that names the item. So a true mapping gave false compiled differences, and
+the callers of such a body got false indirect differences.
+
+### 145.1 The definitions as built
+
+1. [R145-1] **The name map of a step has each item kind.** A body is equal to its partner when the
+   two compiled texts differ only in names that the pairs of the intent file map
+   (`semilla_core::treedefs::TreeDefs`):
+   - The pair of a definition on one side is the smallest pair whose place on that side holds the
+     name of the definition. The name records of the compiler give the place of the name of each
+     definition (`Def::ident`) and its def path.
+   - The old and the new definitions of one pair, of one crate, and of one kind are one definition
+     when they have the same path. Of the others, a definition pairs with the next one of the same
+     name, else with the next one with no partner, in the order of their places.
+   - A definition whose path changes gives the entry `OLD → NEW` of the rename map of the
+     compare. A field has the form `TYPE.NAME` of a MIR text. The rename map reads an entry also
+     as the start of a longer path, so a method of a renamed type and an item of a moved module
+     follow it.
+   - The oracle puts these entries into the rename map of each compare of the step
+     (`NormalOracle::tree_def_renames`); an entry of the bodies (R140-1) wins over an entry of a
+     definition with the same old path. The verify core puts the same map into the renames of
+     the step, so the graphs, the instance lines, and the equal-MIR checks read it too.
+   - No rule reads a name from the text of the source.
+2. [R145-2] **A rename keeps the canonical form of a MIR text.** The driver sorts some lists of a
+   MIR text by the text of their entries: the fields of an aggregate (`HEAD fields {PATH: OP, …}`)
+   and the named arms of a `switchInt` on a discriminant. A new name of a member can change the
+   order, so a text that the rename map changes gets each such list sorted again
+   (`semilla_normal::sorted`). The table of the discriminant values of an enum is sorted by the
+   value, not by the path: the values of one enum are different, so the order does not depend
+   on the names.
+3. [R145-3] **The digest of the declaration of a type reads no name.** The body of a constant
+   names the declaration of each type of the workspace in its types by a digest. The digest
+   reads the `repr`, the discriminants, and the type of each field in the order of the
+   declaration. The bytes of a value do not depend on the names of the fields, and the name map
+   cannot read a name in a digest. The names of the fields are in the layout text, where the
+   name map reads them.
+4. [R145-4] **The label of an arrow of a graph is a name of the step.** The label of an arrow
+   names a variant path; the rename map of the graph compare reads it, as it reads the text of a
+   call.
+
+### 145.2 The cases
+
+The group `judge145/` (each accepted, each with the command `verify`). The result on the start
+tree is in parentheses.
+- Positive: `rename_type` (4 bodies differ), `rename_field` (2), `rename_variant` (3, and the
+  derived `Debug` differs by its text: it stays), `field_in_constant` (2 differ, 1 indirect),
+  `module_move_rename` and `module_move_keeps_name` (a module file with a struct with named
+  fields: 4 differ, 2 indirect), `module_readd` (1 indirect), `field_and_method_one_name_control`
+  (1 differs), `rename_and_edit_control` (the body with no edit differs). Each one has 0 false
+  differences now; `rename_variant` keeps the true difference of `Debug::fmt`.
+- Controls (the same result before and after): `rename_fn_control`, `fn_swap_names_control`,
+  `edit_in_module_control`, `field_type_change_control`, `type_replaced_control`,
+  `variant_added_control`, `field_swap_control`, `const_rename_new_value_control`,
+  `static_rename_new_value_control`, `remove_and_add_type_control`.
+- A module file whose struct has a constructor body (a tuple struct) passed on the start tree:
+  the rename of the bodies (R140-1) renamed the type by the path of its constructor.
+
+The other expected texts that change (11 cases of the full set), each right by R145-1:
+- A renamed variant, type, error type, field, or module: bodies that only name it are equal now,
+  and their false differences or mismatches go (`ident122/renamed_path_only`,
+  `ident122/renamed_path_module`, `agent2/ren_both_one_other`, `agent2/ren_no_fact`,
+  `agent3/x_field`, `compiled/renamed_type`, `macro119/proc_derive_rename_stated`,
+  `macro119/rename_in_assert`, `map106/relation_owns_its_fields`, `store91/next_renamed_name`:
+  3 mismatches go).
+- A pair whose old place and new place hold a function with a new name or a new trait impl head
+  gives one body with a compiled difference, not a removed body and an added body
+  (`comments/rename_with_changed_docs`, `compiled/expand_one_owner_line`).
+- The known failure of `ident122/renamed_path_only` passes now: the line goes.
+
+The open set (7 real pull requests): the map check line of each one is the same as on the base
+(0, 0, 0, 0, 0, 0, and 38 mismatches). On one pull request a moved type keeps its identity, so a
+test body has 6 changed call targets, not 7.
+
+### 145.3 Limits
+
+- A definition with no name in the record (an impl block) has no entry: its items follow the
+  entry of their self type.
+- The end-to-end test `a_field_rename_of_a_type_with_a_constant_in_memory_is_proved` passes its
+  first part now. Its second part asks for `differs` at the reader of a field whose place in the
+  layout changes; that reader has an equal MIR text under the name map, so R143-12 gives it the
+  class "indirect" with the layout as its cause. The test stays ignored with this reason.
+
+### 145.4 What is left
+
+Definitions 2 to 6 of this part are not built: the partner of a body by its identity and image,
+the call target by the instance of the compiler, the cause of a call whose target changes by a
+`use` line or by a reused name, the sites of a changed order of generic parameters, and the
+public API line by the paths and the signatures of the two records.
+
 ## 146. Equal trees of a session by the check of the library
 
 Date: 2026-12-04.

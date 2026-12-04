@@ -5,8 +5,12 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use semilla_core::Step;
+use semilla_core::namerec::NameIndex;
 use semilla_core::treebodies::TreeBodies;
+use semilla_core::treedefs::TreeDefs;
 use semilla_core::treejudge::{Lines, PairPlaces};
+
+use semilla_verify::{BodyOracle as _, NameState};
 
 use super::{NormalOracle, Sides};
 
@@ -33,7 +37,40 @@ impl NormalOracle {
             .filter_map(|config| self.sides(step, config).ok())
             .map(|sides| sides.tree_renames(&pairs))
             .collect();
-        (!maps.is_empty()).then(|| maps.into_iter().flatten().collect())
+        let defs = self.tree_def_renames(step, &pairs);
+        (!maps.is_empty()).then(|| {
+            defs.iter()
+                .map(|(from, to)| (from.clone(), to.clone()))
+                .chain(maps.into_iter().flatten())
+                .collect()
+        })
+    }
+
+    /// [R145-1] The name map of the definitions of a tree step: each definition whose pair gives
+    /// it a new path, by the name records of the compiler of the two trees. A body name of the
+    /// map of the bodies wins over it. Empty with no record of a tree.
+    pub(super) fn tree_def_renames(&self, step: &Step, pairs: &[PairPlaces]) -> Arc<BTreeMap<String, String>> {
+        let key = step
+            .agent
+            .tree_intent
+            .as_ref()
+            .map(|file| (step.tree_before.clone(), step.tree_after.clone(), file.text.clone()));
+        let added = || self.added.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(known) = key.as_ref().and_then(|key| added().tree_defs.get(key).cloned()) {
+            return known;
+        }
+        let renames = |old: &NameIndex, new: &NameIndex| Arc::new(TreeDefs { pairs, old, new }.renames());
+        match self.names(step) {
+            NameState::Records([old, new]) => {
+                let made = renames(&old, &new);
+                if let Some(key) = key {
+                    added().tree_defs.insert(key, made.clone());
+                }
+                made
+            }
+            NameState::Stored([Some(old), Some(new)]) => renames(&old, &new),
+            _ => Arc::default(),
+        }
     }
 
     /// The pairs of the tree intent file of a step, or `None` for a step with no such file.

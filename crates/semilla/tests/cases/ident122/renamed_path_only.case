@@ -1,6 +1,5 @@
 command: verify
 note: R122-6: an enum is renamed (`OldError` → `NewError`); the body of `check` has only the renamed path as its edit; its label says that its only edit is the rename, and its class follows from the compare under the name map
-known_failure: must_not_match: the label of a body whose only edit is a renamed path is still "no edit in the body" (point 6 of design 122 is left)
 must_not_match: no edit in the body
 === both Cargo.toml
 [package]
@@ -101,34 +100,22 @@ step 0  "the change"
     [1] rename OldError => NewError  (changed -5 +5)
   remaining diff: 0 hunk(s), 0 of 10 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
-    [1] 4 bodies: 0 with equal compiled code, 4 with a compiled difference
-        differs: `<k::NewError as core::cmp::PartialEq>::eq` (src/lib.rs:1): same graph; no edit in the body; MIR changes
-            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
-        differs: `<k::NewError as core::fmt::Debug>::fmt` (src/lib.rs:1): graph changes: +2 arrows, −2 arrows; no edit in the body; MIR changes
-              + arrow branch `Debug` (src/lib.rs:1) → call `core::fmt::Formatter::<'_>::write_str` (src/lib.rs:1) (k::NewError::Empty)
-              + arrow branch `Debug` (src/lib.rs:1) → call `core::fmt::Formatter::<'_>::write_str` (src/lib.rs:1) (k::NewError::Long)
-              − arrow branch `Debug` (src/lib.rs:-1) → call `core::fmt::Formatter::<'_>::write_str` (src/lib.rs:-1) (k::OldError::Empty)
-              − arrow branch `Debug` (src/lib.rs:-1) → call `core::fmt::Formatter::<'_>::write_str` (src/lib.rs:-1) (k::OldError::Long)
-            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
-        differs: `k::check` (src/lib.rs:7): same graph (the edit keeps the control flow); MIR changes
-            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
-        differs: `k::code` (src/lib.rs:17): same graph (the edit keeps the control flow); MIR changes
-            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+    [1] 2 bodies: 2 with equal compiled code, 0 with a compiled difference
+        equal: `k::check` (src/lib.rs:7): equivalent (proved by equal MIR)
+        equal: `k::code` (src/lib.rs:17): equivalent (proved by equal MIR)
         public API: `k::NewError` changes, and a different crate can use it (in `<k::NewError as core::cmp::PartialEq>::eq`, `<k::NewError as core::fmt::Debug>::fmt`)
         public API: `k::OldError` changes, and a different crate can use it (in `<k::NewError as core::cmp::PartialEq>::eq`, `<k::NewError as core::fmt::Debug>::fmt`)
         public API: `k::check` changes, and a different crate can use it (in `k::check`)
-        expansion added `derive `Debug`` (src/lib.rs:1): makes `impl ::core::fmt::Debug for NewError`
-        expansion added `derive `PartialEq`` (src/lib.rs:1): makes `impl ::core::marker::StructuralPartialEq for NewError`, `impl ::core::cmp::PartialEq for NewError`
-        expansion removed `derive `Debug`` (src/lib.rs:-1): made `impl ::core::fmt::Debug for OldError`
-        expansion removed `derive `PartialEq`` (src/lib.rs:-1): made `impl ::core::marker::StructuralPartialEq for OldError`, `impl ::core::cmp::PartialEq for OldError`
-  map check: 4 compiled difference(s): 4 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+        expansion changed `derive `Debug`` (src/lib.rs:1): trait impl `<OldError as ::core::fmt::Debug>` removed with: `fn fmt` (the public API can change: a different crate can use the item) [removed]; trait impl `<NewError as ::core::fmt::Debug>` added with: `fn fmt` (the public API can change: a different crate can use the item) [added]
+        expansion changed `derive `PartialEq`` (src/lib.rs:1): trait impl `<OldError as ::core::cmp::PartialEq>` removed with: `fn eq` (the public API can change: a different crate can use the item) [removed]; trait impl `<OldError as ::core::marker::StructuralPartialEq>` removed (the public API can change: a different crate can use the item) [removed]; trait impl `<NewError as ::core::cmp::PartialEq>` added with: `fn eq` (the public API can change: a different crate can use the item) [added]; trait impl `<NewError as ::core::marker::StructuralPartialEq>` added (the public API can change: a different crate can use the item) [added]
+  map check: 0 compiled difference(s): 0 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
   hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
 
 result: accepted · 1 step · 1 statement
 
 ~ change set
 └─ ~ step 0 "Rename the error type to NewError."
-   └─ ~ [1] rename OldError => NewError   (4 bodies: 0 with equal compiled code, 4 with a compiled difference)
+   └─ ~ [1] rename OldError => NewError   (2 bodies: 2 with equal compiled code, 0 with a compiled difference)
       ├─ ~ changed src/lib.rs:1-5 enum OldError -> src/lib.rs:1-5 enum NewError
       ├─ ~ changed src/lib.rs:7-15 fn check -> src/lib.rs:7-15 fn check
       ├─ ~ changed src/lib.rs:8-10 stmt `if s.is_empty() …` -> src/lib.rs:8-10 stmt `if s.is_empty() …`

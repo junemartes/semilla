@@ -1,0 +1,126 @@
+note: control of R145-1: a type gets a new name, and one body that names it gets an edit: the edited body differs, and the other body is equal
+must_match: accepted: step 0
+must_match: differs: `shop::total`
+must_not_match: differs: `shop::start`
+exit: 0
+command: verify
+=== both Cargo.toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2021"
+=== both .gitignore
+/.semilla/
+=== old src/lib.rs
+pub struct Gauge {
+    pub level: u32,
+}
+
+pub fn total(g: &Gauge) -> u32 {
+    g.level + 1
+}
+
+pub fn start() -> u32 {
+    let g = Gauge { level: 3 };
+    g.level
+}
+=== new src/lib.rs
+pub struct Meter {
+    pub level: u32,
+}
+
+pub fn total(g: &Meter) -> u32 {
+    g.level + 2
+}
+
+pub fn start() -> u32 {
+    let g = Meter { level: 3 };
+    g.level
+}
+=== new .semilla/intent/step.intent
+step "The type Gauge gets the name Meter, and total adds two." {
+    rename Gauge => Meter
+    replace { g.level + 1 } => { g.level + 2 }
+}
+=== expected
+exit: 0
+accepted: step 0 "the change" stored in group G1 "the change"
+build check: passes (<TIME>)
+base `<COMMIT>`: no Semilla check (no checked commit before it)
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  measure: changed one to one 6 (own tokens 4); groups 0; added 0; removed 0; moved 0; copied 0
+  changed lines by unit: one to one 8; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
+  note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
+
+review view:
+review: 1 files; 2 statements (rename 1, replace 1); lines: new 0, removed 0, changed -4 +4, moved 0, copied 0
+flags: none
+
+contents:
+step "The type Gauge gets the name Meter, and total adds two."
+  [1] rename Gauge => Meter  (changed -3 +3)
+  [2] replace { g.level + 1 } => { g.level + 2 }  (changed -1 +1)
+
+step "The type Gauge gets the name Meter, and total adds two."
+  [1] rename Gauge => Meter
+      src/lib.rs:1-3 struct Gauge -> src/lib.rs:1-3 struct Meter
+      -    1  pub struct Gauge {
+      +    1  pub struct Meter {
+           2      pub level: u32,
+           3  }
+      src/lib.rs:5 -> 5 fn total
+      -    5  pub fn total(g: &Gauge) -> u32 {
+      +    5  pub fn total(g: &Meter) -> u32 {
+      src/lib.rs:10 -> 10 fn start
+      -   10  let g = Gauge { level: 3 };
+      +   10  let g = Meter { level: 3 };
+  [2] replace { g.level + 1 } => { g.level + 2 }
+      src/lib.rs:6 -> 6 fn total
+      -    6  g.level + 1
+      +    6  g.level + 2
+=== command semilla verify
+exit: 0
+verify: the base `<COMMIT>`, 1 step, the session of this folder (not a commit)
+checked configurations (target `x86_64-unknown-linux-gnu`): `dev`
+Each compare result holds for the checked configurations.
+step 0  "the change"
+  intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
+  result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
+  review: 1 files; 2 statements (rename 1, replace 1); lines: new 0, removed 0, changed -4 +4, moved 0, copied 0
+  flags: none
+  contents:
+  step "The type Gauge gets the name Meter, and total adds two."
+    [1] rename Gauge => Meter  (changed -3 +3)
+    [2] replace { g.level + 1 } => { g.level + 2 }  (changed -1 +1)
+  remaining diff: 0 hunk(s), 0 of 8 changed line(s) with no statement (an accepted tree intent file states each changed line)
+  judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
+    [1] 2 bodies: 1 with equal compiled code, 1 with a compiled difference
+        equal: `shop::start` (src/lib.rs:9): equivalent (proved by equal MIR)
+        differs: `shop::total` (src/lib.rs:5): same structure: 1 changed check; MIR changes
+              ~ check `overflow: g.level + 1` → `overflow: g.level + 2` (src/lib.rs:-6, src/lib.rs:6)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+        public API: `shop::Gauge` changes, and a different crate can use it (old src/lib.rs:1)
+        public API: `shop::Meter` changes, and a different crate can use it (src/lib.rs:1)
+        public API: `shop::total` changes, and a different crate can use it (in `shop::total`)
+    [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
+        differs: `shop::total` (src/lib.rs:5): same structure: 1 changed check; MIR changes
+              ~ check `overflow: g.level + 1` → `overflow: g.level + 2` (src/lib.rs:-6, src/lib.rs:6)
+            equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
+  map check: 1 compiled difference(s): 1 in a statement, 0 indirect, 0 with no cause in the source; 0 mismatch(es)
+  hunks: `git diff -U0 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --no-renames --no-ext-diff --no-textconv --no-relative --text --no-color <TREE> <TREE>`
+
+result: accepted · 1 step · 2 statements
+
+~ change set
+└─ ~ step 0 "The type Gauge gets the name Meter, and total adds two."
+   ├─ ~ [1] rename Gauge => Meter   (2 bodies: 1 with equal compiled code, 1 with a compiled difference)
+   │  ├─ ~ changed src/lib.rs:1-3 struct Gauge -> src/lib.rs:1-3 struct Meter
+   │  ├─ ~ changed src/lib.rs:5-7 fn total -> src/lib.rs:5-7 fn total
+   │  ├─ ~ changed src/lib.rs:5-5 param `g: &Gauge` -> src/lib.rs:5-5 param `g: &Meter`
+   │  ├─ ~ changed src/lib.rs:9-12 fn start -> src/lib.rs:9-12 fn start
+   │  └─ ~ changed src/lib.rs:10-10 stmt `let g = Gauge { level …` -> src/lib.rs:10-10 stmt `let g = Meter { level …`
+   └─ ~ [2] replace { g.level + 1 } => { g.level + 2 }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+      ├─ ~ changed src/lib.rs:5-7 fn total -> src/lib.rs:5-7 fn total
+      └─ ~ changed src/lib.rs:6-6 expr `g.level + 1` -> src/lib.rs:6-6 expr `g.level + 2`
+

@@ -372,7 +372,11 @@ impl Replacer {
             return std::borrow::Cow::Borrowed(text);
         }
         out.push_str(&text[copied..]);
-        std::borrow::Cow::Owned(out)
+        // [R145-1] A new name can change the order of a list that the driver sorts by name.
+        match self.mode {
+            Mode::Rename => std::borrow::Cow::Owned(crate::sorted::Sorted { text: &out }.again()),
+            Mode::Functions => std::borrow::Cow::Owned(out),
+        }
     }
 }
 

@@ -1403,7 +1403,7 @@ fn constants_and_generic_parameters_follow_the_names_line<'a>(out: &'a str, text
 }
 
 #[test]
-#[ignore = "a field rename gives a compiled difference: the compare of a tree step has no name map of the rename"]
+#[ignore = "step 1: the reader of a field whose place in the layout changes has an equal MIR text under the name map, so R143-12 gives it the class indirect with the layout as its cause; the test asks for `differs`"]
 fn a_field_rename_of_a_type_with_a_constant_in_memory_is_proved() {
     // A constant in memory has the field names of its layout: the name map of a rename applies
     // to them, so the rename has equal compiled code.

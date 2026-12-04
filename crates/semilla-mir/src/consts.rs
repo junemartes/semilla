@@ -676,9 +676,12 @@ impl<'tcx> Digest<'tcx> {
                     && crate::config::is_workspace_crate(tcx, adt.did().krate)
                     && self.adts.insert(adt.did())
                 {
+                    // The type of each field in the order of the declaration, with no name: the
+                    // bytes of a value do not depend on the names, and the name map of a step
+                    // cannot read a name in a digest.
                     let fields: Vec<String> = adt
                         .all_fields()
-                        .map(|field| format!("{}: {}", field.name, tcx.type_of(field.did).instantiate_identity().skip_norm_wip()))
+                        .map(|field| tcx.type_of(field.did).instantiate_identity().skip_norm_wip().to_string())
                         .collect();
                     let text = format!(
                         "{} {:?} {}",
