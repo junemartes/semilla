@@ -56,17 +56,17 @@ build check: passes (<TIME>)
 base `<COMMIT>`: no Semilla check (no checked commit before it)
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
   result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
-  measure: changed one to one 2 (own tokens 1); groups 0; added 1; removed 1; moved 1; copied 0
+  measure: changed one to one 2 (own tokens 1); groups 0; added 0; removed 1; moved 2; copied 0
   changed lines by unit: one to one 1, removed 2; tokens outside a unit that is not kept: 0; coarse units 0 (unique alignment 0)
   note: the step checks the mapping of the two syntax trees and the build; the judgment of each statement by the compiled level is in `semilla status --wait --verbose` (design 138)
 
 review view:
-review: 1 files; 2 statements (replace 1, wrap 1); lines: new 0, removed 2, changed -1 +2, moved 0, copied 0
+review: 1 files; 2 statements (replace 1, wrap 1); lines: new 0, removed 2, changed -1 +2, moved 1, copied 0
 flags: none
 
 contents:
 step "Put only the pointer write in the unsafe block, with a safety comment."
-  [1] replace { unsafe { $..b } } => { $..b }  (removed 2, changed -1 +2)
+  [1] replace { unsafe { $..b } } => { $..b }  (removed 2, changed -1 +2, moved 1)
   [2] wrap { *p = 0 } => { // SAFETY: the pointer is valid. unsafe { … } }  (see [1])
 
 step "Put only the pointer write in the unsafe block, with a safety comment."
@@ -82,6 +82,7 @@ step "Put only the pointer write in the unsafe block, with a safety comment."
         +   12      unsafe { *p = 0 };
             13      *live = false;
             14  }
+               … kept inside: 1 moved with it (expr `*p = 0`), 1 line …
         -   15  }
     [2] wrap { *p = 0 } => {
         // SAFETY: the pointer is valid.
@@ -96,11 +97,11 @@ Each compare result holds for the checked configurations.
 step 0  "the change"
   intent file `.semilla/intent/step.intent` (a list of transformations of the old syntax tree):
   result: EQUAL: 2 statements, 0 false; 0 errors of the intent file; 0 files differ
-  review: 1 files; 2 statements (replace 1, wrap 1); lines: new 0, removed 2, changed -1 +2, moved 0, copied 0
+  review: 1 files; 2 statements (replace 1, wrap 1); lines: new 0, removed 2, changed -1 +2, moved 1, copied 0
   flags: none
   contents:
   step "Put only the pointer write in the unsafe block, with a safety comment."
-    [1] replace { unsafe { $..b } } => { $..b }  (removed 2, changed -1 +2)
+    [1] replace { unsafe { $..b } } => { $..b }  (removed 2, changed -1 +2, moved 1)
     [2] wrap { *p = 0 } => { // SAFETY: the pointer is valid. unsafe { … } }  (see [1])
   remaining diff: 0 hunk(s), 0 of 9 changed line(s) with no statement (an accepted tree intent file states each changed line)
   judgment of each statement (the compiled level; a compiled difference belongs to the statement with a pair in its body):
@@ -129,5 +130,5 @@ result: accepted · 1 step · 2 statements
       ├─ ~ changed src/lib.rs:9-16 fn clear -> src/lib.rs:9-15 fn clear
       ├─ → moved src/lib.rs:11-14 expr `if *live { *p …` -> src/lib.rs:10-14 expr `if *live { unsafe { …`
       ├─ ~ changed src/lib.rs:12-12 stmt `*p = 0;` -> src/lib.rs:12-12 stmt `unsafe { *p = 0 …`
-      └─ + added src/lib.rs:12-12 expr `*p = 0`
+      └─ → moved src/lib.rs:12-12 expr `*p = 0` -> src/lib.rs:12-12 expr `*p = 0`
 
