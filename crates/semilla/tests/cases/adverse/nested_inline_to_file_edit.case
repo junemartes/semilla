@@ -121,11 +121,12 @@ result: accepted · 1 step · 4 statements
 └─ ~ step 0 "Move the inline module `inner` to its own file and change the result of `deep`."
    ├─ ~ [1] move { pub fn deep … } to file "src/outer/inner.rs" {   (1 body: 0 with equal compiled code, 1 with a compiled difference)
    │  ├─ − removed src/outer.rs:1-7 mod inner
-   │  └─ → moved src/outer.rs:3-6 fn deep -> src/outer/inner.rs:2-5 fn deep
+   │  ├─ → moved src/outer.rs:3-6 fn deep -> src/outer/inner.rs:2-5 fn deep
+   │  └─ → moved src/outer.rs:4-4 stmt `let k = 4;` -> src/outer/inner.rs:3-3 stmt `let k = 4;`
    ├─ ~ [2] replace { k + 1 } => { k + 2 }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
    │  ├─ − removed src/outer.rs:1-7 mod inner
    │  ├─ → moved src/outer.rs:3-6 fn deep -> src/outer/inner.rs:2-5 fn deep
-   │  └─ ~ changed src/outer.rs:5-5 expr `k + 1` -> src/outer/inner.rs:4-4 expr `k + 2`
+   │  └─ → moved src/outer.rs:5-5 expr `k + 1` -> src/outer/inner.rs:4-4 expr `k + 2`
    ├─ ~ [3] doc file "src/outer/inner.rs"   (no code: no pair of the statement is in Rust code)
    │  └─ + added src/outer/inner.rs:1-1 doc `//! Inner docs.`
    └─ ~ [4] replace { pub mod inner { … } } => { pub mod inner; }   (no body: no pair of the statement is in a body or holds one)

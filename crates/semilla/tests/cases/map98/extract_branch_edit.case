@@ -122,6 +122,8 @@ result: accepted · 1 step · 2 statements
    │  ├─ + added src/lib.rs:1-3 fn ship
    │  ├─ + added src/lib.rs:1-1 param `w: u32`
    │  ├─ → moved src/lib.rs:2-2 stmt `let base = if w > …` -> src/lib.rs:2-2 expr `if w > 12 { 15 …`
+   │  ├─ → moved src/lib.rs:2-2 expr `15` -> src/lib.rs:2-2 expr `15`
+   │  ├─ → moved src/lib.rs:2-2 expr `5` -> src/lib.rs:2-2 expr `5`
    │  ├─ ~ changed src/lib.rs:1-4 fn cost -> src/lib.rs:5-8 fn cost
    │  └─ ~ changed src/lib.rs:2-2 stmt `let base = if w > …` -> src/lib.rs:6-6 stmt `let base = ship(w …`
    └─ ~ [2] replace { 10 } => { 12 }   (2 bodies: 0 with equal compiled code, 2 with a compiled difference)

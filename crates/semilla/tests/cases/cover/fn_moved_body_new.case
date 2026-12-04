@@ -339,10 +339,11 @@ result: accepted · 1 step · 7 statements
    ├─ ~ [6] wrap { result.dirs.push(dir); } => { if d > 1 { … } }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
    │  ├─ ~ changed src/lib.rs:7-21 fn probe -> src/lib.rs:3-18 fn probe
    │  ├─ ~ changed src/lib.rs:10-19 stmt `for dir in dirs() …` -> src/lib.rs:10-15 stmt `for dir in dirs() …`
-   │  └─ ~ changed src/lib.rs:18-18 stmt `result.dirs.push( …` -> src/lib.rs:12-14 expr `if d > 1 { result …`
+   │  ├─ + added src/lib.rs:12-14 expr `if d > 1 { result …`
+   │  └─ → moved src/lib.rs:18-18 stmt `result.dirs.push( …` -> src/lib.rs:13-13 stmt `result.dirs.push( …`
    └─ ~ [7] replace { push(dir) } => { push(d) }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
       ├─ ~ changed src/lib.rs:7-21 fn probe -> src/lib.rs:3-18 fn probe
       ├─ ~ changed src/lib.rs:10-19 stmt `for dir in dirs() …` -> src/lib.rs:10-15 stmt `for dir in dirs() …`
-      ├─ ~ changed src/lib.rs:18-18 stmt `result.dirs.push( …` -> src/lib.rs:12-14 expr `if d > 1 { result …`
-      └─ + added src/lib.rs:13-13 stmt `result.dirs.push( …`
+      ├─ + added src/lib.rs:12-14 expr `if d > 1 { result …`
+      └─ → moved src/lib.rs:18-18 stmt `result.dirs.push( …` -> src/lib.rs:13-13 stmt `result.dirs.push( …`
 

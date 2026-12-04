@@ -123,12 +123,10 @@ result: accepted · 1 step · 2 statements
 └─ ~ step 0 "Put only the pointer write in the unsafe block, with a safety comment."
    ├─ ~ [1] replace { unsafe { $..b } } => { $..b }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
    │  ├─ ~ changed src/lib.rs:9-16 fn clear -> src/lib.rs:9-15 fn clear
-   │  ├─ ~ changed src/lib.rs:10-15 expr `unsafe { if *live { …` -> src/lib.rs:10-14 expr `if *live { unsafe { …`
-   │  ├─ ~ changed src/lib.rs:12-12 stmt `*p = 0;` -> src/lib.rs:12-12 expr `*p = 0`
-   │  └─ → moved src/lib.rs:13-13 stmt `*live = false;` -> src/lib.rs:13-13 stmt `*live = false;`
+   │  ├─ − removed src/lib.rs:10-15 expr `unsafe { if *live { …`
+   │  └─ → moved src/lib.rs:11-14 expr `if *live { *p …` -> src/lib.rs:10-14 expr `if *live { unsafe { …`
    └─ ~ [2] wrap { *p = 0 } => {   (1 body: 0 with equal compiled code, 1 with a compiled difference)
       ├─ ~ changed src/lib.rs:9-16 fn clear -> src/lib.rs:9-15 fn clear
-      ├─ ~ changed src/lib.rs:10-15 expr `unsafe { if *live { …` -> src/lib.rs:10-14 expr `if *live { unsafe { …`
-      ├─ ~ changed src/lib.rs:11-14 expr `if *live { *p …` -> src/lib.rs:12-12 stmt `unsafe { *p = 0 …`
-      └─ ~ changed src/lib.rs:12-12 stmt `*p = 0;` -> src/lib.rs:12-12 expr `*p = 0`
+      ├─ → moved src/lib.rs:11-14 expr `if *live { *p …` -> src/lib.rs:10-14 expr `if *live { unsafe { …`
+      └─ ~ changed src/lib.rs:12-12 stmt `*p = 0;` -> src/lib.rs:12-12 stmt `unsafe { *p = 0 …`
 

@@ -121,6 +121,7 @@ step 0  "the change"
         public API: `depot::ops::<impl depot::Tool>::c` changes, and a different crate can use it (in `depot::ops::<impl depot::Tool>::c`)
         public API: `depot::Tool` changes, and a different crate can use it (in `depot::ops::<impl depot::Tool>::a`, `depot::ops::<impl depot::Tool>::b`, `depot::ops::<impl depot::Tool>::c`)
         public API: `depot::ops::<impl depot::Tool>::c` changes, and a different crate can use it (in `depot::ops::<impl depot::Tool>::a`, `depot::ops::<impl depot::Tool>::b`, `depot::ops::<impl depot::Tool>::c`)
+        public API: `depot::ops::<impl depot::Tool>` changes, and a different crate can use it (in `depot::ops::<impl depot::Tool>::a`, `depot::ops::<impl depot::Tool>::b`, `depot::ops::<impl depot::Tool>::c`)
     [2] no body: no pair of the statement is in a body or holds one
         public API: `depot::Tool` changes, and a different crate can use it (in `depot::ops::<impl depot::Tool>::a`, `depot::ops::<impl depot::Tool>::b`, `depot::ops::<impl depot::Tool>::c`)
         public API: `depot::ops::<impl depot::Tool>::c` changes, and a different crate can use it (in `depot::ops::<impl depot::Tool>::a`, `depot::ops::<impl depot::Tool>::b`, `depot::ops::<impl depot::Tool>::c`)
@@ -133,11 +134,12 @@ result: accepted · 1 step · 2 statements
 ~ change set
 └─ ~ step 0 "The impl of Tool goes into the module ops."
    ├─ ~ [1] wrap { impl Tool … } => { mod ops { … } }   (3 bodies: 3 with equal compiled code, 0 with a compiled difference)
-   │  ├─ ~ changed src/lib.rs:5-17 impl Tool -> src/lib.rs:5-19 mod ops
+   │  ├─ + added src/lib.rs:5-19 mod ops
+   │  ├─ → moved src/lib.rs:5-17 impl Tool -> src/lib.rs:6-18 impl super::Tool
    │  ├─ → moved src/lib.rs:6-8 fn a -> src/lib.rs:7-9 fn a
    │  ├─ → moved src/lib.rs:10-12 fn b -> src/lib.rs:11-13 fn b
    │  └─ → moved src/lib.rs:14-16 fn c -> src/lib.rs:15-17 fn c
    └─ ~ [2] replace { Tool } => { super::Tool }   (no body: no pair of the statement is in a body or holds one)
-      ├─ ~ changed src/lib.rs:5-17 impl Tool -> src/lib.rs:5-19 mod ops
-      └─ + added src/lib.rs:6-18 impl super::Tool
+      ├─ + added src/lib.rs:5-19 mod ops
+      └─ → moved src/lib.rs:5-17 impl Tool -> src/lib.rs:6-18 impl super::Tool
 

@@ -320,21 +320,27 @@ result: accepted · 1 step · 11 statements
    │  ├─ ~ changed src/lib.rs:28-30 fn again -> src/lib.rs:19-21 fn again
    │  └─ ~ changed src/lib.rs:29-29 expr `self.view(). …` -> src/lib.rs:20-20 expr `self.clear_and_push(x)`
    ├─ ~ [4] move fn push_item in impl { View<'a> } to impl { Core } {   (1 body: 0 with equal compiled code, 1 with a compiled difference)
-   │  └─ → moved src/lib.rs:34-37 fn push_item -> src/lib.rs:23-26 fn push_item
+   │  ├─ → moved src/lib.rs:34-37 fn push_item -> src/lib.rs:23-26 fn push_item
+   │  ├─ → moved src/lib.rs:34-34 param `&mut self` -> src/lib.rs:23-23 param `&mut self`
+   │  ├─ → moved src/lib.rs:34-34 param `x: u32` -> src/lib.rs:23-23 param `x: u32`
+   │  └─ → moved src/lib.rs:35-35 stmt `self.items.push( …` -> src/lib.rs:24-24 stmt `self.items.push( …`
    ├─ ~ [5] replace { *self.count += 1; } => { self.count += 1; }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
    │  ├─ ~ changed src/lib.rs:11-31 impl Core -> src/lib.rs:6-41 impl Core
    │  ├─ → moved src/lib.rs:34-37 fn push_item -> src/lib.rs:23-26 fn push_item
    │  ├─ − removed src/lib.rs:36-36 stmt `*self.count += …`
    │  └─ + added src/lib.rs:25-25 stmt `self.count += 1 …`
    ├─ ~ [6] move fn clear_all in impl { View<'a> } to impl { Core } {   (1 body: 0 with equal compiled code, 1 with a compiled difference)
-   │  └─ → moved src/lib.rs:39-42 fn clear_all -> src/lib.rs:28-31 fn clear_all
+   │  ├─ → moved src/lib.rs:39-42 fn clear_all -> src/lib.rs:28-31 fn clear_all
+   │  ├─ → moved src/lib.rs:39-39 param `&mut self` -> src/lib.rs:28-28 param `&mut self`
+   │  └─ → moved src/lib.rs:40-40 stmt `self.items.clear( …` -> src/lib.rs:29-29 stmt `self.items.clear( …`
    ├─ ~ [7] replace { *self.count = 0; } => { self.count = 0; }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
    │  ├─ ~ changed src/lib.rs:11-31 impl Core -> src/lib.rs:6-41 impl Core
    │  ├─ → moved src/lib.rs:39-42 fn clear_all -> src/lib.rs:28-31 fn clear_all
    │  ├─ − removed src/lib.rs:41-41 stmt `*self.count = 0 …`
    │  └─ + added src/lib.rs:30-30 stmt `self.count = 0;`
    ├─ ~ [8] move fn sum_items in impl { View<'a> } to impl { Core } {   (1 body: 0 with equal compiled code, 1 with a compiled difference)
-   │  └─ → moved src/lib.rs:44-46 fn sum_items -> src/lib.rs:33-35 fn sum_items
+   │  ├─ → moved src/lib.rs:44-46 fn sum_items -> src/lib.rs:33-35 fn sum_items
+   │  └─ → moved src/lib.rs:44-44 param `&mut self` -> src/lib.rs:33-33 param `&mut self`
    ├─ ~ [9] replace { self.items.iter().sum::<u32>() } => { self.items.iter().sum::<u32>().wrapping_add(1) }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
    │  ├─ ~ changed src/lib.rs:11-31 impl Core -> src/lib.rs:6-41 impl Core
    │  ├─ → moved src/lib.rs:44-46 fn sum_items -> src/lib.rs:33-35 fn sum_items

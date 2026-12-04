@@ -232,6 +232,12 @@ step 0  "the change"
         public API: `k::Sq::area` changes, and a different crate can use it (in `k::Sq::area`)
         public API: `k::Sq::half` changes, and a different crate can use it (in `k::Sq::half`)
         public API: `k::Sq::round` changes, and a different crate can use it (in `k::Sq::round`)
+        public API: `<k::Sq as k::Shape>::area` changes, and a different crate can use it (in `k::Sq::area`)
+        public API: `<k::Sq as k::Shape>::half` changes, and a different crate can use it (in `k::Sq::half`)
+        public API: `<k::Sq as k::Shape>::round` changes, and a different crate can use it (in `k::Sq::round`)
+        public API: `k::Sq::area` changes, and a different crate can use it (in `k::Sq::area`)
+        public API: `k::Sq::half` changes, and a different crate can use it (in `k::Sq::half`)
+        public API: `k::Sq::round` changes, and a different crate can use it (in `k::Sq::round`)
     [6] 3 bodies: 3 with equal compiled code, 0 with a compiled difference
         equal: `k::Sq::area` (src/lib.rs:14): equivalent (proved by equal MIR)
         equal: `k::Sq::half` (src/lib.rs:20): equivalent (proved by equal MIR)
@@ -264,8 +270,14 @@ result: accepted · 1 step · 6 statements
    ├─ ~ [5] move { fn area(&self) … fn half(&self) … } to impl { Sq } {   (3 bodies: 3 with equal compiled code, 0 with a compiled difference)
    │  ├─ + added src/lib.rs:13-23 impl Sq
    │  ├─ → moved src/lib.rs:20-22 fn area -> src/lib.rs:14-16 fn area
+   │  ├─ → moved src/lib.rs:20-20 param `&self` -> src/lib.rs:14-14 param `&self`
+   │  ├─ → moved src/lib.rs:21-21 expr `self.0 * self. …` -> src/lib.rs:15-15 expr `self.0 * self. …`
    │  ├─ → moved src/lib.rs:23-25 fn round -> src/lib.rs:17-19 fn round
-   │  └─ → moved src/lib.rs:26-28 fn half -> src/lib.rs:20-22 fn half
+   │  ├─ → moved src/lib.rs:23-23 param `&self` -> src/lib.rs:17-17 param `&self`
+   │  ├─ → moved src/lib.rs:24-24 expr `self.0 * 4` -> src/lib.rs:18-18 expr `self.0 * 4`
+   │  ├─ → moved src/lib.rs:26-28 fn half -> src/lib.rs:20-22 fn half
+   │  ├─ → moved src/lib.rs:26-26 param `&self` -> src/lib.rs:20-20 param `&self`
+   │  └─ → moved src/lib.rs:27-27 expr `self.0 / 2` -> src/lib.rs:21-21 expr `self.0 / 2`
    └─ ~ [6] rewrite { fn $f:ident } => { pub fn $f }   (3 bodies: 3 with equal compiled code, 0 with a compiled difference)
       ├─ ~ changed src/lib.rs:16-29 impl Shape for Sq -> src/lib.rs:7-11 impl Shape for Sq
       ├─ + added src/lib.rs:13-23 impl Sq

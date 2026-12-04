@@ -85,6 +85,8 @@ step 0  "the change"
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
         public API: `shop::a::scale` changes, and a different crate can use it (in `shop::b::scale`)
         public API: `shop::b::scale` changes, and a different crate can use it (in `shop::b::scale`)
+        public API: `shop::a::scale` changes, and a different crate can use it (in `shop::b::scale`)
+        public API: `shop::b::scale` changes, and a different crate can use it (in `shop::b::scale`)
     [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
         differs: `shop::b::scale` (src/lib.rs:4): same graph (the edit keeps the control flow); MIR changes
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
@@ -98,10 +100,13 @@ result: accepted · 1 step · 2 statements
 ~ change set
 └─ ~ step 0 "The scale moves to `b`, with a factor of 9."
    ├─ ~ [1] move fn scale in mod a to mod b {   (1 body: 0 with equal compiled code, 1 with a compiled difference)
-   │  └─ → moved src/lib.rs:2-5 fn scale -> src/lib.rs:4-7 fn scale
+   │  ├─ → moved src/lib.rs:2-5 fn scale -> src/lib.rs:4-7 fn scale
+   │  ├─ → moved src/lib.rs:2-2 param `x: u32` -> src/lib.rs:4-4 param `x: u32`
+   │  ├─ → moved src/lib.rs:3-3 stmt `let y = x.wrapping_mul …` -> src/lib.rs:5-5 stmt `let y = x.wrapping_mul …`
+   │  └─ → moved src/lib.rs:4-4 expr `y.wrapping_add(3)` -> src/lib.rs:6-6 expr `y.wrapping_add(3)`
    └─ ~ [2] replace { 7 } => { 9 }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
       ├─ ~ changed src/lib.rs:1-6 mod a -> src/lib.rs:1-1 mod a
       ├─ ~ changed src/lib.rs:8-8 mod b -> src/lib.rs:3-8 mod b
       ├─ → moved src/lib.rs:2-5 fn scale -> src/lib.rs:4-7 fn scale
-      └─ ~ changed src/lib.rs:3-3 stmt `let y = x.wrapping_mul …` -> src/lib.rs:5-5 stmt `let y = x.wrapping_mul …`
+      └─ → moved src/lib.rs:3-3 stmt `let y = x.wrapping_mul …` -> src/lib.rs:5-5 stmt `let y = x.wrapping_mul …`
 

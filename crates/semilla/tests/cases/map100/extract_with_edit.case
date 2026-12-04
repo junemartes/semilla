@@ -91,19 +91,15 @@ step 0  "the change"
               + panic `overflow` (src/lib.rs:7)
               + return (src/lib.rs:8)
               + panic `overflow` (src/lib.rs:7)
-        differs: `depot::total` (src/lib.rs:1): graph changes: +1 branch, +1 call, +2 checks, +2 panics, −3 checks, −3 panics, +8 arrows, −7 arrows; MIR changes
+        differs: `depot::total` (src/lib.rs:1): graph changes: +1 branch, +1 call, +1 check, +1 panic, −2 checks, −2 panics, +6 arrows, −5 arrows; MIR changes
               + call `depot::part` (src/lib.rs:2)
               + arrow call `depot::part` (src/lib.rs:2) → branch `s > 9` (src/lib.rs:3) (return)
               + branch `s > 9` (src/lib.rs:3)
               + arrow branch `s > 9` (src/lib.rs:3) → check `overflow: s + 1` (src/lib.rs:3) (false)
               + arrow branch `s > 9` (src/lib.rs:3) → check `overflow: s + 2` (src/lib.rs:3) (true)
-              + check `overflow: s + 1` (src/lib.rs:3)
-              + arrow check `overflow: s + 1` (src/lib.rs:3) → return (src/lib.rs:4) (ok)
-              + arrow check `overflow: s + 1` (src/lib.rs:3) → panic `overflow` (src/lib.rs:3) (fail)
               + check `overflow: s + 2` (src/lib.rs:3)
               + arrow check `overflow: s + 2` (src/lib.rs:3) → return (src/lib.rs:4) (ok)
               + arrow check `overflow: s + 2` (src/lib.rs:3) → panic `overflow` (src/lib.rs:3) (fail)
-              + panic `overflow` (src/lib.rs:3)
               + panic `overflow` (src/lib.rs:3)
               − check `overflow: a * 3` (src/lib.rs:-2)
               − arrow check `overflow: a * 3` (src/lib.rs:-2) → check `overflow: a * 3 + b` (src/lib.rs:-2) (ok)
@@ -112,28 +108,20 @@ step 0  "the change"
               − arrow check `overflow: a * 3 + b` (src/lib.rs:-2) → check `overflow: s + 1` (src/lib.rs:-3) (ok)
               − arrow check `overflow: a * 3 + b` (src/lib.rs:-2) → panic `overflow` (src/lib.rs:-2) (fail)
               − panic `overflow` (src/lib.rs:-2)
-              − check `overflow: s + 1` (src/lib.rs:-3)
-              − arrow check `overflow: s + 1` (src/lib.rs:-3) → return (src/lib.rs:-4) (ok)
-              − arrow check `overflow: s + 1` (src/lib.rs:-3) → panic `overflow` (src/lib.rs:-3) (fail)
               − panic `overflow` (src/lib.rs:-2)
-              − panic `overflow` (src/lib.rs:-3)
               + arrow entry (src/lib.rs:1) → call `depot::part` (src/lib.rs:2)
               − arrow entry (src/lib.rs:-1) → check `overflow: a * 3` (src/lib.rs:-2)
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
     [2] 1 body: 0 with equal compiled code, 1 with a compiled difference
-        differs: `depot::total` (src/lib.rs:1): graph changes: +1 branch, +1 call, +2 checks, +2 panics, −3 checks, −3 panics, +8 arrows, −7 arrows; MIR changes
+        differs: `depot::total` (src/lib.rs:1): graph changes: +1 branch, +1 call, +1 check, +1 panic, −2 checks, −2 panics, +6 arrows, −5 arrows; MIR changes
               + call `depot::part` (src/lib.rs:2)
               + arrow call `depot::part` (src/lib.rs:2) → branch `s > 9` (src/lib.rs:3) (return)
               + branch `s > 9` (src/lib.rs:3)
               + arrow branch `s > 9` (src/lib.rs:3) → check `overflow: s + 1` (src/lib.rs:3) (false)
               + arrow branch `s > 9` (src/lib.rs:3) → check `overflow: s + 2` (src/lib.rs:3) (true)
-              + check `overflow: s + 1` (src/lib.rs:3)
-              + arrow check `overflow: s + 1` (src/lib.rs:3) → return (src/lib.rs:4) (ok)
-              + arrow check `overflow: s + 1` (src/lib.rs:3) → panic `overflow` (src/lib.rs:3) (fail)
               + check `overflow: s + 2` (src/lib.rs:3)
               + arrow check `overflow: s + 2` (src/lib.rs:3) → return (src/lib.rs:4) (ok)
               + arrow check `overflow: s + 2` (src/lib.rs:3) → panic `overflow` (src/lib.rs:3) (fail)
-              + panic `overflow` (src/lib.rs:3)
               + panic `overflow` (src/lib.rs:3)
               − check `overflow: a * 3` (src/lib.rs:-2)
               − arrow check `overflow: a * 3` (src/lib.rs:-2) → check `overflow: a * 3 + b` (src/lib.rs:-2) (ok)
@@ -142,11 +130,7 @@ step 0  "the change"
               − arrow check `overflow: a * 3 + b` (src/lib.rs:-2) → check `overflow: s + 1` (src/lib.rs:-3) (ok)
               − arrow check `overflow: a * 3 + b` (src/lib.rs:-2) → panic `overflow` (src/lib.rs:-2) (fail)
               − panic `overflow` (src/lib.rs:-2)
-              − check `overflow: s + 1` (src/lib.rs:-3)
-              − arrow check `overflow: s + 1` (src/lib.rs:-3) → return (src/lib.rs:-4) (ok)
-              − arrow check `overflow: s + 1` (src/lib.rs:-3) → panic `overflow` (src/lib.rs:-3) (fail)
               − panic `overflow` (src/lib.rs:-2)
-              − panic `overflow` (src/lib.rs:-3)
               + arrow entry (src/lib.rs:1) → call `depot::part` (src/lib.rs:2)
               − arrow entry (src/lib.rs:-1) → check `overflow: a * 3` (src/lib.rs:-2)
             equivalence (in dev): MIR changes; no callee inlined; 0 solver queries; 0 ms
@@ -164,7 +148,9 @@ result: accepted · 1 step · 2 statements
    │  ├─ + added src/lib.rs:6-6 param `a: u32`
    │  ├─ + added src/lib.rs:6-6 param `b: u32`
    │  └─ → moved src/lib.rs:2-2 stmt `let s = a * 3 …` -> src/lib.rs:7-7 expr `a * 3 + b`
-   └─ ~ [2] replace { s + 1 } => { if s > 9 { s + 2 } else { s + 1 } }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
+   └─ ~ [2] wrap { s + 1 } => { if s > 9 { s + 2 } else { … } }   (1 body: 0 with equal compiled code, 1 with a compiled difference)
       ├─ ~ changed src/lib.rs:1-4 fn total -> src/lib.rs:1-4 fn total
-      └─ ~ group src/lib.rs:3-3 expr `s + 1` -> src/lib.rs:3-3 expr `if s > 9 { s …`
+      ├─ + added src/lib.rs:3-3 expr `if s > 9 { s …`
+      ├─ + added src/lib.rs:3-3 expr `s + 2`
+      └─ → moved src/lib.rs:3-3 expr `s + 1` -> src/lib.rs:3-3 expr `s + 1`
 

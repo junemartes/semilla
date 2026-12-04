@@ -128,7 +128,9 @@ result: accepted · 1 step · 3 statements
 ~ change set
 └─ ~ step 0 "Move the price to the till."
    ├─ ~ [1] move fn price in impl { Cart } to impl { Till } {   (1 body: 1 with equal compiled code, 0 with a compiled difference)
-   │  └─ → moved src/lib.rs:4-7 fn price -> src/lib.rs:12-15 fn cost
+   │  ├─ → moved src/lib.rs:4-7 fn price -> src/lib.rs:12-15 fn cost
+   │  ├─ → moved src/lib.rs:5-5 stmt `let base = 40;` -> src/lib.rs:13-13 stmt `let base = 40;`
+   │  └─ → moved src/lib.rs:6-6 expr `base + 2` -> src/lib.rs:14-14 expr `base + 2`
    ├─ ~ [2] rename fn price => cost   (1 body: 1 with equal compiled code, 0 with a compiled difference)
    │  ├─ ~ changed src/lib.rs:3-8 impl Cart -> src/lib.rs:3-3 impl Cart
    │  ├─ ~ changed src/lib.rs:12-16 impl Till -> src/lib.rs:7-16 impl Till
