@@ -92,11 +92,14 @@ impl Outcome {
     /// Applies the entries of an intent file to the old tree.
     pub(crate) fn apply(old: &Files, new: &Files, entries: &[Entry]) -> Outcome {
         let trees = Trees::build(old, new, entries);
-        let mut eval = Eval::new(&trees);
-        let top = eval.top();
-        eval.entries(entries, &top);
-        eval.run_deferred();
-        eval.fill_slots();
+        let first = Outcome::evaluate(&trees, entries, Vec::new());
+        let false_stmt = first.results.iter().any(|result| matches!(result.outcome, StmtOutcome::Fail(_)));
+        let gone = if false_stmt { first.removed_code() } else { Vec::new() };
+        let eval = if gone.is_empty() {
+            first
+        } else {
+            Outcome::evaluate(&trees, entries, gone)
+        };
         let mut outcome = Outcome {
             files: old.clone(),
             stmts: eval.results,
@@ -119,6 +122,17 @@ impl Outcome {
         outcome.not_checked(entries);
         outcome.sources = (trees.old, trees.new);
         outcome
+    }
+
+    /// One evaluation of the entries, where the code `gone` is no site.
+    fn evaluate<'t>(trees: &'t Trees, entries: &[Entry], gone: Vec<crate::eval::Gone>) -> Eval<'t> {
+        let mut eval = Eval::new(trees);
+        eval.gone = gone;
+        let top = eval.top();
+        eval.entries(entries, &top);
+        eval.run_deferred();
+        eval.fill_slots();
+        eval
     }
 
     /// Composes each file until no new statement is false and the texts that move between

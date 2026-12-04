@@ -344,7 +344,7 @@ impl Eval<'_> {
     /// attribute that follows a different attribute: a comment above the first attribute is
     /// the comment of its item. A `comment "FROM" => "TO"` that holds FROM in the old comment
     /// gives it the text TO (`edits`).
-    fn under_kept_comment(
+    pub(crate) fn under_kept_comment(
         (old, edits): (&Source, &BTreeSet<(String, String)>),
         point: usize,
         (new, lo, hi): (&Source, usize, usize),

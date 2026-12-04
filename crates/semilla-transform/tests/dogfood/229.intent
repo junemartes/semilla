@@ -517,7 +517,11 @@ step "The driver has no intent compile: no open crate of a tree, no prelude mark
         in fn wrapper_mode {
             remove { if let Ok(metadata) = std::env::var("SEMILLA_INTENT_METADATA") { … } }
         }
+        in fn run_compiler {
+            remove { open: Option<Vec<PathBuf>> }   // the parameter of the head: the call pattern above names only the calls
+        }
         in fn run_compiler_timed {
+            remove { open: Option<Vec<PathBuf>> }
             remove { open }
         }
         in struct Callbacks {

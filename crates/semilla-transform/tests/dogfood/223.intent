@@ -124,7 +124,7 @@ step "Remove the tag after the commit: `semilla tag` takes one commit and checks
     }
     file "crates/semilla/src/commands_result.rs" {
         in fn result_command {
-            rewrite { Command::Tag { $c, again, .. } } => { Command::Tag { $c, .. } }
+            remove { again }
             remove { let options = aftertag::TagOptions { again }; }
             replace { let (text, complete) = self.tag_command(commit.as_deref(), &options)?; } => { let text = self.tag(commit.as_deref().unwrap_or("HEAD"))?; }
             remove { if !complete { … } }

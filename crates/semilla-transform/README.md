@@ -1314,3 +1314,57 @@ Worse, or lost:
   the map of the result file can stand for the new file. It needs a second build of the pairs
   on the result files. A moved and changed statement inside a new node whose old lines a
   different pair holds still prints 0 times in one real file.
+
+## Part 24
+
+- **A list element that a statement takes away goes with one separator** (`ops.rs`). A
+  `remove`, and a `rewrite` or a `replace` whose NEW is empty, take a whole list element with
+  its `,` (the fields of a struct expression, of a pattern, and of a type; the parameters of a
+  function and of a closure; the arguments; a `use` group; the generic parameters; the variants;
+  the array elements). The last element of a token tree takes the `,` before it. The `,` before
+  the `|` that ends the parameters of a closure is an end `,` of the list (`Source::end_commas`):
+  Rust accepts it, and the compare does not count it.
+- **The site of a statement with inner statements holds the docs above the attributes of its
+  item** (`Eval::site_place`). A whole-item `move { pub fn x … }` starts after the attributes of
+  the item; its site grows to the whole item, so an inner `doc` or `text` finds the docs above
+  the attributes and changes the moved docs.
+- **A chain of scopes on a later line starts an entry** (`Parser::within`). `remove impl { T }`
+  or `doc fn x in impl { A }` followed on the next line by `in fn y in impl { B } {` is two
+  entries: a chain `in A in B … {` that starts on a later line than the name of a statement and
+  ends with `{` is an `in` entry, also with more than one scope. Before, only a chain of one scope
+  was an entry, so the statement took `fn y` and `impl { B }` as its own scopes and found no item.
+- **Code that a `remove` takes away whole is no site of a different statement** (`eval::Gone`).
+  Each statement reads the old tree. The code of a node that a true `remove` takes away is in no
+  tree that a different statement makes, so for a statement for one site, and for the one use of
+  `inline let`, a site or a use inside it does not count when a site or a use outside it stays.
+  A `move`, a `copy`, and an `inline fn` take their code out first: code that a `remove` takes
+  away stays their site, and the site of their inner statements. A statement for each site keeps
+  its sites there (their edits go with the removed code, as before): a first try that left out
+  each such site made three `rewrite` statements of a real file false. A check finds the removed
+  code with a first evaluation; it runs a second one, which leaves such sites out, only when a
+  statement of the first one is false, so the evaluation of an accepted file does not change.
+- **New nodes in one gap go in the order of the new tree** (`letx.rs`). Each node that a
+  statement puts at a point of the old text has the place of its node in the new tree as its
+  order: an `add`, a moved node with a twin, and now the new `let` of `move { E } => { U } to let
+  NAME` (the one `let NAME` of the new side of its place). Insertions at one point go in that
+  order, and the result must equal the new tree. Two insertions at one point where one has no
+  place in the new tree (a moved run, a moved node with no twin) still conflict: the order of the
+  statements in the file never counts (the test of the reversed order holds for each case).
+- **The new `let` goes where an `add` goes** (`letx.rs`): under the plain comment above the old
+  statement when the new tree keeps that comment above the new `let`, and with the claim of its
+  anchor, so `after { S }` follows S when a different statement moves S.
+- **A pattern of an expression fits no declaration** (`Source::declaration_head`). A site that
+  starts at the name of an item and holds a token of its parameters or of its fields is no site:
+  `run($a, $b)` fits the call `run(1, 2)`, not the head `fn run(a: A, b: B)`, and `S { … }` fits
+  no `struct S { … }`. A type with generics (`Gauge<T>`) names its declaration and fits it.
+  Two real files (one closed file and the dogfood row 229) used `rewrite { run($a, $b, $c, $d) }
+  => { run($a, $b, $c) }` to remove a parameter of the head too: the head edit is now a
+  statement of its own (`in fn run { remove { d: D } }`), and the two files differ until it is.
+- **A shorthand field of a struct expression and a field of a struct pattern are elements**
+  (`elems.rs`). Part 17 made the fields of a struct expression parts of one element: as
+  elements, a tuple and the fields made 26 of 60 real files coarse. The measure for these two
+  kinds only: the fields of a pattern made 1 of 60 real files coarse and 1 of 28 dogfood rows;
+  the shorthand fields made 1 of 60 real files and 1 of 7 open files coarse. In each such file
+  the coarse statement pairs equal names (`hash, key`; `again, ..`), and a finer form is
+  accepted (`remove { again }`), so the mapping is granular only with them as elements. A field
+  with a value (`a: f(x)`) stays a part of its expression.

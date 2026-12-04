@@ -14,7 +14,8 @@
 //! - The form states a move. It does not judge the behavior: an expression with a side effect
 //!   that moves before a different call is a move all the same.
 
-use semilla_syntax::rs::{NodeOrToken, SyntaxKind};
+use semilla_syntax::rs::ast::HasName as _;
+use semilla_syntax::rs::{AstNode as _, NodeOrToken, SyntaxKind, ast};
 
 use crate::edits::{Edit, Part};
 use crate::eval::{Done, Eval};
@@ -61,6 +62,10 @@ impl Eval<'_> {
                 )
             })?,
         };
+        // The new `let` is a node of the new tree: it goes where an `add` of it goes, under the
+        // plain comment that the new tree keeps above it, in the order of the new tree.
+        let new_let = self.new_let(&place, mv.name);
+        let point = new_let.map_or(point, |(new, lo, hi)| self.let_under_comment(&place, point, (new, lo, hi)));
         let line_start = src.tokens.text[..point].rfind('\n').map_or(0, |at| at + 1);
         let indent: String = src.tokens.text[line_start..point].chars().filter(|c| c.is_whitespace()).collect();
         // A hole with the name of the new local is the moved expression: the rest of the
@@ -74,7 +79,10 @@ impl Eval<'_> {
         let value = src.tokens.bytes(lo, hi);
         let head = format!("let {}{} = ", if mv.mutable { "mut " } else { "" }, mv.name);
         let parts = vec![Part::Text(head), Part::Old(value.0, value.1), Part::Text(format!(";\n{indent}"))];
-        let mut edits = vec![Eval::insert(&place, point, (parts, None, None), id)];
+        let order = new_let.map(|(_, lo, _)| Edit::node_order(lo));
+        let mut insert = Eval::insert(&place, point, (parts, order, None), id);
+        insert.claim = mv.at.and_then(|anchor| self.anchor_claim(anchor, std::slice::from_ref(&place)));
+        let mut edits = vec![insert];
         edits.extend(found.iter().map(|f| {
             let (start, end) = src.tokens.bytes(f.site.lo, f.site.hi);
             Edit {
@@ -90,6 +98,33 @@ impl Eval<'_> {
         }));
         let lines = found.iter().map(|f| self.site_line(&ctx[f.place], Side::Old, f.site.lo)).collect();
         Ok((edits, lines))
+    }
+
+    /// The one `let NAME` statement of the new side of a place, as tokens of the new source.
+    fn new_let(&self, place: &Place, name: &str) -> Option<(&Source, usize, usize)> {
+        let (new, scope) = self.src(place, Side::New)?;
+        let named = |stmt: &ast::LetStmt| match stmt.pat() {
+            Some(ast::Pat::IdentPat(pat)) => pat.name().is_some_and(|found| found.text() == name),
+            _ => false,
+        };
+        let lets: Vec<(usize, usize)> = new
+            .root
+            .descendants()
+            .filter_map(ast::LetStmt::cast)
+            .filter(named)
+            .map(|stmt| new.tok_range(&NodeOrToken::Node(stmt.syntax().clone())))
+            .filter(|range| scope.holds(*range))
+            .collect();
+        let [(lo, hi)] = lets.as_slice() else { return None };
+        Some((new, *lo, *hi))
+    }
+
+    /// The point of a new `let` at old byte `point`: after the plain comments above the old
+    /// statement there when the new tree has the same comments above the new `let`.
+    fn let_under_comment(&self, place: &Place, point: usize, (new, lo, hi): (&Source, usize, usize)) -> usize {
+        let old = self.old_src(place);
+        let text = new.tokens.text[new.lead_of(lo, lo + 1)..new.tokens.toks[hi - 1].end].to_string();
+        Eval::under_kept_comment((old, &self.trees.comment_edits), point, (new, lo, hi), text).0
     }
 
     /// The byte before the plain comments above the statement of the innermost block that

@@ -118,7 +118,7 @@ step "Remove the pair warnings: Semilla no longer proposes a pair of a removed i
     file "crates/semilla/src/app.rs" {
         in fn one_step_set { remove { pair_refusals: set.pair_refusals.clone() } }
         in fn named_step {
-            rewrite { ChangeSet { $..a, pair_refusals: set.pair_refusals.clone(), ..Default::default() } } => { ChangeSet { $..a, ..Default::default() } }
+            rewrite { pair_refusals: set.pair_refusals.clone() } => { }
         }
     }
     file "crates/semilla-ui/src/fixture/changeset.rs" {
