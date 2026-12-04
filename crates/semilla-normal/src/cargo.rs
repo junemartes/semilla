@@ -914,7 +914,7 @@ pub fn intent_second_build(workspace: &Path, target_base: &Path, names: &[String
     // [R127-3] One target folder for each set of renamed crates: cargo does not see the
     // variable that renames a crate, so a folder never mixes two sets. A second build of
     // another old tree with the same set compiles only the crates whose files changed.
-    let target = build.base.join(format!("t{:016x}", crate::intent::fnv(names.join(",").as_bytes())));
+    let target = build.base.join(format!("t{:016x}", fnv(names.join(",").as_bytes())));
     CARGO_RUNS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let output = crate::sandbox::run_and_stop(&mut build.command(&[], &names, &target)?).context("cannot run cargo")?;
     let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
@@ -2063,6 +2063,14 @@ fn run_check_once<L: UnitListener>(run: CheckRun<'_>, forms: bool, listener: Opt
         return Err(check_build::check_failure(run, &output));
     }
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+/// The FNV-1a hash of 64 bits: a fixed function, so a key and an identity are the same on each
+/// machine.
+fn fnv(bytes: &[u8]) -> u64 {
+    bytes.iter().fold(0xcbf2_9ce4_8422_2325u64, |hash, byte| {
+        (hash ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3)
+    })
 }
 
 #[cfg(test)]

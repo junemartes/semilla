@@ -978,7 +978,6 @@ dependencies = [
  "clap",
  "libmdbx",
  "semilla-core",
- "semilla-intent",
  "semilla-normal",
  "semilla-smt",
  "semilla-syntax",
@@ -998,25 +997,6 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
-]
-
-[[package]]
-name = "semilla-intent"
-version = "0.1.0"
-dependencies = [
- "ra_ap_syntax",
- "serde",
-]
-
-[[package]]
-name = "semilla-intent-macros"
-version = "0.1.0"
-
-[[package]]
-name = "semilla-intent-prelude"
-version = "0.1.0"
-dependencies = [
- "semilla-intent-macros",
 ]
 
 [[package]]
@@ -1057,7 +1037,6 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "semilla-core",
- "semilla-intent",
  "serde",
 ]
 
@@ -1101,7 +1080,6 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "semilla-core",
- "semilla-intent",
  "semilla-syntax",
  "serde",
  "serde_json",

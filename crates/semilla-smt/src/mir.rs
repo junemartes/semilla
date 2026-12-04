@@ -53,13 +53,11 @@ use crate::solver::{Answer, Solver};
 
 mod call;
 mod calls;
-pub mod claim;
 mod decide;
 mod inputs;
 mod lookup;
 mod loops;
 mod model;
-pub mod property;
 mod seq;
 mod terminator;
 mod text;
@@ -3758,10 +3756,6 @@ fn outcome_differs(a: &PathOut, b: &PathOut) -> T {
         (Exit::Panic { kind: k1, args: a1, .. }, Exit::Panic { kind: k2, args: a2, .. }) => {
             if k1 != k2 {
                 return t("true");
-            }
-            // `except = [panic_message]` of a claim (R67.3-7): the kind decides.
-            if claim::IGNORE_PANIC_ARGS.with(std::cell::Cell::get) {
-                return or(&parts);
             }
             if a1.len() != a2.len() {
                 return t("true");

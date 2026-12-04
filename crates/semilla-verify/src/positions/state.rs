@@ -9,7 +9,7 @@ use semilla_syntax::{Edit, Item, ItemKind, NodePair, Renames};
 
 use super::{Assign, Claims, EditScopes, FileDiff, ItemIndex, NEW, OLD, Scope, Trees, Words, claim, edit_scopes, follows};
 use crate::StepInput;
-use crate::remaining::EditLines;
+use crate::positions::EditLines;
 
 impl<'a> Trees<'a> {
     pub(super) fn new(input: &'a StepInput<'a, 'a>, renames: &'a Renames, node_pairs: &'a BTreeMap<String, Vec<NodePair>>) -> Self {
@@ -248,7 +248,7 @@ impl<'a> Assign<'a> {
                 for line in lines {
                     self.lines_of[*fact].entry(scope.file.clone()).or_default()[scope.side].insert(line);
                     // [R102.2-1] The changed lines of each edit: a later split or merge of the
-                    // facts moves the edit, and its lines go with it (`remaining::apply`).
+                    // facts moves the edit, and its lines go with it.
                     self.own_lines
                         .entry(self.scopes.scope_edit[at])
                         .or_default()

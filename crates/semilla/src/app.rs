@@ -367,45 +367,6 @@ impl semilla_verify::BodyOracle for Guard<'_> {
     fn reach(&self, step: &Step, renames: &BTreeMap<String, String>) -> Option<semilla_verify::equiv::ReachReport> {
         self.on(step).and_then(|inner| inner.reach(step, renames))
     }
-
-    fn intent_anchors(&self, step: &Step) -> Option<std::result::Result<semilla_verify::astmap::CompiledClaims, String>> {
-        if self.skip.contains(&step.index) {
-            return Some(Err("the command does not run the build code that the change set changes".to_string()));
-        }
-        self.inner.and_then(|inner| inner.intent_anchors(step))
-    }
-
-    fn intent_messages(&self, step: &Step) -> Vec<(String, usize, String)> {
-        if self.skip.contains(&step.index) {
-            Vec::new()
-        } else {
-            self.inner.map_or_else(Vec::new, |inner| inner.intent_messages(step))
-        }
-    }
-
-    fn intent(
-        &self,
-        step: &Step,
-        renames: &BTreeMap<String, String>,
-        queries: &[semilla_verify::intent::Query],
-    ) -> Option<Vec<semilla_verify::intent::Answer>> {
-        // [R69.5-1] A compiled step that the command does not check (its build code does not
-        // run) gets no result later: each claim is "claimed" with the cause, never "pending".
-        if self.skip.contains(&step.index) {
-            let detail = "not checked: the command does not run the build code that the change set changes".to_string();
-            return Some(
-                queries
-                    .iter()
-                    .map(|_| semilla_verify::intent::Answer {
-                        result: Some(semilla_core::IntentResult::Claimed),
-                        detail: detail.clone(),
-                        ..Default::default()
-                    })
-                    .collect(),
-            );
-        }
-        self.on(step).and_then(|inner| inner.intent(step, renames, queries))
-    }
 }
 
 /// Puts the mark on each node of the change tree with the result `code equal` whose step used
@@ -485,110 +446,6 @@ pub(crate) fn hard_problem(step: &semilla_core::report::StepReport) -> bool {
         || step.intent_claims.iter().any(semilla_core::IntentClaim::blocks)
         // Design 55.3: a tag with a position with no edit.
         || step.tags.iter().any(|tag| tag.error.is_some())
-}
-
-/// [R67.5-3] The claims of an earlier step whose `after::` bodies a later step changes: the
-/// later step checks each such claim again, with the tree before the earlier step and the tree
-/// after the later step. The line of the later step has the mark "stale" with the changed
-/// bodies. Only the compiled check has the reads of a claim.
-fn later_claims(set: &ChangeSet, all: &[Step], bodies: &impl semilla_verify::BodyOracle, steps: &mut [semilla_core::report::StepReport]) {
-    let mut added: Vec<(usize, semilla_core::IntentClaim)> = Vec::new();
-    for later in &set.steps {
-        let Some(report) = steps.iter().find(|step| step.step == later.index) else {
-            continue;
-        };
-        // The bodies that the later step changes: a fact of an item, and a body of the control
-        // flow section.
-        let mut changed: BTreeSet<String> = report
-            .facts
-            .iter()
-            .filter_map(|fact| fact.at.as_ref().map(|at| at.item.clone()))
-            .collect();
-        if let Some(flow) = &report.flow {
-            changed.extend(flow.bodies.iter().map(|body| body.name.clone()));
-        }
-        for earlier in all.iter().filter(|step| step.index < later.index && !step.agent.intent.is_empty()) {
-            // The stored reads of the earlier step: `ID after::PATH HASH`.
-            let mut stale: Vec<(String, Vec<String>)> = Vec::new();
-            for line in &earlier.agent.intent_reads {
-                let mut words = line.split(' ');
-                let (Some(id), Some(path)) = (words.next(), words.next()) else {
-                    continue;
-                };
-                let Some(path) = path.strip_prefix("after::").filter(|path| changed.contains(*path)) else {
-                    continue;
-                };
-                match stale.iter_mut().find(|(known, _)| known == id) {
-                    Some((_, hit)) if !hit.contains(&format!("`{path}`")) => hit.push(format!("`{path}`")),
-                    Some(_) => {}
-                    None => stale.push((id.to_string(), vec![format!("`{path}`")])),
-                }
-            }
-            if stale.is_empty() {
-                continue;
-            }
-            let Ok(parsed) = semilla_verify::intent::parse_files(&earlier.agent.intent) else {
-                continue;
-            };
-            let queries: Vec<semilla_verify::intent::Query> = semilla_verify::intent::queries(&parsed, false)
-                .into_iter()
-                .filter(|query| stale.iter().any(|(id, _)| *id == query.id))
-                .collect();
-            let pair = Step {
-                index: later.index,
-                intent: earlier.intent.clone(),
-                claims: Vec::new(),
-                tree_before: earlier.tree_before.clone(),
-                tree_after: later.tree_after.clone(),
-                reasons: BTreeMap::default(),
-                syntax_only: false,
-                build_check: None,
-                agent: earlier.agent.clone(),
-                tags: Vec::new(),
-                configurations: later.configurations.clone(),
-            };
-            let Some(answers) = bodies.intent(&pair, &BTreeMap::new(), &queries) else {
-                continue;
-            };
-            for (query, answer) in queries.iter().zip(answers) {
-                let hit = stale.iter().find(|(id, _)| *id == query.id).map_or_default(|(_, hit)| hit.join(", "));
-                let result = if answer.errors.is_empty() {
-                    answer.result.unwrap_or(semilla_core::IntentResult::Claimed)
-                } else {
-                    semilla_core::IntentResult::Error
-                };
-                let detail = if answer.errors.is_empty() {
-                    answer.detail
-                } else {
-                    answer.errors.join("; ")
-                };
-                added.push((
-                    later.index,
-                    semilla_core::IntentClaim {
-                        id: format!("s{}.{}", earlier.index, query.id),
-                        kind: query.claim.kind.name().into(),
-                        text: query.claim.text(),
-                        place: format!("{}:{}", query.claim.place.file, query.claim.place.line),
-                        result,
-                        detail: format!(
-                            "checked again from the tree before step {} to the tree after step {}: {detail}",
-                            earlier.index, later.index
-                        ),
-                        configs: answer.configs,
-                        options: Vec::new(),
-                        reads: answer.reads,
-                        stale: format!("this step changes {hit}"),
-                        explains: Vec::new(),
-                    },
-                ));
-            }
-        }
-    }
-    for (index, claim) in added {
-        if let Some(step) = steps.iter_mut().find(|step| step.step == index) {
-            step.intent_claims.push(claim);
-        }
-    }
 }
 
 /// The problems of a rejected step, one text for each: a claim that is not verified, a false
@@ -983,9 +840,6 @@ impl StoredSteps {
 
     fn put(&mut self, step: &Step, outcome: &StepOutcome) {
         let Some(key) = self.key(step) else { return };
-        if !outcome.storable() {
-            return;
-        }
         let configs = self
             .log
             .lock()
@@ -2802,27 +2656,8 @@ impl App {
             Ok((report, outcomes, started, cache))
         })?;
         self.step_memo = memo.results;
-        // Design 67, part D: a later step that changes a body that a claim of an earlier step
-        // reads checks that claim again.
-        // The earlier steps come from the session when the set is one step of it.
         // [R99.7-1] The end of the check of a change set is on the time line (design 99).
         let _end_span = semilla_core::tasks::span("the end of the check of a change set");
-        let full = self.current_changeset().ok().filter(|full| {
-            set.steps
-                .iter()
-                .all(|step| full.steps.get(step.index).is_some_and(|known| known.tree_after == step.tree_after))
-        });
-        later_claims(
-            set,
-            full.as_ref().map_or(set.steps.as_slice(), |full| full.steps.as_slice()),
-            &bodies,
-            &mut report.steps,
-        );
-        for outcome in &mut outcomes {
-            if let Some(found) = report.steps.iter().find(|step| step.step == outcome.report.step) {
-                outcome.report.intent_claims = found.intent_claims.clone();
-            }
-        }
         for step in report
             .steps
             .iter_mut()
@@ -3327,14 +3162,7 @@ pub(crate) fn short_text(report: &Report) -> String {
                 semilla_core::report::FactCounts::of(step.facts.iter()).text(&report.marked_text(marked))
             )
         };
-        // [R77.3-1] The claims of the intent files count too.
-        let claims = match step.claims.len()
-            + step
-                .intent_claims
-                .iter()
-                .filter(|claim| claim.kind != "intent" && !semilla_verify::intent::is_hint(&claim.kind))
-                .count()
-        {
+        let claims = match step.claims.len() {
             0 => String::new(),
             1 => " · 1 claim".to_string(),
             count => format!(" · {count} claims"),

@@ -6,7 +6,6 @@ use semilla_core::{Category, Fact};
 
 use super::{RULE_GATE, RULE_MAPS, RULE_PASS_A, RULE_STATE, owners, under};
 use crate::checks::BodyIndex;
-use crate::typepair::Checked;
 use crate::{BodyStatus, StepInput, StepOutcome};
 
 /// [R104.1-2] [R104.1-3] The state of each pair of items of the step, in the check of its entry.
@@ -58,10 +57,6 @@ struct Pair {
     differ: Vec<String>,
     /// The bodies on one side only.
     alone: Vec<String>,
-    /// The bodies that are equal under the name map and a pair of types.
-    under_types: Vec<String>,
-    /// The labels of the pairs of types, as a text after the name map.
-    maps_text: String,
     /// The ids of the other entries of the pair, in the order of their numbers.
     others: Vec<String>,
     /// [R104.1-2] The text of the new gate.
@@ -94,37 +89,15 @@ impl Pair {
                 BodyStatus::BeforeOnly | BodyStatus::AfterOnly => alone.push(body.name.clone()),
             }
         }
-        // [R106.3-1] All maps together: a body of the pair whose compiled code differs under the
-        // name map and is equal under the name map and a pair of types that holds with only
-        // "maps" lines is equal code under the maps (a guarantee: the bodies are compared).
-        let typed: Vec<&Checked> = outcome.transforms.types.iter().filter(|pair| pair.guarantee()).collect();
-        let under_types: Vec<String> = differ
-            .iter()
-            .filter(|body| typed.iter().any(|pair| pair.equal.contains(body)))
-            .cloned()
-            .collect();
-        let by: Vec<String> = typed
-            .iter()
-            .filter(|pair| under_types.iter().any(|body| pair.equal.contains(body)))
-            .map(|pair| pair.label())
-            .collect();
-        differ.retain(|body| !under_types.contains(body));
-        let maps_text = if under_types.is_empty() {
-            String::new()
-        } else {
-            format!(" and {}", by.join(", "))
-        };
         let mut pair = Self {
             compared,
             differ,
             alone,
-            under_types,
-            maps_text,
             others: Vec::new(),
             gate: None,
             gate_text: String::new(),
         };
-        pair.others = pair.other_entries(outcome, fact, (&old, &new), &typed);
+        pair.others = pair.other_entries(outcome, fact, (&old, &new));
         pair.gate_entries(outcome, (&old, &new));
         pair.others
             .sort_by_key(|id| id.trim_start_matches('f').parse::<usize>().unwrap_or(usize::MAX));
@@ -133,32 +106,19 @@ impl Pair {
 
     /// Each other entry of an item of the pair: an edit under the name map. A line of the public
     /// API of the pair (R92.4-1) is a part of the pair, not a difference.
-    fn other_entries(&self, outcome: &StepOutcome, fact: &Fact, (old, new): (&str, &str), typed: &[&Checked]) -> Vec<String> {
+    fn other_entries(&self, outcome: &StepOutcome, fact: &Fact, (old, new): (&str, &str)) -> Vec<String> {
         let inside = |other: &Fact| {
             other.id != fact.id
                 && other.part != "identity"
                 && !matches!(other.category, Category::Move | Category::Rename)
                 && other.at.as_ref().is_some_and(|at| under(&at.item, new) || under(&at.item, old))
         };
-        // [R106.3-1] When each body of the pair is equal code under the maps, a change of the
-        // compiled code with no edit at its place (R92.4-1) is the change that the maps explain.
-        // [R106.15-2] An entry of the nodes of such a pair of types is a part of its map too:
-        // the pair of types joins no entries, so its nodes in the bodies of the pair are
-        // entries of their own.
-        let typed_facts: BTreeSet<usize> = typed
-            .iter()
-            .filter(|pair| self.under_types.iter().any(|body| pair.equal.contains(body)))
-            .flat_map(|pair| &pair.edits)
-            .filter_map(|edit| outcome.fact_of.get(*edit).copied().flatten())
-            .collect();
-        let explained =
-            |at: usize, other: &Fact| self.differ.is_empty() && !self.under_types.is_empty() && (other.no_edit() || typed_facts.contains(&at));
         outcome
             .report
             .facts
             .iter()
             .enumerate()
-            .filter(|(at, other)| inside(other) && !explained(*at, other))
+            .filter(|(_, other)| inside(other))
             .map(|(_, other)| other.id.clone())
             .collect()
     }
@@ -205,7 +165,7 @@ impl Pair {
     }
 
     fn state_line(&self, fact: &Fact) -> String {
-        let (compared, differ, others, maps_text) = (self.compared, &self.differ, &self.others, &self.maps_text);
+        let (compared, differ, others) = (self.compared, &self.differ, &self.others);
         let state = if fact.compare == semilla_core::Compare::Pending {
             // [R106.14-1] A pair of the syntax with no compiled code: pass A gives no guarantee.
             format!("waits for the compiled check ({RULE_PASS_A}): the pair comes from the syntax, and no compiled code is compared")
@@ -219,12 +179,8 @@ impl Pair {
         } else if differ.is_empty() && others.is_empty() && self.gate.is_none() {
             if compared == 0 {
                 format!("equal code ({RULE_STATE}): no other difference, and the pair has no compiled body")
-            } else if self.under_types.is_empty() {
-                format!("equal code ({RULE_STATE}): the compiled code of {compared} body(ies) is equal under the name map")
             } else {
-                format!(
-                    "equal code under the maps ({RULE_STATE}, {RULE_MAPS}): the compiled code of {compared} body(ies) is equal under the name map{maps_text}"
-                )
+                format!("equal code ({RULE_STATE}): the compiled code of {compared} body(ies) is equal under the name map")
             }
         } else {
             self.difference_state()
@@ -234,16 +190,11 @@ impl Pair {
 
     /// The state of a pair with a difference: the compiled code and the other entries.
     fn difference_state(&self) -> String {
-        let (compared, differ, others, maps_text) = (self.compared, &self.differ, &self.others, &self.maps_text);
+        let (compared, differ, others) = (self.compared, &self.differ, &self.others);
         let code = if differ.is_empty() {
-            format!("the compiled code of {compared} body(ies) is equal under the name map{maps_text}")
-        } else if self.under_types.is_empty() {
-            format!("the compiled code of {} of {compared} body(ies) differs under the name map", differ.len())
+            format!("the compiled code of {compared} body(ies) is equal under the name map")
         } else {
-            format!(
-                "the compiled code of {} of {compared} body(ies) differs under the name map{maps_text}",
-                differ.len()
-            )
+            format!("the compiled code of {} of {compared} body(ies) differs under the name map", differ.len())
         };
         if others.is_empty() && self.gate.is_some() {
             format!("a pair with a new gate and no other entry ({RULE_STATE}); {code}")

@@ -13,9 +13,6 @@ use crate::git::Repo;
 #[path = "reach.rs"]
 pub(crate) mod reach;
 
-#[path = "intent.rs"]
-mod intent;
-
 #[path = "suggest.rs"]
 pub(crate) mod suggest;
 
@@ -139,9 +136,6 @@ pub(crate) struct Added {
     /// The walk of the reverse call graph of each configuration of a step (design 61.10, part
     /// A), by the two trees of the step.
     reached: ReachMemo,
-    /// [R79.2-1] The compile of the intent crate of a step, by the two trees and the texts of the
-    /// intent files: the AST pass and the check of the claims read one compile.
-    intent_checks: BTreeMap<(String, String, u64), std::sync::Arc<std::result::Result<crate::intentcrate::Check, String>>>,
     /// [R86.1-1] The expansions of a step, by the key of each folder that they come from (the
     /// folder and the time of its `.complete` file, in the order of the checked configurations
     /// and of the trees). A folder that a build makes again gives a new key.
@@ -1092,12 +1086,6 @@ impl NormalOracle {
                 .collect();
             store.set_mark(&cache, crate::recstore::BODIES_FILE, &list)?;
         }
-        // [R78.1-2] The intent crate (design 78) compiles against the metadata of the N0 build.
-        // The build of the other tree in the same folder writes a file with the same name, so
-        // the metadata of each member goes into the cache.
-        if level == "n0" {
-            semilla_normal::intent::save_libraries(&cache, &built)?;
-        }
         if !built.other.is_empty() {
             store.set_mark(
                 &cache,
@@ -1362,12 +1350,8 @@ impl NormalOracle {
     /// [R96.1-1] The task of the builds of a step (design 96). It starts with the check of the
     /// step, and it runs while the check loads and compares the two syntax trees. It runs the
     /// builds of the step (`checked`, the same work and the same memo as the check), then it
-    /// reads the records of each checked configuration, then it makes the pair of the intent
-    /// check (R96.4-1) when the step has intent files and the two trees have the build of
-    /// `dev`: the AST pass of such a step reads the compile of its intent files (R79.2-1). A
-    /// step with no intent file makes the pair only in its gate, when the gate has templates,
-    /// so that no build runs that the step does not read. A failure ends the task: the check
-    /// asks again and gets the error.
+    /// reads the records of each checked configuration. A failure ends the task: the check asks
+    /// again and gets the error.
     pub(crate) fn start_step(&self, step: &Step) {
         semilla_core::tasks::delay("the builds of a step");
         let checked = std::thread::scope(|scope| {
@@ -1384,51 +1368,12 @@ impl NormalOracle {
             checked
         });
         let Ok(checked) = checked else { return };
-        // [R107.1-1] The pair of the intent check builds on the configuration of the intent crate.
-        let chosen = crate::intentcrate::intent_configuration(self, step);
-        let built = |tree: &str| {
-            crate::git::is_empty_tree(tree)
-                || self
-                    .cache_folder(tree, "n0", &chosen)
-                    .is_ok_and(|(_, cache, _, _)| crate::recstore::store().is_complete(&cache))
-        };
-        let intent = !step.agent.intent.is_empty() && built(&step.tree_before) && built(&step.tree_after);
-        std::thread::scope(|scope| {
-            // [R99.4-2] The pair of the intent check reads the builds, not the records: it starts
-            // when the builds end, while the records of the step are read (design 99). The
-            // compile of the intent files reads the pair and the intent files only: it starts
-            // when the pair ends, and the AST pass and the check of the claims read its memo
-            // (R79.2-1).
-            if intent {
-                scope.spawn(|| {
-                    semilla_core::tasks::delay("the pair of the intent check");
-                    let pair = {
-                        let _span = semilla_core::tasks::span("the pair of the intent check");
-                        crate::intentcrate::shared_pair(self, step)
-                    };
-                    if pair.is_ok() {
-                        semilla_core::tasks::delay("the early compile of the intent files");
-                        let _span = semilla_core::tasks::span("the early compile of the intent files");
-                        let sources: Vec<semilla_normal::intent::Source> = step
-                            .agent
-                            .intent
-                            .iter()
-                            .map(|file| semilla_normal::intent::Source {
-                                path: file.path.clone(),
-                                text: file.text.clone(),
-                            })
-                            .collect();
-                        let _ = self.intent_compile(step, &sources);
-                    }
-                });
-            }
-            let missing: Vec<Configuration> = checked.iter().filter(|config| !self.has_sides(step, config)).cloned().collect();
-            if !missing.is_empty() && missing.len() <= MOST_SIDES {
-                semilla_core::tasks::delay("read the records of a step");
-                let _span = semilla_core::tasks::span("read the records of a step");
-                self.read_each_side(step, &missing);
-            }
-        });
+        let missing: Vec<Configuration> = checked.iter().filter(|config| !self.has_sides(step, config)).cloned().collect();
+        if !missing.is_empty() && missing.len() <= MOST_SIDES {
+            semilla_core::tasks::delay("read the records of a step");
+            let _span = semilla_core::tasks::span("read the records of a step");
+            self.read_each_side(step, &missing);
+        }
     }
 
     /// [R99.1-1] Reads the records of the tree before the step in each configuration of the
@@ -2190,8 +2135,8 @@ fn mir_diff(diff: semilla_normal::elements::ElementDiff) -> semilla_verify::MirD
         own: diff.own.into_iter().map(|(side, own)| (side, symbol(own))).collect(),
         transforms,
         reorder,
-        table: intent::mir_table(diff.table),
-        graph_tables: diff.graph_tables.into_iter().filter_map(|table| intent::mir_table(Some(table))).collect(),
+        table: mir_table(diff.table),
+        graph_tables: diff.graph_tables.into_iter().filter_map(|table| mir_table(Some(table))).collect(),
     }
 }
 
@@ -2868,67 +2813,6 @@ impl BodyOracle for NormalOracle {
             }
         }
         all
-    }
-
-    fn intent(
-        &self,
-        step: &Step,
-        renames: &BTreeMap<String, String>,
-        queries: &[semilla_verify::intent::Query],
-    ) -> Option<Vec<semilla_verify::intent::Answer>> {
-        self.intent_claims(step, renames, queries)
-    }
-
-    fn intent_anchors(&self, step: &Step) -> Option<std::result::Result<semilla_verify::astmap::CompiledClaims, String>> {
-        if step.agent.intent.is_empty() {
-            return None;
-        }
-        let sources: Vec<semilla_normal::intent::Source> = step
-            .agent
-            .intent
-            .iter()
-            .map(|file| semilla_normal::intent::Source {
-                path: file.path.clone(),
-                text: file.text.clone(),
-            })
-            .collect();
-        let check = self.intent_compile(step, &sources);
-        Some(match check.as_ref() {
-            Ok(check) => intent::compiled_claims(check, &sources),
-            Err(cause) => Err(cause.clone()),
-        })
-    }
-
-    fn intent_messages(&self, step: &Step) -> Vec<(String, usize, String)> {
-        if step.agent.intent.is_empty() {
-            return Vec::new();
-        }
-        let sources: Vec<semilla_normal::intent::Source> = step
-            .agent
-            .intent
-            .iter()
-            .map(|file| semilla_normal::intent::Source {
-                path: file.path.clone(),
-                text: file.text.clone(),
-            })
-            .collect();
-        let compiled = self.intent_compile(step, &sources);
-        let Ok(check) = compiled.as_ref() else { return Vec::new() };
-        let mut out: Vec<(String, usize, String)> = check
-            .compiled
-            .diagnostics
-            .iter()
-            .filter(|d| d.level == "error")
-            .map(|d| (d.file.clone().unwrap_or_default(), d.line, d.rendered.clone()))
-            .collect();
-        for finding in check.findings.iter().filter(|finding| finding.error) {
-            let text = sources
-                .iter()
-                .find(|source| source.path == finding.file)
-                .map_or("", |source| source.text.as_str());
-            out.push((finding.file.clone(), finding.line, crate::intentcrate::render_finding(finding, text)));
-        }
-        out
     }
 
     fn compare(&self, step: &Step, renames: &BTreeMap<String, String>, added: &[String]) -> Result<Vec<BodyComparison>> {
@@ -3646,6 +3530,27 @@ impl NormalOracle {
 /// repository folder (I5): see [`semilla_smt::Solver::find_for`].
 pub(crate) fn solver_path(repo: &Repo) -> Option<std::path::PathBuf> {
     semilla_smt::Solver::locate_for(&crate::store::tool_dirs(&repo.root), Some(&repo.root))
+}
+
+/// [R97.2-1] The element table of a body pair in the form of the verifier (design 97).
+fn mir_table(table: Option<std::sync::Arc<semilla_normal::elements::Table>>) -> Option<std::sync::Arc<semilla_verify::MirTable>> {
+    let table = table?;
+    let place = |place: &semilla_normal::elements::Place| (place.file.clone(), place.start, place.end);
+    let ranges = |list: &[(Option<semilla_normal::elements::Place>, Option<semilla_normal::elements::Place>)]| {
+        list.iter()
+            .map(|(tokens, call)| (tokens.as_ref().map(place), call.as_ref().map(place)))
+            .collect()
+    };
+    let decls = |list: &[(i64, Option<semilla_normal::elements::Place>)]| list.iter().map(|(kind, at)| (*kind, at.as_ref().map(place))).collect();
+    Some(std::sync::Arc::new(semilla_verify::MirTable {
+        texts: table.texts.clone(),
+        ranges: [ranges(&table.ranges[0]), ranges(&table.ranges[1])],
+        pairs: table.pairs.clone(),
+        locals: table.locals.clone(),
+        decls: [decls(&table.decls[0]), decls(&table.decls[1])],
+        same: table.same.clone(),
+        moved: table.moved.clone(),
+    }))
 }
 
 #[cfg(test)]

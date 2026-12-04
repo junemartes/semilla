@@ -25,7 +25,7 @@ impl<'a> Planner<'a> {
         let out = Plan::default();
         let anchors = statements(input);
         let nodes: Vec<usize> = (0..outcome.edits.len())
-            .filter(|index| crate::astmap::is_node(&outcome.edits[*index]))
+            .filter(|index| crate::edits::is_node(&outcome.edits[*index]))
             .collect();
         Planner {
             trees,

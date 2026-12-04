@@ -112,12 +112,6 @@ pub struct Plan {
     /// [R94.1-3] The notes of the ties, and the templates of each candidate.
     pub notes: Vec<String>,
     pub templates: Vec<String>,
-    /// [R97.2-2] [R97.7-1] The statements `#[rewrite]` of the closure form, the groups of the
-    /// repeated edits, and the templates of the closure form (design 97).
-    pub rewrites: crate::rewrites::Plan,
-    /// [R103.4-1] The pairs of types (design 103): the statements `#[relation]` of the
-    /// conversion form and the pairs that Semilla derives alone.
-    pub types: Vec<crate::typepair::Checked>,
     /// [R104.6-1] The entries of the maps of code across functions (design 104).
     #[serde(default)]
     pub maps: Vec<crate::codemap::MapEntry>,

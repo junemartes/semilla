@@ -723,61 +723,18 @@ pub(crate) fn pair_diff_result(
 ///
 /// Batch 9b2, F2: a stated pair has no limit of the search (the count of one kind in one owner,
 /// the similar score). A stated pair that does not pass gives its cause.
-pub(crate) fn plan(input: &StepInput, relations: bool) -> Plan {
-    let (mut stated, mut causes) = crate::agent::stated_pairs(input);
-    // The order of the options is not important: the pairs have the order of their paths.
-    stated.sort_by(|a, b| (&a.1.old, &a.1.new).cmp(&(&b.1.old, &b.1.new)));
-    let hints: Vec<Candidate> = stated.iter().map(|(_, pair)| pair.clone()).collect();
+pub(crate) fn plan(input: &StepInput) -> Plan {
+    // The step has no stated pair: each pair comes from the matcher.
+    let stated: Vec<(usize, Candidate)> = Vec::new();
+    let mut causes: BTreeMap<usize, String> = BTreeMap::new();
+    let hints: Vec<Candidate> = Vec::new();
     let Search {
         mut by_identity,
         mut pairs,
         mut notes,
         ties: mut limited_ties,
     } = candidates_without(input.before, input.after, &hints);
-    // [R104.3-4] A pair that the agent refused (`semilla pair refuse`) is no candidate: the two
-    // items stay a removal and an addition, with the reason of the agent.
-    for refusal in &input.step.agent.refusals {
-        let refused = |pair: &Candidate| pair.old == refusal.old && pair.new == refusal.new;
-        if pairs.iter().any(refused) || limited_ties.iter().flatten().any(refused) {
-            notes.push(format!(
-                "`{}` → `{}` show(s) as removed and added: the agent refused: \"{}\" ({RULE_REFUSED})",
-                refusal.old, refusal.new, refusal.reason
-            ));
-        }
-        pairs.retain(|pair| !refused(pair));
-        by_identity.retain(|pair| !refused(pair));
-        for tie in &mut limited_ties {
-            tie.retain(|pair| !refused(pair));
-        }
-        limited_ties.retain(|tie| tie.len() > 1);
-    }
-    // [R106.2-2] A statement `#[relation]` owns its two types: the field map of the statement is
-    // the map of their members, so the matcher pairs no member of the two types, and no other
-    // partner of a type (design 106, F2). The pair of the two types themselves stays a candidate.
-    // With `relations` false (a stated pair of types is false, R106.2-3), no statement owns them.
-    let typed = if relations {
-        crate::typepair::stated_type_paths(input)
-    } else {
-        Vec::new()
-    };
-    let pairs_before = by_identity.len() + pairs.len() + limited_ties.iter().map(Vec::len).sum::<usize>();
-    let relation_owns = |pair: &Candidate| {
-        typed.iter().any(|(old, new)| {
-            let exact = pair.old == *old && pair.new == *new;
-            !exact
-                && (crate::typepair::member_of_type(&pair.old, old)
-                    || crate::typepair::member_of_type(&pair.new, new)
-                    || (!old.is_empty() && pair.old == *old)
-                    || (!new.is_empty() && pair.new == *new))
-        })
-    };
-    pairs.retain(|pair| !relation_owns(pair));
-    by_identity.retain(|pair| !relation_owns(pair));
-    for tie in &mut limited_ties {
-        tie.retain(|pair| !relation_owns(pair));
-    }
-    limited_ties.retain(|tie| tie.len() > 1);
-    let mut relation_owned = by_identity.len() + pairs.len() + limited_ties.iter().map(Vec::len).sum::<usize>() < pairs_before;
+    let mut relation_owned = false;
     // [R90.8-1] A use that follows a pair is an anchor of the one map: the paths that the syntax
     // diff of the step changes (no rename map).
     let follows = if pairs.is_empty() {
@@ -865,8 +822,7 @@ pub(crate) fn plan(input: &StepInput, relations: bool) -> Plan {
             .into_iter()
             .filter(|pair| !map.contains(pair))
             .collect();
-        let pairs: Vec<Candidate> = all_children.iter().filter(|pair| !relation_owns(pair)).cloned().collect();
-        relation_owned |= pairs.len() < all_children.len();
+        let pairs = all_children;
         if pairs.is_empty() {
             break;
         }
@@ -888,15 +844,12 @@ pub(crate) fn plan(input: &StepInput, relations: bool) -> Plan {
         map.extend(child);
     }
     map.sort_by_key(|pair| (depth(&pair.old), pair.old.clone()));
-    // [R92.1-1] Each tie: a note with the candidates, and the template of each candidate.
-    let mut templates: Vec<Candidate> = Vec::new();
+    // [R92.1-1] Each tie: a note with the candidates.
     for tie in &ties {
         notes.push(format!("{} show(s) as removed and added: a tie of the one map (candidates with an equal score), and no anchor (a hint, a use that follows a pair) decides it; Semilla does not use the source order", pair_text(tie)));
-        templates.extend(tie.iter().cloned());
     }
     for tie in &limited_ties {
         notes.push(format!("{} show(s) as removed and added: a tie of the one map ({} candidates, and a rename plus a move or a pair above the limit of a group needs the one candidate, {RULE_LIMITED_TIE})", pair_text(tie), tie.len()));
-        templates.extend(tie.iter().cloned());
     }
     Plan {
         map,
@@ -904,7 +857,6 @@ pub(crate) fn plan(input: &StepInput, relations: bool) -> Plan {
         options,
         owners,
         notes,
-        templates,
         causes,
         candidates: !by_identity.is_empty() || !pairs.is_empty() || !limited_ties.is_empty(),
         gates,
@@ -932,8 +884,6 @@ pub(crate) struct Plan {
     owners: BTreeMap<Candidate, Candidate>,
     /// The notes of the limits of the candidates, of the ties, and of the stopped pairs.
     notes: Vec<String>,
-    /// The pairs with a template in a note (the gate of R87.1-1 checks it).
-    templates: Vec<Candidate>,
     /// The cause of each hint that does not pass, by the index of its option.
     causes: BTreeMap<usize, String>,
     /// True if the step has a candidate pair.
@@ -1008,13 +958,12 @@ pub(crate) fn settle<'a, B: BodyOracle, E: ExprOracle>(
         options,
         owners,
         mut notes,
-        mut templates,
         mut causes,
         candidates,
         gates,
         ..
     } = plan;
-    let finish = |mut outcome: StepOutcome, notes: Vec<String>, templates: &[Candidate], causes: BTreeMap<usize, String>| {
+    let finish = |mut outcome: StepOutcome, notes: Vec<String>, causes: BTreeMap<usize, String>| {
         outcome.report.identity_candidates |= candidates;
         outcome.pair_gates.clone_from(&gates);
         for note in notes {
@@ -1022,24 +971,11 @@ pub(crate) fn settle<'a, B: BodyOracle, E: ExprOracle>(
                 outcome.report.notes.push(note);
             }
         }
-        // [R90.8-3] [R92.1-1] The template of each pair of a note: the gate of the templates
-        // checks it with the other templates of the step (R87.1-1).
-        for pair in templates {
-            let note = format!(
-                "the hint of the pair {}: {}",
-                pair_text(std::slice::from_ref(pair)),
-                crate::template::note_template(&pair_template(pair))
-            );
-            if !outcome.report.notes.contains(&note) {
-                outcome.report.notes.push(note);
-                outcome.templates.notes.push(pair_template(pair));
-            }
-        }
         outcome.stated_causes = causes;
         outcome
     };
     if map.is_empty() {
-        return finish(first, notes, &templates, causes);
+        return finish(first, notes, causes);
     }
     // [R106.14-1] Phase 1 of a step has no MIR: the pairs of the syntax (the statements, the
     // matcher) are the pairs of pass A, and phase 2 only checks each one. A syntax-only check
@@ -1055,7 +991,7 @@ pub(crate) fn settle<'a, B: BodyOracle, E: ExprOracle>(
     // Phase 2 with no compared body (a build that gives no MIR): the pairs wait, as before.
     if no_compare && !phase_one {
         let plain_outcome = crate::verify_core(input, bodies, exprs, true, false, bases);
-        return finish(plain_outcome, notes, &templates, causes);
+        return finish(plain_outcome, notes, causes);
     }
     let hinted: Vec<Candidate> = options.keys().cloned().collect();
     let mut failed = failed_pairs(input, &map, claims, &first, &hinted, phase_one);
@@ -1079,7 +1015,7 @@ pub(crate) fn settle<'a, B: BodyOracle, E: ExprOracle>(
     }
     if failed.is_empty() {
         let outcome = convert(input, &map, claims, first, phase_one);
-        return finish(outcome, notes, &templates, causes);
+        return finish(outcome, notes, causes);
     }
     // [R90.8-3] A pair that does not pass stays "delete" and "add": the cause, a template, and
     // each edit under the name map as its own fact (trial 3, A2).
@@ -1103,7 +1039,6 @@ pub(crate) fn settle<'a, B: BodyOracle, E: ExprOracle>(
             "{} show(s) as removed and added: Semilla does not derive the {what} ({cause})",
             pair_text(std::slice::from_ref(pair))
         ));
-        templates.push(pair.clone());
         extra.push(pair.clone());
     }
     let kept: Vec<Candidate> = map
@@ -1155,7 +1090,7 @@ pub(crate) fn settle<'a, B: BodyOracle, E: ExprOracle>(
     } else {
         convert(input, &kept, &claims, outcome, phase_one)
     };
-    finish(outcome, notes, &templates, causes)
+    finish(outcome, notes, causes)
 }
 
 /// The path of an item after the pairs of a map.
@@ -1240,15 +1175,6 @@ fn failed_pairs(
         }
     }
     failed
-}
-
-/// [R90.8-3] [R92.1-1] The template of a pair that does not pass, or of a candidate of a tie:
-/// `#[rename(before::OLD, after::NEW)]` or `#[moved(…)]`. The gate of the templates (R87.1-1)
-/// checks it with the other templates of the step.
-fn pair_template(pair: &Candidate) -> String {
-    let word = if pair.op == "rename" { "rename" } else { "moved" };
-    let function = format!("{}_to_{}", name(&pair.old), name(&pair.new)).to_lowercase();
-    format!("#[{word}(before::{}, after::{})] fn {function}() {{}}", pair.old, pair.new)
 }
 
 /// The facts of a pair that does not pass: each edit inside the new item under the name map is

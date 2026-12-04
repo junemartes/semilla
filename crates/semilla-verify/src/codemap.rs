@@ -177,7 +177,7 @@ fn found(answer: &MapAnswer, trees: [&Workspace; 2]) -> Found {
 fn set_nodes(input: &StepInput, outcome: &StepOutcome, paths: &[String], map: &Found) -> Vec<(usize, bool)> {
     let index_of = crate::checks::BodyIndex::new(&outcome.bodies, input.after, input.before);
     let mut out = Vec::new();
-    for (index, edit) in outcome.edits.iter().enumerate().filter(|(_, edit)| crate::astmap::is_node(edit)) {
+    for (index, edit) in outcome.edits.iter().enumerate().filter(|(_, edit)| crate::edits::is_node(edit)) {
         let item = edit.after.as_ref().or(edit.before.as_ref()).map_or_default(|anchor| anchor.item.clone());
         let old_item = edit.before.as_ref().map_or_default(|anchor| anchor.item.clone());
         if !paths.iter().any(|path| under(&item, path) || under(&old_item, path)) {

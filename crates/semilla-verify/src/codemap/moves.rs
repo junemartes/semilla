@@ -56,7 +56,7 @@ impl Moves {
             .edits
             .iter()
             .enumerate()
-            .filter(|(index, edit)| crate::astmap::is_node(edit) && !outcome.transforms.nodes.contains_key(index))
+            .filter(|(index, edit)| crate::edits::is_node(edit) && !outcome.transforms.nodes.contains_key(index))
         {
             match (edit.kind, edit.before.as_ref(), edit.after.as_ref()) {
                 (EditKind::Deleted, Some(anchor), _) if !anchor.path.is_empty() => removed.entry(anchor.item.clone()).or_default().push(index),

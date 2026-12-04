@@ -11,10 +11,7 @@
 //!
 //! The change set check adds the group and subgroup rules, and the score.
 
-pub mod agent;
-pub mod astmap;
 mod bounds;
-pub mod cases;
 mod causes;
 pub mod cfgcond;
 pub mod checks;
@@ -34,7 +31,6 @@ pub mod hints;
 pub mod identity;
 mod inner;
 pub mod inputs;
-pub mod intent;
 pub mod itempairs;
 mod joint;
 pub mod links;
@@ -42,7 +38,6 @@ pub mod macros;
 pub mod made;
 mod manifest;
 mod mapcheck;
-pub mod methods;
 pub mod mirmap;
 mod moves;
 mod num;
@@ -53,15 +48,10 @@ pub mod owners;
 mod paths;
 mod records;
 mod reexport;
-pub mod remaining;
-pub mod rewrites;
 pub mod scope;
 pub mod sites;
-pub mod template;
-mod textcover;
 pub mod transforms;
 mod treeforms;
-pub mod typepair;
 pub use opaque::{KNOWN_TRAITS, KnownTrait};
 use std::fmt::Write as _;
 mod srcconfig;
@@ -70,7 +60,6 @@ pub use uncompiled::{TargetHidden, print_cfg_atoms, target_hidden};
 mod linediff;
 pub mod pattern;
 mod positions;
-mod tags;
 mod treespot;
 pub mod views;
 
@@ -861,34 +850,6 @@ pub trait BodyOracle {
     /// The equivalence check of two versions of each body (design 61, part C): one answer for
     /// each query, `None` if the oracle cannot check it. `renames` is the rename map of the step
     /// (old path to new path).
-    /// The check of the claims of the intent files of a step (design 67): one answer for each
-    /// query. `None`: the oracle has no compiler data (the syntax-only check, or phase 1).
-    fn intent(&self, _step: &Step, _renames: &BTreeMap<String, String>, _queries: &[intent::Query]) -> Option<Vec<intent::Answer>> {
-        None
-    }
-
-    /// [R79.2-1] The compiled claims of the intent files of a step for the AST pass (design 79):
-    /// the definition of each scope path and what each function of the intent crate calls and
-    /// reads. `None`: the oracle has no compiled claims; `Err`: the cause.
-    fn intent_anchors(&self, _step: &Step) -> Option<Result<astmap::CompiledClaims, String>> {
-        None
-    }
-
-    /// [R105.7-3] The messages of an error of the compiler in the intent files of a step: the
-    /// file, the line in the file of the agent, and the text as the compiler renders it (the
-    /// code, the place, the text, the help). Empty: no error, or no compiled claims.
-    fn intent_messages(&self, _step: &Step) -> Vec<(String, usize, String)> {
-        Vec::new()
-    }
-
-    /// [R87.1-1] The gate of the claim templates of a step (design 87): the check of
-    /// `semilla intent check` on the templates, with `true` in place of each `…`, in one intent
-    /// file. One verdict for each template: the form that the check accepts, or the first error.
-    /// `None`: the oracle has no compiled trees.
-    fn check_templates(&self, _step: &Step, _asks: &[template::Ask]) -> Option<Vec<template::Verdict>> {
-        None
-    }
-
     fn equivalence(&self, _step: &Step, _renames: &BTreeMap<String, String>, queries: &[equiv::Query]) -> Vec<Option<equiv::Answer>> {
         vec![None; queries.len()]
     }
@@ -1137,24 +1098,11 @@ pub struct StepOutcome {
     /// [R77.1-2] The results of the equivalence check of each body of the section "control
     /// flow", by the name of the body: each configuration with its verdict.
     pub verdicts: BTreeMap<String, Vec<(String, equiv::Verdict)>>,
-    /// [R77.1-1] The claims of the intent files and the answers of the oracle (`intent::check`,
-    /// before the gap list).
-    ///
-    /// [R93.1-1] Not in the stored form: `intent::apply` takes the value in the check, and a
-    /// result with a value is not stored (`StepOutcome::storable`).
-    #[serde(skip)]
-    pub intent_answers: Option<(Vec<intent::Query>, Option<Vec<intent::Answer>>)>,
     /// [R77.1-3] The items whose changed bodies proved claims explain: no line of the gap list.
     pub explained: BTreeSet<String>,
     /// [R79.7-1] The items (in the names of the two trees) with a node of the AST diff that is
     /// not mapped: the coverage shows the fact next to the proof result (it changes no result).
     pub not_mapped: BTreeSet<String>,
-    /// [R87.1-1] The templates of the step that wait for the gate (design 87).
-    ///
-    /// [R93.1-1] Not in the stored form: the gate takes the value in the check, and a result
-    /// with a value is not stored (`StepOutcome::storable`).
-    #[serde(skip)]
-    pub templates: template::Pending,
     /// [R94.1-1] The transformations of the map of the step (design 94).
     pub transforms: transforms::Plan,
     /// [R119-10] The compare of the expanded code of the step (design 118), for the lines of G2
@@ -1174,7 +1122,7 @@ pub struct StepOutcome {
     /// 55.2): a split or a merge of the facts after it moves the edits, and the remaining diff
     /// gives each fact the lines of its edits. Data of the check only.
     #[serde(skip)]
-    pub edit_lines: remaining::EditLines,
+    pub edit_lines: positions::EditLines,
     /// [R104.1-2] The pairs of items whose `cfg` conditions on the path change: the old path, the
     /// new path, and the text of the change. Data of the check only.
     #[serde(skip)]
@@ -1187,13 +1135,6 @@ pub struct StepOutcome {
 }
 
 impl StepOutcome {
-    /// [R93.1-1] True if the stored form has each part of the result: the members that the
-    /// stored form leaves out are empty.
-    #[must_use]
-    pub fn storable(&self) -> bool {
-        self.intent_answers.is_none() && self.templates.asks.is_empty() && self.templates.offers.is_empty()
-    }
-
     /// [R123-19] The owner facts of the code of a macro call whose doc test of a made item
     /// changes by the doc test record of rustdoc. A doc test is compiled code of a test target
     /// (R123-14): each such fact has no compare, the note names `cargo test --doc`, and its entry
@@ -1282,15 +1223,7 @@ pub fn verify_step_with(input: &StepInput, bodies: &impl BodyOracle, exprs: &imp
         input.before.doc_tests.set(Some(std::sync::Arc::new(old)));
         input.after.doc_tests.set(Some(std::sync::Arc::new(new)));
     }
-    let (mut outcome, again) = verify_step_records(input, bodies, exprs, derive_edits, &guessed, true);
-    // [R106.2-3] A false statement covers no place: when a stated pair of types that took the
-    // members of its types from the matcher (R106.2-2) is false, the step runs again with no such
-    // statement in the matcher, so the matcher pairs these members as it does with no statement.
-    if again {
-        let functions: Vec<String> = outcome.false_type_pairs().map(|pair| pair.function.clone()).collect();
-        outcome = verify_step_records(input, bodies, exprs, derive_edits, &guessed, false).0;
-        outcome.name_false_statements(&functions);
-    }
+    let mut outcome = verify_step_records(input, bodies, exprs, derive_edits, &guessed);
     outcome.report.names_gap = names_gap;
     outcome
 }
@@ -1302,8 +1235,7 @@ fn verify_step_records<'a, B: BodyOracle, E: ExprOracle>(
     exprs: &E,
     derive_edits: bool,
     guessed: &joint::OpaqueBases<'a, B::Store>,
-    relations: bool,
-) -> (StepOutcome, bool) {
+) -> StepOutcome {
     // Design 38.3: an item that gets a twin keeps its key for the twin with its text.
     let twins = semilla_core::timing::phase("the identity pairs of the trees", || identity::twin_keys(input.before, input.after));
     let input = match &twins {
@@ -1342,74 +1274,6 @@ fn verify_step_records<'a, B: BodyOracle, E: ExprOracle>(
         },
         None => input,
     };
-    // A reason with no text is not a reason (brief 5f, A4: an empty value proves nothing).
-    let mut step = input.step.clone();
-    // [R106.4-3] The reason for a spotlight in the method form (`s.reason_for(KEY, WHY)`) is the
-    // same entry as the option `--reason 'KEY=WHY'` (design 106); the option wins for one key.
-    for file in &input.step.agent.intent {
-        if let Some(lowered) = semilla_intent::methods::lower(&file.path, &file.text) {
-            for call in lowered.calls.iter().filter(|call| call.kind == "reason") {
-                if let Some(key) = call.strings.first() {
-                    step.reasons.entry(key.clone()).or_insert_with(|| call.why.clone());
-                }
-            }
-        }
-    }
-    step.reasons.retain(|_, reason| !reason.trim().is_empty());
-    // Design 59: the name of a macro call with a path has no space (`depot::crate::table!#0`).
-    // A record of an earlier version has the key with spaces (`depot::crate :: table!#0`).
-    step.reasons = std::mem::take(&mut step.reasons)
-        .into_iter()
-        .map(|(key, reason)| (macro_call_key(&key), reason))
-        .collect();
-    for change in &mut step.agent.change {
-        if let Some((items, text)) = change.split_once('=').filter(|(items, _)| items.contains(" :: ")) {
-            *change = format!("{}={text}", items.split(',').map(macro_call_key).collect::<Vec<_>>().join(","));
-        }
-    }
-    // [R90.4-1] One path for the statements of the agent (design 90): each option is a short
-    // form of an intent statement. Semilla makes the statement and reads it with the reader of
-    // the statements of the intent files.
-    step.agent.same = std::mem::take(&mut step.agent.same)
-        .iter()
-        .map(|text| intent::read_option("same", text).0)
-        .collect();
-    step.agent.change = std::mem::take(&mut step.agent.change)
-        .iter()
-        .map(|text| intent::read_option("change", text).0)
-        .collect();
-    // [R105.3-2] [R110.2-4] Each item argument of a call of the method form names its definition:
-    // the statements of the calls get the definition path in place of a path through a
-    // re-export (design 105). The item tree of the syntax gives the definition first, so the
-    // fast run and the full run read one path; the link of rustc gives only a path that the
-    // tree does not resolve.
-    if step.agent.intent.iter().any(|file| semilla_intent::methods::is_method_form(&file.text)) {
-        let mut links = match bodies.intent_anchors(&step) {
-            Some(Ok(compiled)) => compiled.links.clone(),
-            _ => BTreeMap::new(),
-        };
-        links.extend(methods::syntax_links(&step.agent.intent, [input.before, input.after]));
-        for file in &mut step.agent.intent {
-            file.text = methods::definition_paths(&file.path, &file.text, &links);
-        }
-    }
-    // Design 67: a claim of the forms of `--same` in an intent file is a `same` fact.
-    for text in intent::same_facts(&step.agent.intent) {
-        if !step.agent.same.contains(&text) {
-            step.agent.same.push(text);
-        }
-    }
-    for text in intent::change_facts(&step.agent.intent) {
-        if !step.agent.change.contains(&text) {
-            step.agent.change.push(text);
-        }
-    }
-    impl_names(&mut step, input.before, input.after);
-    let input = &StepInput {
-        step: &step,
-        before: input.before,
-        after: input.after,
-    };
     // The opaque inputs of each check of this step, also of the rename search (R61.15-2).
     let bases = joint::OpaqueBases::new(input.before, input.after).with_store(bodies.phase_store(input.step));
     // [R96.3-1] The guessed constructions are for these two workspaces only.
@@ -1423,8 +1287,6 @@ fn verify_step_records<'a, B: BodyOracle, E: ExprOracle>(
         if derive_edits {
             identity_api_facts(input, &mut plain);
         }
-        item_reasons(input, &mut plain.report);
-        kind_reasons(input, &mut plain.report);
         no_compare_result(input.step, &mut plain.report);
         semilla_core::timing::phase("the positions of the facts", || positions::assign(input, &mut plain));
         semilla_core::timing::phase("the flow graphs and the equal-MIR checks", || flow::apply(input, bodies, &mut plain));
@@ -1438,12 +1300,7 @@ fn verify_step_records<'a, B: BodyOracle, E: ExprOracle>(
         semilla_core::timing::phase("the facts of the expanded code", || expand::apply(input, bodies, exprs, &mut plain));
         macro_module_spotlight(input, &mut plain.report);
         twin_notes(twin_moves, &mut plain.report);
-        semilla_core::timing::phase("the AST map", || astmap::apply(input, bodies, &mut plain));
-        semilla_core::timing::phase("the claims of the intent files", || intent::check(input, bodies, &mut plain));
-        semilla_core::timing::phase("the gate of the claim templates", || template::gate(input, bodies, &mut plain));
-        agent::apply(input, &mut plain);
-        intent::apply(input, bodies, &mut plain);
-        tags::apply(input, &mut plain);
+        macro_compare(input, bodies, &mut plain);
         diffmap::entries(&mut plain, [input.before, input.after]);
         diffmap::inner::OwnCompare {
             trees: [input.before, input.after],
@@ -1454,46 +1311,31 @@ fn verify_step_records<'a, B: BodyOracle, E: ExprOracle>(
         semilla_core::timing::phase("the comments of the facts", || comments::apply(input, &mut plain));
         semilla_core::timing::phase(itempairs::PHASE, || itempairs::impl_moves(input, &mut plain));
         codemap::finish(&mut plain);
-        // [R110.1-6] The labels of pass B for the uses that only the compiled conversion relates.
-        typepair::label_uses(&mut plain);
-        // [R102.1-1] The state of each entry and the remaining diff (design 102).
-        // [R105.5-1] The result and the judgment of each statement (design 105), after the state of
-        // each pair (R104.1-3) and before the remaining diff.
-        methods::apply(input, bodies, &mut plain);
         // [R106.22-1] The cause of each compiled difference, after the map and the statements.
         semilla_core::timing::phase(causes::PHASE, || causes::apply(input, &mut plain));
         // [R106.23-1] The map check, after the classes of the compiled differences.
         semilla_core::timing::phase(mapcheck::PHASE, || mapcheck::apply(input, &mut plain));
-        semilla_core::timing::phase(remaining::PHASE, || remaining::apply(input, &mut plain));
         macros::output::apply(input, &mut plain);
-        return (plain, false);
+        return plain;
     }
     // [R92.2-1] The pairs of the renamed and the moved items come before the check of the step
     // (design 92): the plan reads the two trees, the check of the step runs one time with the
     // claims of the pairs, and the result of each pair comes from that check. A pair that does
     // not pass gives one more run with the pairs that pass.
-    let plan = semilla_core::timing::phase(IDENTITY_PHASE, || identity::plan(input, relations));
-    let owned = plan.relation_owned();
+    let plan = semilla_core::timing::phase(IDENTITY_PHASE, || identity::plan(input));
     let (claims, first) = semilla_core::timing::phase(CORE_PHASE, || identity::first_run(input, bodies, exprs, &plan, &bases));
     let mut outcome = semilla_core::timing::phase(IDENTITY_PHASE, || identity::settle(input, bodies, exprs, plan, &claims, first, &bases));
     // The search for an identity does more checks, and each check sets its own list of added
     // configurations. The oracle must have the list of this result: the output shows it.
     let _ = bodies.set_selections(input.step, &outcome.selections);
     identity_api_facts(input, &mut outcome);
-    item_reasons(input, &mut outcome.report);
-    kind_reasons(input, &mut outcome.report);
     no_compare_result(input.step, &mut outcome.report);
     semilla_core::timing::phase("the positions of the facts", || positions::assign(input, &mut outcome));
     semilla_core::timing::phase("the flow graphs and the equal-MIR checks", || flow::apply(input, bodies, &mut outcome));
     semilla_core::timing::phase("the facts of the expanded code", || expand::apply(input, bodies, exprs, &mut outcome));
     macro_module_spotlight(input, &mut outcome.report);
     twin_notes(twin_moves, &mut outcome.report);
-    semilla_core::timing::phase("the AST map", || astmap::apply(input, bodies, &mut outcome));
-    semilla_core::timing::phase("the claims of the intent files", || intent::check(input, bodies, &mut outcome));
-    semilla_core::timing::phase("the gate of the claim templates", || template::gate(input, bodies, &mut outcome));
-    agent::apply(input, &mut outcome);
-    intent::apply(input, bodies, &mut outcome);
-    tags::apply(input, &mut outcome);
+    macro_compare(input, bodies, &mut outcome);
     diffmap::entries(&mut outcome, [input.before, input.after]);
     diffmap::inner::OwnCompare {
         trees: [input.before, input.after],
@@ -1509,66 +1351,29 @@ fn verify_step_records<'a, B: BodyOracle, E: ExprOracle>(
         itempairs::impl_moves(input, &mut outcome);
     });
     codemap::finish(&mut outcome);
-    // [R110.1-6] The labels of pass B for the uses that only the compiled conversion relates.
-    typepair::label_uses(&mut outcome);
-    // [R102.1-1] The state of each entry and the remaining diff (design 102).
-    // [R105.5-1] The result and the judgment of each statement (design 105), after the state of
-    // each pair (R104.1-3) and before the remaining diff.
-    methods::apply(input, bodies, &mut outcome);
     // [R106.22-1] The cause of each compiled difference, after the map and the statements.
     semilla_core::timing::phase(causes::PHASE, || causes::apply(input, &mut outcome));
     // [R106.23-1] The map check, after the classes of the compiled differences.
     semilla_core::timing::phase(mapcheck::PHASE, || mapcheck::apply(input, &mut outcome));
-    semilla_core::timing::phase(remaining::PHASE, || remaining::apply(input, &mut outcome));
     // [R119-10] The differences of expanded code under the entries, after the state of each entry.
     macros::output::apply(input, &mut outcome);
-    // [R106.2-3] The caller runs the step again when a false pair of types took candidates.
-    // [R106.19-1] In phase 1 (no MIR) no stated pair of types has its compiled conversion: the
-    // statement waits for the compiled check (pass B), so it keeps the members of its types
-    // from the matcher (R106.2-2), and the pairs of pass A are the pairs of the full run.
-    let phase_one = matches!(bodies.facts(input.step), Ok(None));
-    let again = owned && !phase_one && outcome.false_type_pairs().next().is_some();
-    (outcome, again)
+    outcome
 }
 
-impl StepOutcome {
-    /// [R106.2-3] The stated pairs of types that are false, with no place of two statements.
-    fn false_type_pairs(&self) -> impl Iterator<Item = &typepair::Checked> {
-        self.transforms
-            .types
-            .iter()
-            .filter(|pair| !pair.derived && pair.error.is_some() && !pair.two_owners)
-    }
-
-    /// [R106.23-2] The map check names each statement of these functions that is false: its
-    /// places go back to Semilla, and the matcher of the full run pairs them.
-    fn name_false_statements(&mut self, functions: &[String]) {
-        let ids: Vec<String> = self
-            .report
-            .method_calls
-            .iter()
-            .filter(|statement| statement.result == "false" && !statement.id.is_empty())
-            .filter(|statement| {
-                functions
-                    .iter()
-                    .any(|function| statement.group == *function || statement.method.ends_with(&format!("fn {function}")))
-            })
-            .map(|statement| statement.id.clone())
-            .collect();
-        if let Some(compiled) = self.report.compiled.as_mut() {
-            compiled.false_statements = ids;
-        }
-    }
-}
-
-/// The key of an earlier version for a macro call with a path (`depot::crate :: table!#0`), in
-/// the form of today (`depot::crate::table!#0`). Each other key stays as it is.
-pub(crate) fn macro_call_key(key: &str) -> String {
-    if key.contains(" :: ") && key.contains('!') {
-        key.replace(" :: ", "::")
-    } else {
-        key.to_string()
-    }
+/// [R119-5] The compare of the expanded code of the step, when the step has the records.
+/// [R127-7] The store keeps the outcome by the digest of its inputs.
+fn macro_compare<B: BodyOracle>(input: &StepInput, bodies: &B, outcome: &mut StepOutcome) {
+    let macros = bodies.macro_units(input.step).map(|units| {
+        let versions = macros::Versions {
+            units: [&units[0], &units[1]],
+            trees: [input.before, input.after],
+            renames: &outcome.renames,
+        };
+        macros::Outcome::of_store(&versions, bodies.macro_store(input.step).as_deref())
+    });
+    outcome.macros = macros.map(std::sync::Arc::new);
+    // The map of the entries of the step: `diffmap::entries` gives each fact its kind from it.
+    outcome.report.ast.get_or_insert_with(semilla_core::AstMap::default);
 }
 
 /// Design 59, A-d: a module whose `mod` line is in the input of a macro call. Semilla does
@@ -3167,8 +2972,7 @@ pub(crate) fn verify_core<'a, B: BodyOracle, E: ExprOracle>(
 
     if derive_edits {
         edits::fold_macro_renames(&mut report.facts, &mut fact_of, input.before, input.after);
-        let scopes = agent::Scopes::of(input, &renames);
-        edits::fold(&mut report.facts, &mut fact_of, |fact| scopes.statement(fact));
+        edits::fold(&mut report.facts, &mut fact_of, |_| None);
     }
     followers.notes(&mut report.facts, &body_index);
     // Part B item 4 of batch 5j: a failed check build gives the same long error to `compare` and
@@ -3188,14 +2992,12 @@ pub(crate) fn verify_core<'a, B: BodyOracle, E: ExprOracle>(
         selections,
         node_pairs: body_maps.pairs,
         verdicts: BTreeMap::new(),
-        intent_answers: None,
         explained: BTreeSet::new(),
         not_mapped: BTreeSet::new(),
-        templates: crate::template::Pending::default(),
         transforms: crate::transforms::Plan::default(),
         flow_changes: Vec::new(),
         sentence_templates: BTreeMap::new(),
-        edit_lines: crate::remaining::EditLines::default(),
+        edit_lines: crate::positions::EditLines::default(),
         pair_gates: Vec::new(),
         doc_test_facts: BTreeSet::new(),
     }
@@ -5088,14 +4890,12 @@ pub fn verify_changeset_shared(
                     stated_causes: BTreeMap::new(),
                     node_pairs: BTreeMap::new(),
                     verdicts: BTreeMap::new(),
-                    intent_answers: None,
                     explained: BTreeSet::new(),
                     not_mapped: BTreeSet::new(),
-                    templates: crate::template::Pending::default(),
                     transforms: crate::transforms::Plan::default(),
                     flow_changes: Vec::new(),
                     sentence_templates: BTreeMap::new(),
-                    edit_lines: crate::remaining::EditLines::default(),
+                    edit_lines: crate::positions::EditLines::default(),
                     pair_gates: Vec::new(),
                     doc_test_facts: BTreeSet::new(),
                 });
@@ -5237,17 +5037,11 @@ mod tests;
 #[cfg(test)]
 mod tests104;
 #[cfg(test)]
-mod tests106;
-#[cfg(test)]
-mod tests121;
-#[cfg(test)]
 mod tests68;
 #[cfg(test)]
 mod tests70;
 #[cfg(test)]
 mod tests71;
-#[cfg(test)]
-mod tests79;
 #[cfg(test)]
 mod tests83;
 #[cfg(test)]

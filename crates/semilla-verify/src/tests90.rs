@@ -243,42 +243,6 @@ fn the_one_list_has_the_real_edits_first_grouped_by_item_and_the_coverage_line()
     );
 }
 
-// rule+ R90.4-1
-// rule- R90.4-1
-#[test]
-fn each_option_is_a_short_form_of_an_intent_statement_and_reads_on_its_path() {
-    for (kind, text, statement) in [
-        ("same", "rename limit cap", "#[rename(before::limit, after::cap)]"),
-        ("same", "move demo::a::f demo::b::f", "#[moved(before::demo::a::f, after::demo::b::f)]"),
-        ("same", "rewrite .inner => .as_raw()", "#[rewrite(\".inner\", \".as_raw()\")]"),
-        (
-            "change",
-            "demo::f,demo::g=the fee grows",
-            "#[change(demo::f, demo::g, reason = \"the fee grows\")]\nfn statement() -> bool { true }",
-        ),
-    ] {
-        let made = intent::option_statement(kind, text).unwrap();
-        assert!(made.starts_with(statement), "{made}");
-        assert_eq!(intent::read_option(kind, text), (text.to_string(), true), "{text}");
-    }
-    // A path that the parser of the intent language does not read keeps the text of the option
-    // (its check and its error message stay).
-    assert_eq!(
-        intent::read_option("same", "rename <A as B>::f g"),
-        ("rename <A as B>::f g".to_string(), false)
-    );
-    // [R94.6-1] `inline` and `extract` are short forms of the statements of design 94.
-    assert_eq!(
-        intent::option_statement("same", "inline a b").as_deref(),
-        Some("#[inlined(after::a, from = before::b)]\nfn statement() {}\n")
-    );
-    assert_eq!(
-        intent::option_statement("same", "extract a b").as_deref(),
-        Some("#[extract(before::a, into = after::b)]\nfn statement() {}\n")
-    );
-    assert_eq!(intent::option_statement("same", "swap a b"), None);
-}
-
 /// The facts of the agent and the entries of a report, with no number of a fact.
 fn agent_view(report: &StepReport) -> Vec<String> {
     let mut out: Vec<String> = report
@@ -293,68 +257,6 @@ fn agent_view(report: &StepReport) -> Vec<String> {
             .map(|fact| format!("{:?} {:?} {} {}", fact.kind, fact.source, fact.not_stated, fact.description)),
     );
     out
-}
-
-// rule+ R90.4-1 R90.3-1 R90.5-2
-// rule- R90.3-1 R90.5-2
-#[test]
-fn an_option_and_its_intent_statement_give_the_same_entry_and_the_same_result() {
-    let renamed = (
-        "pub fn limit() -> u32 {\n    10\n}\npub fn run() -> u32 {\n    limit()\n}\n",
-        "pub fn cap() -> u32 {\n    10\n}\npub fn run() -> u32 {\n    cap()\n}\n",
-    );
-    for (before, after, kind, option) in [
-        (renamed.0, renamed.1, "same", "rename limit cap"),
-        (LITERAL.0, LITERAL.1, "change", "demo::total=the factor grows"),
-    ] {
-        let statement = intent::option_statement(kind, option).unwrap();
-        let by_option = if kind == "same" {
-            AgentFacts {
-                same: vec![option.into()],
-                ..Default::default()
-            }
-        } else {
-            AgentFacts {
-                change: vec![option.into()],
-                ..Default::default()
-            }
-        };
-        let by_file = AgentFacts {
-            intent: vec![IntentFile {
-                path: "intent.rs".into(),
-                text: statement,
-            }],
-            ..Default::default()
-        };
-        let (a, b) = (run(before, after, by_option), run(before, after, by_file));
-        if kind == "change" {
-            // [R130-1] A text on Rust code is no statement of the language, as an option and as a
-            // statement of an intent file: the result `removed`, and it is the source of no entry.
-            for report in [&a, &b] {
-                assert!(
-                    !report.agent_facts.is_empty() && report.agent_facts.iter().all(|fact| fact.holds && fact.result == crate::agent::REMOVED),
-                    "{:#?}",
-                    report.agent_facts
-                );
-                assert!(report.facts.iter().all(|fact| fact.source != ["a1"]), "{:#?}", report.facts);
-            }
-            assert_eq!(a.facts.len(), b.facts.len());
-            continue;
-        }
-        assert_eq!(agent_view(&a), agent_view(&b), "{option}");
-        assert!(a.agent_facts.iter().all(|fact| fact.holds), "{:#?}", a.agent_facts);
-        // The statement is the source of its entries.
-        assert!(a.facts.iter().any(|fact| fact.source == ["a1"] && !fact.not_stated), "{:#?}", a.facts);
-    }
-    // With no statement, Semilla is the source. (The syntax-only check has no MIR: the node is
-    // syntax only, so it is no real edit and has no mark; the case `map90/edit_literal_negative`
-    // has the mark.)
-    let plain = run(LITERAL.0, LITERAL.1, AgentFacts::default());
-    assert!(
-        plain.facts.iter().all(|fact| fact.source.is_empty() && fact.syntax_only),
-        "{:#?}",
-        plain.facts
-    );
 }
 
 // rule+ R90.8-1
@@ -405,35 +307,6 @@ fn the_pairs_come_from_the_hints_then_from_the_one_map_of_the_matcher() {
     assert!(
         report.facts.iter().any(|fact| fact.description.starts_with("removed `demo::one`"))
             && report.facts.iter().any(|fact| fact.description.starts_with("added `demo::other`")),
-        "{:#?}",
-        report.facts
-    );
-}
-
-// rule+ R90.8-2 R90.8-3
-// rule- R90.8-2
-#[test]
-fn a_hint_that_does_not_pass_stays_a_delete_and_an_add_and_the_other_pairs_keep_their_check() {
-    // The agent states a rename with no evidence: it does not pass, and its items stay removed
-    // and added. The pair of the matcher in the same check passes.
-    let before = "pub fn one(a: u32) -> u32 {\n    a + 1\n}\npub fn alpha(v: &[u8]) -> usize {\n    v.len()\n}\n";
-    let after = "pub fn first(a: u32) -> u32 {\n    a + 1\n}\npub fn beta(x: u64, y: u64) -> u64 {\n    x.wrapping_mul(y) ^ 7\n}\n";
-    let hinted = AgentFacts {
-        same: vec!["rename alpha beta".into()],
-        ..Default::default()
-    };
-    let report = run(before, after, hinted);
-    assert!(report.agent_facts.iter().any(|fact| !fact.holds), "{:#?}", report.agent_facts);
-    let texts: Vec<&str> = report.facts.iter().map(|fact| fact.description.as_str()).collect();
-    assert!(texts.contains(&"renamed `demo::one` → `demo::first`"), "{texts:#?}");
-    assert!(
-        texts.iter().any(|text| text.starts_with("removed `demo::alpha`")) && texts.iter().any(|text| text.starts_with("added `demo::beta`")),
-        "{texts:#?}"
-    );
-    // With no hint, the pair of the matcher alone passes too.
-    let report = run(before, after, AgentFacts::default());
-    assert!(
-        report.facts.iter().any(|fact| fact.description == "renamed `demo::one` → `demo::first`"),
         "{:#?}",
         report.facts
     );

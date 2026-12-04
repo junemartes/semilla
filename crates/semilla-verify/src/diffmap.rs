@@ -1085,7 +1085,7 @@ pub(crate) fn entries(outcome: &mut StepOutcome, trees: [&Workspace; 2]) {
         .edits
         .iter()
         .enumerate()
-        .filter(|(_, edit)| crate::astmap::is_node(edit))
+        .filter(|(_, edit)| crate::edits::is_node(edit))
         .map(|(index, _)| index)
         .collect();
     // The nodes of each fact, with their kinds and their claims.
@@ -1111,7 +1111,7 @@ pub(crate) fn entries(outcome: &mut StepOutcome, trees: [&Workspace; 2]) {
         .collect();
     // The file edits of each fact (a file is not a node of a tree).
     let mut files: Vec<Option<EditKind>> = vec![None; count];
-    for (index, edit) in outcome.edits.iter().enumerate().filter(|(_, edit)| !crate::astmap::is_node(edit)) {
+    for (index, edit) in outcome.edits.iter().enumerate().filter(|(_, edit)| !crate::edits::is_node(edit)) {
         if let Some(fact) = outcome.fact_of.get(index).copied().flatten().filter(|fact| *fact < count) {
             files[fact] = Some(edit.kind);
         }

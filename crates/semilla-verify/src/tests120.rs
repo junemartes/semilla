@@ -20,12 +20,11 @@ fn entry(id: &str, compare: semilla_core::Compare, through: &[&str]) -> Fact {
 }
 
 /// The data of one check of the causes of `depot::use_a`: the entries, the edits and the
-/// items of each entry, the pairs of types, and the items that the body uses.
+/// items of each entry, and the items that the body uses.
 #[derive(Default)]
 struct Check {
     facts: Vec<Fact>,
     changed: Vec<Changed>,
-    pairs: Vec<crate::typepair::Checked>,
     uses: [BTreeSet<String>; 2],
     /// [R124-1] The entries whose edits are each a plain comment.
     comments: BTreeSet<String>,
@@ -49,7 +48,6 @@ impl Check {
             index: crate::checks::BodyIndex::new(&[], &workspace, &workspace),
             changed,
             places: crate::links::Places::new([&workspace, &workspace]),
-            pairs: &self.pairs,
             sides: [&workspace, &workspace],
             comments: self.comments.clone(),
             verdicts: &self.verdicts,
@@ -136,37 +134,6 @@ fn a_symbol_of_a_changed_element_names_the_entry_that_changes_its_item_on_the_sa
         check.run(),
         (vec!["f1".to_string(), "f2".to_string()], vec!["an affected body of the entry"])
     );
-}
-
-#[test]
-fn a_body_of_a_pair_of_types_names_its_declarations_and_its_own_nodes() {
-    use semilla_core::Compare;
-    // Edit 1 declares the pair; edits 2 and 3 are nodes that follow it. The node of edit 3 is
-    // in a different body.
-    let mut check = Check {
-        facts: vec![
-            entry("f1", Compare::CodeDifferent, &[]),
-            entry("f2", Compare::CodeDifferent, &[]),
-            entry("f3", Compare::CodeDifferent, &[]),
-        ],
-        changed: vec![changed([1], None, None), changed([2], None, None), changed([3], None, None)],
-        pairs: vec![crate::typepair::Checked {
-            edits: vec![1, 2, 3],
-            follows: vec![2, 3],
-            bodies: vec!["depot::use_a".into(), "depot::use_b".into()],
-            ..crate::typepair::Checked::default()
-        }],
-        ..Check::default()
-    };
-    check.facts[0].affected.clear();
-    check.facts[2].affected = vec!["depot::use_b".into()];
-    assert_eq!(
-        check.run(),
-        (vec!["f1".to_string(), "f2".to_string()], vec!["the body uses a type of a pair of types"])
-    );
-    // Negative: a body that the pair does not have gets no entry of the pair.
-    check.pairs[0].bodies = vec!["depot::use_b".into()];
-    assert_eq!(check.run(), (vec!["f2".to_string()], vec!["an affected body of the entry"]));
 }
 
 #[test]

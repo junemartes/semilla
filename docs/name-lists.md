@@ -19,9 +19,6 @@ The decisions of batch 10n for each list of the audit are in design 65.3 and 65.
 | `crates/semilla-core/src/report.rs` | `const CAUSES` | tool | the names of the evidence rules of Semilla (its own data) |
 | `crates/semilla-core/src/report.rs` | `const FILLED_GROUPS` | tool | the names of the groups of the report (its own data) |
 | `crates/semilla-core/src/report.rs` | `const ENTRY_SECTIONS` | tool | the names of the sections of the one list of the entries of design 90 (its own data) |
-| `crates/semilla-intent/src/lib.rs` | `fn cfg_expr "all"` | language | the operators of a `cfg` predicate (`all`, `any`, `not`) of the Rust reference; the option `cfg = "…"` of a claim (design 67) |
-| `crates/semilla-intent/src/heads.rs` | `const OPTIONS` | tool | the options of a claim attribute of the intent language (`cfg`, `reason`, `except`; the own data of Semilla: its language, design 78), for the fix of a wrong option name |
-| `crates/semilla-intent/src/prelude.rs` | `const EXCEPT` | tool | the observations of `except = […]` that the check of the intent language knows (the own data of Semilla: its language, design 67); each other name gives "claimed" (the safe side) |
 | `crates/semilla-mir/src/config.rs` | `const FREE_ALIASES` | tool | type aliases of the standard library with one definition and no `cfg` in the source of the pinned tool chain; the driver cannot see the `cfg` of another crate; an alias outside the list is opaque (the safe side) |
 | `crates/semilla-mir/src/config.rs` | `const NOT_CONFIG` | tool | the built-in macros of the compiler (`#[rustc_builtin_macro]`) whose value is a file or a place, not the build configuration: no spotlight, the value stays opaque (never a proof); the names are the built-in names of the compiler |
 | `crates/semilla-mir/src/config.rs` | `const PURE_BUILTIN` | tool | the built-in macros of the compiler whose value comes only from their input; each other built-in macro is not configuration-free (an allow list: the safe side) |
@@ -66,9 +63,6 @@ The decisions of batch 10n for each list of the audit are in design 65.3 and 65.
 | `crates/semilla-ui/src/api.rs` | `fn path "1"` | tool | the texts of a true value of an option of the review server |
 | `crates/semilla-ui/src/search.rs` | `const KEYS` | tool | the keys of the search of the review page (its own options) |
 | `crates/semilla-verify/src/records.rs` | `fn test_target_file "test"` | tool | the target kinds of `cargo metadata` whose code is a test, a bench, or an example (`test`, `bench`, `example`; R114-8) |
-| `crates/semilla-verify/src/agent.rs` | `fn plain_names "self"` | language | the keywords that are not names of items (`self`, `true`, `false`, `_`) |
-| `crates/semilla-verify/src/astmap/fit.rs` | `fn type_path "mut"` | language | the words of Rust before the path of a type (`mut`, `dyn`, `impl`); the path of a type of a hole and of a parameter has no such word (R110.3-7) |
-| `crates/semilla-verify/src/astmap/types.rs` | `fn names_new "crate"` | language | the path keywords of Rust (`crate`, `self`, `super`) before the parts of a path of the new type; the syntax site of a stated pair of types (R106.20-1); pass B gives the definitions |
 | `crates/semilla-verify/src/checks.rs` | `fn check_add_statement "let"` | tool | the kinds of the statement nodes of the syntax tree of Semilla |
 | `crates/semilla-verify/src/checks.rs` | `fn check_add_statement "return"` | language | the jump expressions of the Rust language |
 | `crates/semilla-verify/src/checks.rs` | `fn check_compound "add-arm"` | tool | the names of the claim operations of Semilla (its own options) |
@@ -97,8 +91,6 @@ The decisions of batch 10n for each list of the audit are in design 65.3 and 65.
 | `crates/semilla-verify/src/lib.rs` | `fn line_counts "add-item"` | tool | the names of the claim operations of Semilla (its own options) |
 | `crates/semilla-verify/src/lib.rs` | `fn verify_core "no-io"` | tool | the names of the claim operations of Semilla (its own options) |
 | `crates/semilla-verify/src/linediff.rs` | `const REMOVED_ENV` | tool | the environment variables of git that change the repository of a command |
-| `crates/semilla-verify/src/methods.rs` | `const SYNTAX_KINDS` | tool | the kinds of statement whose result comes from the syntax trees only, so a compiler error of the intent file gives only their judgment (design 110, R110.1-2, R110.2-5; each other kind needs the compiled intent file, R105.7-3) |
-| `crates/semilla-verify/src/methods.rs` | `const KEEPS` | tool | the two labels of the case table of Semilla that keep the behavior (design 105, R105.5-1: `Same` holds when each case has one of them) |
 | `crates/semilla-verify/src/opaque.rs` | `const DOC_FEATURES` | tool | the features of the compiler that change only the documentation |
 | `crates/semilla-verify/src/opaque.rs` | `const NUMERIC` | language | the numeric types of the Rust language |
 | `crates/semilla-verify/src/opaque.rs` | `const PLAIN` | language | the primitive types of the Rust language with no drop code |
@@ -109,8 +101,6 @@ The decisions of batch 10n for each list of the audit are in design 65.3 and 65.
 | `crates/semilla-verify/src/owners.rs` | `fn remote_form "path"` | tool | the kinds of the nodes of the syntax tree of Semilla |
 | `crates/semilla-verify/src/positions.rs` | `const DELIMITERS` | language | the delimiter tokens of the Rust language |
 | `crates/semilla-verify/src/positions.rs` | `fn assign "["` | language | the tokens before an expression in a list |
-| `crates/semilla-verify/src/rewrites.rs` | `const STD_CRATES` | tool | the crates of the standard library (`std`, `alloc`, `core`): the printer of the driver gives an item of the standard library the path that the printing crate sees (`std::ops::Range` in the intent crate, `core::ops::Range` in a crate with only `core`), so the checks of a site read the three names as one (design 97, R97.2-4) |
-| `crates/semilla-verify/src/rewrites.rs` | `const SYMMETRIC` | language | the MIR operators whose two operands can swap (`Add`, `Mul`, `Eq`, …): the list of `semilla-normal/src/elements.rs` again, for the two orders of the operands of a closure of `#[rewrite]` (design 97, R97.6-1) |
 | `crates/semilla-verify/src/scope.rs` | `const PLAIN_TYPES` | tool | the modules of the standard library whose types hold no code (no trait object, no function pointer); a type outside the list can hold code (the safe side) |
 | `crates/semilla-verify/src/scope.rs` | `const STD_NO_IO` | default mode | the modules of the standard library with no input or output; each other function of `std` counts as I/O (the safe side); the compiled mode: the effect summary of each call (R64.3-1) |
 | `crates/semilla-verify/src/sites.rs` | `fn block_path "crate"` | language | the path keywords of the Rust language (`crate`, `self`, `super`) |
