@@ -1,0 +1,66 @@
+step "Add the local scope kinds `let`, `stmt`, and `arm` to the parser of the intent file." {
+    file "crates/semilla-transform/src/intent.rs" {
+        // The words of a scope below an item: `let`, `stmt`, `arm`.
+        add const LOCAL_KINDS
+        // Reads `let NAME`, `let { PAT }`, `stmt { HEAD }`, `arm { PAT }`, else a target.
+        add fn local_or_target
+        text "`file \"P\"` or a target" => "`file \"P\"`, a local scope, or a target"
+        in fn outer {
+            replace { self.target($i) } => { self.local_or_target($i) }
+        }
+        in fn scope {
+            in stmt { let (mut scope, mut next) = … } {
+                replace { self.target($i) } => { self.local_or_target($i) }
+            }
+        }
+    }
+}
+step "Find and name the local scopes in the tree of a source." {
+    file "crates/semilla-transform/src/scope.rs" {
+        // The local scopes of a local kind, else each item.
+        add fn all_of
+        // Each `let`, statement, or match arm of a kind, named by its pattern or its text.
+        add fn locals
+        // True if a wanted name names the item; a local scope also matches by its first tokens.
+        add fn named
+        in fn label {
+            wrap { { format!("in {} {}", self.kind, self.name) } } => { if self.kind != "let" && crate::intent::LOCAL_KINDS.contains(&self.kind) || self.name.contains(' ') { format!("in {} {{ {} }}", self.kind, self.name) } else … }
+        }
+        in fn normal_name {
+            wrap { kind == "impl" } => { … || crate::intent::LOCAL_KINDS.contains(&kind) }
+        }
+    }
+}
+step "Find the items of a scope with `all_of` and `named`." {
+    file "crates/semilla-transform/src/eval.rs" {
+        in fn items {
+            replace { ItemScope::all($s) } => { ItemScope::all_of($s, &name.kind) }
+            replace { ItemScope::normal_name(item.kind, &item.name) == wanted } => { item.named(&wanted) }
+        }
+        in fn candidates {
+            in let all {
+                replace { ItemScope::all($s) } => { ItemScope::all_of($s, &name.kind) }
+            }
+        }
+    }
+}
+step "A finer form keeps the node that stays with the hole `$e`." {
+    file "crates/semilla-transform/src/inside.rs" {
+        in arm { Some(inside) } in fn split_run {
+            replace { format!("replace {{ {} }} => {{ {} }}\n", self.pattern(&one(&inside.old), true), self.pattern(&one(&inside.new), false)) } => { format!("replace {{ {} }} => {{ $e }}\n", self.kept_hole(inside)) }
+        }
+        // The old element of a pair with `$e` in place of the node that stays.
+        add fn kept_hole
+    }
+}
+step "Test the local scopes and the kept hole in a new test file." {
+    add file "crates/semilla-transform/src/tests_part30.rs"
+    file "crates/semilla-transform/src/lib.rs" {
+        add mod tests_part30
+    }
+}
+step "Document the local scopes and part 30." {
+    file "crates/semilla-transform/GUIDE.md" changed
+    file "crates/semilla-transform/README.md" changed
+    file "docs/name-lists.md" changed
+}
